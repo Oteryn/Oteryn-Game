@@ -14,10 +14,12 @@ fn one_logout_holder_wait_emits_one_recovered_line() -> Result<(), Box<dyn std::
         .build()?;
     let mut recovered_wait_ms = 0;
     let mut exhausted_wait_ms = 0;
+    let session =
+        crate::foundation::GameSessionId::decode(&[1; 16]).map_err(|error| format!("{error:?}"))?;
     let lines = oteryn_error_codes::capture(|| {
         runtime.block_on(super::connection::with_connection_trace(
             [0x11; 16],
-            super::logout::with_logout_command(7, 19, async {
+            super::logout::with_logout_command(session, 7, 19, async {
                 let started = tokio::time::Instant::now();
                 let budget = AdmissionRetryBudget {
                     deadline: started + COMMAND_HOLDER_WINDOW,
@@ -85,6 +87,7 @@ fn one_logout_holder_wait_emits_one_recovered_line() -> Result<(), Box<dyn std::
         for field in [
             "trace=11111111-1111-1111-1111-111111111111".to_owned(),
             "session_gen=7".to_owned(),
+            "game_session_id=01010101-0101-0101-0101-010101010101".to_owned(),
             "command_id=19".to_owned(),
             format!("stage={stage}"),
             format!("waited_ms={waited_ms}"),

@@ -184,14 +184,16 @@ pub(super) fn check_pending_events(client: &mut DevClientSession) -> TestResult 
     inspect_pending_events(
         client,
         |_, _| Err("S02 unexpected capacity publication".into()),
-        |_, _| {},
+        |_, _, _, _| {},
+        |_| Ok(()),
     )
 }
 
 fn inspect_pending_events(
     client: &mut DevClientSession,
     mut capacity: impl FnMut(u64, InventoryCapacity) -> TestResult,
-    mut health: impl FnMut(u64, u32),
+    mut health: impl FnMut(u64, u64, u64, u32),
+    mut icons: impl FnMut(&[party_skull::PartyIcon]) -> TestResult,
 ) -> TestResult {
     let duplicates = client.session_mut().take_duplicate_outcomes();
     if !duplicates.is_empty() {
@@ -201,7 +203,9 @@ fn inspect_pending_events(
         if let SessionEvent::InventoryCapacity(delta) = &event {
             capacity(delta.server_sequence, delta.value).map_err(|error| format!("{error}: {delta:?}"))?;
         } else if let SessionEvent::ActorVitals(delta) = &event {
-            health(delta.server_sequence, delta.value.health);
+            health(delta.server_sequence, delta.base_revision, delta.new_revision, delta.value.health);
+        } else if let SessionEvent::PartyIcons(delta) = &event {
+            icons(&delta.value)?;
         } else if matches!(
             event.domain_id(),
             oteryn_protocol_oteryn::item_view::STATE_DOMAIN_CHARACTER_INVENTORY
@@ -243,7 +247,8 @@ async fn observe_capacity(
                 }
                 Ok(())
             },
-            |_, _| {},
+            |_, _, _, _| {},
+            |_| Ok(()),
         )?;
         if let Some((sequence, value)) = observed {
             if let Some(expected) = expected_admission {
@@ -563,7 +568,38 @@ pub(super) async fn logout(client: &mut DevClientSession, database_url: &str) ->
     check_pending_events(client)
 }
 
-async fn pvp_status(client: &mut DevClientSession) -> TestResult<party_skull::PvpStatus> {
+fn log_field<'a>(line: &'a str, field: &str) -> Option<&'a str> {
+    line.split_whitespace().find_map(|word| {
+        let (key, value) = word.split_once('=')?;
+        (key == field).then_some(value)
+    })
+}
+
+fn one_record<'a>(mut lines: impl Iterator<Item = &'a str>, label: &str) -> TestResult<&'a str> {
+    match (lines.next(), lines.next()) {
+        (Some(line), None) => Ok(line),
+        (first, second) => Err(format!("S02 expected one {label}: {first:?}/{second:?}").into()),
+    }
+}
+
+fn logged_number<T: std::str::FromStr>(line: &str, field: &str) -> TestResult<T> {
+    log_field(line, field)
+        .and_then(|value| value.parse().ok())
+        .ok_or_else(|| format!("S02 invalid {field} in {line}").into())
+}
+
+fn pvp_samples<'a>(log: &'a str, session: &'a str) -> impl Iterator<Item = &'a str> {
+    log.lines().filter(move |line| {
+        log_field(line, "event") == Some("pvp_status_sample")
+            && log_field(line, "game_session_id") == Some(session)
+    })
+}
+
+async fn pvp_status(client: &mut DevClientSession) -> TestResult<(party_skull::PvpStatus, i64)> {
+    let path = required("NODE_BOOT_PVP_LOG")?;
+    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+    let before = tokio::fs::read_to_string(&path).await?;
+    let previous_samples = pvp_samples(&before, &session).count();
     let reply = client
         .session_mut()
         .gated_command(
@@ -575,8 +611,38 @@ async fn pvp_status(client: &mut DevClientSession) -> TestResult<party_skull::Pv
     if reply.status != CommandStatus::Accepted {
         return Err(format!("S02 PvP status refused: {reply:?}").into());
     }
-    party_skull::PvpStatus::decode(&reply.payload)
-        .map_err(|error| format!("S02 PvP status malformed: {error:?}").into())
+    let status = party_skull::PvpStatus::decode(&reply.payload)
+        .map_err(|error| format!("S02 PvP status malformed: {error:?}"))?;
+    let after = tokio::fs::read_to_string(&path).await?;
+    let sample = one_record(
+        pvp_samples(&after, &session).skip(previous_samples),
+        "PvP status transaction sample",
+    )?;
+    Ok((status, logged_number(sample, "sampled_us")?))
+}
+
+fn require_pvp_clock(
+    status: &party_skull::PvpStatus,
+    situation: Option<u64>,
+    expires_us: i64,
+    sampled_us: i64,
+) -> TestResult<bool> {
+    let remaining_us = expires_us
+        .checked_sub(sampled_us)
+        .ok_or("S02 PvP timestamp overflow")?;
+    let remaining_ms = u64::try_from(remaining_us.max(0))?.div_ceil(1000);
+    let valid_situation = matches!(status.situations.as_slice(), [entry]
+        if !entry.incoming && entry.situation_id == situation && entry.remaining_ms == remaining_ms);
+    let valid = status.remaining_ms == remaining_ms
+        && if remaining_ms == 0 {
+            status.skull == 0 && status.situations.is_empty()
+        } else {
+            status.skull == 3 && valid_situation
+        };
+    if !valid {
+        return Err(format!("S02 PvP status at server_us={sampled_us} expiry_us={expires_us} expected remaining_ms={remaining_ms}: {status:?}").into());
+    }
+    Ok(remaining_ms == 0)
 }
 
 pub(super) type InventorySlotContents = (u8, u32, u16, u32, u32);
@@ -890,6 +956,7 @@ async fn assert_party_protection(
     attacker: &mut DevClientSession,
     victim: &mut DevClientSession,
     target: EntityRef,
+    expected_icons: [(EntityRef, u8, u8); 2],
     clients: &SeamClients<'_>,
     database: &mut sqlx::PgConnection,
 ) -> TestResult<u64> {
@@ -926,15 +993,21 @@ async fn assert_party_protection(
     loop {
         attacker.service_liveness(Duration::from_millis(25)).await?;
         victim.service_liveness(Duration::from_millis(25)).await?;
-        check_pending_events(attacker)?;
+        inspect_pending_events(
+            attacker,
+            |_, _| Err("S02 unexpected capacity publication during protected attack".into()),
+            |_, _, _, _| {},
+            |icons| require_icons(icons, expected_icons),
+        )?;
         inspect_pending_events(
             victim,
             |_, _| Err("S02 unexpected capacity publication during protected attack".into()),
-            |sequence, hp| {
+            |sequence, _, _, hp| {
                 if hp != initial_hp {
                     hp_changes.push((sequence, hp));
                 }
             },
+            |icons| require_icons(icons, expected_icons),
         )?;
         if tokio::time::Instant::now() >= deadline {
             break;
@@ -967,11 +1040,30 @@ async fn assert_party_protection(
     inspect_pending_events(
         victim,
         |_, _| Err("S02 unexpected capacity publication during protected attack".into()),
-        |sequence, hp| {
+        |sequence, _, _, hp| {
             if hp != initial_hp {
                 hp_changes.push((sequence, hp));
             }
         },
+        |icons| require_icons(icons, expected_icons),
+    )?;
+    require_icons(&icons(attacker).await?, expected_icons)?;
+    require_icons(&icons(victim).await?, expected_icons)?;
+    inspect_pending_events(
+        attacker,
+        |_, _| Err("S02 unexpected capacity publication during protected attack".into()),
+        |_, _, _, _| {},
+        |icons| require_icons(icons, expected_icons),
+    )?;
+    inspect_pending_events(
+        victim,
+        |_, _| Err("S02 unexpected capacity publication during protected attack".into()),
+        |sequence, _, _, hp| {
+            if hp != initial_hp {
+                hp_changes.push((sequence, hp));
+            }
+        },
+        |icons| require_icons(icons, expected_icons),
     )?;
     require_no_party_damage(damage, &hp_changes)
         .map_err(|error| format!("S02 attack={attack:?} exact_target={target:?}: {error}"))?;
@@ -986,6 +1078,23 @@ fn require_no_party_damage(damage: i64, hp_changes: &[(u64, u32)]) -> TestResult
     if damage != 0 || !hp_changes.is_empty() {
         return Err(format!(
             "party member took damage: committed={damage}, HP events={hp_changes:?}"
+        )
+        .into());
+    }
+    Ok(())
+}
+
+// (wire sequence, base revision, new revision, HP before, HP after)
+type HitPublication = (u64, u64, u64, u32, u32);
+
+fn require_observed_hit(
+    expected: HitPublication,
+    observed: &[HitPublication],
+    past_sequence: u64,
+) -> TestResult {
+    if expected.0 <= past_sequence || !observed.contains(&expected) {
+        return Err(format!(
+            "S02 missing exact committed hit publication {expected:?}: {observed:?}"
         )
         .into());
     }
@@ -1059,19 +1168,20 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         .actor_vitals()
         .ok_or("step 3 victim vitals absent")?
         .health;
-    let mut victim_sequence = b.last_server_sequence();
+    let victim_sequence = b.last_server_sequence();
     let mut victim_health = before;
     let mut observed_hits = Vec::new();
     let mut observe_victim = |client: &mut DevClientSession| {
         inspect_pending_events(
             client,
             |_, _| Err("S02 unexpected capacity publication during combat".into()),
-            |sequence, health| {
+            |sequence, base, revision, health| {
                 if health != victim_health {
-                    observed_hits.push((sequence, i64::from(victim_health) - i64::from(health)));
+                    observed_hits.push((sequence, base, revision, victim_health, health));
                     victim_health = health;
                 }
             },
+            |_| Ok(()),
         )?;
         Ok::<_, Box<dyn std::error::Error>>(observed_hits.len())
     };
@@ -1141,34 +1251,81 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
-    let victim = uuid_text(clients.characters[1].as_slice().try_into()?);
-    let attacker = uuid_text(clients.characters[0].as_slice().try_into()?);
-    for ((sequence, observed_loss), (ordinal, damage, _, created_at)) in
-        observed_hits.iter().zip(hits)
-    {
-        let key = DamageKey {
-            target: b_ref,
-            command_id: attack.command_id,
-            server_sequence: *sequence,
-        };
-        harness_support::server_damage_oracle(
-            key,
-            DamageValue::Hit(u64::try_from(*observed_loss)?),
-            &[ServerDamageEvidence {
-                key,
-                value: DamageValue::Hit(u64::try_from(*damage)?),
-            }],
+    let pvp_log = tokio::fs::read_to_string(required("NODE_BOOT_PVP_LOG")?).await?;
+    let source_session = uuid_text(a.join_snapshot().game_session_id.as_bytes());
+    let victim_session = uuid_text(b.join_snapshot().game_session_id.as_bytes());
+    let target = uuid_text(&b_ref.identity);
+    let target_generation = b_ref.generation.to_string();
+    let command = attack.command_id.to_string();
+    let mut installed = Vec::new();
+    for (ordinal, damage, _, created_at) in hits {
+        let ordinal_id = ordinal.to_string();
+        let proof = one_record(
+            pvp_log.lines().filter(|line| {
+                log_field(line, "event") == Some("pvp_hit_installed")
+                    && log_field(line, "source_session") == Some(source_session.as_str())
+                    && log_field(line, "victim_session") == Some(victim_session.as_str())
+                    && log_field(line, "target") == Some(target.as_str())
+                    && log_field(line, "target_generation") == Some(target_generation.as_str())
+                    && log_field(line, "command_id") == Some(command.as_str())
+                    && log_field(line, "ordinal") == Some(ordinal_id.as_str())
+            }),
+            "committed PvP installation",
         )?;
-        if *sequence <= victim_sequence {
-            return Err(format!(
-                "step 3 hit mismatch attack={attack:?} victim={victim} swing={ordinal} victim_sequence={sequence} committed_loss={damage} observed_loss={observed_loss}",
-            ).into());
+        let revision = logged_number::<u64>(proof, "revision")?;
+        let revision_id = revision.to_string();
+        let published = one_record(
+            pvp_log.lines().filter(|line| {
+                log_field(line, "event") == Some("actor_vitals_published")
+                    && log_field(line, "victim_session") == Some(victim_session.as_str())
+                    && log_field(line, "revision") == Some(revision_id.as_str())
+            }),
+            "victim vitals publication",
+        )?;
+        let sequence = logged_number(published, "sequence")?;
+        let hp_before = logged_number::<u32>(proof, "hp_before")?;
+        let hp_after = logged_number::<u32>(proof, "hp_after")?;
+        if hp_before.checked_sub(hp_after) != u32::try_from(*damage).ok()
+            || logged_number::<u32>(published, "hp")? != hp_after
+        {
+            return Err(
+                format!("S02 receipt {ordinal} disagrees with {proof} / {published}").into(),
+            );
         }
-        victim_sequence = *sequence;
+        let expected = (
+            sequence,
+            logged_number(proof, "before_revision")?,
+            revision,
+            hp_before,
+            hp_after,
+        );
+        require_observed_hit(expected, &observed_hits, victim_sequence)?;
+        installed.push(ServerDamageEvidence {
+            key: DamageKey {
+                target: b_ref,
+                command_id: attack.command_id,
+                server_sequence: sequence,
+            },
+            value: DamageValue::Hit(u64::try_from(*damage)?),
+        });
         evidence(&format!(
-            "S02_DAMAGE attacker={attacker} victim={victim} victim_entity={b_ref:?} command_id={} command_server_sequence={} hit_sequence={ordinal} victim_server_sequence={sequence} committed_at={created_at:?} committed_loss={damage} observed_loss={observed_loss}",
-            attack.command_id, attack.result_server_sequence,
+            "S02_DAMAGE {proof} publication_sequence={sequence} committed_at={created_at:?} committed_loss={damage}"
         ));
+    }
+    for (sequence, _, _, before, after) in &observed_hits {
+        harness_support::server_damage_oracle(
+            DamageKey {
+                target: b_ref,
+                command_id: attack.command_id,
+                server_sequence: *sequence,
+            },
+            DamageValue::Hit(u64::from(
+                before
+                    .checked_sub(*after)
+                    .ok_or("S02 unexpected victim heal during attack")?,
+            )),
+            &installed,
+        )?;
     }
     row.pass(
         "aggression-white-skull",
@@ -1219,9 +1376,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     );
 
     // Observe the served aggression and skull expiry before sending another Accept.
-    let (situation, duration_us, last_hit, expires): (i64, i64, String, String) = sqlx::query_as(
+    let (situation, duration_us, last_hit, expires, expires_us): (i64, i64, String, String, i64) = sqlx::query_as(
         "SELECT situation_id, (EXTRACT(EPOCH FROM (until_at - hit.created_at)) * 1000000)::bigint,
-                hit.created_at::text, until_at::text
+                hit.created_at::text, until_at::text, (extract(epoch FROM until_at)*1000000)::bigint
            FROM game_character_pvp_aggression
            CROSS JOIN LATERAL (
                 SELECT max(created_at) AS created_at FROM game_character_pvp_harm
@@ -1254,15 +1411,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     } else {
         None
     };
-    let active = pvp_status(&mut a).await?;
-    if active.skull != 3
-        || active.situations.len() != 1
-        || active.situations[0].incoming
-        || active.situations[0].situation_id != expected_situation
-    {
-        return Err(
-            format!("step 5 expected one outgoing white-skull situation: {active:?}").into(),
-        );
+    let (active, sampled_us) = pvp_status(&mut a).await?;
+    if require_pvp_clock(&active, expected_situation, expires_us, sampled_us)? {
+        return Err("S02 expected active combat lock before attempting logout".into());
     }
     let locked_session = a.join_snapshot().game_session_id;
     let before_refusal = active_logout_lease(&mut database, locked_session.as_bytes()).await?;
@@ -1284,18 +1435,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     verdict::Harness::global().bounded_wait(deadline, "PvP aggression expiry");
     loop {
         pump(&mut a, &mut b).await?;
-        let status = pvp_status(&mut a).await?;
-        if status.skull == 0 && status.situations.is_empty() {
-            let expired: bool = sqlx::query_scalar(
-                "SELECT until_at <= clock_timestamp() FROM game_character_pvp_aggression
-                  WHERE situation_id=$1",
-            )
-            .bind(situation)
-            .fetch_one(&mut database)
-            .await?;
-            if !expired {
-                return Err("step 5 served aggression ended before its committed expiry".into());
-            }
+        let (status, sampled_us) = pvp_status(&mut a).await?;
+        if require_pvp_clock(&status, expected_situation, expires_us, sampled_us)? {
             break;
         }
         if tokio::time::Instant::now() >= deadline {
@@ -1318,7 +1459,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     require_icons(&ai, member_icons)?;
     require_icons(&bi, member_icons)?;
     let protected_attack =
-        assert_party_protection(&mut a, &mut b, b_ref, clients, &mut database).await?;
+        assert_party_protection(&mut a, &mut b, b_ref, member_icons, clients, &mut database)
+            .await?;
     row.pass("join-party-exemption", (ai, bi, protected_attack));
 
     let sessions = (
@@ -1413,6 +1555,75 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn same_amount_unrelated_damage_cannot_supply_the_committed_vitals_frame() {
+        let publication = (16, 5, 6, 100, 99);
+        assert!(require_observed_hit(publication, &[publication], 15).is_ok());
+        assert!(require_observed_hit(publication, &[(17, 6, 7, 100, 99)], 15).is_err());
+        assert!(require_observed_hit(publication, &[publication], 16).is_err());
+    }
+
+    #[test]
+    fn served_timer_rejects_one_ms_or_neutral_before_its_server_deadline() {
+        use party_skull::{PvpSituation, PvpStatus};
+        let mut status = PvpStatus {
+            points_milli: [0; 3],
+            red_limits_milli: [0; 3],
+            black_limits_milli: [0; 3],
+            skull: 3,
+            remaining_ms: 1,
+            situations: vec![PvpSituation {
+                situation_id: Some(8),
+                incoming: false,
+                remaining_ms: 1,
+            }],
+        };
+        assert!(require_pvp_clock(&status, Some(8), 60_000_000, 30_000_000).is_err());
+        status.remaining_ms = 30_000;
+        status.situations[0].remaining_ms = 30_000;
+        assert!(matches!(
+            require_pvp_clock(&status, Some(8), 60_000_000, 30_000_000),
+            Ok(false)
+        ));
+        status.remaining_ms = 0;
+        status.skull = 0;
+        status.situations.clear();
+        assert!(require_pvp_clock(&status, Some(8), 60_000_000, 59_999_999).is_err());
+        assert!(matches!(
+            require_pvp_clock(&status, Some(8), 60_000_000, 60_000_000),
+            Ok(true)
+        ));
+    }
+
+    #[test]
+    fn post_protection_skull_check_rejects_white_skull_on_the_exact_leader() {
+        let leader = EntityRef {
+            identity: [1; 16],
+            generation: 2,
+        };
+        let peer = EntityRef {
+            identity: [2; 16],
+            generation: 2,
+        };
+        let expected = [(leader, 4, 0), (peer, 3, 0)];
+        let mut icons = [
+            party_skull::PartyIcon {
+                entity: leader,
+                shield: 4,
+                skull: 0,
+            },
+            party_skull::PartyIcon {
+                entity: peer,
+                shield: 3,
+                skull: 0,
+            },
+        ];
+        assert!(require_icons(&icons, expected).is_ok());
+        icons[0].skull = 3;
+        assert!(require_icons(&icons, expected).is_err());
+    }
+
     #[test]
     fn blocked_empty_landing_cannot_be_recovered() {
         let landing = TilePos {

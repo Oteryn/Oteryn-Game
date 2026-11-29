@@ -490,10 +490,19 @@ async fn capacity_negotiation_requires_the_admission_frame() -> TestResult {
 #[test]
 fn recovery_evidence_requires_the_exact_session_and_event() {
     let line = "trace=abcd-12 event=logout_fence_recovered detail=\"session=specific\"";
-    assert_eq!(logout_recovery_trace(line, "specific"), Some("abcd-12"));
-    assert_eq!(logout_recovery_trace(line, "spec"), None);
+    let line = format!("{line} command_id=50");
     assert_eq!(
-        logout_recovery_trace("trace=abcd event=other session=specific", "specific"),
+        logout_recovery_trace(&line, "specific", "50"),
+        Some("abcd-12")
+    );
+    assert_eq!(logout_recovery_trace(&line, "spec", "50"), None);
+    assert_eq!(logout_recovery_trace(&line, "specific", "5"), None);
+    assert_eq!(
+        logout_recovery_trace(
+            "trace=abcd event=other session=specific command_id=50",
+            "specific",
+            "50"
+        ),
         None
     );
 }

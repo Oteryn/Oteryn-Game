@@ -340,7 +340,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Ok(false);
         };
-        let Ok(lease) = runtime.bound_attacker_lease(target, *target_session) else {
+        let target_session = *target_session;
+        let Ok(lease) = runtime.bound_attacker_lease(target, target_session) else {
             return Ok(false);
         };
         // A busy holder happens before there is a physical reservation or an unresolved write.
@@ -485,7 +486,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(false);
         };
         let hit = window.install();
-        Ok(install_owner_batch(runtime, states, hit.physical, Some(hit.player), checked).applied)
+        let source_session = hit.batch.command.game_session_id();
+        let command_id = hit.batch.command.command_id().get();
+        let before = cfg!(feature = "qualification-clock")
+            .then(|| super::actor_spell::observe_vitals(runtime, states, target, target_session))
+            .flatten();
+        let applied =
+            install_owner_batch(runtime, states, hit.physical, Some(hit.player), checked).applied;
+        if applied
+            && let Some((before_revision, before)) = before
+            && let Some((revision, after)) =
+                super::actor_spell::observe_vitals(runtime, states, target, target_session)
+            && after.health < before.health
+        {
+            super::operator_event(&format!(
+                "event=pvp_hit_installed source_session={} victim_session={} target={} target_generation={} command_id={command_id} ordinal={ordinal} before_revision={before_revision} revision={revision} hp_before={} hp_after={}",
+                super::format_connection_trace(*source_session.as_bytes()),
+                super::format_connection_trace(*target_session.as_bytes()),
+                super::format_connection_trace(target.placement_identity()),
+                target.actor_local_generation(),
+                before.health,
+                after.health,
+            ));
+        }
+        Ok(applied)
     }
 
     pub(super) async fn resolve_pvp_hit(&self, permit: &mut SpellLanePermit, hit: PendingPvpHit) {

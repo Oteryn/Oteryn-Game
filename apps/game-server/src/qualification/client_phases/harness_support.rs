@@ -64,24 +64,27 @@ pub(super) async fn asserted_logout(
         }
         client.session_mut().finish_logout(outcome, Duration::from_secs(5)).await?;
         super::evidence(&format!("ASSERTED_LOGOUT session={session:?} command_id={} server_sequence={} tls=close_notify release=observed", outcome.command_id, outcome.result_server_sequence));
-        if let Some(path) = std::env::var_os("NODE_BOOT_ASSERTED_LOGOUT_LOG").filter(|path| !path.is_empty()) {
-            use tokio::io::AsyncBufReadExt;
-            let mut lines = tokio::io::BufReader::new(tokio::fs::File::open(path).await?).lines();
-            let session = super::uuid_text(session.as_bytes());
-            while let Some(line) = lines.next_line().await? {
-                if let Some(trace) = logout_recovery_trace(&line, &session) {
-                    super::evidence(&format!("ASSERTED_LOGOUT_RECOVERY event=logout_fence_recovered session={session} trace={trace}"));
-                    break;
-                }
+        let session = super::uuid_text(session.as_bytes());
+        let command_id = outcome.command_id.to_string();
+        for variable in ["NODE_BOOT_ASSERTED_LOGOUT_LOG", "NODE_BOOT_PVP_LOG"] {
+            let Some(path) = std::env::var_os(variable).filter(|path| !path.is_empty()) else { continue };
+            let log = match tokio::fs::read_to_string(path).await {
+                Ok(log) => log,
+                Err(error) if variable == "NODE_BOOT_PVP_LOG" && error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(error.into()),
+            };
+            for line in log.lines().filter(|line| logout_recovery_trace(line, &session, &command_id).is_some()) {
+                super::evidence(&format!("ASSERTED_LOGOUT_RECOVERY {line}"));
             }
         }
         Ok(outcome)
     }).await
 }
 
-fn logout_recovery_trace<'a>(line: &'a str, session: &str) -> Option<&'a str> {
+fn logout_recovery_trace<'a>(line: &'a str, session: &str, command: &str) -> Option<&'a str> {
     let fields = || line.split(|ch: char| ch.is_ascii_whitespace() || ch == '"');
     if !fields().any(|word| word == "event=logout_fence_recovered")
+        || !fields().any(|word| word.strip_prefix("command_id=") == Some(command))
         || !fields().any(|word| {
             word.strip_prefix("session=")
                 .or_else(|| word.strip_prefix("game_session_id="))

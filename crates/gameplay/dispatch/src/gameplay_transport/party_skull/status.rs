@@ -78,7 +78,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let observer = crate::durability::admission_journal::party_target_binding::current_colocated_party_character_for_scope_in_transaction(&mut tx, owner.root, &authority, runtime, actor, admitted.game_session_id).await.map_err(|_| unavailable())?.ok_or_else(unavailable)?;
                 let connection = crate::durability::admission_journal::party_target_binding::read_connection_generation_for_share_in_transaction(&mut tx, admitted.game_session_id).await?;
                 if connection != admitted.continuity.connection_generation.to_string() { return Err(unavailable()); }
-                let row = sqlx::query("SELECT COALESCE(sum(points_milli) FILTER (WHERE committed_at > transaction_timestamp()-interval '24 hours'),0)::bigint AS daily, COALESCE(sum(points_milli) FILTER (WHERE committed_at > transaction_timestamp()-interval '168 hours'),0)::bigint AS weekly, COALESCE(sum(points_milli),0)::bigint AS monthly FROM game_character_unjustified_points WHERE character_id=encode($1,'hex')::uuid AND committed_at > transaction_timestamp()-interval '720 hours' AND committed_at <= transaction_timestamp()")
+                let row = sqlx::query("SELECT COALESCE(sum(points_milli) FILTER (WHERE committed_at > transaction_timestamp()-interval '24 hours'),0)::bigint AS daily, COALESCE(sum(points_milli) FILTER (WHERE committed_at > transaction_timestamp()-interval '168 hours'),0)::bigint AS weekly, COALESCE(sum(points_milli),0)::bigint AS monthly, (extract(epoch FROM transaction_timestamp())*1000000)::bigint AS sampled_us FROM game_character_unjustified_points WHERE character_id=encode($1,'hex')::uuid AND committed_at > transaction_timestamp()-interval '720 hours' AND committed_at <= transaction_timestamp()")
                     .bind(observer.as_slice()).fetch_one(&mut *tx).await?;
                 let points_milli = [row.try_get::<i64,_>("daily")?, row.try_get::<i64,_>("weekly")?, row.try_get::<i64,_>("monthly")?].map(u64::try_from);
                 let [daily, weekly, monthly] = points_milli;
@@ -103,7 +103,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 })).collect::<Result<Vec<_>, DurabilityError>>()?;
                 let status = PvpStatus {points_milli, red_limits_milli: RED_THRESHOLDS_MILLI, black_limits_milli: BLACK_THRESHOLDS_MILLI, skull, remaining_ms, situations};
                 status.encode().map_err(|_| unavailable())?;
+                let sampled_us: i64 = row.try_get("sampled_us")?;
                 tx.commit().await?;
+                if cfg!(feature = "qualification-clock") {
+                    super::super::operator_event(&format!(
+                    "event=pvp_status_sample game_session_id={} sampled_us={sampled_us}",
+                    super::super::format_connection_trace(*admitted.game_session_id.as_bytes()),
+                ));
+                }
                 Ok(status)
             })
         }).await

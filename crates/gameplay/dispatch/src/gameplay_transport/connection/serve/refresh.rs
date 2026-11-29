@@ -58,6 +58,15 @@ where
     if write_frame(stream, &delta).await.is_err() {
         return Err(ServeEnd::Disconnected);
     }
+    if cfg!(feature = "qualification-clock") {
+        crate::gameplay_transport::operator_event(&format!(
+            "event=actor_vitals_published victim_session={} revision={to} sequence={delta_sequence} hp={}",
+            crate::gameplay_transport::format_connection_trace(
+                *session.admitted.game_session_id.as_bytes()
+            ),
+            value.health,
+        ));
+    }
     session.admitted.continuity.vitals_revision = to;
     inventory_capacity::reread_after_vitals(session, &value);
     Ok(())

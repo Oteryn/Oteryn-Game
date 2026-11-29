@@ -14,15 +14,16 @@ use super::{
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::{ExactActorRef, GameSessionId, GameSessionState};
 tokio::task_local! {
-    static LOGOUT_COMMAND: (u64, u64);
+    static LOGOUT_COMMAND: (GameSessionId, u64, u64);
 }
 
 pub(super) fn with_logout_command<F: std::future::Future>(
+    session: GameSessionId,
     session_gen: u64,
     command_id: u64,
     future: F,
 ) -> impl std::future::Future<Output = F::Output> {
-    LOGOUT_COMMAND.scope((session_gen, command_id), future)
+    LOGOUT_COMMAND.scope((session, session_gen, command_id), future)
 }
 
 /// What the connection does after one logout command.
@@ -538,6 +539,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 /// One stage of the wire command, even if its deadline is shared with earlier stages.
 pub(super) struct LogoutFenceWait {
     stage: &'static str,
+    session: GameSessionId,
     session_gen: u64,
     command_id: u64,
     bound_ms: u128,
@@ -568,9 +570,11 @@ impl LogoutFenceWait {
     }
 
     fn new(stage: &'static str, bound: impl FnOnce() -> Duration) -> Option<Self> {
-        let (session_gen, command_id) = LOGOUT_COMMAND.try_with(|command| *command).ok()?;
+        let (session, session_gen, command_id) =
+            LOGOUT_COMMAND.try_with(|command| *command).ok()?;
         Some(Self {
             stage,
+            session,
             session_gen,
             command_id,
             bound_ms: bound().as_nanos().div_ceil(1_000_000),
@@ -714,6 +718,10 @@ impl LogoutFenceWait {
         let line = line
             .trace(trace.as_deref().unwrap_or("unknown"))
             .session_gen(self.session_gen)
+            .field(
+                "game_session_id",
+                FieldValue::Owned(super::format_connection_trace(*self.session.as_bytes())),
+            )
             .field("command_id", FieldValue::U64(self.command_id))
             .field("stage", FieldValue::Token(self.stage))
             .field("waited_ms", FieldValue::U64(self.waited.as_millis() as u64))
