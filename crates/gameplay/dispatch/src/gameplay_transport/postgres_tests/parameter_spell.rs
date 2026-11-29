@@ -31,6 +31,14 @@ fn parameter_spell_action_bar_named_target_real_session_postgres() -> TestResult
 }
 
 #[test]
+fn parameter_spell_unsaved_party_preferences_real_dispatch_postgres() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    scenario(super::parameter_spell_fixtures::UNSAVED_PARTY_CASE)
+}
+
+#[test]
 fn spell_cast_with_active_cooldown_releases_on_one_logout_postgres() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());

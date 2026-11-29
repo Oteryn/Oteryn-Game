@@ -1,4 +1,5 @@
 //! The shared frozen one-item retirement workflow for both admitted causes.
+use crate::durability::db::commit_semantic_read;
 use super::*;
 #[cfg(any(test, feature = "test-support"))]
 use crate::durability::world_reset::test_support::{RetirementPhase, RetirementProbe};
@@ -442,7 +443,7 @@ impl DurabilityRoot {
                         return Ok(Err(DecayRetireError::AuthorityRejected));
                     }
                     let Some(row) = load_receipt(&mut tx, step.item_instance_id).await? else {
-                        commit_semantic_transaction(tx, deadline).await?;
+                        commit_semantic_read(tx, deadline).await?;
                         return Ok(Ok(None));
                     };
                     let committed = decode_receipt(&row)?;
@@ -451,7 +452,7 @@ impl DurabilityRoot {
                     {
                         return Ok(Err(DecayRetireError::ConflictingCause));
                     }
-                    commit_semantic_transaction(tx, deadline).await?;
+                    commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(Some(committed)))
                 })
             })
@@ -497,7 +498,8 @@ impl DurabilityRoot {
                     .fetch_one(&mut *tx)
                     .await?;
                     let rows = sqlx::query(
-                        "SELECT g.item_instance_id::text, r.materialized_at, game_corpse_retirement_deadline(g.item_instance_id) AS deadline, i.definition_family, i.definition_production_key, i.definition_revision_ref \
+                        "SELECT g.item_instance_id::text, r.materialized_at, game_corpse_retirement_deadline(g.item_instance_id) AS deadline, i.definition_family, i.definition_production_key, i.definition_revision_ref, \
+                                CASE WHEN game_item_loop_drop_ref(g.corpse_ref) THEN g.spatial_position END AS relocated_position \
                            FROM game_item_ground_locations g \
                            JOIN game_item_mint_receipts r ON r.item_instance_id = g.item_instance_id \
                            JOIN game_item_instances i ON i.item_instance_id = g.item_instance_id \
@@ -526,18 +528,32 @@ impl DurabilityRoot {
                             row.try_get("materialized_at")?;
                         let materialized_at_unix_ms =
                             materialized_at_unix_ms.ok_or(DurabilityError::InvalidStoredState)?;
+                        let key: String = row.try_get("definition_production_key")?;
+                        let relocated_position = if crate::durability::item_loop_move::rat_drag_stage(&key) {
+                            row.try_get::<Option<Vec<u8>>, _>("relocated_position")?
+                                .map(|bytes| {
+                                    let cell = crate::durability::spell_items_abi::decode_ground_cell(&bytes)
+                                        .map_err(|_| DurabilityError::InvalidStoredState)?;
+                                    let floor = i16::try_from(cell.z).map_err(|_| DurabilityError::InvalidStoredState)?;
+                                    Ok::<_, DurabilityError>(crate::foundation::MovementLocalPosition { x: cell.x, y: cell.y, floor })
+                                })
+                                .transpose()?
+                        } else {
+                            None
+                        };
                         corpses.push(CorpseDecayDeadline {
                             corpse_item_instance_id: uuid_text(row.try_get("item_instance_id")?)?,
                             definition: super::super::item_mint::TypedDefinitionRef {
                                 family: row.try_get("definition_family")?,
-                                production_key: row.try_get("definition_production_key")?,
+                                production_key: key,
                                 revision_ref: row.try_get("definition_revision_ref")?,
                             },
                             materialized_at_unix_ms,
+                            relocated_position,
                             decay_at_unix_ms: row.try_get("deadline")?,
                         });
                     }
-                    commit_semantic_transaction(tx, deadline).await?;
+                    commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(CorpseDecaySchedule {
                         database_now_unix_ms,
                         corpses,
@@ -548,8 +564,8 @@ impl DurabilityRoot {
     }
 
     /// Drain one decayed corpse from durable state alone: one step per entry
-    /// still live in its container (in ordinal order, each its own freeze and
-    /// commit), then the corpse's own step. An entry that is no longer in the
+    /// still live below it (contents before their containers, each with its
+    /// own freeze and commit), then the corpse's own step. An entry that is no longer in the
     /// corpse by the time its step runs (picked up) is skipped, never retired.
     /// Resuming after a partial drain simply finds fewer live entries.
     pub async fn retire_decayed_corpse(
@@ -571,16 +587,17 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
+                    let bound = oteryn_gameplay_items::loot_plan::COMBAT01_LOOT_PLAN_ITEMS_MAX;
                     let rows = sqlx::query(
-                        "SELECT item_instance_id::text FROM game_item_corpse_container_entries \
-                          WHERE parent_item_instance_id = encode($1,'hex')::uuid \
-                          ORDER BY placement_ordinal LIMIT $2",
+                        "SELECT item::text AS item_instance_id
+                         FROM game_corpse_loot_postorder(encode($1,'hex')::uuid,$2)
+                         ORDER BY visit_ordinal",
                     )
                     .bind(corpse_item_instance_id.as_slice())
-                    .bind(i64::try_from(CORPSE_CONTAINER_ENTRIES_MAX + 1).unwrap_or(i64::MAX))
+                    .bind(i32::try_from(bound + 1).map_err(|_| DurabilityError::InvalidStoredState)?)
                     .fetch_all(&mut *tx)
                     .await?;
-                    if rows.len() > CORPSE_CONTAINER_ENTRIES_MAX {
+                    if rows.len() > bound {
                         return Err(DurabilityError::InvalidStoredState);
                     }
                     let entries = rows

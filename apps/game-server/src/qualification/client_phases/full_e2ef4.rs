@@ -2,6 +2,7 @@
 //! No fixture provisioning, SQL mutations, clock overrides or invented wire handles.
 use super::*;
 use oteryn_dev_client::{DevClientSession, EntityRef};
+use std::collections::BTreeSet;
 
 use verdict::Row;
 
@@ -90,6 +91,7 @@ pub(super) async fn run(
     world: &BundleWorld,
     npcs: &oteryn_world_bundle::npc::Table,
     spawns: &oteryn_world_bundle::spawn::Table,
+    s01_only: bool,
 ) {
     // Each row reports even when another row has missing content or a refused command.
     // Socket waits are bounded; a timed-out session is not evidence of server absence.
@@ -169,6 +171,10 @@ pub(super) async fn run(
             };
             finish_row(client, row, result).await;
         }};
+    }
+    if s01_only {
+        row!(travel town, "S01", S01, party, clients, world, spawns);
+        return;
     }
     {
         let mut row = Row::new("E2EF4", "E01", E01)
@@ -1583,19 +1589,22 @@ async fn party(
             .ok_or("shared-xp-split: no leader attack route from the Party formation")?;
             keep_alive(&mut peer, s01_walk(client, world, "leader-to-rat", &path)).await?;
             let first = tile(client.world_spatial().actor_position)?;
-            let mut rats = client.world_entities()
-                .ok_or("shared-xp-split: live entity view missing")?
-                .iter()
-                .filter(|entity| entity.kind == oteryn_dev_client::EntityKind::Creature
-                    && entity.display_name.as_ref().and_then(|name| name.as_str().ok()) == Some("Rat"))
-                .filter_map(|entity| {
-                    let position = tile(entity.position).ok()?;
-                    s01_attack_tile(world, first, position).then_some((entity.entity, position))
-                });
-            let (target, rat) = rats.next().ok_or("shared-xp-split: planned attack tile has no adjacent live Rat")?;
-            if rats.next().is_some() {
-                return Err("shared-xp-split: planned attack tile has multiple adjacent live Rats".into());
-            }
+            let (target, rat) = {
+                let mut rats = client.world_entities()
+                    .ok_or("shared-xp-split: live entity view missing")?
+                    .iter()
+                    .filter(|entity| entity.kind == oteryn_dev_client::EntityKind::Creature
+                        && entity.display_name.as_ref().and_then(|name| name.as_str().ok()) == Some("Rat"))
+                    .filter_map(|entity| {
+                        let position = tile(entity.position).ok()?;
+                        s01_attack_tile(world, first, position).then_some((entity.entity, position))
+                    });
+                let target = rats.next().ok_or("shared-xp-split: planned attack tile has no adjacent live Rat")?;
+                if rats.next().is_some() {
+                    return Err("shared-xp-split: planned attack tile has multiple adjacent live Rats".into());
+                }
+                target
+            };
             let path = route_avoiding(world, peer_start, |at| s01_attack_tile(world, at, rat),
                 |at| at != first && at != rat,
             ).ok_or("shared-xp-split: no second attack route around the leader and Rat")?;
@@ -1698,7 +1707,8 @@ async fn logout_peer(
         .tile(tile(position)?.x, tile(position)?.y, tile(position)?.floor)
         .is_some_and(|t| t.protection_zone())
     {
-        let (_, cleanup, attempts, busy_timed_out) = super::fixture_logout_retrying_busy(&mut peer).await?;
+        let (_, cleanup, attempts, busy_timed_out) =
+            super::fixture_logout_retrying_busy(&mut peer).await?;
         return Err(format!("logout peer is not on authored PZ tile: cleanup={cleanup}; attempts={attempts}; busy_timed_out={busy_timed_out}").into());
     }
     let session = peer.join_snapshot().game_session_id;

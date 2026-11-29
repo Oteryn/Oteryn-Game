@@ -34,6 +34,7 @@ where
     let current = authority
         .observe_vitals(session.actor, session.admitted.game_session_id)
         .await;
+    cooldowns::refresh(stream, authority, session).await?;
     let Some((to, value)) = current
         .filter(|(observed_revision, _)| {
             *observed_revision > session.admitted.continuity.vitals_revision
@@ -51,15 +52,12 @@ where
         to,
         &value,
     ) else {
-        return Err(command::disconnected("refresh.serene.vitals_delta", "none"));
+        return Err(ServeEnd::Disconnected);
     };
     session.sequence = delta_sequence;
     session.admitted.continuity.server_sequence = session.sequence;
-    if let Err(error) = write_frame(stream, &delta).await {
-        return Err(command::disconnected(
-            "refresh.serene.write_vitals",
-            format_args!("{:?}", error.kind()),
-        ));
+    if write_frame(stream, &delta).await.is_err() {
+        return Err(ServeEnd::Disconnected);
     }
     session.admitted.continuity.vitals_revision = to;
     inventory_capacity::reread_after_vitals(session, &value);
@@ -87,26 +85,21 @@ where
             state.version(),
         )
         .await;
-    let changed = state
-        .refresh(&mut session.admitted.continuity.quest_log, observation)
-        .map_err(|error| {
-            command::disconnected("refresh.quest_log.refresh_state", format_args!("{error:?}"))
-        })?;
+    let Ok(changed) = state.refresh(&mut session.admitted.continuity.quest_log, observation) else {
+        return Err(ServeEnd::Disconnected);
+    };
     let Some(domain) = changed else {
         return Ok(());
     };
     let Some((delta_sequence, frame)) =
         quest_log_delta(session.generation, session.sequence, &domain)
     else {
-        return Err(command::disconnected("refresh.quest_log.delta", "none"));
+        return Err(ServeEnd::Disconnected);
     };
     session.sequence = delta_sequence;
     session.admitted.continuity.server_sequence = session.sequence;
-    if let Err(error) = write_frame(stream, &frame).await {
-        return Err(command::disconnected(
-            "refresh.quest_log.write_delta",
-            format_args!("{:?}", error.kind()),
-        ));
+    if write_frame(stream, &frame).await.is_err() {
+        return Err(ServeEnd::Disconnected);
     }
     Ok(())
 }
@@ -125,11 +118,11 @@ where
             let revision = session
                 .cast_chat_revision
                 .checked_add(1)
-                .ok_or_else(|| command::disconnected("refresh.chat.cast_revision", "none"))?;
+                .ok_or(ServeEnd::Disconnected)?;
             let sequence = session
                 .sequence
                 .checked_add(1)
-                .ok_or_else(|| command::disconnected("refresh.chat.cast_sequence", "none"))?;
+                .ok_or(ServeEnd::Disconnected)?;
             let frame = encode_state_delta(
                 session.generation,
                 sequence,
@@ -139,15 +132,10 @@ where
                 delta_type,
                 &payload,
             )
-            .map_err(|error| {
-                command::disconnected("refresh.chat.encode_cast_delta", format_args!("{error:?}"))
-            })?;
-            write_frame(stream, &frame).await.map_err(|error| {
-                command::disconnected(
-                    "refresh.chat.write_cast_delta",
-                    format_args!("{:?}", error.kind()),
-                )
-            })?;
+            .map_err(|_| ServeEnd::Disconnected)?;
+            write_frame(stream, &frame)
+                .await
+                .map_err(|_| ServeEnd::Disconnected)?;
             session.sequence = sequence;
             session.admitted.continuity.server_sequence = sequence;
             session.cast_chat_revision = revision;
@@ -174,9 +162,7 @@ where
             .selected_capabilities
             .contains(line_extended::CAPABILITY_CHAT_LINE_SEQUENCE_V1)
         {
-            let payload = encode_chat_line(&line).map_err(|error| {
-                command::disconnected("refresh.chat.encode_chat_line", format_args!("{error:?}"))
-            })?;
+            let payload = encode_chat_line(&line).map_err(|_| ServeEnd::Disconnected)?;
             write_line(stream, session, payload).await?;
         } else {
             let Some((delta_sequence, frame, chat_revision)) = chat_line_delta(
@@ -185,16 +171,13 @@ where
                 session.admitted.continuity.chat_revision,
                 &line,
             ) else {
-                return Err(command::disconnected("refresh.chat.chat_delta", "none"));
+                return Err(ServeEnd::Disconnected);
             };
             session.sequence = delta_sequence;
             session.admitted.continuity.server_sequence = session.sequence;
             session.admitted.continuity.chat_revision = chat_revision;
-            if let Err(error) = write_frame(stream, &frame).await {
-                return Err(command::disconnected(
-                    "refresh.chat.write_chat_delta",
-                    format_args!("{:?}", error.kind()),
-                ));
+            if write_frame(stream, &frame).await.is_err() {
+                return Err(ServeEnd::Disconnected);
             }
         }
         if session.selected_capabilities.contains(290) {
@@ -229,13 +212,9 @@ where
             .continuity
             .chat_revision
             .checked_add(1)
-            .ok_or_else(|| command::disconnected("refresh.write_line.revision", "none"))?;
-        line_extended::append_line_sequence(&mut payload, line_sequence).map_err(|error| {
-            command::disconnected(
-                "refresh.write_line.line_sequence",
-                format_args!("{error:?}"),
-            )
-        })?;
+            .ok_or(ServeEnd::Disconnected)?;
+        line_extended::append_line_sequence(&mut payload, line_sequence)
+            .map_err(|_| ServeEnd::Disconnected)?;
     }
     let Some((delta_sequence, frame, chat_revision)) = chat_delta(
         session.generation,
@@ -244,16 +223,13 @@ where
         DELTA_TYPE_CHAT_LINE_V1,
         &payload,
     ) else {
-        return Err(command::disconnected("refresh.write_line.delta", "none"));
+        return Err(ServeEnd::Disconnected);
     };
     session.sequence = delta_sequence;
     session.admitted.continuity.server_sequence = session.sequence;
     session.admitted.continuity.chat_revision = chat_revision;
-    if let Err(error) = write_frame(stream, &frame).await {
-        return Err(command::disconnected(
-            "refresh.write_line.write_delta",
-            format_args!("{:?}", error.kind()),
-        ));
+    if write_frame(stream, &frame).await.is_err() {
+        return Err(ServeEnd::Disconnected);
     }
     Ok(())
 }
@@ -279,12 +255,8 @@ where
         let Some(echo) = authority.chat_private_echo_next(session.admitted).await else {
             break;
         };
-        let payload = line_extended::encode_private_echo(&echo).map_err(|error| {
-            command::disconnected(
-                "refresh.private_echoes.encode_echo",
-                format_args!("{error:?}"),
-            )
-        })?;
+        let payload =
+            line_extended::encode_private_echo(&echo).map_err(|_| ServeEnd::Disconnected)?;
         write_line(stream, session, payload).await?;
     }
     Ok(())
@@ -319,16 +291,13 @@ where
             player_typing::DELTA_TYPE_PLAYER_TYPING_V1,
             &payload,
         ) else {
-            return Err(command::disconnected("refresh.typing.delta", "none"));
+            return Err(ServeEnd::Disconnected);
         };
         session.sequence = sequence;
         session.admitted.continuity.server_sequence = sequence;
         session.admitted.continuity.chat_revision = revision;
-        if let Err(error) = write_frame(stream, &frame).await {
-            return Err(command::disconnected(
-                "refresh.typing.write_delta",
-                format_args!("{:?}", error.kind()),
-            ));
+        if write_frame(stream, &frame).await.is_err() {
+            return Err(ServeEnd::Disconnected);
         }
     }
     Ok(())
@@ -364,12 +333,8 @@ where
     let Some(list) = authority.chat_channel_list_bound(session.admitted).await else {
         return Ok(());
     };
-    let payload = private_channel::encode_channel_list(&list).map_err(|error| {
-        command::disconnected(
-            "refresh.channel_list.encode_list",
-            format_args!("{error:?}"),
-        )
-    })?;
+    let payload =
+        private_channel::encode_channel_list(&list).map_err(|_| ServeEnd::Disconnected)?;
     let Some((delta_sequence, frame, chat_revision)) = chat_delta(
         session.generation,
         session.sequence,
@@ -377,16 +342,13 @@ where
         private_channel::DELTA_TYPE_CHAT_CHANNEL_LIST_V1,
         &payload,
     ) else {
-        return Err(command::disconnected("refresh.channel_list.delta", "none"));
+        return Err(ServeEnd::Disconnected);
     };
     session.sequence = delta_sequence;
     session.admitted.continuity.server_sequence = session.sequence;
     session.admitted.continuity.chat_revision = chat_revision;
-    if let Err(error) = write_frame(stream, &frame).await {
-        return Err(command::disconnected(
-            "refresh.channel_list.write_delta",
-            format_args!("{:?}", error.kind()),
-        ));
+    if write_frame(stream, &frame).await.is_err() {
+        return Err(ServeEnd::Disconnected);
     }
     Ok(())
 }
@@ -408,12 +370,7 @@ where
         .await;
     if let Some((list, extension)) = list {
         let payload = private_channel_extended::encode_channel_list_extended(&list, &extension)
-            .map_err(|error| {
-                command::disconnected(
-                    "refresh.channel_list_extended.encode_list",
-                    format_args!("{error:?}"),
-                )
-            })?;
+            .map_err(|_| ServeEnd::Disconnected)?;
         let Some((delta_sequence, frame, chat_revision)) = chat_delta(
             session.generation,
             session.sequence,
@@ -421,28 +378,18 @@ where
             private_channel::DELTA_TYPE_CHAT_CHANNEL_LIST_V1,
             &payload,
         ) else {
-            return Err(command::disconnected(
-                "refresh.channel_list_extended.delta",
-                "none",
-            ));
+            return Err(ServeEnd::Disconnected);
         };
         session.sequence = delta_sequence;
         session.admitted.continuity.server_sequence = session.sequence;
         session.admitted.continuity.chat_revision = chat_revision;
-        if let Err(error) = write_frame(stream, &frame).await {
-            return Err(command::disconnected(
-                "refresh.channel_list_extended.write_delta",
-                format_args!("{:?}", error.kind()),
-            ));
+        if write_frame(stream, &frame).await.is_err() {
+            return Err(ServeEnd::Disconnected);
         }
     }
     for notice in notices {
-        let payload = line_extended::encode_channel_notice(&notice).map_err(|error| {
-            command::disconnected(
-                "refresh.channel_list_extended.encode_notice",
-                format_args!("{error:?}"),
-            )
-        })?;
+        let payload =
+            line_extended::encode_channel_notice(&notice).map_err(|_| ServeEnd::Disconnected)?;
         write_line(stream, session, payload).await?;
     }
     Ok(())
@@ -479,15 +426,12 @@ where
         &update,
         &mut session.npc_shown,
     ) else {
-        return Err(command::disconnected("refresh.npc.update_frames", "none"));
+        return Err(ServeEnd::Disconnected);
     };
     session.admitted.continuity.server_sequence = session.sequence;
     for frame in update_frames {
-        if let Err(error) = write_frame(stream, &frame).await {
-            return Err(command::disconnected(
-                "refresh.npc.write_update",
-                format_args!("{:?}", error.kind()),
-            ));
+        if write_frame(stream, &frame).await.is_err() {
+            return Err(ServeEnd::Disconnected);
         }
     }
     Ok(())
@@ -525,18 +469,15 @@ where
             .combat
             .delta(session.generation, session.sequence, state)
     else {
-        return Err(command::disconnected("refresh.combat.delta", "none"));
+        return Err(ServeEnd::Disconnected);
     };
     let Some((delta_sequence, frame)) = change else {
         return Ok(());
     };
     session.sequence = delta_sequence;
     session.admitted.continuity.server_sequence = session.sequence;
-    if let Err(error) = write_frame(stream, &frame).await {
-        return Err(command::disconnected(
-            "refresh.combat.write_delta",
-            format_args!("{:?}", error.kind()),
-        ));
+    if write_frame(stream, &frame).await.is_err() {
+        return Err(ServeEnd::Disconnected);
     }
     Ok(())
 }
@@ -598,12 +539,7 @@ where
     if authority
         .pending_activity_switch(session.admitted)
         .await
-        .map_err(|error| {
-            command::disconnected(
-                "refresh.chase.pending_activity_switch",
-                format_args!("{error:?}"),
-            )
-        })?
+        .map_err(|_| ServeEnd::Disconnected)?
         .is_some()
     {
         return Ok(());
@@ -629,7 +565,7 @@ where
     .await
     .is_none()
     {
-        return Err(command::disconnected("refresh.chase.relocation", "none"));
+        return Err(ServeEnd::Disconnected);
     }
     let now = tokio::time::Instant::now();
     session.chase_due = Some(session.pacer.wait_until(now).unwrap_or(now));
@@ -685,10 +621,10 @@ where
 {
     sounds(stream, authority, session).await?;
     *step = "inventory_pending";
-    let inventory_refresh_pending = session
-        .item_view
-        .as_ref()
-        .is_some_and(|view| view.inventory_refresh_pending);
+    let item_deadline_epoch = authority.item_deadline_epoch();
+    let inventory_refresh_pending = session.item_view.as_ref().is_some_and(|view| {
+        view.inventory_refresh_pending || view.item_deadline_epoch != item_deadline_epoch
+    });
     super::native_cues::refresh(stream, authority, session).await?;
     if let Some(view) = session.item_view.as_mut()
         && inventory_refresh_pending
@@ -703,9 +639,9 @@ where
             &mut session.sequence,
         )
         .await
-        .ok_or_else(|| {
-            command::disconnected("refresh.visibility_inner.container_refresh", "none")
-        })?;
+        .ok_or(ServeEnd::Disconnected)?;
+        // The refresh retains its pending flag if the inventory projection is unavailable.
+        view.item_deadline_epoch = item_deadline_epoch;
     }
     *step = "newhaven_inventory";
     refresh_newhaven_inventory(
@@ -718,7 +654,7 @@ where
         &mut session.sequence,
     )
     .await
-    .ok_or_else(|| command::disconnected("refresh.visibility_inner.spatial_refresh", "none"))?;
+    .ok_or(ServeEnd::Disconnected)?;
     *step = "player_trade";
     player_trade::refresh(stream, authority, session).await?;
     *step = "cyclopedia_tracker";
@@ -742,26 +678,16 @@ where
             view,
         )
         .await
-        .map_err(|error| {
-            command::disconnected(
-                "refresh.visibility_inner.browse_refresh",
-                format_args!("{error:?}"),
-            )
-        })?;
+        .map_err(|_| ServeEnd::Disconnected)?;
         session.admitted.continuity.item_view = view.continuity();
         if let Some(delta) = refreshed {
             let (sequence, frame) = item_view_delta(session.generation, session.sequence, &delta)
-                .ok_or_else(|| {
-                command::disconnected("refresh.visibility_inner.browse_delta", "none")
-            })?;
+                .ok_or(ServeEnd::Disconnected)?;
             session.sequence = sequence;
             session.admitted.continuity.server_sequence = sequence;
-            write_frame(stream, &frame).await.map_err(|error| {
-                command::disconnected(
-                    "refresh.visibility_inner.write_browse_delta",
-                    format_args!("{:?}", error.kind()),
-                )
-            })?;
+            write_frame(stream, &frame)
+                .await
+                .map_err(|_| ServeEnd::Disconnected)?;
         }
     }
     // VIS-3: entities that moved, entered or left without this actor's step.
@@ -792,12 +718,7 @@ where
             .await
         }
         Err(AdmissionRefusal::Unavailable) => Err(ObservationError::HolderBusy),
-        Err(error) => {
-            return Err(command::disconnected(
-                "refresh.visibility_inner.world_map_owner",
-                format_args!("{error:?}"),
-            ));
-        }
+        Err(_) => return Err(ServeEnd::Disconnected),
     };
     match projection {
         Ok((to_sequence, to_revision)) => {
@@ -813,22 +734,18 @@ where
             if let (Some(view), Some(items)) =
                 (session.world_map.as_mut(), session.item_view.as_mut())
             {
-                let update = match authority
-                    .refresh_world_map(session.actor, view, items)
-                    .await
-                {
-                    Some(Ok(update)) => {
-                        encode_world_map_update(session.generation, session.sequence, update)
-                    }
-                    Some(Err(MapViewError::HolderBusy)) => Some(None),
-                    _ => None,
-                };
+                let update = world_map_frames(
+                    authority,
+                    session.actor,
+                    session.generation,
+                    session.sequence,
+                    view,
+                    items,
+                )
+                .await;
                 session.admitted.continuity.item_view = items.continuity();
                 let Some(update) = update else {
-                    return Err(command::disconnected(
-                        "refresh.visibility_inner.world_map_update",
-                        "none",
-                    ));
+                    return Err(ServeEnd::Disconnected);
                 };
                 if let Some((next_sequence, frames)) = update {
                     *step = "world_map_write";
@@ -836,31 +753,23 @@ where
                     session.admitted.continuity.server_sequence = session.sequence;
                     session.admitted.continuity.world_map_revision = view.revision();
                     for frame in frames {
-                        if let Err(error) = write_frame(stream, &frame).await {
-                            return Err(command::disconnected(
-                                "refresh.visibility_inner.write_world_map",
-                                format_args!("{:?}", error.kind()),
-                            ));
+                        if write_frame(stream, &frame).await.is_err() {
+                            return Err(ServeEnd::Disconnected);
                         }
                     }
                 }
             }
         }
+        // The discarded candidate consumed no appearance, visibility or item
+        // cursor. Independent clock/weather deltas below still get their turn.
+        // A pending respawn fences the dead Character's appearance only until its
+        // placement; the next refresh observes it again.
         Err(ObservationError::HolderBusy) => {
-            // The discarded candidate leaves the last published interest set valid.
-            // Party roles can change independently while an appearance read is busy.
             *step = "party_skull";
             party_skull::refresh(stream, authority, session, false).await?;
         }
-        // A pending respawn fences the dead Character's appearance only until its
-        // placement; the next refresh observes it again.
         Err(ObservationError::RespawnPending) => {}
-        Err(ObservationError::Unavailable) => {
-            return Err(command::disconnected(
-                "refresh.visibility_inner.world_map_observation",
-                "unavailable",
-            ));
-        }
+        Err(ObservationError::Unavailable) => return Err(ServeEnd::Disconnected),
     }
     *step = "world_clock";
     // CLOCK-1 (§11.3): a due domain 18 delta, at most one per 10,000 ms.
@@ -869,10 +778,7 @@ where
         .contains(CAPABILITY_WORLD_LIGHT_V1)
     {
         let Some(now) = authority.world_clock_utc_ms() else {
-            return Err(command::disconnected(
-                "refresh.visibility_inner.world_clock",
-                "none",
-            ));
+            return Err(ServeEnd::Disconnected);
         };
         if let Some(reading) = session.world_clock_pacer.due(&session.world_clock, now) {
             let Some((delta_sequence, frame, to)) = world_clock_delta(
@@ -881,19 +787,13 @@ where
                 session.admitted.continuity.world_clock_revision,
                 reading,
             ) else {
-                return Err(command::disconnected(
-                    "refresh.visibility_inner.clock_delta",
-                    "none",
-                ));
+                return Err(ServeEnd::Disconnected);
             };
             session.sequence = delta_sequence;
             session.admitted.continuity.server_sequence = session.sequence;
             session.admitted.continuity.world_clock_revision = to;
-            if let Err(error) = write_frame(stream, &frame).await {
-                return Err(command::disconnected(
-                    "refresh.visibility_inner.write_clock",
-                    format_args!("{:?}", error.kind()),
-                ));
+            if write_frame(stream, &frame).await.is_err() {
+                return Err(ServeEnd::Disconnected);
             }
         }
     }
@@ -911,19 +811,13 @@ where
                 session.admitted.continuity.world_weather_revision,
                 observed,
             ) else {
-                return Err(command::disconnected(
-                    "refresh.visibility_inner.weather_delta",
-                    "none",
-                ));
+                return Err(ServeEnd::Disconnected);
             };
             session.sequence = delta_sequence;
             session.admitted.continuity.server_sequence = session.sequence;
             session.admitted.continuity.world_weather_revision = to;
-            if let Err(error) = write_frame(stream, &frame).await {
-                return Err(command::disconnected(
-                    "refresh.visibility_inner.write_weather",
-                    format_args!("{:?}", error.kind()),
-                ));
+            if write_frame(stream, &frame).await.is_err() {
+                return Err(ServeEnd::Disconnected);
             }
             session.weather_sent = Some(observed);
         }
@@ -988,24 +882,21 @@ where
                 && matches!(event.kind, wire::PresentationEventKind::MagicEffect { .. }))
     });
     for (index, event) in events.iter_mut().enumerate() {
-        event.decision_ordinal = u32::try_from(index + 1).map_err(|error| {
-            command::disconnected("refresh.sounds.decision_ordinal", format_args!("{error:?}"))
-        })?;
+        event.decision_ordinal = u32::try_from(index + 1).map_err(|_| ServeEnd::Disconnected)?;
     }
     if !events.is_empty() {
-        let payload = wire::encode_presentation_batch(&events).map_err(|error| {
-            command::disconnected("refresh.sounds.encode_batch", format_args!("{error:?}"))
-        })?;
+        let payload =
+            wire::encode_presentation_batch(&events).map_err(|_| ServeEnd::Disconnected)?;
         let revision = session
             .admitted
             .continuity
             .presentation_revision
             .checked_add(1)
-            .ok_or_else(|| command::disconnected("refresh.sounds.revision", "none"))?;
+            .ok_or(ServeEnd::Disconnected)?;
         let sequence = session
             .sequence
             .checked_add(1)
-            .ok_or_else(|| command::disconnected("refresh.sounds.sequence", "none"))?;
+            .ok_or(ServeEnd::Disconnected)?;
         let frame = encode_state_delta(
             session.generation,
             sequence,
@@ -1015,15 +906,10 @@ where
             wire::DELTA_TYPE_WORLD_PRESENTATION_BATCH_V1,
             &payload,
         )
-        .map_err(|error| {
-            command::disconnected("refresh.sounds.encode_delta", format_args!("{error:?}"))
-        })?;
-        write_frame(stream, &frame).await.map_err(|error| {
-            command::disconnected(
-                "refresh.sounds.write_delta",
-                format_args!("{:?}", error.kind()),
-            )
-        })?;
+        .map_err(|_| ServeEnd::Disconnected)?;
+        write_frame(stream, &frame)
+            .await
+            .map_err(|_| ServeEnd::Disconnected)?;
         session.sequence = sequence;
         session.admitted.continuity.server_sequence = sequence;
         session.admitted.continuity.presentation_revision = revision;
@@ -1047,20 +933,15 @@ pub(super) async fn ambient_sound<S: AsyncRead + AsyncWrite + Unpin>(
         emission_ordinal: 1,
         kind: wire::PresentationEventKind::AmbientSound { cue_id },
     };
-    let payload = wire::encode_presentation_batch(&[event]).map_err(|error| {
-        command::disconnected(
-            "refresh.ambient_sound.encode_batch",
-            format_args!("{error:?}"),
-        )
-    })?;
+    let payload = wire::encode_presentation_batch(&[event]).map_err(|_| ServeEnd::Disconnected)?;
     let revision = session
         .ambient_revision
         .checked_add(1)
-        .ok_or_else(|| command::disconnected("refresh.ambient_sound.revision", "none"))?;
+        .ok_or(ServeEnd::Disconnected)?;
     let sequence = session
         .sequence
         .checked_add(1)
-        .ok_or_else(|| command::disconnected("refresh.ambient_sound.sequence", "none"))?;
+        .ok_or(ServeEnd::Disconnected)?;
     let frame = encode_state_delta(
         session.generation,
         sequence,
@@ -1070,18 +951,10 @@ pub(super) async fn ambient_sound<S: AsyncRead + AsyncWrite + Unpin>(
         1,
         &payload,
     )
-    .map_err(|error| {
-        command::disconnected(
-            "refresh.ambient_sound.encode_delta",
-            format_args!("{error:?}"),
-        )
-    })?;
-    write_frame(stream, &frame).await.map_err(|error| {
-        command::disconnected(
-            "refresh.ambient_sound.write_delta",
-            format_args!("{:?}", error.kind()),
-        )
-    })?;
+    .map_err(|_| ServeEnd::Disconnected)?;
+    write_frame(stream, &frame)
+        .await
+        .map_err(|_| ServeEnd::Disconnected)?;
     session.ambient_revision = revision;
     session.sequence = sequence;
     session.admitted.continuity.server_sequence = sequence;
@@ -1094,20 +967,15 @@ async fn item_effects<S: AsyncRead + AsyncWrite + Unpin>(
     events: &[oteryn_protocol_oteryn::presentation::PresentationEvent],
 ) -> Result<(), ServeEnd> {
     use oteryn_protocol_oteryn::presentation as wire;
-    let payload = wire::encode_item_effect_batch(events).map_err(|error| {
-        command::disconnected(
-            "refresh.item_effects.encode_batch",
-            format_args!("{error:?}"),
-        )
-    })?;
+    let payload = wire::encode_item_effect_batch(events).map_err(|_| ServeEnd::Disconnected)?;
     let revision = session
         .item_effects_revision
         .checked_add(1)
-        .ok_or_else(|| command::disconnected("refresh.item_effects.revision", "none"))?;
+        .ok_or(ServeEnd::Disconnected)?;
     let sequence = session
         .sequence
         .checked_add(1)
-        .ok_or_else(|| command::disconnected("refresh.item_effects.sequence", "none"))?;
+        .ok_or(ServeEnd::Disconnected)?;
     let frame = encode_state_delta(
         session.generation,
         sequence,
@@ -1117,18 +985,10 @@ async fn item_effects<S: AsyncRead + AsyncWrite + Unpin>(
         1,
         &payload,
     )
-    .map_err(|error| {
-        command::disconnected(
-            "refresh.item_effects.encode_delta",
-            format_args!("{error:?}"),
-        )
-    })?;
-    write_frame(stream, &frame).await.map_err(|error| {
-        command::disconnected(
-            "refresh.item_effects.write_delta",
-            format_args!("{:?}", error.kind()),
-        )
-    })?;
+    .map_err(|_| ServeEnd::Disconnected)?;
+    write_frame(stream, &frame)
+        .await
+        .map_err(|_| ServeEnd::Disconnected)?;
     session.sequence = sequence;
     session.admitted.continuity.server_sequence = sequence;
     session.item_effects_revision = revision;

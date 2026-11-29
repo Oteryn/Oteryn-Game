@@ -3,6 +3,7 @@
 use super::*;
 use crate::gameplay_transport::hotkey_equip::RejectionStage;
 use oteryn_protocol_oteryn::chat::{COMMAND_TYPE_CHAT_INTENT, ChatDisposition};
+
 use std::cell::Cell;
 use std::fmt::Display;
 use tokio::time::Instant;
@@ -139,11 +140,8 @@ where
         Ok(crate::gameplay_transport::session_ingress::CommandAction::Replay(frame)) => {
             session.sequence += 1; // begin checked the successor before encoding the replay.
             session.admitted.continuity.server_sequence = session.sequence;
-            if let Err(error) = write_frame(stream, &frame).await {
-                return Err(disconnected(
-                    "command.execute.replay_write",
-                    format_args!("{:?}", error.kind()),
-                ));
+            if write_frame(stream, &frame).await.is_err() {
+                return Err(ServeEnd::Disconnected);
             }
             return Ok(());
         }
@@ -166,7 +164,7 @@ where
         session.sequence = session
             .sequence
             .checked_add(1)
-            .ok_or_else(|| disconnected("command.execute.throttled_sequence", "none"))?;
+            .ok_or(ServeEnd::Disconnected)?;
         session.admitted.continuity.server_sequence = session.sequence;
         let result = result::encode(session, command, &mut dispatch)?;
         return outbound::finish(
@@ -175,7 +173,7 @@ where
             session,
             command,
             dispatch,
-            result,
+            (Vec::new(), result),
             CommandOutcome {
                 second_logout: false,
                 lost_while_logging_out: false,
@@ -242,7 +240,7 @@ where
     if input_permit.is_none() && session.reconcile_original_bank {
         // No current input grant: do not run money work, and do not falsely terminate an
         // accepted original command whose retained Bank status has not been classified.
-        return Err(disconnected("command.execute.bank_permit", "none"));
+        return Err(ServeEnd::Disconnected);
     }
     let retained_bank = if input_permit.is_some() && session.reconcile_original_bank {
         let outcome = authority
@@ -256,7 +254,11 @@ where
             )
             .await;
         if outcome.as_ref().is_some_and(|outcome| outcome.unknown) {
-            return Err(disconnected("command.execute.bank_unknown", "unknown"));
+            operator_event(&format!(
+                "event=command_unavailable stage=retained_npc_receipt_unknown command_type={} command_id={}",
+                command.command_type, command.command_id,
+            ));
+            return Err(ServeEnd::Disconnected);
         }
         session.reconcile_original_bank = false;
         outcome
@@ -285,10 +287,7 @@ where
             .training_activity(session.admitted, command.command_type)
             .await
     {
-        return Err(disconnected(
-            "command.execute.training_activity",
-            "unavailable",
-        ));
+        return Err(ServeEnd::Disconnected);
     }
     let mut outcome = CommandOutcome {
         second_logout,
@@ -359,7 +358,7 @@ where
                 session
                     .commands
                     .buffer_step(command)
-                    .ok_or_else(|| disconnected("command.execute.buffer_step", "none"))?;
+                    .ok_or(ServeEnd::Disconnected)?;
                 // Pacing throttled this input; the buffered original is charged only once.
                 session
                     .integrity
@@ -448,32 +447,38 @@ where
             .quest_callback_unresolved(session.admitted.game_session_id)
             .await
     {
-        return Err(disconnected("command.execute.quest_callback", "unresolved"));
+        return Err(ServeEnd::Disconnected);
     }
     dispatch = bank_inventory(authority, session, dispatch).await?;
-    let input_permit_unavailable = input_permit.is_none();
     drop(input_permit);
     if matches!(dispatch, Dispatch::Appearance(None) | Dispatch::House(None)) {
-        return Err(disconnected(
-            "command.execute.appearance_or_house_none",
-            "none",
-        ));
+        return Err(ServeEnd::Disconnected);
     }
     if matches!(dispatch, Dispatch::Vip(None)) {
-        return Err(disconnected("command.execute.vip_none", "none"));
+        return Err(ServeEnd::Disconnected);
     }
+    let cast_revision = match &dispatch {
+        Dispatch::Spell(cast) | Dispatch::ParameterSpell(cast, _) => {
+            cast.vitals.map(|(revision, _)| revision)
+        }
+        _ => None,
+    };
+    let cooldown_frames = cooldowns::frames(
+        authority,
+        session.cooldowns.as_ref(),
+        &mut session.admitted.continuity,
+        cast_revision,
+    )?;
+    session.sequence = session.admitted.continuity.server_sequence;
     let Some(result_sequence) = session.sequence.checked_add(1) else {
-        return Err(disconnected("command.execute.result_sequence", "none"));
+        return Err(ServeEnd::Disconnected);
     };
     session.sequence = result_sequence;
     session.admitted.continuity.server_sequence = session.sequence;
     outcome.training_logged_out =
         matches!(&dispatch, Dispatch::Training(result) if result.disposition == 3);
     // Encode a typed refusal without running STEP or CHAT post-dispatch effects.
-    let party_icon_query = command.command_type
-        == oteryn_protocol_oteryn::party_skull::COMMAND_TYPE_PARTY_SKULL_QUERY
-        && command.payload.is_empty();
-    let result = if (guard_deferred || (party_icon_query && input_permit_unavailable))
+    let result = if guard_deferred
         && matches!(dispatch, Dispatch::Unregistered)
         && session
             .selected_capabilities
@@ -488,9 +493,11 @@ where
                 },
                 None,
             ),
-            oteryn_protocol_oteryn::party_skull::COMMAND_TYPE_PARTY_SKULL_QUERY
-                if party_icon_query =>
-            {
+            oteryn_protocol_oteryn::pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT => {
+                Dispatch::Attack(oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected)
+            }
+            oteryn_protocol_oteryn::daily_boost::COMMAND_TYPE_DAILY_BOOST_QUERY
+            | oteryn_protocol_oteryn::party_skull::COMMAND_TYPE_PARTY_SKULL_QUERY => {
                 Dispatch::Reply(
                     crate::foundation::CommandStatus::Rejected,
                     oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
@@ -503,7 +510,13 @@ where
         result::encode(session, command, &mut dispatch)?
     };
     outbound::finish(
-        stream, authority, session, command, dispatch, result, outcome,
+        stream,
+        authority,
+        session,
+        command,
+        dispatch,
+        (cooldown_frames, result),
+        outcome,
     )
     .await?;
     if no_path {
@@ -515,7 +528,7 @@ where
             &TutorialNotice::StatusText("There is no way.".into()),
         )
         .await
-        .ok_or_else(|| disconnected("command.execute.no_path_notice", "none"))?;
+        .ok_or(ServeEnd::Disconnected)?;
     }
     Ok(())
 }
@@ -543,17 +556,11 @@ where
                     )
                     .await
                     else {
-                        return Err(disconnected(
-                            "command.bank_inventory.observe_inventory",
-                            "none",
-                        ));
+                        return Err(ServeEnd::Disconnected);
                     };
-                    let delta = view.inventory_committed(inventory).map_err(|error| {
-                        disconnected(
-                            "command.bank_inventory.inventory_committed",
-                            format_args!("{error:?}"),
-                        )
-                    })?;
+                    let Ok(delta) = view.inventory_committed(inventory) else {
+                        return Err(ServeEnd::Disconnected);
+                    };
                     session.admitted.continuity.item_view = view.continuity();
                     deltas.extend(delta);
                 }
@@ -566,31 +573,6 @@ where
 
 /// Keep holder contention distinct from lost authority in both command loops.
 pub(super) async fn guards<A: FreshAdmissionAuthority>(
-    authority: &A,
-    admitted: &mut AdmittedSession,
-    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
-) -> Result<bool, ServeEnd> {
-    let generation = admitted.continuity.connection_generation;
-    let logout = command.command_type == COMMAND_TYPE_LOGOUT_INTENT
-        && admitted
-            .continuity
-            .selected_capabilities
-            .command_selected(command.command_type)
-        && decode_logout_intent(command.payload).is_ok();
-    let guards = input_guards(authority, admitted, command);
-    if logout {
-        crate::gameplay_transport::logout::with_logout_command(
-            generation,
-            command.command_id,
-            guards,
-        )
-        .await
-    } else {
-        guards.await
-    }
-}
-
-async fn input_guards<A: FreshAdmissionAuthority>(
     authority: &A,
     admitted: &mut AdmittedSession,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
@@ -624,10 +606,7 @@ async fn input_guards<A: FreshAdmissionAuthority>(
                 "event=command_guard_failed guard={guard} command_type={} command_id={}",
                 command.command_type, command.command_id,
             ));
-            return Err(disconnected(
-                "command.guards.input",
-                format_args!("{error:?}"),
-            ));
+            return Err(ServeEnd::Disconnected);
         }
     };
     operator_event(&format!(

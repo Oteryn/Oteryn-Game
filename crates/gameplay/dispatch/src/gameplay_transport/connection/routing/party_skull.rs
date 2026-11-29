@@ -19,13 +19,14 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         return Dispatch::Unregistered;
     }
     if payload == [8, 1] {
-        return match authority
-            .observe_pvp_status(admitted)
-            .await
-            .and_then(|status| status.encode().ok())
-        {
-            Some(bytes) => Dispatch::Reply(crate::foundation::CommandStatus::Accepted, bytes),
-            None => Dispatch::Unregistered,
+        return match authority.observe_pvp_status(admitted).await {
+            Ok(status) => status.encode().map_or(Dispatch::Unregistered, |bytes| {
+                Dispatch::Reply(CommandStatus::Accepted, bytes)
+            }),
+            Err(DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded) => {
+                Dispatch::Reply(CommandStatus::Rejected, oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec())
+            }
+            Err(_) => Dispatch::Unregistered,
         };
     }
     let mut icons = match authority.query_party_icons(admitted).await {

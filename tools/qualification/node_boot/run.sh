@@ -720,6 +720,12 @@ PY_REGION_PIN
   install_owned root:root -d -m 0755 "$BASE/world"
   install_owned root:root -m 0644 "$WORK/world.otwb" "$BASE/world/world.otbundle"
   install_owned root:root -m 0644 "$PIN" "$BASE/world/world.json"
+  python3 "$GAME_SOURCE/deploy/synology-game/stage_npc_data.py" \
+    "$GAME_SOURCE/deploy/synology-game/npc-data.pin.json" "$GAME_SOURCE" "$WORK/npc-data"
+  "${as_operator[@]}" cp -R "$WORK/npc-data" "$BASE/npc-data"
+  "${as_operator[@]}" chmod -R a+rX "$BASE/npc-data"
+  NODE_NPC_ARGS=(--npc-data-project "$BASE/npc-data/content/world"
+    --npc-data-sha256 "$(<"$WORK/npc-data/PROJECT_SHA256")")
   MAP_REVISION="$WORLD_DIGEST"
   source "$GAME_SOURCE/tools/qualification/node_boot/npc_data.sh"
   node_boot_stage_npc_data
@@ -1197,6 +1203,11 @@ stage() { # name prerequisite... -- function
       elif ! python3 "$replay" "$stage_log"; then
         STATUS[$name]="FAIL(replay)"
       fi
+    fi
+    if [[ "$name" == seam_stages && "$groups" == *,s01_full,* ]] &&
+      [[ $(grep -c '^SEAM_EVIDENCE e2e_all scenario=S01\.full status=PASS ' "$WORK/stage-$name.log") != 1 ]]; then
+      STATUS[$name]="FAIL(S01.full)"
+      echo "NODE_BOOT_STAGE_FAILED $name rows=S01.full"
     fi
     # A FAIL row fails its stage even when the stage process exits 0, unless the row is
     # listed in known_fail_rows.txt (debt that every run prints).
@@ -1890,6 +1901,10 @@ fi
 seam_stage_name=seam_stages
 [[ "$NODE_BOOT_SPELLS" != 1 ]] || seam_stage_name=spell_scenarios
 source "$GAME_SOURCE/tools/qualification/node_boot/s01_client_replay.sh"
+s01_groups=",${NODE_BOOT_E2E_ONLY:-},"
+if [[ "${s01_groups//[[:space:]]/}" == *,s01_full,* ]] && ! s01_client_selected; then
+  blocked s01_full_requires_client_replay
+fi
 NODE_BOOT_S01_CAPTURE_DIR=
 if s01_client_selected; then
   : # The shared seam-stage gate owns the capture and replay.

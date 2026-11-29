@@ -98,8 +98,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn observe_party_skull(
         &self,
         admitted: AdmittedSession,
-    ) -> Option<Vec<PartyIcon>> {
-        self.observe_party_skull_once(admitted, None).await.ok()
+    ) -> Result<Vec<PartyIcon>, DurabilityError> {
+        self.observe_party_skull_once(admitted, None).await
     }
 
     pub(super) async fn query_party_skull(
@@ -225,7 +225,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
         };
         let pass = match deadline {
-            Some(deadline) => self.root.try_issue_semantic_pass_by(deadline.into_std())?,
+            Some(deadline) => self.root.try_issue_semantic_pass_by(deadline)?,
             None => self.root.try_issue_semantic_pass()?,
         };
         let mut context = (self, &*runtime, &*states, &*attack, &permit);

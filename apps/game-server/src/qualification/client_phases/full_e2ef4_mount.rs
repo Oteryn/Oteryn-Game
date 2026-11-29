@@ -4,7 +4,9 @@
     let economy_social: TestResult = async {
         evidence(&format!("E2EF4_GAP lifecycle {}", full_e2ef4::platform_admission_gap()));
         let mut client = Some(connect_world(clients, 0x80).await?);
-        full_e2ef4::run(&mut client, clients, world, &metadata.npcs, &metadata.spawns).await;
+        full_e2ef4::run(
+            &mut client, clients, world, &metadata.npcs, &metadata.spawns, !groups.runs("f4"),
+        ).await;
         let mut client = client.ok_or("E2EF4 journey deadline closed the connection; final logout unproven")?;
         let (result, logout, attempts, busy_timed_out) = fixture_logout_retrying_busy(&mut client).await?;
         if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {

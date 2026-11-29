@@ -13,7 +13,7 @@ pub(super) fn bundle_world_map(
     items: &mut item_view::SessionItemView,
 ) -> Option<Result<Option<world_map::MapUpdate>, world_map::MapViewError>> {
     let at = bundle_map_position(runtime, movement_cells, actor)?;
-    Some(at.update(view, items, None, 0))
+    Some(at.update(view, items, None, 0, &[]))
 }
 
 /// What domain 17 needs from the Channel runtime: the bundle map, the actor's native position
@@ -34,6 +34,7 @@ impl BundleMapPosition<'_> {
         items: &mut item_view::SessionItemView,
         ground: Option<&loop_move::LoopGroundOverlay>,
         reset_epoch: u64,
+        training_statues: &[std::num::NonZeroU32],
     ) -> Result<Option<world_map::MapUpdate>, world_map::MapViewError> {
         // MAP-DOOR-1 (Codex 4239177726): one read of every door's state, so each door's
         // appearance and object revision in this update agree.
@@ -47,7 +48,7 @@ impl BundleMapPosition<'_> {
                     content_generation: self.content_generation,
                     reset_epoch,
                 };
-                view.update(items, &source, self.at)
+                view.update_with_training_statues(items, &source, self.at, training_statues)
             }
             None => {
                 let source = world_map::MapViewSource {
@@ -131,5 +132,26 @@ pub(super) async fn observe_with_mode(
             }
             Err(loop_move::GroundProjectionError::Unavailable) => return None,
         };
-    Some(at.update(view, items, Some(&ground), admission.reset_epoch))
+    let training_statues = if view.training_statues_enabled() {
+        index
+            .zip(admission.states.training.config.as_deref())
+            .filter(|(_, rates)| rates.enabled)
+            .map(|(index, rates)| {
+                rates
+                    .statues
+                    .keys()
+                    .filter_map(|key| index.definition_ref("Item", key, index.revision(key)?))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    Some(at.update(
+        view,
+        items,
+        Some(&ground),
+        admission.reset_epoch,
+        &training_statues,
+    ))
 }
