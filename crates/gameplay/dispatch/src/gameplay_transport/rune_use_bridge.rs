@@ -425,10 +425,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Some(outcome(UseDisposition::NothingToUse));
             };
             if !field_runes
+                && !selects_player_for_damage(spell)
                 && !matches!(
                     spell.carrier,
                     crate::spell::Carrier::Rune {
-                        item: 3152 | 3165 | 3174 | 3177 | 3178 | 3179 | 3188 | 3197 | 17512,
+                        item: 3152 | 3165 | 3177 | 3178 | 3188 | 3197,
                         ..
                     }
                 )

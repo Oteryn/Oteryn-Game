@@ -69,7 +69,7 @@ pub(super) enum Case {
     IntenseHealingOwnSummon,
     ParalyzeMonster,
     ParalyzePlayer,
-    StalagmitePlayer(OffensiveTarget),
+    OffensiveRune(u32, OffensiveTarget),
     Replay,
     Protection,
     TooFar,
@@ -84,6 +84,7 @@ pub(super) enum Case {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum OffensiveTarget {
+    Near,
     Horizontal,
     Vertical,
     Stack,
@@ -93,7 +94,7 @@ pub(super) enum OffensiveTarget {
 
 impl Case {
     fn player_target(self) -> bool {
-        matches!(self, Self::ParalyzePlayer | Self::StalagmitePlayer(_))
+        matches!(self, Self::ParalyzePlayer | Self::OffensiveRune(..))
     }
 }
 
@@ -296,9 +297,9 @@ async fn client_cast(
             .await?;
             send_use(client, first_id, &intent, Expected::Replay).await?;
         }
-        Case::ParalyzeMonster | Case::ParalyzePlayer | Case::StalagmitePlayer(_) => {
+        Case::ParalyzeMonster | Case::ParalyzePlayer | Case::OffensiveRune(..) => {
             let mut command_id = first_id;
-            if case == Case::StalagmitePlayer(OffensiveTarget::Horizontal) {
+            if matches!(case, Case::OffensiveRune(_, OffensiveTarget::Horizontal)) {
                 send_use(
                     client,
                     command_id,
@@ -320,17 +321,18 @@ async fn client_cast(
                 );
             }
             let mut hit = intent.clone();
-            if let Case::StalagmitePlayer(target) = case {
+            if let Case::OffensiveRune(item, target) = case {
                 let opponent = victim_actor.ok_or("live player target")?;
                 match target {
+                    OffensiveTarget::Near => (),
                     OffensiveTarget::Horizontal | OffensiveTarget::Vertical => {
                         let (source, distant) = if target == OffensiveTarget::Horizontal {
                             let range = owner
                                 .spells
-                                .rune(3179)
+                                .rune(item)
                                 .and_then(|spell| spell.authored.as_ref())
                                 .and_then(|profile| profile.header.targeting.range_tiles)
-                                .ok_or("authored Stalagmite range")?;
+                                .ok_or("authored rune range")?;
                             // This row is clear from x = -3 through x = 5.
                             let x = -3;
                             (
@@ -657,7 +659,7 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
         Case::ParalyzeMonster
             | Case::ParalyzePlayer
             | Case::IntenseHealingOwnSummon
-            | Case::StalagmitePlayer(_)
+            | Case::OffensiveRune(..)
     );
     let harness =
         Harness::create_with_admission_seed(admin, "rune_bridge", !trained_caster, false).await?;
@@ -717,8 +719,10 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
         (start.x, start.y, start.floor),
     );
     let stack_at = match case {
-        Case::StalagmitePlayer(OffensiveTarget::Stack | OffensiveTarget::HiddenStack) => Some(VICTIM),
-        Case::StalagmitePlayer(OffensiveTarget::Bare) => Some(CASTER),
+        Case::OffensiveRune(_, OffensiveTarget::Stack | OffensiveTarget::HiddenStack) => {
+            Some(VICTIM)
+        }
+        Case::OffensiveRune(_, OffensiveTarget::Bare) => Some(CASTER),
         _ => None,
     };
     let dependencies = Dependencies::with_content_and_capacity(
@@ -837,7 +841,13 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
         ).await.map_err(debug)?;
     }
     let formula = native.training_formula().ok_or("training formula")?;
-    let druid = convert_vocation(formula, &DurableBuildState::default(), "druid").map_err(debug)?;
+    let vocation = if matches!(case, Case::OffensiveRune(3182, _)) {
+        "paladin"
+    } else {
+        "druid"
+    };
+    let build =
+        convert_vocation(formula, &DurableBuildState::default(), vocation).map_err(debug)?;
     assert!(matches!(
         harness
             .root
@@ -849,7 +859,7 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
                     occurrence: BuildOccurrence::from_bytes(id(90)).map_err(debug)?,
                     cause: BuildCause::VocationChoice,
                     before: DurableBuildState::default(),
-                    after: druid.clone(),
+                    after: build.clone(),
                     pruned_stance: None,
                 },
                 formula
@@ -858,9 +868,9 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
             .map_err(debug)?,
         BuildCommitOutcome::Committed(_)
     ));
-    let druid = if trained_caster {
+    let build = if trained_caster {
         let trained =
-            DurableBuildState::new(druid.vocation(), (18, 0), druid.skills()).map_err(debug)?;
+            DurableBuildState::new(build.vocation(), (18, 0), build.skills()).map_err(debug)?;
         harness
             .root
             .commit_character_build(
@@ -870,7 +880,7 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
                 BuildChangeRequest {
                     occurrence: BuildOccurrence::from_bytes(id(91)).map_err(debug)?,
                     cause: BuildCause::Training,
-                    before: druid,
+                    before: build,
                     after: trained.clone(),
                     pruned_stance: None,
                 },
@@ -880,7 +890,7 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
             .map_err(debug)?;
         trained
     } else {
-        druid
+        build
     };
     {
         let runtime = dependencies.runtime.lock().await;
@@ -892,6 +902,8 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
                     actor,
                     session,
                     CharacterCastFacts {
+                        vocation: crate::spell::Vocation::from_key(build.vocation())
+                            .ok_or("caster vocation")?,
                         level: if trained_caster { 54 } else { 50 },
                         magic_level: if trained_caster { 18 } else { 0 },
                         max_mana: if trained_caster { 2000 } else { 90 },
@@ -902,11 +914,11 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
                 )
                 .is_some()
         );
-        assert!(states.load_owned_build(&runtime, actor, session, &druid));
+        assert!(states.load_owned_build(&runtime, actor, session, &build));
         states
             .get_mut(&runtime, actor, session)
             .ok_or("present caster")?
-            .enable_owned_training(&druid, formula)
+            .enable_owned_training(&build, formula)
             .map_err(debug)?;
     }
     assert!(owner.offered_capabilities().iter().all(|c| c.id != 22));
@@ -923,6 +935,7 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
     // are read by the real current owners, with all normal runtime fences.
     sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
         .bind(id(41).as_slice()).execute(&harness.pool).await?;
+    let offensive_key;
     let source_key = if case == Case::UnqualifiedSource {
         "oteryn:item.tibia.i3607"
     } else if case == Case::IntenseHealingOwnSummon {
@@ -931,8 +944,9 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
         "oteryn:item.tibia.i17512"
     } else if matches!(case, Case::ParalyzeMonster | Case::ParalyzePlayer) {
         "oteryn:item.tibia.i3165"
-    } else if matches!(case, Case::StalagmitePlayer(_)) {
-        "oteryn:item.tibia.i3179"
+    } else if let Case::OffensiveRune(item, _) = case {
+        offensive_key = format!("oteryn:item.tibia.i{item}");
+        &offensive_key
     } else {
         "oteryn:item.tibia.i3174"
     };
@@ -965,16 +979,16 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
     }
     if matches!(
         case,
-        Case::ParalyzeMonster | Case::ParalyzePlayer | Case::StalagmitePlayer(_)
+        Case::ParalyzeMonster | Case::ParalyzePlayer | Case::OffensiveRune(..)
     ) {
         // Reuse the already admitted opponent and Open PvP policy of the paralysis case.
-        let fixture = if matches!(case, Case::StalagmitePlayer(_)) {
+        let fixture = if matches!(case, Case::OffensiveRune(..)) {
             Case::ParalyzePlayer
         } else {
             case
         };
         super::paralyze_rune_fixtures::prepare_target(&owner, &harness, victim, fixture).await?;
-        if case == Case::StalagmitePlayer(OffensiveTarget::HiddenStack) {
+        if matches!(case, Case::OffensiveRune(_, OffensiveTarget::HiddenStack)) {
             super::paralyze_rune_fixtures::hide_player(&owner, victim).await?;
         }
         tokio::time::timeout(
@@ -990,11 +1004,12 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
                 .bind(id(50).as_slice()).fetch_one(&harness.pool).await?;
             assert_eq!(harm, 1, "paralysis records condition-only PvP aggression");
         }
-        if matches!(case, Case::StalagmitePlayer(_)) {
+        if matches!(case, Case::OffensiveRune(..)) {
             let harm: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_pvp_harm WHERE game_session_id=encode($1,'hex')::uuid AND damage>0")
                 .bind(id(50).as_slice()).fetch_one(&harness.pool).await?;
             let hit_stack = matches!(
-                case, Case::StalagmitePlayer(OffensiveTarget::Stack | OffensiveTarget::HiddenStack)
+                case,
+                Case::OffensiveRune(_, OffensiveTarget::Stack | OffensiveTarget::HiddenStack)
             );
             assert_eq!(harm, i64::from(!hit_stack), "only the selected actor takes damage");
             if let Some((rat, initial)) = stacked_rat {
