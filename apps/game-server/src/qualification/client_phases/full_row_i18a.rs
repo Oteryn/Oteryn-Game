@@ -465,6 +465,7 @@ fn verify_walk(
     enterable: impl Fn(TilePos) -> bool,
 ) -> TestResult<TilePos> {
     let mut previous_sequence = 0;
+    let mut visited = std::collections::BTreeSet::from([(current.x, current.y, current.floor)]);
     for &(sequence, next) in landings {
         if sequence <= previous_sequence
             || sequence >= opened_sequence
@@ -473,7 +474,7 @@ fn verify_walk(
                 .abs_diff(target.x)
                 .max(current.y.abs_diff(target.y))
                 <= 1
-            || current == next
+            || !visited.insert((next.x, next.y, next.floor))
             || current.x.abs_diff(next.x).max(current.y.abs_diff(next.y)) != 1
             || next.floor != target.floor
             || !enterable(next)
@@ -1055,8 +1056,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if after_drop.entries.len() < 2 {
         return Err("step=drop observed=fewer-than-two-backpack-stacks".into());
     }
-    let first = after_drop.entries.remove(0);
-    let second = after_drop.entries[0];
+    let second = after_drop.entries.remove(1);
+    let first = after_drop.entries[0];
     if first.item_definition_ref == second.item_definition_ref
         || after_drop.entries[1..].iter().any(|item| {
             item.item_definition_ref == first.item_definition_ref
@@ -1065,9 +1066,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err("step=drop observed=ambiguous-pickup-stack".into());
     }
-    drop_first(&mut client, first, &after_drop).await?;
-    after_drop.entries.remove(0);
     drop_first(&mut client, second, &after_drop).await?;
+    after_drop.entries.remove(0);
+    drop_first(&mut client, first, &after_drop).await?;
     logout(clients, &mut client, &observed, &stream, "drop-relog").await?;
     let (mut client, observed, stream) = connect_browse(clients).await?;
     if persisted_inventory(inventory(&client)?) != persisted_inventory(&after_drop) {
@@ -1224,6 +1225,9 @@ fn browse_audit_rejects_jump_and_late_arrival() -> TestResult {
             .is_err()
         );
     }
+    let backtrack = [(2, steps[0].1), (3, start), (4, steps[0].1),
+        (5, steps[1].1), (6, adjacent)];
+    assert!(verify_walk(start, target, &backtrack, 7, |_| true).is_err());
     let overshoot = [
         (2, steps[0].1),
         (3, steps[1].1),

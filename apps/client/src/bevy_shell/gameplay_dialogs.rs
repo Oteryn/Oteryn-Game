@@ -591,4 +591,4 @@ mod furniture_tests;
 mod tests;
 
 #[cfg(test)]
-mod party_tests;
+pub(crate) mod party_tests;

@@ -378,7 +378,21 @@ fn i18a_replays_live_browse_and_pickup() -> Result<(), Box<dyn std::error::Error
     let [field] = decoded.views.as_slice() else {
         return Err("expected exactly one captured Browse Field".into());
     };
-    let position = field.browse.ok_or("missing captured page")?.position;
+    let browse_field::BrowseFieldIntent::Open { position } =
+        browse_field::decode_browse_field_intent(open_request.payload)
+            .map_err(|error| format!("{error:?}"))?
+    else {
+        return Err("captured request was not Browse Open".into());
+    };
+    #[cfg(feature = "bevy-shell")]
+    crate::bevy_shell::gameplay_dialogs::party_tests::assert_browse_context_target(
+        position.x, position.y, position.floor,
+    )?;
+    #[cfg(not(feature = "bevy-shell"))]
+    if std::env::var_os("E2E_ALL_CAPTURE_DIR").is_some() {
+        return Err("I18a replay requires the shipped Bevy context menu".into());
+    }
+    assert_eq!(field.browse.ok_or("missing captured page")?.position, position);
     let payload =
         browse_field::encode_browse_field_intent(&browse_field::BrowseFieldIntent::Open {
             position,

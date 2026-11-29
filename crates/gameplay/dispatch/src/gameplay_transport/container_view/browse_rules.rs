@@ -19,13 +19,13 @@ pub(in crate::gameplay_transport) const fn eligible(facts: ItemFacts) -> bool {
     !facts.unique && (facts.container || facts.movable || (facts.wrappable && !facts.blocks_path))
 }
 
-/// Crystal `container.cpp:63-78` pushes eligible items to the front of the browse list.
+/// Global Browse Field lists eligible items from the bottom of the tile stack.
 /// The input is the tile owner's item order, before any map-view truncation.
 pub(in crate::gameplay_transport) fn display_order<T>(
     items: &[T],
     facts: impl Fn(&T) -> ItemFacts,
 ) -> impl Iterator<Item = &T> {
-    items.iter().rev().filter(move |item| eligible(facts(item)))
+    items.iter().filter(move |item| eligible(facts(item)))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -135,7 +135,7 @@ mod tests {
     }
 
     #[test]
-    fn browse_items_reverse_full_tile_order_after_filtering() {
+    fn browse_items_preserve_bottom_first_tile_order_after_filtering() {
         let items = [
             (
                 1,
@@ -172,7 +172,7 @@ mod tests {
             display_order(&items, |item| item.1)
                 .map(|item| item.0)
                 .collect::<Vec<_>>(),
-            [5, 3, 1]
+            [1, 3, 5]
         );
     }
 

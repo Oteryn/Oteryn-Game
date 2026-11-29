@@ -142,7 +142,8 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
     try:
         result = subprocess.run(
             [os.environ.get("CARGO", "cargo"), "test", "--locked", "-p", package,
-             "--lib", test, "--", "--nocapture"],
+             "--lib", *(["--features", "bevy-shell"] if row == "i18a" else []),
+             test, "--", "--nocapture"],
             cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
     except OSError:

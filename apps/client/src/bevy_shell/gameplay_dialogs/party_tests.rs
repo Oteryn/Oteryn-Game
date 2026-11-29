@@ -414,17 +414,16 @@ fn player_context_starts_fresh_trade_picker() -> Result {
 
 #[test]
 fn world_browse_field_choice_retains_native_tile_and_session() -> Result {
+    assert_browse_context_target(101, 100, 0)
+}
+
+pub(crate) fn assert_browse_context_target(x: i32, y: i32, floor: i16) -> Result {
     let (mut app, _commands, events) = app()?;
     events.bevy_browse_field_supported();
-    app.world_mut()
-        .non_send_mut::<HostOwner>()
-        .play
-        .as_mut()
-        .ok_or("play")?
-        .view = PlayView::new(TileCoord::new(100, 100), 0, &[])?;
-    app.world_mut()
-        .non_send_mut::<HostOwner>()
-        .request_world_context(TileCoord::new(101, 100));
+    let tile = TileCoord::new(x, y);
+    let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+    owner.play.as_mut().ok_or("play")?.view = PlayView::new(TileCoord::new(x - 1, y), floor, &[])?;
+    owner.request_world_context(tile);
     app.update();
     choose(&mut app, "Browse Field")?;
     let mut owner = app.world_mut().non_send_mut::<HostOwner>();
@@ -435,7 +434,7 @@ fn world_browse_field_choice_retains_native_tile_and_session() -> Result {
         request.tool,
         crate::bevy_shell::controls::ContainerTool::BrowseField
     );
-    assert_eq!(request.position, Some((101, 100, 0)));
+    assert_eq!(request.position, Some((x, y, floor)));
     assert_eq!(request.generation, owner.generation());
     Ok(())
 }
