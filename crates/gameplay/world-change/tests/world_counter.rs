@@ -5,7 +5,7 @@
 use oteryn_gameplay_world_change::counter::{CounterKind as K, CounterState, Credit, Parameters};
 
 #[test]
-fn world_counter_demon_save_boundaries_and_strict_prince_threshold() {
+fn world_counter_demon_save_boundaries_and_inclusive_prince_threshold() {
     let parameters = Parameters::default();
     let initial = CounterState::new(K::DemonWars, 41, false);
     assert_eq!(initial.stage, 3);
@@ -22,7 +22,8 @@ fn world_counter_demon_save_boundaries_and_strict_prince_threshold() {
     };
     assert_eq!(count(99).stage, 3);
     assert_eq!(count(100).stage, 4);
-    assert_eq!(count(400).stage, 4);
+    assert_eq!(count(399).stage, 4);
+    assert_eq!(count(400).stage, 5);
     assert_eq!(count(401).stage, 5);
     let saved = count(401);
     assert_eq!(
