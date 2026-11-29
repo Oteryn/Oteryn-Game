@@ -86,6 +86,17 @@ where
     }
 }
 
+tokio::task_local! {
+    /// Qualification-only transcript of complete server envelopes and ClientCommand
+    /// envelopes. Bootstrap (including admission material) is never recorded.
+    pub static QUALIFICATION_WIRE: std::cell::RefCell<Vec<(bool, Vec<u8>)>>;
+}
+
+/// Clear the active qualification transcript before a fresh admission.
+pub(super) fn begin_qualification_wire() {
+    let _ = QUALIFICATION_WIRE.try_with(|trace| trace.borrow_mut().clear());
+}
+
 /// Writes one length-prefixed frame. Generic over the stream type (client or server side of any
 /// transport) so a fake peer can frame with the exact same code the session uses.
 pub async fn write_frame<S: AsyncWrite + Unpin>(
@@ -98,6 +109,13 @@ pub async fn write_frame<S: AsyncWrite + Unpin>(
     stream.write_all(&length.to_prefix()).await?;
     stream.write_all(body).await?;
     stream.flush().await?;
+    let _ = QUALIFICATION_WIRE.try_with(|trace| {
+        if decode_wire_envelope(body)
+            .is_ok_and(|envelope| envelope.message_type() == MessageType::ClientCommand)
+        {
+            trace.borrow_mut().push((true, body.to_vec()));
+        }
+    });
     Ok(())
 }
 
@@ -125,6 +143,11 @@ pub(super) async fn read_frame_body<S: AsyncRead + Unpin>(
     let length = FrameLength::from_prefix(&prefix)?;
     let mut body = vec![0_u8; length.get() as usize];
     stream.read_exact(&mut body).await?;
+    let _ = QUALIFICATION_WIRE.try_with(|trace| {
+        trace
+            .borrow_mut()
+            .push((false, [prefix.as_slice(), &body].concat()))
+    });
     Ok(body)
 }
 

@@ -12,28 +12,55 @@ use sha2::{Digest, Sha256};
 
 type Error = Box<dyn std::error::Error>;
 
-struct Captured {
-    chest: Vec<u8>,
-    rejected_open: Vec<u8>,
-    browse: Vec<u8>,
-    collect: Vec<u8>,
-    expected: String,
-    browse_request: Vec<u8>,
-    collect_request: Vec<u8>,
-}
+fn exchange(
+    root: &std::path::Path,
+    binding: &str,
+    name: &str,
+    kind: u32,
+    status: CommandStatus,
+) -> Result<(Vec<u8>, GatedCommandResult), Error> {
+    use oteryn_protocol_oteryn::{
+        Direction, MessageType, decode_command_result, decode_wire_envelope,
+    };
 
-fn captured() -> Result<Captured, Error> {
-    let root = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("missing live W03 capture")?;
-    let root = std::path::Path::new(&root);
-    Ok(Captured {
-        chest: std::fs::read(root.join("w03-chest.bin"))?,
-        rejected_open: std::fs::read(root.join("w03-rejected-open.bin"))?,
-        browse: std::fs::read(root.join("w03-browse.bin"))?,
-        collect: std::fs::read(root.join("w03-collect.bin"))?,
-        expected: std::fs::read_to_string(root.join("w03-expected.txt"))?,
-        browse_request: std::fs::read(root.join("w03-browse-request.bin"))?,
-        collect_request: std::fs::read(root.join("w03-collect-request.bin"))?,
-    })
+    let read = |side| -> Result<Vec<u8>, Error> {
+        let bytes = std::fs::read(root.join(format!("w03-{name}-{side}.bin")))?;
+        let digest: String = Sha256::digest(&bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        assert_eq!(digest, value(binding, &format!("{name}_{side}_sha256"))?);
+        Ok(bytes)
+    };
+    let raw_request = read("request")?;
+    let request_envelope = decode_wire_envelope(&raw_request)?;
+    request_envelope.validate(Direction::ClientToServer, true)?;
+    let generation = request_envelope.connection_generation();
+    let request = request_envelope.client_command(generation)?;
+    assert_eq!(request.command_type, kind);
+
+    let raw_reply = read("reply")?;
+    let reply_envelope = decode_wire_envelope(&raw_reply)?;
+    reply_envelope.validate(Direction::ServerToClient, true)?;
+    assert_eq!(reply_envelope.message_type(), MessageType::CommandResult);
+    assert_eq!(reply_envelope.connection_generation(), generation);
+    let reply = decode_command_result(reply_envelope.payload())?;
+    let sequence = reply_envelope.server_sequence();
+    assert_eq!(reply.command_id, request.command_id);
+    assert_eq!(reply.status, status);
+    assert_eq!(
+        value(binding, name)?,
+        format!("{}|{sequence}", reply.command_id)
+    );
+    Ok((
+        request.payload.to_vec(),
+        GatedCommandResult {
+            command_id: reply.command_id,
+            server_sequence: sequence,
+            status: reply.status,
+            payload: reply.payload.to_vec(),
+        },
+    ))
 }
 
 fn value<'a>(expected: &'a str, key: &str) -> Result<&'a str, Error> {
@@ -43,64 +70,37 @@ fn value<'a>(expected: &'a str, key: &str) -> Result<&'a str, Error> {
         .ok_or_else(|| format!("expected line {key} absent").into())
 }
 
-fn result(status: CommandStatus, payload: &[u8]) -> GatedCommandResult {
-    GatedCommandResult {
-        command_id: 1,
-        server_sequence: 1,
-        status,
-        payload: payload.to_vec(),
-    }
-}
-
 #[test]
 #[ignore = "requires a fresh live node capture"]
 fn e2e_w03_replays_reward_chest_browse_refusal_and_collect_refusal() -> Result<(), Error> {
-    let captured = captured()?;
-    let expected = captured.expected.as_str();
-    let mut rejected_frame = result(CommandStatus::Rejected, &captured.rejected_open);
-    let mut open_frame = result(CommandStatus::Accepted, &captured.chest);
-    {
-        assert_eq!(
-            std::env::var("W03_CAPTURE_BINDING")?,
-            expected.replace('\n', ";")
-        );
-        let session = value(expected, "session")?;
-        assert!(session.len() == 32 && session.bytes().all(|byte| byte.is_ascii_hexdigit()));
-        let coordinates = |key| -> Result<(u64, u64), Error> {
-            let (id, sequence) = value(expected, key)?
-                .split_once('|')
-                .ok_or("missing frame coordinates")?;
-            Ok((id.parse()?, sequence.parse()?))
-        };
-        for (key, payload) in [
-            ("open", &captured.chest),
-            ("rejected_open", &captured.rejected_open),
-            ("browse", &captured.browse),
-            ("collect", &captured.collect),
-            ("browse_request", &captured.browse_request),
-            ("collect_request", &captured.collect_request),
-        ] {
-            assert_eq!(
-                Sha256::digest(payload)
-                    .iter()
-                    .map(|byte| format!("{byte:02x}"))
-                    .collect::<String>(),
-                value(expected, &format!("{key}_sha256"))?
-            );
-        }
-        assert!(rejected_frame.payload.is_empty());
-        let open = coordinates("open")?;
-        let rejected = coordinates("rejected_open")?;
-        let browse = coordinates("browse")?;
-        let collect = coordinates("collect")?;
-        assert!(
-            open.0 > 0 && open.0 < rejected.0 && rejected.0 < collect.0 && collect.0 < browse.0
-        );
-        assert!(
-            open.1 > 0 && open.1 < rejected.1 && rejected.1 < collect.1 && collect.1 < browse.1
-        );
-        (open_frame.command_id, open_frame.server_sequence) = open;
-        (rejected_frame.command_id, rejected_frame.server_sequence) = rejected;
+    let root = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("missing live W03 capture")?;
+    let root = std::path::Path::new(&root);
+    let binding = std::fs::read_to_string(root.join("w03-expected.txt"))?;
+    let expected = binding.as_str();
+    assert_eq!(
+        std::env::var("W03_CAPTURE_BINDING")?,
+        expected.replace('\n', ";")
+    );
+    let (open_wire, open_frame) = exchange(root, expected, "open", 340, CommandStatus::Accepted)?;
+    let (rejected_wire, rejected_frame) = exchange(
+        root,
+        expected,
+        "rejected_open",
+        340,
+        CommandStatus::Rejected,
+    )?;
+    let (browse_wire, browse_frame) =
+        exchange(root, expected, "browse", 428, CommandStatus::Accepted)?;
+    let (collect_wire, collect_frame) =
+        exchange(root, expected, "collect", 430, CommandStatus::Accepted)?;
+    assert_eq!(rejected_wire, [0xff]);
+    assert!(rejected_frame.payload.is_empty());
+    for (first, next) in [
+        (&open_frame, &rejected_frame),
+        (&rejected_frame, &collect_frame),
+        (&collect_frame, &browse_frame),
+    ] {
+        assert!(first.command_id < next.command_id && first.server_sequence < next.server_sequence);
     }
     let mut panel = BossEncounterPanel {
         selected: true,
@@ -109,6 +109,7 @@ fn e2e_w03_replays_reward_chest_browse_refusal_and_collect_refusal() -> Result<(
     let open = request(&mut panel, Intent::Rewards).ok_or("reward open request")?;
     assert_eq!((open.capability, open.kind), (117, 340));
     assert!(open.payload.is_empty());
+    assert_eq!(open.payload, open_wire);
     assert!(apply_result(&mut panel, &open_frame));
     let groups: usize = value(expected, "groups")?.parse()?;
     assert!(
@@ -164,9 +165,9 @@ fn e2e_w03_replays_reward_chest_browse_refusal_and_collect_refusal() -> Result<(
     assert_eq!((request.death, request.after_ordinal), ([0x57; 16], 0));
     assert_eq!(
         rewards_wire::encode_browse_request(&request).map_err(|e| format!("{e:?}"))?,
-        captured.browse_request
+        browse_wire
     );
-    let browse = rewards_wire::decode_browse_reply(&captured.browse)
+    let browse = rewards_wire::decode_browse_reply(&browse_frame.payload)
         .map_err(|error| format!("{error:?}"))?;
     assert_eq!(browse.death, [0x57; 16]);
     assert_eq!(browse.expires_at_unix_ms, 0);
@@ -178,7 +179,7 @@ fn e2e_w03_replays_reward_chest_browse_refusal_and_collect_refusal() -> Result<(
     assert!(!crate::boss_rewards::apply_result(
         &mut rewards,
         &BossRewardsResponse {
-            status: CommandStatus::Accepted,
+            status: browse_frame.status,
             reply: Some(BossRewardsReply::Browse(browse)),
         }
     ));
@@ -195,9 +196,9 @@ fn e2e_w03_replays_reward_chest_browse_refusal_and_collect_refusal() -> Result<(
     assert!(request.death.is_none());
     assert_eq!(
         rewards_wire::encode_collect_all_request(&request).map_err(|e| format!("{e:?}"))?,
-        captured.collect_request
+        collect_wire
     );
-    let collect = rewards_wire::decode_collect_reply(&captured.collect)
+    let collect = rewards_wire::decode_collect_reply(&collect_frame.payload)
         .map_err(|error| format!("{error:?}"))?;
     assert_eq!(
         format!("{:?}", collect.status),
@@ -211,7 +212,7 @@ fn e2e_w03_replays_reward_chest_browse_refusal_and_collect_refusal() -> Result<(
     assert!(!crate::boss_rewards::apply_result(
         &mut rewards,
         &BossRewardsResponse {
-            status: CommandStatus::Accepted,
+            status: collect_frame.status,
             reply: Some(BossRewardsReply::Collect(collect)),
         }
     ));

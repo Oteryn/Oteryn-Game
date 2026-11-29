@@ -62,6 +62,7 @@ mod entities;
 mod error;
 mod events;
 mod framing;
+pub use framing::QUALIFICATION_WIRE;
 mod pvp_expert;
 pub use events::SessionEvent;
 /// Observer-relative guild emblems (capability 509).

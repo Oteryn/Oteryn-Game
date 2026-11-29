@@ -21,6 +21,45 @@ fn capture(name: &str, bytes: &[u8]) -> TestResult {
     Ok(())
 }
 
+fn capture_exchange(id: u64, sequence: u64) -> TestResult<(Vec<u8>, Vec<u8>)> {
+    use oteryn_protocol_oteryn::{MessageType, decode_command_result, decode_wire_envelope};
+
+    oteryn_dev_client::native_session::QUALIFICATION_WIRE.try_with(|wire| {
+        let mut request = None;
+        let mut reply = None;
+        for (outgoing, bytes) in wire.borrow().iter() {
+            let body = if *outgoing {
+                bytes.as_slice()
+            } else {
+                &bytes[4..]
+            };
+            let envelope = decode_wire_envelope(body)?;
+            if *outgoing
+                && envelope
+                    .client_command(envelope.connection_generation())?
+                    .command_id
+                    == id
+            {
+                if request.replace(body.to_vec()).is_some() {
+                    return Err("W03 duplicate captured request".into());
+                }
+            } else if !*outgoing
+                && envelope.message_type() == MessageType::CommandResult
+                && decode_command_result(envelope.payload())?.command_id == id
+            {
+                if envelope.server_sequence() != sequence || reply.replace(body.to_vec()).is_some()
+                {
+                    return Err("W03 unbound or duplicate captured reply".into());
+                }
+            }
+        }
+        Ok((
+            request.ok_or("W03 capture omitted request")?,
+            reply.ok_or("W03 capture omitted reply")?,
+        ))
+    })?
+}
+
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
@@ -192,6 +231,24 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         );
     }
 
+    let exchanges = [
+        (
+            "open",
+            capture_exchange(open.command_id, open.server_sequence)?,
+        ),
+        (
+            "rejected_open",
+            capture_exchange(rejected.command_id, rejected.server_sequence)?,
+        ),
+        (
+            "browse",
+            capture_exchange(browse.command_id, browse.server_sequence)?,
+        ),
+        (
+            "collect",
+            capture_exchange(collect.command_id, collect.server_sequence)?,
+        ),
+    ];
     harness_support::asserted_logout(&mut client, clients.url).await?;
     let mut fresh = connect_world(clients, 0x07).await?;
     let reread = fresh
@@ -235,12 +292,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     harness_support::asserted_logout(&mut fresh, clients.url).await?;
 
-    capture("w03-rejected-open.bin", &rejected.payload)?;
-    capture("w03-chest.bin", &open.payload)?;
-    capture("w03-browse.bin", &browse.payload)?;
-    capture("w03-collect.bin", &collect.payload)?;
-    capture("w03-browse-request.bin", &browse_request)?;
-    capture("w03-collect-request.bin", &collect_request)?;
     let mut expected = format!(
         "session={}\nopen={}|{}\nbrowse={}|{}\ncollect={}|{}\nnow={}\ngroups={}\n",
         hex(session.as_bytes()),
@@ -257,15 +308,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         "rejected_open={}|{}\n",
         rejected.command_id, rejected.server_sequence
     ));
-    for (key, payload) in [
-        ("open", &open.payload),
-        ("rejected_open", &rejected.payload),
-        ("browse", &browse.payload),
-        ("collect", &collect.payload),
-        ("browse_request", &browse_request),
-        ("collect_request", &collect_request),
-    ] {
-        expected.push_str(&format!("{key}_sha256={}\n", hex(&Sha256::digest(payload))));
+    for (key, (request, reply)) in exchanges {
+        capture(&format!("w03-{key}-request.bin"), &request)?;
+        capture(&format!("w03-{key}-reply.bin"), &reply)?;
+        expected.push_str(&format!(
+            "{key}_request_sha256={}\n{key}_reply_sha256={}\n",
+            hex(&Sha256::digest(&request)),
+            hex(&Sha256::digest(&reply))
+        ));
     }
     for (index, group) in chest.entries.iter().enumerate() {
         expected.push_str(&format!(
@@ -285,8 +335,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients)))
-        .await
+    match verdict::indexed_timeout(
+        Duration::from_secs(120),
+        verdict::observe(
+            oteryn_dev_client::native_session::QUALIFICATION_WIRE
+                .scope(std::cell::RefCell::new(Vec::new()), journey(clients)),
+        ),
+    )
+    .await
     {
         Ok(Ok(observed)) => evidence(&format!(
             "e2e_capture scenario=W03.client status=CAPTURED evidence={observed}"
