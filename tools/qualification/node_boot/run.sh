@@ -1593,16 +1593,26 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     if [[ "$batch" == all ]]; then
       w16_full=1
       w16_capture=$(mktemp -d "$WORK/w16-capture.XXXXXX")
-    elif [[ "$batch" =~ ^([0-9]{1,9}):([0-9]{1,9})$ ]]; then
-      local start=$((10#${BASH_REMATCH[1]})) count=$((10#${BASH_REMATCH[2]}))
-      (( count > 0 )) || { fail "empty row batch"; return 1; }
-      if (( start <= 34 && 34 - start < count )); then w16_full=1; fi
-      if (( w16_full || (start <= 214 && 214 - start < count) )); then
+    else
+      local w16_selection
+      w16_selection="$(python3 - "$batch" <<'PY_W16_SELECTION'
+import re
+import sys
+
+batch = re.fullmatch(r"\+?([0-9]+):\+?([0-9]+)", sys.argv[1])
+if batch is None:
+    sys.exit("invalid row batch")
+start, count = map(int, batch.groups())
+if start >= 2**64 or not 0 < count < 2**64:
+    sys.exit("empty or out-of-range row batch")
+print("full" if start <= 34 < start + count else
+      "client" if start <= 214 < start + count else "neither")
+PY_W16_SELECTION
+)" || return 1
+      if [[ "$w16_selection" == full ]]; then w16_full=1; fi
+      if [[ "$w16_selection" != neither ]]; then
         w16_capture=$(mktemp -d "$WORK/w16-capture.XXXXXX")
       fi
-    else
-      fail "invalid row batch"
-      return 1
     fi
   fi
   local seam_log=/dev/null
@@ -1617,6 +1627,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   fi
   (
     cd "$test_dir"
+    local seam_status=0
     env "${NODE_GAMEPLAY_ENV[@]}" "${test_env[@]}" \
       NODE_BOOT_W16_CAPTURE_DIR="$w16_capture" \
       NODE_BOOT_ASSERTED_LOGOUT_LOG="${node_log:-}" \
@@ -1633,15 +1644,17 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
       WP5_S3A_ACCOUNT_ID="$ACCOUNT_ID" WP5_S3B_SECOND_ACCOUNT_ID="$SECOND_ACCOUNT_ID" \
       WP5_S3B_FRESH_KEY_ID="$FRESH_KEY_ID" WP5_S3B_FRESH_KEY_SEED="$FRESH_SEED_HEX" \
       WP5_S3B_RECOVERY_KEY_ID="$RECOVERY_KEY_ID" WP5_S3B_RECOVERY_KEY_SEED="$RECOVERY_SEED_HEX" \
-      "${test_command[@]}" "qualification::$qualification" "${test_separator[@]}" --ignored --exact --nocapture 2>&1 | tee "$seam_log"
-    if [[ "$w16_full" == 1 ]]; then
-      grep -Eq '^SEAM_EVIDENCE e2e_all scenario=W16.full status=PASS ' "$seam_log" \
-        || fail "missing W16.full PASS verdict"
-    fi
+      "${test_command[@]}" "qualification::$qualification" "${test_separator[@]}" --ignored --exact --nocapture 2>&1 | tee "$seam_log" || seam_status=$?
     if [[ -n "$w16_capture" ]]; then
       local replay=qualification::client_world::client_row_w16::w16_native_dialogue_replay
       local files=("$w16_capture/w16"/{server,commands,character})
       local replay_log="$w16_capture/replay.log"
+      [[ "$(grep -Fxc "SEAM_EVIDENCE e2e_capture scenario=W16.client status=CAPTURED evidence=live-capture=$w16_capture/w16" "$seam_log")" == 1 ]] \
+        || { fail "missing or duplicate W16.client capture verdict"; return 1; }
+      if grep -Eq '^SEAM_EVIDENCE e2e_all scenario=W16.client status=' "$seam_log"; then
+        fail "unexpected W16.client verdict before replay"
+        return 1
+      fi
       sha256sum "${files[@]}" > "$w16_capture/capture.sha256"
       NODE_BOOT_W16_CAPTURE_DIR="$w16_capture" "${test_command[@]}" "$replay" \
         "${test_separator[@]}" --ignored --exact --nocapture 2>&1 | tee "$replay_log"
@@ -1650,6 +1663,11 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
       sha256sum --check --status "$w16_capture/capture.sha256"
       printf 'SEAM_EVIDENCE e2e_all scenario=W16.client status=PASS capture=%s replay=%s\n' "$w16_capture" "$replay_log"
     fi
+    if [[ "$w16_full" == 1 ]]; then
+      grep -Eq '^SEAM_EVIDENCE e2e_all scenario=W16.full status=PASS ' "$seam_log" \
+        || { fail "missing W16.full PASS verdict"; return 1; }
+    fi
+    return "$seam_status"
   )
 }
 

@@ -7,7 +7,7 @@ import sys
 regions, groups, batch = sys.argv[1:]
 regions = regions.split(";")
 if not groups or "rows" in re.sub(r"\s", "", groups).split(","):
-    match = re.fullmatch(r"\+?([0-9]{1,20}):\+?([0-9]{1,20})", batch)
+    match = re.fullmatch(r"\+?([0-9]+):\+?([0-9]+)", batch)
     if batch == "all" or (
         match
         and (start := int(match[1])) < 2**64
