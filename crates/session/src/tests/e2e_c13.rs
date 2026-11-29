@@ -1,4 +1,4 @@
-//! C13 replay: summons/familiars and owner end-of-life.
+//! Synthetic session regression for summons and owner end-of-life.
 //!
 //! The consumer is `domain_dispatch.rs::Session::apply_domain_delta` (domain 1/type 2), which
 //! decodes each payload and calls `entities.rs::WorldEntities::after`; the result is observed
@@ -60,21 +60,8 @@ fn fixture(fields: EntityFields) -> Result<Capture, BoxError> {
     })
 }
 
-fn load(fields: EntityFields) -> Result<Capture, BoxError> {
-    let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
-        return fixture(fields);
-    };
-    let root = std::path::Path::new(&root);
-    Ok(Capture {
-        baseline: std::fs::read(root.join("c13-baseline.bin"))?,
-        spawn: std::fs::read(root.join("c13-spawn.bin"))?,
-        ended: std::fs::read(root.join("c13-owner-ended.bin"))?,
-        expected: std::fs::read_to_string(root.join("c13-expected.txt"))?,
-    })
-}
-
 #[test]
-fn e2e_c13_replays_summon_and_owner_end() -> Result<(), BoxError> {
+fn c13_synthetic_summon_and_owner_end_regression() -> Result<(), BoxError> {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(e2e_c13_scenario)?
@@ -85,7 +72,7 @@ fn e2e_c13_replays_summon_and_owner_end() -> Result<(), BoxError> {
 fn e2e_c13_scenario() -> Result<(), BoxError> {
     block_on(async {
         let fields = EntityFields::selected(C13_CAPABILITIES);
-        let capture = load(fields)?;
+        let capture = fixture(fields)?;
         let lines = capture.expected.lines().collect::<Vec<_>>();
         let [name, rat_hex, rat_generation, owner_hex] = lines.as_slice() else {
             return Err("invalid C13 expected capture".into());

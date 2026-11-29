@@ -3,6 +3,7 @@
 use super::*;
 use crate::gameplay_transport::hotkey_equip::RejectionStage;
 use oteryn_protocol_oteryn::chat::{COMMAND_TYPE_CHAT_INTENT, ChatDisposition};
+use oteryn_protocol_oteryn::logout::{COMMAND_TYPE_LOGOUT_INTENT, decode_logout_intent};
 use std::cell::Cell;
 use std::fmt::Display;
 use tokio::time::Instant;
