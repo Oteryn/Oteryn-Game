@@ -1,6 +1,6 @@
 use super::{
-    TestDir, active_link, complete_automatic_capture, deliver_hit, read_status_poll,
-    send_status_reply, start_scenario,
+    TestDir, active_link, complete_automatic_capture, complete_automatic_capture_with, deliver_hit,
+    read_status_poll, send_status_reply, start_scenario,
 };
 use bevy::{prelude::*, time::Real};
 use oteryn_session::test_support::wire::{analyser::*, party_skull::*};
@@ -103,7 +103,7 @@ impl Replay {
         Ok(())
     }
 
-    async fn busy_status(&mut self, ms: u64) -> TestResult<()> {
+    async fn busy_status(&mut self) -> TestResult<()> {
         use oteryn_session::{test_support::wire, write_frame};
 
         let command_id = read_status_poll(&mut self.peer).await?;
@@ -123,13 +123,13 @@ impl Replay {
         while link.party_skull_panel().pending {
             tokio::task::yield_now().await;
         }
-        link.set_failed_pvp_status_receipt_for_test(self.start + Duration::from_millis(ms))
-            .ok_or("busy PvP status receipt")?;
+        assert!(link.party_skull_panel().status_received_at.is_none());
         Ok(())
     }
 
     fn finish_captures(&mut self, ms: u64) -> TestResult<()> {
         self.frame(ms);
+        super::wait_for_writes(&mut self.app)?;
         while self
             .app
             .world_mut()
@@ -254,7 +254,7 @@ async fn replay_defensive_hit_then_paralysis(
 
     replay.frame(2000);
     if first_poll_busy {
-        replay.busy_status(2000).await?;
+        replay.busy_status().await?;
         replay.frame(2000);
     } else {
         replay.status(2000, 2100, &[]).await?;
@@ -266,7 +266,7 @@ async fn replay_defensive_hit_then_paralysis(
         assert_eq!(std::fs::read_dir(fixture.path())?.count(), 1);
     }
     replay.frame(4000);
-    replay.busy_status(4000).await?;
+    replay.busy_status().await?;
     replay.frame(4000);
 
     // The same attacker opens a new incoming situation with paralysis and no hit receipt.
@@ -300,12 +300,12 @@ async fn replay_offensive_hit_then_busy_retry(
     replay.frame(0);
     replay.hits(100, &[Some(17)]).await?;
     replay.finish_captures(100)?;
-    assert_eq!(std::fs::read_dir(fixture.path())?.count(), 1);
+    assert_eq!(std::fs::read_dir(fixture.path())?.count(), 0);
 
     replay.frame(2000);
-    replay.busy_status(2000).await?;
+    replay.busy_status().await?;
     replay.finish_captures(2000)?;
-    assert_eq!(std::fs::read_dir(fixture.path())?.count(), 1);
+    assert_eq!(std::fs::read_dir(fixture.path())?.count(), 0);
     replay.frame(4000);
     replay
         .status_snapshot(
@@ -348,7 +348,7 @@ async fn replay_seen_situation_after_busy(sample_delay_ms: u64) -> TestResult<us
     assert_eq!(std::fs::read_dir(fixture.path())?.count(), 1);
 
     replay.frame(4000);
-    replay.busy_status(4000).await?;
+    replay.busy_status().await?;
     replay.frame(4000);
     replay.frame(6000);
     let reply_ms = 6140 + sample_delay_ms;
@@ -360,6 +360,124 @@ async fn replay_seen_situation_after_busy(sample_delay_ms: u64) -> TestResult<us
     drop(replay);
     runner.await?;
     Ok(count)
+}
+
+async fn replay_numbered_engagements(
+    defensive: bool,
+    busy_count: u64,
+    sample_delay: u64,
+    reply_delay: u64,
+) -> TestResult<(usize, usize)> {
+    let (mut replay, fixture, runner) = start_replay(true, true).await?;
+    let outgoing = |remaining_ms| PvpSituation {
+        incoming: false,
+        remaining_ms,
+        situation_id: Some(2),
+        attacker_placement: None,
+    };
+    replay.frame(0);
+    replay
+        .status_snapshot(0, 0, vec![outgoing(if defensive { 3910 } else { 70000 })])
+        .await?;
+    replay.finish_captures(0)?;
+    let prior = std::fs::read_dir(fixture.path())?.count();
+    let hit_ms = if defensive {
+        replay.frame(2000);
+        replay
+            .status_snapshot(2000, 2000, vec![outgoing(1910)])
+            .await?;
+        replay.finish_captures(2000)?;
+        3900
+    } else {
+        100
+    };
+    replay.hits(hit_ms, &[Some(17)]).await?;
+    replay.finish_captures(hit_ms)?;
+
+    let mut sent = if defensive { 4000 } else { 2000 };
+    for _ in 0..busy_count {
+        replay.frame(sent);
+        replay.busy_status().await?;
+        replay.finish_captures(sent)?;
+        sent += 2000;
+    }
+    replay.frame(sent);
+    let sample = sent + sample_delay;
+    let reply = sample + reply_delay;
+    let start = if defensive { 3950 } else { 100 };
+    let mut situations = vec![PvpSituation {
+        incoming: true,
+        remaining_ms: 70000 - (sample - start),
+        situation_id: Some(1),
+        attacker_placement: Some([17; 16]),
+    }];
+    if !defensive {
+        situations.push(outgoing(70000 - sample));
+    }
+    replay.status_snapshot(sent, reply, situations).await?;
+    replay.finish_captures(reply)?;
+    let total = std::fs::read_dir(fixture.path())?.count();
+    drop(replay);
+    runner.await?;
+    Ok((prior, total))
+}
+
+async fn replay_candidate_image() -> TestResult<()> {
+    use super::super::super::tests::colored_frame;
+
+    let (mut replay, fixture, runner) = start_replay(true, true).await?;
+    let situation = |id| PvpSituation {
+        incoming: true,
+        remaining_ms: 69800,
+        situation_id: Some(id),
+        attacker_placement: Some([17; 16]),
+    };
+    replay.frame(0);
+    replay.status(0, 0, &[]).await?;
+    replay.frame(0);
+    replay.hits(1900, &[Some(17)]).await?;
+    replay.frame(1900);
+    complete_automatic_capture_with(&mut replay.app, colored_frame([100, 0, 0, 255]))?;
+    assert_eq!(std::fs::read_dir(fixture.path())?.count(), 0);
+
+    replay.frame(2000);
+    replay
+        .status_snapshot(2000, 2100, vec![situation(1)])
+        .await?;
+    replay.frame(2100);
+    assert_eq!(
+        replay
+            .app
+            .world_mut()
+            .query::<&bevy::render::view::screenshot::Screenshot>()
+            .iter(replay.app.world())
+            .count(),
+        0,
+        "the claimed hit frame needs no fresh readback",
+    );
+    super::wait_for_writes(&mut replay.app)?;
+
+    replay.frame(4000);
+    replay
+        .status_snapshot(4000, 4100, vec![situation(2)])
+        .await?;
+    // Equal local timestamps cannot hide a different server situation ID.
+    active_link(&replay.app)?
+        .set_pvp_status_receipt_for_test(replay.start + Duration::from_millis(2100))
+        .ok_or("PvP status receipt")?;
+    replay.frame(4100);
+    complete_automatic_capture_with(&mut replay.app, colored_frame([0, 0, 100, 255]))?;
+
+    let mut colors = Vec::new();
+    for file in std::fs::read_dir(fixture.path())? {
+        let image = std::fs::read(file?.path())?;
+        colors.push([image[54], image[55], image[56]]);
+    }
+    colors.sort();
+    assert_eq!(colors, [[0, 0, 100], [100, 0, 0]]);
+    drop(replay);
+    runner.await?;
+    Ok(())
 }
 
 #[test]
@@ -384,30 +502,29 @@ fn pvp_screenshot_pairing_matrix() -> Result<(), crate::play::capture_test_suppo
             hits: &[Some(17)],
             situations: &[18],
             legacy_captures: [(1, 2); 3],
-            placed_captures: 2,
+            placed_captures: 1,
         },
         Case {
             name: "one anonymous",
             hits: &[None],
             situations: &[17],
             legacy_captures: [(1, 2); 3],
-            // With 674 the situation carries an identity even when the hit does not.
-            placed_captures: 2,
+            // Only the reported situation saves.
+            placed_captures: 1,
         },
         Case {
             name: "anonymous defensive hit and unrelated paralysis",
             hits: &[None],
             situations: &[18],
             legacy_captures: [(1, 2); 3],
-            placed_captures: 2,
+            placed_captures: 1,
         },
         Case {
             name: "two anonymous",
             hits: &[None, None],
             situations: &[17, 18],
             legacy_captures: [(2, 3), (2, 3), (2, 2)],
-            // The two hits coalesce into one anonymous receipt upstream.
-            placed_captures: 3,
+            placed_captures: 2,
         },
     ];
     std::thread::Builder::new()
@@ -531,7 +648,37 @@ fn pvp_screenshot_pairing_matrix() -> Result<(), crate::play::capture_test_suppo
                             failures.push(format!("{name}: expected 1, got {count}"));
                         }
                     }
+                    for (name, defensive, retries) in [("P1a", true, 0), ("P1b", false, 1)] {
+                        let (prior, total) = tokio::time::timeout(
+                            Duration::from_secs(10),
+                            replay_numbered_engagements(defensive, retries, 60, 140),
+                        ).await?.map_err(|error| format!("{name}: {error}"))?;
+                        let (expected, actual) = if defensive { (2, total) } else { (1, total - prior) };
+                        if expected != actual {
+                            failures.push(format!("{name}: expected {expected}, got {actual}"));
+                        }
+                    }
+                    for defensive in [false, true] {
+                        for retries in [0, 1, 2] {
+                            for sample in [0, 60, 200, 2100] {
+                                for reply in [0, 60, 200, 2100] {
+                                    let name = format!(
+                                        "defensive={defensive}, retries={retries}, sample={sample}, reply={reply}"
+                                    );
+                                    let (prior, total) = tokio::time::timeout(
+                                        Duration::from_secs(10),
+                                        replay_numbered_engagements(defensive, retries, sample, reply),
+                                    ).await?.map_err(|error| format!("{name}: {error}"))?;
+                                    if (prior, total) != (1, 2) {
+                                        failures.push(format!("{name}: expected (1, 2), got ({prior}, {total})"));
+                                    }
+                                }
+                            }
+                        }
+                    }
                     assert!(failures.is_empty(), "{}", failures.join("\n"));
+                    tokio::time::timeout(Duration::from_secs(10), replay_candidate_image())
+                        .await?.map_err(|error| format!("candidate image: {error}"))?;
                     Ok(())
                 })
         })?

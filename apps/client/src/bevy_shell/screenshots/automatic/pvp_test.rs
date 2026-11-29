@@ -178,12 +178,12 @@ async fn pvp_screenshot_scenario(delivery: Delivery) -> TestResult {
     };
     let mut sequence = 0;
     let steps: &[(u64, &[u64], usize)] = match delivery {
-        Delivery::HitFirst => &[(0, &[], 0), (3, &[9], 0), (6, &[9, 10], 1)],
+        Delivery::HitFirst => &[(0, &[], 0), (3, &[9], 1), (6, &[9, 10], 1)],
         Delivery::StatusFirst => &[(0, &[], 0), (3, &[9], 1)],
         Delivery::DefensiveHit => &[(0, &[], 0), (3, &[9], 1)],
         Delivery::Legacy => &[(0, &[], 0), (3, &[9], 0)],
         Delivery::LegacyNewTimer => &[(0, &[60000], 0), (2, &[69000, 58000], 1)],
-        Delivery::TwoAttackers => &[(0, &[], 0), (3, &[9, 10], 0)],
+        Delivery::TwoAttackers => &[(0, &[], 0), (3, &[9, 10], 2)],
         Delivery::LegacyAttributedHitFirst => &[(0, &[], 0), (3, &[9], 0)],
         Delivery::LegacyAttributedStatusFirst => &[(0, &[], 0), (3, &[9], 1)],
         Delivery::LegacyAmbiguousStatusFirst => &[(0, &[], 0), (2, &[9], 1), (4, &[9, 10], 1)],
@@ -214,16 +214,12 @@ async fn pvp_screenshot_scenario(delivery: Delivery) -> TestResult {
                     .set_pvp_hit_receipt_for_test(hit_at)
                     .ok_or("incoming hit receipt")?;
             }
-            let captures = if matches!(delivery, Delivery::TwoAttackers) {
-                2
-            } else {
-                1
-            };
-            for saved in 1..=captures {
-                app.update();
-                complete_automatic_capture(&mut app)?;
-                assert_eq!(std::fs::read_dir(fixture.path())?.count(), saved);
-            }
+            app.update();
+            complete_automatic_capture(&mut app)?;
+            assert_eq!(
+                std::fs::read_dir(fixture.path())?.count(),
+                usize::from(!placed)
+            );
         }
         advance(&mut app, seconds);
         sequence += 1;
@@ -288,7 +284,16 @@ async fn pvp_screenshot_scenario(delivery: Delivery) -> TestResult {
     if status_first {
         sequence += 1;
         deliver_hit(&app, &mut peer, sequence, identified.then_some(17)).await?;
-        if use_receipt_clock {
+        if placed {
+            let now = app
+                .world()
+                .resource::<Time<Real>>()
+                .last_update()
+                .ok_or("test clock")?;
+            active_link(&app)?
+                .set_pvp_hit_receipt_for_test(now)
+                .ok_or("incoming hit receipt")?;
+        } else if use_receipt_clock {
             active_link(&app)?
                 .set_pvp_hit_receipt_for_test(start + Duration::from_secs(4))
                 .ok_or("incoming hit receipt")?;
@@ -302,22 +307,22 @@ async fn pvp_screenshot_scenario(delivery: Delivery) -> TestResult {
         let ambiguous = matches!(delivery, Delivery::LegacyAmbiguousStatusFirst);
         assert_eq!(
             requested,
-            usize::from(ambiguous),
+            usize::from(placed || ambiguous),
             "the hit arrived after the status readback"
         );
-        if ambiguous {
+        if placed || ambiguous {
             complete_automatic_capture(&mut app)?;
         }
     }
     let saved = match delivery {
         Delivery::LegacyAmbiguousStatusFirst => 3,
         Delivery::HitFirst
-        | Delivery::DefensiveHit
         | Delivery::TwoAttackers
         | Delivery::LegacyAnonymousTwoHitFirst
         | Delivery::LegacyAnonymousTwoStatusFirst
         | Delivery::LegacyDelayedDefensiveHit { .. } => 2,
         Delivery::StatusFirst
+        | Delivery::DefensiveHit
         | Delivery::Legacy
         | Delivery::LegacyNewTimer
         | Delivery::LegacyAttributedHitFirst
@@ -550,14 +555,16 @@ fn active_link(app: &App) -> Result<&crate::play::PlayLink, &'static str> {
 }
 
 fn complete_automatic_capture(app: &mut App) -> TestResult {
+    complete_automatic_capture_with(app, frame())
+}
+
+fn complete_automatic_capture_with(app: &mut App, image: Image) -> TestResult {
     let entity = app
         .world_mut()
         .query_filtered::<Entity, With<Screenshot>>()
         .single(app.world())?;
-    app.world_mut().trigger(ScreenshotCaptured {
-        entity,
-        image: frame(),
-    });
+    app.world_mut()
+        .trigger(ScreenshotCaptured { entity, image });
     app.world_mut().despawn(entity);
     wait_for_writes(app)
 }

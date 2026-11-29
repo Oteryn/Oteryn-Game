@@ -18,17 +18,13 @@ pub struct Panel {
     pub incoming_ids: Option<Vec<u64>>,
     /// Incoming situation ID, attacker placement, and remaining milliseconds.
     pub incoming_attackers: Vec<(u64, [u8; 16], u64)>,
-    /// Longest outgoing situation timer on an attributed PvP snapshot.
-    pub outgoing_remaining_ms: Option<u64>,
+    pub outgoing_ids: Vec<u64>,
     pub incoming_situations: Option<Vec<u64>>,
     pub unjustified: Option<UnjustifiedSnapshot>,
     pub skull_timer: Option<SkullTimer>,
     pub status_received_at: Option<std::time::Instant>,
     /// When the request for the current attributed PvP snapshot was sent.
     pub status_requested_at: Option<std::time::Instant>,
-    /// The latest failed attributed PvP status reply, retained across successful replies.
-    pub status_failed_at: Option<std::time::Instant>,
-    pub status_non_busy_failed_at: Option<std::time::Instant>,
     pub black_limits_milli: Option<[u64; 3]>,
     pub icons: Vec<oteryn_client_runtime::party_skull::PartyIcon>,
 }

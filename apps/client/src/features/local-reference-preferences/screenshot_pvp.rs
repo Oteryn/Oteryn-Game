@@ -1,7 +1,9 @@
+use super::Pixels;
 use oteryn_client_ui::party_skull::Panel;
 use oteryn_session::EntityRef;
 use std::{
-    collections::HashSet,
+    collections::{HashSet, VecDeque},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -13,26 +15,114 @@ const AGGRESSION_LIFETIME: Duration = Duration::from_secs(70);
 type Placement = [u8; 16];
 type Hit = (Option<EntityRef>, Instant);
 
-struct CapturedHit {
-    placement: Placement,
+pub(crate) type PvpHitFrames = Vec<(Placement, Instant)>;
+
+struct Candidate {
+    attacker: Placement,
     received: Instant,
-    first_failed_at: Option<Instant>,
-    possible_prior_situation: bool,
+    pixels: Arc<Pixels>,
 }
 
-impl CapturedHit {
-    fn can_pair(&self, requested_at: Instant, replied_at: Instant, remaining_ms: u64) -> bool {
-        if self.first_failed_at.is_none() {
-            return true;
+#[derive(Default)]
+pub(super) struct PlacedEngagements {
+    seen: HashSet<u64>,
+    hits: PvpHitFrames,
+    candidates: VecDeque<Candidate>,
+    pending: VecDeque<(u64, Option<Arc<Pixels>>)>,
+}
+
+impl PlacedEngagements {
+    pub(super) fn observe(
+        &mut self,
+        now: Instant,
+        panel: &Panel,
+        hits: impl Iterator<Item = Hit>,
+        enabled: bool,
+    ) {
+        if !enabled {
+            self.cancel();
+            return;
         }
-        let start_bounds = AGGRESSION_LIFETIME
-            .checked_sub(Duration::from_millis(remaining_ms))
-            .and_then(|age| Some((requested_at.checked_sub(age)?, replied_at.checked_sub(age)?)));
-        start_bounds.is_some_and(|(earliest, latest)| {
-            // Damage receipts have no situation ID. If an earlier situation may
-            // have been active at the hit, preserve a possibly distinct incoming one.
-            latest <= self.received || (!self.possible_prior_situation && earliest <= self.received)
-        })
+        let recent = |at| now.saturating_duration_since(at) <= DELIVERY_GRACE;
+        self.hits.retain(|&(_, at)| recent(at));
+        self.candidates.retain(|candidate| recent(candidate.received));
+        self.hits.extend(hits.filter_map(|(attacker, at)| {
+            recent(at).then_some((attacker?.identity, at))
+        }));
+        let Some(at) = panel.status_received_at else { return };
+
+        for &(id, attacker, remaining_ms) in &panel.incoming_attackers {
+            if !self.seen.insert(id) {
+                continue;
+            }
+            // Estimated onset bounds affect image selection only. The ID always queues one save.
+            let earliest = AGGRESSION_LIFETIME
+                .checked_sub(Duration::from_millis(remaining_ms))
+                .and_then(|age| panel.status_requested_at.unwrap_or(at).min(at).checked_sub(age));
+            let latest = self.candidates.iter().enumerate()
+                .filter(|(_, candidate)| {
+                    candidate.attacker == attacker
+                        && candidate.received <= at
+                        && earliest.is_some_and(|start| candidate.received >= start)
+                })
+                .max_by_key(|(_, candidate)| candidate.received)
+                .map(|(index, _)| index);
+            let image = latest.and_then(|index| self.candidates.remove(index)).map(|candidate| candidate.pixels);
+            self.pending.push_back((id, image));
+        }
+        for &id in &panel.outgoing_ids {
+            if self.seen.insert(id) {
+                // The status protocol carries no opponent placement for outgoing rows.
+                self.pending.push_back((id, None));
+            }
+        }
+    }
+
+    pub(super) fn cancel(&mut self) {
+        self.pending.clear();
+        self.discard_frames();
+    }
+
+    pub(super) fn discard_frames(&mut self) {
+        self.hits.clear();
+        self.candidates.clear();
+        for (_, candidate) in &mut self.pending {
+            *candidate = None;
+        }
+    }
+
+    pub(super) fn has_hits(&self) -> bool {
+        !self.hits.is_empty()
+    }
+
+    pub(super) fn take_hits(&mut self) -> PvpHitFrames {
+        std::mem::take(&mut self.hits)
+    }
+
+    pub(super) fn buffer_hits(&mut self, now: Instant, hits: PvpHitFrames, pixels: Pixels) {
+        let pixels = Arc::new(pixels);
+        self.candidates.extend(
+            hits.into_iter()
+                .filter(|&(_, received)| now.saturating_duration_since(received) <= DELIVERY_GRACE)
+                .map(|(attacker, received)| Candidate {
+                    attacker,
+                    received,
+                    pixels: Arc::clone(&pixels),
+                }),
+        );
+        while self.candidates.iter().map(|candidate| candidate.pixels.rgba.len()).sum::<usize>() > 64 << 20 {
+            self.candidates.pop_front();
+        }
+    }
+
+    pub(super) fn pending(&self) -> Option<&(u64, Option<Arc<Pixels>>)> {
+        self.pending.front()
+    }
+
+    pub(super) fn complete(&mut self, id: u64) {
+        if self.pending.front().is_some_and(|(pending, _)| *pending == id) {
+            self.pending.pop_front();
+        }
     }
 }
 
@@ -56,12 +146,7 @@ impl LegacySignal {
 pub(super) struct Engagements {
     observed_at: Option<Instant>,
     status: Option<Vec<u64>>,
-    seen_situations: Option<HashSet<u64>>,
-    outgoing_until: Option<Instant>,
-    incoming_until: Vec<(Placement, Instant)>,
     legacy_unpaired: Vec<(LegacySignal, Instant)>,
-    captured_hits: Vec<CapturedHit>,
-    unpaired_situations: Vec<Placement>,
 }
 
 impl Engagements {
@@ -75,108 +160,7 @@ impl Engagements {
         hits: impl ExactSizeIterator<Item = Hit>,
         enabled: bool,
     ) -> usize {
-        if panel.situation_attacker {
-            self.observe_placed(panel, hits, enabled)
-        } else {
-            self.observe_legacy(panel, hits, enabled)
-        }
-    }
-
-    fn observe_placed(
-        &mut self,
-        panel: &Panel,
-        hits: impl Iterator<Item = Hit>,
-        enabled: bool,
-    ) -> usize {
-        if !enabled {
-            self.captured_hits.clear();
-            self.unpaired_situations.clear();
-        }
-        if let Some(failed_at) = panel.status_failed_at {
-            self.captured_hits.retain_mut(|hit| {
-                if hit.received <= failed_at {
-                    hit.first_failed_at.get_or_insert(failed_at);
-                }
-                panel.status_non_busy_failed_at.is_none_or(|at| hit.received > at)
-                    && hit.first_failed_at.is_none_or(|first| {
-                        failed_at.saturating_duration_since(first) < AGGRESSION_LIFETIME
-                    })
-            });
-        }
-
-        let mut started = 0;
-        let mut hits = hits.peekable();
-        if let Some(at) = panel.status_received_at
-            && Some(at) != self.observed_at
-            && panel.incoming_ids.is_some()
-        {
-            self.observed_at = Some(at);
-
-            if enabled {
-                // A single drain can contain hits from both sides of the reply.
-                while let Some(hit) = hits.next_if(|&(_, received)| received <= at) {
-                    started += self.placed_hit(hit, panel);
-                }
-            }
-
-            // Statuses that arrive first can pair with later hits until the next reply.
-            self.unpaired_situations.clear();
-            self.outgoing_until = panel
-                .outgoing_remaining_ms
-                .and_then(|ms| at.checked_add(Duration::from_millis(ms)));
-            self.incoming_until.clear();
-            let baseline = self.seen_situations.is_none();
-            let seen = self.seen_situations.get_or_insert_with(HashSet::new);
-            let requested_at = panel.status_requested_at.unwrap_or(at).min(at);
-            for &(id, attacker, remaining_ms) in &panel.incoming_attackers {
-                if let Some(until) = at.checked_add(Duration::from_millis(remaining_ms)) {
-                    self.incoming_until.push((attacker, until));
-                }
-                if !seen.insert(id) || baseline || !enabled {
-                    continue;
-                }
-                // Snapshot identity decides repeat captures. Age is only for relating a
-                // newly seen ID to a hit receipt that did not carry one.
-                if let Some(index) = self.captured_hits.iter().position(|hit| {
-                    hit.placement == attacker && hit.can_pair(requested_at, at, remaining_ms)
-                }) {
-                    self.captured_hits.remove(index);
-                } else {
-                    self.unpaired_situations.push(attacker);
-                    started += 1;
-                }
-            }
-            self.captured_hits.clear();
-        }
-        if enabled {
-            for hit in hits {
-                started += self.placed_hit(hit, panel);
-            }
-        }
-        started
-    }
-
-    fn placed_hit(&mut self, (attacker, received): Hit, panel: &Panel) -> usize {
-        let Some(placement) = attacker.map(|entity| entity.identity) else {
-            return 1;
-        };
-        if let Some(index) = self.unpaired_situations.iter().position(|attacker| *attacker == placement) {
-            self.unpaired_situations.remove(index);
-            0
-        } else {
-            if panel.status_non_busy_failed_at.is_none_or(|at| received > at) {
-                self.captured_hits.push(CapturedHit {
-                    placement,
-                    received,
-                    first_failed_at: panel.status_failed_at.filter(|&at| received <= at),
-                    possible_prior_situation: self.outgoing_until.is_some_and(|until| received < until)
-                        || self.incoming_until.iter().any(|&(attacker, until)| {
-                            attacker == placement && received < until
-                        }),
-                });
-            }
-            1
-        }
+        self.observe_legacy(panel, hits, enabled)
     }
 
     fn observe_legacy(

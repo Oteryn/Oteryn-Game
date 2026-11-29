@@ -1,25 +1,17 @@
-use oteryn_client_runtime::{
-    party_skull::PvpStatus,
-    raw_feature::{CommandStatus, GatedCommandResult},
-};
+use oteryn_client_runtime::{party_skull::PvpStatus, raw_feature::GatedCommandResult};
 use oteryn_client_ui::party_skull::{FragWindow, Panel, SkullTimer, UnjustifiedSnapshot};
 pub(in crate::play) fn apply(panel: &mut Panel, result: &GatedCommandResult) {
     let requested_at = panel.pending_requested_at.take();
     panel.incoming_situations = None;
     panel.incoming_ids = None;
     panel.incoming_attackers.clear();
-    panel.outgoing_remaining_ms = None;
+    panel.outgoing_ids.clear();
     panel.unjustified = None;
     panel.skull_timer = None;
     panel.black_limits_milli = None;
     panel.status_received_at = None;
     panel.status_requested_at = None;
     if !crate::play::feature_0115_mail::protocol::accepted(result) {
-        // The party-skull route returns the busy token with a rejected command.
-        record_failure(
-            panel,
-            result.status == CommandStatus::Rejected && result.payload.as_slice() == b"busy",
-        );
         panel.feedback = "The server refused the PvP observation".into();
         return;
     }
@@ -29,7 +21,6 @@ pub(in crate::play) fn apply(panel: &mut Panel, result: &GatedCommandResult) {
                 && s.attacker_placement.is_some() == (panel.situation_attacker && s.incoming)
         })
     }) else {
-        record_failure(panel, false);
         panel.feedback = "Invalid PvP status reply".into();
         return;
     };
@@ -51,12 +42,9 @@ pub(in crate::play) fn apply(panel: &mut Panel, result: &GatedCommandResult) {
             }),
     );
     if panel.situation_attacker {
-        panel.outgoing_remaining_ms = status
-            .situations
-            .iter()
-            .filter(|situation| !situation.incoming)
-            .map(|situation| situation.remaining_ms)
-            .max();
+        panel.outgoing_ids.extend(
+            status.situations.iter().filter(|s| !s.incoming).filter_map(|s| s.situation_id),
+        );
     }
     let mut incoming: Vec<_> = status
         .situations
@@ -93,15 +81,6 @@ pub(in crate::play) fn apply(panel: &mut Panel, result: &GatedCommandResult) {
     panel.status_requested_at = requested_at;
     panel.black_limits_milli = Some(status.black_limits_milli);
     panel.feedback = "PvP status updated".into();
-}
-
-fn record_failure(panel: &mut Panel, busy: bool) {
-    if panel.situation_attacker {
-        panel.status_failed_at = Some(std::time::Instant::now());
-        if !busy {
-            panel.status_non_busy_failed_at = panel.status_failed_at;
-        }
-    }
 }
 
 #[cfg(test)]
