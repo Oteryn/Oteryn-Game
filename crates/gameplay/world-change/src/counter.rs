@@ -710,17 +710,24 @@ mod tests {
     use super::{CounterError, CounterKind, CounterState, Parameters};
 
     #[test]
-    fn demon_wars_net_balance_four_hundred_advances() -> Result<(), CounterError> {
+    fn demon_wars_net_balance_prince_threshold() -> Result<(), CounterError> {
         let kind = CounterKind::DemonWars;
         let at_stalemate = CounterState::new(kind, 0, false);
         let parameters = Parameters::default();
-        for (counts, leader_stage) in [([401, 1, 0], 5), ([1, 401, 0], 1)] {
+        for (counts, stage) in [
+            ([400, 1, 0], 4),
+            ([401, 1, 0], 5),
+            ([402, 1, 0], 5),
+            ([1, 400, 0], 2),
+            ([1, 401, 0], 1),
+            ([1, 402, 0], 1),
+        ] {
             let pending = CounterState {
                 counts,
                 ..at_stalemate
             };
             let saved = pending.at_save(kind, 1, false, &parameters, 0)?;
-            assert_eq!(saved.stage, leader_stage, "kill counts {counts:?}");
+            assert_eq!(saved.stage, stage, "kill counts {counts:?}");
         }
         Ok(())
     }

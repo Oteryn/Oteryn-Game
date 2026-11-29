@@ -2,41 +2,49 @@
     clippy::unwrap_used,
     reason = "focused assertions over explicitly constructed valid state-machine inputs"
 )]
-use oteryn_gameplay_world_change::counter::{CounterKind as K, CounterState, Credit, Parameters};
+use oteryn_gameplay_world_change::counter::{
+    CounterError, CounterKind as K, CounterState, Credit, Parameters,
+};
 
 #[test]
-fn world_counter_demon_save_boundaries_and_inclusive_prince_threshold() {
+fn world_counter_demon_save_boundaries_and_inclusive_prince_threshold() -> Result<(), CounterError>
+{
     let parameters = Parameters::default();
     let initial = CounterState::new(K::DemonWars, 41, false);
     assert_eq!(initial.stage, 3);
-    let count = |n| {
+    let count = |lane, n| {
         let mut state = initial;
         for _ in 0..n {
-            state = state
-                .credit(K::DemonWars, Credit::Kill(0), &parameters, 0)
-                .unwrap();
+            state = state.credit(K::DemonWars, Credit::Kill(lane), &parameters, 0)?;
         }
-        state
-            .at_save(K::DemonWars, 42, false, &parameters, 0)
-            .unwrap()
+        state.at_save(K::DemonWars, 42, false, &parameters, 0)
     };
-    assert_eq!(count(99).stage, 3);
-    assert_eq!(count(100).stage, 4);
-    assert_eq!(count(399).stage, 4);
-    assert_eq!(count(400).stage, 5);
-    assert_eq!(count(401).stage, 5);
-    let saved = count(401);
+    for (lane, advantage, prince) in [(0, 4, 5), (1, 2, 1)] {
+        for (kills, stage) in [
+            (99, 3),
+            (100, advantage),
+            (399, advantage),
+            (400, prince),
+            (401, prince),
+        ] {
+            assert_eq!(
+                count(lane, kills)?.stage,
+                stage,
+                "lane {lane}, {kills} net kills"
+            );
+        }
+    }
+    let saved = count(0, 401)?;
     assert_eq!(
         saved,
-        saved
-            .at_save(K::DemonWars, 42, false, &parameters, 0)
-            .unwrap()
+        saved.at_save(K::DemonWars, 42, false, &parameters, 0)?
     );
     assert!(
         saved
             .at_save(K::DemonWars, 40, false, &parameters, 0)
             .is_err()
     );
+    Ok(())
 }
 #[test]
 fn world_counter_serpent_is_immediate_and_requires_both_reset_conditions() {
