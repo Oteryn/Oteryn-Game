@@ -386,7 +386,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let (_, _, state) = states.actors.get_mut(actor_index).ok_or(())?;
         let before = state.cooldowns.clone();
-        clear_kooldown_cooldowns(&mut state.cooldowns, self.owner_now());
+        let now = self.owner_now();
+        clear_kooldown_cooldowns(&mut state.cooldowns, now);
         states.record_cooldown_changes(
             runtime,
             actor,
@@ -394,6 +395,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             &before,
             &states.actors[actor_index].2.cooldowns,
             None,
+            Some(crate::gameplay_transport::spell_cooldowns::CooldownCommit {
+                command_id: command,
+                clock_us: now.get(),
+            }),
         );
         states.owner_wake.notify_one();
         Ok(true)

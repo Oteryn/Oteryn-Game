@@ -9,6 +9,7 @@ use crate::durability::character_progression::{
 use crate::durability::character_stance::{CommittedCharacterStance, StanceChangeOutcome};
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, GameSessionState};
+use crate::gameplay_transport::spell_cooldowns::CooldownCommit;
 use crate::spell::stance_execution::PreparedStance;
 use crate::spell::{Execution, OperationalCastFacts, SpellDefinition};
 use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellTarget};
@@ -355,15 +356,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return SpellCastOutcome::rejected();
         };
         let before = state.cooldowns.clone();
+        let now = self.owner_now();
         if state
-            .commit_stance_receipt(prepared, receipt, spell, self.owner_now())
+            .commit_stance_receipt(prepared, receipt, spell, now)
             .is_err()
         {
             return SpellCastOutcome::rejected();
         }
         let vitals = (state.revision(), state.vitals());
         let after = state.cooldowns.clone();
-        states.record_cooldown_changes(&runtime, actor, session, &before, &after, None);
+        states.record_cooldown_changes(
+            &runtime,
+            actor,
+            session,
+            &before,
+            &after,
+            None,
+            Some(CooldownCommit {
+                command_id: prepared.command_id,
+                clock_us: now.get(),
+            }),
+        );
         SpellCastOutcome {
             disposition: if prepared.matches_command(actor, session, command_id) {
                 SpellCastDisposition::Cast
