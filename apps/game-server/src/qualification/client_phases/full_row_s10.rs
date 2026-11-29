@@ -310,31 +310,26 @@ fn actor_at(
     client: &DevClientSession,
     npc: &oteryn_world_bundle::npc::Npc,
 ) -> Option<oteryn_dev_client::EntityRef> {
-    client
-        .world_entities()?
-        .iter()
-        .find(|entry| {
-            entry.kind == EntityKind::Npc
-                && npc.placements.iter().any(|p| {
-                    let distance = entry
-                        .position
-                        .x
-                        .abs_diff(i32::from(p.x))
-                        .max(entry.position.y.abs_diff(i32::from(p.y)));
-                    entry.position.floor == -i16::from(p.floor)
-                        && if npc.key == "oteryn:npc.rashid" {
-                            distance <= 3
-                                && entry
-                                    .display_name
-                                    .as_ref()
-                                    .and_then(|name| name.as_str().ok())
-                                    == Some("Rashid")
-                        } else {
-                            distance == 0
-                        }
-                })
-        })
-        .map(|entry| entry.entity)
+    let (name, radius) = match npc.key.as_str() {
+        BLUEBEAR => ("Captain Bluebear", 0),
+        "oteryn:npc.rashid" => ("Rashid", 3),
+        _ => return None,
+    };
+    let mut candidates = client.world_entities()?.iter().filter(|entry| {
+        entry.kind == EntityKind::Npc
+            && entry
+                .display_name
+                .as_ref()
+                .and_then(|name| name.as_str().ok())
+                == Some(name)
+            && npc.placements.iter().any(|placement| {
+                entry.position.floor == -i16::from(placement.floor)
+                    && entry.position.x.abs_diff(i32::from(placement.x)) <= radius
+                    && entry.position.y.abs_diff(i32::from(placement.y)) <= radius
+            })
+    });
+    let actor = candidates.next()?.entity;
+    candidates.next().is_none().then_some(actor)
 }
 
 pub(super) async fn walk_exact(
@@ -342,78 +337,32 @@ pub(super) async fn walk_exact(
     world: &BundleWorld,
     path: &[StepDirection],
 ) -> TestResult {
-    let mut path = VecDeque::from(path.to_vec());
-    let mut detours = 0;
-    while let Some(direction) = path.pop_front() {
+    for &direction in path {
         let before = client.world_spatial().actor_position;
         let expected = destination(world, tile(before)?, direction)
             .ok_or("S10 walk: planned step has no authored landing")?;
         let outcome = client.step(direction).await?;
-        if outcome.disposition == StepDisposition::Blocked
-            && client.world_spatial().actor_position == before
-        {
-            let occupant = client
-                .world_entities()
-                .and_then(|entities| {
-                    entities
-                        .iter()
-                        .find(|entry| {
-                            matches!(
-                                entry.kind,
-                                EntityKind::Creature | EntityKind::Npc | EntityKind::Player
-                            ) && tile(entry.position).ok() == Some(expected)
-                        })
-                        .map(|entry| entry.entity)
+        if outcome.disposition == StepDisposition::Blocked {
+            let occupants = client.world_entities().into_iter().flat_map(|entities| {
+                entities.iter().filter_map(|entry| {
+                    (matches!(
+                        entry.kind,
+                        EntityKind::Creature | EntityKind::Npc | EntityKind::Player
+                    ) && tile(entry.position).ok() == Some(expected))
+                    .then_some(entry.entity)
                 })
-                .ok_or_else(|| {
-                    format!("S10 walk: BLOCKED-SERVER no occupant at {expected:?}: {outcome:?}")
-                })?;
+            });
+            let occupant = super::harness_support::route_occupant(
+                client.world_spatial().actor_position == before,
+                occupants,
+            );
             evidence(&format!(
                 "S10_WALK blocked={expected:?} occupant={occupant:?} first={outcome:?}"
             ));
-            if detours == 8 {
-                return Err("S10 walk: verified occupant detour budget exhausted".into());
-            }
-            detours += 1;
-            client.service_liveness(Duration::from_millis(100)).await?;
-            let entities = client
-                .world_entities()
-                .ok_or("S10 walk: missing entity state")?;
-            let position = entities
-                .get(&occupant)
-                .map(|entry| tile(entry.position))
-                .transpose()?;
-            evidence(&format!(
-                "S10_WALK occupant={occupant:?} position={position:?} detour={detours}"
-            ));
-            if position != Some(expected) {
-                path.push_front(direction);
-                continue;
-            }
-            let occupied_tiles: std::collections::BTreeSet<_> = entities
-                .iter()
-                .filter(|entry| {
-                    matches!(
-                        entry.kind,
-                        EntityKind::Creature | EntityKind::Npc | EntityKind::Player
-                    )
-                })
-                .filter_map(|entry| tile(entry.position).ok())
-                .collect();
-            let origin = tile(before)?;
-            let detour = route_around_occupant(
-                origin,
-                origin,
-                expected,
-                &path,
-                |at| !occupied_tiles.contains(&at),
-                |at, direction| destination(world, at, direction),
+            return Err(format!(
+                "S10 walk: planned tile {expected:?} blocked by {occupant:?}: {outcome:?}"
             )
-            .ok_or_else(|| {
-                format!("S10 walk: no route around {occupant:?} at {expected:?} to the same goal")
-            })?;
-            path = detour.into();
-            continue;
+            .into());
         }
         let after = client.world_spatial().actor_position;
         if outcome.disposition != StepDisposition::Moved
@@ -791,7 +740,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let (key, keyword, fare, arrival) = (BLUEBEAR, "port hope", FARE, ARRIVAL);
     let actor = approach(&mut client, world, npc).await?;
     character_prep::grant_premium(&client).await?;
-    evidence("S10_FIXTURE premium=current grants=1");
+    evidence("FIXTURE scenario=S10.full premium=current grants=1");
     talk(&mut client, actor, "hi", Open, BLUEBEAR_GREETING, false).await?;
     let (quote, _, _) = talk(
         &mut client,
@@ -828,11 +777,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     {
         return Err(format!("step refusal: observed reply={refusal:?} inventory_delta={inventory} position={:?}; need insufficient-funds refusal without mutation", client.world_spatial().actor_position).into());
     }
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step refusal: logout refused".into());
-    }
+    super::harness_support::asserted_logout(&mut client, clients.url).await?;
     drop(client);
     let mut client = connect_character(clients, 0xf7, 0).await?;
     if inventory_contents(&client)? != before_inventory
@@ -843,11 +788,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     row.step("refusal", &refusal);
     character_prep::grant_item(&client, 3035, 2).await?;
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step fare-input: logout refused".into());
-    }
+    evidence("FIXTURE scenario=S10.full item=3035 count=2 purpose=travel_fare");
+    super::harness_support::asserted_logout(&mut client, clients.url).await?;
     drop(client);
     let mut client = connect_character(clients, 0xfa, 0).await?;
     let funded_gold = carried_gold(&client)?;
@@ -884,11 +826,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let saved_gold = funded_gold
         .checked_sub(fare)
         .ok_or("fare exceeds funding")?;
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step fresh-admission: logout refused".into());
-    }
+    super::harness_support::asserted_logout(&mut client, clients.url).await?;
     drop(client);
     let mut fresh = connect_character(clients, 0xf9, 0).await?;
     check_paid_admission(

@@ -41,7 +41,9 @@ summarize() {
 
   rows=$(awk '
     $1 == "SEAM_EVIDENCE" && $2 == "e2e_all" &&
-      $3 ~ /^scenario=[[:alnum:]_.-]+\.full$/ && $4 ~ /^status=(PASS|FAIL)$/ {
+      ($3 ~ /^scenario=[[:alnum:]_.-]+\.full$/ ||
+       ($3 == "scenario=S10.client" && $5 ~ /^evidence=live_capture_replay(ed|_failed)$/)) &&
+      $4 ~ /^status=(PASS|FAIL)$/ {
       row = $3
       sub(/^scenario=/, "", row)
       sub(/\.full$/, "", row)
@@ -111,8 +113,20 @@ trap 'interrupt_run 130' INT
 trap 'interrupt_run 143' TERM
 
 failed=0
-index=0
+requested_batch=${OTERYN_E2E_ROW_BATCH:-}
+groups=()
+batches=()
 for group in "$@"; do
+  groups+=("$group")
+  batches+=("$requested_batch")
+  if [[ "$group" == rows && "$requested_batch" == 28:1 ]]; then
+    groups+=(rows)
+    batches+=(208:1)
+  fi
+done
+index=0
+for group in "${groups[@]}"; do
+  export OTERYN_E2E_ROW_BATCH="${batches[index]}"
   index=$((index + 1))
   log="$work_dir/$index-$group.log"
   started=$SECONDS
@@ -130,7 +144,8 @@ for group in "$@"; do
     replay_log="$work_dir/$index-s10-replay.log"
     if [[ "$(grep -c '^SEAM_EVIDENCE e2e_all scenario=S10.client status=CAPTURED ' "$log")" == 1 ]] &&
       cargo test --locked -p oteryn-session --lib --features test-support tests::e2e_s10::e2e_s10_rashid_shop_conversation_and_window_replay -- --exact > "$replay_log" 2>&1 &&
-      grep -Fxq 'test tests::e2e_s10::e2e_s10_rashid_shop_conversation_and_window_replay ... ok' "$replay_log"; then
+      grep -Fxq 'test tests::e2e_s10::e2e_s10_rashid_shop_conversation_and_window_replay ... ok' "$replay_log" &&
+      grep -Eq '^test result: ok[.] 1 passed; 0 failed; 0 ignored; 0 measured;' "$replay_log"; then
       printf 'SEAM_EVIDENCE e2e_all scenario=S10.client status=PASS evidence=live_capture_replayed\n' >> "$log"
     else
       printf 'SEAM_EVIDENCE e2e_all scenario=S10.client status=FAIL evidence=live_capture_replay_failed\nNODE_BOOT_RESULT=NODE_BOOT_FAIL mode=unprivileged\n' >> "$log"

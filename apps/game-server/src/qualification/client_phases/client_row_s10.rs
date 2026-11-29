@@ -143,25 +143,14 @@ const ANKRAHMUN_LANDING: ActorPosition = ActorPosition {
 async fn seed_ankrahmun(clients: &SeamClients<'_>) -> TestResult {
     let mut client = connect_character(clients, 0x42, 0).await?;
     character_prep::grant_item(&client, 3035, 1).await?;
-    request_fixture_control(
-        uuid_text(client.join_snapshot().game_session_id.as_bytes()),
-        "--profile",
-        "s10-rashid".into(),
-    )
-    .await
-    .map_err(|error| format!("S10 client fixture: quest preparation refused: {error}"))?;
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("S10 client fixture: initial logout refused".into());
-    }
+    evidence("FIXTURE scenario=S10.client item=3035 count=1 purpose=shop_balance");
+    super::harness_support::asserted_logout(&mut client, clients.url).await?;
     drop(client);
-    wait_character_released(clients, 0).await?;
     let mut connection = sqlx::PgConnection::connect(clients.url).await?;
     let mut transaction = sqlx::Connection::begin(&mut connection).await?;
     let character = clients.characters[0].as_slice();
     // The disposable account has a saved position with the live bundle's digests.
-    // Seed before the next admission so its normal position and quest loaders run.
+    // Seed before the next admission so its normal position loader runs.
     let position = sqlx::query(
         "UPDATE game_character_last_positions SET tile_x=$2, tile_y=$3, tile_floor=$4,
          write_sequence=write_sequence+1
@@ -177,7 +166,7 @@ async fn seed_ankrahmun(clients: &SeamClients<'_>) -> TestResult {
         return Err("S10 client fixture: expected one saved position".into());
     }
     transaction.commit().await?;
-    evidence("S10_CLIENT_FIXTURE position_rows=1 quest_receipt=committed");
+    evidence("FIXTURE_PLACEMENT scenario=S10.client x=33092 y=32883 floor=6 rows=1");
     Ok(())
 }
 
@@ -193,7 +182,7 @@ async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<St
     )?;
     character_prep::declare_seeded(
         "S10.client",
-        "Ankrahmun landing, Travelling Trader stage 13, one platinum coin",
+        "Ankrahmun landing and one platinum coin",
         "capture Rashid's weekday shop conversation",
     );
     let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_Q_S10_ACCOUNT").await?;
@@ -373,11 +362,7 @@ async fn capture_journey(
     }
     .await;
     let offer_summary = result?;
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("S10 client capture: final logout refused".into());
-    }
+    super::harness_support::asserted_logout(&mut client, clients.url).await?;
     Ok(offer_summary)
 }
 
