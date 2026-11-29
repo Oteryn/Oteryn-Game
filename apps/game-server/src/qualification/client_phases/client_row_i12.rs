@@ -264,7 +264,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         ("i12-identity.txt", identity.as_bytes()),
     ] {
         write_capture(root, name, bytes)?;
-        seals.push(format!("{:x}", Sha256::digest(bytes)));
+        seals.push(
+            Sha256::digest(bytes)
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>(),
+        );
     }
     let seals = seals.join(" ");
     evidence(&format!(

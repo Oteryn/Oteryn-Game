@@ -354,7 +354,12 @@ fn pick_refining_replays_real_inventory_payload()
                 limits.as_bytes(),
                 identity.as_bytes(),
             ]
-            .map(|bytes| format!("{:x}", Sha256::digest(bytes)))
+            .map(|bytes| {
+                Sha256::digest(bytes)
+                    .iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect::<String>()
+            })
             .join(" ");
             assert_eq!(actual, std::env::var("OTERYN_I12_CAPTURE_DIGESTS")?);
 

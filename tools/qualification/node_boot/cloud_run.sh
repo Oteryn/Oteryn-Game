@@ -42,7 +42,7 @@ summarize() {
   rows=$(awk '
     $1 == "SEAM_EVIDENCE" && $2 == "e2e_all" &&
       ($3 ~ /^scenario=[[:alnum:]_.-]+\.full$/ || $3 == "scenario=I12.client") &&
-    $4 ~ /^status=(PASS|FAIL)$/ {
+      $4 ~ /^status=(PASS|FAIL)$/ {
       row = $3
       sub(/^scenario=/, "", row)
       sub(/\.full$/, "", row)
@@ -121,7 +121,7 @@ for group in "$@"; do
   if [[ "$group" == rows && "${OTERYN_E2E_ROW_BATCH:-}" == 123:1 ]]; then
     E2E_ALL_CAPTURE_DIR="$(mktemp -d "$work_dir/i12-capture.XXXXXX")" \
       || blocked i12_capture_directory_unavailable
-    cargo test --locked -p oteryn-client --bin oteryn-client --no-run --message-format=json \
+    cargo test --locked -p oteryn-client --lib --no-run --message-format=json \
       > "$work_dir/i12-replay-build.json" 2> "$work_dir/i12-replay-build.log" \
       || blocked i12_replay_build_failed
     OTERYN_I12_REPLAY_BIN="$(python3 - "$work_dir/i12-replay-build.json" <<'PY_I12_REPLAY'
@@ -130,12 +130,15 @@ import sys
 
 with open(sys.argv[1], encoding="utf-8") as stream:
     for record in map(json.loads, stream):
-        if record.get("target", {}).get("name") == "oteryn-client" and record.get("profile", {}).get("test") and record.get("executable"):
+        if record.get("target", {}).get("name") == "oteryn_client" and record.get("profile", {}).get("test") and record.get("executable"):
             print(record["executable"])
             break
 PY_I12_REPLAY
     )"
     [[ -x "$OTERYN_I12_REPLAY_BIN" ]] || blocked i12_replay_executable_missing
+    replay_name=play::tests::feature_0015_item_use::pick_refining_replays_real_inventory_payload
+    "$OTERYN_I12_REPLAY_BIN" --list --ignored --exact "$replay_name" |
+      grep -Fxq "$replay_name: test" || blocked i12_named_replay_missing
     export E2E_ALL_CAPTURE_DIR OTERYN_I12_REPLAY_BIN
   fi
   NODE_BOOT_UNPRIVILEGED=1 NODE_BOOT_E2E_ONLY="$group" \
