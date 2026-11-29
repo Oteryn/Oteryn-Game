@@ -55,6 +55,8 @@ pub(crate) mod outbound;
 use outbound::write_frame;
 mod result;
 mod route;
+#[cfg(test)]
+pub(super) use route::REGISTERED_ROUTES;
 mod use_effects;
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

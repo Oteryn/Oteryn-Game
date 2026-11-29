@@ -876,11 +876,16 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             let guard_deferred = !matches!(guard, GuardOutcome::Ready);
             let move_guard_busy = is_item_move
                 && selected.command_selected(command.command_type)
-                && matches!(guard, GuardOutcome::HolderBusy | GuardOutcome::HouseHolderBusy);
+                && matches!(guard, GuardOutcome::HolderBusy);
+            let busy_payload = if matches!(guard, GuardOutcome::HolderBusy) && !move_guard_busy && !podium_read {
+                super::command::busy_refusal(selected, command.command_type)
+            } else {
+                None
+            };
             if guard_deferred {
                 drop(permit.take());
             }
-            if (guard_deferred || expired) && replayed.is_none() && podium_read && write.is_not_issued() {
+            if (guard_deferred || expired) && busy_payload.is_none() && replayed.is_none() && podium_read && write.is_not_issued() {
                 commands.cancel_undispatched(
                     command.command_id, generation, admitted.continuity.server_sequence, true, &[],
                 ).ok_or(ServeEnd::Disconnected)?;
@@ -942,14 +947,8 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     replayed_stash = Some(reply);
                 }
                 (None, payload, status)
-            } else if super::command::busy_exiva(&guard, command.command_type)
-                && selected.command_selected(command.command_type)
-            {
-                (
-                    None,
-                    oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
-                    CommandStatus::Rejected,
-                )
+            } else if let Some(payload) = busy_payload {
+                (None, payload, CommandStatus::Rejected)
             } else if permit.is_none() && !move_guard_busy && !(guard_deferred && podium_query) {
                 let dispatch = if negotiated_house_move && write.is_not_issued() {
                     Dispatch::ItemMove(ItemMoveOutcome::Rejected, Vec::new(), None)

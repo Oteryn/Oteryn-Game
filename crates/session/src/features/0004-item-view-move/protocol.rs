@@ -85,6 +85,12 @@ impl<S: SessionStream> Session<S> {
         let result = self
             .send_and_read_result(wire::COMMAND_TYPE_ITEM_MOVE_INTENT, payload)
             .await?;
+        if result.is_busy() {
+            return Ok(MoveResponse {
+                outcome: ItemMoveOutcome::Rejected,
+                detail: None,
+            });
+        }
         let (payload, detail) = if self.is_selected(refusal_detail::CAPABILITY_REFUSAL_DETAIL_V1)
             && self.is_selected(refusal_detail::CAPABILITY_HOUSE_ITEM_MOVE_REFUSAL_V1)
         {

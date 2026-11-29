@@ -966,7 +966,7 @@ where
     {
         return Err(ServeEnd::CommandRecovery("command_receipt_unresolved"));
     }
-    let mut house_holder_busy = false;
+    let mut holder_busy = false;
     let guard_deferred = if replay.is_none() && input_permit.is_some() {
         let guarded = with_issuance_deadline(
             issuance_deadline,
@@ -993,7 +993,7 @@ where
                         end,
                     )
                 })?;
-                house_holder_busy = guard == GuardOutcome::HouseHolderBusy;
+                holder_busy = guard == GuardOutcome::HolderBusy;
                 !matches!(guard, GuardOutcome::Ready)
                     || (!owner_classifies_commit
                         && tokio::time::Instant::now() >= execution_deadline)
@@ -1457,9 +1457,15 @@ where
         )
         .await;
     }
+    let busy_payload = if holder_busy && matches!(dispatch, Dispatch::Unregistered) {
+        busy_refusal(session.selected_capabilities, command.command_type)
+    } else {
+        None
+    };
     // The STEP itself is already committed even if its follow-up callback is uncertain.
     // USE has no terminal effect result until the callback receipt is reconciled.
     if command.command_type == oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
+        && busy_payload.is_none()
         && authority
             .quest_callback_unresolved(session.admitted.game_session_id)
             .await
@@ -1494,16 +1500,17 @@ where
     session.admitted.continuity.server_sequence = session.sequence;
     outcome.training_logged_out =
         matches!(&dispatch, Dispatch::Training(result) if result.disposition == 3);
-    // Under holder_busy a selected read gets the typed busy refusal; mutating
-    // variants of a shared command type keep their existing refusal.
-    if guard_deferred
+    // A holder_busy input guard answers the typed busy refusal before any effect.
+    // Otherwise a deferred selected read gets it; mutating variants of a shared
+    // command type keep their existing refusal.
+    if let Some(payload) = busy_payload {
+        dispatch = Dispatch::Reply(crate::foundation::CommandStatus::Rejected, payload);
+    } else if guard_deferred
         && matches!(dispatch, Dispatch::Unregistered)
         && session
             .selected_capabilities
             .command_selected(command.command_type)
-        && (is_read_request(command, session.selected_capabilities.as_slice())
-            || (house_holder_busy
-                && command.command_type == wire::exiva::COMMAND_TYPE_EXIVA_SETTINGS))
+        && is_read_request(command, session.selected_capabilities.as_slice())
     {
         dispatch = Dispatch::Reply(
             crate::foundation::CommandStatus::Rejected,
@@ -1907,11 +1914,17 @@ where
     )
 }
 
-/// An Exiva settings command deferred by a busy house-transfer holder gets the
-/// typed busy refusal instead of falling through without a result.
-pub(super) fn busy_exiva(guard: &GuardOutcome, command_type: u32) -> bool {
-    *guard == GuardOutcome::HouseHolderBusy
-        && command_type == oteryn_protocol_oteryn::exiva::COMMAND_TYPE_EXIVA_SETTINGS
+/// The typed busy refusal for a selected command deferred by a busy input-guard holder.
+pub(super) fn busy_refusal(selected: SelectedCapabilities, command_type: u32) -> Option<Vec<u8>> {
+    (selected.command_selected(command_type)
+        && (matches!(
+            command_type,
+            COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
+                | oteryn_protocol_oteryn::house_transfer::COMMAND_TYPE_HOUSE_TRANSFER
+        ) || route::REGISTERED_ROUTES
+            .iter()
+            .any(|&(kind, _)| kind == command_type)))
+    .then(|| oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec())
 }
 
 pub(super) fn check_pending_use_receipt<A: FreshAdmissionAuthority>(
@@ -1939,8 +1952,6 @@ pub(super) fn check_pending_use_receipt<A: FreshAdmissionAuthority>(
 pub(super) enum GuardOutcome {
     Ready,
     HolderBusy,
-    /// `house_transfer_input` refused with a busy holder.
-    HouseHolderBusy,
     Deadline,
     Unavailable,
 }
@@ -2032,12 +2043,7 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
             {
                 crate::gameplay_transport::park_command(busy);
             }
-            let outcome = if guard == "house_transfer_input" {
-                GuardOutcome::HouseHolderBusy
-            } else {
-                GuardOutcome::HolderBusy
-            };
-            ("holder_busy", outcome)
+            ("holder_busy", GuardOutcome::HolderBusy)
         }
         crate::durability::DurabilityError::RootPassDeadlineExceeded => {
             ("deadline", GuardOutcome::Deadline)
