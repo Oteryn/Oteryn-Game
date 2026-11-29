@@ -193,6 +193,13 @@ def refresh(
             r"-v[0-9]+\.json$", f"-v{RECIPES[2][4]}.json", RECIPES[2][2]
         )
         packet["historical_source_proof_sha256"] = digest(proof.read_bytes())
+    write_successor(root, recipe, packet, raw, base_head, reason, generator,
+                    require_new_or_identical, regenerate_owned_successor)
+
+
+def write_successor(root, recipe, packet, raw, base_head, reason, generator,
+                    require_new_or_identical=True, regenerate_owned_successor=False):
+    module, kind, source, expected, version = recipe
     if "actual_published_parent" in packet:
         packet["actual_published_parent"] = base_head
     packet["input_footprint_refresh"] = {

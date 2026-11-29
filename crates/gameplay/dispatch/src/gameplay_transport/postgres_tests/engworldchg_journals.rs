@@ -789,16 +789,19 @@ async fn hive_journey(
             NpcIntentDisposition::Ok
         );
         serial += 1;
+        let mut corpses = Vec::with_capacity(9);
         for _ in 0..9 {
-            super::qengine_kill_stories_fixtures::death(
-                owner,
-                admitted,
-                "oteryn:creature.kollos",
-                serial,
-            )
-            .await?;
+            let target = super::qengine_kill_stories_fixtures::queue_death(
+                owner, admitted, "oteryn:creature.kollos", serial,
+            ).await?;
+            super::qengine_kill_stories_fixtures::drain_deaths(owner, admitted, &[target]).await?;
+            let corpse = owner.runtime.lock().await.visible_corpses().into_iter()
+                .find(|corpse| corpse.identity == target.corpse_identity())
+                .ok_or("Kollos corpse after its native death")?;
+            corpses.push(corpse.item.item_instance_id);
             serial += 1;
         }
+        super::corpse_decay_fixtures::retire_hunted_corpses(owner, h, &corpses).await?;
         assert_eq!(value(h, shared_world_progress::BINDINGS[4].track).await?, 9);
         // Run the quest-copy refresh that the connection owner schedules after a kill.
         owner.refresh_quest_session(admitted.game_session_id, false).await;

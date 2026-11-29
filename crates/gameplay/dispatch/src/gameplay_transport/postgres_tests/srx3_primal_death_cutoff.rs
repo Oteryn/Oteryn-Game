@@ -412,7 +412,7 @@ fn run_actual_primal_core_cutoff(pod_expiry_case: bool, lock_normal_read: bool) 
                                     row_locked.send(()).map_err(|()| "actual Primal read ended before external row lock")?;
                                     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(8);
                                     loop {
-                                        let blocked: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid)) AND wait_event_type='Lock' AND query LIKE $2)")
+                                        let blocked: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid)) AND wait_event_type='Lock' AND regexp_replace(query, '[[:space:]]+', '', 'g') LIKE replace($2, ' ', ''))")
                                             .bind(blocker_pid).bind(tile_rows_pattern).fetch_one(&h.pool).await?;
                                         if blocked {
                                             eprintln!("SRX3_PRIMAL_MAP_SQL_BLOCK_OBSERVED blocker_pid={blocker_pid} epoch_before={epoch_before} epoch_now={}",crate::gameplay_transport::primal_callbacks::normal_map_read_epoch_for_test());
@@ -433,7 +433,7 @@ fn run_actual_primal_core_cutoff(pod_expiry_case: bool, lock_normal_read: bool) 
                                         return Err("actual Primal map SQL wait must release the canonical runtime owner BEFORE external SQL unblock".into());
                                     }
                                     drop(acquired);
-                                    let still_blocked: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid)) AND wait_event_type='Lock' AND query LIKE $2)")
+                                    let still_blocked: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid)) AND wait_event_type='Lock' AND regexp_replace(query, '[[:space:]]+', '', 'g') LIKE replace($2, ' ', ''))")
                                         .bind(blocker_pid).bind(tile_rows_pattern).fetch_one(&h.pool).await?;
                                     assert!(still_blocked, "runtime acquisition must precede SQL unblock, not follow source read timeout");
                                     Ok(())

@@ -130,6 +130,8 @@ pub(super) async fn exercise(
 
     let [npc, zizzle, dragon] = super::questpc8_wrath_hunt_npc::install(owner, admitted).await?;
     owner.admit_premium(id(40), admitted.game_session_id);
+    // Zlak's read-only offer uses the admitted account's settled Premium view.
+    assert!(owner.session_premium_gate(admitted.game_session_id).await.premium_current());
     let native = owner
         .active_generation
         .and_then(|g| g.native_gameplay())
@@ -445,7 +447,17 @@ pub(super) async fn exercise(
     talk(owner, admitted, npc, 8215, "hi").await?;
     talk(owner, admitted, npc, 8216, "tell me about the mission").await?;
     assert_eq!(progress(owner, admitted, authority, questline).await?, 24);
-    talk(owner, admitted, npc, 8217, "mission").await?;
+    // The transport retains a successful command result after the topic advances.
+    // Send the identical command twice on one connection and require DuplicateReplay.
+    admitted.continuity.selected_capabilities =
+        crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+            owner.offered_capabilities(), &[3],
+        ).ok_or("NPC dialogue capability")?;
+    let next = admitted.continuity.next_command_id;
+    super::grizzly_npc_fixtures::wire::talk(owner, admitted, npc, &[
+        (next, "hi"), (next + 1, "tell me about the mission"),
+        (next + 2, "mission"), (next + 2, "mission"),
+    ]).await?;
     for (track, value) in [
         ("questline", 25),
         ("mission08", 1),
@@ -463,7 +475,9 @@ pub(super) async fn exercise(
             value
         );
     }
-    talk(owner, admitted, npc, 8217, "mission").await?;
+    let openings: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_quest_receipts WHERE character_id=encode($1,'hex')::uuid AND transition_key='oteryn:quest-reward/chosen/wrath/uninvited-guests' AND cause_ordinal=$2")
+        .bind(id(41).as_slice()).bind(i64::try_from(next + 2)?).fetch_one(&h.pool).await?;
+    assert_eq!(openings, 1);
     refused(owner, admitted, npc, 8218, "imperial report").await?;
     let receipts:i64=sqlx::query_scalar("SELECT count(*) FROM game_character_quest_receipts WHERE character_id=encode($1,'hex')::uuid AND transition_key='oteryn:quest-reward/chosen/wrath/imperial-report'").bind(id(41).as_slice()).fetch_one(&h.pool).await?;
     assert_eq!(receipts, 1);

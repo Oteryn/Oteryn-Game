@@ -150,7 +150,7 @@ pub(super) async fn dialogue(
         assert_eq!(talk(owner, admitted, npc, 122, "task").await?, ask.reply);
     }
     if name == "regional-hunt-dialogue-daniel" {
-        // At level 30 declining rotworms cannot quote or start the level-40 hunt.
+        // At level 29 declining rotworms cannot quote or start the level-30 Cyclops hunt.
         talk(owner, admitted, npc, 123, "no").await?;
         assert_ne!(
             owner

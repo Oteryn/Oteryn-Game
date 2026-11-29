@@ -489,7 +489,7 @@ async fn corpse_cross_scope(h: &Harness) -> TestResult {
     .concat();
     let definition = TypedDefinitionRef {
         family: "Item".into(),
-        production_key: "oteryn:item.tibia.i3994".into(),
+        production_key: "oteryn:item.tibia.i4024".into(),
         revision_ref: "definition-r1".into(),
     };
     let mut mint = h
@@ -529,7 +529,7 @@ async fn corpse_cross_scope(h: &Harness) -> TestResult {
         .map_err(|_| "Channel spell lane unavailable")?;
     let ItemMintOutcome::Committed(body) = h
         .root
-        .commit_item_mint(&permit, &authority, &h.node, &mut mint)
+        .commit_corpse_mint(&permit, &authority, &h.node, &mut mint, *source.character_id.as_bytes())
         .await
         .map_err(debug)?
     else {
@@ -651,7 +651,7 @@ impl ItemLoopContent for Content {
         let (stack, container_capacity, container_slot_equip_pattern) =
             match definition.production_key.as_str() {
                 "oteryn:item.tibia.i2854" => (ItemStackClass::NonStackable, Some(20), true),
-                "oteryn:item.tibia.i3994" => (ItemStackClass::NonStackable, None, false),
+                "oteryn:item.tibia.i4024" => (ItemStackClass::NonStackable, None, false),
                 "oteryn:item.tibia.i3031" => (
                     ItemStackClass::Stackable {
                         proven_maximum: Some(100),

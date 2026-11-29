@@ -2573,7 +2573,7 @@ impl DurabilityRoot {
                                JOIN game_item_instances i USING (item_instance_id, world_id) \
                                LEFT JOIN game_item_mint_receipts cr ON cr.item_instance_id=i.item_instance_id AND cr.transaction_id=i.minted_transaction_id \
                                  AND cr.loot_purpose_key='CORPSE_MATERIALIZATION' AND cr.draw_ordinal=0 AND cr.materialized_at IS NOT NULL \
-                                 AND cr.loot_table_family='Item' AND i.quantity=1 AND cr.death_world_id=g.world_id \
+                                 AND i.definition_family='Item' AND i.quantity=1 AND cr.death_world_id=g.world_id \
                                  AND (((cr.death_scope_kind,cr.death_channel_id,cr.death_instance_id) \
                                        IS NOT DISTINCT FROM (g.scope_kind,g.channel_id,g.instance_id) \
                                        AND cr.death_scope_ownership_generation<=g.runtime_scope_ownership_generation) \

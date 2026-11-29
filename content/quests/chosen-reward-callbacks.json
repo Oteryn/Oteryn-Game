@@ -3311,7 +3311,7 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/teleport_access/sleeping_dragon",
-          "minimum": 0,
+          "minimum": -1,
           "maximum": 0,
           "set": 1
         }

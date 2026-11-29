@@ -216,32 +216,38 @@ pub(super) async fn retire_hunted_corpse(
     h: &Harness,
     corpse: [u8; 16],
 ) -> TestResult {
+    retire_hunted_corpses(owner, h, &[corpse]).await
+}
+
+pub(super) async fn retire_hunted_corpses(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    corpses: &[[u8; 16]],
+) -> TestResult {
     let mut tx = h.pool.begin().await?;
-    age_past_corpse_retirement(&mut tx, corpse).await?;
-    tx.commit().await?;
-    owner
-        .states
-        .spell_states
-        .lock()
-        .await
-        .next_item_deadline_pass_us = 0;
-    owner.drain_source_item_deadlines().await;
-    // The scoped owner retires one due corpse per pass. An earlier
-    // boss corpse can become due while this hunt is in progress.
-    let mut retired = false;
-    for _ in 0..crate::durability::item_decay_retire::COMBAT01_CORPSES_PER_SCOPE {
-        owner.drain_corpse_deadlines().await;
-        retired = sqlx::query_scalar(
-            "SELECT lifecycle=2 FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
-        )
-        .bind(corpse.as_slice())
-        .fetch_one(&h.pool)
-        .await?;
-        if retired {
-            break;
-        }
+    for &corpse in corpses {
+        age_past_corpse_retirement(&mut tx, corpse).await?;
     }
-    assert!(retired, "the real decay owner must retire the hunted corpse");
+    tx.commit().await?;
+    owner.states.spell_states.lock().await.next_item_deadline_pass_us = 0;
+    owner.drain_source_item_deadlines().await;
+    // The scoped retirement owner takes one due corpse per pass. A boss from
+    // an earlier hunt can reach its deadline before this batch.
+    let items: Vec<_> = corpses.iter().map(|id| id.to_vec()).collect();
+    let mut remaining = corpses.len();
+    let mut passes = 0;
+    while remaining > 0 && passes + remaining <= crate::durability::item_decay_retire::COMBAT01_CORPSES_PER_SCOPE {
+        for _ in 0..remaining {
+            owner.drain_corpse_deadlines().await;
+        }
+        passes += remaining;
+        let retired: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_item_instances WHERE lifecycle=2
+             AND item_instance_id IN (SELECT encode(item,'hex')::uuid FROM unnest($1::bytea[]) AS item)",
+        ).bind(&items).fetch_one(&h.pool).await?;
+        remaining = corpses.len() - usize::try_from(retired)?;
+    }
+    assert_eq!(remaining, 0, "the real decay owner must retire every hunted corpse");
     Ok(())
 }
 

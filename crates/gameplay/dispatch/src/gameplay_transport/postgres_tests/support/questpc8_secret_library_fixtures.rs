@@ -53,6 +53,7 @@ pub(super) async fn exercise(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     h: &Harness,
+    deps: &super::Dependencies,
     past_oberon_objective: bool,
 ) -> TestResult {
     let native = owner
@@ -234,7 +235,7 @@ pub(super) async fn exercise(
         let admit = super::boss_rewards_fixtures::privacy::admit_gameplay_peer;
         let peer = admit(h, peers, 1).await?;
         let departing = admit(h, peers, 2).await?;
-        let peer_actor = oberon_peer_damage(owner, admitted, target, command, creature, peer).await?;
+        let peer_actor = oberon_peer_damage(owner, admitted, target, command, creature, peer, deps).await?;
         owner
             .runtime
             .lock()
@@ -248,7 +249,8 @@ pub(super) async fn exercise(
                 },
             )
             .map_err(debug)?;
-        oberon_peer_damage(owner, admitted, target, command, creature, departing).await?;
+        let departing_actor =
+            oberon_peer_damage(owner, admitted, target, command, creature, departing, deps).await?;
         // Fail the first write for a different recipient. The first recipient's
         // two requests must be invisible until the entire roster commits.
         sqlx::raw_sql(
@@ -285,6 +287,8 @@ pub(super) async fn exercise(
         sqlx::query("DROP TRIGGER reject_second_oberon_recipient ON game_account_achievement_grant_requests")
             .execute(&h.pool).await?;
         terminalize_oberon_peer(h, departing).await?;
+        owner.runtime.lock().await
+            .remove_terminal_session(departing, departing_actor).map_err(debug)?;
         assert!(
             owner
                 .current_quest_fence(departing)
@@ -402,6 +406,7 @@ async fn oberon_peer_damage(
     command: u64,
     creature: &str,
     session: crate::foundation::GameSessionId,
+    deps: &super::Dependencies,
 ) -> TestResult<crate::foundation::ExactActorRef> {
     use crate::foundation::{
         CharacterId, CharacterLease, CommandId, CommandRef, OwnerDamageCommand,
@@ -445,6 +450,17 @@ async fn oberon_peer_damage(
             },
         )
         .map_err(debug)?;
+    drop(runtime);
+    deps.initialize_player(owner, peer, session).await;
+    let mut participant = AdmittedSession {
+        game_session_id: session,
+        runtime_actor: Some(peer),
+        item_fence: Some(fence.item_fence()),
+        controller: None,
+        ..*admitted
+    };
+    owner.admit_progression_session(&mut participant).await;
+    assert!(owner.progression_binding(session).is_some());
     Ok(peer)
 }
 

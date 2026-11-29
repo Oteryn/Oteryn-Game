@@ -230,10 +230,10 @@ BEGIN
         PERFORM pg_advisory_xact_lock(hashtextextended('oteryn:corpse-cap:' ||
             encode(CASE WHEN r.scope_kind=1 THEN decode('01','hex')||uuid_send(r.world_id)||uuid_send(r.channel_id)
                         ELSE game_activity_scope_key(r.world_id,r.instance_id) END,'hex'),0));
-        IF EXISTS (SELECT 1 FROM game_item_instances i
-                   JOIN game_item_mint_receipts m ON m.transaction_id=i.minted_transaction_id AND m.item_instance_id=i.item_instance_id
-                   WHERE i.item_instance_id=NEW.item_instance_id
-                     AND NOT game_corpse_ground_admits(r.world_id,r.channel_id,r.instance_id,m.loot_table_production_key,i.definition_production_key)) THEN
+        IF EXISTS (SELECT 1 FROM game_item_instances dropped
+                   JOIN game_item_mint_receipts m ON m.transaction_id=dropped.minted_transaction_id AND m.item_instance_id=dropped.item_instance_id
+                   WHERE dropped.item_instance_id=NEW.item_instance_id
+                     AND NOT game_corpse_ground_admits(r.world_id,r.channel_id,r.instance_id,m.loot_table_production_key,dropped.definition_production_key)) THEN
             RAISE EXCEPTION 'The destination scope has too many live Ground corpses'
                 USING ERRCODE='23514', CONSTRAINT='game_corpse_ground_cap';
         END IF;

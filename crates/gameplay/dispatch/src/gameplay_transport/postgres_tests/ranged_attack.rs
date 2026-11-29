@@ -635,6 +635,19 @@ fn ranged_scenario(
             }
             assert!(accepted, "attack travelled through serve_admitted: {end}");
         } else {
+            // A missed area arrow can still damage the primary when it lands one
+            // tile off-centre. Exercise the centred blast with an actual hit draw.
+            let command_id = if matches!(projectile, 3449 | 35901) && !black {
+                let root = oteryn_simulation_determinism::GameplayDecisionRoot::from_bytes(native.source_digest());
+                (1..=4096).find(|command| {
+                    oteryn_gameplay_combat_rules::resolution::swing_draw(
+                        &root, actor.placement_identity(), (*session.as_bytes(), *command),
+                        0, b"hit-chance", "attack.hit-chance", 0, 99,
+                    ) == Some(0)
+                }).ok_or("no centred shot in the fixture command range")?
+            } else {
+                1
+            };
             let runtime = owner.runtime.lock().await;
             assert_eq!(
                 owner.states.attack.lock().await.set_target(
@@ -644,7 +657,7 @@ fn ranged_scenario(
                     session,
                     owner.owner_now(),
                     Some(rat),
-                    1
+                    command_id
                 ),
                 AttackIntentDisposition::Ok
             );

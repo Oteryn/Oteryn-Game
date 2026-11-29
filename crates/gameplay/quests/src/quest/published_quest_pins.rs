@@ -787,7 +787,7 @@ const REGIONAL_HUNT_PIN: DefinitionHash =
 const REGIONAL_HUNT_NPC_PIN: DefinitionHash =
     hash(b"34f99d4f5307560cceb0221e943d498ef2727242dcffbeef18fc22b5052b63f6");
 const WRATH_PIN: DefinitionHash =
-    hash(b"2d7b54e7630606a82a72e7f0d5a1ee869515b64bab8190e35a43e24eda14195a");
+    hash(b"35444919ad3980650d3f18523963a8e843a7fbbd89d993cf8071a95303a3f177");
 const WRATH_NPC_PIN: DefinitionHash =
     hash(b"589fe5d1018bdd7251f685421d079895615ac2f9b3db8426aafa90ad48fad457");
 

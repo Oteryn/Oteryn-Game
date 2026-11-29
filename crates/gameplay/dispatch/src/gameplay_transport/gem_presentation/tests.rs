@@ -32,9 +32,13 @@ fn gem_presentation_all_canonical_vocations_fit_and_use_executed_corrections()
                 .iter()
                 .find(|row| row.kind == 1 && row.id == 97)
                 .ok_or("cleansing")?;
-            assert_eq!(cleansing.effects.len(), 1);
+            assert_eq!(cleansing.effects.len(), 2);
             assert_eq!(cleansing.effects[0].name, "cooldown_reduction");
             assert_eq!(cleansing.effects[0].values, [20000; 4]);
+            assert_eq!(cleansing.effects[1].name, "momentum_chance");
+            assert!(cleansing.effects[1].target.is_empty());
+            assert_eq!(cleansing.effects[1].unit, 0);
+            assert_eq!(cleansing.effects[1].values, [0, 0, 0, 1000]);
         }
         if vocation == "paladin" {
             let barrage = rows

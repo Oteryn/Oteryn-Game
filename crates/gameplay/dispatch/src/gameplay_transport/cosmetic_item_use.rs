@@ -15,6 +15,12 @@ use crate::gameplay_transport::spell_access_facts::CurrentSpellAccessOwner;
 use oteryn_gameplay_items::novelty_items::{NoveltyEffects, NoveltyKind};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent};
 
+#[derive(Clone, Copy)]
+pub(super) struct QuestItemCommand {
+    pub(super) actor: ExactActorRef,
+    pub(super) command: UseCommand,
+}
+
 impl ItemCosmeticPremium for RegisteredSpellAccessOwner {
     fn current(&self, account: [u8; 16]) -> bool {
         self.account_id() == Some(account) && self.premium_gate().premium_current()
@@ -373,8 +379,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(None);
         }
-        self.use_carried_quest_item_selected(actor, command, intent, source, None, true, None)
-            .await
+        self.use_carried_quest_item_selected(
+            QuestItemCommand { actor, command },
+            intent,
+            source,
+            None,
+            true,
+            None,
+        )
+        .await
     }
 
     pub(super) async fn use_carried_quest_item_targeted(
@@ -385,22 +398,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         source: Option<ItemKey>,
         target: Option<ItemKey>,
     ) -> Result<Option<UseOutcome>, ()> {
-        self.use_carried_quest_item_selected(actor, command, intent, source, target, false, None)
-            .await
+        self.use_carried_quest_item_selected(
+            QuestItemCommand { actor, command },
+            intent,
+            source,
+            target,
+            false,
+            None,
+        )
+        .await
     }
 
     /// A refused tool use only publishes feedback. Valid crystal placements
     /// continue through the exact world callback and its fenced mutation.
     async fn bigfoot_tool_feedback(
         &self,
-        actor: ExactActorRef,
-        command: UseCommand,
+        request: QuestItemCommand,
         tool: &str,
         views: Option<&super::item_view::SessionItemView>,
         used_on: &oteryn_protocol_oteryn::world_object::MapUseTarget,
         target: Option<ItemKey>,
         inventory: &crate::durability::item_use::ItemUseInventory,
     ) -> Result<Option<UseDisposition>, ()> {
+        let QuestItemCommand { actor, command } = request;
         use oteryn_protocol_oteryn::world_object::MapUseTarget;
         let appearance = match used_on {
             MapUseTarget::Object(target) => {
@@ -536,14 +556,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     pub(super) async fn use_carried_quest_item_selected(
         &self,
-        actor: ExactActorRef,
-        command: UseCommand,
+        request: QuestItemCommand,
         intent: &UseIntent,
         source: Option<ItemKey>,
         target: Option<ItemKey>,
         disguise_only: bool,
         views: Option<&super::item_view::SessionItemView>,
     ) -> Result<Option<UseOutcome>, ()> {
+        let QuestItemCommand { actor, command } = request;
         use crate::durability::quest_state::{
             QuestCause, QuestTransitionOutcome, QuestTransitionRequest,
         };
@@ -631,7 +651,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             "oteryn:item.tibia.i15703" | "oteryn:item.tibia.i15801"
         ) && let Some(used_on) = &intent.use_with_map_item
             && let Some(disposition) = self
-                .bigfoot_tool_feedback(actor, command, tool, views, used_on, target, &inventory)
+                .bigfoot_tool_feedback(request, tool, views, used_on, target, &inventory)
                 .await?
         {
             return Ok(Some(outcome(disposition)));

@@ -379,6 +379,7 @@ async fn hunt_with_decay(
     if refresh == HunterRefresh::OncePerHunt {
         refresh_hunter(owner, admitted, actor).await;
     }
+    let mut corpses = Vec::with_capacity(4);
     for index in 0..count {
         let target = {
             let mut runtime = owner.runtime.lock().await;
@@ -438,7 +439,11 @@ async fn hunt_with_decay(
             let corpse = corpse.ok_or("hunted native corpse")?;
             // COMBAT01 admits 64 live corpses per scope. Drive the real stage
             // and retirement owners between these accelerated fixture kills.
-            super::super::corpse_decay_fixtures::retire_hunted_corpse(owner, h, corpse).await?;
+            corpses.push(corpse);
+            if corpses.len() == 4 || index + 1 == count {
+                super::super::corpse_decay_fixtures::retire_hunted_corpses(owner, h, &corpses).await?;
+                corpses.clear();
+            }
         }
     }
     Ok(())

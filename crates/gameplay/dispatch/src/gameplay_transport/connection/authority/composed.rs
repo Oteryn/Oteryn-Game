@@ -1420,8 +1420,15 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(Some(outcome));
         }
-        self.use_carried_quest_item_selected(actor, command, &intent, source, target, false, views)
-            .await
+        self.use_carried_quest_item_selected(
+            cosmetic_item_use::QuestItemCommand { actor, command },
+            &intent,
+            source,
+            target,
+            false,
+            views,
+        )
+        .await
     }
 
     async fn use_event_item(

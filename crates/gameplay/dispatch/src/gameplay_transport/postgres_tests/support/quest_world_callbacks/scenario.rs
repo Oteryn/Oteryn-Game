@@ -731,7 +731,7 @@ fn scenario_case(
     {
         callback = super::super::authored_world_rewards_fixtures::placeholder(trigger)?;
     }
-    if name.ends_with("-expiry") {
+    if name == "thais-lighthouse-portals-expiry" {
         callback
             .effects
             .portals
@@ -1634,7 +1634,7 @@ fn scenario_case(
             // The settlement journey includes combat with a classed starter loadout.
             new_frontier_journey_fixtures::NAME | new_frontier_journey_fixtures::POLISHER_RETRY => Some(8),
             super::super::classic_quest_parity_fixtures::NPC_CASE => Some(8),
-            "regional-hunt-dialogue-daniel" => Some(30),
+            "regional-hunt-dialogue-daniel" => Some(29),
             _ if regional_hunt_dialogue => Some(60),
             "catalogue-npc-calendar" | "catalogue-npc-scoped" => Some(35),
             "questpc7-eligibility-high" | "questpc7-eligibility-outfit-high" => Some(1000),
@@ -2134,7 +2134,7 @@ fn scenario_case(
             || lever_fixture
             || target_swap
             || failure_landing
-            || name.ends_with("-expiry")
+            || name == "thais-lighthouse-portals-expiry"
             || name == "triangle-tower-lever"
         {
             assert!(
@@ -2224,6 +2224,14 @@ fn scenario_case(
         }
         owner.admit_progression_session(&mut admitted).await;
         deps.initialize(&owner).await;
+        if matches!(name, "token-exchanges" | "authored-wrath-opening")
+            && matches!(variant, "train-save" | "published-save" | "pre-zlak-save")
+        {
+            // Save pins belong to a character with committed history after creation.
+            super::super::qengine_outfit_stories_fixtures::seed_quest_revision(
+                &owner, admitted.game_session_id, 118,
+            ).await?;
+        }
         if let Some(initial_level) = initial_level {
             // Initialization uses common cast fixtures; project the actually seeded
             // durable level before evaluating source NPC eligibility.
@@ -3291,6 +3299,7 @@ fn scenario_case(
                 &mut owner,
                 &mut admitted,
                 &h,
+                &deps,
                 past_oberon_objective,
             ))
             .await?;

@@ -1201,7 +1201,13 @@ fn run_rotten_native_lethal_case_checks(
                         .bind(corpse.materialized_at_unix_ms)
                         .fetch_all(&h.pool)
                         .await?;
-                        assert_eq!(deadlines, [10_000, 310_000, 610_000]);
+                        let expected: &[i64] = if key == "oteryn:creature.corrupted_skeleton" {
+                            // The portable skeleton has a scheduled terminal stage in carried custody.
+                            &[10_000, 310_000, 610_000, 670_000]
+                        } else {
+                            &[10_000, 310_000, 610_000]
+                        };
+                        assert_eq!(deadlines, expected, "{key}");
                     }
                     if key == "oteryn:creature.glitterscale" {
                         let ground = owner.root.read_item_loop_ground_for_scope(scope).await?;

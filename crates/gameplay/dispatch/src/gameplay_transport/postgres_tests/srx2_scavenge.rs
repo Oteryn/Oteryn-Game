@@ -150,7 +150,7 @@ fn scenario(case: Case) -> TestResult {
             pin.identity().server_artifact_digest(),
             pin.identity().client_artifact_digest(),
             pin.frame_binding().digest(),
-            pin.qualified_room().map_revision_digest(),
+            map.map_revision_digest(),
             (6, 0, 7),
         );
         let mut runtime = ChannelRuntimeV1::from_committed_assignment(
@@ -161,7 +161,7 @@ fn scenario(case: Case) -> TestResult {
             1,
             1,
             "runtime-scope-assignment:1",
-            2,
+            3, // Player and both distinct native corpse sources.
             content_pin,
         )
         .map_err(debug)?;
@@ -645,13 +645,13 @@ async fn mint_corpse(
         production_key: key,
         revision_ref: "definition-r1".into(),
     };
-    let generation = owner
-        .runtime
-        .lock()
-        .await
-        .owner_fence()
-        .map_err(debug)?
-        .generation();
+    let (generation, map_digest) = {
+        let runtime = owner.runtime.lock().await;
+        (
+            runtime.owner_fence().map_err(debug)?.generation(),
+            runtime.content_pin().map_revision_digest(),
+        )
+    };
     if let Some(race) = &race {
         let record = native
             .creature_profiles()
@@ -697,9 +697,9 @@ async fn mint_corpse(
                 quantity: 1,
                 ground: GroundPlacement {
                     spatial_position:
-                        crate::durability::map_item_mint_audit::map_item_spatial_position(7, 0, -7),
+                        crate::durability::map_item_mint_audit::map_item_spatial_position(7, 0, 7),
                     corpse_ref: vec![5; 16],
-                    map_revision: "map-1".into(),
+                    map_revision: crate::durability::map_item_mint_audit::map_revision_of(&map_digest),
                     content_revision: "content-1".into(),
                     native_room_placement_context: vec![6; 16],
                 },
@@ -1015,12 +1015,13 @@ async fn entity_target(
             .map_err(debug)?,
         crate::content::CollisionClass::Walkable
     );
-    let (actor, death, position) = {
+    let (actor, death, position, map_digest) = {
         let mut runtime = owner.runtime.lock().await;
         native
             .install_companion_policies(&mut runtime)
             .map_err(debug)?;
         let pin = runtime.content_pin().clone();
+        let map_digest = pin.map_revision_digest();
         // Both native corpses are produced in one runtime with distinct sources.
         let source = if pickup { u16::MAX - 1 } else { u16::MAX };
         let creature = runtime
@@ -1041,6 +1042,7 @@ async fn entity_target(
             creature.actor,
             projection.occurrence().death_key().map_err(debug)?,
             projection.position(),
+            map_digest,
         )
     };
     let row = native.reward_table().row(&creature_key).map_err(debug)?;
@@ -1078,10 +1080,10 @@ async fn entity_target(
                         crate::durability::map_item_mint_audit::map_item_spatial_position(
                             position.x.try_into()?,
                             position.y.try_into()?,
-                            (-position.floor).try_into()?,
+                            position.floor.try_into()?,
                         ),
                     corpse_ref: crate::durability::party_kill_xp::encode_death_key(death),
-                    map_revision: "map-1".into(),
+                    map_revision: crate::durability::map_item_mint_audit::map_revision_of(&map_digest),
                     content_revision: "content-1".into(),
                     native_room_placement_context: vec![6; 16],
                 },
@@ -1824,9 +1826,9 @@ async fn drag_skinning_corpse(
     use crate::durability::map_item_mint_audit::map_item_spatial_position;
     use crate::foundation::{CommandId, CommandRef};
 
-    let (source, map_revision, content_revision, placement_context) =
-        sqlx::query_as::<_, (Vec<u8>, String, String, Vec<u8>)>(
-            "SELECT spatial_position,map_revision,content_revision,native_room_placement_context
+    let (source, content_revision, placement_context) =
+        sqlx::query_as::<_, (Vec<u8>, String, Vec<u8>)>(
+            "SELECT spatial_position,content_revision,native_room_placement_context
              FROM game_item_ground_locations WHERE item_instance_id=$1",
         )
         .bind(sqlx::types::Uuid::from_bytes(corpse))
@@ -1853,7 +1855,7 @@ async fn drag_skinning_corpse(
                 pickup_cell: Some(source),
                 destination: LoopDestination::Ground(LoopGround {
                     spatial_position: destination,
-                    map_revision,
+                    map_revision: crate::map::overlay::map_revision(owner.bundle_map().ok_or("fixture bundle map")?.overlay.base()),
                     content_revision,
                     placement_context,
                 }),
