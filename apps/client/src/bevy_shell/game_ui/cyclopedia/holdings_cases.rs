@@ -274,15 +274,7 @@ fn srvcat_holdings_search_location_and_pages_use_named_server_results() -> TestR
             .iter()
             .any(|text| text.contains("gold coin | Inventory: 0"))
     );
-    let search = app
-        .world_mut()
-        .query_filtered::<Entity, With<cyclopedia::HoldingsSearch>>()
-        .single(app.world())?;
-    app.world_mut()
-        .get_mut::<bevy::text::EditableText>(search)
-        .ok_or("holdings search")?
-        .editor_mut()
-        .set_text("GoLd");
+    set_holdings_search(&mut app, "GoLd")?;
     click(&mut app, Kind::HoldingsFilter)?;
     let query =
         filtered::Query::decode(&command(&mut commands)?.payload).map_err(|e| format!("{e:?}"))?;
@@ -311,6 +303,250 @@ fn srvcat_holdings_search_location_and_pages_use_named_server_results() -> TestR
         (query.offset, query.search.as_str(), query.location),
         (0, "GoLd", Some(Location::Stash))
     );
+    Ok(())
+}
+
+#[test]
+fn refused_holdings_query_restores_confirmed_filters() -> TestResult {
+    use std::time::Duration;
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| error.to_string())?;
+            runtime.block_on(async {
+                tokio::time::timeout(Duration::from_secs(10), refused_holdings_scenario())
+                    .await
+                    .map_err(|error| error.to_string())?
+                    .map_err(|error| error.to_string())
+            })
+        })?
+        .join()
+        .map_err(|_| "holdings scenario panicked")??;
+    Ok(())
+}
+
+async fn refused_holdings_scenario() -> TestResult {
+    use oteryn_client_runtime::cyclopedia_character::items::{
+        Location, PAGE_SIZE, Page, Row, filtered,
+    };
+    use oteryn_session::{Admission, Session, read_frame, test_support::wire, write_frame};
+    use std::time::Duration;
+
+    let (mut app, commands, outbox) = fixture()?;
+    let (transport, mut peer) = tokio::io::duplex(64 * 1024);
+    let caps = &[199, filtered::CAPABILITY];
+    let id = |marker| [marker, 0, 0, 0, 0, 0, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 0];
+    let admit = Session::admit(
+        transport,
+        Admission {
+            appearance_items: None,
+            schema_revision: 1,
+            character_id: wire::CharacterId::decode(&id(4))?,
+            admission_material: b"holdings-refusal-test",
+            client_build_id: "holdings-refusal-test",
+            supported_capabilities: caps,
+            deadline: Duration::from_secs(5),
+        },
+    );
+    let join = async {
+        read_frame(&mut peer).await?;
+        let accepted = wire::encode_server_accepted(&wire::ServerAcceptedValue {
+            game_session_id: wire::GameSessionId::decode(&id(1))?,
+            world_id: wire::WorldId::decode(&id(2))?,
+            channel_id: wire::ChannelId::decode(&id(3))?,
+            connection_generation: 1,
+            current_server_sequence: 0,
+            next_command_id: 1,
+            schema_revision: 1,
+            selected_capabilities: caps,
+        })?;
+        write_frame(&mut peer, &accepted).await?;
+        let spatial = wire::world_spatial::encode_world_spatial(
+            &wire::world_spatial::WorldSpatialObservation {
+                content_generation: [17; 32],
+                actor_position: wire::world_spatial::ActorPosition {
+                    x: 100,
+                    y: 100,
+                    floor: 7,
+                },
+            },
+        );
+        let overlay = wire::world_object::encode_world_object_overlay_snapshot(&[])
+            .map_err(|error| format!("{error:?}"))?;
+        let domains = [
+            wire::DomainSnapshot {
+                domain_id: 1,
+                revision: 1,
+                snapshot_type: 1,
+                payload: &spatial,
+            },
+            wire::DomainSnapshot {
+                domain_id: 2,
+                revision: 1,
+                snapshot_type: 1,
+                payload: &overlay,
+            },
+        ];
+        for frame in wire::encode_single_chunk_snapshot(1, 1, 0, &domains)? {
+            write_frame(&mut peer, &frame).await?;
+        }
+        Ok::<(), Box<dyn std::error::Error>>(())
+    };
+    let (session, joined) = tokio::join!(admit, join);
+    joined?;
+    let task = tokio::spawn(crate::play::run_session(session?, commands, outbox));
+    holdings_exchange(
+        &mut app,
+        &mut peer,
+        &[1, 0, 0, 20],
+        CommandStatus::Rejected,
+        &[],
+    )
+    .await?;
+    let page_size = PAGE_SIZE as u16;
+    let total = 2 * page_size + 1;
+    let page = |offset| {
+        filtered::Page {
+            holdings: Page {
+                offset,
+                total,
+                rows: (offset..total)
+                    .take(PAGE_SIZE)
+                    .map(|index| Row {
+                        definition: format!("oteryn:item.test-coin-{index:02}"),
+                        quantities: [0, 0, 1, 0],
+                    })
+                    .collect(),
+            },
+            names: (offset..total)
+                .take(PAGE_SIZE)
+                .map(|index| format!("Gold coin {index}"))
+                .collect(),
+        }
+        .encode()
+        .map_err(|error| format!("{error:?}"))
+    };
+    let query = |offset, search: &str, location| {
+        filtered::Query {
+            offset,
+            search: search.into(),
+            location,
+        }
+        .encode()
+        .map_err(|error| format!("{error:?}"))
+    };
+    let stash = Some(Location::Stash);
+    for (action, offset, search, location) in [
+        (Kind::Tab(Tab::Items), 0, "", None),
+        (Kind::HoldingsLocation(stash), 0, "gold", stash),
+        (Kind::Next, page_size, "gold", stash),
+    ] {
+        if matches!(action, Kind::HoldingsLocation(_)) {
+            set_holdings_search(&mut app, search)?;
+        }
+        click(&mut app, action)?;
+        holdings_exchange(
+            &mut app,
+            &mut peer,
+            &query(offset, search, location)?,
+            CommandStatus::Accepted,
+            &page(offset)?,
+        )
+        .await?;
+    }
+
+    for (action, search, location) in [
+        (Kind::HoldingsFilter, "silver", stash),
+        (
+            Kind::HoldingsLocation(Some(Location::Depot)),
+            "gold",
+            Some(Location::Depot),
+        ),
+    ] {
+        set_holdings_search(&mut app, search)?;
+        click(&mut app, action)?;
+        holdings_exchange(
+            &mut app,
+            &mut peer,
+            &query(0, search, location)?,
+            CommandStatus::Rejected,
+            &[],
+        )
+        .await?;
+        let field = app
+            .world_mut()
+            .query_filtered::<&bevy::text::EditableText, With<cyclopedia::HoldingsSearch>>()
+            .single(app.world())?;
+        assert_eq!(field.value().to_string(), "gold");
+        let checked = app
+            .world_mut()
+            .query_filtered::<&Control, With<bevy::ui::Checked>>()
+            .iter(app.world())
+            .find_map(|control| match control.kind {
+                Kind::HoldingsLocation(location) => Some(location),
+                _ => None,
+            });
+        assert_eq!(checked, Some(stash));
+        let visible = texts(&mut app);
+        assert!(visible.contains(&format!("Page 2 of 3 — {total} matching holdings")));
+        assert!(
+            visible
+                .iter()
+                .any(|text| text.starts_with(&format!("Gold coin {page_size} |")))
+        );
+        assert!(visible.iter().any(|text| text.contains("server refused")));
+    }
+    click(&mut app, Kind::Next)?;
+    let last_offset = 2 * page_size;
+    holdings_exchange(
+        &mut app,
+        &mut peer,
+        &query(last_offset, "gold", stash)?,
+        CommandStatus::Accepted,
+        &page(last_offset)?,
+    )
+    .await?;
+    assert!(texts(&mut app).contains(&format!("Page 3 of 3 — {total} matching holdings")));
+    drop(app);
+    task.await?;
+    Ok(())
+}
+
+fn set_holdings_search(app: &mut App, value: &str) -> TestResult {
+    let world = app.world_mut();
+    world
+        .query_filtered::<&mut bevy::text::EditableText, With<cyclopedia::HoldingsSearch>>()
+        .single_mut(world)?
+        .editor_mut()
+        .set_text(value);
+    Ok(())
+}
+
+async fn holdings_exchange(
+    app: &mut App,
+    peer: &mut tokio::io::DuplexStream,
+    expected: &[u8],
+    status: CommandStatus,
+    payload: &[u8],
+) -> TestResult {
+    use oteryn_session::{read_frame, test_support::wire, write_frame};
+
+    let frame = read_frame(peer).await?;
+    let command = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+    assert_eq!((command.command_type, command.payload), (388, expected));
+    let reply =
+        wire::encode_command_result(1, command.command_id, command.command_id, status, payload)?;
+    write_frame(peer, &reply).await?;
+    let owner = app.world().non_send::<HostOwner>();
+    let play = owner.play.as_ref().ok_or("lost play session")?;
+    while play.link.cyclopedia_character_panel().pending {
+        tokio::task::yield_now().await;
+    }
+    app.update();
     Ok(())
 }
 

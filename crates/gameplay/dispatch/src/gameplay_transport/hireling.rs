@@ -41,7 +41,7 @@ pub(super) async fn execute(owner:&ComposedFreshAdmission<'_,'_,'_>,admitted:Adm
         wire::Request::Query=>{
             let reply=owner.root.query_legacy_hireling(owner.character,owner.holder,fence,*owner.channel_id.as_bytes(),command).await.ok()?;
             refresh(owner,actor,use_command).await?;
-            return Some(matches!(reply,Reply::State(entries) if !entries.is_empty()));
+            Some(matches!(reply,Reply::State(entries) if !entries.is_empty()))
         }
         wire::Request::Summon{x,y,floor}=>{
             let input=HirelingLampInput::LegacySummon{x,y,floor: -floor};
@@ -54,6 +54,8 @@ pub(super) async fn execute(owner:&ComposedFreshAdmission<'_,'_,'_>,admitted:Adm
             let Some(h)=owned.next() else{record_refusal(owner,use_command,input.binding(),Refusal::NotActive).await?;return Some(false)};
             if owned.next().is_some(){record_refusal(owner,use_command,input.binding(),Refusal::Conflict).await?;return Some(false)}
             if use_lamp(owner,actor,use_command,h.lamp?,input).await?!=UseDisposition::Committed{return Some(false)}
+            refresh(owner,actor,use_command).await?;
+            Some(true)
         }
         wire::Request::Dismiss=>{
             let input=HirelingReturnInput::LegacyDismiss;
@@ -62,11 +64,9 @@ pub(super) async fn execute(owner:&ComposedFreshAdmission<'_,'_,'_>,admitted:Adm
             let Some(h)=owned.next() else{record_refusal(owner,use_command,input.binding([0;16]),Refusal::NotActive).await?;return Some(false)};
             if owned.next().is_some(){record_refusal(owner,use_command,input.binding([0;16]),Refusal::Conflict).await?;return Some(true)}
             let reply=return_to_lamp_input(owner,actor,use_command,h.id,input).await?;
-            return Some(reply!=Reply::Committed);
+            Some(reply!=Reply::Committed)
         }
     }
-    let current=refresh(owner,actor,use_command).await?;
-    Some(current)
 }
 
 pub(super) async fn refresh(owner:&ComposedFreshAdmission<'_,'_,'_>,actor:ExactActorRef,command:UseCommand)->Option<bool>{

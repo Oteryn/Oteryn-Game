@@ -9,6 +9,9 @@ pub fn request(panel: &mut Panel, request: Request) -> Option<ServerMechanicComm
         return None;
     }
     let command = encode_command(request)?;
+    if matches!(request, Request::Permission { action: 6, .. }) {
+        panel.permission_requests = None;
+    }
     panel.last_request = Some(request);
     panel.reply = None;
     panel.pending = true;
@@ -205,6 +208,21 @@ pub fn apply_result(panel: &mut Panel, response: &ServerMechanicResponse) {
         {
             panel.feedback = message.into();
             return;
+        }
+        if reply.status == 8 {
+            if matches!(
+                panel.last_request,
+                Some(Request::Permission { action: 6, .. })
+            ) {
+                panel.permission_requests = Some(reply.requests.clone());
+            } else if let Some(Request::Permission {
+                action: 2 | 3,
+                target: Some(target),
+            }) = panel.last_request
+                && let Some(requests) = &mut panel.permission_requests
+            {
+                requests.retain(|requester| *requester != target);
+            }
         }
         panel.feedback = match reply.status {
             1 => tr!("Inspection received"),

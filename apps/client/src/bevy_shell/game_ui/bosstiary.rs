@@ -156,6 +156,10 @@ fn project(
             .get(&panel.fields[0])
             .map_or(panel.fields[0].as_str(), String::as_str);
         text.push_str(&format!("Selected boss: {name}\n"));
+        if let Some(pity) = panel.pity_windows.get(&panel.fields[0]) {
+            text.push_str(&oteryn_client_ui::boss_difficulty_pity::tracker_text(pity));
+            text.push('\n');
+        }
     }
     text.push_str(&slot_text(&panel));
     if !panel.summary.is_empty() {
@@ -430,14 +434,7 @@ fn activate(
                     play.link.boss_encounter_request(Intent::Catalogue);
                 }
             }
-            Kind::Boss(previous) => {
-                let panel = play.link.boss_encounter_panel();
-                play.link.boss_encounter_browse(
-                    &panel.browser_search,
-                    panel.browser_category,
-                    previous,
-                )
-            }
+            Kind::Boss(previous) => play.link.bosstiary_select_boss(previous),
             Kind::Slot => play.link.boss_slot_select_slot(),
             Kind::SlotBoss(previous) => play.link.boss_slot_select_boss(previous),
         }

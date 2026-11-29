@@ -363,9 +363,12 @@ fn shaping(
         }
     }
     let shaped = enabled && current.is_some();
+    // The projection carries one dust cost per rank increase from rank zero.
+    let can_rank_up =
+        enabled && current.is_some_and(|slot| usize::from(slot.rank) < state.rank_dust.len());
     for (intent, caption, allowed) in [
-        (Intent::RankUp, "Rank up", shaped),
-        (Intent::OrbRank, "Rank up with orb", shaped),
+        (Intent::RankUp, "Rank up", can_rank_up),
+        (Intent::OrbRank, "Rank up with orb", can_rank_up),
         (Intent::ReshapeOffer, "Request reshape offers", shaped),
         (
             Intent::ReshapeChoose,

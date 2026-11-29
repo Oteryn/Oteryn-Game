@@ -196,6 +196,15 @@ impl HostOwner {
             play.link.bug_report_open();
             return;
         }
+        // The exact Battle Instinct chord also matches Browse Field's broader modifier check.
+        if play.link.condition_status_input(&routed)
+            || play.link.rest_status_input(&routed)
+            || play.link.battle_instinct_status_input(&routed)
+            || play.link.skill_progress_input(&routed)
+            || play.link.mechanics_status_input(&routed)
+        {
+            return;
+        }
         if play.link.analyser_input(&routed)
             || play.link.mount_input(&routed)
             || play.link.appearance_input(&routed)

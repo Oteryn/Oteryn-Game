@@ -6,6 +6,8 @@ pub struct Panel {
     pub open: bool,
     pub pending: Option<u32>,
     pub applicants: bool,
+    /// The current Applicants query started without a continuation cursor.
+    pub first_applicants_page: bool,
     pub result: Option<TeamFinderResult>,
     pub selected_row: usize,
     pub feedback: String,
@@ -29,6 +31,24 @@ impl Panel {
                 members.get(self.selected_row).map(|v| v.handle)
             }
         }
+    }
+
+    pub fn decision_handle(&self) -> Option<u64> {
+        if !self.applicants {
+            return None;
+        }
+        let TeamFinderResult::Applicants { members, .. } = self.result.as_ref()? else {
+            return None;
+        };
+        let member = members.get(self.selected_row)?;
+        // The server prepends the leader as Accepted on the first page.
+        if self.first_applicants_page
+            && self.selected_row == 0
+            && member.status == MemberStatus::Accepted
+        {
+            return None;
+        }
+        Some(member.handle)
     }
 }
 

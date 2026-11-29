@@ -7,6 +7,10 @@ use bevy::ui::InteractionDisabled;
 use oteryn_client_runtime::server_mechanic::{ServerMechanicCommand, ServerMechanicResponse};
 use oteryn_client_ui::team_finder::*;
 use oteryn_client_ui::team_finder_leader::{LeaderListing, TeamTarget};
+
+#[path = "leader_row_tests.rs"]
+mod leader_row_tests;
+
 pub(super) type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 pub(super) type Fixture = (
     App,

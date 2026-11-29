@@ -45,6 +45,7 @@ pub fn request(panel: &mut BossDifficultyPanel, intent: Intent) -> Option<Featur
         panel.feedback = Some(tr!("Enter a valid boss id or open a server context first"));
         return None;
     };
+    panel.browsing = false;
     panel.pending = true;
     panel.feedback = None;
     Some(FeatureCommand {

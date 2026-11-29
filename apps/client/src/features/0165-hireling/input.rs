@@ -1,7 +1,8 @@
 use crate::combat_input::PlayCommand;
 use crate::play::{PlayLink, mailbox::lock};
-use oteryn_client_ui::hireling::{Intent, request};
+use oteryn_client_ui::hireling::{HirelingPanel, Intent, request};
 use oteryn_input_actions::NormalizedInputEvent;
+use tokio::sync::mpsc::UnboundedSender;
 
 impl PlayLink {
     pub fn hireling_input(&self, events: &[NormalizedInputEvent]) -> bool {
@@ -15,6 +16,7 @@ impl PlayLink {
         self.hireling_request(Intent::Refresh);
         let mut mailbox = lock(&self.mailbox);
         mailbox.hireling.open = true;
+        mailbox.hireling.managed_identity = None;
         mailbox.hireling_picking = false;
         true
     }
@@ -30,17 +32,24 @@ impl PlayLink {
     }
 
     pub fn hireling_request(&self, intent: Intent) {
-        let mut mailbox = lock(&self.mailbox);
-        if let Some(command) = request(&mut mailbox.hireling, intent)
-            && self.commands.send(PlayCommand::Hireling(command)).is_err()
-        {
-            mailbox.hireling.pending = None;
-            mailbox.hireling.feedback = Some(tr!("The session has ended"));
-        }
+        submit(&mut lock(&self.mailbox).hireling, &self.commands, intent);
     }
 
     pub fn hireling_target(&self, x: u16, y: u16, floor: i8) {
         lock(&self.mailbox).hireling.target = Some((x, y, floor));
+    }
+}
+
+pub(in crate::play) fn submit(
+    panel: &mut HirelingPanel,
+    commands: &UnboundedSender<PlayCommand>,
+    intent: Intent,
+) {
+    if let Some(command) = request(panel, intent)
+        && commands.send(PlayCommand::Hireling(command)).is_err()
+    {
+        panel.pending = None;
+        panel.feedback = Some(tr!("The session has ended"));
     }
 }
 
@@ -56,8 +65,7 @@ impl crate::play::PlayView {
             if !mailbox.hireling_picking {
                 return false;
             }
-            let in_reach = tile.x.abs_diff(self.own.x) <= 1
-                && tile.y.abs_diff(self.own.y) <= 1;
+            let in_reach = tile.x.abs_diff(self.own.x) <= 1 && tile.y.abs_diff(self.own.y) <= 1;
             match (
                 in_reach,
                 u16::try_from(tile.x),

@@ -14,6 +14,7 @@ pub(super) struct RowCaption(EntityRef);
 use super::*;
 use crate::play::feature_0017_attack::view::BattleListPreferences;
 use oteryn_session::WorldSpatialEntity;
+use std::borrow::Cow;
 #[derive(Default)]
 pub(super) struct Snapshot {
     generation: Option<u64>,
@@ -272,10 +273,19 @@ pub(super) fn project(
             *border = next;
         }
     }
+    let combat_feedback = panel.feedback.unwrap_or("");
+    let pvp_feedback = if pvp.selected {
+        pvp.feedback.as_str()
+    } else {
+        ""
+    };
+    let feedback_text = match (combat_feedback, pvp_feedback) {
+        (line, "") | ("", line) => Cow::Borrowed(line),
+        (combat, expert) => Cow::Owned(format!("{combat}\n{expert}")),
+    };
     for mut text in &mut feedback {
-        let next = panel.feedback.unwrap_or("");
-        if text.0 != next {
-            text.0 = next.into();
+        if text.0 != feedback_text {
+            text.0 = feedback_text.to_string();
         }
     }
     let same_rows = shown.rows.len() == rows.len()
@@ -414,7 +424,7 @@ pub(super) fn project(
         .spawn((
             Feedback,
             source::text(
-                panel.feedback.unwrap_or(""),
+                feedback_text.into_owned(),
                 source::font(skins.font.clone(), false),
             ),
         ))
@@ -531,3 +541,7 @@ mod tests;
 #[cfg(test)]
 #[path = "battle/live_state_tests.rs"]
 mod live_state_tests;
+
+#[cfg(test)]
+#[path = "../../../features/0087-pvp-expert/tests/bevy_feedback.rs"]
+mod pvp_feedback_tests;
