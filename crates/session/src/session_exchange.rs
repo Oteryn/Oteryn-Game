@@ -214,6 +214,7 @@ impl<S: SessionStream> Session<S> {
             if message_type == MessageType::StateDelta {
                 // Pushed before the result (the session never predicts the next frame's domain).
                 let event = self.apply_state_delta(server_sequence, &result_payload)?;
+                self.record_party_icon_frame(&event, frame)?;
                 self.queue_event(event)?;
                 continue;
             }
@@ -282,6 +283,22 @@ impl<S: SessionStream> Session<S> {
             }
             self.queue_event(event)?;
         }
+    }
+
+    pub(super) fn record_party_icon_frame(
+        &mut self,
+        event: &SessionEvent,
+        frame: Vec<u8>,
+    ) -> Result<(), SessionError> {
+        if let (SessionEvent::PartyIcons(_), Some(frames)) = (event, &mut self.party_icon_frames) {
+            if frames.len() >= MAX_QUEUED_EVENTS {
+                return Err(SessionError::EventQueueOverflow {
+                    limit: MAX_QUEUED_EVENTS,
+                });
+            }
+            frames.push(frame);
+        }
+        Ok(())
     }
 
     pub(super) fn queue_event(&mut self, event: SessionEvent) -> Result<(), SessionError> {

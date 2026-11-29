@@ -295,6 +295,16 @@ impl<S: SessionStream> Session<S> {
         std::mem::take(&mut self.events)
     }
 
+    /// Starts retaining original envelopes for applied automatic party icon updates.
+    pub fn begin_party_icon_capture(&mut self) {
+        self.party_icon_frames = Some(Vec::new());
+    }
+
+    /// Returns the captured envelopes in receive order and stops recording.
+    pub fn finish_party_icon_capture(&mut self) -> Vec<Vec<u8>> {
+        self.party_icon_frames.take().unwrap_or_default()
+    }
+
     /// Keeps an otherwise idle session alive: for up to `duration`, reads frames, answers each
     /// `LivenessProbe` with a `LivenessAck` (last applied `server_sequence`) and applies each
     /// pushed `StateDelta`, queueing it for `take_events`. Returns `Ok` when
@@ -377,6 +387,7 @@ impl<S: SessionStream> Session<S> {
                 MessageType::StateDelta => {
                     let server_sequence = self.next_sequence(&envelope)?;
                     let event = self.apply_state_delta(server_sequence, envelope.payload())?;
+                    self.record_party_icon_frame(&event, frame)?;
                     self.queue_event(event)?;
                 }
                 actual => {

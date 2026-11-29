@@ -1,19 +1,4 @@
-//! S02 replay: the server's party shield/skull icon replies (invited peer, joined member, leader)
-//! applied by the production client reducer `apply`, requested through the input handler.
-//!
-//! Under `E2E_ALL_CAPTURE_DIR`, write raw query replies as `s02-invited.bin` (inviter during
-//! invitation), `s02-member.bin` (inviter after join), and `s02-leader.bin` (peer after join).
-//! In `s02-expected.txt`, keep the role keys `peer_identity`, `peer_generation`,
-//! `leader_identity`, `leader_generation`, and `{invited,member,leader}_{shield,skull}`
-//! as `key=value` lines alongside the session, command, sequence and status receipts.
-//! Each icon gets one tab-separated row after the blank line.
-//! `view<TAB>identity<TAB>generation<TAB>shield<TAB>skull<TAB>summary`.
-//! Use view names `invited`, `member`, and `leader`, 32 hex digits for identity, and decimal
-//! numbers for generation, shield, and skull. Within each view, preserve reply order.
-//! Summary is the full English panel line for that icon, including spaces and punctuation,
-//! e.g. `Entity [11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11] / 3 | Shield: Member | Skull: None`.
-//! Use LF in the capture text. The panel joins its summary lines with CRLF.
-//! The live replay requires E2E_ALL_CAPTURE_DIR. The file-format unit test uses its own fixture.
+//! Replay original S02 icon query replies and unsolicited visibility sidecars.
 use super::*;
 use crate::combat_input::PlayCommand;
 use crate::play::{
@@ -31,6 +16,7 @@ struct Replay {
     member: Vec<u8>,
     leader: Vec<u8>,
     expected: String,
+    extra: BTreeMap<&'static str, Vec<u8>>,
 }
 
 fn value<'a>(text: &'a str, key: &str) -> Result<&'a str, Error> {
@@ -67,6 +53,16 @@ fn load_capture(root: &Path) -> Result<Replay, Error> {
         member: fs::read(root.join("s02-member.bin"))?,
         leader: fs::read(root.join("s02-leader.bin"))?,
         expected: fs::read_to_string(root.join("s02-expected.txt"))?,
+        extra: [
+            "invitee",
+            "member_push",
+            "leader_push",
+            "relog_leader",
+            "relog_peer",
+        ]
+        .into_iter()
+        .map(|view| Ok((view, fs::read(root.join(format!("s02-{view}.bin")))?)))
+        .collect::<Result<_, Error>>()?,
     })
 }
 
@@ -100,6 +96,7 @@ fn fixture() -> Result<Replay, Error> {
         member: encode(&[icon(peer, 3, 0), icon(leader, 4, 3)])?,
         leader: encode(&[icon(peer, 3, 0), icon(leader, 4, 0)])?,
         expected,
+        extra: BTreeMap::new(),
     })
 }
 
@@ -129,10 +126,6 @@ fn line(who: ([u8; 16], u64), shield: u8, skull: u8) -> String {
     )
 }
 
-fn number(expected: &str, key: &str) -> Result<u8, Error> {
-    Ok(value(expected, key)?.parse()?)
-}
-
 #[derive(Default)]
 struct ExpectedView<'a> {
     icons: Vec<wire::PartyIcon>,
@@ -146,7 +139,17 @@ fn expected_views(rows: &str) -> Result<BTreeMap<&str, ExpectedView<'_>>, Error>
         let [view, id, generation, shield, skull, summary] = fields.as_slice() else {
             return Err(format!("invalid S02 icon row {}: {row}", index + 1).into());
         };
-        if !matches!(*view, "invited" | "member" | "leader") {
+        if !matches!(
+            *view,
+            "invited"
+                | "member"
+                | "leader"
+                | "invitee"
+                | "member_push"
+                | "leader_push"
+                | "relog_leader"
+                | "relog_peer"
+        ) {
             return Err(format!("unknown S02 view {view}").into());
         }
         let expected = views.entry(*view).or_default();
@@ -180,8 +183,17 @@ fn e2e_s02_replays_two_icons_from_capture_files() -> Result<(), Error> {
     fs::write(root.join("s02-member.bin"), fixture.member)?;
     fs::write(root.join("s02-leader.bin"), fixture.leader)?;
     fs::write(root.join("s02-expected.txt"), fixture.expected)?;
-    let capture = load_capture(root)?;
-    assert!(replay_party_shields_and_skulls(&capture, true).is_err());
+    assert!(
+        load_capture(root).is_err(),
+        "missing automatic frames must fail"
+    );
+    let capture = Replay {
+        invited: fs::read(root.join("s02-invited.bin"))?,
+        member: fs::read(root.join("s02-member.bin"))?,
+        leader: fs::read(root.join("s02-leader.bin"))?,
+        expected: fs::read_to_string(root.join("s02-expected.txt"))?,
+        extra: BTreeMap::new(),
+    };
     replay_party_shields_and_skulls(&capture, false)
 }
 
@@ -217,35 +229,85 @@ fn replay_party_shields_and_skulls(replay: &Replay, live: bool) -> Result<(), Er
     // The inviter's second reply must replace the already displayed invitation.
     let inviter_mailbox = SharedMailbox::default();
     let invitee_mailbox = SharedMailbox::default();
-    for (view, bytes, who, expected_shield) in [
-        ("invited", &replay.invited, peer, 2),
-        ("member", &replay.member, peer, 3),
-        ("leader", &replay.leader, leader, 4),
-    ] {
+    let mut cases = vec![("invited", replay.invited.as_slice(), &inviter_mailbox)];
+    let fresh_leader = SharedMailbox::default();
+    let fresh_peer = SharedMailbox::default();
+    if live {
+        let (invitee, member_push, leader_push) = (
+            receipt("invitee")?,
+            receipt("member_push")?,
+            receipt("leader_push")?,
+        );
+        assert_eq!(invitee.0, leader_receipt.0);
+        assert_eq!(member_push.0, invited.0);
+        assert_eq!(leader_push.0, invitee.0);
+        assert!(invited.2 < member_push.2 && member_push.2 < member.2);
+        assert!(invitee.2 < leader_push.2 && leader_push.2 < leader_receipt.2);
+        let fresh = [receipt("relog_leader")?.0, receipt("relog_peer")?.0];
+        assert_ne!(fresh[0], fresh[1]);
+        assert!(fresh.iter().all(|id| *id != invited.0 && *id != invitee.0));
+        for (view, mailbox) in [
+            ("invitee", &invitee_mailbox),
+            ("member_push", &inviter_mailbox),
+            ("leader_push", &invitee_mailbox),
+        ] {
+            cases.push((view, replay.extra[view].as_slice(), mailbox));
+        }
+    }
+    cases.extend([
+        ("member", replay.member.as_slice(), &inviter_mailbox),
+        ("leader", replay.leader.as_slice(), &invitee_mailbox),
+    ]);
+    if live {
+        cases.extend([
+            (
+                "relog_leader",
+                replay.extra["relog_leader"].as_slice(),
+                &fresh_leader,
+            ),
+            (
+                "relog_peer",
+                replay.extra["relog_peer"].as_slice(),
+                &fresh_peer,
+            ),
+        ]);
+    }
+    for (view, bytes, mailbox) in cases {
         let expected = views
             .get(view)
             .ok_or_else(|| format!("S02 {view} icon rows absent"))?;
-        let shield = number(roles, &format!("{view}_shield"))?;
-        let skull = number(roles, &format!("{view}_skull"))?;
-        assert_eq!(shield, expected_shield, "{view} role shield");
-        assert!(
-            expected.icons.contains(&icon(who, shield, skull)),
-            "{view} role icon"
-        );
+        let push = matches!(view, "member_push" | "leader_push");
         let (session, command_id, server_sequence) = receipt(view)?;
         assert_ne!(session, [0; 16]);
-        assert!(command_id > 0 && server_sequence > 0);
+        assert!(server_sequence > 0);
         let status = value(roles, &format!("{view}_status"))?.parse::<u32>()?;
-        assert_eq!(
-            status,
-            CommandStatus::Accepted as u32,
-            "{view} receipt status"
-        );
-        let mailbox = if session == invited.0 {
-            &inviter_mailbox
-        } else {
-            &invitee_mailbox
-        };
+        match view {
+            "invited" => assert!(expected.icons.contains(&icon(peer, 2, 0))),
+            "invitee" => assert!(expected.icons.contains(&icon(leader, 1, 0))),
+            "relog_leader" | "relog_peer" => {
+                assert_eq!(expected.icons.len(), 2);
+                assert!(
+                    expected
+                        .icons
+                        .iter()
+                        .all(|icon| icon.shield == 0 && icon.skull == 0)
+                );
+            }
+            _ => {
+                assert!(expected.icons.contains(&icon(peer, 3, 0)));
+                if live {
+                    assert!(expected.icons.contains(&icon(leader, 4, 0)));
+                }
+            }
+        }
+        if push {
+            assert_eq!((command_id, status), (0, 0));
+            replay_push(mailbox, bytes, server_sequence)?;
+            check_panel(mailbox, view, expected)?;
+            continue;
+        }
+        assert!(command_id > 0);
+        assert_eq!(status, CommandStatus::Accepted as u32);
         let (commands, mut requests) = tokio::sync::mpsc::unbounded_channel();
         {
             let mut shared = lock(mailbox);
@@ -287,19 +349,127 @@ fn replay_party_shields_and_skulls(replay: &Replay, live: bool) -> Result<(), Er
             }
         };
         Outbox(mailbox.clone()).properties_result(&query, &result);
-        let shared = lock(mailbox);
-        let panel = &shared.properties.party_skull;
-        assert!(!panel.pending);
-        assert_eq!(panel.feedback, "Party icons updated");
-        assert_eq!(panel.icons, expected.icons, "{view} icons");
-        assert_eq!(
-            panel.summary,
-            expected.summaries.join("\r\n"),
-            "{view} summary"
-        );
+        check_panel(mailbox, view, expected)?;
     }
-
     Ok(())
+}
+
+fn replay_push(mailbox: &SharedMailbox, bytes: &[u8], sequence: u64) -> Result<(), Error> {
+    use oteryn_protocol_oteryn::{
+        Direction, MessageType, decode_state_delta, decode_wire_envelope,
+        world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+        world_spatial_entities::{
+            DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2, EntityFields,
+            decode_world_spatial_entities_delta_with_icons,
+        },
+    };
+
+    let envelope = decode_wire_envelope(bytes)?;
+    envelope.validate(Direction::ServerToClient, true)?;
+    if envelope.message_type() != MessageType::StateDelta || envelope.server_sequence() != sequence
+    {
+        return Err("S02 expected the original automatic state-delta envelope".into());
+    }
+    let delta = decode_state_delta(envelope.payload())?;
+    if delta.domain_id != STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY
+        || delta.delta_type != DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2
+    {
+        return Err("S02 expected a visibility delta".into());
+    }
+    let (_, _, icons) = decode_world_spatial_entities_delta_with_icons(
+        delta.payload,
+        EntityFields::selected(&[wire::CAPABILITY_PARTY_SKULL_V1]),
+    )
+    .map_err(|error| format!("S02 invalid visibility delta: {error:?}"))?;
+    Outbox(mailbox.clone()).push(vec![oteryn_session::SessionEvent::PartyIcons(
+        oteryn_session::AppliedDelta {
+            server_sequence: sequence,
+            base_revision: delta.base_revision,
+            new_revision: delta.new_revision,
+            value: icons.ok_or("S02 missing party icon sidecar")?,
+        },
+    )]);
+    Ok(())
+}
+
+fn check_panel(
+    mailbox: &SharedMailbox,
+    view: &str,
+    expected: &ExpectedView<'_>,
+) -> Result<(), Error> {
+    let shared = lock(mailbox);
+    let panel = &shared.properties.party_skull;
+    if panel.pending
+        || panel.feedback != "Party icons updated"
+        || panel.icons != expected.icons
+        || panel.summary != expected.summaries.join("\r\n")
+    {
+        return Err(format!(
+            "S02 {view} unexpected panel icons or summary: {:?}",
+            panel.summary
+        )
+        .into());
+    }
+    Ok(())
+}
+
+#[test]
+fn automatic_join_rejects_query_substitution_and_checks_yellow_to_leader() -> Result<(), Error> {
+    use oteryn_protocol_oteryn::{
+        encode_command_result, encode_state_delta,
+        world_spatial::ActorPosition,
+        world_spatial_entities::{DeltaSidecar, encode_world_spatial_entities_sidecar_delta},
+    };
+
+    let mailbox = SharedMailbox::default();
+    lock(&mailbox).properties.party_skull.selected = true;
+    let inviter = ([0x22; 16], 5);
+    let yellow = icon(inviter, 1, 0);
+    let yellow_line = line(inviter, 1, 0);
+    let yellow_view = ExpectedView {
+        icons: vec![yellow],
+        summaries: vec![&yellow_line],
+    };
+    let joined = icon(inviter, 4, 0);
+    let joined_line = line(inviter, 4, 0);
+    let joined_view = ExpectedView {
+        icons: vec![joined],
+        summaries: vec![&joined_line],
+    };
+    let delta = |sequence, icons: Vec<_>| -> Result<Vec<u8>, Error> {
+        let payload = encode_world_spatial_entities_sidecar_delta(
+            [1; 32],
+            ActorPosition {
+                x: 10,
+                y: 10,
+                floor: 7,
+            },
+            &DeltaSidecar::PartyIcons(icons),
+        )
+        .map_err(|error| format!("{error:?}"))?;
+        Ok(encode_state_delta(
+            1,
+            sequence,
+            1,
+            sequence - 1,
+            sequence,
+            2,
+            &payload,
+        )?)
+    };
+    replay_push(&mailbox, &delta(4, vec![yellow])?, 4)?;
+    check_panel(&mailbox, "invitee", &yellow_view)?;
+    {
+        let mut view = lock(&mailbox);
+        view.properties.party_skull.summary = yellow_line.replace("yellow", "blue");
+    }
+    assert!(check_panel(&mailbox, "invitee", &yellow_view).is_err());
+    let payload = wire::encode_party_icons(&[joined]).map_err(|error| format!("{error:?}"))?;
+    let query = encode_command_result(1, 5, 3, CommandStatus::Accepted, &payload)?;
+    assert!(replay_push(&mailbox, &query, 5).is_err());
+    assert!(check_panel(&mailbox, "leader_push", &joined_view).is_err());
+    replay_push(&mailbox, &delta(5, vec![joined])?, 5)?;
+    check_panel(&mailbox, "leader_push", &joined_view)
 }
 
 #[test]

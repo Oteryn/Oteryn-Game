@@ -1,16 +1,19 @@
-//! S02 client replay capture: the real party shield/skull icon replies as the inviter sees the
-//! invited peer, then as each member sees the other after the accepted join. The consumer is
-//! `apply` in `apps/client/src/features/0134-party-skull/protocol.rs`.
+//! Live S02 capture of party icon queries and automatic joined-state updates.
 use super::*;
 use oteryn_dev_client::client_runtime::party as runtime;
 use oteryn_dev_client::{DevClientSession, EntityRef};
 use oteryn_protocol_oteryn::{CommandStatus, party_skull};
 use runtime::party::PartyIntent;
 
-const CAPTURES: [&str; 4] = [
+const CAPTURES: [&str; 9] = [
     "s02-invited.bin",
     "s02-member.bin",
     "s02-leader.bin",
+    "s02-invitee.bin",
+    "s02-member_push.bin",
+    "s02-leader_push.bin",
+    "s02-relog_leader.bin",
+    "s02-relog_peer.bin",
     "s02-expected.txt",
 ];
 const REPLAY: &str =
@@ -204,22 +207,6 @@ async fn icon(
     view: &str,
     expected: [(EntityRef, u8); 2],
 ) -> TestResult<(Vec<u8>, u8, u8, String, String)> {
-    use std::fmt::Write as _;
-    const SHIELDS: [&str; 12] = [
-        "None",
-        "Invitation yellow",
-        "Invitation blue",
-        "Member",
-        "Leader",
-        "Shared member",
-        "Shared leader",
-        "Inactive blinking member",
-        "Inactive blinking leader",
-        "Inactive member",
-        "Inactive leader",
-        "Outsider gray",
-    ];
-    const SKULLS: [&str; 7] = ["None", "Yellow", "Green", "White", "Red", "Black", "Orange"];
     let (reply, frame) = client
         .session_mut()
         .gated_command_with_frame(
@@ -241,12 +228,48 @@ async fn icon(
     let icons = party_skull::decode_party_icons(&reply.payload)
         .map_err(|e| format!("icon reply undecodable: {e:?}"))?;
     check_icons(&icons, expected)?;
+    icon_capture(
+        client,
+        target,
+        view,
+        &icons,
+        frame,
+        reply.command_id,
+        reply.server_sequence,
+    )
+}
+
+fn icon_capture(
+    client: &DevClientSession,
+    target: EntityRef,
+    view: &str,
+    icons: &[party_skull::PartyIcon],
+    frame: Vec<u8>,
+    command_id: u64,
+    sequence: u64,
+) -> TestResult<(Vec<u8>, u8, u8, String, String)> {
+    use std::fmt::Write as _;
+    const SHIELDS: [&str; 12] = [
+        "None",
+        "Invitation yellow",
+        "Invitation blue",
+        "Member",
+        "Leader",
+        "Shared member",
+        "Shared leader",
+        "Inactive blinking member",
+        "Inactive blinking leader",
+        "Inactive member",
+        "Inactive leader",
+        "Outsider gray",
+    ];
+    const SKULLS: [&str; 7] = ["None", "Yellow", "Green", "White", "Red", "Black", "Orange"];
     let found = icons
         .iter()
         .find(|entry| entry.entity == target)
         .ok_or("target absent from the icon reply")?;
     let mut rows = String::new();
-    for entry in &icons {
+    for entry in icons {
         let identity = entry.entity.identity;
         let generation = entry.entity.generation;
         let shield = entry.shield;
@@ -264,11 +287,75 @@ async fn icon(
     let receipt = format!(
         "{view}_session={}\n{view}_command={}\n{view}_sequence={}\n{view}_status={}\n",
         hex(client.join_snapshot().game_session_id.as_bytes()),
-        reply.command_id,
-        reply.server_sequence,
-        reply.status as u32,
+        command_id,
+        sequence,
+        if command_id == 0 {
+            0
+        } else {
+            CommandStatus::Accepted as u32
+        },
     );
     Ok((frame, found.shield, found.skull, rows, receipt))
+}
+
+/// The original sidecar must arrive on the idle transport, before any roster or icon query.
+async fn joined_push(
+    client: &mut DevClientSession,
+    target: EntityRef,
+    view: &str,
+    past_sequence: u64,
+    pending: [(EntityRef, u8); 2],
+    joined: [(EntityRef, u8); 2],
+) -> TestResult<(Vec<u8>, u8, u8, String, String)> {
+    use oteryn_protocol_oteryn::{
+        decode_state_delta, decode_wire_envelope, world_spatial_entities::*,
+    };
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(12);
+    loop {
+        let frames = client.session_mut().finish_party_icon_capture();
+        full_row_s02::check_pending_events(client)?;
+        let mut capture = None;
+        for raw in frames {
+            let envelope = decode_wire_envelope(&raw)?;
+            let sequence = envelope.server_sequence();
+            let delta = decode_state_delta(envelope.payload())?;
+            let (_, _, icons) = decode_world_spatial_entities_delta_with_icons(
+                delta.payload,
+                EntityFields::selected(&[party_skull::CAPABILITY_PARTY_SKULL_V1]),
+            )
+            .map_err(|error| format!("S02 invalid icon sidecar: {error:?}"))?;
+            let icons = icons.ok_or("S02 automatic update lacked party icons")?;
+            if sequence <= past_sequence {
+                return Err(
+                    format!("S02 stale automatic {view} update sequence={sequence}").into(),
+                );
+            }
+            if capture.is_none() && check_icons(&icons, pending).is_ok() {
+                continue;
+            }
+            check_icons(&icons, joined)?;
+            if capture.is_some() {
+                return Err(format!("S02 duplicate automatic {view} update").into());
+            }
+            evidence(&format!(
+                "S02_AUTOMATIC_ICONS view={view} sequence={sequence}"
+            ));
+            capture = Some(icon_capture(
+                client, target, view, &icons, raw, 0, sequence,
+            )?);
+        }
+        if let Some(capture) = capture {
+            return Ok(capture);
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!(
+                "S02 missing automatic joined icons for {view} after sequence {past_sequence}"
+            )
+            .into());
+        }
+        client.session_mut().begin_party_icon_capture();
+        client.service_liveness(Duration::from_millis(100)).await?;
+    }
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -354,7 +441,7 @@ async fn journey(clients: &SeamClients<'_>, captures: &Path) -> TestResult {
     )
     .await?;
     party(&mut leader, Some(PartyIntent::Invite(peer_ref))).await?;
-    icon(
+    let (invitee_bytes, _, _, invitee_rows, invitee_receipt) = icon(
         &mut peer,
         leader_ref,
         "invitee",
@@ -377,7 +464,31 @@ async fn journey(clients: &SeamClients<'_>, captures: &Path) -> TestResult {
     let leader_name = live_player_name(&leader, leader_ref)?;
     let peer_name = live_player_name(&leader, peer_ref)?;
     let handle = super::full_row_s02::invitation_handle(&state, &leader_name)?;
+    let leader_sequence = leader.session_mut().last_server_sequence();
+    let peer_sequence = peer.session_mut().last_server_sequence();
+    leader.session_mut().begin_party_icon_capture();
+    peer.session_mut().begin_party_icon_capture();
     party(&mut peer, Some(PartyIntent::Accept(handle))).await?;
+    let (member_push, leader_push) = tokio::join!(
+        joined_push(
+            &mut leader,
+            peer_ref,
+            "member_push",
+            leader_sequence,
+            [(leader_ref, 4), (peer_ref, 2)],
+            [(leader_ref, 4), (peer_ref, 3)]
+        ),
+        joined_push(
+            &mut peer,
+            leader_ref,
+            "leader_push",
+            peer_sequence,
+            [(leader_ref, 1), (peer_ref, 0)],
+            [(leader_ref, 4), (peer_ref, 3)]
+        ),
+    );
+    let (member_push_bytes, _, _, member_push_rows, member_push_receipt) = member_push?;
+    let (leader_push_bytes, _, _, leader_push_rows, leader_push_receipt) = leader_push?;
     let joined = party(&mut peer, None).await?;
     require_joined_roster(&joined, (leader_ref, &leader_name), (peer_ref, &peer_name))?;
     let (member_bytes, peer_shield, peer_skull, member_rows, member_receipt) = icon(
@@ -403,13 +514,12 @@ async fn journey(clients: &SeamClients<'_>, captures: &Path) -> TestResult {
     std::fs::write(captures.join(CAPTURES[1]), member_bytes)?;
     std::fs::write(captures.join(CAPTURES[2]), leader_bytes)?;
     let expected = format!(
-        "peer_identity={}\npeer_generation={}\nleader_identity={}\nleader_generation={}\ninvited_shield={invited_shield}\ninvited_skull={invited_skull}\nmember_shield={peer_shield}\nmember_skull={peer_skull}\nleader_shield={leader_shield}\nleader_skull={leader_skull}\n{invited_receipt}{member_receipt}{leader_receipt}\n{invited_rows}{member_rows}{leader_rows}",
+        "peer_identity={}\npeer_generation={}\nleader_identity={}\nleader_generation={}\ninvited_shield={invited_shield}\ninvited_skull={invited_skull}\nmember_shield={peer_shield}\nmember_skull={peer_skull}\nleader_shield={leader_shield}\nleader_skull={leader_skull}\n{invited_receipt}{member_receipt}{leader_receipt}{invitee_receipt}{member_push_receipt}{leader_push_receipt}",
         hex(&peer_ref.identity),
         peer_ref.generation,
         hex(&leader_ref.identity),
         leader_ref.generation,
     );
-    std::fs::write(captures.join(CAPTURES[3]), expected)?;
     let previous_sessions = [
         leader.join_snapshot().game_session_id,
         peer.join_snapshot().game_session_id,
@@ -434,20 +544,35 @@ async fn journey(clients: &SeamClients<'_>, captures: &Path) -> TestResult {
     require_unpartied(&party(&mut peer, None).await?)?;
     let (leader_ref, peer_ref) = (own(&leader)?, own(&peer)?);
     wait_for_pair_visibility(&mut leader, &mut peer, leader_ref, peer_ref).await?;
-    icon(
+    let (relog_leader, _, _, relog_leader_rows, relog_leader_receipt) = icon(
         &mut leader,
         peer_ref,
-        "relog",
+        "relog_leader",
         [(leader_ref, 0), (peer_ref, 0)],
     )
     .await?;
-    icon(
+    let (relog_peer, _, _, relog_peer_rows, relog_peer_receipt) = icon(
         &mut peer,
         leader_ref,
-        "relog",
+        "relog_peer",
         [(leader_ref, 0), (peer_ref, 0)],
     )
     .await?;
+    for (name, bytes) in CAPTURES[3..8].iter().zip([
+        invitee_bytes,
+        member_push_bytes,
+        leader_push_bytes,
+        relog_leader,
+        relog_peer,
+    ]) {
+        std::fs::write(captures.join(name), bytes)?;
+    }
+    std::fs::write(
+        captures.join("s02-expected.txt"),
+        format!(
+            "{expected}{relog_leader_receipt}{relog_peer_receipt}\n{invited_rows}{invitee_rows}{member_push_rows}{leader_push_rows}{member_rows}{leader_rows}{relog_leader_rows}{relog_peer_rows}"
+        ),
+    )?;
     check_pending_events(&mut leader)?;
     check_pending_events(&mut peer)?;
     super::full_row_s02::require_durable_unpartied(clients).await?;
