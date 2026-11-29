@@ -20,7 +20,9 @@ use oteryn_protocol_oteryn::item_view::ItemHandle;
 use oteryn_protocol_oteryn::loop_training::{
     CAPABILITY_TRAINING_V1, COMMAND_TYPE_OFFLINE_TRAINING, TrainingResult,
 };
-use oteryn_protocol_oteryn::world_map::{MapDefinition, MapOrigin};
+use oteryn_protocol_oteryn::world_map::{
+    MapDefinition, MapOrigin, WorldMapViewDelta, WorldMapViewSnapshot,
+};
 use std::num::{NonZeroU32, NonZeroU64};
 
 const BOOK: &str = "oteryn:item.tibia.i11441";
@@ -106,7 +108,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .contains(&CAPABILITY_TRAINING_V1);
 
     let before_session = client.join_snapshot().game_session_id;
-    let before_pool = general_stats(&mut client).await?;
+    let before_stats = general_stats_payload(&mut client).await?;
+    let before_pool = displayed_pool(&before_stats)?;
     let character = &scope.characters[0];
     let before_training = durable_training_state(clients.url, character).await?;
     require_unarmed_training(before_training.1)?;
@@ -120,17 +123,21 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut collateral = TrainingCollateral::default();
     collateral.require_baseline(&mut client).await?;
     let before_refusal = durable_build_snapshot(clients.url, character).await?;
+    let expected_levels = durable_skill_levels(&before_refusal)?;
+    verify_displayed_skills(&before_stats, expected_levels)?;
     let refused = training(&mut client, NonZeroU64::MAX, CommandStatus::Rejected).await?;
+    let after_stats = general_stats_payload(&mut client).await?;
+    verify_displayed_skills(&after_stats, expected_levels)?;
+    let after_pool = displayed_pool(&after_stats)?;
     if !offered
         || refused != TrainingResult::REFUSED
         || client.join_snapshot().game_session_id != before_session
-        || general_stats(&mut client).await? != before_pool
+        || after_pool != before_pool
         || durable_training_state(clients.url, character).await? != before_training
         || client.session_mut().inventory() != Some(&inventory)
     {
         return Err(format!(
-            "step=refusal observed=capability-offered:{offered},reply:{refused:?},pool-before:{before_pool},pool-after:{:?} need=capability-54-and-refused-result-without-state-delta",
-            general_stats(&mut client).await.ok()
+            "step=refusal observed=capability-offered:{offered},reply:{refused:?},pool-before:{before_pool},pool-after:{after_pool} need=capability-54-and-refused-result-without-state-delta"
         )
         .into());
     }
@@ -208,26 +215,110 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     ));
     let mut relog_collateral = TrainingCollateral::default();
     relog_collateral.require_baseline(&mut fresh).await?;
-    let (book_reference, book_handle) =
+    let book =
         probe_training_book(&mut fresh, world, &bytes, &index, &mut relog_collateral).await?;
     require_unchanged_build(
         "training book exchange",
         &settled_build,
         &durable_build_snapshot(clients.url, character).await?,
     )?;
-    evidence(
-        "P14_CHECK step=5 status=PASS observed=book-training-instructions,durable-build-unchanged",
-    );
     let cleanup_session = fresh.join_snapshot().game_session_id;
-    cleanup_logout(
-        &mut fresh,
-        &mut relog_collateral,
-        Some((book_reference, book_handle)),
-    )
-    .await?;
+    cleanup_logout(&mut fresh, &mut relog_collateral, Some(&book)).await?;
     let receipt = training_receipt(clients.url, character, cleanup_session.as_bytes()).await?;
     require_unarmed_cleanup_receipt(receipt.as_ref())?;
-    require_retained_book(book_handle, pinned_book_handle(&mut fresh, book_reference))
+    verify_cleanup_state(
+        clients.url,
+        character,
+        cleanup_session.as_bytes(),
+        &settled_build,
+    )
+    .await?;
+    require_retained_book(book.handle, pinned_book_handle(&mut fresh, book.reference))?;
+    evidence(
+        "P14_CHECK step=5 status=PASS observed=book-training-instructions,clean-logout,durable-skills-unchanged",
+    );
+    Ok(())
+}
+
+fn durable_skill_levels(build: &str) -> TestResult<[i64; 8]> {
+    let build: serde_json::Value = serde_json::from_str(build)?;
+    let mut levels = [0; 8];
+    for (level, field) in levels.iter_mut().zip([
+        "magic_level",
+        "fist_level",
+        "club_level",
+        "sword_level",
+        "axe_level",
+        "distance_level",
+        "shielding_level",
+        "fishing_level",
+    ]) {
+        *level = build[field]
+            .as_i64()
+            .ok_or_else(|| format!("P14 durable build missing {field}"))?;
+    }
+    Ok(levels)
+}
+
+async fn verify_cleanup_state(
+    database_url: &str,
+    character: &[u8; 16],
+    session: &[u8; 16],
+    before: &str,
+) -> TestResult {
+    use sqlx::Connection;
+    let mut database = sqlx::PgConnection::connect(database_url).await?;
+    let (online_seconds, pool_before, pool_after, after) =
+        sqlx::query_as::<_, (i64, i32, i32, String)>(
+            "SELECT greatest(0, (m.committed_at_us - s.training_created_at_us) / 1000000),
+                    b.offline_pool_s_before, b.offline_pool_s_after, to_jsonb(live)::text
+             FROM game_character_training_markers m
+             JOIN game_character_build_receipts b USING (build_occurrence_id)
+             JOIN game_durability_reconnect_sessions s
+               ON s.game_session_id=m.game_session_id AND s.character_id=m.character_id
+               AND s.character_lease_generation=m.lease_generation
+             JOIN game_character_build_state live ON live.character_id=m.character_id
+             WHERE m.character_id=encode($1,'hex')::uuid
+               AND m.game_session_id=encode($2,'hex')::uuid AND m.cause='logout'
+               AND s.training_created_at_us IS NOT NULL",
+        )
+        .bind(character.as_slice())
+        .bind(session.as_slice())
+        .fetch_one(&mut database)
+        .await?;
+    database.close().await?;
+    verify_cleanup_build(before, &after, online_seconds, pool_before, pool_after)
+}
+
+fn verify_cleanup_build(
+    before: &str,
+    after: &str,
+    online_seconds: i64,
+    pool_before: i32,
+    pool_after: i32,
+) -> TestResult {
+    fn build_values(build: &str) -> TestResult<serde_json::Map<String, serde_json::Value>> {
+        let mut values: serde_json::Map<String, serde_json::Value> = serde_json::from_str(build)?;
+        // Ordinary logout commits a new build occurrence and character revision.
+        values.remove("committed_character_revision");
+        values.remove("last_build_occurrence_id");
+        Ok(values)
+    }
+
+    let mut expected = build_values(before)?;
+    let recharged = (i64::from(pool_before) + online_seconds).min(i64::from(
+        oteryn_gameplay_progression::loop_training::POOL_SECONDS,
+    ));
+    if expected.insert("offline_pool_s".into(), recharged.into()) != Some(pool_before.into())
+        || i64::from(pool_after) != recharged
+        || expected != build_values(after)?
+    {
+        return Err(format!(
+            "P14 cleanup logout changed durable build: before={before}, after={after}"
+        )
+        .into());
+    }
+    Ok(())
 }
 
 async fn durable_build_snapshot(database_url: &str, character: &[u8; 16]) -> TestResult<String> {
@@ -399,7 +490,7 @@ fn require_unarmed_cleanup_receipt(receipt: Option<&TrainingReceipt>) -> TestRes
 async fn cleanup_logout(
     client: &mut DevClientSession,
     collateral: &mut TrainingCollateral,
-    book: Option<(NonZeroU32, ItemHandle)>,
+    book: Option<&BookExchange>,
 ) -> TestResult {
     let position = client.world_spatial().actor_position;
     if book.is_some() {
@@ -536,13 +627,19 @@ pub(super) async fn training_receipt(
     Ok(receipt)
 }
 
+struct BookExchange {
+    reference: NonZeroU32,
+    handle: ItemHandle,
+    map: WorldMapViewSnapshot,
+}
+
 async fn probe_training_book(
     client: &mut DevClientSession,
     world: &BundleWorld,
     bytes: &[u8],
     index: &crate::content::item_ref::ItemDefinitionIndex,
     collateral: &mut TrainingCollateral,
-) -> TestResult<(NonZeroU32, ItemHandle)> {
+) -> TestResult<BookExchange> {
     let reference = index.definition_ref("Item", BOOK, "definition-r1")
         .ok_or("step=offline-training-book observed=unindexed-i11441; source:content/items/definitions/items-01000-01499.json:1")?;
     verify_book_placement(bytes, reference)?;
@@ -565,6 +662,15 @@ async fn probe_training_book(
     }
     let position = client.world_spatial().actor_position;
     collateral.begin(client)?;
+    let map = client
+        .session_mut()
+        .world_map_snapshot()
+        .ok_or("missing map before book use")?;
+    let book = BookExchange {
+        reference,
+        handle,
+        map,
+    };
     let observed = client.use_item(handle).await?;
     if observed.status != CommandStatus::Accepted
         || observed.disposition != UseDisposition::Committed
@@ -572,15 +678,19 @@ async fn probe_training_book(
         return Err(format!("step=offline-training-book observed=use-status-{:?},disposition-{:?} need=committed-map-book-use", observed.status, observed.disposition).into());
     }
     let reply = book_modal(client).await?;
-    if !instructional_dialog(&reply) {
+    let default_button = client
+        .selected_capabilities()
+        .contains(&modal::CAPABILITY_SERVER_MODAL_DEFAULTS_V1)
+        .then_some(1);
+    if !instructional_dialog(&reply, default_button) {
         return Err(format!(
             "step=offline-training-book observed={reply:?} need=map-book-instruction-dialog"
         )
         .into());
     }
-    verify_training_collateral(client, position, Some((reference, handle)))?;
+    verify_training_collateral(client, position, Some(&book))?;
     require_retained_book(handle, pinned_book_handle(client, reference))?;
-    Ok((reference, handle))
+    Ok(book)
 }
 
 fn adjacent(a: TilePos, b: TilePos) -> bool {
@@ -729,19 +839,15 @@ pub(super) fn verify_no_training_collateral(
     verify_training_collateral(client, position, None)
 }
 
-fn verify_book_map_update(
-    tiles: &[oteryn_protocol_oteryn::world_map::MapTile],
-    cleared: &[ActorPosition],
-    complete: bool,
-    reference: NonZeroU32,
-    handle: ItemHandle,
+fn verify_unchanged_book_map(
+    before: &WorldMapViewSnapshot,
+    delta: &WorldMapViewDelta,
 ) -> TestResult {
-    let is_book = |position| tile(position).is_ok_and(|at| at == BOOK_POSITION);
-    if cleared.iter().copied().any(is_book) {
-        return require_retained_book(handle, None);
-    }
-    if complete || tiles.iter().any(|entry| is_book(entry.position)) {
-        require_retained_book(handle, book_handle_at(tiles, reference))?;
+    if delta.header != before.header
+        || !delta.cleared.is_empty()
+        || delta.tiles.iter().any(|tile| !before.tiles.contains(tile))
+    {
+        return Err("P14 book exchange changed the visible map".into());
     }
     Ok(())
 }
@@ -749,21 +855,17 @@ fn verify_book_map_update(
 fn verify_training_collateral(
     client: &mut DevClientSession,
     position: ActorPosition,
-    book: Option<(NonZeroU32, ItemHandle)>,
+    book: Option<&BookExchange>,
 ) -> TestResult {
     use oteryn_dev_client::native_session::SessionEvent;
     for event in client.take_events() {
-        if let Some((reference, handle)) = book {
+        if let Some(book) = book {
             match &event {
-                SessionEvent::WorldMap(delta) => verify_book_map_update(
-                    &delta.value.tiles,
-                    &delta.value.cleared,
-                    false,
-                    reference,
-                    handle,
-                )?,
-                SessionEvent::WorldMapSnapshot(snapshot) => {
-                    verify_book_map_update(&snapshot.value.tiles, &[], true, reference, handle)?
+                SessionEvent::WorldMap(delta) => {
+                    verify_unchanged_book_map(&book.map, &delta.value)?
+                }
+                SessionEvent::WorldMapSnapshot(snapshot) if snapshot.value != book.map => {
+                    return Err("P14 book exchange replaced the visible map".into());
                 }
                 _ => {}
             }
@@ -945,7 +1047,16 @@ pub(super) async fn prepare_premium(client: &mut DevClientSession, row: &str) ->
 
 pub(super) async fn general_stats(client: &mut DevClientSession) -> TestResult<u16> {
     let payload = general_stats_payload(client).await?;
-    Ok(u16::from_le_bytes(payload[31..33].try_into()?))
+    displayed_pool(&payload)
+}
+
+fn displayed_pool(payload: &[u8]) -> TestResult<u16> {
+    Ok(u16::from_le_bytes(
+        payload
+            .get(31..33)
+            .ok_or("P14 General Stats missing pool")?
+            .try_into()?,
+    ))
 }
 
 fn verify_displayed_skills(payload: &[u8], expected: [i64; 8]) -> TestResult {
@@ -1026,12 +1137,29 @@ fn complete_book_text(text: &str) -> bool {
     <[u8; 32]>::from(Sha256::digest(text.as_bytes())) == BOOK_TEXT_SHA256
 }
 
-fn instructional_dialog(reply: &oteryn_protocol_oteryn::server_modal::Reply) -> bool {
+fn book_controls(
+    dialog: &oteryn_protocol_oteryn::server_modal::Dialog,
+    default_button: Option<u8>,
+) -> bool {
+    dialog.id == 1
+        && dialog.choices.is_empty()
+        && matches!(dialog.buttons.as_slice(), [(1, label)] if label == "Close")
+        && dialog.default_button == default_button
+        && dialog.cancel_button == Some(1)
+        && dialog.image.is_none()
+}
+
+fn instructional_dialog(
+    reply: &oteryn_protocol_oteryn::server_modal::Reply,
+    default_button: Option<u8>,
+) -> bool {
     use oteryn_protocol_oteryn::server_modal::Reply;
     let Reply::Dialog(dialog) = reply else {
         return false;
     };
-    dialog.title == "Information on Offline Training" && complete_book_text(&dialog.message)
+    dialog.title == "Information on Offline Training"
+        && complete_book_text(&dialog.message)
+        && book_controls(dialog, default_button)
 }
 
 #[cfg(test)]
@@ -1039,16 +1167,27 @@ mod tests {
     #[test]
     fn rejects_wrong_displayed_distance_and_armed_cleanup() -> TestResult {
         use oteryn_protocol_oteryn::cyclopedia_character::{GeneralStats, TabView};
-        let stats = GeneralStats {
+        let mut stats = GeneralStats {
             skills: [10, 10, 10, 10, 11, 10, 10],
             offline_training_minutes: 718,
             ..Default::default()
         };
+        let refusal_build = r#"{"magic_level":0,"fist_level":10,"club_level":10,"sword_level":10,"axe_level":10,"distance_level":10,"shielding_level":10,"fishing_level":10}"#;
+        let refusal_levels = durable_skill_levels(refusal_build)?;
+        stats.offline_training_minutes = 720;
         let payload = TabView::GeneralStats(stats)
             .encode()
             .map_err(|_| "stats encode")?;
         general_stats::validate(&payload, false)?;
-        assert!(verify_displayed_skills(&payload, [0, 10, 10, 10, 10, 10, 10, 10]).is_err());
+        assert_eq!(displayed_pool(&payload)?, 720);
+        assert!(verify_displayed_skills(&payload, refusal_levels).is_err());
+        let before = r#"{"distance_tries":12,"offline_pool_s":43139,"last_build_occurrence_id":"old","committed_character_revision":7}"#;
+        let after = r#"{"distance_tries":12,"offline_pool_s":43144,"last_build_occurrence_id":"new","committed_character_revision":8}"#;
+        verify_cleanup_build(before, after, 5, 43_139, 43_144)?;
+        assert!(
+            verify_cleanup_build(before, &after.replace(":12", ":13"), 5, 43_139, 43_144).is_err()
+        );
+        assert!(verify_cleanup_build(before, after, 5, 43_139, 43_200).is_err());
         assert!(require_unarmed_cleanup_receipt(Some(&("7".into(), 43_139, -1, 5, 5))).is_err());
         assert!(require_unarmed_cleanup_receipt(None).is_err());
         require_unarmed_cleanup_receipt(Some(&("7".into(), 43_139, -1, -1, -1)))
@@ -1136,7 +1275,28 @@ mod tests {
             cancel_button: Some(1),
             image: None,
         };
-        assert!(!super::instructional_dialog(&Reply::Dialog(dialog)));
+        assert!(!super::instructional_dialog(
+            &Reply::Dialog(dialog),
+            Some(1)
+        ));
+    }
+
+    #[test]
+    fn book_controls_reject_an_action_button() {
+        use oteryn_protocol_oteryn::server_modal::Dialog;
+        let mut dialog = Dialog {
+            id: 1,
+            title: "Information on Offline Training".into(),
+            message: String::new(),
+            choices: vec![],
+            buttons: vec![(1, "Close".into())],
+            default_button: Some(1),
+            cancel_button: Some(1),
+            image: None,
+        };
+        assert!(book_controls(&dialog, Some(1)));
+        dialog.buttons.push((2, "Train".into()));
+        assert!(!book_controls(&dialog, Some(1)));
     }
 
     #[test]
@@ -1178,10 +1338,36 @@ mod tests {
             handle,
             book_handle_at(std::slice::from_ref(&entry), reference),
         )?;
-        verify_book_map_update(&[entry.clone()], &[], false, reference, handle)?;
-        assert!(verify_book_map_update(&[], &[entry.position], false, reference, handle).is_err());
+        use oteryn_protocol_oteryn::world_map::MapViewHeader;
+        let header = MapViewHeader {
+            content_generation: [0; 32],
+            bundle_digest: [0; 32],
+            reset_epoch: 0,
+            origin: entry.position,
+            first_visible_floor: 7,
+        };
+        let mut neighbor = entry.clone();
+        neighbor.position.x += 1;
+        let before = WorldMapViewSnapshot {
+            header,
+            tiles: vec![entry.clone(), neighbor.clone()],
+        };
+        let mut delta = WorldMapViewDelta {
+            header,
+            tiles: vec![],
+            cleared: vec![],
+        };
+        delta.tiles.push(neighbor.clone());
+        verify_unchanged_book_map(&before, &delta)?;
+        neighbor.ground_speed += 1;
+        delta.tiles[0] = neighbor.clone();
+        assert!(verify_unchanged_book_map(&before, &delta).is_err());
+        delta.tiles.clear();
+        delta.cleared.push(neighbor.position);
+        assert!(verify_unchanged_book_map(&before, &delta).is_err());
+        delta.cleared[0] = entry.position;
+        assert!(verify_unchanged_book_map(&before, &delta).is_err());
         entry.items.clear();
-        assert!(verify_book_map_update(&[entry.clone()], &[], false, reference, handle).is_err());
         assert!(require_retained_book(handle, book_handle_at(&[entry], reference)).is_err());
         assert!(require_retained_book(handle, Some(NonZeroU64::MAX)).is_err());
         Ok(())

@@ -172,10 +172,29 @@ interrupt_run() {
 trap 'interrupt_run 130' INT
 trap 'interrupt_run 143' TERM
 
+# The P14 qualification runs the full journey and the client replay in
+# separate node boots so the client capture starts with a fresh character.
+p14_pair=0
+if [[ $# == 1 && ( $1 == p14 ||
+    ( $1 == rows && ${OTERYN_E2E_ROW_BATCH:-} =~ ^[+]?0*50:[+]?0*1$ ) ) ]]; then
+  p14_pair=1
+  export CARGO_BUILD_JOBS=2
+  set -- rows rows
+fi
+
 failed=0
 index=0
 for group in "$@"; do
   index=$((index + 1))
+  if (( p14_pair )); then
+    if (( index == 1 )); then
+      export OTERYN_E2E_ROW_BATCH=50:1
+      p14_scenario=P14.full
+    else
+      export OTERYN_E2E_ROW_BATCH=170:1
+      p14_scenario=P14.client
+    fi
+  fi
   log="$work_dir/$index-$group.log"
   started=$SECONDS
   status=0
@@ -198,6 +217,12 @@ for group in "$@"; do
   fi
   if selected_p14_replay "$group" && ! replay_p14_capture "$log" "$capture_dir" "$work_dir/$index-p14-replay.log"; then
     status=1
+  fi
+  if (( p14_pair )); then
+    mapfile -t p14_verdicts < <(awk -v scenario="$p14_scenario" '$1 == "SEAM_EVIDENCE" && $2 == "e2e_all" && $3 == "scenario=" scenario {print $4}' "$log")
+    if [[ ${#p14_verdicts[@]} != 1 || ${p14_verdicts[0]:-} != status=PASS ]]; then
+      status=1
+    fi
   fi
   summarize "$log" "$group" "$((SECONDS - started))" "$status" || failed=1
   [[ "$status" == 0 ]] || failed=1
