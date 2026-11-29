@@ -1064,6 +1064,12 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
     ("gameplay_transport/postgres_tests/actor_motion.rs", 1),
     // Atelier resource fixtures bind a real Bundle with qualified room None.
     ("gameplay_transport/postgres_tests/atelier/wire_paid.rs", 1),
+    // Bakragore world-entry fixtures bind the scene room as their own source room;
+    // production Bundle closure is asserted separately.
+    (
+        "gameplay_transport/postgres_tests/bakragore_world_entry.rs",
+        3,
+    ),
     // Boss PG fixtures explicitly bind their activated source and Instance rooms.
     ("gameplay_transport/postgres_tests/boss_activity.rs", 3),
     // Primal's test-only source scene binds its actual pinned qualified/combat room.
