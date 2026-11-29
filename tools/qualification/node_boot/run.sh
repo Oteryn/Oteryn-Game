@@ -740,14 +740,17 @@ secret_to() { # owner source destination
 }
 printf '%s\n' "$CONTROL_PASSWORD" > "$WORK/control-password"
 printf '%s\n' "$RUNTIME_PASSWORD" > "$WORK/runtime-password"
-# One disposable key ring shared by the baseline and PvP launches.
-{
-  printf '1 0 '
-  openssl rand -base64 32
-} > "$WORK/chat-relay-keys"
-secret_to "$SERVICE_UID" "$WORK/chat-relay-keys" "$BASE/node/secrets/chat-relay-keys"
-rm "$WORK/chat-relay-keys"
-NODE_GAMEPLAY_ENV+=("OTERYN_CHAT_RELAY_KEYS_FILE=$BASE/node/secrets/chat-relay-keys")
+# World rows share one disposable key ring across the baseline and PvP launches.
+# The basic fixture asserts an empty public chat room list.
+if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
+  {
+    printf '1 0 '
+    openssl rand -base64 32
+  } > "$WORK/chat-relay-keys"
+  secret_to "$SERVICE_UID" "$WORK/chat-relay-keys" "$BASE/node/secrets/chat-relay-keys"
+  rm "$WORK/chat-relay-keys"
+  NODE_GAMEPLAY_ENV+=("OTERYN_CHAT_RELAY_KEYS_FILE=$BASE/node/secrets/chat-relay-keys")
+fi
 secret_to root "$WORK/control-password" "$BASE/ops/pg-password"
 secret_to root "$WP5_PKI/db-ca.crt" "$BASE/ops/db-ca.pem"
 secret_to "$SERVICE_UID" "$WORK/runtime-password" "$BASE/node/secrets/pg-password"
@@ -1594,7 +1597,9 @@ await_relay_ready() { # database, World ID, node log
 }
 
 seam_with_relay() {
-  await_relay_ready oteryn_node_boot "$WORLD_ID" "$node_log" || return 1
+  if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
+    await_relay_ready oteryn_node_boot "$WORLD_ID" "$node_log" || return 1
+  fi
   seam_stages
 }
 
