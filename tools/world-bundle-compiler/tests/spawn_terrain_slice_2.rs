@@ -85,6 +85,7 @@ fn middle_third_spawn_anchors_are_realized_by_the_world_loader() -> Result<(), B
     );
     assert_eq!(blocked, 2);
     // Includes Crystal 201189f8 Shard of Corruption from world-monster.xml:190614–190616.
-    assert_eq!(report.points, 88_477);
+    // Includes Crystal 201189f8 Koshei from world-monster.xml:155927–155929.
+    assert_eq!(report.points, 88_478);
     Ok(())
 }
