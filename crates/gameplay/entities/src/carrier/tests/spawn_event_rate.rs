@@ -7,11 +7,32 @@ fn rapid_respawn_schedules_eligible_home_spawns_at_additive_rates()
 
     const RAT: &str = "canary:creature/rat";
     const BOSS: &str = "oteryn:creature.morgaroth";
+    const MUGLEX: &str = "oteryn:creature.muglex_clan_assassin";
     // Tibia news 8881, at Oteryn's August server saves (06:00 Berlin).
     const START: i64 = 1_786_075_200;
     const END: i64 = 1_786_334_400;
+    // Tibia news 9068, at Oteryn's December opening server save.
+    const DECEMBER_START: i64 = 1_796_360_400;
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../content/spells.manifest.json");
+    let spawns: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(
+        manifest.with_file_name("world/spawns/spawns-12000-13999.json"),
+    )?)?;
+    let home = spawns["records"]
+        .as_array()
+        .ok_or("spawn records")?
+        .iter()
+        .filter_map(|record| record["declaration"]["points"].as_array())
+        .flatten()
+        .find(|point| point["creature"] == MUGLEX)
+        .ok_or("Muglex home spawn")?;
+    let cell = &home["cell"];
+    let muglex_position = (
+        i32::try_from(cell["x"].as_i64().ok_or("spawn x")?)?,
+        i32::try_from(cell["y"].as_i64().ok_or("spawn y")?)?,
+        i16::try_from(cell["floor"].as_i64().ok_or("spawn floor")?)?,
+    );
+    let muglex_delay = home["respawn_ms"].as_u64().ok_or("spawn delay")? * 1_000;
     let native = callback_native_policy_fixture_at(&manifest).map_err(|err| format!("{err:?}"))?;
     let policies = native.policies();
     for (now, key, improved, boosted, factor) in [
@@ -22,6 +43,8 @@ fn rapid_respawn_schedules_eligible_home_spawns_at_additive_rates()
         (END - 1, RAT, true, true, 9),
         (END - 1, BOSS, false, false, 1),
         (END, RAT, true, true, 4),
+        (DECEMBER_START, MUGLEX, false, false, 5),
+        (DECEMBER_START, MUGLEX, true, false, 7),
     ] {
         let _clock = test_clock::set(content_schedule().clone(), now);
         let world = WorldId::decode(&uuid_v7(20))?;
@@ -47,10 +70,15 @@ fn rapid_respawn_schedules_eligible_home_spawns_at_additive_rates()
         )?;
         runtime.install_companion_policies(policies.clone())?;
         let health = runtime.companion_policy(key)?.maximum_health;
+        let (position, delay) = if key == MUGLEX {
+            (muglex_position, muglex_delay)
+        } else {
+            ((DEN.x, DEN.y, DEN.floor), SPAWN_DELAY)
+        };
         runtime.realize_spawn_definitions(vec![SpawnDefinition::new(
-            vec![(DEN.x, DEN.y, DEN.floor)],
+            vec![position],
             1,
-            SPAWN_DELAY,
+            delay,
             SPAWN_RETRY,
             key.into(),
             health,
@@ -68,7 +96,7 @@ fn rapid_respawn_schedules_eligible_home_spawns_at_additive_rates()
         runtime.drive_spawn_respawns(0, reference_view)?;
         assert_eq!(
             runtime.pending_respawn(point).map(|p| p.due_micros),
-            Some(SPAWN_DELAY / factor),
+            Some(delay / factor),
             "{now} {key} improved={improved} boosted={boosted}"
         );
     }

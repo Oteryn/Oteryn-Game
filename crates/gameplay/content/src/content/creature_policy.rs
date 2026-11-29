@@ -112,7 +112,7 @@ impl CompiledCreaturePolicies {
             .map(|&(eligibility, _)| eligibility)
     }
 
-    /// The same normal Creature profile boundary used by the Cyclopedia area boost.
+    /// Regular creature eligibility shared by Rapid Respawn and the Cyclopedia area boost.
     pub fn rapid_respawn_eligible(&self, key: &str) -> bool {
         self.spawn_eligibility
             .get(key)
@@ -131,7 +131,9 @@ impl CompiledCreaturePolicies {
                     return None;
                 };
                 let details = profile.details.as_ref()?;
-                let eligible = profile.bestiary.is_some()
+                // Tibia news 9068 and TibiaWiki Rapid Respawn Events (rev 1199249).
+                // The source profile classifies the creature at the caller's monster home.
+                let eligible = details.flags.attackable
                     && profile.bosstiary.is_none()
                     && profile.familiar.is_none()
                     && details.bosstiary.is_none()
