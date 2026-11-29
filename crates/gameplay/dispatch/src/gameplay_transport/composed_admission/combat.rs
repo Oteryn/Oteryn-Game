@@ -102,14 +102,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         game_session_id: GameSessionId,
     ) -> Option<oteryn_protocol_oteryn::attack::ActorCombatState> {
-        let now = self.owner_now();
         // ATTACK-1b lock order: runtime, spell states, attack.
         let runtime = self.runtime.lock().await;
         let states = self.states.spell_states.lock().await;
         let mut attack = self.states.attack.lock().await;
         attack.settle_pacified_target(&runtime, &states, actor, game_session_id);
+        let now = self.owner_now();
         let mut state = attack.combat_state(actor, game_session_id, now);
         state.in_fight |= pvp_live::logout_blocked(&states, actor, game_session_id, now);
+        #[cfg(feature = "qualification-cast-evidence")]
+        if !state.in_fight
+            && let Some(expiry) = attack.party_attack_state(actor, game_session_id)
+                .and_then(|entry| entry.in_fight_until())
+        {
+            let now_us = now.get();
+            let expires_at_us = expiry.get();
+            // Record only samples in the first combat refresh period following this deadline.
+            if (expires_at_us..=expires_at_us.saturating_add(250_000)).contains(&now_us) {
+                drop(attack);
+                drop(states);
+                drop(runtime);
+                super::operator_event(&format!(
+                    "combat_lock_unlocked actor={}/{} now_us={now_us} expires_at_us={expires_at_us}",
+                    actor.actor_local_id(), actor.actor_local_generation(),
+                ));
+            }
+        }
         Some(state)
     }
 

@@ -80,7 +80,11 @@ impl Seeded {
                 ));
             }
         }
-        let (result, detail, _, _) = fixture_logout_retrying_busy(&mut client).await?;
+        let (result, detail, _, _) = if self.profile == "q_c18a" {
+            logout_once(&mut client).await?
+        } else {
+            fixture_logout_retrying_busy(&mut client).await?
+        };
         if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
             return Err(format!("character preparation logout refused: {detail}").into());
         }

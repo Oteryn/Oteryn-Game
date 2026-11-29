@@ -9,9 +9,11 @@ use oteryn_session_tcp::TcpTlsStream;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 const MAX_CAPTURE_BYTES: usize = 256 * 1024;
+const MAX_JOURNEY_BYTES: usize = 8 * 1024 * 1024;
 
 tokio::task_local! {
     static EXCHANGE: RefCell<QualificationExchange>;
+    static JOURNEY: RefCell<QualificationExchange>;
 }
 
 /// TLS plaintext read and written within the capture scope.
@@ -34,8 +36,20 @@ pub async fn capture_qualification_exchange<T>(
         .await
 }
 
-fn record(buffer: &mut Vec<u8>, bytes: &[u8]) -> io::Result<()> {
-    if bytes.len() > MAX_CAPTURE_BYTES - buffer.len() {
+/// Record admission and all subsequent reads, including nested operation captures.
+pub async fn capture_qualification_journey<T>(
+    operation: impl Future<Output = T>,
+) -> (T, QualificationExchange) {
+    JOURNEY
+        .scope(RefCell::default(), async {
+            let result = operation.await;
+            (result, JOURNEY.with(RefCell::take))
+        })
+        .await
+}
+
+fn record(buffer: &mut Vec<u8>, bytes: &[u8], limit: usize) -> io::Result<()> {
+    if bytes.len() > limit - buffer.len() {
         return Err(io::Error::other(
             "qualification capture exceeded its byte limit",
         ));
@@ -56,15 +70,15 @@ impl AsyncRead for QualificationTransport {
     ) -> Poll<io::Result<()>> {
         let start = buffer.filled().len();
         let result = Pin::new(&mut self.0).poll_read(cx, buffer);
-        if matches!(result, Poll::Ready(Ok(())))
-            && let Ok(Err(error)) = EXCHANGE.try_with(|exchange| {
-                record(
-                    &mut exchange.borrow_mut().inbound,
-                    &buffer.filled()[start..],
-                )
-            })
-        {
-            return Poll::Ready(Err(error));
+        if matches!(result, Poll::Ready(Ok(()))) {
+            let bytes = &buffer.filled()[start..];
+            for (capture, limit) in [(&EXCHANGE, MAX_CAPTURE_BYTES), (&JOURNEY, MAX_JOURNEY_BYTES)] {
+                if let Ok(Err(error)) = capture.try_with(|exchange| {
+                    record(&mut exchange.borrow_mut().inbound, bytes, limit)
+                }) {
+                    return Poll::Ready(Err(error));
+                }
+            }
         }
         result
     }
@@ -77,19 +91,21 @@ impl AsyncWrite for QualificationTransport {
         bytes: &[u8],
     ) -> Poll<io::Result<usize>> {
         let result = Pin::new(&mut self.0).poll_write(cx, bytes);
-        if let Poll::Ready(Ok(written)) = result
-            && let Ok(Err(error)) = EXCHANGE.try_with(|exchange| {
-                let mut exchange = exchange.borrow_mut();
-                let outbound = exchange.outbound.len();
-                let inbound = exchange.inbound.len();
-                record(&mut exchange.outbound, &bytes[..written])?;
-                if written != 0 {
-                    exchange.write_offsets.push((outbound, inbound));
+        if let Poll::Ready(Ok(written)) = result {
+            for (capture, limit) in [(&EXCHANGE, MAX_CAPTURE_BYTES), (&JOURNEY, MAX_JOURNEY_BYTES)] {
+                if let Ok(Err(error)) = capture.try_with(|exchange| {
+                    let mut exchange = exchange.borrow_mut();
+                    let outbound = exchange.outbound.len();
+                    let inbound = exchange.inbound.len();
+                    record(&mut exchange.outbound, &bytes[..written], limit)?;
+                    if written != 0 {
+                        exchange.write_offsets.push((outbound, inbound));
+                    }
+                    Ok(())
+                }) {
+                    return Poll::Ready(Err(error));
                 }
-                Ok(())
-            })
-        {
-            return Poll::Ready(Err(error));
+            }
         }
         result
     }
@@ -101,6 +117,26 @@ impl AsyncWrite for QualificationTransport {
     fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         Pin::new(&mut self.0).poll_shutdown(cx)
     }
+}
+
+/// Drive the shipped equipment drag state and inventory command handler.
+pub async fn qualification_drag_equipped_to_backpack<S: oteryn_session::SessionStream>(
+    session: &mut oteryn_session::Session<S>,
+    handle: oteryn_session::ItemHandle,
+) -> Result<oteryn_client_runtime::inventory::MoveResponse, Box<dyn std::error::Error + Send + Sync>> {
+    use oteryn_client_runtime::inventory::{self, ItemMoveDestination};
+    use oteryn_client_ui::inventory::movement::{DragItem, Movement};
+
+    let item = session.inventory()
+        .and_then(|inventory| inventory.equipment.iter().find(|entry| entry.item.handle == handle))
+        .ok_or("equipped drag source is absent")?;
+    let mut movement = Movement::default();
+    if !movement.begin(DragItem { equipped: true, handle, count: item.item.count.get() }) {
+        return Err("equipment drag was not started".into());
+    }
+    let request = movement.drop_on(Some(ItemMoveDestination::MainBackpack), session.is_selected(61))
+        .ok_or("equipment drag did not produce a backpack drop")?;
+    inventory::send(session, request).await?.ok_or_else(|| "equipment drag is unavailable".into())
 }
 
 /// Identity of the current Linux node-boot runner, including the process start tick.

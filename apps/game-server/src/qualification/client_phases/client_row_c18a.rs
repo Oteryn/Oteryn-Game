@@ -31,7 +31,14 @@ const MIN_SPAWN_DISTANCE: u16 = 24;
 const WORDS: &str = "exevo infir flam hur";
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>, scenario: &str) {
-    match verdict::observe(capture(clients, scenario)).await {
+    let (result, journey) = oteryn_dev_client::capture_qualification_journey(
+        verdict::observe(capture(clients, scenario)),
+    ).await;
+    let result = match result {
+        Ok((root, session, command)) => write_live_admission(&root, session, command, &journey).await,
+        Err(error) => Err(error),
+    };
+    match result {
         Ok(()) => evidence(&format!(
             "SEAM_EVIDENCE e2e_capture scenario={scenario} status=CAPTURED evidence=live-client-directional-cast",
         )),
@@ -41,7 +48,10 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>, scenario: &str) {
     }
 }
 
-async fn capture(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
+async fn capture(
+    clients: &SeamClients<'_>,
+    scenario: &str,
+) -> TestResult<(std::path::PathBuf, String, u64)> {
     let facing_cast = scenario == "C18a.client";
     let wrapper = oteryn_dev_client::qualification_runner_identity()?;
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
@@ -202,12 +212,9 @@ async fn capture(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
         .item
         .handle;
     let wand_count = item_count(&client, wand)?;
-    let moved = client
-        .move_item(&items::ItemMoveIntent {
-            source: wand_handle,
-            destination: items::ItemMoveDestination::MainBackpack,
-        })
-        .await?;
+    let moved = oteryn_dev_client::qualification_drag_equipped_to_backpack(
+        client.session_mut(), wand_handle,
+    ).await.map_err(|error| error.to_string())?;
     if moved.outcome != items::ItemMoveOutcome::Moved {
         return Err(format!("C18a first starter wand stow refused: {moved:?}").into());
     }
@@ -423,26 +430,6 @@ async fn capture(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
         "c18a_precast_lock session={cast_session} last_frame={} combat_frame={precast_frame:?} state={combat_before:?}",
         client.last_server_sequence()
     ));
-    let entities_before = if facing_cast {
-        use oteryn_protocol_oteryn::world_spatial_entities as wire;
-        let view = client.world_entities().ok_or("C18a cast snapshot missing")?;
-        let shape = client.world_spatial();
-        let snapshot = wire::WorldSpatialEntitiesSnapshot {
-            content_generation: shape.content_generation,
-            actor_position: shape.actor_position,
-            own_identity: *view.own_identity(),
-            entities: view.iter().filter(|entity| matches!(
-                entity.kind, oteryn_dev_client::EntityKind::Player
-                    | oteryn_dev_client::EntityKind::Creature | oteryn_dev_client::EntityKind::Npc
-            )).copied().collect(),
-        };
-        let fields = wire::EntityFields::selected(client.selected_capabilities());
-        Some(wire::encode_world_spatial_entities_snapshot_with_fields(
-            &snapshot, fields, &wire::EntityLights::new(),
-        ).map_err(|error| format!("C18a pre-cast entity snapshot: {error:?}"))?)
-    } else {
-        None
-    };
     let pre_cast_sequence = client.last_server_sequence();
     let before = *client.actor_vitals().ok_or("C18a caster vitals absent")?;
     let mut feedback = SpellFeedback::default();
@@ -497,7 +484,6 @@ async fn capture(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
         result?;
         exchange.inbound.extend(read.inbound);
     };
-    let cast_exchange_len = exchange.inbound.len();
     let mut observation = CastObservation {
         started: cast_started,
         preceding_sequence: cast_send_sequence,
@@ -506,7 +492,6 @@ async fn capture(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
         charge_sequence: vitals_sequence,
         regeneration: Vec::new(),
         first_unlock: None,
-        first_unlock_ms: None,
     };
     let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
     let mut health = None;
@@ -779,9 +764,10 @@ async fn capture(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
             .combat_state()
             .ok_or("C18a missing outdoor combat state")?;
         if !state.in_fight {
-            if facing_cast {
-                require_renewal_window(observation.first_unlock_ms, deadline_ms)?;
+            if observation.first_unlock.is_none() {
+                return Err("C18a first outdoor unlock frame absent".into());
             }
+            lock_trace.require_unlock_sample()?;
             break;
         }
         if lock_trace_time_ms() >= deadline_ms {
@@ -805,6 +791,8 @@ async fn capture(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
     if fed_since.elapsed() >= MEAT_SATIETY {
         return Err("C18a food regeneration window expired before conjure".into());
     }
+    let nested_before = nested_inventory(&mut client, blank, missile).await?;
+    collect_events(&mut client, Some(&mut observation), None)?;
     let regeneration = std::mem::take(&mut observation.regeneration);
     let before_conjure = *client
         .actor_vitals()
@@ -835,9 +823,20 @@ async fn capture(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
     let missile_after = missile_before
         .checked_add(10)
         .ok_or("C18a missile count overflow")?;
-    let paid = client
-        .cast_spell(conjure, actor_spell::SpellTarget::None, false)
-        .await?;
+    let inventory_before = client.inventory().cloned().ok_or("C18a pre-conjure inventory absent")?;
+    let conjure_command = client.next_command_id();
+    let (paid, conjure_exchange) = oteryn_dev_client::capture_qualification_exchange(async {
+        let mut feedback = SpellFeedback::default();
+        let paid = oteryn_dev_client::client_runtime::spell::cast_selected(
+            client.session_mut(), &mut feedback, conjure, false,
+        ).await?;
+        first_inventory_publication(
+            &mut client, conjure_sequence, &[(blank, blank_after), (missile, missile_after)],
+            Some(&mut observation), None,
+        ).await?;
+        Ok::<_, Box<dyn std::error::Error>>(paid)
+    }).await;
+    let paid = paid?;
     require_mechanic_acceptance(paid.status, "C18a first soul-spending conjure")?;
     let conjure_debit = paid
         .actor_vitals_delta
@@ -850,16 +849,25 @@ async fn capture(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
     }
     let debit = (conjure_debit.server_sequence, conjure_debit.value.mana, conjure_debit.value.soul,
         cast_started.elapsed().as_millis() as u64);
-    first_inventory_publication(&mut client, conjure_sequence, &[(blank, blank_after), (missile, missile_after)], Some(&mut observation), None).await?;
+    let inventory_after = client.inventory().cloned().ok_or("C18a post-conjure inventory absent")?;
+    verify_conjure_inventory(&conjure_exchange.inbound, conjure_sequence, conjure_command,
+        client.selected_capabilities(), &inventory_after).await?;
+    let mut collateral = inventory_before;
+    collateral.entries.retain(|item| item.item_definition_ref != blank && item.item_definition_ref != missile);
+    let mut observed = inventory_after.clone();
+    observed.entries.retain(|item| item.item_definition_ref != blank && item.item_definition_ref != missile);
+    if observed != collateral {
+        return Err("C18a conjure changed a collateral inventory entry or equipment slot".into());
+    }
     let logout_command = client.next_command_id();
-    let (result, exchange) =
+    let (result, logout_wire) =
         oteryn_dev_client::capture_qualification_exchange(client.session_mut().logout()).await;
     let result = result?;
     require_mechanic_acceptance(result.status, "C18a first outdoor logout")?;
     if result.result != Some(LogoutResult::Accepted) {
         return Err(format!("C18a first logout returned {:?}", result.result).into());
     }
-    let mut inbound = exchange.inbound.as_slice();
+    let mut inbound = logout_wire.inbound.as_slice();
     // The expected rune change was asserted before sending logout. Any further
     // inventory or container publication in this exchange must fail.
     super::harness_support::drain_through_logout(&mut inbound, logout_command, &[]).await?;
@@ -893,12 +901,16 @@ async fn capture(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
     if tile(fresh.world_spatial().actor_position)? != saved_tile {
         return Err("C18a relog did not retain the fixed outdoor tile".into());
     }
-    if item_count(&fresh, blank)? != blank_after || item_count(&fresh, missile)? != missile_after {
-        return Err("C18a conjure inventory changed across relog".into());
+    let fresh_inventory = fresh.inventory().ok_or("C18a relogged inventory absent")?;
+    if durable_inventory(fresh_inventory) != durable_inventory(&inventory_after) {
+        return Err("C18a full visible inventory changed across relog".into());
     }
     let fresh_vitals = *fresh.actor_vitals().ok_or("C18a missing relogged vitals")?;
     if (fresh_vitals.mana, fresh_vitals.soul) != (logout_vitals.mana, logout_vitals.soul) {
         return Err(format!("C18a relog vitals differ after Scorch: expected mana={} soul={}, observed mana={} soul={}", logout_vitals.mana, logout_vitals.soul, fresh_vitals.mana, fresh_vitals.soul).into());
+    }
+    if nested_inventory(&mut fresh, blank, missile).await? != nested_before {
+        return Err("C18a nested container contents changed across relog".into());
     }
     if logout_vitals.mana >= logout_vitals.max_mana || logout_vitals.soul >= 100 {
         return Err(format!(
@@ -932,8 +944,10 @@ async fn capture(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
     }
     std::fs::write(
         root.join("c18a-exchange.bin"),
-        if facing_cast { &exchange.inbound } else { &exchange.inbound[..cast_exchange_len] },
+        &exchange.inbound,
     )?;
+    std::fs::write(root.join("c18a-conjure.bin"), &conjure_exchange.inbound)?;
+    std::fs::write(root.join("c18a-logout.bin"), &logout_wire.inbound)?;
     std::fs::write(root.join("c18a-intent.bin"), cast_intent)?;
     use std::os::unix::fs::MetadataExt;
     let capture_dir = std::fs::metadata(&root)?;
@@ -1011,7 +1025,6 @@ async fn capture(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
             "after": health_after,
             "capabilities": capabilities,
     });
-    proof["entities_before"] = serde_json::json!(entities_before);
     proof["cast_send_offset"] = serde_json::json!(cast_send_offset);
     proof["logout_elapsed_ms"] = serde_json::json!(logout_elapsed_ms);
     proof["logout_history"] = serde_json::json!(logout_history);
@@ -1024,7 +1037,56 @@ async fn capture(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
     evidence(&format!(
         "SEAM_EVIDENCE c18a_capture_binding directory={capture_name} session={session}"
     ));
-    Ok(())
+    Ok((root, session, command_id))
+}
+
+async fn write_live_admission(
+    root: &std::path::Path,
+    session: String,
+    cast_command: u64,
+    capture: &oteryn_dev_client::QualificationExchange,
+) -> TestResult {
+    use oteryn_protocol_oteryn::{MessageType, decode_server_accepted, decode_wire_envelope};
+    let mut incoming = capture.inbound.as_slice();
+    let (start, generation) = loop {
+        let start = capture.inbound.len() - incoming.len();
+        let frame = oteryn_dev_client::native_session::read_frame(&mut incoming).await?;
+        let envelope = decode_wire_envelope(&frame)?;
+        if envelope.message_type() == MessageType::ServerAccepted {
+            let accepted = decode_server_accepted(envelope.payload())?;
+            if uuid_text(accepted.game_session_id.as_bytes()) == session {
+                break (start, accepted.connection_generation);
+            }
+        }
+    };
+
+    let mut prior_commands = Vec::new();
+    let mut outbound = capture.outbound.as_slice();
+    while !outbound.is_empty() {
+        let offset = capture.outbound.len() - outbound.len();
+        let frame = oteryn_dev_client::native_session::read_frame(&mut outbound).await?;
+        let envelope = decode_wire_envelope(&frame)?;
+        // Never persist bootstrap admission material or earlier sessions' commands.
+        if envelope.message_type() != MessageType::ClientCommand
+            || envelope.connection_generation() != generation
+        {
+            continue;
+        }
+        let command = envelope.client_command(generation)?;
+        let read_offset = capture.write_offsets.iter()
+            .find_map(|&(write, read)| (write == offset).then_some(read))
+            .ok_or("C18a journey has no write boundary for a command")?;
+        if read_offset < start {
+            continue;
+        }
+        if command.command_id == cast_command {
+            std::fs::write(root.join("c18a-admission.bin"), &capture.inbound[start..read_offset])?;
+            std::fs::write(root.join("c18a-admission-commands.json"), serde_json::to_vec(&prior_commands)?)?;
+            return Ok(());
+        }
+        prior_commands.push((read_offset - start, frame));
+    }
+    Err("C18a journey ended before the original Scorch command".into())
 }
 
 async fn trace_turn_frames(
@@ -1610,6 +1672,7 @@ struct CombatLockTrace {
     last: Option<String>,
     expiry: u128,
     last_server_ms: Option<u64>,
+    unlock_sample: Option<(u128, u128)>,
 }
 
 impl CombatLockTrace {
@@ -1618,7 +1681,7 @@ impl CombatLockTrace {
         let mut log = std::fs::File::open(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
         log.seek(SeekFrom::End(0))?;
         Ok(Self {
-            log, pending: String::new(), generation, actor: None, anchor: None, last: None, expiry: 0, last_server_ms: None,
+            log, pending: String::new(), generation, actor: None, anchor: None, last: None, expiry: 0, last_server_ms: None, unlock_sample: None,
         })
     }
 
@@ -1629,11 +1692,23 @@ impl CombatLockTrace {
             return self.projected_deadline_ms();
         };
         let lines: String = self.pending.drain(..=end).collect();
-        for line in lines.lines().filter(|line| line.contains("combat_lock_renewed ")) {
+        for line in lines.lines().filter(|line| line.contains("combat_lock_renewed ") || line.contains("combat_lock_unlocked ")) {
             let parsed = oteryn_error_codes::parse_line(line)
                 .map_err(|error| format!("C18a invalid renewal log: {error:?}"))?;
             let Some(detail) = parsed.detail.as_deref() else { continue };
             let fields: Vec<_> = detail.split_whitespace().collect();
+            if let ["combat_lock_unlocked", actor, now, expiry] = fields.as_slice() {
+                if let Some((local_id, generation)) = actor.strip_prefix("actor=")
+                    .and_then(|value| value.split_once('/'))
+                    && self.actor.as_deref() == Some(local_id)
+                    && generation.parse::<u64>()? == self.generation
+                {
+                    let now = now.strip_prefix("now_us=").ok_or("C18a invalid unlock sample")?.parse()?;
+                    let expiry = expiry.strip_prefix("expires_at_us=").ok_or("C18a invalid unlock deadline")?.parse()?;
+                    self.unlock_sample.get_or_insert((now, expiry));
+                }
+                continue;
+            }
             let ["combat_lock_renewed", actor, cause, "lock=in_fight", expiry, tile] = fields.as_slice()
             else { continue };
             let (local_id, generation) = actor.strip_prefix("actor=")
@@ -1657,11 +1732,23 @@ impl CombatLockTrace {
                 self.anchor = Some((u128::from(parsed.ts), expiry));
             }
             self.expiry = expiry;
+            self.unlock_sample = None;
             self.last_server_ms = Some(parsed.ts);
             self.last = Some(detail.into());
             evidence(&format!("c18a_lock_renewal server_ts_ms={} {detail}", parsed.ts));
         }
         self.projected_deadline_ms()
+    }
+
+    fn require_unlock_sample(&mut self) -> TestResult {
+        self.deadline_ms()?;
+        let (now, expiry) = self.unlock_sample.ok_or("C18a authoritative unlock sample absent")?;
+        if expiry != self.expiry {
+            return Err("C18a unlock sample did not name the last Server renewal".into());
+        }
+        require_renewal_window(Some(now), expiry)?;
+        evidence(&format!("c18a_authoritative_unlock now_us={now} expires_at_us={expiry}"));
+        Ok(())
     }
 
     fn projected_deadline_ms(&self) -> TestResult<u128> {
@@ -1886,6 +1973,151 @@ async fn first_inventory_publication(
     }
 }
 
+async fn nested_inventory(
+    client: &mut oteryn_dev_client::DevClientSession,
+    blank: std::num::NonZeroU32,
+    missile: std::num::NonZeroU32,
+) -> TestResult<Vec<(Vec<usize>, Vec<items::ItemEntry>)>> {
+    use oteryn_protocol_oteryn::container_tree::{ContainerViewIntent, ContainerViewOutcome};
+    let inventory = client.inventory().ok_or("C18a inventory missing during nested inspection")?;
+    let mut pending: Vec<_> = inventory.entries.iter()
+        .filter(|item| item.item_definition_ref != blank && item.item_definition_ref != missile)
+        .enumerate()
+        .map(|(index, item)| (vec![index], item.handle))
+        .collect();
+    // Equipment slots sort separately from backpack entries.
+    pending.extend(inventory.equipment.iter().map(|item| {
+        (vec![usize::MAX, item.slot as usize], item.item.handle)
+    }));
+    let mut opened = Vec::new();
+    let mut snapshots = Vec::new();
+    let mut inspected = std::collections::BTreeSet::new();
+    while let Some((path, handle)) = pending.pop() {
+        if !inspected.insert(handle) {
+            return Err(format!("C18a repeated nested item handle {handle}").into());
+        }
+        match client.session_mut().container_view(ContainerViewIntent::Open {
+            handle,
+            replace_view: None,
+        }).await? {
+            Some(ContainerViewOutcome::NotAContainer) => continue,
+            Some(ContainerViewOutcome::Opened) => {}
+            other => return Err(format!("C18a container inspection refused for {handle}: {other:?}").into()),
+        }
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        let view = loop {
+            if let Some(view) = client.session_mut().container_views()
+                .and_then(|views| views.views.iter().find(|view| view.container_handle == handle))
+            {
+                break view.clone();
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return Err(format!("C18a container view missing for {handle}").into());
+            }
+            client.service_liveness(Duration::from_millis(20)).await?;
+        };
+        opened.push(view.view_id);
+        let mut entries = view.entries;
+        for (index, item) in entries.iter_mut().enumerate() {
+            let mut nested_path = path.clone();
+            nested_path.push(index);
+            pending.push((nested_path, item.handle));
+            item.handle = std::num::NonZeroU64::MIN;
+        }
+        snapshots.push((path, entries));
+    }
+    for view_id in opened.into_iter().rev() {
+        let outcome = client.session_mut().container_view(ContainerViewIntent::Close { view_id }).await?;
+        if outcome != Some(ContainerViewOutcome::Closed) {
+            return Err(format!("C18a nested view close refused for {view_id}: {outcome:?}").into());
+        }
+    }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    loop {
+        let views = client.session_mut().container_views().ok_or("C18a missing container tree")?;
+        if views.views.is_empty() {
+            break;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("C18a nested container views did not close".into());
+        }
+        client.service_liveness(Duration::from_millis(20)).await?;
+    }
+    snapshots.sort_by(|left, right| left.0.cmp(&right.0));
+    Ok(snapshots)
+}
+
+async fn verify_conjure_inventory(
+    mut bytes: &[u8],
+    mut preceding: u64,
+    command: u64,
+    selected: &[u32],
+    expected: &items::CharacterInventory,
+) -> TestResult {
+    use oteryn_protocol_oteryn::{MessageType, container_tree, decode_command_result, decode_state_delta, decode_wire_envelope};
+    let mut receipt = false;
+    let mut publication = false;
+    while !bytes.is_empty() {
+        let frame = oteryn_dev_client::native_session::read_frame(&mut bytes).await?;
+        let envelope = decode_wire_envelope(&frame)?;
+        let sequence = envelope.server_sequence();
+        if sequence != 0 {
+            if preceding.checked_add(1) != Some(sequence) {
+                return Err(format!("C18a frame gap before conjure sequence {sequence}").into());
+            }
+            preceding = sequence;
+        }
+        match envelope.message_type() {
+            MessageType::CommandResult => {
+                let reply = decode_command_result(envelope.payload())?;
+                if receipt || reply.command_id != command || reply.status != CommandStatus::Accepted
+                    || actor_spell::decode_spell_cast_result(reply.payload) != Ok(SpellCastDisposition::Cast)
+                {
+                    return Err(format!("C18a unexpected conjure reply at {sequence}").into());
+                }
+                receipt = true;
+            }
+            MessageType::StateDelta => {
+                let delta = decode_state_delta(envelope.payload())?;
+                match delta.domain_id {
+                    items::STATE_DOMAIN_CHARACTER_INVENTORY => {
+                        let inventory = items::decode_character_inventory_with_appearances(
+                            delta.payload,
+                            selected.contains(&items::CAPABILITY_ITEM_EQUIP_DROP_V1),
+                            selected.contains(&items::CAPABILITY_ITEM_APPEARANCE_V1),
+                        ).map_err(|error| format!("C18a invalid conjure inventory at {sequence}: {error:?}"))?;
+                        if publication || &inventory != expected {
+                            return Err(format!("C18a extra or different conjure inventory at {sequence}").into());
+                        }
+                        publication = true;
+                    }
+                    items::STATE_DOMAIN_OPEN_CONTAINER | container_tree::STATE_DOMAIN_CONTAINER_VIEWS =>
+                        return Err(format!("C18a collateral container publication at {sequence}").into()),
+                    _ => {}
+                }
+            }
+            MessageType::LivenessProbe => {}
+            other => return Err(format!("C18a unexpected conjure frame {other:?}").into()),
+        }
+    }
+    if !receipt || !publication {
+        return Err("C18a conjure capture lacks its one typed reply and inventory delta".into());
+    }
+    Ok(())
+}
+
+fn durable_inventory(inventory: &items::CharacterInventory) -> items::CharacterInventory {
+    let mut inventory = inventory.clone();
+    for item in inventory.main_backpack.iter_mut()
+        .chain(&mut inventory.entries)
+        .chain(inventory.equipment.iter_mut().map(|row| &mut row.item))
+    {
+        // Item handles are connection-scoped.
+        item.handle = std::num::NonZeroU64::MIN;
+    }
+    inventory
+}
+
 fn require_inventory_counts(
     inventory: &items::CharacterInventory,
     sequence: u64,
@@ -1946,7 +2178,6 @@ struct CastObservation {
     charge_sequence: u64,
     regeneration: Vec<(u64, u32, u32, u64)>,
     first_unlock: Option<Duration>,
-    first_unlock_ms: Option<u128>,
 }
 
 impl CastObservation {
@@ -1967,7 +2198,6 @@ impl CastObservation {
                     self.lock_sequence.get_or_insert(delta.server_sequence);
                 } else if self.lock_sequence.is_some() {
                     self.first_unlock.get_or_insert_with(|| self.started.elapsed());
-                    self.first_unlock_ms.get_or_insert_with(lock_trace_time_ms);
                 }
             }
             _ => {}
@@ -1975,14 +2205,14 @@ impl CastObservation {
     }
 }
 
-fn require_renewal_window(observed: Option<u128>, deadline_ms: u128) -> TestResult {
-    if !observed.is_some_and(|at| (deadline_ms.saturating_sub(250)..=deadline_ms).contains(&at)) {
-        return Err(format!("C18a unlock outside last renewal window: observed_ms={observed:?} deadline_ms={deadline_ms}").into());
+fn require_renewal_window(observed: Option<u128>, expiry: u128) -> TestResult {
+    const COMBAT_REFRESH_US: u128 = 250_000;
+    if !observed.is_some_and(|now| (expiry..=expiry + COMBAT_REFRESH_US).contains(&now)) {
+        return Err(format!("C18a unlock outside last renewal window: observed_us={observed:?} expires_at_us={expiry}").into());
     }
     Ok(())
 }
 
-// Global outdoor monster combat applies a 60-second logout block.
 fn require_combat_lock_duration(first_unlock: Option<Duration>) -> TestResult {
     if !first_unlock.is_some_and(|elapsed| elapsed >= Duration::from_secs(60)) {
         return Err(
@@ -2039,10 +2269,10 @@ mod tests {
 
     #[test]
     fn c18a_rejects_early_and_late_unlock_after_renewal() {
-        assert!(require_renewal_window(Some(59_999), 60_250).is_err());
-        assert!(require_renewal_window(Some(60_251), 60_250).is_err());
-        assert!(require_renewal_window(None, 60_250).is_err());
-        assert!(require_renewal_window(Some(60_000), 60_250).is_ok());
+        assert!(require_renewal_window(Some(59_999_999), 60_000_000).is_err());
+        assert!(require_renewal_window(Some(60_250_001), 60_000_000).is_err());
+        assert!(require_renewal_window(None, 60_000_000).is_err());
+        assert!(require_renewal_window(Some(60_000_000), 60_000_000).is_ok());
     }
 
     #[test]

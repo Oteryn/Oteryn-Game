@@ -40,6 +40,7 @@ use oteryn_session_tcp::{TcpAdapterError, TcpConnect};
 mod qualification_transport;
 pub use qualification_transport::{
     QualificationExchange, QualificationTransport, capture_qualification_exchange,
+    capture_qualification_journey, qualification_drag_equipped_to_backpack,
     qualification_mana_history, qualification_mana_history_with_conjure,
     qualification_runner_identity, qualification_scorch_charge, qualification_scorch_impact,
 };

@@ -84,8 +84,7 @@ fn id(marker: u8) -> [u8; 16] {
 fn e2e_c18a_replays_captured_damage_or_unit_refusal() -> Result<(), Error> {
     let root = std::env::var_os("E2E_ALL_CAPTURE_DIR")
         .ok_or("C18a live replay requires E2E_ALL_CAPTURE_DIR")?;
-    replay_capture(std::path::Path::new(&root))?;
-    synthetic_refusal_keeps_combat_state()
+    replay_capture(std::path::Path::new(&root))
 }
 
 #[test]
@@ -117,7 +116,11 @@ async fn replay_wire_frames(
                 acknowledgement.last_applied_server_sequence,
                 Some(*last_sequence)
             );
-        } else {
+        } else if envelope.message_type() == MessageType::SnapshotBegin {
+            *last_sequence = oteryn_protocol_oteryn::decode_snapshot_begin(
+                envelope.payload(),
+            )?.target_server_sequence;
+        } else if envelope.server_sequence() != 0 {
             *last_sequence = envelope.server_sequence();
         }
     }
@@ -382,7 +385,6 @@ struct Proof {
     soul_after: u32,
     soul_relog: u32,
     clock_before: Option<(u64, Vec<u8>)>,
-    entities_before: Option<Vec<u8>>,
     combat_before: Vec<u8>,
     clear_sequence: u64,
     cleared_combat: Vec<u8>,
@@ -545,40 +547,10 @@ fn replay_capture(root: &std::path::Path) -> Result<(), Error> {
     let inbound = std::fs::read(root.join("c18a-exchange.bin"))?;
     let vitals_before = actor_spell::decode_actor_vitals(&proof.vitals_before)
         .map_err(|error| format!("{error:?}"))?;
-    let (vitals_revision, combat_after_exchange) = cast_exchange_revision(
-        &inbound,
-        &cast,
-        &vitals,
-        proof.pre_cast_sequence,
-        proof.cast_send_offset,
-        vitals_before,
+    cast_exchange_revision(
+        &inbound, &cast, &vitals, proof.pre_cast_sequence, proof.cast_send_offset, vitals_before,
     )?;
-    let impact = if proof.scenario == "C18a.client" {
-        Some(live_impact(&inbound, &proof, &health, &damage, &lock)?)
-    } else {
-        None
-    };
-    replay_through_session(Fixture {
-        combat: proof.combat_before,
-        result: cast.payload,
-        spell: NonZeroU32::new(proof.spell).ok_or("C18a invalid spell index")?,
-        expected: oteryn_session::SpellCastDisposition::Cast,
-        feedback: "Spell cast",
-        live: Some(LiveExchange {
-            inbound,
-            cast_send_offset: proof.cast_send_offset,
-            intent,
-            session,
-            command_id: cast.command_id,
-            preceding_sequence: proof.pre_cast_sequence,
-            vitals_before: proof.vitals_before,
-            vitals_revision,
-            clock_before: proof.clock_before,
-            charged,
-            combat_after_exchange,
-            impact,
-        }),
-    })?;
+    replay_live_cast(root, &proof, &inbound, &intent, charged, &health, &damage, &lock)?;
 
     let fields = wire::EntityFields::selected(&proof.capabilities);
     let (delta, _, _) =
@@ -1081,100 +1053,242 @@ fn capture_sidecars_cannot_replace_the_original_wire_frames() {
     );
 }
 
-fn live_impact(
-    inbound: &[u8],
+fn replay_live_cast(
+    root: &std::path::Path,
     proof: &Proof,
+    exchange: &[u8],
+    intent: &[u8],
+    charged: actor_spell::ActorVitals,
     health: &Envelope,
     damage: &Envelope,
     lock: &Envelope,
-) -> Result<LiveImpact, Error> {
-    use oteryn_protocol_oteryn::{
-        presentation as pres, world_spatial as spatial, world_spatial_entities as entities,
-    };
+) -> Result<(), Error> {
+    use oteryn_protocol_oteryn::{MessageType, decode_server_accepted, decode_wire_envelope};
+    use oteryn_protocol_oteryn::{presentation, world_spatial};
+    let incoming = std::fs::read(root.join("c18a-admission.bin"))?;
+    let prior: Vec<(usize, Vec<u8>)> = serde_json::from_slice(
+        &std::fs::read(root.join("c18a-admission-commands.json"))?,
+    )?;
+    let post_cast = exchange.get(proof.cast_send_offset..).ok_or("C18a cast offset exceeds capture")?.to_vec();
+    let pre_cast = exchange.get(..proof.cast_send_offset).ok_or("C18a missing pre-cast bytes")?;
+    if !incoming.ends_with(pre_cast) {
+        return Err("C18a cast boundary differs between capture scopes".into());
+    }
     let required = [
-        (spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY, health),
-        (pres::STATE_DOMAIN_WORLD_PRESENTATION, damage),
+        (world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY, health),
+        (presentation::STATE_DOMAIN_WORLD_PRESENTATION, damage),
         (attack::STATE_DOMAIN_ACTOR_COMBAT_STATE, lock),
     ];
-    let (revisions, last_sequence) = require_raw_impact_frames(inbound, required)?;
-    let mut selected = vec![6, 17, pres::CAPABILITY_PRESENTATION_V1];
-    selected.extend(
-        proof
-            .capabilities
-            .iter()
-            .copied()
-            .filter(|cap| matches!(*cap, 19 | 286 | 372 | 502)),
-    );
-    selected.sort_unstable();
-    selected.dedup();
-    let snapshot = proof
-        .entities_before
-        .clone()
-        .ok_or("C18a no observed pre-cast world snapshot")?;
-    let (before, _) = entities::decode_world_spatial_entities_snapshot_with_fields(
-        &snapshot,
-        entities::EntityFields::selected(&selected),
-    )
-    .map_err(|error| format!("C18a replay pre-cast entities: {error:?}"))?;
-    let has_east_caster = before.entities.iter().any(|row| {
-        row.entity.identity == proof.caster_identity
-            && row.entity.generation == proof.caster_generation
-            && row.position == before.actor_position
-            && matches!(
-                row.detail,
-                entities::EntityDetail::Actor {
-                    direction: spatial::StepDirection::East,
-                    ..
-                } | entities::EntityDetail::ActorWithIcons {
-                    direction: spatial::StepDirection::East,
-                    ..
+    let (_, end_sequence) = require_raw_impact_frames(exchange, required)?;
+    let proof_session = session_id(&proof.game_session_id)?;
+    let capability_set = proof.capabilities.clone();
+    let cast_command = proof.command_id;
+    let cast_intent = intent.to_vec();
+    let spell = NonZeroU32::new(proof.spell).ok_or("C18a invalid spell index")?;
+    let facing = proof.scenario == "C18a.client";
+    let caster = oteryn_protocol_oteryn::world_spatial_entities::EntityRef {
+        identity: proof.caster_identity, generation: proof.caster_generation,
+    };
+    let rat = oteryn_protocol_oteryn::world_spatial_entities::EntityRef {
+        identity: proof.identity, generation: proof.generation,
+    };
+    let expected_before = attack::decode_actor_combat_state(&proof.combat_before)
+        .map_err(|error| format!("{error:?}"))?;
+    let expected_after = attack::decode_actor_combat_state(&proof.combat_after)
+        .map_err(|error| format!("{error:?}"))?;
+    let observed_before = actor_spell::decode_actor_vitals(&proof.vitals_before)
+        .map_err(|error| format!("{error:?}"))?;
+    let cast_sequence = proof.pre_cast_sequence;
+    let expected_health = proof.after;
+    let clock_before = proof.clock_before.clone();
+    // The second capture can start a few liveness frames before the command write.
+    // Play these from the original admission stream and verify the effective vitals there.
+    let first_cast_read = incoming.len() - pre_cast.len();
+    std::thread::Builder::new().stack_size(64 << 20).spawn(move || -> Result<(), Error> {
+        tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(async move {
+            let mut input = incoming.as_slice();
+            let accepted_frame = read_frame(&mut input).await?;
+            let envelope = decode_wire_envelope(&accepted_frame)?;
+            if envelope.message_type() != MessageType::ServerAccepted {
+                return Err("C18a original admission is missing ServerAccepted".into());
+            }
+            let accepted = decode_server_accepted(envelope.payload())?;
+            assert_eq!(accepted.game_session_id, proof_session);
+            assert_eq!(accepted.selected_capabilities, capability_set);
+            let generation = accepted.connection_generation;
+            let mut previous = 0;
+            let mut commands = Vec::with_capacity(prior.len());
+            for (offset, frame) in prior {
+                if offset < previous || offset > first_cast_read {
+                    return Err("C18a admission command has an invalid read boundary".into());
                 }
-            )
-    });
-    if before.own_identity != proof.caster_identity || !has_east_caster {
-        return Err("C18a replay lacks the east-facing caster checkpoint".into());
+                let sequence = last_raw_sequence(&incoming[previous..offset]).await?;
+                commands.push((offset, sequence, frame));
+                previous = offset;
+            }
+            let before_cast = last_raw_sequence(&incoming[previous..]).await?
+                .or_else(|| commands.iter().rev().find_map(|(_, seq, _)| *seq))
+                .ok_or("C18a admission has no sequenced traffic")?;
+            assert!(before_cast >= cast_sequence);
+            let sent = commands.iter().map(|(_, sequence, frame)| (*sequence, frame.clone())).collect::<Vec<_>>();
+            let (client, mut peer) = tokio::io::duplex(64 * 1024);
+            let (drained_tx, drained_rx) = tokio::sync::oneshot::channel();
+            let (ready_tx, ready_rx) = tokio::sync::watch::channel(0);
+            let cast_segment = commands.len() + 1;
+            let server = async move {
+                read_frame(&mut peer).await?;
+                let mut previous = 0;
+                let mut sequence = 0;
+                for (index, (offset, _, frame)) in commands.into_iter().enumerate() {
+                    replay_wire_frames(&mut peer, &incoming[previous..offset], generation, &mut sequence).await?;
+                    ready_tx.send(index + 1)?;
+                    let actual = read_frame(&mut peer).await?;
+                    let actual = decode_wire_envelope(&actual)?.client_command(generation)?;
+                    let expected = decode_wire_envelope(&frame)?.client_command(generation)?;
+                    assert_eq!((actual.command_id, actual.command_type, actual.payload),
+                               (expected.command_id, expected.command_type, expected.payload));
+                    previous = offset;
+                }
+                replay_wire_frames(&mut peer, &incoming[previous..], generation, &mut sequence).await?;
+                ready_tx.send(cast_segment)?;
+                let actual = read_frame(&mut peer).await?;
+                let actual = decode_wire_envelope(&actual)?.client_command(generation)?;
+                assert_eq!(actual.command_id, cast_command);
+                assert_eq!(actual.command_type, actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT);
+                assert_eq!(actual.payload, cast_intent);
+                replay_wire_frames(&mut peer, &post_cast, generation, &mut sequence).await?;
+                ready_tx.send(cast_segment + 1)?;
+                drained_rx.await?;
+                Ok::<_, Error>(())
+            };
+            let driving = async move {
+                let mut session = Session::admit(client, Admission {
+                    appearance_items: None,
+                    schema_revision: 1,
+                    character_id: CharacterId::decode(&id(4))?,
+                    admission_material: b"qualification-replay",
+                    client_build_id: "c18a-replay",
+                    supported_capabilities: &capability_set,
+                    deadline: Duration::from_secs(5),
+                }).await?;
+                for (index, (sequence, frame)) in sent.into_iter().enumerate() {
+                    session_through(&mut session, sequence.unwrap_or(0), &ready_rx, index + 1).await?;
+                    let command = decode_wire_envelope(&frame)?.client_command(generation)?;
+                    assert_eq!(session.next_command_id(), command.command_id);
+                    replay_setup_command(&mut session, command).await?;
+                    session.take_events();
+                }
+                session_through(&mut session, before_cast, &ready_rx, cast_segment).await?;
+                session.take_events();
+                assert_eq!(session.combat_state(), Some(&expected_before));
+                assert_eq!(session.actor_vitals(), Some(&observed_before));
+                if let Some((revision, payload)) = clock_before {
+                    let clock = session.gated_snapshot(world_clock::STATE_DOMAIN_WORLD_CLOCK)
+                        .ok_or("C18a original World clock absent")?;
+                    assert!(clock.revision >= revision);
+                    if clock.revision == revision {
+                        assert_eq!(clock.payload, payload);
+                    }
+                }
+                let entities = session.world_entities().ok_or("C18a original entities missing")?;
+                assert_eq!(entities.own_identity(), &caster.identity);
+                assert_eq!(entities.get(&rat).and_then(|actor| health_percent(&actor.detail)), Some(100));
+                if facing {
+                    use oteryn_protocol_oteryn::world_spatial_entities::EntityDetail;
+                    let own = entities.get(&caster).ok_or("C18a original caster missing")?;
+                    assert!(matches!(own.detail,
+                        EntityDetail::Actor { direction: world_spatial::StepDirection::East, .. }
+                        | EntityDetail::ActorWithIcons { direction: world_spatial::StepDirection::East, .. }));
+                }
+                let mut feedback = SpellFeedback::default();
+                let report = if facing {
+                    let result = oteryn_client_runtime::spell::cast_selected(&mut session, &mut feedback, spell, false).await?;
+                    CombatReport::Cast(result.disposition)
+                } else {
+                    run_combat(&mut session, &mut feedback, CombatCommand::Cast(spell)).await?
+                };
+                session_through(&mut session, end_sequence, &ready_rx, cast_segment + 1).await?;
+                assert_eq!(report, CombatReport::Cast(oteryn_session::SpellCastDisposition::Cast));
+                assert_eq!(feedback.text(), Some("Spell cast"));
+                assert_eq!(session.combat_state(), Some(&expected_after));
+                assert_eq!(session.actor_vitals(), Some(&charged));
+                assert_eq!(session.world_entities().and_then(|entities| entities.get(&rat))
+                    .and_then(|actor| health_percent(&actor.detail)), Some(expected_health));
+                drained_tx.send(()).map_err(|_| "C18a original wire peer stopped")?;
+                Ok::<_, Error>(())
+            };
+            tokio::time::timeout(Duration::from_secs(25), async {
+                tokio::try_join!(server, driving)?;
+                Ok::<_, Error>(())
+            }).await??;
+            Ok(())
+        })
+    })?.join().map_err(|_| "C18a live replay thread panicked")?
+}
+
+async fn last_raw_sequence(mut wire: &[u8]) -> Result<Option<u64>, Error> {
+    let mut sequence = None;
+    while !wire.is_empty() {
+        let frame = read_frame(&mut wire).await?;
+        let envelope = oteryn_protocol_oteryn::decode_wire_envelope(&frame)?;
+        if envelope.server_sequence() != 0 {
+            sequence = Some(envelope.server_sequence());
+        }
     }
-    let cooldown = pres::encode_actor_cooldowns(&pres::ActorCooldowns {
-        server_now_ms: 0,
-        rtt_ms: None,
-        entries: Vec::new(),
-    })
-    .map_err(|error| format!("{error:?}"))?;
-    Ok(LiveImpact {
-        selected,
-        snapshots: vec![
-            (
-                spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
-                revisions[&spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY],
-                entities::SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2,
-                snapshot,
-            ),
-            (
-                pres::STATE_DOMAIN_WORLD_PRESENTATION,
-                revisions[&pres::STATE_DOMAIN_WORLD_PRESENTATION],
-                pres::SNAPSHOT_TYPE_WORLD_PRESENTATION_V1,
-                pres::encode_presentation_snapshot(),
-            ),
-            (
-                pres::STATE_DOMAIN_ACTOR_COOLDOWNS,
-                revisions
-                    .get(&pres::STATE_DOMAIN_ACTOR_COOLDOWNS)
-                    .copied()
-                    .unwrap_or(1),
-                pres::SNAPSHOT_TYPE_ACTOR_COOLDOWNS_V1,
-                cooldown,
-            ),
-        ],
-        last_sequence,
-        health_sequence: health.server_sequence,
-        damage_sequence: damage.server_sequence,
-        lock_sequence: lock.server_sequence,
-        rat: entities::EntityRef {
-            identity: proof.identity,
-            generation: proof.generation,
-        },
-        health: proof.after,
-    })
+    Ok(sequence)
+}
+
+async fn session_through(
+    session: &mut Session<tokio::io::DuplexStream>,
+    sequence: u64,
+    ready: &tokio::sync::watch::Receiver<usize>,
+    segment: usize,
+) -> Result<(), Error> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while session.last_server_sequence() < sequence || *ready.borrow() < segment {
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!("C18a replay did not reach original sequence {sequence}").into());
+        }
+        session.service_liveness(Duration::from_millis(20)).await?;
+    }
+    Ok(())
+}
+
+async fn replay_setup_command(
+    session: &mut Session<tokio::io::DuplexStream>,
+    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+) -> Result<(), Error> {
+    use oteryn_protocol_oteryn::{item_view, target_move, world_object, world_spatial};
+    let selected = session.selected_capabilities();
+    let payload = command.payload;
+    match command.command_type {
+        world_spatial::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => {
+            let direction = world_spatial::decode_step_intent_selected(selected, payload).map_err(|error| format!("{error:?}"))?;
+            session.step(direction).await?;
+        }
+        world_object::COMMAND_TYPE_USE_INTENT => {
+            let intent = world_object::decode_use_intent_target(selected, payload).map_err(|error| format!("{error:?}"))?;
+            let world_object::UseTarget::Item(handle) = intent.target else {
+                return Err("C18a setup USE did not name an item handle".into());
+            };
+            session.use_item(handle).await?;
+        }
+        item_view::COMMAND_TYPE_ITEM_MOVE_INTENT => {
+            let intent = item_view::decode_item_move_intent(payload).map_err(|error| format!("{error:?}"))?;
+            assert_eq!(intent.destination, item_view::ItemMoveDestination::MainBackpack);
+            let moved = crate::qualification_drag_equipped_to_backpack(session, intent.source).await?;
+            assert_eq!(moved.outcome, item_view::ItemMoveOutcome::Moved);
+        }
+        target_move::COMMAND_TYPE_TARGET_MOVE_INTENT => {
+            session.gated_command(target_move::CAPABILITY_TARGET_MOVE_V1, command.command_type, payload).await?;
+        }
+        attack::COMMAND_TYPE_ATTACK_TARGET_INTENT => {
+            let target = attack::decode_attack_target_intent(payload).map_err(|error| format!("{error:?}"))?;
+            session.attack_target(target.as_ref()).await?;
+        }
+        other => return Err(format!("Unexpected C18a capability command in admission capture {other}").into()),
+    }
+    Ok(())
 }
 
 fn cast_exchange_revision(
