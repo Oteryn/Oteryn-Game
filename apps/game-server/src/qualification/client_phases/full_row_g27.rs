@@ -524,7 +524,11 @@ async fn expect_peer_profile_badge(
     use oteryn_protocol_oteryn::cyclopedia_character::profile;
     let reply = peer_profile(peer, target, step).await?;
     if reply.status != CommandStatus::Accepted {
-        return Err(format!("step=peer-badge-profile observed=status:{:?}", reply.status).into());
+        return Err(format!(
+            "step={step} observed=status:{:?},command:{},sequence:{},payload:{:?}",
+            reply.status, reply.command_id, reply.server_sequence, reply.payload
+        )
+        .into());
     }
     let view = profile::Profile::decode(&reply.payload)
         .map_err(|error| format!("step=peer-badge-profile observed=decode:{error:?}"))?;

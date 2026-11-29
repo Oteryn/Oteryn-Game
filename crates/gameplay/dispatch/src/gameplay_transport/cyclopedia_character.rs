@@ -259,9 +259,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .root
                         .read_cyclopedia_profile(self.character, self.holder, fence, target)
                         .await
-                        .map_err(|error| match error {
-                            crate::durability::character_title::CharacterInfoReadError::AuthorizationDenied => CyclopediaRefusal::AuthorizationDenied,
-                            crate::durability::character_title::CharacterInfoReadError::Authority(_) => CyclopediaRefusal::Rejected,
+                        .map_err(|error| {
+                            use crate::durability::character_title::CharacterInfoReadError;
+                            match error {
+                                CharacterInfoReadError::AuthorizationDenied => {
+                                    super::operator_event(&format!(
+                                        "event=cyclopedia_profile_refused command_id={command_id} kind=authorization_denied source={}:{}",
+                                        file!(), line!(),
+                                    ));
+                                    CyclopediaRefusal::AuthorizationDenied
+                                }
+                                CharacterInfoReadError::Authority(error) => {
+                                    super::operator_event(&format!(
+                                        "event=cyclopedia_profile_refused command_id={command_id} kind=authority_failure error={error:?} source={}:{}",
+                                        file!(), line!(),
+                                    ));
+                                    CyclopediaRefusal::Rejected
+                                }
+                            }
                         })?
                         .encode()
                         .map_err(|_| CyclopediaRefusal::Rejected);
