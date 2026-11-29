@@ -1489,7 +1489,16 @@ where
         .await;
     }
     let busy_payload = if holder_busy && matches!(dispatch, Dispatch::Unregistered) {
-        busy_refusal(session.selected_capabilities, command.command_type)
+        // Commands with a typed Busy result (Arena) or a typed refusal answer with it.
+        session
+            .selected_capabilities
+            .command_selected(command.command_type)
+            .then(|| busy_guard_reply(command))
+            .flatten()
+            .or_else(|| {
+                busy_refusal(session.selected_capabilities, command.command_type)
+                    .map(|payload| (crate::foundation::CommandStatus::Rejected, payload))
+            })
     } else {
         None
     };
@@ -1534,8 +1543,8 @@ where
     // A holder_busy input guard answers the typed busy refusal before any effect.
     // Otherwise a deferred selected read gets it; mutating variants of a shared
     // command type keep their existing refusal.
-    if let Some(payload) = busy_payload {
-        dispatch = Dispatch::Reply(crate::foundation::CommandStatus::Rejected, payload);
+    if let Some((status, payload)) = busy_payload {
+        dispatch = Dispatch::Reply(status, payload);
     } else if guard_deferred
         && matches!(dispatch, Dispatch::Unregistered)
         && session
@@ -1951,6 +1960,43 @@ where
     )
 }
 
+/// Query and command bodies with no dedicated Busy outcome use Foundation's
+/// retryable refusal, without returning a fabricated game-state projection.
+pub(super) fn busy_guard_reply(
+    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+) -> Option<(CommandStatus, Vec<u8>)> {
+    if let Some(payload) = routing::arena_match::guard_busy(command) {
+        return Some((CommandStatus::Accepted, payload));
+    }
+    if command.command_type == oteryn_protocol_oteryn::boss_encounter::COMMAND_TYPE_BOSS_LEVER {
+        use oteryn_protocol_oteryn::boss_encounter as wire;
+        return wire::encode_boss_activity_reply(&wire::BossActivityReply::Refused(
+            wire::BossActivityRefusal::ContentUnavailable,
+        ))
+        .ok()
+        .map(|payload| (CommandStatus::Rejected, payload));
+    }
+    let core = matches!(
+        command.command_type,
+        oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
+            | oteryn_protocol_oteryn::actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT
+            | oteryn_protocol_oteryn::account_achievements::COMMAND_TYPE_ACCOUNT_ACHIEVEMENTS_QUERY
+            | oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT
+            | oteryn_protocol_oteryn::attack::COMMAND_TYPE_ATTACK_TARGET_INTENT
+            | oteryn_protocol_oteryn::attack::COMMAND_TYPE_FIGHT_MODES_INTENT
+    );
+    (core
+        || oteryn_protocol_oteryn::capability_tables::GATED
+            .iter()
+            .any(|(_, commands, _)| commands.contains(&command.command_type)))
+    .then(|| {
+        (
+            CommandStatus::Rejected,
+            oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
+        )
+    })
+}
+
 /// The typed busy refusal for a selected command deferred by a busy input-guard holder.
 pub(super) fn busy_refusal(selected: SelectedCapabilities, command_type: u32) -> Option<Vec<u8>> {
     (selected.command_selected(command_type)
@@ -2094,6 +2140,7 @@ async fn input_guards<A: FreshAdmissionAuthority>(
     let Some((guard, error)) = failure else {
         return Ok(GuardOutcome::Ready);
     };
+    let error_text = format!("{error:?}");
     let (kind, outcome) = match error {
         _ if error.is_holder_unavailable() => {
             if let crate::durability::DurabilityError::HolderBusy(busy) = error
@@ -2111,6 +2158,10 @@ async fn input_guards<A: FreshAdmissionAuthority>(
         crate::durability::DurabilityError::RootPassDeadlineExceeded => {
             ("deadline", GuardOutcome::Deadline)
         }
+        // A retryable statement conflict proves no lost authority; defer like a deadline.
+        crate::durability::DurabilityError::Database(
+            crate::durability::SqlxFailureClass::RetryableStatement,
+        ) => ("database_busy", GuardOutcome::Deadline),
         crate::durability::DurabilityError::SessionUseAuthorization(
             GameSessionUseAuthorizationErrorV1::StaleAuthority,
         ) => {
@@ -2137,7 +2188,7 @@ async fn input_guards<A: FreshAdmissionAuthority>(
         }
         _ => {
             operator_event(&format!(
-                "event=command_guard_failed guard={guard} command_type={} command_id={}",
+                "event=command_guard_failed phase=input_guard guard={guard} error={error_text} command_type={} command_id={}",
                 command.command_type, command.command_id,
             ));
             return Err(ServeEnd::command_recovery(woken, "command_guard_authority"));
@@ -2149,7 +2200,7 @@ async fn input_guards<A: FreshAdmissionAuthority>(
         "command_guard_deferred"
     };
     operator_event(&format!(
-        "event={event} guard={guard} kind={kind} command_type={} command_id={}",
+        "event={event} phase=input_guard guard={guard} kind={kind} error={error_text} command_type={} command_id={}",
         command.command_type, command.command_id,
     ));
     Ok(outcome)

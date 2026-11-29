@@ -32,7 +32,7 @@ fn one_logout_holder_wait_emits_one_recovered_line() -> Result<(), Box<dyn std::
                     .retry_durability("release_commit", || {
                         attempts += 1;
                         std::future::ready(if attempts == 1 {
-                            Err(DurabilityError::RootUnavailable)
+                            Err(DurabilityError::RootNotReady)
                         } else {
                             Ok(())
                         })
@@ -44,10 +44,10 @@ fn one_logout_holder_wait_emits_one_recovered_line() -> Result<(), Box<dyn std::
                 let started = tokio::time::Instant::now();
                 let exhausted = budget
                     .retry_durability("logout_settle", || {
-                        std::future::ready(Err::<(), _>(DurabilityError::RootUnavailable))
+                        std::future::ready(Err::<(), _>(DurabilityError::RootNotReady))
                     })
                     .await;
-                assert!(matches!(exhausted, Err(DurabilityError::RootUnavailable)));
+                assert!(matches!(exhausted, Err(DurabilityError::RootNotReady)));
                 exhausted_wait_ms = started.elapsed().as_millis();
             }),
         ));

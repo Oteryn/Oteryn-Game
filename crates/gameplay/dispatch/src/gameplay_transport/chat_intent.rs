@@ -1280,9 +1280,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await
                     .map_err(|error| match error {
                         CharacterAuthorityError::Unavailable(error) => {
-                            if super::periodic_read_contention("chat_speaker_fence", error)
-                                .is_holder_unavailable()
-                            {
+                            if super::transient_preparation(&super::periodic_read_contention(
+                                "chat_speaker_fence",
+                                error,
+                            )) {
                                 AdmissionRefusal::Unavailable
                             } else {
                                 AdmissionRefusal::Rejected
@@ -1302,7 +1303,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await
                     .map_err(|error| match error {
                         CharacterAuthorityError::Unavailable(error)
-                            if error.is_holder_unavailable() =>
+                            if super::transient_preparation(&error) =>
                         {
                             AdmissionRefusal::Unavailable
                         }
@@ -1318,7 +1319,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await
                     .map_err(|error| match error {
                         CharacterProgressionError::Unavailable(error)
-                            if error.is_holder_unavailable() =>
+                            if super::transient_preparation(&error) =>
                         {
                             AdmissionRefusal::Unavailable
                         }

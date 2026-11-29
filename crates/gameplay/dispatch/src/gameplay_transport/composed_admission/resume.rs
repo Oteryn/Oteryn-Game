@@ -270,6 +270,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         if let Some(pending) = retained_house_input {
             admitted.continuity.house_input_pending = Some(pending);
+        } else if !recovered_transfer && admitted.continuity.house_input_pending.is_none() {
+            // The admitted identity has no House destination receipt to acknowledge.
+            admitted.continuity.house_input_pending = Some(false);
         }
         let mut finished = admitted;
         let finish = async {
