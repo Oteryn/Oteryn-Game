@@ -43,8 +43,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         intent: &UseIntent,
         source: Option<ItemKey>,
     ) -> Result<Option<UseOutcome>, ()> {
-        if source
-            .is_some_and(|source| !matches!(source, ItemKey::MapBase { .. } | ItemKey::MapAdded(_)))
+        // An unresolved handle can replay a harvest receipt. A definition hotkey cannot.
+        if !matches!(intent.target, UseTarget::Item(_))
+            || source.is_some_and(|source| {
+                !matches!(source, ItemKey::MapBase { .. } | ItemKey::MapAdded(_))
+            })
             || intent.use_with.is_some()
             || intent.use_with_map_item.is_some()
             || intent.use_with_position.is_some()

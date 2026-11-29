@@ -181,6 +181,11 @@ pub(super) fn scenario(case: Case) -> TestResult {
             Case::DefinitionWatch(_) | Case::CarriedLanternClue { .. }
         ) {
             let watch = matches!(case, Case::DefinitionWatch(_));
+            if matches!(case, Case::DefinitionWatch(6091)) {
+                let mut states = owner.states.spell_states.lock().await;
+                states.enchanting_pending.push((deps.actor, fence.game_session_id));
+                assert!(states.has_pending_spell_commit(deps.actor, fence.game_session_id));
+            }
             let before = owner.world_clock_utc_ms();
             owner
                 .states
