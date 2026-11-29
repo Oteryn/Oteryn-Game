@@ -131,7 +131,8 @@ pub(super) async fn write_batch<S: AsyncWrite + Unpin>(
         stream.flush().await
     })
     .await
-    .map_err(|_| ServeEnd::Disconnected)?
+    .unwrap_or_else(|_| Err(std::io::ErrorKind::TimedOut.into()))
+    .inspect_err(crate::gameplay_transport::tcp_tls::log_write_error)
     .map_err(|_| ServeEnd::Disconnected)
 }
 

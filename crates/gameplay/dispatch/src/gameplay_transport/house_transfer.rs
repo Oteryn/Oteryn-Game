@@ -23,6 +23,11 @@ mod movement;
 #[path = "house_transfer/session_views.rs"]
 mod session_views;
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static HOUSE_COMMIT_BARRIER: std::cell::Cell<Option<std::sync::Arc<tokio::sync::Barrier>>>;
+}
+
 /// A refusal carries an empty payload. None requires recovery because the source
 /// or the outcome of the handoff can no longer be proved.
 pub(super) type TransferResult = Option<(Option<AdmittedSession>, Vec<u8>)>;
@@ -344,6 +349,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Some(token)
         };
         #[cfg(test)]
+        if let Ok(Some(barrier)) = HOUSE_COMMIT_BARRIER.try_with(std::cell::Cell::take) {
+            barrier.wait().await;
+            barrier.wait().await;
+        }
+        #[cfg(test)]
         let barrier = HOUSE_CHECKOUT_BARRIER.try_with(Clone::clone).ok();
         #[cfg(test)]
         if let Some(barrier) = &barrier {
@@ -375,11 +385,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 attempt
             })
             .await;
+        let store = FreshAdmissionStore::from_root(self.root.clone());
         drop(budget);
         let (ack, payload) = match committed {
             Ok(HouseTransferOutcome::Committed(ack, payload)) => (ack, payload),
+            Err(crate::durability::DurabilityError::RootUnavailable) => {
+                // Checkout failed before the transaction. The source still owns the turn.
+                if let Some(token) = transition {
+                    runtime
+                        .lift_player_fence(actor, admitted.game_session_id, token)
+                        .ok()?;
+                }
+                return refuse();
+            }
             result => {
-                let store = FreshAdmissionStore::from_root(self.root.clone());
                 let (source, _) = super::AdmissionRetryBudget::for_command(self.root)
                     .retry_command_guard(async || {
                         store.current_session_at(admitted.game_session_id).await
@@ -455,8 +474,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             imbuements.insert(destination, clock);
         }
         drop(imbuements);
-        let (current, _) = FreshAdmissionStore::from_root(self.root.clone())
-            .current_session_at(destination)
+        let (current, _) = super::AdmissionRetryBudget::for_command(self.root)
+            .retry_durability("house_transfer_destination", || {
+                store.current_session_at(destination)
+            })
             .await
             .ok()?;
         let mut checkpoint = saved_position;

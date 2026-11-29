@@ -688,7 +688,15 @@ impl SessionItemView {
 
     /// Whether `key` is a direct entry of the main backpack shown in domain 9.
     pub fn is_backpack_entry(&self, key: &ItemKey) -> bool {
-        self.inventory.entries.iter().any(|entry| entry.key == *key)
+        self.backpack_definition(key).is_some()
+    }
+
+    pub(super) fn backpack_definition(&self, key: &ItemKey) -> Option<NonZeroU32> {
+        self.inventory
+            .entries
+            .iter()
+            .find(|entry| entry.key == *key)
+            .map(|entry| entry.item_definition_ref)
     }
 
     /// The slot domain 9 shows `key` in, if it is equipped.
@@ -785,6 +793,13 @@ impl SessionItemView {
     /// The item a handle names; `None` is `STALE`.
     pub fn resolve(&self, handle: ItemHandle) -> Option<ItemKey> {
         self.table.resolve(handle)
+    }
+
+    /// Resolve a handle while it is shown in the native map view.
+    pub(super) fn resolve_map_item(&self, handle: ItemHandle) -> Option<ItemKey> {
+        let slot = *self.table.by_handle.get(&handle)?;
+        let entry = self.table.slots[slot as usize];
+        (entry.views & (1 << View::Map as usize) != 0).then_some(entry.key)
     }
 
     /// The domain 1 objects of a spatial snapshot or delta: each gets its handle (§4.1).
@@ -975,38 +990,38 @@ impl SessionItemView {
             .chain(inventory.equipment.iter().map(|(_, item)| item))
             .map(|item| item.key)
             .collect();
-        let previous = self.table.keys_of(View::Inventory);
-        self.table.replace(View::Inventory, &keys)?;
-        let entry = |item: &ViewItem| self.entry(item);
-        let view = CharacterInventory {
-            main_backpack: inventory.main_backpack.as_ref().map(entry).transpose()?,
-            entries: inventory
-                .entries
-                .iter()
-                .map(entry)
-                .collect::<Result<_, _>>()?,
-            equipment: inventory
-                .equipment
-                .iter()
-                .map(|(slot, item)| {
-                    Ok(EquippedItem {
-                        slot: *slot,
-                        item: entry(item)?,
+        let undo = self.table.replace_undoable(View::Inventory, &keys)?;
+        let encode = || {
+            let entry = |item: &ViewItem| self.entry(item);
+            let view = CharacterInventory {
+                main_backpack: inventory.main_backpack.as_ref().map(entry).transpose()?,
+                entries: inventory
+                    .entries
+                    .iter()
+                    .map(entry)
+                    .collect::<Result<_, _>>()?,
+                equipment: inventory
+                    .equipment
+                    .iter()
+                    .map(|(slot, item)| {
+                        Ok(EquippedItem {
+                            slot: *slot,
+                            item: entry(item)?,
+                        })
                     })
-                })
-                .collect::<Result<_, _>>()?,
+                    .collect::<Result<_, _>>()?,
+            };
+            encode_character_inventory_with_appearances(&view, self.equip_drop, self.appearances)
+                .map_err(|_| ItemViewError::Encode)
         };
-        // Without capability 12 a view with equipment does not encode and is never shown.
-        match encode_character_inventory_with_appearances(&view, self.equip_drop, self.appearances)
-        {
+        match encode() {
             Ok(payload) => {
                 self.inventory = inventory;
                 Ok(payload)
             }
-            Err(_) => {
-                // An unencodable view is never shown: the previous one stays.
-                let _ = self.table.replace(View::Inventory, &previous);
-                Err(ItemViewError::Encode)
+            Err(error) => {
+                self.table.rollback(undo);
+                Err(error)
             }
         }
     }

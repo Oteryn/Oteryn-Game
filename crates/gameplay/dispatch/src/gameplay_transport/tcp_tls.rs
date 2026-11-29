@@ -65,6 +65,10 @@ impl FrameReader {
             ..Self::default()
         }
     }
+    pub(super) fn at_boundary(&self) -> bool {
+        self.prefix_filled == 0
+    }
+
     pub(super) async fn next<R: AsyncRead + Unpin>(
         &mut self,
         reader: &mut R,
@@ -114,9 +118,20 @@ pub(super) async fn write_frame<W: AsyncWrite + Unpin>(
     })?;
     let length = crate::foundation::FrameLength::new(length)
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
-    writer.write_all(&length.to_prefix()).await?;
-    writer.write_all(body).await?;
-    writer.flush().await
+    async {
+        writer.write_all(&length.to_prefix()).await?;
+        writer.write_all(body).await?;
+        writer.flush().await
+    }
+    .await
+    .inspect_err(log_write_error)
+}
+
+pub(super) fn log_write_error(error: &io::Error) {
+    super::operator_event(&format!(
+        "event=serve_transport_error operation=write kind={:?}",
+        error.kind()
+    ));
 }
 
 #[cfg(test)]

@@ -1326,6 +1326,20 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
+    async fn use_backpack_consumable(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        item: ItemKey,
+        definition: std::num::NonZeroU32,
+    ) -> Option<UseOutcome> {
+        if self.item_use_pending(actor, command.game_session_id).await {
+            return None;
+        }
+        self.use_backpack_consumable_impl(actor, command, item, definition)
+            .await
+    }
+
     async fn use_item_completion(
         &self,
         actor: ExactActorRef,
@@ -1561,6 +1575,39 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     ) -> Result<Option<UseOutcome>, ()> {
         self.use_dispenser(actor, command, &intent, source, target)
             .await
+    }
+
+    async fn legacy_weapon_enchanting(
+        &self,
+        source: std::num::NonZeroU32,
+        target: std::num::NonZeroU32,
+    ) -> bool {
+        use crate::content::{ReferenceItemField::Known, ReferenceWeaponType};
+        use oteryn_gameplay_items::item_craft::enchanting::{ENCHANTED, source_id};
+
+        let Some(native) = self
+            .active_generation
+            .and_then(|active| active.native_gameplay())
+        else {
+            return false;
+        };
+        let runtime = self.runtime.lock().await;
+        let Some(index) = item_ref_admission::pinned_index(&runtime, self.active_generation) else {
+            return false;
+        };
+        if !index
+            .definition_at(source)
+            .is_some_and(|(key, _)| source_id(key).is_some_and(|id| ENCHANTED.contains(&id)))
+        {
+            return false;
+        }
+        index.definition_at(target)
+            .and_then(|(key, revision)| native.item_policy(key, revision))
+            .is_some_and(|policy| {
+                matches!(&policy.record().semantics.weapon,
+                    Known(weapon) if matches!(weapon.weapon_type,
+                        Known(ReferenceWeaponType::Sword | ReferenceWeaponType::Axe | ReferenceWeaponType::Club)))
+            })
     }
 
     async fn use_craft(

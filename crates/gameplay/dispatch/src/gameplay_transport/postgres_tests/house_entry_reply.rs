@@ -23,7 +23,7 @@ fn house_entry_owner_can_retry_after_preflight_refusal_postgres() -> TestResult 
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    scenario(admin, Entrant::Owner)
+    scenario(admin, Entrant::Owner, false)
 }
 
 #[test]
@@ -31,7 +31,7 @@ fn house_entry_uninvited_non_owner_gets_refusal_postgres() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    scenario(admin, Entrant::OtherCharacter)
+    scenario(admin, Entrant::OtherCharacter, false)
 }
 
 #[test]
@@ -39,7 +39,7 @@ fn house_entry_uninvited_other_account_gets_refusal_postgres() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    scenario(admin, Entrant::OtherAccount)
+    scenario(admin, Entrant::OtherAccount, false)
 }
 
 enum Entrant {
@@ -48,20 +48,28 @@ enum Entrant {
     OtherAccount,
 }
 
-fn scenario(admin: String, entrant: Entrant) -> TestResult {
+#[test]
+fn i10_house_transfer_command_10_survives_busy_commit_checkout_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    scenario(admin, Entrant::Owner, true)
+}
+
+fn scenario(admin: String, entrant: Entrant, busy_commit: bool) -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("house-entry-reply", move || {
         let runtime = crate::bestiary_postgres_harness::runtime()?;
         runtime.block_on(async {
             let h = Harness::create_with_admission_seed(admin, "house_entry_reply", true, false)
                 .await?;
-            let result = exercise(&h, entrant).await;
+            let result = exercise(&h, entrant, busy_commit).await;
             h.cleanup().await?;
             result
         })
     })
 }
 
-async fn exercise(h: &Harness, entrant: Entrant) -> TestResult {
+async fn exercise(h: &Harness, entrant: Entrant, busy_commit: bool) -> TestResult {
     let evidence = RecoverySource::start(h).await?;
     prepare_owned_session(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
@@ -104,14 +112,22 @@ async fn exercise(h: &Harness, entrant: Entrant) -> TestResult {
     let entry = crate::gameplay_transport::house_query::entrance(HOUSE).ok_or("house entrance")?;
 
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let barrier = std::sync::Arc::new(tokio::sync::Barrier::new(2));
+    let holder_returned = tokio::sync::Notify::new();
     let serving = async {
-        let end = serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS).await;
+        let serving = serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS);
+        let end = if busy_commit {
+            crate::gameplay_transport::house_transfer::HOUSE_COMMIT_BARRIER
+                .scope(std::cell::Cell::new(Some(barrier.clone())), serving).await
+        } else {
+            serving.await
+        };
         drop(server);
         Ok(end)
     };
     let commands = async {
         read_message(&mut client, MessageType::SnapshotCommit).await?;
-        let held = if is_owner {
+        let held = if is_owner && !busy_commit {
             // Complete the input gate's cold quest recovery before holding the
             // publication store. The transfer itself still runs through ingress.
             assert!(
@@ -125,8 +141,16 @@ async fn exercise(h: &Harness, entrant: Entrant) -> TestResult {
         } else {
             None
         };
+        let command_id = if busy_commit {
+            for id in 1..10 {
+                assert_eq!(transfer_status(&mut client, generation, id, &[]).await?, CommandStatus::Rejected);
+            }
+            10
+        } else {
+            1
+        };
         assert_eq!(
-            entry_status(&mut client, generation, 1).await?,
+            entry_status(&mut client, generation, command_id).await?,
             CommandStatus::Rejected
         );
         assert_eq!(
@@ -146,12 +170,13 @@ async fn exercise(h: &Harness, entrant: Entrant) -> TestResult {
         if let Some(held) = held {
             held.run(|_, _| Box::pin(async { Ok(()) })).await?;
         }
+        if busy_commit { holder_returned.notified().await; }
         let expected = if is_owner {
             CommandStatus::Accepted
         } else {
             CommandStatus::Rejected
         };
-        assert_eq!(entry_status(&mut client, generation, 2).await?, expected);
+        assert_eq!(entry_status(&mut client, generation, command_id + 1).await?, expected);
         if is_owner {
             read_message(&mut client, MessageType::SnapshotCommit).await?;
         }
@@ -186,7 +211,19 @@ async fn exercise(h: &Harness, entrant: Entrant) -> TestResult {
         Ok::<_, Box<dyn std::error::Error>>(())
     };
     tokio::time::timeout(Duration::from_secs(20), async {
-        tokio::try_join!(serving, commands)
+        let holding = async {
+            if busy_commit {
+                barrier.wait().await;
+                let held = h.root.try_issue_semantic_pass();
+                barrier.wait().await;
+                let held = held?;
+                tokio::time::sleep(crate::gameplay_transport::COMMAND_HOLDER_WINDOW * 2).await;
+                held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+                holder_returned.notify_one();
+            }
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        tokio::try_join!(serving, commands, holding)
     })
     .await??;
     eprintln!("I10_HOUSE_ENTRY_POSTGRES_COMPLETED is_owner={is_owner}");
@@ -261,12 +298,21 @@ async fn entry_status(
 ) -> TestResult<CommandStatus> {
     let mut payload = vec![8, 1, 18, HOUSE.len() as u8];
     payload.extend_from_slice(HOUSE.as_bytes());
+    transfer_status(client, generation, id, &payload).await
+}
+
+async fn transfer_status(
+    client: &mut DuplexStream,
+    generation: u64,
+    id: u64,
+    payload: &[u8],
+) -> TestResult<CommandStatus> {
     let frame = encode_client_command(
         generation,
         &ClientCommandValue {
             command_id: id,
             command_type: COMMAND_TYPE_HOUSE_TRANSFER,
-            payload: &payload,
+            payload,
         },
     )?;
     write_frame(client, &frame).await?;

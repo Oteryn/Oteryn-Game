@@ -54,13 +54,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let mut recipients = Vec::new();
         for member in &plan.members {
-            let Some(fence) = self
-                .current_quest_fence(member.session)
-                .await
-                .map_err(|_| {
-                    CharacterProgressionError::Unavailable(DurabilityError::Unavailable)
-                })?
-            else {
+            let Some(fence) = self.current_quest_fence_durable(member.session).await? else {
                 continue;
             };
             if fence.character_id != member.character {

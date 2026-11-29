@@ -1,4 +1,4 @@
-//! NBREL3: the real durable guards refuse contention without ending a command stream.
+//! A busy House guard cannot refuse unrelated STEP input; the activity guard still can.
 use super::*;
 use crate::gameplay_transport::connection::{
     AdmissionRefusal, FreshAdmissionAttempt, FreshAdmissionAuthority, LogoutReply, UseCommand,
@@ -175,13 +175,19 @@ fn busy_guard_scenario(admin: Option<String>) -> TestResult {
                     .current_session(admitted.game_session_id)
                     .await?,
             );
-            let activity = oteryn_protocol_oteryn::boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1;
-            let capabilities: &[u32] = if require_typed_busy {
-                &[activity]
-            } else {
-                &[86, activity]
-            };
-            for &capability in capabilities {
+            for (capability, expected) in [
+                (
+                    oteryn_protocol_oteryn::house_transfer::CAPABILITY_HOUSE_TRANSFER_V1,
+                    (CommandStatus::Accepted, StepDisposition::Blocked, 1),
+                ),
+                (
+                    oteryn_protocol_oteryn::boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1,
+                    (CommandStatus::Rejected, StepDisposition::Rejected, 0),
+                ),
+            ] {
+                if require_typed_busy && capability != oteryn_protocol_oteryn::boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1 {
+                    continue;
+                }
                 admitted.continuity.selected_capabilities =
                     crate::gameplay_transport::capabilities::SelectedCapabilities::select(
                         &[crate::gameplay_transport::capabilities::OfferedCapability {
@@ -224,16 +230,15 @@ fn busy_guard_scenario(admin: Option<String>) -> TestResult {
                         client.write_u32(first.len() as u32).await?;
                         client.write_all(&first).await?;
                     }
-                    let refusal = result(&mut client).await?;
-                    assert_eq!(refusal.0, CommandStatus::Rejected);
-                    assert_eq!(
-                        decode_step_result(&refusal.1),
-                        Ok(StepDisposition::Rejected)
-                    );
-                    assert_eq!(refusal.1, [0x08, 0x03]);
+                    let first_result = result(&mut client).await?;
+                    assert_eq!(first_result.0, expected.0);
+                    assert_eq!(decode_step_result(&first_result.1), Ok(expected.1));
+                    if expected.0 == CommandStatus::Rejected {
+                        assert_eq!(first_result.1, [0x08, 0x03]);
+                    }
                     assert_eq!(
                         result(&mut client).await?,
-                        (CommandStatus::DuplicateReplay, refusal.1)
+                        (CommandStatus::DuplicateReplay, first_result.1)
                     );
                     if require_typed_busy {
                         assert!(
@@ -241,18 +246,15 @@ fn busy_guard_scenario(admin: Option<String>) -> TestResult {
                             "checkout must return typed HolderBusy"
                         );
                     }
-                    assert_eq!(probe.steps.get(), 0);
+                    assert_eq!(probe.steps.get(), expected.2);
                     held.run(|_, _| Box::pin(async { Ok(()) })).await?;
                     let next = command(2)?;
                     client.write_u32(next.len() as u32).await?;
                     client.write_all(&next).await?;
                     let next_result = result(&mut client).await?;
                     assert_eq!(next_result.0, CommandStatus::Accepted);
-                    assert_eq!(
-                        decode_step_result(&next_result.1),
-                        Ok(StepDisposition::Blocked)
-                    );
-                    assert_eq!(probe.steps.get(), 1);
+                    assert_eq!(decode_step_result(&next_result.1), Ok(StepDisposition::Blocked));
+                    assert_eq!(probe.steps.get(), expected.2 + 1);
                     client.shutdown().await?;
                     Ok::<_, Box<dyn std::error::Error>>(())
                 };

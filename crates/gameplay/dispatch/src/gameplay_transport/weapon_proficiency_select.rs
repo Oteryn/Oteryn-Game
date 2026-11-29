@@ -60,6 +60,14 @@ macro_rules! authority_methods {
             }
         }
 
+        /// Whether a definition in the current Item view is a proficiency catalyst.
+        fn proficiency_catalyst_definition(
+            &self,
+            _definition: std::num::NonZeroU32,
+        ) -> impl std::future::Future<Output = bool> {
+            async { false }
+        }
+
         /// P08: a Proficiency Catalyst used on a weapon; `None` when the source is no catalyst.
         fn use_proficiency_catalyst(
             &self,
@@ -148,6 +156,10 @@ macro_rules! composed_methods {
                 self, actor, command, request,
             )
             .await
+        }
+
+        async fn proficiency_catalyst_definition(&self, definition: std::num::NonZeroU32) -> bool {
+            $crate::gameplay_transport::weapon_proficiency_select::catalyst::is_definition(self, definition).await
         }
 
         async fn use_proficiency_catalyst(

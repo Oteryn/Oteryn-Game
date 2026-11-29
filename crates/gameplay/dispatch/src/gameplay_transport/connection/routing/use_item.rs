@@ -55,6 +55,47 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     {
         return Some(Dispatch::Use(outcome));
     }
+    // A plain corpse USE opens a read-only view, independent of item writers.
+    if let Ok(UseIntent {
+        target: UseTarget::Item(handle),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: None,
+    }) = &decoded
+        && let Some(view) = item_view.as_mut()
+        && let Some(key) = view.resolve(*handle)
+        && (matches!(key, ItemKey::Entity(_))
+            || matches!(view.resolve_map_item(*handle), Some(ItemKey::Instance(_))))
+        && let Some(observation) = authority.observe_item_target(actor, key).await
+    {
+        let (decision, delta) = view.open(key, observation).ok()?;
+        admitted.continuity.item_view = view.continuity();
+        return Some(Dispatch::UseItem(decision, delta));
+    }
+    // A pinned direct-backpack consumable has its own writer and custody check.
+    if admitted.continuity.selected_capabilities.contains(CAPABILITY_ITEM_USE_V1)
+        && admitted.item_fence.is_some_and(|fence| matches!(fence.runtime_scope,
+            crate::foundation::RuntimeScopeRefV1::Channel { .. }))
+        && let Ok(UseIntent {
+            target: UseTarget::Item(handle),
+            use_with: None,
+            use_with_map_item: None,
+            use_with_position: None,
+        }) = &decoded
+        && let Some(view) = item_view.as_ref()
+        && let Some(item @ ItemKey::Instance(_)) = view.resolve(*handle)
+        && let Some(definition) = view.backpack_definition(&item)
+        && let Some(outcome) = authority.use_backpack_consumable(
+            actor, UseCommand {
+                game_session_id: admitted.game_session_id,
+                command_id: command.command_id,
+                item_fence: admitted.item_fence,
+            },
+            item, definition,
+        ).await
+    {
+        return Some(Dispatch::Use(outcome));
+    }
     if admitted
         .continuity
         .selected_capabilities
@@ -129,6 +170,49 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 .unwrap_or(false)
         {
             return Some(Dispatch::Use(UseOutcome::rejected()));
+        }
+        // A current backpack catalyst goes to its own writer before unrelated
+        // item-pair receipt probes. The writer still proves both items' custody.
+        if let Some(source @ ItemKey::Instance(_)) = source.flatten()
+            && let (None, Some(oteryn_protocol_oteryn::world_object::MapUseTarget::Item(target)), None) =
+                (intent.use_with, intent.use_with_map_item.as_ref(), intent.use_with_position)
+            && let Some(view) = item_view.as_ref()
+            && let Some(target @ ItemKey::Instance(_)) = view.resolve(*target)
+            && let Some(definition) = view.backpack_definition(&source)
+            && authority.proficiency_catalyst_definition(definition).await
+        {
+            let result = authority.use_proficiency_catalyst(actor, UseCommand {
+                game_session_id: admitted.game_session_id,
+                command_id: command.command_id,
+                item_fence: admitted.item_fence,
+            }, source, target).await;
+            return match result {
+                Ok(outcome) => Some(Dispatch::Use(outcome.unwrap_or_else(UseOutcome::rejected))),
+                Err(()) => {
+                    transport::operator_event(&format!(
+                        "event=use_dispatch_unresolved stage=proficiency_catalyst command_id={}",
+                        command.command_id,
+                    ));
+                    None
+                }
+            };
+        }
+        // Global retired melee weapon enchanting in 11.40. For two current
+        // backpack handles the pinned definitions can answer before any writable
+        // owner or receipt probe, even when the durability holder is busy.
+        if let Some(source) = source.flatten()
+            && let Some(oteryn_protocol_oteryn::world_object::MapUseTarget::Item(target)) =
+                intent.use_with_map_item
+            && let Some(view) = item_view.as_ref()
+            && let Some(target) = view.resolve(target)
+            && let (Some(source), Some(target)) =
+                (view.backpack_definition(&source), view.backpack_definition(&target))
+            && authority.legacy_weapon_enchanting(source, target).await
+        {
+            return Some(Dispatch::Use(UseOutcome {
+                disposition: oteryn_protocol_oteryn::world_object::UseDisposition::NothingToUse,
+                ..UseOutcome::rejected()
+            }));
         }
     }
     if let Ok(intent) = &decoded
@@ -208,7 +292,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     {
         let source = item_view.as_ref().and_then(|view| view.resolve(handle));
         // Event-item commits may have been sent before the owner returns an opaque error.
-        if let Some(outcome) = tokio::time::timeout(
+        match tokio::time::timeout(
             std::time::Duration::from_secs(10),
             authority.use_event_item(
                 actor,
@@ -225,10 +309,17 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             ),
         )
         .await
-        .ok()?
-        .ok()?
         {
-            return Some(Dispatch::Use(outcome));
+            Ok(Ok(Some(outcome))) => return Some(Dispatch::Use(outcome)),
+            Ok(Ok(None)) => {}
+            failure => {
+                let kind = if failure.is_err() { "deadline" } else { "owner_error" };
+                transport::operator_event(&format!(
+                    "event=use_dispatch_unresolved stage=event_item kind={kind} command_id={}",
+                    command.command_id,
+                ));
+                return None;
+            }
         }
     }
     if let Ok(intent) = &decoded {
@@ -243,7 +334,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             _ => None,
         };
         // Soul War source consumption may already be committing on an opaque failure.
-        if let Some(outcome) = tokio::time::timeout(
+        match tokio::time::timeout(
             std::time::Duration::from_secs(10),
             authority.use_soul_war_source_items(
                 actor,
@@ -258,10 +349,17 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             ),
         )
         .await
-        .ok()?
-        .ok()?
         {
-            return Some(Dispatch::Use(outcome));
+            Ok(Ok(Some(outcome))) => return Some(Dispatch::Use(outcome)),
+            Ok(Ok(None)) => {}
+            failure => {
+                let kind = if failure.is_err() { "deadline" } else { "owner_error" };
+                transport::operator_event(&format!(
+                    "event=use_dispatch_unresolved stage=soul_war_source kind={kind} command_id={}",
+                    command.command_id,
+                ));
+                return None;
+            }
         }
     }
     if let Ok(intent) = &decoded
@@ -394,7 +492,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 // Carried targets otherwise enter the pick owner directly. Probe W07
                 // here, including historical receipts whose source handle was retired.
                 // An opaque failure can follow a sent Soulpit entry or soul-core commit.
-                if let Some(outcome) = tokio::time::timeout(
+                match tokio::time::timeout(
                     std::time::Duration::from_secs(10),
                     authority.use_soulpit_items(
                         actor,
@@ -402,8 +500,17 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                             command_id: command.command_id, item_fence: admitted.item_fence },
                         intent.clone(), source, target,
                     ),
-                ).await.ok()?.ok()? {
-                    return Some(Dispatch::Use(outcome));
+                ).await {
+                    Ok(Ok(Some(outcome))) => return Some(Dispatch::Use(outcome)),
+                    Ok(Ok(None)) => {}
+                    failure => {
+                        let kind = if failure.is_err() { "deadline" } else { "owner_error" };
+                        transport::operator_event(&format!(
+                            "event=use_dispatch_unresolved stage=soulpit_items kind={kind} command_id={}",
+                            command.command_id,
+                        ));
+                        return None;
+                    }
                 }
                 // Converter and catalyst failures can hide a sent, unacknowledged commit.
                 if let (Some(source), Some(target)) = (source, target)
@@ -501,7 +608,13 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 }, intent, item_view.as_ref()).await {
                     Some(outcome) => Dispatch::Use(outcome),
                     // A map-tool or craft owner can lose the acknowledgement after sending COMMIT.
-                    None => return None,
+                    None => {
+                        transport::operator_event(&format!(
+                            "event=use_dispatch_unresolved stage=map_tool_or_craft command_id={}",
+                            command.command_id,
+                        ));
+                        return None;
+                    }
                 }
             }
             Ok(intent) if !opens_container

@@ -22,6 +22,8 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
+    session.command_stage = "ingress";
+    session.command_identity = None;
     let inbound::Input {
         frame,
         arrived_while_buffered,
@@ -67,6 +69,7 @@ where
             Err(error) => return Err(close(stream, session.admitted, error).await),
         },
     };
+    session.command_identity = Some((command.command_type, command.command_id));
     // Charge network commands, including replays, but never the server's delayed step.
     // A full window backpressures reads for at most one second. The bounded held-frame
     // queue and frame reader remain the only buffering; no work reaches the owner yet.
@@ -75,6 +78,9 @@ where
     } else {
         session.integrity.admit().await
     };
+    session.command_stage = "house_scope_barrier";
+    finish_pending_house_input(authority, &mut session.admitted, command).await?;
+    session.command_stage = "command_reservation";
     match session.commands.begin(
         command.command_id,
         session.generation,
@@ -147,6 +153,7 @@ where
         tokio::time::Instant::now().saturating_duration_since(received_at),
     )
     .await?;
+    session.command_stage = "command_guard";
     let mut input_permit = enter_command_input(authority, session.admitted, command).await?;
     let guard_deferred =
         input_permit.is_some() && !guards(authority, &mut session.admitted, command).await?;
@@ -274,6 +281,7 @@ where
     {
         session.target_walk = None;
     }
+    session.command_stage = "dispatch";
     let mut dispatch = if let Some(outcome) = retained_bank {
         Dispatch::Npc(
             outcome.disposition,
@@ -398,6 +406,7 @@ where
     {
         return Err(ServeEnd::Disconnected);
     }
+    session.command_stage = "result_prepare";
     dispatch = bank_inventory(authority, session, dispatch).await?;
     drop(input_permit);
     if matches!(dispatch, Dispatch::Appearance(None) | Dispatch::House(None)) {
@@ -523,6 +532,84 @@ where
     )
 }
 
+/// A real handoff must journal its first input before advancing the new stream.
+/// A native instance without a House marker still checks its exact transport.
+/// The owner retries both checks within its foreground budget. If that budget
+/// expires, resume can retry the original unreserved command.
+pub(super) async fn finish_pending_house_input<A: FreshAdmissionAuthority>(
+    authority: &A,
+    admitted: &mut AdmittedSession,
+    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+) -> Result<(), ServeEnd> {
+    if !requires_house_input_before_reservation(admitted, command.command_type)
+        || command.command_id != admitted.continuity.next_command_id
+    {
+        return Ok(());
+    }
+    let _permit = authority
+        .enter_input(admitted.game_session_id)
+        .await
+        .ok_or(ServeEnd::Disconnected)?;
+    use crate::durability::DurabilityError;
+    let pending = admitted.continuity.house_input_pending == Some(true);
+    let record = async {
+        loop {
+            let result = authority.house_transfer_input(*admitted).await;
+            if !pending
+                || !matches!(
+                    result,
+                    Err(DurabilityError::RootUnavailable
+                        | DurabilityError::RootPassDeadlineExceeded)
+                )
+            {
+                return result;
+            }
+            tokio::time::sleep(crate::gameplay_transport::RECONCILE_BACKOFF).await;
+        }
+    };
+    let recorded = if pending {
+        tokio::time::timeout(crate::durability::ROOT_RECOVERY_WINDOW, record)
+            .await
+            .unwrap_or(Err(DurabilityError::RootPassDeadlineExceeded))
+    } else {
+        record.await
+    };
+    if let Err(error) = recorded {
+        operator_event(&format!(
+            "event=house_first_input_unrecorded command_type={} command_id={} error={error:?}",
+            command.command_type, command.command_id,
+        ));
+        return Err(ServeEnd::Disconnected);
+    }
+    if admitted.continuity.house_input_pending == Some(true) {
+        admitted.continuity.house_input_pending = Some(false);
+    }
+    Ok(())
+}
+
+fn requires_house_input_before_reservation(admitted: &AdmittedSession, command_type: u32) -> bool {
+    !is_house_transfer_command(command_type)
+        && match admitted.continuity.house_input_pending {
+            Some(pending) => pending,
+            // This is the exact native-instance fence checked by note_house_input.
+            None => {
+                admitted.controller.is_some()
+                    && admitted.item_fence.zip(admitted.runtime_actor).is_some_and(
+                        |(fence, actor)| {
+                            matches!(
+                                fence.runtime_scope,
+                                crate::foundation::RuntimeScopeRefV1::Instance { .. }
+                            ) && actor.runtime_scope() == fence.runtime_scope
+                        },
+                    )
+            }
+        }
+}
+
+fn is_house_transfer_command(command_type: u32) -> bool {
+    command_type == oteryn_protocol_oteryn::house_transfer::COMMAND_TYPE_HOUSE_TRANSFER
+}
+
 fn selected_logout(
     admitted: AdmittedSession,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
@@ -559,22 +646,24 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
     let admitted_for_guard = *admitted;
     let logout_deadline = selected_logout(*admitted, command)
         .then(|| tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW);
-    let house_input = match admitted.continuity.house_input_pending {
-        Some(false) => Ok(()),
-        pending => {
-            let result = retry_command_guard(logout_deadline, || {
-                authority.house_transfer_input(admitted_for_guard)
-            })
-            .await;
-            if pending == Some(true) && result.is_ok() {
-                admitted.continuity.house_input_pending = Some(false);
-            }
-            result
+    let house_failure = if (is_house_transfer_command(command.command_type)
+        || logout_deadline.is_some())
+        && admitted.continuity.house_input_pending != Some(false)
+    {
+        let result = retry_command_guard(logout_deadline, || {
+            authority.house_transfer_input(admitted_for_guard)
+        })
+        .await;
+        if result.is_ok() && admitted.continuity.house_input_pending == Some(true) {
+            admitted.continuity.house_input_pending = Some(false);
         }
+        result.err().map(|error| ("house_transfer_input", error))
+    } else {
+        None
     };
-    let failure = match house_input {
-        Err(error) => Some(("house_transfer_input", error)),
-        Ok(()) => {
+    let failure = match house_failure {
+        Some(failure) => Some(failure),
+        None => {
             let activity_deadline = logout_deadline.or_else(|| {
                 (command.command_type == COMMAND_TYPE_HOTKEY_EQUIP
                     && admitted

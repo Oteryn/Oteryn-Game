@@ -706,6 +706,16 @@ pub trait FreshAdmissionAuthority {
         async { UseOutcome::rejected() }
     }
 
+    fn use_backpack_consumable(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+        _item: ItemKey,
+        _definition: std::num::NonZeroU32,
+    ) -> impl Future<Output = Option<UseOutcome>> {
+        async { None }
+    }
+
     /// A timed USE keeps an ambiguous commit open for receipt reconciliation.
     fn use_item_completion(
         &self,
@@ -972,6 +982,14 @@ pub trait FreshAdmissionAuthority {
         _target: Option<ItemKey>,
     ) -> impl Future<Output = Result<Option<UseOutcome>, ()>> {
         async { Ok(None) }
+    }
+
+    fn legacy_weapon_enchanting(
+        &self,
+        _source: std::num::NonZeroU32,
+        _target: std::num::NonZeroU32,
+    ) -> impl Future<Output = bool> {
+        async { false }
     }
 
     /// CRAFT-1: use-with a map cooking station. Replay resolves before current handles.

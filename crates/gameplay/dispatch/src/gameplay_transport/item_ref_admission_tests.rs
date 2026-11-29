@@ -325,6 +325,13 @@ fn an_unbound_corpse_refuses_the_take_before_any_durable_call() {
         )
     };
     assert!(rejected(corpse_for_take(&runtime, false, corpse, entry)));
+    let native_corpse = ItemKey::Instance(CORPSE_ITEM);
+    assert!(rejected(corpse_for_take(
+        &runtime,
+        false,
+        native_corpse,
+        entry
+    )));
     runtime
         .bind_corpse_item(creature, CORPSE_ITEM, "Item", CORPSE_KEY, "definition-r1")
         .unwrap();
@@ -332,6 +339,16 @@ fn an_unbound_corpse_refuses_the_take_before_any_durable_call() {
         corpse_for_take(&runtime, false, corpse, entry).unwrap(),
         (CORPSE_ITEM, [9; 16])
     );
+    assert_eq!(
+        corpse_for_take(&runtime, false, native_corpse, entry).unwrap(),
+        (CORPSE_ITEM, [9; 16])
+    );
+    assert!(rejected(corpse_for_take(
+        &runtime,
+        true,
+        native_corpse,
+        entry
+    )));
     assert!(rejected(corpse_for_take(&runtime, true, corpse, entry)));
     assert!(rejected(corpse_for_take(&runtime, false, entry, entry)));
     assert!(rejected(corpse_for_take(&runtime, false, corpse, corpse)));

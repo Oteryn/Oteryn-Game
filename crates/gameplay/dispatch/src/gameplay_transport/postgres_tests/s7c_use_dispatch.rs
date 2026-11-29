@@ -25,8 +25,8 @@ use oteryn_protocol_oteryn::item_view::{
     STATE_DOMAIN_CHARACTER_INVENTORY, decode_character_inventory,
 };
 use oteryn_protocol_oteryn::world_object::{
-    COMMAND_TYPE_USE_INTENT, UseDisposition, UseIntent, UseTarget, decode_use_result,
-    encode_item_use_intent,
+    COMMAND_TYPE_USE_INTENT, MapUseTarget, UseDisposition, UseIntent, UseTarget, WorldObjectTarget,
+    decode_use_result, encode_item_use_intent,
 };
 use oteryn_protocol_oteryn::{
     ClientCommandValue, CommandStatus, decode_command_result, decode_snapshot_chunk,
@@ -38,6 +38,10 @@ use tokio::io::{AsyncWriteExt as _, DuplexStream};
 
 const GOLD: &str = "oteryn:item.tibia.i3031";
 const PLATINUM: &str = "oteryn:item.tibia.i3035";
+const PRIMAL_BAG: &str = "oteryn:item.tibia.i39546";
+const ULTIMATE_MANA_POTION: &str = "oteryn:item.tibia.i23373";
+const HEALTH_POTION: &str = "oteryn:item.tibia.i266";
+const MEAT: &str = "oteryn:item.tibia.i3577";
 
 #[derive(Clone, Copy)]
 enum Case {
@@ -48,6 +52,41 @@ enum Case {
     CubeCommitted,
     CoinCommitted,
     CoinNotApplied,
+    UseLaneFenced,
+    RefillHolderBusy,
+    PlainConsumable(&'static str),
+}
+
+#[test]
+fn i14_health_potion_use_bypasses_busy_unrelated_receipt_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    run(admin, Case::PlainConsumable(HEALTH_POTION))
+}
+
+#[test]
+fn i14_meat_use_bypasses_busy_unrelated_receipt_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    run(admin, Case::PlainConsumable(MEAT))
+}
+
+#[test]
+fn fresh_use_with_fenced_spell_lane_returns_typed_refusal() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    run(admin, Case::UseLaneFenced)
+}
+
+#[test]
+fn c16d_refill_use_returns_typed_refusal_while_aid_receipt_holder_is_busy_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    run(admin, Case::RefillHolderBusy)
 }
 
 #[test]
@@ -67,7 +106,7 @@ fn s7c_cube_use_survives_a_short_holder_checkout() -> TestResult {
 }
 
 #[test]
-fn s7c_cube_use_closes_and_logs_when_holder_stays_busy() -> TestResult {
+fn s7c_fresh_cube_use_refuses_and_logs_when_holder_stays_busy() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
@@ -75,7 +114,7 @@ fn s7c_cube_use_closes_and_logs_when_holder_stays_busy() -> TestResult {
 }
 
 #[test]
-fn s7c_kooldown_aid_probe_exhaustion_keeps_cube_use_pending() -> TestResult {
+fn s7c_kooldown_aid_probe_exhaustion_refuses_fresh_cube_use() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
@@ -126,7 +165,7 @@ fn run(admin: String, case: Case) -> TestResult {
                 ),
                 (
                     "stage=kooldown_aid_receipt",
-                    matches!(case, Case::AidProbeExhausted),
+                    matches!(case, Case::AidProbeExhausted | Case::RefillHolderBusy),
                 ),
             ] {
                 let exhausted = lines.iter().any(|line| {
@@ -152,6 +191,9 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         Case::CubeCommitted => ("s7c_cube_committed", &[(DROME_CUBE_KEY, 1)]),
         Case::CoinCommitted => ("s7c_coin_committed", &[(GOLD, 100)]),
         Case::CoinNotApplied => ("s7c_coin_not_applied", &[(GOLD, 100)]),
+        Case::UseLaneFenced => ("s7c_use_lane_fenced", &[(PRIMAL_BAG, 1)]),
+        Case::RefillHolderBusy => ("c16d_refill_holder_busy", &[(ULTIMATE_MANA_POTION, 1)]),
+        Case::PlainConsumable(key) => ("i14_plain_consumable", &[(key, 2)]),
     };
     let h = Harness::create_with_admission_seed(admin, label, true, false).await?;
     let result = exercise(&h, case, entries).await;
@@ -163,7 +205,16 @@ async fn scenario(admin: String, case: Case) -> TestResult {
 }
 
 async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResult {
-    let recovery = if matches!(case, Case::Gold | Case::CubeShort) {
+    let recovery = if matches!(
+        case,
+        Case::Gold
+            | Case::CubeShort
+            | Case::CubeExhausted
+            | Case::AidProbeExhausted
+            | Case::UseLaneFenced
+            | Case::RefillHolderBusy
+            | Case::PlainConsumable(_)
+    ) {
         prepare_current_session(h).await?;
         None
     } else {
@@ -319,6 +370,80 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
                 client.shutdown().await?;
                 Ok(None)
             }
+            Case::UseLaneFenced => {
+                let bag = definition(PRIMAL_BAG)?;
+                let item = inventory
+                    .iter()
+                    .find(|item| item.item_definition_ref == bag)
+                    .ok_or("Primal Bag in initial view")?;
+                let station = MapUseTarget::Object(WorldObjectTarget {
+                    placement: b"map-station".to_vec(),
+                    expected_revision: 0,
+                });
+                for (command_id, target, map_target) in [
+                    (1, UseTarget::Item(item.handle), None),
+                    (2, UseTarget::ItemByDefinition(bag), Some(station.clone())),
+                    (3, UseTarget::Item(item.handle), Some(station)),
+                ] {
+                    send_use_intent(&mut client, 1, command_id, UseIntent {
+                        target,
+                        use_with: None,
+                        use_with_map_item: map_target,
+                        use_with_position: None,
+                    }).await?;
+                    assert_eq!(
+                        read_use(&mut client, command_id).await?,
+                        (CommandStatus::Rejected, UseDisposition::Rejected)
+                    );
+                }
+                client.shutdown().await?;
+                Ok(None)
+            }
+            Case::RefillHolderBusy => {
+                let potion = definition(ULTIMATE_MANA_POTION)?;
+                let item = inventory
+                    .iter()
+                    .find(|item| item.item_definition_ref == potion)
+                    .ok_or("carried refill potion")?;
+                for command_id in 1..=2 {
+                    send_use(&mut client, 1, command_id, UseTarget::Item(item.handle)).await?;
+                    assert_eq!(
+                        read_use(&mut client, command_id).await?,
+                        (CommandStatus::Rejected, UseDisposition::Rejected)
+                    );
+                }
+                client.shutdown().await?;
+                Ok(None)
+            }
+            Case::PlainConsumable(key) => {
+                let source = definition(key)?;
+                let item = inventory
+                    .iter()
+                    .find(|item| item.item_definition_ref == source)
+                    .ok_or("carried consumable")?;
+                send_use(&mut client, 1, 1, UseTarget::Item(item.handle)).await?;
+                assert_eq!(
+                    read_use(&mut client, 1).await?,
+                    (CommandStatus::Accepted, UseDisposition::Committed)
+                );
+                client.shutdown().await?;
+                Ok(None)
+            }
+            Case::CubeExhausted | Case::AidProbeExhausted => {
+                send_use(
+                    &mut client,
+                    1,
+                    1,
+                    UseTarget::ItemByDefinition(definition(DROME_CUBE_KEY)?),
+                )
+                .await?;
+                assert_eq!(
+                    read_use(&mut client, 1).await?,
+                    (CommandStatus::Rejected, UseDisposition::Rejected)
+                );
+                client.shutdown().await?;
+                Ok(None)
+            }
             _ => {
                 let target = if matches!(case, Case::CoinCommitted | Case::CoinNotApplied) {
                     let gold = definition(GOLD)?;
@@ -372,6 +497,7 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
             );
         }
         Case::CubeExhausted | Case::AidProbeExhausted => {
+            assert_eq!(retained.continuity.next_command_id, 2);
             assert_eq!(
                 count(h, "SELECT count(*) FROM game_drome_cube_uses").await?,
                 0
@@ -397,6 +523,52 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
             .await?,
             1
         ),
+        Case::UseLaneFenced => {
+            assert_eq!(retained.continuity.next_command_id, 4);
+            let bag = h
+                .root
+                .read_character_backpack(&authority, fence.character_id)
+                .await?
+                .ok_or("durable backpack")?;
+            assert!(bag.entries.iter().any(|entry| {
+                entry.item.definition.production_key == PRIMAL_BAG && entry.item.quantity == 1
+            }));
+        }
+        Case::RefillHolderBusy => {
+            assert_eq!(retained.continuity.next_command_id, 3);
+            assert_eq!(
+                count(h, "SELECT count(*) FROM game_item_use_records").await?,
+                0
+            );
+            let backpack = h
+                .root
+                .read_character_backpack(&authority, fence.character_id)
+                .await?
+                .ok_or("durable backpack")?;
+            assert!(backpack.entries.iter().any(|entry| {
+                entry.item.definition.production_key == ULTIMATE_MANA_POTION
+                    && entry.item.quantity == 1
+            }));
+        }
+        Case::PlainConsumable(key) => {
+            assert_eq!(retained.continuity.next_command_id, 2);
+            assert_eq!(count(h, "SELECT count(*) FROM game_item_use_records").await?, 1);
+            let backpack = h
+                .root
+                .read_character_backpack(&authority, fence.character_id)
+                .await?
+                .ok_or("durable backpack")?;
+            let quantity = |key: &str| {
+                backpack.entries.iter()
+                    .filter(|entry| entry.item.definition.production_key == key)
+                    .map(|entry| entry.item.quantity)
+                    .sum::<u32>()
+            };
+            assert_eq!(quantity(key), 1);
+            if key == HEALTH_POTION {
+                assert_eq!(quantity("oteryn:item.tibia.i285"), 1);
+            }
+        }
     }
     if let Some(target) = original_target {
         assert!(!owner.states.command_ingress.resumable(&retained));
@@ -478,7 +650,45 @@ struct WireOwner<'a, 'b, 'f, 's> {
     case: Case,
 }
 
+impl WireOwner<'_, '_, '_, '_> {
+    async fn fence_spell_lane(&self) -> Result<(), ()> {
+        let mut permit = self.owner.spell_lane.acquire().await.map_err(|_| ())?;
+        // An unresolved writer fences the lane even though this USE has never
+        // reached its writer. The foreign attempt remains parked on resolution.
+        let parked: Box<dyn std::any::Any + Send> = Box::new(());
+        permit.open_commit_window(parked, std::convert::identity).park();
+        Ok(())
+    }
+}
+
 impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
+    async fn use_backpack_consumable(
+        &self, actor: ExactActorRef, command: UseCommand, item: ItemKey, definition: NonZeroU32,
+    ) -> Option<UseOutcome> {
+        if !matches!(self.case, Case::PlainConsumable(_)) {
+            return None;
+        }
+        self.owner.use_backpack_consumable(actor, command, item, definition).await
+    }
+
+    async fn use_event_item(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        intent: UseIntent,
+        source: Option<ItemKey>,
+        visible_target: bool,
+    ) -> Result<Option<UseOutcome>, ()> {
+        if !matches!(self.case, Case::PlainConsumable(_)) {
+            return Ok(None);
+        }
+        let held = self.owner.root.try_issue_semantic_pass().map_err(|_| ())?;
+        let result = self.owner.use_event_item(actor, command, intent, source, visible_target).await;
+        held.run(|_, _| Box::pin(async { Ok(()) })).await.map_err(|_| ())?;
+        assert!(result.is_err(), "unrelated event receipt cannot read the busy holder");
+        result
+    }
+
     fn session_commands(
         &self,
     ) -> Option<&crate::gameplay_transport::session_ingress::SessionCommands> {
@@ -511,6 +721,23 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
         items: &mut SessionItemView,
     ) -> Option<Result<Option<MapUpdate>, MapViewError>> {
         self.owner.observe_world_map(actor, view, items).await
+    }
+
+    async fn use_soul_war_source_items(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        intent: UseIntent,
+        source: Option<ItemKey>,
+        target: Option<ItemKey>,
+    ) -> Result<Option<UseOutcome>, ()> {
+        if !matches!(self.case, Case::UseLaneFenced) {
+            return Ok(None);
+        }
+        self.fence_spell_lane().await?;
+        let outcome = self.owner.use_soul_war_source_items(actor, command, intent, source, target).await;
+        self.owner.spell_lane.clear_after_reload().await;
+        outcome
     }
 
     async fn use_rune(
@@ -572,7 +799,10 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
                     .use_drome_cube(actor, command, intent, source)
                     .await
             };
-            if matches!(self.case, Case::CubeExhausted | Case::AidProbeExhausted) {
+            if matches!(
+                self.case,
+                Case::CubeExhausted | Case::AidProbeExhausted | Case::RefillHolderBusy
+            ) {
                 assert!(started.elapsed() >= COMMAND_HOLDER_WINDOW / 2);
             }
             result
@@ -582,9 +812,17 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
                 crate::gameplay_transport::item_use::drome_cube::test_faults::lose_next_ack();
                 return using.await;
             }
-            Case::Gold | Case::CoinCommitted | Case::CoinNotApplied => return using.await,
+            Case::UseLaneFenced => {
+                self.fence_spell_lane().await?;
+                let result = using.await;
+                self.owner.spell_lane.clear_after_reload().await;
+                return result;
+            }
+            Case::Gold | Case::CoinCommitted | Case::CoinNotApplied | Case::PlainConsumable(_) => {
+                return using.await;
+            }
             Case::CubeShort => Duration::from_millis(100),
-            Case::CubeExhausted | Case::AidProbeExhausted => {
+            Case::CubeExhausted | Case::AidProbeExhausted | Case::RefillHolderBusy => {
                 COMMAND_HOLDER_WINDOW + Duration::from_millis(200)
             }
         };
@@ -683,13 +921,21 @@ async fn send_use(
     command_id: u64,
     target: UseTarget,
 ) -> TestResult {
-    let payload = encode_item_use_intent(&UseIntent {
+    send_use_intent(client, generation, command_id, UseIntent {
         target,
         use_with: None,
         use_with_map_item: None,
         use_with_position: None,
-    })
-    .map_err(debug)?;
+    }).await
+}
+
+async fn send_use_intent(
+    client: &mut DuplexStream,
+    generation: u64,
+    command_id: u64,
+    intent: UseIntent,
+) -> TestResult {
+    let payload = encode_item_use_intent(&intent).map_err(debug)?;
     let frame = encode_client_command(
         generation,
         &ClientCommandValue {
