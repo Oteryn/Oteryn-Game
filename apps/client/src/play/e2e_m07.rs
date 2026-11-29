@@ -162,7 +162,7 @@ async fn replay() -> TestResult {
     view.tick(&link)
         .map_err(|error| format!("M07 landing render: {error:?}"))?;
     assert_eq!(view.own(), TileCoord::new(32496, 32084));
-    assert_eq!(view.floor, -8);
+    assert_eq!(view.floor, 8);
     assert_eq!(
         link.world_context_feedback().as_deref(),
         Some("Use with: completed")

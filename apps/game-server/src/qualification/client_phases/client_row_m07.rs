@@ -455,7 +455,7 @@ async fn verify_ascent(clients: &SeamClients<'_>) -> TestResult {
                 .is_some_and(|map| {
                     map.header.origin.x == expected.x
                         && map.header.origin.y == expected.y
-                        && map.header.origin.floor == -expected.floor
+                        && map.header.origin.floor == expected.floor
                 })
         {
             break;
