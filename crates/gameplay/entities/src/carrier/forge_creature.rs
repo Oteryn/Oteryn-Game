@@ -132,6 +132,15 @@ impl ChannelRuntimeV1 {
         else {
             return Err(CarrierError::NotCreature);
         };
+        let maximum = if spell_combat.echo == Some(EchoVariant::Minion) {
+            u64::try_from(maximum)
+                .ok()
+                .and_then(|base| EchoVariant::Minion.health(base))
+                .and_then(|health| i64::try_from(health).ok())
+                .ok_or(CarrierError::DamageOverflow)?
+        } else {
+            maximum
+        };
         *health = maximum;
         spell_combat.maximum_health = maximum;
         spell_combat.forge = None;

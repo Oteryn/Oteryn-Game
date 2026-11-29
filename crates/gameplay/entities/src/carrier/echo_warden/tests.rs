@@ -582,6 +582,15 @@ fn natural_minion_and_forge_keep_source_order_rounding_and_fill_health_once() ->
         runtime.drive_forge_population(42_000_000).map_err(debug)?;
         let retained = runtime.companion_snapshot(natural).map_err(debug)?;
         assert_eq!((retained.health, retained.maximum_health), (50, expected));
+        let selected_at = if echo_first { 32_000_000 } else { 30_000_000 };
+        let expiry = selected_at + std::time::Duration::from_hours(1).as_micros() as u64;
+        runtime
+            .drive_spawn_respawns(expiry, |_, _| false)
+            .map_err(debug)?;
+        let expired = runtime.companion_snapshot(natural).map_err(debug)?;
+        assert_ne!(expired.forge, Some(ForgeCreature::Fiendish));
+        assert_eq!(runtime.echo_variant(natural), Some(EchoVariant::Minion));
+        assert_eq!((expired.health, expired.maximum_health), (151, 151));
     }
     Ok(())
 }

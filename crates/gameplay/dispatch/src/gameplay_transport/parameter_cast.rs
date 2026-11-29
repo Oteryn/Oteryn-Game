@@ -36,6 +36,7 @@ use oteryn_simulation_determinism::SemanticTimeMicros;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Transaction};
+use tokio::sync::MutexGuard;
 
 const MAX_PENDING_PARAMETERS: usize = 256;
 
@@ -311,6 +312,14 @@ pub(super) fn source_feedback(
         },
     }))
 }
+pub(in crate::gameplay_transport) fn is_find_fiend(spell: &SpellDefinition) -> bool {
+    matches!(&spell.execution, Execution::NativeProfile(profile) if {
+        let behavior = &profile.spell()["execution"]["native_behavior"];
+        behavior["key"].as_str() == Some("locate_message")
+            && behavior["parameters"]["source"].as_str() == Some("nearest_fiendish")
+    })
+}
+
 fn prepare_find_fiend(
     runtime: &ChannelRuntimeV1,
     caster: MovementLocalPosition,
@@ -339,7 +348,9 @@ fn prepare_find_fiend(
         .y
         .checked_sub(target.position.y)
         .ok_or(SpellCastDisposition::Rejected)?;
-    let dz = i32::from(caster.floor) - i32::from(target.position.floor);
+    let tibia_floor =
+        |floor| crate::movement::interest::tibia_floor(floor).ok_or(SpellCastDisposition::Rejected);
+    let dz = i32::from(tibia_floor(caster.floor)?) - i32::from(tibia_floor(target.position.floor)?);
     let located = oteryn_gameplay_spell_rules::locate::locate_fiend(dx, dy, dz);
     let mut text = format!("The monster {}.", located.phrase());
     if let Some(remaining) = target.warning(now.get()) {
@@ -358,6 +369,17 @@ fn prepare_find_fiend(
             effect: PrivateSpellEffect::MagicBlue,
         }),
         editor: None,
+    })
+}
+
+fn parameter_definition(
+    spell: &SpellDefinition,
+) -> Option<crate::durability::item_mint::TypedDefinitionRef> {
+    let identity = &spell.authored.as_ref()?.header.identity;
+    Some(crate::durability::item_mint::TypedDefinitionRef {
+        family: "Spell".into(),
+        production_key: identity.key.clone(),
+        revision_ref: identity.revision.clone(),
     })
 }
 
@@ -516,7 +538,7 @@ async fn prepare_parameter(
     };
     match behavior["key"].as_str() {
         Some("creature_appearance") => (),
-        Some("locate_message") if params["source"].as_str() == Some("nearest_fiendish") => {
+        Some("locate_message") if is_find_fiend(spell) => {
             result = prepare_find_fiend(runtime, p, now, intent.parameter.as_deref())?;
         }
         Some("locate_message") if params["source"].as_str() == Some("online_player") => {
@@ -689,17 +711,7 @@ async fn prepare_parameter(
         encode_parameter_spell_cast_result(&result).map_err(|_| SpellCastDisposition::Rejected)?;
     let intent_bytes =
         encode_parameter_spell_cast_intent(&intent).map_err(|_| SpellCastDisposition::Rejected)?;
-    let identity = &spell
-        .authored
-        .as_ref()
-        .ok_or(SpellCastDisposition::Rejected)?
-        .header
-        .identity;
-    let definition = crate::durability::item_mint::TypedDefinitionRef {
-        family: "Spell".into(),
-        production_key: identity.key.clone(),
-        revision_ref: identity.revision.clone(),
-    };
+    let definition = parameter_definition(spell).ok_or(SpellCastDisposition::Rejected)?;
     let paid_success = result.disposition == SpellCastDisposition::Cast || cooldown_only;
     let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
     let revision = RevisionSet::new(
@@ -859,6 +871,34 @@ pub fn restore_parked_parameter(
     }
 }
 impl super::super::ComposedFreshAdmission<'_, '_, '_> {
+    async fn lock_fiend_cast_owners(
+        &self,
+        needs_objects: bool,
+    ) -> (
+        MutexGuard<'_, ChannelRuntimeV1>,
+        MutexGuard<'_, ChannelSpellStates>,
+        Option<MutexGuard<'_, crate::world_runtime::LocalObjectRuntime>>,
+    ) {
+        loop {
+            let runtime = self.runtime.lock().await;
+            let Ok(states) = self.states.spell_states.try_lock() else {
+                drop(runtime);
+                drop(self.states.spell_states.lock().await);
+                continue;
+            };
+            if !needs_objects {
+                return (runtime, states, None);
+            }
+            if let Ok(objects) = self.door.try_lock() {
+                return (runtime, states, Some(objects));
+            }
+            // Preserve the owner lock order while waiting outside the Channel turn.
+            drop(states);
+            drop(runtime);
+            drop(self.door.lock().await);
+        }
+    }
+
     /// The lane comes first, so an attempt parked in `unresolved` is resolved before the marker
     /// is read.
     pub(in crate::gameplay_transport) async fn reconcile_pending_parameters_for_control_loss<
@@ -961,7 +1001,10 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         access: &A,
         lane: Option<&mut SpellLanePermit>,
     ) -> ParameterCastDispatch {
-        use super::super::spell_access_facts::load_owned_cast_facts_in_transaction;
+        use super::super::spell_access_facts::{
+            load_owned_cast_facts_in_transaction, qualify_owned_cast_read,
+            read_owned_cast_facts_in_transaction,
+        };
         use crate::durability::fresh_admission::FreshAdmissionStore;
         use crate::foundation::{CommandId, GameSessionState};
         let Some((spell, active_spell)) = self.spells.source_indexed(intent.intent.spell) else {
@@ -1044,8 +1087,16 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 &mut acquired
             }
         };
-        let mut runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
+        let find_fiend = is_find_fiend(spell);
+        let (mut runtime, mut states) = if find_fiend {
+            let (runtime, states, _) = self.lock_fiend_cast_owners(false).await;
+            (runtime, states)
+        } else {
+            (
+                self.runtime.lock().await,
+                self.states.spell_states.lock().await,
+            )
+        };
         if runtime.player_control_facts(actor, session).is_err()
             || runtime.owner_fence().is_err()
             || runtime.content_pin().server_artifact_digest() != content.source_digest()
@@ -1094,6 +1145,17 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             Ok(None) => (),
             Err(_) => return rejected(),
         }
+        let fiend_caster = if find_fiend {
+            let (Ok(position), Some(state)) = (
+                runtime.read_actor_position(actor),
+                states.get(&runtime, actor, session),
+            ) else {
+                return rejected();
+            };
+            Some((position, state.clone()))
+        } else {
+            None
+        };
         // The marker (§1.4) stays for the whole pass; the pass holds the attempt itself.
         let retained = match states
             .pending_parameters
@@ -1156,7 +1218,16 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         // await. Deadline cancellation cannot discard the original occurrence:
         // before the commit window it stays in the context, after it the window
         // parks it in the lane.
-        let mut context = (self, access, writer, Some((runtime, states)));
+        // Release Find Fiend's owners during durable reads. The caster is checked
+        // against its snapshot before sampling the live fiend and reserving the cast.
+        let guards = if find_fiend {
+            drop(states);
+            drop(runtime);
+            None
+        } else {
+            Some((runtime, states))
+        };
+        let mut context = (self, access, writer, guards);
         let result=pass.run_with_context(&mut context,move|holder,deadline,ctx|Box::pin(async move{
             let (owner,access,writer,guards)=ctx;
             let (permit,pending)=writer.parts();
@@ -1170,35 +1241,87 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             let mut tx=items::begin_spell_owner_transaction(holder,deadline).await?;
             let authority=items::assert_spell_item_authority_in_transaction(&mut tx,permit,owner.root,owner.character,
                 owner.holder,&item_fence,command,content.source_digest()).await.map_err(|_|DurabilityError::Unavailable)?;
-            // S (§1.1): the guarded span, through the staged installation and the verdict.
+            let fiend_io = if find_fiend {
+                let read = read_owned_cast_facts_in_transaction(&mut tx,owner.root,owner.character,
+                    owner.holder,&item_fence,command,active).await.map_err(|_|DurabilityError::Unavailable)?;
+                let (definition, original_fence) = match pending.as_ref() {
+                    Some(attempt) => (attempt.definition.clone(), attempt.fence),
+                    None => (parameter_definition(spell).ok_or(DurabilityError::Unavailable)?, fence),
+                };
+                let history = crate::durability::spell_parameter_result::read_parameter_result_in_transaction(
+                    &mut tx,&authority,&definition,&intent).await.map_err(|_|DurabilityError::Unavailable)?;
+                let reconnect = crate::durability::admission_journal::spell_reconnect::prove_pending_spell_reconnect(
+                    &mut tx,&authority,&original_fence,&item_fence).await?;
+                Some((read, history, reconnect))
+            } else {
+                None
+            };
+            let mut fiend_guards = if find_fiend {
+                Some(owner.lock_fiend_cast_owners(pending.is_none()).await)
+            } else {
+                None
+            };
+            // S (§1.1): qualify live owner facts and reserve the staged installation.
             let verdict={
-                let (runtime,states)=match guards.as_mut(){
-                    Some((runtime,states))=>(&mut **runtime,&mut **states),
-                    None=>return Err(DurabilityError::Unavailable),
+                let (runtime,states,fiend_objects)=match (fiend_guards.as_mut(),guards.as_mut()){
+                    (Some((runtime,states,objects)),_)=>(&mut **runtime,&mut **states,Some(objects)),
+                    (None,Some((runtime,states)))=>(&mut **runtime,&mut **states,None),
+                    (None,None)=>return Err(DurabilityError::Unavailable),
                 };
                 let state=states.get(runtime,actor,session).ok_or(DurabilityError::Unavailable)?;
-                let owned=load_owned_cast_facts_in_transaction(&mut tx,owner.root,owner.character,owner.holder,&item_fence,
-                    command,runtime,actor,state,active,*access,owner.owner_now().get()).await.map_err(|_|DurabilityError::Unavailable)?;
+                let owned=if let Some((read,_,_))=&fiend_io {
+                    let (position, before) = fiend_caster.as_ref().ok_or(DurabilityError::Unavailable)?;
+                    if state != before || runtime.read_actor_position(actor).ok().as_ref() != Some(position) {
+                        return Err(DurabilityError::Unavailable);
+                    }
+                    runtime.owner_fence().map_err(|_|DurabilityError::Unavailable)?;
+                    qualify_owned_cast_read(read,command,&item_fence,runtime,actor,state,active,
+                        *access,owner.owner_now().get()).map_err(|_|DurabilityError::Unavailable)?
+                } else {
+                    load_owned_cast_facts_in_transaction(&mut tx,owner.root,owner.character,owner.holder,&item_fence,
+                        command,runtime,actor,state,active,*access,owner.owner_now().get()).await.map_err(|_|DurabilityError::Unavailable)?
+                };
                 if pending.is_none(){
-                    let identity=&spell.authored.as_ref().ok_or(DurabilityError::Unavailable)?.header.identity;
-                    let definition=crate::durability::item_mint::TypedDefinitionRef{family:"Spell".into(),production_key:identity.key.clone(),revision_ref:identity.revision.clone()};
-                    if let Some(history)=crate::durability::spell_parameter_result::read_parameter_result_in_transaction(&mut tx,&authority,&definition,&intent).await.map_err(|_|DurabilityError::Unavailable)?{
+                    let loaded;
+                    let history=if let Some((_,history,_))=&fiend_io {
+                        history.as_ref()
+                    } else {
+                        let definition=parameter_definition(spell).ok_or(DurabilityError::Unavailable)?;
+                        loaded=crate::durability::spell_parameter_result::read_parameter_result_in_transaction(&mut tx,&authority,&definition,&intent).await.map_err(|_|DurabilityError::Unavailable)?;
+                        loaded.as_ref()
+                    };
+                    if let Some(history)=history{
                         if !history.historical() || history.cost_transaction().is_some(){return Err(DurabilityError::Unavailable)}
                         let result=history.result().map_err(|_|DurabilityError::InvalidStoredState)?;
                         return Ok(ParameterCastDispatch{cast:NativeCastDispatch::Outcome(SpellCastOutcome{disposition:result.disposition,vitals:None}),result:Some(result)})
                     }
-                    let objects=owner.door.lock().await;
-                    let prepared=match prepare_parameter(&mut tx,&authority,&FreshAdmissionStore::from_root(owner.root.clone()),runtime,states,room,&objects,content,owned.clone(),
+                    let locked_objects;
+                    let objects=if let Some(objects)=fiend_objects {
+                        objects.as_deref().ok_or(DurabilityError::Unavailable)?
+                    } else {
+                        locked_objects=owner.door.lock().await;
+                        &*locked_objects
+                    };
+                    // Find Fiend's preparation reads only the live owner and the qualified
+                    // tile. The other parameter callbacks can need transaction-bound I/O.
+                    let prepared=match prepare_parameter(&mut tx,&authority,&FreshAdmissionStore::from_root(owner.root.clone()),runtime,states,room,objects,content,owned.clone(),
                         spell,intent.clone(),fence,command,owner.owner_now()).await{
                         Ok(p)=>p,Err(disposition)=>return Ok(ParameterCastDispatch{cast:NativeCastDispatch::Outcome(SpellCastOutcome{disposition,vitals:None}),result:None}),
                     };
                     *pending=Some(prepared);
                 }
                 let attempt=pending.as_mut().ok_or(DurabilityError::Unavailable)?;
-                let reconnect=crate::durability::admission_journal::spell_reconnect::prove_pending_spell_reconnect(&mut tx,&authority,&attempt.fence,&item_fence).await?;
+                let loaded_reconnect;
+                let reconnect=match &fiend_io {
+                    Some((_,_,reconnect))=>reconnect.as_ref(),
+                    None=>{
+                        loaded_reconnect=crate::durability::admission_journal::spell_reconnect::prove_pending_spell_reconnect(&mut tx,&authority,&attempt.fence,&item_fence).await?;
+                        loaded_reconnect.as_ref()
+                    }
+                };
                 if states.get(runtime,actor,session)!=Some(&attempt.before)
                     || runtime.read_actor_position(actor).map_err(|_|DurabilityError::Unavailable)?!=attempt.position
-                    || !current_facts_match(attempt,&owned,reconnect.as_ref())
+                    || !current_facts_match(attempt,&owned,reconnect)
                     || attempt.fence.character_lease_generation!=fence.character_lease_generation {
                     return Err(DurabilityError::Unavailable);
                 }
@@ -1206,7 +1329,10 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     installation.player.validate_current(runtime,states).map_err(|_|DurabilityError::Unavailable)?;
                     runtime.reserve_spell_batch(&mut installation.physical).map_err(|_|DurabilityError::Unavailable)?;
                 }
-                let existing=crate::durability::spell_parameter_result::read_parameter_result_in_transaction(&mut tx,&authority,&attempt.definition,&attempt.intent).await.map_err(|_|DurabilityError::Unavailable)?;
+                let existing=match fiend_io {
+                    Some((_,history,_))=>history,
+                    None=>crate::durability::spell_parameter_result::read_parameter_result_in_transaction(&mut tx,&authority,&attempt.definition,&attempt.intent).await.map_err(|_|DurabilityError::Unavailable)?,
+                };
                 if let Some(record)=&existing
                     && record.bytes()!=attempt.result_bytes.as_slice(){return Err(DurabilityError::InvalidStoredState)}
                 if existing.is_none()
@@ -1223,6 +1349,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     .map_err(|_|items::SpellItemError::Rejected(PARAMETER_NEW_GRANT_REFUSED))
             };
             // Release after S: the COMMIT and the post-commit transaction hold only the lane.
+            drop(fiend_guards);
             *guards=None;
             let attempt=pending.as_ref().ok_or(DurabilityError::Unavailable)?;
             let private_result=attempt.result.clone();
