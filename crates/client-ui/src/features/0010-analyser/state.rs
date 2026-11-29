@@ -34,6 +34,7 @@ pub struct Panel {
     pub raw_xp_chart: Series,
     pub gold_chart: Series,
     pub loot_gold_window: measurements::LootWindow,
+    pub omitted_loot_window: measurements::LootWindow,
     pub damage_chart: Series,
     pub healing_chart: Series,
     pub received_chart: Series,

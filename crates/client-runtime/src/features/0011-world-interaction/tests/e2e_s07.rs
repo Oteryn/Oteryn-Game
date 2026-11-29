@@ -113,7 +113,7 @@ async fn exchange() -> Result<(), BoxError> {
     let peer = tokio::spawn({
         let intent = intent.clone();
         async move {
-            admit_peer(&mut server).await?;
+            admit_peer(&mut server, None).await?;
             for (index, (reply, status)) in script.iter().enumerate() {
                 let command_id = 7 + index as u64;
                 let mut command = vec![8, command_id as u8];
@@ -186,7 +186,121 @@ async fn exchange() -> Result<(), BoxError> {
     peer
 }
 
-async fn admit_peer(stream: &mut DuplexStream) -> Result<(), BoxError> {
+#[test]
+fn party_entity_use_survives_a_teammate_step_before_send() -> Result<(), BoxError> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(exchange_moving_teammate())
+        })?
+        .join()
+        .map_err(|_| "party entity use test panicked")?
+}
+
+async fn exchange_moving_teammate() -> Result<(), BoxError> {
+    use oteryn_session::{
+        EntityDetail, EntityKind, StepDirection, WorldSpatialEntitiesDelta, WorldSpatialEntity,
+        encode_world_spatial_entities_delta_with_item_handles,
+    };
+
+    let teammate = EntityRef {
+        identity: identity(11),
+        generation: 1,
+    };
+    let moved = ActorPosition {
+        y: SPOT.y + 1,
+        ..SPOT
+    };
+    let (client, mut server) = tokio::io::duplex(16 * 1024);
+    let (captured, capture) = tokio::sync::oneshot::channel();
+    let peer = tokio::spawn(async move {
+        admit_peer(&mut server, Some(teammate)).await?;
+        capture.await?;
+        let delta =
+            encode_world_spatial_entities_delta_with_item_handles(&WorldSpatialEntitiesDelta {
+                content_generation: [0x11; 32],
+                actor_position: ActorPosition {
+                    x: SPOT.x + 1,
+                    ..SPOT
+                },
+                enter: vec![],
+                update: vec![WorldSpatialEntity {
+                    entity: teammate,
+                    kind: EntityKind::Player,
+                    position: moved,
+                    detail: EntityDetail::Actor {
+                        direction: StepDirection::South,
+                        appearance_ref: 1,
+                        health_percent: 100,
+                    },
+                    display_name: None,
+                    motion: None,
+                }],
+                leave: vec![],
+            })
+            .map_err(|error| format!("{error:?}"))?;
+        let mut state_delta = vec![8, 1, 16, 5, 24, 6, 32, 2];
+        bytes(&mut state_delta, 5, &delta);
+        write_frame(&mut server, &envelope(9, 1, 41, &state_delta)).await?;
+        let payload = use_with_payload(ItemHandle::MIN, &Target::Creature(teammate))
+            .map_err(|error| format!("{error:?}"))?;
+        let mut command = vec![8, 7];
+        scalar(&mut command, 2, 2);
+        bytes(&mut command, 4, &payload);
+        assert_eq!(read_frame(&mut server).await?, envelope(7, 1, 0, &command));
+        write_frame(
+            &mut server,
+            &answer(42, 7, CommandStatus::Accepted, &[8, 1]),
+        )
+        .await?;
+        Ok::<_, BoxError>(())
+    });
+    let mut session = Session::admit(
+        client,
+        Admission {
+            appearance_items: None,
+            schema_revision: 1,
+            character_id: CharacterId::decode(&identity(4))?,
+            admission_material: b"grant",
+            client_build_id: "s07-bed-session-test",
+            supported_capabilities: CLIENT_SUPPORTED_CAPABILITIES,
+            deadline: Duration::from_secs(5),
+        },
+    )
+    .await?;
+    let target_position = |session: &Session<_>| {
+        session
+            .world_entities()
+            .and_then(|entities| entities.get(&teammate))
+            .map(|entity| entity.position)
+    };
+    assert_eq!(target_position(&session), Some(SPOT));
+    let command = Command {
+        target: Target::Creature(teammate),
+        action: Action::UseOn(ItemHandle::MIN),
+        selection: None,
+    };
+    captured.send(()).map_err(|()| "test peer closed")?;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while target_position(&session) != Some(moved) {
+            session.service_liveness(Duration::from_millis(5)).await?;
+        }
+        Ok::<_, oteryn_session::SessionError>(())
+    })
+    .await??;
+    let feedback =
+        tokio::time::timeout(Duration::from_secs(5), send(&mut session, &command)).await??;
+    assert_eq!(feedback, "Use with: completed");
+    peer.await?
+}
+
+async fn admit_peer(
+    stream: &mut DuplexStream,
+    teammate: Option<EntityRef>,
+) -> Result<(), BoxError> {
     let mut bootstrap = vec![8, 1, 16, 1, 24, 1];
     for &capability in CLIENT_SUPPORTED_CAPABILITIES {
         scalar(&mut bootstrap, 4, u64::from(capability));
@@ -214,6 +328,18 @@ async fn admit_peer(stream: &mut DuplexStream) -> Result<(), BoxError> {
     bytes(&mut entities, 2, &position(at));
     bytes(&mut entities, 3, &own_identity);
     bytes(&mut entities, 4, &actor(1, own_identity, 1, at));
+    if let Some(teammate) = teammate {
+        bytes(
+            &mut entities,
+            4,
+            &actor(
+                1,
+                teammate.identity,
+                teammate.generation,
+                (SPOT.x, SPOT.y, SPOT.floor.into()),
+            ),
+        );
+    }
     let mut bed = Vec::new();
     scalar(&mut bed, 1, 4);
     bytes(&mut bed, 2, &identity(10));

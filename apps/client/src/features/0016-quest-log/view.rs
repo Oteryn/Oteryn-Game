@@ -100,6 +100,25 @@ impl crate::play::Outbox {
     ) {
         self.quest_initialize(state);
     }
+
+    pub(crate) fn bevy_journal_auto_track_fixture(
+        &self,
+        list: &[oteryn_client_runtime::quest_log::QuestListEntry],
+        line: &oteryn_client_runtime::quest_log::QuestLine,
+    ) -> bool {
+        use oteryn_client_ui::quest_log::{QuestLogQuery, tracker_query};
+        use std::time::{Duration, Instant};
+
+        let panel = &mut lock(&self.0).quest;
+        panel.tracker.auto_add = true;
+        panel.tracker.observe(list);
+        let sent = tracker_query(panel, Instant::now() - Duration::from_secs(1));
+        panel.tracker.auto_add = false;
+        panel.tracker.confirm(std::slice::from_ref(line));
+        sent == Some(QuestLogQuery::Track {
+            quest_indexes: vec![line.quest_index],
+        })
+    }
 }
 #[cfg(all(test, bevy_shell))]
 impl crate::play::Outbox {

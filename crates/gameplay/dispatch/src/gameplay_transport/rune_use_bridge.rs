@@ -19,6 +19,7 @@ use super::item_view::{ItemKey, SessionItemView};
 use super::world_spatial::SessionVisibility;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef};
 use crate::spell::SpellDefinition;
+use oteryn_gameplay_spell_rules::dispatch_plans::rune_use::{direct_rune, player_support_rune};
 use oteryn_protocol_oteryn::actor_spell::{
     SpellCastDisposition, SpellCastIntent, SpellTarget, SpellTargetPosition,
 };
@@ -65,6 +66,20 @@ pub struct LegacyRuneUse {
 }
 
 impl LegacyRuneUse {
+    pub(super) fn targets_player(&self, runtime: &ChannelRuntimeV1, selected: u64) -> bool {
+        self.original
+            .use_with
+            .zip(self.creature)
+            .is_some_and(|(wanted, resolved)| {
+                wanted == resolved
+                    && runtime.visible_entities().players.iter().any(|player| {
+                        u64::from(player.actor.actor_local_id()) == selected
+                            && player.actor.placement_identity() == resolved.identity
+                            && player.generation == resolved.generation
+                    })
+            })
+    }
+
     pub(super) fn binding(
         &self,
     ) -> Result<Vec<u8>, oteryn_protocol_oteryn::world_object::WorldObjectError> {
@@ -172,6 +187,7 @@ fn target(
         spell.carrier,
         crate::spell::Carrier::Rune { item: 3152, .. }
     );
+    let heals_player = original.use_with.is_some() && player_support_rune(spell);
     let entity = |a: ExactActorRef| {
         entities
             .creatures
@@ -185,7 +201,8 @@ fn target(
                 (matches!(
                     spell.carrier,
                     crate::spell::Carrier::Rune { item: 3165, .. }
-                ) || (intense_healing && a == actor))
+                ) || heals_player
+                    || (intense_healing && a == actor))
                     .then(|| entities.players.iter().find(|p| p.actor == a))
                     .flatten()
                     .map(|p| EntityRef {
@@ -371,8 +388,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let spell = policy
                 .and_then(|p| p.record().production_binding.external_id.parse().ok())
                 .and_then(|id| self.spells.rune(id));
+            let entity_healing =
+                intent.use_with.is_some() && spell.is_some_and(player_support_rune);
             let Some(spell) = spell.filter(|s| {
-                oteryn_gameplay_spell_rules::dispatch_plans::rune_use::direct_rune(s)
+                direct_rune(s)
+                    || entity_healing
                     || matches!(
                         s.carrier,
                         crate::spell::Carrier::Rune {
@@ -396,6 +416,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Some(outcome(UseDisposition::NothingToUse));
             };
             if !field_runes
+                && !entity_healing
                 && !matches!(
                     spell.carrier,
                     crate::spell::Carrier::Rune {

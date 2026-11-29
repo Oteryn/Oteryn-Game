@@ -108,7 +108,7 @@ impl crate::play::PlayView {
         expected: &PartyPanel,
         handle: u64,
     ) -> bool {
-        use oteryn_client_runtime::world_interaction::{Selection, Target};
+        use oteryn_client_runtime::world_interaction::Target;
 
         let mut mailbox = lock(&link.mailbox);
         if mailbox.world_context.pending
@@ -128,17 +128,14 @@ impl crate::play::PlayView {
             .and_then(|state| state.members.iter().find(|member| member.handle == handle))
             .and_then(|member| member.list.iter().find(|row| !row.summon));
         if let Some(row) = row
-            && let Some(position) = self.context_creature_position(row.entity)
+            && self.context_creature_position(row.entity).is_some()
         {
             PlayLink::submit_use_with(
                 &mut mailbox,
                 &link.commands,
                 source,
                 Target::Creature(row.entity),
-                Some(Selection {
-                    position,
-                    binding: None,
-                }),
+                None,
             );
         } else {
             mailbox

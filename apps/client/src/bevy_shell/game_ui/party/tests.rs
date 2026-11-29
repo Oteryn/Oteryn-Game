@@ -171,13 +171,13 @@ fn command(
 
 #[test]
 fn rune_crosshair_uses_the_clicked_party_member_entity() -> Result {
+    use bevy::a11y::AccessibilityNode;
     use bevy::picking::{
         backend::HitData,
         events::{Pointer, PointerClick, PointerPress, PointerRelease},
         pointer::{Location, PointerButton, PointerId},
     };
-    use bevy::ui_widgets::Button;
-    use oteryn_client_runtime::world_interaction::{Action, Command, Selection, Target};
+    use oteryn_client_runtime::world_interaction::{Action, Command, Target};
     use oteryn_client_ui::world_interaction::menu::Menu;
     use oteryn_session::{
         ActorPosition, CharacterInventory, EntityDetail, EntityDisplayName, EntityKind, ItemEntry,
@@ -224,10 +224,10 @@ fn rune_crosshair_uses_the_clicked_party_member_entity() -> Result {
     }
     let target = players[1].entity;
     let rune = ItemEntry {
-        // Sudden Death Rune, as identified by the client spell archive.
-        appearance_id: 3155,
+        // Ultimate Healing Rune, as identified by the client spell archive.
+        appearance_id: 3160,
         handle: 12.try_into()?,
-        item_definition_ref: 3155.try_into()?,
+        item_definition_ref: 3160.try_into()?,
         count: 1.try_into()?,
         sub_type: 0,
     };
@@ -253,7 +253,7 @@ fn rune_crosshair_uses_the_clicked_party_member_entity() -> Result {
     app.update();
     let row = app
         .world_mut()
-        .query::<(Entity, &Name, &Control, &Button)>()
+        .query::<(Entity, &Name, &Control, &AccessibilityNode)>()
         .iter(app.world())
         .find_map(|(entity, name, control, _)| {
             (name.as_str() == "party.combat-row" && matches!(control.kind, Kind::Member(2)))
@@ -273,12 +273,9 @@ fn rune_crosshair_uses_the_clicked_party_member_entity() -> Result {
     let expected = Command {
         action: Action::UseOn(rune.handle),
         target: Target::Creature(target),
-        selection: Some(Selection {
-            position,
-            binding: None,
-        }),
+        selection: None,
     };
-    let click_row = |app: &mut App| {
+    let click_row = |app: &mut App, button| {
         let pointer = Pointer::new(
             PointerId::Mouse,
             Location {
@@ -293,7 +290,7 @@ fn rune_crosshair_uses_the_clicked_party_member_entity() -> Result {
         app.world_mut().trigger(PointerPress {
             entity: row,
             pointer: pointer.clone(),
-            button: PointerButton::Primary,
+            button,
             hit: hit.clone(),
             count: 1,
         });
@@ -301,7 +298,7 @@ fn rune_crosshair_uses_the_clicked_party_member_entity() -> Result {
         app.world_mut().trigger(PointerClick {
             entity: row,
             pointer: pointer.clone(),
-            button: PointerButton::Primary,
+            button,
             hit: hit.clone(),
             duration: std::time::Duration::ZERO,
             count: 1,
@@ -309,22 +306,38 @@ fn rune_crosshair_uses_the_clicked_party_member_entity() -> Result {
         app.world_mut().trigger(PointerRelease {
             entity: row,
             pointer,
-            button: PointerButton::Primary,
+            button,
             hit,
         });
         app.world_mut().flush();
     };
-    click_row(&mut app);
+    click_row(&mut app, PointerButton::Secondary);
+    assert!(
+        commands.try_recv().is_err(),
+        "secondary click must never submit a rune"
+    );
+    let owner = app.world().non_send::<HostOwner>();
+    let link = &owner.play.as_ref().ok_or("play")?.link;
+    assert!(!link.use_with_armed());
+    assert_eq!(link.party_panel().selected_member, None);
+    let play = owner.play.as_ref().ok_or("play")?;
+    assert!(
+        play.view
+            .world_context_choose(&play.link, &menu, Action::UseRune)
+    );
+    assert!(play.link.use_with_armed());
+    click_row(&mut app, PointerButton::Primary);
     assert!(
         matches!(commands.try_recv(), Ok(PlayCommand::WorldContext(command)) if command == expected),
         "the rendered member row must send a use-on command for its exact entity"
     );
-    click_row(&mut app);
+    click_row(&mut app, PointerButton::Primary);
     assert!(commands.try_recv().is_err());
     let owner = app.world().non_send::<HostOwner>();
     let link = &owner.play.as_ref().ok_or("play")?.link;
     assert!(!link.use_with_armed());
     assert_eq!(link.party_panel().selected_member, None);
+
     Ok(())
 }
 

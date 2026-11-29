@@ -447,6 +447,9 @@ async fn prepare_spatial(
                 .map(|c| c.actor)
                 .or_else(|| {
                     (held_target_profile
+                        || oteryn_gameplay_spell_rules::dispatch_plans::rune_use::ultimate_healing(
+                            spell,
+                        )
                         || matches!(
                             spell.carrier,
                             crate::spell::Carrier::Rune { item: 3165, .. }
@@ -913,8 +916,15 @@ fn prepare_payment(
         now.get(),
     )
     .map_err(|_| SpellCastDisposition::Rejected)?;
+    let rune_player_target =
+        oteryn_gameplay_spell_rules::dispatch_plans::rune_use::ultimate_healing(spell)
+            && legacy
+                .zip(operational.target.as_ref())
+                .is_some_and(|(use_with, target)| {
+                    use_with.targets_player(runtime, target.creature)
+                });
     let prepare_paid = |draw: &mut dyn FnMut(i64, i64) -> i64| {
-        let mut paid = crate::spell::cast::prepare_ordinary_owner_cast_with_wheel(
+        let mut paid = crate::spell::cast::prepare_ordinary_owner_cast_with_target(
             book,
             before,
             spell,
@@ -930,6 +940,7 @@ fn prepare_payment(
                 .map(|_| (world as &dyn ChainWorld, chain_start)),
             draw,
             wheel,
+            rune_player_target,
         )?;
         item_spell_augments::cooldown(owned, spell, &mut paid.next, &mut paid.anchor, now)?;
         paid.resolution.cooldowns = paid.next.cooldowns.clone();

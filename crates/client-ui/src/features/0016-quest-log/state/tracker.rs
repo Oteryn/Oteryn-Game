@@ -18,11 +18,12 @@ pub struct QuestTracker {
     pub search: String,
     seen: Option<BTreeSet<u32>>,
     added: BTreeSet<u32>,
+    auto_tracked: BTreeSet<u32>,
     next_poll: Option<Instant>,
     next_change: Option<Instant>,
     attempted: Option<(u64, Vec<u32>)>,
     generation: u64,
-    awaiting: Option<Vec<u32>>,
+    awaiting: Option<(Vec<u32>, Vec<u32>)>,
     needs_fresh_list: bool,
 }
 impl QuestTracker {
@@ -31,7 +32,7 @@ impl QuestTracker {
     }
     /// Refresh command membership after resync, retaining the discovery baseline.
     pub fn reconcile(&mut self) {
-        self.awaiting = None;
+        self.command_failed();
         self.attempted = None;
         self.next_poll = None;
         self.needs_fresh_list = true;
@@ -41,7 +42,8 @@ impl QuestTracker {
     pub fn confirm(&mut self, tracked: &[QuestLine]) {
         let confirmed: Vec<_> = tracked.iter().map(|q| q.quest_index).collect();
         self.added.retain(|id| !confirmed.contains(id));
-        if self.awaiting.as_ref().is_some_and(|expected| {
+        self.auto_tracked.retain(|id| confirmed.contains(id));
+        if let Some((_, additions)) = self.awaiting.take_if(|(expected, _)| {
             *expected == confirmed
                 || self.seen.as_ref().is_some_and(|seen| {
                     expected
@@ -52,7 +54,8 @@ impl QuestTracker {
                         == confirmed
                 })
         }) {
-            self.awaiting = None;
+            self.auto_tracked
+                .extend(additions.into_iter().filter(|id| confirmed.contains(id)));
         }
     }
     pub fn command_failed(&mut self) {
@@ -106,7 +109,7 @@ pub fn tracker_query(panel: &mut QuestPanel, now: Instant) -> Option<QuestLogQue
         .log
         .tracked
         .iter()
-        .filter(|q| !t.auto_remove || !q.completed)
+        .filter(|q| !(t.auto_remove && q.completed && t.auto_tracked.contains(&q.quest_index)))
         .map(|q| q.quest_index)
         .collect();
     for id in &t.added {
@@ -123,7 +126,12 @@ pub fn tracker_query(panel: &mut QuestPanel, now: Instant) -> Option<QuestLogQue
         && t.attempted.as_ref() != Some(&attempt)
         && t.next_change.is_none_or(|at| now >= at)
     {
-        t.awaiting = Some(desired.clone());
+        let additions = desired
+            .iter()
+            .copied()
+            .filter(|id| !confirmed.contains(id))
+            .collect();
+        t.awaiting = Some((desired.clone(), additions));
         t.attempted = Some(attempt);
         t.next_change = Some(now + Duration::from_secs(1));
         return Some(QuestLogQuery::Track {

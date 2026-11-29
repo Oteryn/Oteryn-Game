@@ -7,7 +7,12 @@ use super::{
     modal::ModalGuard,
 };
 use crate::play::feature_0042_party::view::PartyViewAction;
-use bevy::{prelude::*, ui_widgets::Activate};
+use bevy::{
+    picking::{events::PointerClick, pointer::PointerButton},
+    prelude::*,
+    ui::InteractionDisabled,
+    ui_widgets::Activate,
+};
 use oteryn_client_ui::party::{Intent, PartyPanel};
 use oteryn_client_ui_bevy as source;
 use oteryn_renderer::TileCoord;
@@ -189,6 +194,44 @@ fn project(
     );
     state.root = Some(root);
 }
+fn member_click(
+    mut event: On<PointerClick>,
+    controls: Query<(&Control, Has<InteractionDisabled>)>,
+    mut owner: NonSendMut<HostOwner>,
+    state: Res<State>,
+    guard: ModalGuard,
+    mut commands: Commands,
+) {
+    event.propagate(false);
+    let Ok((control, disabled)) = controls.get(event.entity) else {
+        return;
+    };
+    if !guard.allows(event.entity)
+        || !available(&owner)
+        || control.generation != owner.generation()
+        || control.serial != state.serial
+    {
+        return;
+    }
+    let (Kind::Member(handle), Some(panel), Some(play)) =
+        (control.kind, &state.snapshot, &mut owner.play)
+    else {
+        return;
+    };
+    match event.button {
+        PointerButton::Secondary => {
+            play.view.secondary_click_cancels_targeting(&play.link);
+        }
+        PointerButton::Primary
+            if !disabled && !play.view.party_member_use_with(&play.link, panel, handle) =>
+        {
+            commands.trigger(Activate {
+                entity: event.entity,
+            });
+        }
+        _ => {}
+    }
+}
 fn activate(
     event: On<Activate>,
     controls: Query<&Control>,
@@ -228,12 +271,7 @@ fn activate(
         }
         Kind::Close => return,
         Kind::Refresh => PartyViewAction::Request(Intent::Refresh),
-        Kind::Member(handle) => {
-            if play.view.party_member_use_with(&play.link, panel, handle) {
-                return;
-            }
-            PartyViewAction::Member(handle)
-        }
+        Kind::Member(handle) => PartyViewAction::Member(handle),
         Kind::Invitation(handle) => PartyViewAction::Invitation(handle),
         Kind::Join => PartyViewAction::Request(Intent::Join),
         Kind::Revoke(entity) => {

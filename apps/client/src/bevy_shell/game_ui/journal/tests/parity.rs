@@ -155,7 +155,12 @@ fn tracker_automation(remove: bool) -> Result {
     };
     let mut list = vec![old];
     if remove {
+        let mut baseline = snapshot.clone();
+        baseline.list.clone_from(&list);
+        baseline.log.view = Some(QuestLogView::List(list.clone()));
+        outbox.bevy_journal_quest_state(baseline);
         list.push(entry);
+        assert!(outbox.bevy_journal_auto_track_fixture(&list, &line));
         snapshot.log.tracked.push(line.clone());
     }
     snapshot.list.clone_from(&list);

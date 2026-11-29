@@ -87,6 +87,9 @@ fn apply_facts(panel: &mut Panel, facts: &[AnalyserFact], seconds: u64) {
                     ) {
                         row.loot_window.add(seconds, u64::from(item.count.get()));
                     } else {
+                        panel
+                            .omitted_loot_window
+                            .add(seconds, u64::from(item.count.get()));
                         panel.omitted_items = panel
                             .omitted_items
                             .saturating_add(u64::from(item.count.get()));

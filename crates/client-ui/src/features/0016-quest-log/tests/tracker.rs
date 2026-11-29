@@ -48,9 +48,23 @@ fn auto_tracking_baselines_old_quests_and_waits_for_server_confirmation() {
 fn completed_removal_and_tracker_filters_preserve_authoritative_lines() {
     let mut p = QuestPanel::default();
     p.state.selected = true;
-    p.state.log.tracked = vec![line(1, true), line(2, false)];
-    p.tracker.auto_remove = true;
     let now = Instant::now();
+    p.tracker.auto_add = true;
+    p.tracker.auto_remove = true;
+    p.state.log.tracked = vec![line(2, false)];
+    p.tracker.observe(&[entry(2, false)]);
+    p.tracker.observe(&[entry(1, false), entry(2, false)]);
+    assert_eq!(
+        tracker_query(&mut p, now),
+        Some(QuestLogQuery::Track {
+            quest_indexes: vec![2, 1]
+        })
+    );
+    p.state.log.tracked.push(line(1, false));
+    p.tracker.confirm(&p.state.log.tracked);
+    p.state.log.tracked = vec![line(1, true), line(2, true)];
+    p.tracker.auto_add = false;
+    let now = now + Duration::from_secs(1);
     assert_eq!(
         tracker_query(&mut p, now),
         Some(QuestLogQuery::Track {
@@ -62,6 +76,7 @@ fn completed_removal_and_tracker_filters_preserve_authoritative_lines() {
         tracker_query(&mut p, now + Duration::from_secs(1)),
         Some(QuestLogQuery::ListOnly)
     );
+    p.state.log.tracked[1].completed = false;
     p.tracker.filter = TrackerFilter::Active;
     p.tracker.search = "KEY".into();
     assert_eq!(
