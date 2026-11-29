@@ -28,7 +28,7 @@ use tokio::io::AsyncRead;
 type MechanicLogoutReport = (Option<LogoutResult>, String, usize, bool);
 
 /// Indexed rows retain this entry point for mechanic assertions. Send one request.
-pub(super) async fn logout_retrying_busy(
+pub(in crate::qualification) async fn logout_retrying_busy(
     client: &mut DevClientSession,
 ) -> TestResult<MechanicLogoutReport> {
     mechanic_logout_once(async || Ok(client.session_mut().logout().await?)).await

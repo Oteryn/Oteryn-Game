@@ -12,7 +12,7 @@ mod full_e2ef3;
 mod general_stats;
 
 pub(super) mod harness_support;
-use harness_support::logout_retrying_busy;
+pub(super) use harness_support::logout_retrying_busy;
 
 #[path = "creature_sweep.rs"]
 mod creature_sweep;
