@@ -297,8 +297,9 @@ pub(super) async fn assert_saved_vip(
     .await?;
     let watcher = uuid_text(&clients.characters[0]);
     let peer = uuid_text(&clients.characters[1]);
-    let (entries, groups, memberships) = group.map_or(
+    let (entries, groups, memberships, consents) = group.map_or(
         (
+            serde_json::Value::Null,
             serde_json::Value::Null,
             serde_json::Value::Null,
             serde_json::Value::Null,
@@ -308,16 +309,11 @@ pub(super) async fn assert_saved_vip(
                 serde_json::json!([[peer, entry, "node-boot friend", 7, true]]),
                 serde_json::json!([[group, "Raid Team"]]),
                 serde_json::json!([[peer, group]]),
+                serde_json::json!([[watcher, peer, consent]]),
             )
         },
     );
-    let expected = serde_json::json!([
-        revision,
-        entries,
-        groups,
-        memberships,
-        [[watcher, peer, consent]]
-    ]);
+    let expected = serde_json::json!([revision, entries, groups, memberships, consents]);
     if saved != expected {
         return Err(format!("S04a durable VIP mismatch: {saved}").into());
     }
