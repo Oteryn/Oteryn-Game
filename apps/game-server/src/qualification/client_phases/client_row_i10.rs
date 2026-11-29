@@ -2,6 +2,7 @@
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::house_wrap as wrap;
+use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
@@ -42,6 +43,9 @@ async fn seed_auction(clients: &SeamClients<'_>) -> TestResult {
     let character = uuid_text(&clients.characters[0]);
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let mut tx = sqlx::Connection::begin(&mut database).await?;
+    evidence(&format!(
+        "FIXTURE row=I10.client house={HOUSE} auction={AUCTION} rent={rent} character={character}"
+    ));
     let property = sqlx::query(
         "INSERT INTO game_house_properties(world_id,house_key,kind,state,rent_gold,content_digest)
          SELECT world_id,$3,'private_house',2,$4,server_artifact_digest
@@ -76,13 +80,14 @@ async fn prepare(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
     );
     let mut client = connect_character(clients, 0xb0, 0).await?;
     let session = client.join_snapshot().game_session_id;
+    evidence("FIXTURE row=I10.client profile=house-i10-build level=20");
     request_fixture_control(
         uuid_text(session.as_bytes()),
         "--profile",
         "house-i10-build".into(),
     )
     .await?;
-    fixture_logout(&mut client).await?;
+    logout(&mut client, clients.url).await?;
     drop(client);
     let client = connect_character(clients, 0xb0, 0).await?;
     if client.join_snapshot().game_session_id == session {
@@ -100,45 +105,16 @@ async fn prepare(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
         return Err("step=fixture-admission observed=incorrect-level-20-vitals".into());
     }
     seed_auction(clients).await?;
+    evidence("FIXTURE row=I10.client profile=house-i10");
     request_fixture_control(
         uuid_text(client.join_snapshot().game_session_id.as_bytes()),
         "--profile",
         "house-i10".into(),
     )
     .await?;
+    evidence("FIXTURE row=I10.client item=2775 count=1");
     character_prep::grant_item(&client, 2775, 1).await?;
     Ok(client)
-}
-
-async fn walk_segment(client: &mut DevClientSession, to: TilePos) -> TestResult {
-    let target = oteryn_protocol_oteryn::world_spatial::ActorPosition {
-        x: i32::from(to.x),
-        y: i32::from(to.y),
-        floor: -i16::from(to.floor),
-    };
-    if client.world_spatial().actor_position == target {
-        return Ok(());
-    }
-    evidence(&format!(
-        "I10_CHECK step=walk-segment from={:?} target={target:?}",
-        client.world_spatial().actor_position
-    ));
-    let reply = client.session_mut().target_walk(target).await?;
-    if reply.status != CommandStatus::Accepted || reply.payload != [8, 1] {
-        return Err(format!("step=walk-once target={target:?} observed={reply:?}").into());
-    }
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(45);
-    while client.world_spatial().actor_position != target {
-        if tokio::time::Instant::now() >= deadline {
-            return Err(format!(
-                "step=walk-once target={target:?} observed={:?}",
-                client.world_spatial().actor_position
-            )
-            .into());
-        }
-        client.service_liveness(Duration::from_millis(50)).await?;
-    }
-    Ok(())
 }
 
 const ENTRANCE: TilePos = TilePos {
@@ -162,12 +138,35 @@ pub(super) async fn walk_to(
         .await?
         .ok_or_else(|| format!("I10 authored route to {target:?} is unavailable"))?;
     let mut at = start;
-    // The live target-walk command admits targets within 12 tiles.
-    for segment in path.chunks(8) {
-        for &direction in segment {
-            at = destination(world, at, direction).ok_or("I10 invalid authored route step")?;
+    for direction in path {
+        let expected =
+            destination(world, at, direction).ok_or("I10 invalid authored route step")?;
+        let reply = client.step(direction).await?;
+        use oteryn_protocol_oteryn::world_spatial::StepDisposition;
+        if reply.status != CommandStatus::Accepted || reply.disposition != StepDisposition::Moved {
+            evidence(&format!(
+                "I10_REFUSAL step=walk from={at:?} target={expected:?} reply={reply:?}"
+            ));
+            return Err(format!("I10 route step to {expected:?} refused: {reply:?}").into());
         }
-        walk_segment(client, at).await?;
+        let observed = reply
+            .world_spatial_delta
+            .as_ref()
+            .ok_or("I10 route step has no spatial delta")?;
+        if tile(observed.value.actor_position)? != expected
+            || tile(client.world_spatial().actor_position)? != expected
+        {
+            return Err(format!("I10 route step to {expected:?} diverged: {reply:?}").into());
+        }
+        at = expected;
+        if reply.step_wait_ms != 0 {
+            client
+                .service_liveness(Duration::from_millis(u64::from(reply.step_wait_ms)))
+                .await?;
+        }
+    }
+    if at != target {
+        return Err(format!("I10 route ended at {at:?}, expected {target:?}").into());
     }
     Ok(())
 }
@@ -336,7 +335,8 @@ async fn capture_refusal(
     key: &str,
     request: wrap::Request,
     expected: wrap::Refusal,
-) -> TestResult<String> {
+    digest: &mut Sha256,
+) -> TestResult {
     use std::io::Write as _;
     let session = client.join_snapshot().game_session_id;
     let position = custody_position(client)?;
@@ -354,6 +354,10 @@ async fn capture_refusal(
         )
         .await?;
     let reply = wrap::Reply::decode(&result.payload);
+    evidence(&format!(
+        "I10_REFUSAL step={key} command_id={} server_sequence={} status={:?} reply={reply:?}",
+        result.command_id, result.server_sequence, result.status,
+    ));
     if result.status != CommandStatus::Rejected || reply != Some(wrap::Reply::Refused(expected)) {
         return Err(format!(
             "I10 {key}: expected {expected:?}, got {:?} {reply:?}",
@@ -377,98 +381,51 @@ async fn capture_refusal(
         ("request.bin", bytes.as_slice()),
         ("exchange.txt", metadata.as_bytes()),
         ("status.bin", &(result.status as u32).to_be_bytes()),
-        ("bin", result.payload.as_slice()),
+        ("reply.bin", result.payload.as_slice()),
     ] {
-        let name = if suffix == "bin" {
-            format!("i10-{key}.bin")
-        } else {
-            format!("i10-{key}-{suffix}")
-        };
-        std::fs::File::create_new(directory.join(name))?.write_all(contents)?;
+        digest.update((contents.len() as u64).to_be_bytes());
+        digest.update(contents);
+        std::fs::File::create_new(directory.join(format!("i10-{key}-{suffix}")))?
+            .write_all(contents)?;
     }
-    Ok(result
-        .payload
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect())
+    Ok(())
 }
 
-pub(super) async fn fixture_logout(client: &mut DevClientSession) -> TestResult {
-    use oteryn_protocol_oteryn::logout::LogoutResult;
-    use std::io::{Read, Seek, SeekFrom};
-
-    let path = required("NODE_BOOT_CAST_EVIDENCE_LOG")?;
-    for attempt in 1..=3 {
-        let mut log = std::fs::File::open(&path)?;
-        log.seek(SeekFrom::End(0))?;
-        let session = client.join_snapshot().game_session_id;
-        let position = client.world_spatial().actor_position;
-        let inventory = client.inventory().cloned();
-        let vitals = client.actor_vitals().copied();
-        let reply = client.session_mut().logout().await?;
-        match reply.result {
-            Some(LogoutResult::Accepted) => return Ok(()),
-            Some(LogoutResult::Busy)
-                if attempt < 3
-                    && client.join_snapshot().game_session_id == session
-                    && client.world_spatial().actor_position == position
-                    && client.inventory() == inventory.as_ref()
-                    && client.actor_vitals() == vitals.as_ref() => {}
-            _ => {
-                return Err(format!("I10 fixture logout attempt={attempt} reply={reply:?}").into());
-            }
-        }
-
-        let mut lines = String::new();
-        log.read_to_string(&mut lines)?;
-        let busy: Vec<_> = lines
-            .lines()
-            .filter(|line| line.contains(" event=logout_busy "))
-            .collect();
-        let [summary, stage] = busy.as_slice() else {
-            return Err(format!(
-                "I10 fixture logout Busy without unique Server evidence: {reply:?}"
-            )
-            .into());
-        };
-        let summary_trace = summary
-            .split_whitespace()
-            .find(|field| field.starts_with("trace="));
-        if !summary.ends_with(" stage=release_retry_lifted")
-            || !stage.ends_with(" stage=release_offline_training")
-            || summary_trace.is_none()
-            || summary_trace
-                != stage
-                    .split_whitespace()
-                    .find(|field| field.starts_with("trace="))
-            || !stage
-                .split_whitespace()
-                .any(|field| field.starts_with("ts="))
-        {
-            return Err(format!(
-                "I10 fixture logout Busy at an unverified release stage: {reply:?}"
-            )
-            .into());
-        }
-        evidence(&format!(
-            "I10_FIXTURE logout=Retry attempt={attempt} reply={reply:?} {summary} | {stage}"
-        ));
-        client.service_liveness(Duration::from_millis(250)).await?;
-    }
-    Err("I10 fixture logout exhausted its attempt bound".into())
-}
-
-pub(super) async fn logout(client: &mut DevClientSession) -> TestResult {
+pub(super) async fn logout(client: &mut DevClientSession, url: &str) -> TestResult {
+    use sqlx::Connection;
+    let mut database = sqlx::PgConnection::connect(url).await?;
+    let session = client.join_snapshot().game_session_id;
     let reply = client.session_mut().logout().await?;
-    if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+    if reply.status != CommandStatus::Accepted
+        || reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
+    {
         return Err(format!("I10 asserted logout refused: {reply:?}").into());
+    }
+    let duplicates = client.take_duplicate_outcomes();
+    if !duplicates.is_empty() {
+        return Err(format!("I10 duplicate outcomes before logout: {duplicates:?}").into());
+    }
+    let released: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions
+         WHERE game_session_id=encode($1,'hex')::uuid AND session_state=3
+           AND current_transport_ref IS NULL)",
+    )
+    .bind(session.as_bytes().as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    if !released {
+        return Err(
+            format!("I10 logout acknowledged without observable release: {reply:?}").into(),
+        );
     }
     Ok(())
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
-    use std::io::Write as _;
     let directory = PathBuf::from(required("E2E_ALL_CAPTURE_DIR")?);
+    let directory = directory.join("i10");
+    std::fs::create_dir(&directory)?;
+    let mut digest = Sha256::new();
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?,
@@ -480,7 +437,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let account = character_prep::dedicated_character(clients, "NODE_BOOT_I10_ACCOUNT").await?;
     let scope = account.clients(clients);
     let mut prepared = prepare(&scope).await?;
-    fixture_logout(&mut prepared).await?;
+    logout(&mut prepared, scope.url).await?;
     drop(prepared);
 
     let mut client = connect_character(&scope, 0xb2, 0).await?;
@@ -492,15 +449,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         acl_revision: 0,
         position: [position.x, position.y, i32::from(position.floor)],
     };
-    let wrap = capture_refusal(
+    capture_refusal(
         &mut client,
         &directory,
         "wrap",
         request,
         wrap::Refusal::NotInHouse,
+        &mut digest,
     )
     .await?;
-    let unwrap = capture_refusal(
+    capture_refusal(
         &mut client,
         &directory,
         "unwrap",
@@ -509,6 +467,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             ..request
         },
         wrap::Refusal::NotInHouse,
+        &mut digest,
     )
     .await?;
 
@@ -524,7 +483,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if current.item != kit.item || current.expected_revision != revision {
         return Err("I10 catalogue did not expose the newly installed chair".into());
     }
-    let refusal = capture_refusal(
+    capture_refusal(
         &mut client,
         &directory,
         "refusal",
@@ -534,6 +493,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             ..current
         },
         wrap::Refusal::Stale,
+        &mut digest,
     )
     .await?;
     if catalogue(&mut client).await? != before_refusal {
@@ -541,7 +501,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     exit_house(&mut client).await?;
     let prior_session = client.join_snapshot().game_session_id;
-    logout(&mut client).await?;
+    logout(&mut client, clients.url).await?;
     drop(client);
     let mut fresh = connect_character(&scope, 0xb3, 0).await?;
     if fresh.join_snapshot().game_session_id == prior_session {
@@ -554,18 +514,37 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("I10 installed furniture or ACL changed across relog".into());
     }
-    logout(&mut fresh).await?;
-    std::fs::File::create_new(directory.join("i10-expected.txt"))?
-        .write_all(format!("wrap={wrap}\nunwrap={unwrap}\nrefusal={refusal}\n").as_bytes())?;
+    logout(&mut fresh, scope.url).await?;
+    let digest = digest
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    evidence(&format!(
+        "I10_CAPTURE directory={} digest={digest}",
+        directory.display()
+    ));
+    let replay_marker = format!("I10_REPLAY_CAPTURE_OK digest={digest}");
     let output = tokio::task::spawn_blocking(move || {
         std::process::Command::new(replay)
-            .arg("e2e_i10_replays_wrap_unwrap_and_stale_refusals")
+            .args([
+                "play::feature_0207_house_furniture_wrap::protocol::e2e_i10::e2e_i10_replays_wrap_unwrap_and_stale_refusals",
+                "--exact",
+                "--ignored",
+                "--nocapture",
+            ])
+            .env("NODE_BOOT_I10_CAPTURE_DIGEST", &digest)
             .env("E2E_ALL_CAPTURE_DIR", directory)
             .output()
     })
     .await??;
     let stdout = String::from_utf8(output.stdout)?;
-    if !output.status.success() || !stdout.contains("1 passed; 0 failed; 0 ignored") {
+    if !output.status.success()
+        || !stdout
+            .lines()
+            .any(|line| line.starts_with("test result: ok. 1 passed; 0 failed; 0 ignored;"))
+        || !stdout.lines().any(|line| line == replay_marker)
+    {
         return Err(format!(
             "I10 named replay failed: {stdout} {}",
             String::from_utf8_lossy(&output.stderr)

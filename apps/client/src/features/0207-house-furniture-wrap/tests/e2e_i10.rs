@@ -16,12 +16,6 @@ const PROBES: [(&str, Action, u64, Refusal); 3] = [
     ("refusal", Action::Wrap, 1, Refusal::Stale),
 ];
 
-fn hex(text: &str) -> Vec<u8> {
-    (0..text.len() / 2)
-        .filter_map(|at| u8::from_str_radix(text.get(at * 2..at * 2 + 2)?, 16).ok())
-        .collect()
-}
-
 fn decode_status(bytes: &[u8]) -> TestResult<CommandStatus> {
     match u32::from_be_bytes(bytes.try_into()?) {
         1 => Ok(CommandStatus::Accepted),
@@ -71,71 +65,58 @@ fn apply_result(command: &FeatureCommand, result: GatedCommandResult) -> Panel {
     panel
 }
 
-fn replay_probes(capture: Option<&Path>) -> TestResult {
-    let manifest = capture
-        .map(|path| std::fs::read_to_string(path.join("i10-expected.txt")))
-        .transpose()?;
-    let capture = capture.zip(manifest.as_deref());
+fn replay_probes(capture: &Path, expected_digest: &str) -> TestResult {
+    use sha2::{Digest, Sha256};
+
+    let mut digest = Sha256::new();
     let mut previous = None;
     for (key, action, revision, refusal) in PROBES {
-        let (command, status_bytes, payload, identifiers) = if let Some((path, manifest)) = capture
-        {
-            let command = FeatureCommand {
-                capability: wire::CAPABILITY_HOUSE_FURNITURE_WRAP_V1,
-                kind: wire::COMMAND_WRAP,
-                payload: std::fs::read(path.join(format!("i10-{key}-request.bin")))?,
-            };
-            let status = std::fs::read(path.join(format!("i10-{key}-status.bin")))?;
-            let payload = std::fs::read(path.join(format!("i10-{key}.bin")))?;
-            let line = manifest
-                .lines()
-                .find_map(|line| line.strip_prefix(&format!("{key}=")))
-                .ok_or("expected capture line absent")?;
-            assert_eq!(hex(line), payload, "{key} capture disagrees");
-            let metadata = std::fs::read_to_string(path.join(format!("i10-{key}-exchange.txt")))?;
-            let mut lines = metadata.lines();
-            let session = lines
-                .next()
-                .and_then(|line| line.strip_prefix("session="))
-                .filter(|value| !value.is_empty())
-                .ok_or("missing session")?
-                .to_owned();
-            let command_id = lines
-                .next()
-                .and_then(|line| line.strip_prefix("command_id="))
-                .ok_or("missing command id")?
-                .parse::<u64>()?;
-            let server_sequence = lines
-                .next()
-                .and_then(|line| line.strip_prefix("server_sequence="))
-                .ok_or("missing server sequence")?
-                .parse::<u64>()?;
-            assert!(command_id > 0 && server_sequence > 0 && lines.next().is_none());
-            if let Some((prior_session, prior_command, prior_sequence)) = &previous
-                && prior_session == &session
-            {
-                assert!(command_id > *prior_command && server_sequence > *prior_sequence);
-            }
-            previous = Some((session, command_id, server_sequence));
-            (
-                command,
-                status,
-                payload,
-                Some((command_id, server_sequence)),
-            )
-        } else {
-            (
-                request(action, revision),
-                (CommandStatus::Rejected as u32).to_be_bytes().to_vec(),
-                Reply::Refused(refusal).encode(),
-                None,
-            )
+        let mut read = |suffix: &str| -> TestResult<Vec<u8>> {
+            let bytes = std::fs::read(capture.join(format!("i10-{key}-{suffix}")))?;
+            digest.update((bytes.len() as u64).to_be_bytes());
+            digest.update(&bytes);
+            Ok(bytes)
         };
+        let command = FeatureCommand {
+            capability: wire::CAPABILITY_HOUSE_FURNITURE_WRAP_V1,
+            kind: wire::COMMAND_WRAP,
+            payload: read("request.bin")?,
+        };
+        let metadata = String::from_utf8(read("exchange.txt")?)?;
+        let status_bytes = read("status.bin")?;
+        let payload = read("reply.bin")?;
+        let mut lines = metadata.lines();
+        let session = lines
+            .next()
+            .and_then(|line| line.strip_prefix("session="))
+            .filter(|value| !value.is_empty())
+            .ok_or("missing session")?;
+        let command_id = lines
+            .next()
+            .and_then(|line| line.strip_prefix("command_id="))
+            .ok_or("missing command id")?
+            .parse::<u64>()?;
+        let server_sequence = lines
+            .next()
+            .and_then(|line| line.strip_prefix("server_sequence="))
+            .ok_or("missing server sequence")?
+            .parse::<u64>()?;
+        if command_id == 0 || server_sequence == 0 || lines.next().is_some() {
+            return Err(format!("{key}: invalid exchange identifiers").into());
+        }
+        if let Some((prior_session, prior_command, prior_sequence)) = &previous
+            && (prior_session != session
+                || command_id <= *prior_command
+                || server_sequence <= *prior_sequence)
+        {
+            return Err(format!("{key}: exchange does not continue the captured session").into());
+        }
+        previous = Some((session.to_owned(), command_id, server_sequence));
         let decoded = Request::decode(&command.payload)
             .ok_or_else(|| format!("{key}: invalid furniture request"))?;
         // The live row supplies the item, access revision and position from its own setup.
         assert_eq!(decoded.action, action, "{key} request action");
-        if key == "refusal" && capture.is_some() {
+        if key == "refusal" {
             assert!((1..u64::MAX).contains(&decoded.expected_revision));
             assert_ne!(decoded.item, [0; 16]);
             assert_ne!(decoded.acl_revision, 0);
@@ -152,20 +133,37 @@ fn replay_probes(capture: Option<&Path>) -> TestResult {
         if reply != Reply::Refused(refusal) {
             return Err(format!("{key}: expected {refusal:?}, got {reply:?}").into());
         }
-        let panel = match identifiers {
-            Some((command_id, server_sequence)) => apply_result(
-                &command,
-                GatedCommandResult {
-                    command_id,
-                    server_sequence,
-                    status,
-                    payload,
-                },
-            ),
-            None => apply_reply(&command, status, &payload),
+        let panel = apply_result(
+            &command,
+            GatedCommandResult {
+                command_id,
+                server_sequence,
+                status,
+                payload,
+            },
+        );
+        let expected_text = match refusal {
+            Refusal::NotInHouse => "House furniture\r\nEnter your house first",
+            Refusal::Stale => {
+                "House furniture\r\nFurniture or house access changed. Refresh the list"
+            }
+            other => return Err(format!("{key}: no panel oracle for {other:?}").into()),
         };
-        assert_eq!(panel.feedback, refusal_feedback(refusal), "{key} feedback");
+        assert_eq!(
+            oteryn_client_ui::house_furniture_wrap::panel_text(&panel),
+            expected_text,
+            "{key} panel text",
+        );
         assert!(panel.catalogue.is_none());
+    }
+    if digest
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>()
+        != expected_digest
+    {
+        return Err("I10 capture does not match the live exchange digest".into());
     }
     Ok(())
 }
@@ -174,10 +172,6 @@ fn replay_probes(capture: Option<&Path>) -> TestResult {
 fn e2e_i10_rejects_not_in_house_for_the_stale_probe() -> TestResult {
     let capture = tempfile::tempdir()?;
     let path = capture.path();
-    std::fs::write(
-        path.join("i10-expected.txt"),
-        "wrap=01\nunwrap=01\nrefusal=01\n",
-    )?;
     for (index, (key, action, revision, _)) in PROBES.into_iter().enumerate() {
         let mut decoded =
             Request::decode(&request(action, revision).payload).ok_or("invalid request fixture")?;
@@ -199,24 +193,58 @@ fn e2e_i10_rejects_not_in_house_for_the_stale_probe() -> TestResult {
             (CommandStatus::Rejected as u32).to_be_bytes(),
         )?;
         std::fs::write(
-            path.join(format!("i10-{key}.bin")),
+            path.join(format!("i10-{key}-reply.bin")),
             Reply::Refused(Refusal::NotInHouse).encode(),
         )?;
     }
-    let Err(error) = replay_probes(Some(path)) else {
+    let Err(error) = replay_probes(path, "") else {
         return Err("replay accepted NotInHouse for the stale probe".into());
     };
     assert_eq!(
         error.to_string(),
         "refusal: expected Stale, got Refused(NotInHouse)"
     );
+    std::fs::write(
+        path.join("i10-refusal-reply.bin"),
+        Reply::Refused(Refusal::Stale).encode(),
+    )?;
+    let Err(error) = replay_probes(path, "wrong-live-digest") else {
+        return Err("replay accepted an unbound capture".into());
+    };
+    assert_eq!(
+        error.to_string(),
+        "I10 capture does not match the live exchange digest"
+    );
+
+    std::fs::write(
+        path.join("i10-refusal-exchange.txt"),
+        "session=other-session\ncommand_id=3\nserver_sequence=3\n",
+    )?;
+    let Err(error) = replay_probes(path, "") else {
+        return Err("replay accepted a mixed-session capture".into());
+    };
+    assert_eq!(
+        error.to_string(),
+        "refusal: exchange does not continue the captured session"
+    );
     Ok(())
 }
 
 #[test]
+#[ignore = "requires a live I10 capture and its digest"]
 fn e2e_i10_replays_wrap_unwrap_and_stale_refusals() -> TestResult {
-    let capture = std::env::var_os("E2E_ALL_CAPTURE_DIR").map(PathBuf::from);
-    replay_probes(capture.as_deref())?;
+    let Some(capture) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
+        println!("I10_REPLAY_CAPTURE_REQUIRED");
+        return Err("I10 live capture directory required".into());
+    };
+    let digest = std::env::var("NODE_BOOT_I10_CAPTURE_DIGEST")?;
+    replay_probes(&PathBuf::from(capture), &digest)?;
+    println!("I10_REPLAY_CAPTURE_OK digest={digest}");
+    Ok(())
+}
+
+#[test]
+fn furniture_reply_feedback_requires_pending_command() -> TestResult {
     assert_eq!(
         refusal_feedback(Refusal::NotInHouse),
         "Enter your house first"

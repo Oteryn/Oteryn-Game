@@ -91,6 +91,9 @@ async fn seed_auction(clients: &SeamClients<'_>) -> TestResult {
     let character = uuid_text(&clients.characters[0]);
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let mut tx = sqlx::Connection::begin(&mut database).await?;
+    evidence(&format!(
+        "FIXTURE row=I10.full house={HOUSE} auction={AUCTION} rent={rent} character={character}"
+    ));
     let property = sqlx::query(
         "INSERT INTO game_house_properties(world_id,house_key,kind,state,rent_gold,content_digest)
          SELECT world_id,$3,'private_house',2,$4,server_artifact_digest
@@ -125,13 +128,14 @@ async fn prepare(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
     );
     let mut client = connect_character(clients, 0xb0, 0).await?;
     let session = client.join_snapshot().game_session_id;
+    evidence("FIXTURE row=I10.full profile=house-i10-build level=20");
     request_fixture_control(
         uuid_text(session.as_bytes()),
         "--profile",
         "house-i10-build".into(),
     )
     .await?;
-    client_row_i10::fixture_logout(&mut client).await?;
+    client_row_i10::logout(&mut client, clients.url).await?;
     drop(client);
     let client = connect_character(clients, 0xb0, 0).await?;
     if client.join_snapshot().game_session_id == session {
@@ -149,15 +153,18 @@ async fn prepare(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
         return Err("step=fixture-admission observed=incorrect-level-20-vitals".into());
     }
     seed_auction(clients).await?;
+    evidence("FIXTURE row=I10.full profile=house-i10");
     request_fixture_control(
         uuid_text(client.join_snapshot().game_session_id.as_bytes()),
         "--profile",
         "house-i10".into(),
     )
     .await?;
+    evidence("FIXTURE row=I10.full item=2775 count=1");
     character_prep::grant_item(&client, 2775, 1).await?;
-    evidence("I10_FIXTURE request=item-3264-1");
+    evidence("FIXTURE row=I10.full item=3264 count=1");
     character_prep::grant_item(&client, 3264, 1).await?;
+    evidence("FIXTURE row=I10.full item=2874 count=1");
     character_prep::grant_item(&client, 2874, 1).await?;
     Ok(client)
 }
@@ -378,7 +385,7 @@ async fn stage_position(clients: &SeamClients<'_>, from: TilePos, to: TilePos) -
         .first()
         .ok_or("I10 dedicated character absent")?;
     evidence(&format!(
-        "I10_FIXTURE request=offline-position from={from:?} to={to:?}"
+        "FIXTURE_PLACEMENT row=I10.full request=offline-position from={from:?} to={to:?}"
     ));
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
     let result = sqlx::query(
@@ -503,7 +510,9 @@ fn has_map_item(
     Ok(tile
         .items
         .iter()
-        .any(|item| item.definition == definition && item.sub_type == sub_type))
+        .filter(|item| item.definition == definition && item.sub_type == sub_type)
+        .count()
+        == 1)
 }
 
 fn object_at(world: &BundleWorld, tile: TilePos, ordinal: u8) -> TestResult<Target> {
@@ -621,19 +630,19 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let clients = &account.clients(clients);
     let mut prepared = prepare(clients).await?;
     let town = tile(prepared.world_spatial().actor_position)?;
-    client_row_i10::fixture_logout(&mut prepared).await?;
+    client_row_i10::logout(&mut prepared, clients.url).await?;
     drop(prepared);
     stage_position(clients, town, BARS_START).await?;
     let mut bars = connect_character(clients, 0xb0, 0).await?;
     let expected = destroy(&mut bars, clients, world).await?;
     let prior_session = bars.join_snapshot().game_session_id;
-    client_row_i10::logout(&mut bars).await?;
+    client_row_i10::logout(&mut bars, clients.url).await?;
     drop(bars);
     let mut bars = connect_character(clients, 0xb4, 0).await?;
     if bars.join_snapshot().game_session_id == prior_session || bar_state(&mut bars)? != expected {
         return Err("step=destroy-relog observed=incorrect-bar-state".into());
     }
-    client_row_i10::logout(&mut bars).await?;
+    client_row_i10::logout(&mut bars, clients.url).await?;
     drop(bars);
     stage_position(clients, BARS_START, town).await?;
     let mut client = connect_character(clients, 0xb5, 0).await?;
@@ -706,13 +715,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .inventory()
         .cloned()
         .ok_or("step=logout observed=no-inventory")?;
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step=logout observed=refused".into());
-    }
+    let prior_session = client.join_snapshot().game_session_id;
+    client_row_i10::logout(&mut client, clients.url).await?;
+    drop(client);
     let mut fresh = connect_character(clients, 0xb1, 0).await?;
-    if fresh.inventory() != Some(&before_logout) {
+    if fresh.join_snapshot().game_session_id == prior_session
+        || fresh.inventory() != Some(&before_logout)
+    {
         return Err("step=fresh-admission observed=inventory-state-changed".into());
     }
     client_row_i10::enter_house(&mut fresh, world).await?;
@@ -727,7 +736,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if inventory_item(&fresh, 2874)?.is_none_or(|vial| vial.sub_type != 0) {
         return Err("step=fresh-admission observed=vial-not-empty".into());
     }
-    Ok(())
+    client_row_i10::logout(&mut fresh, clients.url).await
 }
 
 #[cfg(test)]
