@@ -109,7 +109,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         at == full_row_m11b::ROPE && spots.binary_search(&at).is_ok()
     })
     .ok_or("no reachable rope spot")?;
-    full_row_m11b::walk_to_rope(&mut client, world, &path).await?;
+    full_row_m11b::walk_magic_rope_route(&mut client, world, &path).await?;
     if start == full_row_m11b::ROPE
         || tile(client.world_spatial().actor_position)? != full_row_m11b::ROPE
     {

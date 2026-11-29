@@ -54,12 +54,28 @@ pub(super) async fn connect_caster(
     evidence(&format!(
         "FIXTURE row={row} profile=magic-rope vocation=sorcerer level=9"
     ));
-    character_prep::Seeded {
-        profile: "magic-rope",
-        reason: "Magic Rope requires level 9",
+    let mut client = connect_character(clients, tag, 1).await?;
+    let seeded_session = client.join_snapshot().game_session_id;
+    request_fixture_control(
+        uuid_text(seeded_session.as_bytes()),
+        "--profile",
+        "magic-rope".into(),
+    )
+    .await?;
+    let reply = client.session_mut().logout().await?;
+    evidence(&format!("M11B_FIXTURE_LOGOUT row={row} {reply:?}"));
+    if reply.status != CommandStatus::Accepted
+        || reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
+    {
+        return Err(format!("{row} fixture logout refused: {reply:?}").into());
     }
-    .connect(clients, tag, 1)
-    .await
+    drop(client);
+
+    let fresh = connect_character(clients, tag, 1).await?;
+    if fresh.join_snapshot().game_session_id == seeded_session {
+        return Err(format!("{row} fixture admission reused session").into());
+    }
+    Ok(fresh)
 }
 
 const ROPE_GROUNDS: &[u32] = &[
@@ -171,7 +187,7 @@ fn has_static_landing(rope: TilePos, walkable: impl Fn(TilePos) -> bool) -> bool
 
 // Follow the selected route exactly. The committed server wait schedules the next
 // step while the client continues servicing pushed state and liveness frames.
-pub(super) async fn walk_to_rope(
+pub(super) async fn walk_magic_rope_route(
     client: &mut DevClientSession,
     world: &BundleWorld,
     path: &[StepDirection],
@@ -266,7 +282,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
                     .is_some_and(|tile| tile.walkable() && world.enterable(landing))
             })
     }).ok_or("step=rope-route missing=reachable-rope-spot-with-walkable-upstairs-neighbour owner=crates/gameplay/spell/src/spell/world_execution.rs:482")?;
-    walk_to_rope(&mut client, world, &path).await?;
+    walk_magic_rope_route(&mut client, world, &path).await?;
     let rope = tile(client.world_spatial().actor_position)?;
     if rope != ROPE || start == ROPE {
         return Err("step-1:STEP replies did not finish on rope spot".into());
@@ -305,7 +321,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         at.floor == landed.floor && !spots.contains(&at) && at != landed
     })
     .ok_or("step-3:no walkable non-rope refusal tile")?;
-    walk(&mut client, world, &away).await?;
+    walk_magic_rope_route(&mut client, world, &away).await?;
     settle(&mut client).await?;
     let refused_at = tile(client.world_spatial().actor_position)?;
     let refused_mana = client
