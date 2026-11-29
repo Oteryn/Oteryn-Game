@@ -131,6 +131,10 @@ where
     {
         return Ok(());
     }
+    if outcome.refresh_capacity {
+        session.inventory_capacity_refresh_at = None;
+        inventory_capacity::refresh(stream, authority, session).await?;
+    }
     if matches!(dispatch, Dispatch::Logout(_) | Dispatch::NoLogout) {
         if outcome.second_logout {
             return Err(close(

@@ -35,6 +35,7 @@ pub(super) struct CommandOutcome {
     pub(super) lost_while_logging_out: bool,
     pub(super) npc_relocation: Option<WorldSpatialObservation>,
     pub(super) training_logged_out: bool,
+    pub(super) refresh_capacity: bool,
 }
 
 pub(super) fn execute<'a, S, A>(
@@ -181,6 +182,7 @@ where
                 lost_while_logging_out: false,
                 npc_relocation: None,
                 training_logged_out: false,
+                refresh_capacity: false,
             },
         )
         .await;
@@ -295,6 +297,7 @@ where
         lost_while_logging_out,
         npc_relocation,
         training_logged_out: false,
+        refresh_capacity: false,
     };
     let mut before_use =
         if command.command_type == oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT {
@@ -450,6 +453,8 @@ where
     {
         return Err(disconnected("command.execute.quest_callback", "unresolved"));
     }
+    outcome.refresh_capacity =
+        inventory_capacity::reread_immediately_after_command(command, &dispatch);
     dispatch = bank_inventory(authority, session, dispatch).await?;
     drop(input_permit);
     if matches!(dispatch, Dispatch::Appearance(None) | Dispatch::House(None)) {
