@@ -38,42 +38,95 @@ pub(super) async fn logout_retrying_busy(
     mechanic_logout_once(async || Ok(client.session_mut().logout().await?)).await
 }
 
-/// Assert the first logout, read the release once, and finish the TLS exchange.
-#[allow(dead_code)] // Raw-wire rows use the same commit witness with their own drain.
-pub(super) async fn asserted_logout(
-    client: &mut DevClientSession,
+/// Send one logout and require durable release and clean TLS closure.
+pub(super) async fn asserted_logout<S: oteryn_dev_client::native_session::SessionStream>(
+    client: &mut oteryn_dev_client::native_session::Session<S>,
     url: &str,
-) -> TestResult<MechanicLogoutReport> {
+) -> TestResult<LogoutOutcome> {
     use sqlx::Connection;
     let mut database = sqlx::PgConnection::connect(url).await?;
     let session = client.join_snapshot().game_session_id;
-    mechanic_logout_once(async || {
-        let outcome = client.session_mut().logout().await?;
-        let duplicates = client.session_mut().take_duplicate_outcomes();
-        if !duplicates.is_empty() {
-            return Err(format!("duplicate outcomes through logout: {duplicates:?}").into());
-        }
-        if outcome.status != CommandStatus::Accepted || outcome.result != Some(LogoutResult::Accepted) {
-            return Err(format!("asserted logout refused: {outcome:?}").into());
-        }
-        assert_logout_commit_order(
-            &mut database, session.as_bytes(), outcome.command_id, outcome.result_server_sequence,
-        ).await?;
-        client.session_mut().drain_through_logout(outcome).await?;
-        super::evidence(&format!("ASSERTED_LOGOUT session={session:?} command_id={} server_sequence={} tls=close_notify release=observed", outcome.command_id, outcome.result_server_sequence));
-        if let Some(path) = std::env::var_os("NODE_BOOT_ASSERTED_LOGOUT_LOG").filter(|path| !path.is_empty()) {
-            use tokio::io::AsyncBufReadExt;
-            let mut lines = tokio::io::BufReader::new(tokio::fs::File::open(path).await?).lines();
-            let session = super::uuid_text(session.as_bytes());
-            while let Some(line) = lines.next_line().await? {
-                if let Some(trace) = logout_recovery_trace(&line, &session) {
-                    super::evidence(&format!("ASSERTED_LOGOUT_RECOVERY event=logout_fence_recovered session={session} trace={trace}"));
-                    break;
+    let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut database)
+        .await?;
+    let mut monitor = sqlx::PgConnection::connect(url).await?;
+    let mut gate = database.begin().await?;
+    sqlx::query_scalar::<_, String>(
+        "SELECT game_session_id::text FROM game_durability_reconnect_sessions
+         WHERE game_session_id=encode($1,'hex')::uuid AND session_state=2
+         FOR UPDATE",
+    )
+    .bind(session.as_bytes().as_slice())
+    .fetch_one(&mut *gate)
+    .await?;
+    let outcome = {
+        let mut request = std::pin::pin!(client.logout());
+        let blocked = async {
+            loop {
+                let waiting = sqlx::query_scalar::<_, bool>(
+                    "SELECT EXISTS(SELECT 1 FROM pg_stat_activity
+                     WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid)))",
+                )
+                .bind(pid)
+                .fetch_one(&mut monitor)
+                .await?;
+                if waiting {
+                    return Ok::<_, sqlx::Error>(());
                 }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        tokio::select! {
+            biased;
+            early = request.as_mut() => {
+                return Err(format!("asserted logout replied with the release locked: {early:?}").into());
+            }
+            ready = tokio::time::timeout(Duration::from_secs(20), blocked) => {
+                ready.map_err(|_| "asserted logout did not attempt the gated release")??;
             }
         }
-        Ok(outcome)
-    }).await
+        gate.rollback().await?;
+        request.await?
+    };
+    if outcome.status != CommandStatus::Accepted || outcome.result != Some(LogoutResult::Accepted) {
+        super::evidence(&format!(
+            "ASSERTED_LOGOUT_REFUSAL session={session:?} command_id={} server_sequence={} status={:?} outcome={:?}",
+            outcome.command_id, outcome.result_server_sequence, outcome.status, outcome.result
+        ));
+        return Err(format!("asserted logout refused: {outcome:?}").into());
+    }
+    let duplicates = client.take_duplicate_outcomes();
+    if !duplicates.is_empty() {
+        return Err(format!("duplicate outcomes through logout: {duplicates:?}").into());
+    }
+    assert_logout_commit_order(
+        &mut database,
+        session.as_bytes(),
+        outcome.command_id,
+        outcome.result_server_sequence,
+    )
+    .await?;
+    client.drain_through_logout(outcome).await?;
+    super::evidence(&format!(
+        "ASSERTED_LOGOUT session={session:?} command_id={} server_sequence={} tls=close_notify release=observed",
+        outcome.command_id, outcome.result_server_sequence
+    ));
+    if let Some(path) =
+        std::env::var_os("NODE_BOOT_ASSERTED_LOGOUT_LOG").filter(|path| !path.is_empty())
+    {
+        use tokio::io::AsyncBufReadExt;
+        let mut lines = tokio::io::BufReader::new(tokio::fs::File::open(path).await?).lines();
+        let session = super::uuid_text(session.as_bytes());
+        while let Some(line) = lines.next_line().await? {
+            if let Some(trace) = logout_recovery_trace(&line, &session) {
+                super::evidence(&format!(
+                    "ASSERTED_LOGOUT_RECOVERY event=logout_fence_recovered session={session} trace={trace}"
+                ));
+                break;
+            }
+        }
+    }
+    Ok(outcome)
 }
 
 pub(super) async fn assert_logout_commit_order(
@@ -204,6 +257,30 @@ async fn retry_busy_observed<T>(
         }
         number += 1;
     }
+}
+
+/// Require the first reply to be a move to the exact planned cell.
+pub(super) async fn route_step<S: oteryn_dev_client::native_session::SessionStream>(
+    client: &mut oteryn_dev_client::native_session::Session<S>,
+    direction: oteryn_protocol_oteryn::world_spatial::StepDirection,
+    expected: oteryn_protocol_oteryn::world_spatial::ActorPosition,
+) -> TestResult<()> {
+    let outcome = client.step(direction).await?;
+    if outcome.status != CommandStatus::Accepted
+        || outcome.disposition != oteryn_protocol_oteryn::world_spatial::StepDisposition::Moved
+        || outcome
+            .world_spatial_delta
+            .as_ref()
+            .map(|delta| delta.value.actor_position)
+            != Some(expected)
+        || client.world_spatial().actor_position != expected
+    {
+        return Err(format!(
+            "route step {direction:?} expected={expected:?} first-receipt={outcome:?}"
+        )
+        .into());
+    }
+    Ok(())
 }
 
 #[allow(dead_code)]

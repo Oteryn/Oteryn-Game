@@ -176,7 +176,7 @@ impl AsyncWrite for ObservedStream {
 
 async fn connect_browse(
     clients: &SeamClients<'_>,
-) -> TestResult<(BrowseSession, Arc<Mutex<SpatialFrames>>, BrowseTls)> {
+) -> TestResult<(BrowseSession, Arc<Mutex<SpatialFrames>>)> {
     let index = 1;
 
     let account = &clients.accounts[index];
@@ -241,7 +241,7 @@ async fn connect_browse(
     wait_capacity_baseline(&mut session, &observed).await?;
     check_capacity_frames(&observed, &mut None)?;
     verdict::Harness::global().progress("admission");
-    Ok((session, observed, stream))
+    Ok((session, observed))
 }
 
 async fn committed_capacity(clients: &SeamClients<'_>) -> TestResult<(u64, u64)> {
@@ -485,23 +485,18 @@ async fn logout(
     clients: &SeamClients<'_>,
     client: &mut BrowseSession,
     observed: &Mutex<SpatialFrames>,
-    stream: &BrowseTls,
     phase: &str,
 ) -> TestResult {
-    let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let before = inventory(client)?.clone();
     observed
         .lock()
         .map_err(|_| "browse observer lock poisoned")?
         .logout_wire = Some(Vec::new());
     check_capacity_frames(observed, &mut None)?;
-    let session = client.join_snapshot().game_session_id;
-    let outcome = client.logout().await?;
+    let outcome = harness_support::asserted_logout(client, clients.url)
+        .await
+        .map_err(|error| format!("step=logout phase={phase} {error}"))?;
     let command_id = outcome.command_id;
-    require_logout(phase, outcome)?;
-    harness_support::assert_logout_commit_order(
-        &mut database, session.as_bytes(), command_id, outcome.result_server_sequence,
-    ).await?;
     let wire = observed
         .lock()
         .map_err(|_| "browse observer lock poisoned")?
@@ -530,45 +525,10 @@ async fn logout(
         );
     }
 
-    // Session ends protocol processing at Accepted. Keep reading the same TLS
-    // connection without sending another command, and fail on any trailing bytes.
-    let read = std::future::poll_fn(|cx| {
-        let mut stream = stream
-            .lock()
-            .map_err(|_| io::Error::other("browse TLS lock poisoned"))?;
-        let mut byte = [0];
-        let mut buf = ReadBuf::new(&mut byte);
-        std::task::ready!(Pin::new(&mut *stream).poll_read(cx, &mut buf))?;
-        Poll::Ready(Ok(buf.filled().len()))
-    });
-    let result = tokio::time::timeout(Duration::from_secs(20), read)
-        .await
-        .map_err(|_| format!("step=logout phase={phase} observed=close-timeout"))?;
-    require_terminal_close(result)
-        .map_err(|error| format!("step=logout phase={phase} {error}").into())
-}
-
-fn require_terminal_close(read: io::Result<usize>) -> TestResult {
-    match read {
-        Ok(0) => Ok(()),
-        Ok(_) => Err("observed=trailing-wire-bytes-after-accepted".into()),
-        Err(error) => Err(error.into()),
-    }
-}
-
-fn require_logout(
-    phase: &str,
-    outcome: oteryn_dev_client::native_session::LogoutOutcome,
-) -> TestResult {
-    if outcome.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!(
-            "step=logout phase={phase} command={} sequence={} status={:?} result={:?}",
-            outcome.command_id, outcome.result_server_sequence, outcome.status, outcome.result,
-        )
-        .into());
-    }
     Ok(())
 }
+
+
 
 async fn open_world(clients: &SeamClients<'_>) -> TestResult<&'static BundleWorld> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
@@ -802,6 +762,19 @@ async fn browse_open(
         let sent = harness_support::wire_witness("BROWSE_SEND", session.as_bytes(), command, reply_sequence).await?;
         let elapsed = u64::try_from(sent.checked_sub(landed).ok_or("Browse witness time overflow")?)?;
         require_walk_delay(Duration::from_micros(elapsed))?;
+        let plan = route(world, start, |cell| {
+            cell.floor == target.floor && cell.x.abs_diff(target.x).max(cell.y.abs_diff(target.y)) <= 1
+        }).ok_or("step=browse-walk-to missing planned route")?;
+        let mut planned_cell = start;
+        let mut planned = Vec::new();
+        for direction in plan {
+            planned_cell = destination(world, planned_cell, direction)
+                .ok_or("step=browse-walk-to missing planned landing")?;
+            planned.push(planned_cell);
+        }
+        if !landings.iter().map(|(_, cell)| *cell).eq(planned.iter().copied()) {
+            return Err(format!("step=browse-walk-to route mismatch planned={planned:?} actual={landings:?}").into());
+        }
         verify_walk(start, target, &landings, reply_sequence, |pos| {
             world.enterable(pos)
                 && ordinary_landing(
@@ -875,6 +848,7 @@ fn assert_empty_field(view: &tree::ContainerView) -> TestResult {
     Ok(())
 }
 
+#[cfg(test)]
 fn verify_setup_step(
     disposition: StepDisposition,
     landing: Option<TilePos>,
@@ -893,22 +867,11 @@ async fn walk_once(
         let before = tile(client.world_spatial().actor_position)?;
         let expected =
             destination(world, before, direction).ok_or("step=setup-walk missing-landing")?;
-        let receipt = client.step(direction).await?;
-        if !verify_setup_step(
-            receipt.disposition,
-            receipt
-                .world_spatial_delta
-                .as_ref()
-                .map(|delta| tile(delta.value.actor_position))
-                .transpose()?,
-            tile(client.world_spatial().actor_position)?,
-            expected,
-        ) {
-            return Err(format!(
-                "step=setup-walk direction={direction:?} first-receipt={receipt:?}"
-            )
-            .into());
-        }
+        harness_support::route_step(client, direction, ActorPosition {
+            x: i32::from(expected.x),
+            y: i32::from(expected.y),
+            floor: -i16::from(expected.floor),
+        }).await?;
     }
     Ok(())
 }
@@ -973,7 +936,6 @@ async fn take_entry(
         return Err(format!("step=take observed={:?};needed=Moved", moved.outcome).into());
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    unopened_view_barrier(client).await?;
     let mut credited = false;
     let mut emptied = false;
     loop {
@@ -1286,16 +1248,73 @@ fn verify_stack_order(view: &tree::ContainerView, expected: &[ItemEntry]) -> Tes
     Ok(())
 }
 
+async fn durable_custody(clients: &SeamClients<'_>) -> TestResult<Vec<serde_json::Value>> {
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    Ok(sqlx::query_scalar(
+        "WITH RECURSIVE custody(id, location) AS (
+            SELECT item_instance_id, 'backpack' FROM game_item_container_slots
+             WHERE character_id=encode($1,'hex')::uuid
+            UNION ALL
+            SELECT item_instance_id, 'equipment:' || slot::text FROM game_character_equipment_slots
+             WHERE character_id=encode($1,'hex')::uuid
+            UNION ALL
+            SELECT e.item_instance_id, 'inside:' || e.parent_item_instance_id::text
+              FROM custody c JOIN (
+                SELECT item_instance_id,parent_item_instance_id FROM game_item_container_entries
+                UNION ALL
+                SELECT item_instance_id,parent_item_instance_id FROM game_item_nested_entries
+              ) e ON e.parent_item_instance_id=c.id
+         )
+         SELECT jsonb_build_array(i.item_instance_id, c.location, i.definition_family,
+                i.definition_production_key, i.definition_revision_ref, i.quantity, i.lifecycle)
+           FROM custody c JOIN game_item_instances i ON i.item_instance_id=c.id
+          ORDER BY i.item_instance_id",
+    ).bind(clients.characters[1].as_slice()).fetch_all(&mut database).await?)
+}
+
+async fn durable_ground(clients: &SeamClients<'_>, cell: WorldTilePosition) -> TestResult<Vec<serde_json::Value>> {
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let mut position = cell.x.to_be_bytes().to_vec();
+    position.extend_from_slice(&cell.y.to_be_bytes());
+    position.extend_from_slice(&cell.floor.to_be_bytes());
+    Ok(sqlx::query_scalar(
+        "SELECT jsonb_build_array(i.item_instance_id, i.definition_family, i.definition_production_key,
+                 i.definition_revision_ref, i.quantity, i.lifecycle)
+         FROM game_item_ground_locations g JOIN game_item_instances i USING(item_instance_id)
+         WHERE g.world_id=encode($1,'hex')::uuid AND g.channel_id=encode($2,'hex')::uuid
+           AND g.spatial_position=$3 AND g.scope_kind=1
+         ORDER BY i.item_instance_id",
+    ).bind(clients.world.as_slice()).bind(clients.channel.as_slice()).bind(position)
+        .fetch_all(&mut database).await?)
+}
+
+async fn assert_durable_position(clients: &SeamClients<'_>, expected: TilePos) -> TestResult {
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let actual: (i32, i32, i32) = sqlx::query_as(
+        "SELECT tile_x::int, tile_y::int, tile_floor::int FROM game_character_last_positions
+         WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid",
+    ).bind(clients.characters[1].as_slice()).bind(clients.world.as_slice())
+        .fetch_one(&mut database).await?;
+    if actual != (i32::from(expected.x), i32::from(expected.y), -i32::from(expected.floor)) {
+        return Err(format!("durable relog position expected={expected:?} actual={actual:?}").into());
+    }
+    Ok(())
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let world = open_world(clients).await?;
     wait_character_released(clients, 1).await?;
-    let (mut client, observed, stream) = connect_browse(clients).await?;
+    let (mut client, observed) = connect_browse(clients).await?;
     let t0 = tile(client.world_spatial().actor_position)?;
     let at = ground(&client);
     let empty = browse_open(&mut client, &observed, world, at, t0, false).await?;
     assert_empty_field(&empty)?;
     close_browse(&mut client, &observed, empty.view_id).await?;
     let initial = inventory(&client)?.clone();
+    let initial_custody = durable_custody(clients).await?;
+    if !durable_ground(clients, at).await?.is_empty() {
+        return Err("Browse target has unexpected initial durable ground items".into());
+    }
     let initial_capacity = observed.lock().map_err(|_| "browse observer lock poisoned")?.capacity;
     let mut after_drop = initial.clone();
     if after_drop.entries.len() < 2 {
@@ -1319,14 +1338,35 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     drop_first(&mut client, first, &after_drop).await?;
     check_move_capacity(clients, &mut client, &observed, command, false).await?;
     let after_drop_capacity = observed.lock().map_err(|_| "browse observer lock poisoned")?.capacity;
-    logout(clients, &mut client, &observed, &stream, "drop-relog").await?;
-    let (mut client, observed, stream) = connect_browse(clients).await?;
+    let dropped_custody = durable_custody(clients).await?;
+    if initial_custody.len() != dropped_custody.len() + 2
+        || dropped_custody.iter().any(|item| !initial_custody.contains(item))
+    {
+        return Err("drop changed unrelated durable custody or did not debit exactly two items".into());
+    }
+    logout(clients, &mut client, &observed, "drop-relog").await?;
+    let (mut client, observed) = connect_browse(clients).await?;
     if persisted_inventory(inventory(&client)?) != persisted_inventory(&after_drop) {
         return Err("step=drop-relog observed=wrong-backpack-or-equipment".into());
     }
     if observed.lock().map_err(|_| "browse observer lock poisoned")?.capacity != after_drop_capacity {
         return Err("step=drop-relog wrong capacity".into());
     }
+    if durable_custody(clients).await? != dropped_custody {
+        return Err("drop relog changed durable custody".into());
+    }
+    let expected_ground: Vec<_> = initial_custody.iter()
+        .filter(|row| !dropped_custody.contains(row))
+        .map(|row| {
+            let mut fields = row.as_array().ok_or("expected custody row")?.clone();
+            fields.remove(1);
+            Ok::<_, Box<dyn std::error::Error>>(serde_json::Value::Array(fields))
+        })
+        .collect::<TestResult<_>>()?;
+    if durable_ground(clients, at).await? != expected_ground {
+        return Err("drop relog did not preserve the two exact ground items".into());
+    }
+    assert_durable_position(clients, t0).await?;
     let after_drop_relog = inventory(&client)?.clone();
     if tile(client.world_spatial().actor_position)? != t0 {
         return Err("step=drop-relog observed=actor-off-drop-tile".into());
@@ -1447,8 +1487,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if persisted_inventory(inventory(&client)?) != persisted_inventory(&initial) {
         return Err("step=restore observed=wrong-backpack-or-equipment".into());
     }
-    logout(clients, &mut client, &observed, &stream, "pickup-relog").await?;
-    let (mut relogged, observed, stream) = connect_browse(clients).await?;
+    logout(clients, &mut client, &observed, "pickup-relog").await?;
+    let (mut relogged, observed) = connect_browse(clients).await?;
     if persisted_inventory(inventory(&relogged)?) != persisted_inventory(&initial) {
         return Err("step=pickup-relog observed=wrong-backpack-or-equipment".into());
     }
@@ -1458,8 +1498,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if tile(relogged.world_spatial().actor_position)? != arrived {
         return Err("step=relog observed=walk-to-position-not-restored".into());
     }
+    if durable_custody(clients).await? != initial_custody {
+        return Err("pickup relog did not restore exact durable custody".into());
+    }
+    if !durable_ground(clients, at).await?.is_empty() {
+        return Err("pickup relog left items on the durable ground".into());
+    }
+    assert_durable_position(clients, arrived).await?;
     assert_empty_field(&browse_open(&mut relogged, &observed, world, at, t0, false).await?)?;
-    logout(clients, &mut relogged, &observed, &stream, "final").await?;
+    logout(clients, &mut relogged, &observed, "final").await?;
     Ok(format!(
         "drop-relog=exact-inventory;wrong-floor-unchanged;walk-frames-before-open;field-empty-after-pickup-and-relog;pickup-relog=exact-inventory;position-relog={},{},{};item-entries={}",
         arrived.x,
@@ -1999,35 +2046,5 @@ fn browse_audit_rejects_hidden_sidecar_excursions() -> TestResult {
         check_sidecar_position(&mut observer.positions, 13, tile(at)?)?;
         assert!(check_sidecar_position(&mut observer.positions, 13, tile(at)?).is_err());
     }
-    Ok(())
-}
-
-#[test]
-fn browse_audit_reports_logout_refusal() -> TestResult {
-    use oteryn_dev_client::native_session::LogoutOutcome;
-    use oteryn_protocol_oteryn::{CommandStatus, logout::LogoutResult};
-
-    let refusal = LogoutOutcome {
-        command_id: 2,
-        status: CommandStatus::Rejected,
-        result: Some(LogoutResult::Busy),
-        result_server_sequence: 9,
-    };
-    let Err(error) = require_logout("final", refusal) else {
-        return Err("Busy must fail the row".into());
-    };
-    assert_eq!(
-        error.to_string(),
-        "step=logout phase=final command=2 sequence=9 status=Rejected result=Some(Busy)"
-    );
-    Ok(())
-}
-
-#[test]
-fn browse_audit_rejects_frames_after_logout_result() -> TestResult {
-    assert!(require_terminal_close(Ok(1)).is_err());
-    assert!(require_terminal_close(Err(io::ErrorKind::ConnectionReset.into())).is_err());
-    require_terminal_close(Ok(0))?;
-    assert!(require_terminal_close(Err(io::ErrorKind::UnexpectedEof.into())).is_err());
     Ok(())
 }

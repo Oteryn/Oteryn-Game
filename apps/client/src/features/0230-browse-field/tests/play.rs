@@ -451,7 +451,7 @@ fn replay_captured_browse() -> Result<(), Box<dyn std::error::Error>> {
         return Err("captured request was not Browse Open".into());
     };
     use crate::bevy_shell::gameplay_dialogs::party_tests::{BrowseContextReplay, browse_context_payload};
-    let BrowseContextReplay { command, link, mut commands, outbox } = browse_context_payload(
+    let BrowseContextReplay { command, link, commands: _commands, outbox } = browse_context_payload(
         position.x,
         position.y,
         position.floor,
@@ -514,14 +514,12 @@ fn replay_captured_browse() -> Result<(), Box<dyn std::error::Error>> {
                 tokio::time::sleep(std::time::Duration::from_millis(10)).await;
             }
             let mut panel = link.browse_field_panel();
-            assert!(matches!(native::item_command(&mut panel, 105, "0", "0"),
-                Some(crate::combat_input::PlayCommand::BrowseFieldMove(intent))
-                    if intent == live_move && intent.source == entry.handle
-                        && intent.destination == item_view::ItemMoveDestination::MainBackpack));
-            link.browse_field_move(entry.handle, item_view::ItemMoveDestination::MainBackpack);
-            let pickup_command = commands.recv().await.ok_or("missing shipped pickup command")?;
+            let pickup_command = native::item_command(&mut panel, 105, "0", "0")
+                .ok_or("Browse row control did not produce a pickup command")?;
             assert!(matches!(&pickup_command,
-                crate::combat_input::PlayCommand::BrowseFieldMove(intent) if *intent == live_move));
+                crate::combat_input::PlayCommand::BrowseFieldMove(intent)
+                    if *intent == live_move && intent.source == entry.handle
+                        && intent.destination == item_view::ItemMoveDestination::MainBackpack));
             send.send(pickup_command)?;
             while link.browse_field_panel().views != refresh {
                 tokio::time::sleep(std::time::Duration::from_millis(10)).await;
@@ -543,6 +541,9 @@ fn replay_captured_browse() -> Result<(), Box<dyn std::error::Error>> {
     );
     assert_eq!(after.browse.ok_or("missing refreshed page")?.total, 1);
     assert_eq!(after.entries.as_slice(), std::slice::from_ref(remaining));
+    let text = native::result_text(&panel);
+    assert!(text.contains(&format!("0: Item {} × {}", remaining.item_definition_ref, remaining.count)));
+
     assert!(!panel.pending);
     Ok(())
 }

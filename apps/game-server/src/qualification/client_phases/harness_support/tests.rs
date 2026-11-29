@@ -385,8 +385,10 @@ fn route_occupant_rejects_empty_tile_and_unexpected_motion() -> TestResult {
 #[test]
 fn i18a_keeps_shared_logout_and_capacity_assertions() {
     let source = include_str!("../full_row_i18a.rs");
-    assert_eq!(source.matches("client.logout().await").count(), 1);
-    assert!(source.contains("harness_support::assert_logout_commit_order("));
+    assert_eq!(
+        source.matches("harness_support::asserted_logout(").count(),
+        1
+    );
     assert!(source.contains("harness_support::drain_through_logout("));
     assert!(source.contains("harness_support::CapacityAssertions::new("));
 }
