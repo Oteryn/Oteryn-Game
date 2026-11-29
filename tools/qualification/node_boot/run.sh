@@ -1586,17 +1586,38 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   done
   local staged_manifest="${NODE_GAMEPLAY_ENV[0]:-}"
   staged_manifest="${staged_manifest#OTERYN_NATIVE_GAMEPLAY_MANIFEST=}"
-  local test_dir="$PWD"
-  local test_command=(cargo +1.100.0 test --locked -p oteryn-game-server --lib "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}"
-    "qualification::$qualification" -- --ignored --exact --nocapture)
+  local test_dir="$PWD" w16_capture="" w16_full=0
+  local groups=${NODE_BOOT_E2E_ONLY:-} batch=${OTERYN_E2E_ROW_BATCH-0:15}
+  groups=${groups//[[:space:]]/}
+  if [[ "$NODE_BOOT_WORLD" == 1 && ( -z "$groups" || ",$groups," == *,rows,* ) ]]; then
+    if [[ "$batch" == all ]]; then
+      w16_full=1
+      w16_capture=$(mktemp -d "$WORK/w16-capture.XXXXXX")
+    elif [[ "$batch" =~ ^([0-9]{1,9}):([0-9]{1,9})$ ]]; then
+      local start=$((10#${BASH_REMATCH[1]})) count=$((10#${BASH_REMATCH[2]}))
+      (( count > 0 )) || { fail "empty row batch"; return 1; }
+      if (( start <= 34 && 34 - start < count )); then w16_full=1; fi
+      if (( w16_full || (start <= 214 && 214 - start < count) )); then
+        w16_capture=$(mktemp -d "$WORK/w16-capture.XXXXXX")
+      fi
+    else
+      fail "invalid row batch"
+      return 1
+    fi
+  fi
+  local test_command=(cargo +1.100.0 test --locked -p oteryn-game-server --lib "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}")
+  local test_separator=(--)
   if [[ -n "${NODE_BOOT_LIBTEST:-}" ]]; then
     # Cargo runs each test with its package directory as the working directory.
     test_dir="$GAME_SOURCE/apps/game-server"
-    test_command=("$NODE_BOOT_LIBTEST" "qualification::$qualification" --ignored --exact --nocapture)
+    test_command=("$NODE_BOOT_LIBTEST")
+    test_separator=()
   fi
   (
     cd "$test_dir"
     env "${NODE_GAMEPLAY_ENV[@]}" "${test_env[@]}" \
+      NODE_BOOT_W16_CAPTURE_DIR="$w16_capture" \
+      NODE_BOOT_ASSERTED_LOGOUT_LOG="$node_log" \
       NODE_BOOT_SPELL_MANIFEST="$staged_manifest" \
       NODE_BOOT_CONTROL_SOCKET="$BASE/run/control.sock" \
       NODE_BOOT_ADDRESS="127.0.0.1:${NODE_BOOT_GAME_PORT:-17181}" \
@@ -1610,7 +1631,23 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
       WP5_S3A_ACCOUNT_ID="$ACCOUNT_ID" WP5_S3B_SECOND_ACCOUNT_ID="$SECOND_ACCOUNT_ID" \
       WP5_S3B_FRESH_KEY_ID="$FRESH_KEY_ID" WP5_S3B_FRESH_KEY_SEED="$FRESH_SEED_HEX" \
       WP5_S3B_RECOVERY_KEY_ID="$RECOVERY_KEY_ID" WP5_S3B_RECOVERY_KEY_SEED="$RECOVERY_SEED_HEX" \
-      "${test_command[@]}"
+      "${test_command[@]}" "qualification::$qualification" "${test_separator[@]}" --ignored --exact --nocapture 2>&1 | tee "$WORK/seam-verdicts.log"
+    if [[ "$w16_full" == 1 ]]; then
+      grep -Eq '^SEAM_EVIDENCE e2e_all scenario=W16.full status=PASS ' "$WORK/seam-verdicts.log" \
+        || fail "missing W16.full PASS verdict"
+    fi
+    if [[ -n "$w16_capture" ]]; then
+      local replay=qualification::client_world::client_row_w16::w16_native_dialogue_replay
+      local files=("$w16_capture/w16"/{server,commands,character})
+      local replay_log="$w16_capture/replay.log"
+      sha256sum "${files[@]}" > "$w16_capture/capture.sha256"
+      NODE_BOOT_W16_CAPTURE_DIR="$w16_capture" "${test_command[@]}" "$replay" \
+        "${test_separator[@]}" --ignored --exact --nocapture 2>&1 | tee "$replay_log"
+      grep -Fxq "test $replay ... ok" "$replay_log"
+      grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay_log"
+      sha256sum --check --status "$w16_capture/capture.sha256"
+      printf 'SEAM_EVIDENCE e2e_all scenario=W16.client status=PASS capture=%s replay=%s\n' "$w16_capture" "$replay_log"
+    fi
   )
 }
 

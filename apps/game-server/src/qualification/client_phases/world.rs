@@ -11,6 +11,9 @@ mod full_e2ef3;
 #[path = "general_stats.rs"]
 mod general_stats;
 
+#[path = "harness_support.rs"]
+mod harness_support;
+
 #[path = "creature_sweep.rs"]
 mod creature_sweep;
 #[path = "mp/mount.rs"]
@@ -2603,7 +2606,7 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
-            if e2e_row_selected(214) {
+            if e2e_row_selected(214) || e2e_row_selected(34) {
                 verdict::indexed("W16.client", async {
                     client_row_w16::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -3501,6 +3504,13 @@ pub(super) async fn connect_character(
     tag: u8,
     index: usize,
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
+    connect_character_with_capture(clients, tag, index, None).await
+}
+
+pub(super) async fn connect_character_with_capture(
+    clients: &SeamClients<'_>, tag: u8, index: usize,
+    capture: Option<oteryn_dev_client::WireCapture>,
+) -> TestResult<oteryn_dev_client::DevClientSession> {
     wait_character_released(clients, index).await?;
     let token = if requires_platform_grant(&clients.accounts[index]) {
         platform_row_grant(clients, index).await?
@@ -3521,7 +3531,7 @@ pub(super) async fn connect_character(
         };
         sign_grant(&grant, now_seconds()?)
     };
-    let client = oteryn_dev_client::connect_session(oteryn_dev_client::JoinRequest {
+    let client = oteryn_dev_client::connect_session_with_capture(oteryn_dev_client::JoinRequest {
         address: clients.address,
         server_name: "localhost",
         root_certificate: clients.certificate,
@@ -3530,7 +3540,7 @@ pub(super) async fn connect_character(
         admission_material: token.as_bytes(),
         client_build_id: "oteryn-dev-client/world-qualification",
         deadline: Duration::from_secs(20),
-    })
+    }, capture)
     .await?;
     verdict::Harness::global().progress("admission");
     Ok(client)

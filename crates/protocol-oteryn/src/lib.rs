@@ -1002,6 +1002,9 @@ pub fn encode_liveness_probe(
 }
 
 /// `CommandStatus` values of FND-02 `CommandResult`.
+/// Typed retryable refusal indicating that no command mutation was admitted.
+pub const COMMAND_BUSY_REFUSAL: &[u8] = b"busy";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u32)]
 pub enum CommandStatus {

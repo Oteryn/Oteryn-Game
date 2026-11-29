@@ -28,6 +28,7 @@ use tokio::io::AsyncRead;
 type MechanicLogoutReport = (Option<LogoutResult>, String, usize, bool);
 
 /// Indexed rows retain this entry point for mechanic assertions. Send one request.
+#[allow(dead_code)] // Other row migrations are outside this lane.
 pub(super) async fn logout_retrying_busy(
     client: &mut DevClientSession,
 ) -> TestResult<MechanicLogoutReport> {
@@ -77,6 +78,21 @@ pub(super) async fn asserted_logout(
         }
         Ok(outcome)
     }).await
+}
+
+/// The replay has no database connection. The live run proves release custody.
+pub(super) async fn asserted_replay_logout<S: oteryn_dev_client::native_session::SessionStream>(
+    session: &mut oteryn_dev_client::native_session::Session<S>,
+) -> TestResult {
+    let outcome = session.logout().await?;
+    if outcome.status != CommandStatus::Accepted
+        || outcome.result != Some(LogoutResult::Accepted)
+        || !session.take_duplicate_outcomes().is_empty()
+    {
+        return Err(format!("asserted replay logout refused: {outcome:?}").into());
+    }
+    session.drain_through_logout(outcome).await?;
+    Ok(())
 }
 
 fn logout_recovery_trace<'a>(line: &'a str, session: &str) -> Option<&'a str> {
@@ -259,6 +275,18 @@ impl CapacityChange {
     }
 }
 
+/// Bind the first capacity publication to a committed carrying capacity and weight.
+pub(super) fn capacity_baseline(
+    selected: &[u32],
+    capacity: u64,
+    carried: u64,
+    first_sequence: u64,
+) -> TestResult<CapacityAssertions> {
+    let committed = InventoryCapacity::from_carried(capacity, carried)
+        .ok_or("committed inventory capacity exceeds the wire bounds")?;
+    CapacityAssertions::new(selected, committed, carried, first_sequence)
+}
+
 /// Checks capacity sidecars in wire order from admission through logout.
 #[allow(dead_code)] // Row migrations are separate from the shared harness lane.
 pub(in crate::qualification) struct CapacityAssertions {
@@ -289,6 +317,11 @@ impl CapacityAssertions {
             carried,
             initial_sequence,
         })
+    }
+
+    pub(in crate::qualification) fn require_publication(&self) -> TestResult {
+        self.last.ok_or("admission capacity publication absent")?;
+        Ok(())
     }
 
     /// The row supplies the committed result of an asserted command as a
@@ -489,6 +522,7 @@ pub(in crate::qualification) fn exact_visible_actor<'a>(
 }
 
 #[cfg(test)]
+#[path = "harness_support/tests.rs"]
 mod tests;
 
 /// Correlation for one asserted hit in a live capture. EntityRef includes the incarnation.

@@ -15,7 +15,6 @@
 //! 6. Follow the compiled Radiant spawn routes and require each live creature in the roster.
 //!    Report the missing player-facing boss encounters after the population checks.
 
-
 use super::*;
 use oteryn_dev_client::{DevClientSession, EntityKind, SessionEvent};
 
@@ -36,7 +35,9 @@ fn summer_placements_match(mayor: usize, wayland: usize) -> bool {
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(clients))).await;
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(clients)))
+            .await;
     let (status, detail) = match result {
         Ok(Ok(())) => (
             "PASS",
@@ -102,7 +103,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
                 y: i32::from(placement.y),
                 floor: -i16::from(placement.floor),
             };
-            logout_w16(&mut client).await?;
+            harness_support::asserted_logout(&mut client, clients.url).await?;
             drop(client);
             client = approach(clients, world, 0xb6, key, target).await?;
             reached[index] += 1;
@@ -118,13 +119,18 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     use oteryn_protocol_oteryn::target_move as wire;
     // The normal typed client refuses floor 16 locally. Send the encoded
     // input once so this row tests the server's refusal and unchanged state.
-    let payload = wire::encode_target_move_intent(wire::TargetMoveIntent::Walk(
-        ActorPosition { floor: 16, ..saved },
-    ))
+    let payload = wire::encode_target_move_intent(wire::TargetMoveIntent::Walk(ActorPosition {
+        floor: 16,
+        ..saved
+    }))
     .map_err(|error| format!("step=invalid-floor-encode observed={error:?}"))?;
     let refused = client
         .session_mut()
-        .gated_command(wire::CAPABILITY_TARGET_MOVE_V1, wire::COMMAND_TYPE_TARGET_MOVE_INTENT, &payload)
+        .gated_command(
+            wire::CAPABILITY_TARGET_MOVE_V1,
+            wire::COMMAND_TYPE_TARGET_MOVE_INTENT,
+            &payload,
+        )
         .await?;
     if refused.status != CommandStatus::Rejected || refused.payload != [8, 3] {
         return Err(format!("step=invalid-floor-refusal observed={refused:?}").into());
@@ -133,7 +139,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if client.world_spatial().actor_position != saved {
         return Err("step=invalid-floor-refusal observed=position-changed".into());
     }
-    logout_w16(&mut client).await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     drop(client);
     let mut fresh = connect_character(clients, 0xb7, 0).await?;
     if fresh.world_spatial().actor_position != saved {
@@ -146,16 +152,22 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     for &(suffix, name) in SUMMER_ACTORS {
         let key = format!("oteryn:creature.{suffix}");
         if let Some((spawn, start)) = population_fixture(suffix) {
-            if !world.enterable(tile(start)?) || !metadata.spawns.sources.iter().any(|source| {
-                source.floor == spawn.floor && source.points.iter().any(|point| {
-                    (point.x, point.y) == (spawn.x, spawn.y)
-                        && metadata.spawns.creatures.get(point.creature as usize)
-                            .is_some_and(|entry| entry.key == key)
+            if !world.enterable(tile(start)?)
+                || !metadata.spawns.sources.iter().any(|source| {
+                    source.floor == spawn.floor
+                        && source.points.iter().any(|point| {
+                            (point.x, point.y) == (spawn.x, spawn.y)
+                                && metadata
+                                    .spawns
+                                    .creatures
+                                    .get(point.creature as usize)
+                                    .is_some_and(|entry| entry.key == key)
+                        })
                 })
-            }) {
+            {
                 return Err(format!("W16 authored {name} fixture cells absent or blocked").into());
             }
-            logout_w16(&mut fresh).await?;
+            harness_support::asserted_logout(&mut fresh, clients.url).await?;
             drop(fresh);
             fresh = stage_at(clients, 0xb8, suffix, start).await?;
         }
@@ -166,14 +178,19 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             entities.iter().any(|entry| {
                 entry.kind == oteryn_dev_client::EntityKind::Creature
                     && entry.display_name.is_some_and(|label| {
-                        label.as_str().is_ok_and(|shown| shown.eq_ignore_ascii_case(name))
+                        label
+                            .as_str()
+                            .is_ok_and(|shown| shown.eq_ignore_ascii_case(name))
                     })
             })
         }) {
-            return Err(format!("step=summer-population-observation need={key} observed=no-matching-live-actor").into());
+            return Err(format!(
+                "step=summer-population-observation need={key} observed=no-matching-live-actor"
+            )
+            .into());
         }
     }
-    logout_w16(&mut fresh).await?;
+    harness_support::asserted_logout(&mut fresh, clients.url).await?;
     Err("step=summer-boss-encounters observed=no-authored-player-entry need=Maior-Domus,Mimar-Haffar,Phosphorus,Rakesh-Moonfang,The-Moonsnow-Magnolia".into())
 }
 
@@ -184,7 +201,8 @@ async fn population_step(
 ) -> TestResult<oteryn_dev_client::StepOutcome> {
     require_alive(client)?;
     let before = client.world_spatial().actor_position;
-    let expected = destination(world, tile(before)?, direction).ok_or("W16 step has no compiled landing")?;
+    let expected =
+        destination(world, tile(before)?, direction).ok_or("W16 step has no compiled landing")?;
     let mut waited = false;
     loop {
         let outcome = client.step(direction).await?;
@@ -193,34 +211,59 @@ async fn population_step(
         }
         evidence(&format!(
             "W16_STEP_REFUSED from={before:?} landing={expected:?} direction={direction:?} command={} sequence={} status={:?} disposition={:?} reason={:?}",
-            outcome.command_id, outcome.result_server_sequence, outcome.status,
-            outcome.disposition, client.session_mut().last_refusal_detail()
+            outcome.command_id,
+            outcome.result_server_sequence,
+            outcome.status,
+            outcome.disposition,
+            client.session_mut().last_refusal_detail()
         ));
-        if waited || outcome.disposition != StepDisposition::Blocked
+        if waited
+            || outcome.disposition != StepDisposition::Blocked
             || client.world_spatial().actor_position != before
         {
             return Err(format!("W16 step refused: {outcome:?}").into());
         }
-        let entities = client.world_entities().ok_or("W16 cannot identify a blocker without visibility")?;
-        let occupant = entities.iter().find(|entity| tile(entity.position).ok() == Some(expected));
+        let entities = client
+            .world_entities()
+            .ok_or("W16 cannot identify a blocker without visibility")?;
+        let occupant = entities
+            .iter()
+            .find(|entity| tile(entity.position).ok() == Some(expected));
         let Some(occupant) = occupant else {
-            return Err(format!("BLOCKER-SERVER W16 blocked compiled landing {expected:?} without visible occupant").into());
+            return Err(format!(
+                "BLOCKER-SERVER W16 blocked compiled landing {expected:?} without visible occupant"
+            )
+            .into());
         };
         let blocker = occupant.entity;
         if occupant.kind != EntityKind::Creature {
-            return Err(format!("W16 blocked by {:?} entity={blocker:?} tile={expected:?}", occupant.kind).into());
+            return Err(format!(
+                "W16 blocked by {:?} entity={blocker:?} tile={expected:?}",
+                occupant.kind
+            )
+            .into());
         }
-        evidence(&format!("W16_CREATURE_WAIT entity={blocker:?} tile={expected:?} budget_ms=2000"));
+        evidence(&format!(
+            "W16_CREATURE_WAIT entity={blocker:?} tile={expected:?} budget_ms=2000"
+        ));
         let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
         loop {
             client.service_liveness(Duration::from_millis(25)).await?;
-            let entities = client.world_entities().ok_or("W16 creature visibility was lost")?;
-            let current = entities.iter().find(|entity| entity.entity == blocker)
+            let entities = client
+                .world_entities()
+                .ok_or("W16 creature visibility was lost")?;
+            let current = entities
+                .iter()
+                .find(|entity| entity.entity == blocker)
                 .and_then(|entity| tile(entity.position).ok());
             if current.is_some_and(|at| at != expected)
-                && !entities.iter().any(|entity| tile(entity.position).ok() == Some(expected))
+                && !entities
+                    .iter()
+                    .any(|entity| tile(entity.position).ok() == Some(expected))
             {
-                evidence(&format!("W16_CREATURE_MOVED entity={blocker:?} from={expected:?} to={current:?}"));
+                evidence(&format!(
+                    "W16_CREATURE_MOVED entity={blocker:?} from={expected:?} to={current:?}"
+                ));
                 break;
             }
             if tokio::time::Instant::now() >= deadline {
@@ -238,14 +281,19 @@ async fn follow_population_path(
 ) -> TestResult {
     for &direction in path {
         let from = tile(client.world_spatial().actor_position)?;
-        let expected = destination(world, from, direction).ok_or("W16 compiled step has no landing")?;
+        let expected =
+            destination(world, from, direction).ok_or("W16 compiled step has no landing")?;
         let outcome = population_step(client, world, direction).await?;
-        if outcome.world_spatial_delta.is_none() || tile(client.world_spatial().actor_position)? != expected {
+        if outcome.world_spatial_delta.is_none()
+            || tile(client.world_spatial().actor_position)? != expected
+        {
             return Err(format!("W16 wrong landing from={from:?} expected={expected:?}").into());
         }
         verdict::Harness::global().progress("walk");
         if outcome.step_wait_ms != 0 {
-            client.service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms))).await?;
+            client
+                .service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms)))
+                .await?;
         }
         client.take_events();
     }
@@ -263,14 +311,24 @@ async fn observe_population(
     let mut approaches = std::collections::BTreeSet::new();
     for source in &spawns.sources {
         for point in &source.points {
-            if !spawns.creatures.get(point.creature as usize).is_some_and(|entry| entry.key == key) {
+            if !spawns
+                .creatures
+                .get(point.creature as usize)
+                .is_some_and(|entry| entry.key == key)
+            {
                 continue;
             }
             for dx in -1..=1 {
                 for dy in -1..=1 {
-                    if let (Some(x), Some(y)) = (point.x.checked_add_signed(dx), point.y.checked_add_signed(dy))
-                        && world.base().tile(x, y, source.floor).is_some_and(|tile| !tile.protection_zone()) {
-                            approaches.insert((x, y, source.floor));
+                    if let (Some(x), Some(y)) = (
+                        point.x.checked_add_signed(dx),
+                        point.y.checked_add_signed(dy),
+                    ) && world
+                        .base()
+                        .tile(x, y, source.floor)
+                        .is_some_and(|tile| !tile.protection_zone())
+                    {
+                        approaches.insert((x, y, source.floor));
                     }
                 }
             }
@@ -279,28 +337,66 @@ async fn observe_population(
     if approaches.is_empty() {
         return Err(format!("BLOCKED-CONTENT no compiled approach tiles for {key}").into());
     }
-    let path = find_route(from, |at| approaches.contains(&(at.x, at.y, at.floor)),
-        |at, direction| destination(world, at, direction))
-        .map_err(|visited| format!("BLOCKED-CONTENT no compiled route for {key} from={from:?} visited={visited}"))?;
-    evidence(&format!("W16_POPULATION_ROUTE source={key} from={from:?} steps={}", path.len()));
+    let path = find_route(
+        from,
+        |at| approaches.contains(&(at.x, at.y, at.floor)),
+        |at, direction| destination(world, at, direction),
+    )
+    .map_err(|visited| {
+        format!("BLOCKED-CONTENT no compiled route for {key} from={from:?} visited={visited}")
+    })?;
+    evidence(&format!(
+        "W16_POPULATION_ROUTE source={key} from={from:?} steps={}",
+        path.len()
+    ));
     follow_population_path(client, world, &path).await?;
     let here = client.world_spatial().actor_position;
-    let actor = client.world_entities().and_then(|entities| entities.iter()
-        .filter(|entry| entry.kind == EntityKind::Creature && entry.position.floor == here.floor
-            && entry.display_name.is_some_and(|label| label.as_str().is_ok_and(|shown| shown.eq_ignore_ascii_case(name))))
-        .min_by_key(|entry| entry.position.x.abs_diff(here.x).max(entry.position.y.abs_diff(here.y)))
-        .map(|entry| entry.entity)).ok_or_else(|| format!("W16 no visible live {name}"))?;
+    let actor = client
+        .world_entities()
+        .and_then(|entities| {
+            entities
+                .iter()
+                .filter(|entry| {
+                    entry.kind == EntityKind::Creature
+                        && entry.position.floor == here.floor
+                        && entry.display_name.is_some_and(|label| {
+                            label
+                                .as_str()
+                                .is_ok_and(|shown| shown.eq_ignore_ascii_case(name))
+                        })
+                })
+                .min_by_key(|entry| {
+                    entry
+                        .position
+                        .x
+                        .abs_diff(here.x)
+                        .max(entry.position.y.abs_diff(here.y))
+                })
+                .map(|entry| entry.entity)
+        })
+        .ok_or_else(|| format!("W16 no visible live {name}"))?;
     for _ in 0..32 {
-        let target = client.world_entities().and_then(|entities| entities.iter()
-            .find(|entry| entry.entity == actor).map(|entry| entry.position))
+        let target = client
+            .world_entities()
+            .and_then(|entities| {
+                entities
+                    .iter()
+                    .find(|entry| entry.entity == actor)
+                    .map(|entry| entry.position)
+            })
             .ok_or_else(|| format!("W16 creature {actor:?} vanished during approach"))?;
         let target = tile(target)?;
         let here = tile(client.world_spatial().actor_position)?;
-        let path = route(world, here, |at| at.floor == target.floor
-            && at.x.abs_diff(target.x).max(at.y.abs_diff(target.y)) <= 1)
-            .ok_or_else(|| format!("W16 live creature {actor:?} unreachable from={here:?} target={target:?}"))?;
+        let path = route(world, here, |at| {
+            at.floor == target.floor && at.x.abs_diff(target.x).max(at.y.abs_diff(target.y)) <= 1
+        })
+        .ok_or_else(|| {
+            format!("W16 live creature {actor:?} unreachable from={here:?} target={target:?}")
+        })?;
         let Some(direction) = path.first() else {
-            evidence(&format!("W16_POPULATION_OBSERVED source={key} entity={actor:?} tile={target:?}"));
+            evidence(&format!(
+                "W16_POPULATION_OBSERVED source={key} entity={actor:?} tile={target:?}"
+            ));
             return Ok(());
         };
         follow_population_path(client, world, std::slice::from_ref(direction)).await?;
@@ -319,16 +415,20 @@ fn population_fixture(suffix: &str) -> Option<(TilePos, ActorPosition)> {
         _ => return None,
     };
     Some((
-        TilePos { x: spawn_x, y: spawn_y, floor: -floor },
-        ActorPosition { x: start_x, y: start_y, floor: i16::from(floor) },
+        TilePos {
+            x: spawn_x,
+            y: spawn_y,
+            floor: -floor,
+        },
+        ActorPosition {
+            x: start_x,
+            y: start_y,
+            floor: i16::from(floor),
+        },
     ))
 }
 
-pub(super) fn require_target_walk(
-    key: &str,
-    status: CommandStatus,
-    payload: &[u8],
-) -> TestResult {
+pub(super) fn require_target_walk(key: &str, status: CommandStatus, payload: &[u8]) -> TestResult {
     // TARGET-MOVE-1 uses an Accepted envelope for both Queued and NoRoute.
     let disposition = match (status, payload) {
         (CommandStatus::Accepted, [8, 1]) => return Ok(()),
@@ -336,41 +436,24 @@ pub(super) fn require_target_walk(
         (CommandStatus::Rejected, [8, 3]) => "refused",
         _ => "unexpected-reply",
     };
-    Err(format!("step=target-walk-{key} observed={disposition} status={status:?} payload={payload:?}").into())
+    Err(format!(
+        "step=target-walk-{key} observed={disposition} status={status:?} payload={payload:?}"
+    )
+    .into())
 }
 
 fn require_alive(client: &DevClientSession) -> TestResult {
-    if client.actor_vitals().is_none_or(|vitals| vitals.health == 0) {
-        return Err(format!("W16 requires live character vitals: {:?}", client.actor_vitals()).into());
+    if client
+        .actor_vitals()
+        .is_none_or(|vitals| vitals.health == 0)
+    {
+        return Err(format!(
+            "W16 requires live character vitals: {:?}",
+            client.actor_vitals()
+        )
+        .into());
     }
     Ok(())
-}
-
-pub(super) async fn logout_w16(client: &mut DevClientSession) -> TestResult {
-    use oteryn_protocol_oteryn::logout::LogoutResult;
-
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
-    let position = client.world_spatial().actor_position;
-    let vitals = client.actor_vitals().copied();
-    let inventory = client.inventory().cloned();
-    let mut attempt = 0;
-    loop {
-        attempt += 1;
-        let outcome = tokio::time::timeout_at(deadline, client.session_mut().logout()).await??;
-        evidence(&format!("W16_LOGOUT attempt={attempt} reply={outcome:?}"));
-        match (outcome.status, outcome.result) {
-            (CommandStatus::Accepted, Some(LogoutResult::Accepted)) => return Ok(()),
-            (CommandStatus::Rejected, Some(LogoutResult::Busy)) => {},
-            _ => return Err(format!("W16 logout refused: {outcome:?}").into()),
-        }
-        tokio::time::timeout_at(deadline, client.service_liveness(Duration::from_millis(250))).await??;
-        if client.world_spatial().actor_position != position
-            || client.actor_vitals().copied() != vitals
-            || client.inventory() != inventory.as_ref()
-        {
-            return Err(format!("W16 logout Busy changed observed state: {outcome:?}").into());
-        }
-    }
 }
 
 pub(super) async fn approach(
@@ -386,7 +469,11 @@ pub(super) async fn approach(
         ("oteryn:npc.wayland_smythers", 33955, 32642, 6) => ((33955, 32644), StepDirection::North),
         _ => return Err(format!("W16 unexpected authored placement {key} at {npc:?}").into()),
     };
-    let start = ActorPosition { x, y, floor: npc.floor };
+    let start = ActorPosition {
+        x,
+        y,
+        floor: npc.floor,
+    };
     let expected = destination_with_teleports(world, tile(start)?, direction, false)
         .ok_or_else(|| format!("W16 no compiled landing from {start:?} toward {npc:?}"))?;
     let landing = ActorPosition {
@@ -394,10 +481,13 @@ pub(super) async fn approach(
         y: i32::from(expected.y),
         floor: -i16::from(expected.floor),
     };
-    if landing == start || landing.floor != npc.floor
+    if landing == start
+        || landing.floor != npc.floor
         || landing.x.abs_diff(npc.x).max(landing.y.abs_diff(npc.y)) > 2
     {
-        return Err(format!("W16 invalid landing {landing:?} from {start:?} toward {npc:?}").into());
+        return Err(
+            format!("W16 invalid landing {landing:?} from {start:?} toward {npc:?}").into(),
+        );
     }
     let mut client = stage_at(clients, tag, key, start).await?;
     let reply = client.session_mut().target_walk(landing).await?;
@@ -405,16 +495,35 @@ pub(super) async fn approach(
     let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
     while client.world_spatial().actor_position != landing {
         if tokio::time::Instant::now() >= deadline {
-            return Err(format!("step=target-walk-{key} expected={landing:?} observed={:?}", client.world_spatial().actor_position).into());
+            return Err(format!(
+                "step=target-walk-{key} expected={landing:?} observed={:?}",
+                client.world_spatial().actor_position
+            )
+            .into());
         }
         client.service_liveness(Duration::from_millis(25)).await?;
     }
-    evidence(&format!("W16_WALK npc={key} start={start:?} landing={landing:?}"));
+    evidence(&format!(
+        "W16_WALK npc={key} start={start:?} landing={landing:?}"
+    ));
     Ok(client)
 }
 
 pub(super) async fn stage_at(
-    clients: &SeamClients<'_>, tag: u8, key: &str, start: ActorPosition,
+    clients: &SeamClients<'_>,
+    tag: u8,
+    key: &str,
+    start: ActorPosition,
+) -> TestResult<DevClientSession> {
+    stage_with_capture(clients, tag, key, start, None).await
+}
+
+pub(super) async fn stage_with_capture(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    key: &str,
+    start: ActorPosition,
+    capture: Option<oteryn_dev_client::WireCapture>,
 ) -> TestResult<DevClientSession> {
     wait_character_released(clients, 0).await?;
     let staged_floor = tokio::time::timeout(Duration::from_secs(5), async {
@@ -441,10 +550,16 @@ pub(super) async fn stage_at(
         .await
     })
     .await??;
-    evidence(&format!("FIXTURE q_w16 source={key} start={start:?} saved_floor={staged_floor}"));
-    let client = connect_character(clients, tag, 0).await?;
+    evidence(&format!(
+        "FIXTURE_PLACEMENT q_w16 source={key} start={start:?} saved_floor={staged_floor}"
+    ));
+    let client = connect_character_with_capture(clients, tag, 0, capture).await?;
     if client.world_spatial().actor_position != start {
-        return Err(format!("W16 fixture admission expected={start:?} observed={:?}", client.world_spatial().actor_position).into());
+        return Err(format!(
+            "W16 fixture admission expected={start:?} observed={:?}",
+            client.world_spatial().actor_position
+        )
+        .into());
     }
     require_alive(&client)?;
     Ok(client)
@@ -536,15 +651,21 @@ mod tests {
             (CommandStatus::Rejected, [8, 1], "unexpected-reply"),
             (CommandStatus::Accepted, [8, 9], "unexpected-reply"),
         ] {
-            assert!(require_target_walk("npc", status, &payload)
-                .is_err_and(|error| error.to_string().contains(expected)));
+            assert!(
+                require_target_walk("npc", status, &payload)
+                    .is_err_and(|error| error.to_string().contains(expected))
+            );
         }
     }
 
     #[test]
     fn review_regression_population_plan_excludes_encounter_bosses() {
         assert_eq!(super::SUMMER_ACTORS.len(), 6);
-        assert!(super::SUMMER_ACTORS.iter().all(|(key, _)| key.starts_with("radiant_")));
+        assert!(
+            super::SUMMER_ACTORS
+                .iter()
+                .all(|(key, _)| key.starts_with("radiant_"))
+        );
     }
 
     #[test]
