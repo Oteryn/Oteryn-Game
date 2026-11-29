@@ -207,6 +207,36 @@ async fn toggle_castle_door(
     Ok(())
 }
 
+fn check_route_events(events: Vec<SessionEvent>) -> TestResult {
+    for event in events {
+        if matches!(
+            event,
+            SessionEvent::Inventory(_)
+                | SessionEvent::InventoryCapacity(_)
+                | SessionEvent::ContainerViews(_)
+                | SessionEvent::OpenContainer(_)
+                | SessionEvent::ActorCooldowns(_)
+                | SessionEvent::GiftOfLife { .. }
+                | SessionEvent::ItemEffects(_)
+        ) {
+            return Err(format!(
+                "W09 unexpected custody or cooldown event while travelling: {event:?}"
+            )
+            .into());
+        }
+    }
+    Ok(())
+}
+
+async fn checked_castle_step(
+    client: &mut DevClientSession,
+    direction: StepDirection,
+    landing: TilePos,
+) -> TestResult {
+    harness_support::route_step(client, direction, landing).await?;
+    check_route_events(client.take_events())
+}
+
 async fn walk_castle_floor(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -218,7 +248,7 @@ async fn walk_castle_floor(
     for direction in plan {
         at = destination_with_teleports(world, at, direction, false)
             .ok_or("W09 planned walking hop lost its landing")?;
-        harness_support::route_step(client, direction, at).await?;
+        checked_castle_step(client, direction, at).await?;
     }
     if tile(client.world_spatial().actor_position)? != target {
         return Err(format!("W09 did not reach the planned castle waypoint {target:?}").into());
@@ -256,7 +286,7 @@ async fn cross_castle_stair(
     {
         return Err(format!("W09 castle stair did not connect {from:?} to {to:?}").into());
     }
-    harness_support::route_step(client, direction, to).await?;
+    checked_castle_step(client, direction, to).await?;
     evidence(&format!("ROUTE row=W09.full stair from={from:?} to={to:?}"));
     Ok(())
 }
@@ -858,6 +888,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let cube_id = character_prep::item_id(DROME_CUBE_KEY)?;
     let aid_id = Concoction::KooldownAid.item_id();
     let index = provisioning::item_index()?;
+    let crystal_coin = provisioning::item_reference(&index, 3043)?;
     let cube = provisioning::item_reference(&index, cube_id)?;
     let aid = provisioning::item_reference(&index, aid_id)?;
     // Global pool: https://www.tibiawiki.com.br/wiki/Drome_Cube.
@@ -900,6 +931,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut client = connect_character(&scope, 0xd2, 0).await?;
     if client.join_snapshot().game_session_id == preparation_session {
         return Err("W09 preparation reused its original session".into());
+    }
+    expected.extend([(cube, 4), (aid, 2)]);
+    let mut funded = expected.clone();
+    *funded.entry(crystal_coin).or_default() += 2;
+    if quantities(&client)? != funded {
+        return Err(
+            "W09 fresh admission did not preserve the exact promotion funds and items".into(),
+        );
     }
     evidence("FIXTURE row=W09.full input=platform-premium");
     let (initial_entitlement, initial_revision) =
@@ -944,8 +983,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     walk_castle_floor(&mut client, world, CASTLE_DOOR_OUTSIDE).await?;
     toggle_castle_door(&mut client, world, 1632, 0).await?;
-    harness_support::route_step(&mut client, StepDirection::North, CASTLE_DOOR).await?;
-    harness_support::route_step(&mut client, StepDirection::North, CASTLE_DOOR_INSIDE).await?;
+    checked_castle_step(&mut client, StepDirection::North, CASTLE_DOOR).await?;
+    checked_castle_step(&mut client, StepDirection::North, CASTLE_DOOR_INSIDE).await?;
     walk_castle_floor(&mut client, world, CASTLE_STAIR_FOOT).await?;
     cross_castle_stair(
         &mut client,
@@ -990,6 +1029,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if before.checked_sub(after) != Some(20_000) {
         return Err(format!("W09 promotion fee mismatch: {before} -> {after}").into());
     }
+    wait_inventory(&mut client, &expected).await?;
+    for event in client.take_events() {
+        match event {
+            SessionEvent::Inventory(delta) if Some(&delta.value) == client.inventory() => {}
+            SessionEvent::InventoryCapacity(_) | SessionEvent::NpcConversation(_) => {}
+            event => check_route_events(vec![event])?,
+        }
+    }
     walk_castle_floor(&mut client, world, CASTLE_STAIR_HEAD).await?;
     cross_castle_stair(
         &mut client,
@@ -1000,13 +1047,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     )
     .await?;
     walk_castle_floor(&mut client, world, CASTLE_DOOR_INSIDE).await?;
-    harness_support::route_step(&mut client, StepDirection::South, CASTLE_DOOR).await?;
-    harness_support::route_step(&mut client, StepDirection::South, CASTLE_DOOR_OUTSIDE).await?;
+    checked_castle_step(&mut client, StepDirection::South, CASTLE_DOOR).await?;
+    checked_castle_step(&mut client, StepDirection::South, CASTLE_DOOR_OUTSIDE).await?;
     toggle_castle_door(&mut client, world, 1633, 1).await?;
     walk_castle_floor(&mut client, world, CAST_TILE).await?;
-    expected.extend([(cube, 4), (aid, 2)]);
+    check_route_events(client.take_events())?;
     if quantities(&client)? != expected {
-        return Err("W09 fresh admission did not serve exactly the seeded items".into());
+        return Err("W09 walking changed the exact inventory after promotion".into());
     }
 
     let collateral_before = collateral_custody(&scope).await?;
@@ -1501,10 +1548,10 @@ async fn logout_with_custody(
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    // The journey includes multiple full admissions. The mechanic checks enforce their own
-    // exact cooldown deadlines against live frames.
+    // The round trip has over 200 individually asserted steps. The indexed watchdog
+    // still checks for progress on each hop, and the mechanics use their own deadlines.
     let result =
-        verdict::indexed_timeout(Duration::from_secs(240), verdict::observe(journey(clients)))
+        verdict::indexed_timeout(Duration::from_secs(900), verdict::observe(journey(clients)))
             .await;
     let (status, detail) = match result {
         Ok(Ok(())) => ("PASS", "reset-and-cube-transform".to_owned()),
@@ -1521,6 +1568,24 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn castle_route_rejects_capacity_changes_in_drained_events() {
+        use oteryn_dev_client::native_session::AppliedDelta;
+        use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
+
+        assert!(check_route_events(Vec::new()).is_ok());
+        let capacity = SessionEvent::InventoryCapacity(AppliedDelta {
+            server_sequence: 10,
+            base_revision: 4,
+            new_revision: 5,
+            value: InventoryCapacity {
+                capacity: 5_000,
+                free: 4_000,
+            },
+        });
+        assert!(check_route_events(vec![capacity]).is_err());
+    }
 
     #[test]
     fn cube_reward_requires_one_pool_unit_and_preserves_every_other_stack() -> TestResult {
