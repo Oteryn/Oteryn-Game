@@ -994,6 +994,48 @@ impl PreparedNativeCombatCast {
                 }
             }
         }
+        #[cfg(feature = "qualification-cast-evidence")]
+        if result.applied
+            && let Some(now) = self.batch.now_us
+            && let Some(installed) = states.get(
+                runtime,
+                self.batch.caster,
+                self.batch.command.game_session_id(),
+            )
+        {
+            let command = self.batch.command;
+            let session = command
+                .game_session_id()
+                .as_bytes()
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>();
+            let deadlines = installed.source_cooldown_deadlines();
+            for effect in &result.effects {
+                if let Some(damage) = effect
+                    .health
+                    .and_then(|health| health.committed_health_loss())
+                {
+                    let target = effect
+                        .target
+                        .placement_identity()
+                        .iter()
+                        .map(|byte| format!("{byte:02x}"))
+                        .collect::<String>();
+                    eprintln!(
+                        "SEAM_EVIDENCE qualified_cast session={session} command={} target={target} generation={} server_ts_us={} damage={damage} deadlines={}",
+                        command.command_id().get(),
+                        effect.target.actor_local_generation(),
+                        now.get(),
+                        deadlines
+                            .iter()
+                            .map(|(key, expiry)| format!("{key}={expiry}"))
+                            .collect::<Vec<_>>()
+                            .join(","),
+                    );
+                }
+            }
+        }
         result
     }
 }

@@ -425,6 +425,63 @@ async fn durable_carried_items(clients: &SeamClients<'_>) -> TestResult<Vec<Stri
     Ok(rows)
 }
 
+fn exact_cast_receipt(
+    path: &std::path::Path,
+    start: u64,
+    marker: &str,
+    spell: &crate::spell::SpellDefinition,
+    damage: u64,
+) -> TestResult<u64> {
+    use std::io::{BufRead, Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(path)?;
+    file.seek(SeekFrom::Start(start))?;
+    let mut receipt = None;
+    for line in std::io::BufReader::new(file.take(512 * 1024)).lines() {
+        let line = line?;
+        let Some(fields) = line.strip_prefix(marker) else {
+            continue;
+        };
+        let (prefix, deadlines) = fields
+            .split_once(" deadlines=")
+            .ok_or("missing exact cooldown deadlines")?;
+        let (server_ts, applied) = prefix
+            .strip_prefix("server_ts_us=")
+            .and_then(|fields| fields.split_once(" damage="))
+            .ok_or("missing exact cast timestamp or damage")?;
+        let server_ts = server_ts.parse::<u64>()?;
+        let expiry = server_ts
+            .checked_add(2_000_000)
+            .ok_or("cooldown timestamp overflow")?;
+        let individual = format!("spell:{}={expiry}", spell.key);
+        let [attack] = spell.groups.as_slice() else {
+            return Err("Energy Strike must have one cooldown group".into());
+        };
+        let group = format!("group:{}={expiry}", attack.key);
+        let entries = deadlines.split(',').collect::<Vec<_>>();
+        expect(
+            applied.parse::<u64>()? == damage
+                && entries
+                    .iter()
+                    .filter(|&&entry| entry == individual.as_str())
+                    .count()
+                    == 1
+                && entries
+                    .iter()
+                    .filter(|&&entry| entry == group.as_str())
+                    .count()
+                    == 1,
+            "cast-damage-and-cooldown-receipt",
+            (damage, expiry, fields),
+        )?;
+        expect(
+            receipt.replace(server_ts).is_none(),
+            "duplicate-cast-receipt",
+            marker,
+        )?;
+    }
+    receipt.ok_or_else(|| format!("step=cast-receipt;observed=missing-receipt;{marker}").into())
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     let best = tr::COMMAND_TYPE_BESTIARY_TRACKER;
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
@@ -515,7 +572,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         "attack-target-state",
         combat,
     )?;
-    let spell = client_spell_journey::spell_index(native_spell_book()?, "exori vis")?;
+    let book = native_spell_book()?;
+    let spell = client_spell_journey::spell_index(book, "exori vis")?;
+    let definition = book
+        .spoken("exori vis")
+        .ok_or("Energy Strike missing")?
+        .spell;
     let mana = client
         .actor_vitals()
         .ok_or("step=energy-strike;observed=no-vitals")?
@@ -542,6 +604,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         health_percent,
     )?;
     let expected_damage = u64::from(health_percent / 5);
+    let cast_log = std::path::PathBuf::from(required("NODE_BOOT_CAST_EVIDENCE_LOG")?);
+    let cast_start = std::fs::metadata(&cast_log)?.len();
     let cast = client
         .cast_spell(
             spell,
@@ -685,8 +749,24 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         "exact-energy-strike-damage",
         cast_damage,
     )?;
+    let bytes_hex = |bytes: &[u8]| {
+        bytes
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    };
+    let session = client.join_snapshot().game_session_id;
+    let marker = format!(
+        "SEAM_EVIDENCE qualified_cast session={} command={} target={} generation={} ",
+        bytes_hex(session.as_bytes()),
+        cast.command_id,
+        bytes_hex(&target.entity.identity),
+        target.entity.generation
+    );
+    let server_ts =
+        exact_cast_receipt(&cast_log, cast_start, &marker, definition, expected_damage)?;
     evidence(&format!(
-        "p22d cast command={} sequence={} target={:?} damage={expected_damage} mana={mana}->{expected_mana}",
+        "p22d cast command={} sequence={} target={:?} damage={expected_damage} mana={mana}->{expected_mana} server_ts_us={server_ts} cooldown_us=2000000",
         cast.command_id, cast.result_server_sequence, target.entity
     ));
     let (after_sequence, after_payload) = refresh.ok_or("confirmed-kill-without-domain-98-push")?;
