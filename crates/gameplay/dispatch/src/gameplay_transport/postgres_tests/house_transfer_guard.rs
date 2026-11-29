@@ -30,7 +30,10 @@ impl<A> GuardProbe<'_, A> {
         &self,
         result: Result<(), crate::durability::DurabilityError>,
     ) -> Result<(), crate::durability::DurabilityError> {
-        if matches!(result, Err(crate::durability::DurabilityError::RootUnavailable))
+        if matches!(
+            result,
+            Err(crate::durability::DurabilityError::RootUnavailable | crate::durability::DurabilityError::HolderBusy)
+        )
             && let Some(deferred) = self.deferred
         {
             deferred.notify_one();
@@ -62,7 +65,11 @@ impl<A: FreshAdmissionAuthority> FreshAdmissionAuthority for GuardProbe<'_, A> {
         &self,
         _: AdmittedSession,
     ) -> Result<(), crate::durability::DurabilityError> {
-        self.report_guard(self.owner.activity_transfer_input(self.admitted).await)
+        let result = self.owner.activity_transfer_input(self.admitted).await;
+        if matches!(result, Err(crate::durability::DurabilityError::HolderBusy)) {
+            self.activity_busy.set(true);
+        }
+        self.report_guard(result)
     }
     async fn logout_command(&self, _: AdmittedSession, command: u64) -> LogoutReply {
         self.owner.logout_command(self.admitted, command).await
@@ -298,6 +305,7 @@ fn i17c_hotkey_equip_retries_busy_activity_transfer_guard_postgres() -> TestResu
             owner: &owner,
             admitted,
             steps: Cell::new(0),
+            activity_busy: Cell::new(false),
             commands: Default::default(),
             deferred: Some(&deferred),
         };
@@ -391,7 +399,7 @@ fn logout_after_guard_busy(capability: u32) -> TestResult {
             &[OfferedCapability { id: capability, requires: &[] }], &[capability],
         ).ok_or("guard capability")?;
         let deferred = tokio::sync::Notify::new();
-        let probe = GuardProbe { owner: &owner, admitted, steps: Cell::new(0), commands: Default::default(), deferred: Some(&deferred) };
+        let probe = GuardProbe { owner: &owner, admitted, steps: Cell::new(0), activity_busy: Cell::new(false), commands: Default::default(), deferred: Some(&deferred) };
         let mut transport = admitted;
         transport.continuity = SessionContinuity::FRESH;
         transport.continuity.selected_capabilities = SelectedCapabilities::select(
