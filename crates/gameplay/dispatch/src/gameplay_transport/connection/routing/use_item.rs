@@ -360,7 +360,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 }
                 // Carried targets otherwise enter the pick owner directly. Probe W07
                 // here, including historical receipts whose source handle was retired.
-                if let Some(outcome) = tokio::time::timeout(
+                let soulpit = tokio::time::timeout(
                     std::time::Duration::from_secs(10),
                     authority.use_soulpit_items(
                         actor,
@@ -368,8 +368,24 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                             command_id: command.command_id, item_fence: admitted.item_fence },
                         intent.clone(), source, target,
                     ),
-                ).await.ok()?.ok()? {
-                    return Some(Dispatch::Use(outcome));
+                ).await;
+                match soulpit {
+                    Ok(Ok(Some(outcome))) => return Some(Dispatch::Use(outcome)),
+                    Ok(Ok(None)) => {}
+                    failure if matches!(intent.use_with_map_item,
+                        Some(oteryn_protocol_oteryn::world_object::MapUseTarget::Object(_)))
+                        || matches!(target, Some(ItemKey::MapBase { .. })) =>
+                    {
+                        let reason = match failure {
+                            Err(_) => "command_deadline",
+                            _ => "placement_owner_unavailable",
+                        };
+                        return Some(Dispatch::Use(transport::soulpit::placement_refusal(
+                            oteryn_protocol_oteryn::world_object::UseDisposition::Retryable,
+                            reason,
+                        )));
+                    }
+                    _ => return None,
                 }
                 if let (Some(source), Some(target)) = (source, target)
                     && let Some(outcome) = authority.use_coin_converter(actor, UseCommand { game_session_id: admitted.game_session_id, command_id: command.command_id, item_fence: admitted.item_fence }, source, target).await.ok()?

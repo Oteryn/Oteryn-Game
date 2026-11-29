@@ -52,6 +52,16 @@ fn outcome(disposition: UseDisposition) -> UseOutcome {
     }
 }
 
+pub(super) fn placement_refusal(disposition: UseDisposition, reason: &str) -> UseOutcome {
+    super::operator_event(&format!(
+        "event=soulpit_placement_refused disposition={disposition:?} reason={reason}"
+    ));
+    UseOutcome {
+        disposition,
+        ..UseOutcome::rejected()
+    }
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn dispatch_soulpit_items(
         &self,

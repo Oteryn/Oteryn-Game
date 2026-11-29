@@ -96,6 +96,8 @@ enum UseDispositionV1 {
   USE_DISPOSITION_BED_OCCUPIED = 21;
   USE_DISPOSITION_BED_WOKEN = 22;
   USE_DISPOSITION_OFFLINE_TRAINING = 23;
+  // Temporary owner unavailability. The client may try again.
+  USE_DISPOSITION_RETRYABLE = 24;
 }
 
 // CommandResult.payload of command type 2. At most 4 bytes without capability 594, otherwise 20.

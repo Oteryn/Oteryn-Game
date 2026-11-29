@@ -183,6 +183,8 @@ pub enum UseDisposition {
     BedOccupied = 21,
     BedWoken = 22,
     OfflineTraining = 23,
+    /// Temporary owner unavailability. The client may try the action again.
+    Retryable = 24,
 }
 
 impl UseDisposition {
@@ -712,6 +714,7 @@ pub fn decode_use_result_with_gate(
         21 => UseDisposition::BedOccupied,
         22 => UseDisposition::BedWoken,
         23 => UseDisposition::OfflineTraining,
+        24 => UseDisposition::Retryable,
         _ => return Err(WorldObjectError::Malformed),
     };
     let gate_message_id = match (disposition, gate) {
@@ -1149,6 +1152,7 @@ mod tests {
             UseDisposition::NoTarget,
             UseDisposition::Locked,
             UseDisposition::NoRoom,
+            UseDisposition::Retryable,
         ] {
             let bytes = encode_use_result(disposition).unwrap_or_default();
             assert!(bytes.len() <= MAX_USE_RESULT_BYTES);
@@ -1174,7 +1178,7 @@ mod tests {
             Ok((UseDisposition::Sealed, Some(5)))
         );
         assert_eq!(
-            decode_use_result(&[0x08, 0x18]),
+            decode_use_result(&[0x08, 25]),
             Err(WorldObjectError::Malformed)
         );
         assert_eq!(
@@ -1738,9 +1742,9 @@ mod tests {
         assert!(!UseDisposition::NotPossible.needs_rune_use());
         assert!(UseDisposition::NotPossible.needs_world_interaction());
         assert!(!UseDisposition::RequirementNotMet.needs_rune_use());
-        // 24 stays unknown and fails closed.
+        // Unassigned disposition 25 fails closed.
         assert_eq!(
-            decode_use_result(&[0x08, 24]),
+            decode_use_result(&[0x08, 25]),
             Err(WorldObjectError::Malformed)
         );
     }

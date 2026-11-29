@@ -3,12 +3,6 @@ use super::super::character_last_position::{
 };
 use super::*;
 
-pub(super) fn valid_selection(selection: &[u32]) -> bool {
-    selection.len() <= oteryn_protocol_oteryn::MAX_CAPABILITY_COUNT
-        && selection.first().is_none_or(|id| *id != 0)
-        && selection.windows(2).all(|pair| pair[0] < pair[1])
-}
-
 pub(super) fn valid_request(r: &ActivityEnterRequest, boss_room: bool) -> bool {
     let Some(first) = r.participants.first() else {
         return false;
@@ -48,7 +42,7 @@ pub(super) fn valid_request(r: &ActivityEnterRequest, boss_room: bool) -> bool {
             || p.source.character_lease_generation == 0
             || p.source.character_lease_generation == u64::MAX
             || p.destination_transport.is_none()
-            || !valid_selection(&p.selected_capabilities)
+            || !super::selection::valid(&p.selected_capabilities)
             || p.destination_game_session_id == p.source.game_session_id
             || p.source_position_write_sequence == 0
             || p.source_position.world_id != world_id
@@ -365,7 +359,9 @@ pub(super) async fn enter_in_transaction<
         .bind(r.destination_content.coordinate_frame_digest.as_slice()).bind(r.destination_content.map_revision_digest.as_slice())
         .bind(r.destination_content.server_artifact_digest.as_slice()).bind(deadline).execute(&mut ***tx).await?;
     for p in &r.participants {
-        insert_participant(tx, r, p).await?;
+        if let Some(refusal) = insert_participant(tx, r, p).await? {
+            return Ok(ActivityEnterOutcome::Refused(refusal));
+        }
     }
     // Crystal 201189f data-global/scripts/quests/soulpit/soulpit_fight.lua:37-106:
     // validate the whole staging group and burn one core before entry. Keep the
@@ -428,7 +424,7 @@ async fn insert_participant(
     tx: &mut Transaction<'_, Postgres>,
     r: &ActivityEnterRequest,
     p: &ActivityParticipant,
-) -> Result<()> {
+) -> Result<Option<ActivityRefusal>> {
     let RuntimeScopeRefV1::Channel {
         world_id,
         channel_id,
@@ -456,16 +452,30 @@ async fn insert_participant(
         })
         .transpose()
         .map_err(|_| DurabilityError::InvalidStoredState)?;
-    sqlx::query("INSERT INTO game_activity_runtime_placements(handoff_id,character_id,destination_x,destination_y,destination_floor,exit_x,exit_y,exit_floor,exit_coordinate_frame_digest,exit_map_revision_digest,exit_server_artifact_digest,saved_health,saved_mana,saved_rest,destination_transport_ref,selected_capabilities) \
+    let Some(selection) = super::selection::encode(&p.selected_capabilities) else {
+        return Ok(Some(ActivityRefusal::InvalidInput));
+    };
+    let placement = sqlx::query("INSERT INTO game_activity_runtime_placements(handoff_id,character_id,destination_x,destination_y,destination_floor,exit_x,exit_y,exit_floor,exit_coordinate_frame_digest,exit_map_revision_digest,exit_server_artifact_digest,saved_health,saved_mana,saved_rest,destination_transport_ref,selected_capabilities) \
         VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)")
         .bind(r.handoff_id.as_slice()).bind(p.source.character_id.as_bytes().as_slice()).bind(p.destination_cell.x).bind(p.destination_cell.y).bind(p.destination_cell.floor)
         .bind(exit.cell.x).bind(exit.cell.y).bind(exit.cell.floor).bind(exit.coordinate_frame_digest.as_slice()).bind(exit.map_revision_digest.as_slice()).bind(exit.server_artifact_digest.as_slice())
         .bind(s.vitals.map(|v| i32::try_from(v.health())).transpose().map_err(|_| DurabilityError::InvalidStoredState)?)
         .bind(s.vitals.map(|v| i32::try_from(v.mana())).transpose().map_err(|_| DurabilityError::InvalidStoredState)?)
         .bind(rest).bind(p.destination_transport.map(|t| t.to_bytes().to_vec()))
-        .bind(p.selected_capabilities.iter().map(|id| i64::from(*id)).collect::<Vec<_>>())
-        .execute(&mut **tx).await?;
-    Ok(())
+        .bind(selection)
+        .execute(&mut **tx).await;
+    match placement {
+        Err(error) if r.activity_key == crate::durability::soulpit::SOULPIT_ACTIVITY_KEY
+            && error.as_database_error().and_then(|error| error.code())
+                .is_some_and(|code| code.starts_with("23")) =>
+        {
+            Ok(Some(ActivityRefusal::PlacementConstraint))
+        }
+        result => {
+            result?;
+            Ok(None)
+        }
+    }
 }
 
 /// Inputs for one successor; issuance revalidates its source inside the transaction.

@@ -212,6 +212,7 @@ pub async fn send_framed<S: SessionStream>(
         UseDisposition::NotPossible => "not possible",
         UseDisposition::Occupied => "occupied",
         UseDisposition::Rejected => "refused",
+        UseDisposition::Retryable => "temporarily unavailable, try again",
     };
     Ok(format!("{label}: {text}"))
 }

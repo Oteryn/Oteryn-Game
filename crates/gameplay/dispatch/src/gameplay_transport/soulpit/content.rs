@@ -52,7 +52,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 .await
         })
         .await
-        .map_err(|_| ActivityRefusal::AuthorityRejected)?
+        .map_err(|_| ActivityRefusal::StorageUnavailable)?
         .ok_or(ActivityRefusal::ContentUnavailable)?;
         if issued.activation_sequence != active.activation_sequence()
             || issued.server_artifact_digest != active.identity().server_artifact_digest()
@@ -69,7 +69,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                     .await
             })
             .await
-            .map_err(|_| ActivityRefusal::AuthorityRejected)?;
+            .map_err(|_| ActivityRefusal::StorageUnavailable)?;
             for allocation in &candidates {
                 if let Some(existing) = self
                     .activity_runtimes
@@ -95,7 +95,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                         })
                 })
                 .await
-                .map_err(|_| ActivityRefusal::AuthorityRejected)?
+                .map_err(|_| ActivityRefusal::StorageUnavailable)?
                 else {
                     continue;
                 };

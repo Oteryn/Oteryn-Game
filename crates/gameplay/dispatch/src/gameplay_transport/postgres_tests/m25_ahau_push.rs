@@ -40,6 +40,7 @@ fn m25_push_peer_uses_genuine_fresh_admission_postgres() -> TestResult {
                 &h.root,
                 &h.node,
                 &[id(40), id(63)],
+                None,
             )
             .await
             .map_err(|error| format!("M25 independent group account evidence: {error:?}"))?;

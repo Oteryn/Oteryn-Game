@@ -495,10 +495,14 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
 fn refusal(reason: ActivityRefusal) -> BossActivityResult {
     use wire::BossActivityRefusal as Refusal;
     let reason = match reason {
-        ActivityRefusal::InvalidInput => Refusal::InvalidInput,
+        ActivityRefusal::InvalidInput | ActivityRefusal::PlacementConstraint => {
+            Refusal::InvalidInput
+        }
         ActivityRefusal::AuthorityRejected => Refusal::AuthorityRejected,
         ActivityRefusal::NoCapacity => Refusal::NoCapacity,
-        ActivityRefusal::ContentUnavailable => Refusal::ContentUnavailable,
+        ActivityRefusal::ContentUnavailable | ActivityRefusal::StorageUnavailable => {
+            Refusal::ContentUnavailable
+        }
         ActivityRefusal::ContentChanged => Refusal::ContentChanged,
         ActivityRefusal::ReplayConflict => Refusal::ReplayConflict,
         ActivityRefusal::NotDue => Refusal::NotDue,

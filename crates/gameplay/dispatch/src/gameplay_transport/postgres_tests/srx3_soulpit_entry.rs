@@ -7,20 +7,29 @@ use crate::foundation::{CommandId, CommandRef};
 
 #[test]
 fn srx3_soulpit_shared_entry_commits_core_and_successor_atomically_postgres() -> TestResult {
-    exercise_shared_soulpit_entry(false, false)
+    exercise_shared_soulpit_entry(false, false, false)
 }
 
 #[test]
 fn srx3_soulpit_last_native_exit_terminalizes_encounter_postgres() -> TestResult {
-    exercise_shared_soulpit_entry(true, false)
+    exercise_shared_soulpit_entry(true, false, false)
 }
 
 #[test]
 fn srx3_soulpit_reserved_activity_key_requires_core_context_postgres() -> TestResult {
-    exercise_shared_soulpit_entry(false, true)
+    exercise_shared_soulpit_entry(false, true, false)
 }
 
-fn exercise_shared_soulpit_entry(exit_while_live: bool, without_core_context: bool) -> TestResult {
+#[test]
+fn g36_soulpit_wide_selection_survives_placement_and_recovery_postgres() -> TestResult {
+    exercise_shared_soulpit_entry(false, false, true)
+}
+
+fn exercise_shared_soulpit_entry(
+    exit_while_live: bool,
+    without_core_context: bool,
+    wide_selection: bool,
+) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
@@ -45,7 +54,22 @@ fn exercise_shared_soulpit_entry(exit_while_live: bool, without_core_context: bo
                 .await
                 .map_err(|e| format!("prepare shared activity: {e}"))?;
             let source = activity.participants[0].source;
-            let core_key = "oteryn:item.tibia.i47398";
+            let core_key = if wide_selection {
+                use crate::gameplay_transport::capabilities::{
+                    BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
+                };
+                let offered = BUNDLE_WORLD_OFFERED_CAPABILITIES;
+                let supported: Vec<_> = offered.iter().map(|offer| offer.id).collect();
+                let selected = SelectedCapabilities::select(offered, &supported)
+                    .ok_or("live bundle capability selection")?;
+                assert!(selected.as_slice().len() > 128);
+                eprintln!("G36_WIDE_SELECTION count={} ids={:?}", selected.as_slice().len(), selected.as_slice());
+                activity.participants[0].selected_capabilities = selected.as_slice().to_vec();
+                "oteryn:item.tibia.i47381"
+            } else {
+                "oteryn:item.tibia.i47398"
+            };
+            let initial_quantity = if wide_selection { 1 } else { 2 };
             assert!(native.item_policy(core_key, "definition-r1").is_some());
             // The exact same control issuer advances the fixture's activation from its
             // generic content to the unchanged production Soul Core content.
@@ -56,7 +80,7 @@ fn exercise_shared_soulpit_entry(exit_while_live: bool, without_core_context: bo
                 .bind(pin.frame_binding().digest().as_slice()).execute(&h.pool).await?;
             sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
                 .bind(source.character_id.as_bytes().as_slice()).execute(&h.pool).await?;
-            super::item_look_fixtures::seed_main_backpack(&h, &[(core_key, 2)])
+            super::item_look_fixtures::seed_main_backpack(&h, &[(core_key, initial_quantity)])
                 .await
                 .map_err(|e| format!("seed Soul Core: {e}"))?;
             activity.activity_key = crate::durability::soulpit::SOULPIT_ACTIVITY_KEY.into();
@@ -122,7 +146,7 @@ fn exercise_shared_soulpit_entry(exit_while_live: bool, without_core_context: bo
                     "the regular shared entry API cannot admit the reserved Soulpit activity without Core context: {outcome:?}");
                 let groups:i64=sqlx::query_scalar("SELECT count(*) FROM game_activity_handoff_groups").fetch_one(&h.pool).await?;
                 let quantity:i64=sqlx::query_scalar("SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(71).as_slice()).fetch_one(&h.pool).await?;
-                assert_eq!((groups,quantity),(0,2),"refused Core-less entry has no group/debit");
+                assert_eq!((groups,quantity),(0,initial_quantity),"refused Core-less entry has no group/debit");
                 return Ok(());
             }
             let mut stale = activity.clone();
@@ -157,7 +181,7 @@ fn exercise_shared_soulpit_entry(exit_while_live: bool, without_core_context: bo
                 .bind(id(71).as_slice()).fetch_one(&h.pool).await?;
             assert_eq!(
                 rejected,
-                (2, 0, 0),
+                (initial_quantity, 0, 0),
                 "failed core proof rolls back the prepared group"
             );
             let entered = owner
@@ -175,6 +199,15 @@ fn exercise_shared_soulpit_entry(exit_while_live: bool, without_core_context: bo
                 return Err(format!("Soulpit shared entry refused: {entered:?}").into());
             };
             assert_eq!(receipt.handoff_id, activity.handoff_id);
+            if wide_selection {
+                let recovery = owner.transfer_recovery(source.game_session_id).await?
+                    .ok_or("committed Soulpit transfer recovery")?;
+                assert_eq!(
+                    recovery.selected_capabilities,
+                    activity.participants[0].selected_capabilities,
+                    "durable recovery retains every negotiated capability"
+                );
+            }
             let bound = h
                 .root
                 .read_soulpit_scope_binding(
@@ -199,7 +232,7 @@ fn exercise_shared_soulpit_entry(exit_while_live: bool, without_core_context: bo
             );
             let counts: (i64, i64, i64, i64) = sqlx::query_as("SELECT (SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid),(SELECT count(*) FROM game_soulpit_encounters),(SELECT count(*) FROM game_item_craft_records WHERE recipe='oteryn:soulpit.entry'),(SELECT count(*) FROM game_soulpit_entry_handoff_commits)")
                 .bind(id(71).as_slice()).fetch_one(&h.pool).await?;
-            assert_eq!(counts, (1, 1, 1, 1));
+            assert_eq!(counts, (initial_quantity - 1, 1, 1, 1));
             let states: (i16, i16) = sqlx::query_as("SELECT (SELECT session_state FROM game_durability_reconnect_sessions WHERE game_session_id=encode($1,'hex')::uuid),(SELECT session_state FROM game_durability_reconnect_sessions WHERE game_session_id=encode($2,'hex')::uuid)")
                 .bind(source.game_session_id.as_bytes().as_slice()).bind(activity.participants[0].destination_game_session_id.as_bytes().as_slice())
                 .fetch_one(&h.pool).await?;
@@ -228,7 +261,7 @@ fn exercise_shared_soulpit_entry(exit_while_live: bool, without_core_context: bo
             ));
             let quantity: i64 = sqlx::query_scalar("SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid")
                 .bind(id(71).as_slice()).fetch_one(&h.pool).await?;
-            assert_eq!(quantity, 1, "replay/rebind must never debit another core");
+            assert_eq!(quantity, initial_quantity - 1, "replay/rebind must never debit another core");
             let store =
                 crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone());
             let in_room = crate::gameplay_transport::item_fence_of(

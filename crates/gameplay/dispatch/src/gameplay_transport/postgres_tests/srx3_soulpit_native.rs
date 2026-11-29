@@ -36,12 +36,12 @@ fn srx3_soulpit_native_use_scope_barrier_and_spawn_postgres() -> TestResult {
 
 #[test]
 fn srx3_soulpit_occupied_boss_cell_still_spawns_and_awards_xp_postgres() -> TestResult {
-    run_native_soulpit_scenario(false, false, false, false, Some(BossTileOccupant::Player))
+    run_native_soulpit_scenario(false, false, false, false, Some(BossTileOccupant::Player), None)
 }
 
 #[test]
 fn srx3_soulpit_ordinary_monster_boss_collision_awards_xp_postgres() -> TestResult {
-    run_native_soulpit_scenario(false, false, false, false, Some(BossTileOccupant::OrdinaryMonster))
+    run_native_soulpit_scenario(false, false, false, false, Some(BossTileOccupant::OrdinaryMonster), None)
 }
 
 #[test]
@@ -62,7 +62,7 @@ fn srx3_soulpit_native_early_exit_retires_private_encounter_postgres() -> TestRe
 
 #[test]
 fn srx3_soulpit_native_entry_delivers_source_teleport_effect_postgres() -> TestResult {
-    run_native_soulpit_scenario(false, false, false, true, None)
+    run_native_soulpit_scenario(false, false, false, true, None, None)
 }
 
 fn native_soulpit_scenario(
@@ -70,7 +70,137 @@ fn native_soulpit_scenario(
     retained_grace: bool,
     early_exit: bool,
 ) -> TestResult {
-    run_native_soulpit_scenario(fault_after_commit, retained_grace, early_exit, false, None)
+    run_native_soulpit_scenario(fault_after_commit, retained_grace, early_exit, false, None, None)
+}
+
+#[derive(Clone, Copy)]
+enum G36Case {
+    Entry,
+    Constraint,
+    FailedRead,
+}
+
+fn g36_soulpit_scenario(case: G36Case) -> TestResult {
+    run_native_soulpit_scenario(false, false, false, false, None, Some(case))
+}
+
+#[test]
+fn g36_soulpit_first_wire_command_enters_instance_postgres() -> TestResult {
+    g36_soulpit_scenario(G36Case::Entry)
+}
+
+#[test]
+fn g36_soulpit_constraint_refusal_keeps_connection_postgres() -> TestResult {
+    g36_soulpit_scenario(G36Case::Constraint)
+}
+
+#[test]
+fn g36_soulpit_failed_read_is_retryable_postgres() -> TestResult {
+    g36_soulpit_scenario(G36Case::FailedRead)
+}
+
+async fn g36_refusal_then_next_command(
+    h: &super::fixture::Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+    payload: &[u8],
+    case: G36Case,
+) -> TestResult {
+    use crate::gameplay_transport::connection::{IDLE_LIVENESS, serve_admitted};
+    use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
+    use oteryn_protocol_oteryn::world_object::{COMMAND_TYPE_USE_INTENT, decode_use_result};
+    use oteryn_protocol_oteryn::{
+        ClientCommandValue, CommandStatus, MessageType, decode_command_result,
+        decode_wire_envelope, encode_client_command_for_session,
+    };
+
+    // Refuse the real placement INSERT. The source must be restored after the SQL rollback.
+    if matches!(case, G36Case::Constraint) {
+        sqlx::query("ALTER TABLE game_activity_runtime_placements ADD CONSTRAINT fixture_g36_refuse_entry CHECK (destination_y <> 31151)")
+            .execute(&h.pool).await?;
+    }
+    let (mut server, mut client) = tokio::io::duplex(16_384);
+    let serving = async move { serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await };
+    let driving = async move {
+        loop {
+            let raw = read_frame(&mut client).await?;
+            let frame = decode_wire_envelope(&raw).map_err(super::fixture::debug)?;
+            if frame.message_type() == MessageType::SnapshotCommit {
+                break;
+            }
+        }
+        let mut blocked_read = if matches!(case, G36Case::FailedRead) {
+            let mut tx = h.pool.begin().await?;
+            sqlx::query("LOCK TABLE game_content_activations IN ACCESS EXCLUSIVE MODE")
+                .execute(&mut *tx).await?;
+            Some(tx)
+        } else {
+            None
+        };
+        let mut replies = Vec::new();
+        for command_id in 1..=2 {
+            let command = encode_client_command_for_session(
+                admitted.continuity.connection_generation,
+                &ClientCommandValue {
+                    command_id,
+                    command_type: COMMAND_TYPE_USE_INTENT,
+                    payload,
+                },
+                admitted.game_session_id.as_bytes(),
+            )
+            .map_err(super::fixture::debug)?;
+            write_frame(&mut client, &command).await?;
+            loop {
+                let raw = read_frame(&mut client).await.map_err(|error| {
+                    format!("command {command_id} ended before its reply: {error}")
+                })?;
+                let frame = decode_wire_envelope(&raw).map_err(super::fixture::debug)?;
+                if frame.message_type() == MessageType::CommandResult {
+                    let result =
+                        decode_command_result(frame.payload()).map_err(super::fixture::debug)?;
+                    assert_eq!(result.command_id, command_id);
+                    let expected_status = if command_id == 1 && matches!(case, G36Case::Constraint) {
+                        CommandStatus::Rejected
+                    } else {
+                        CommandStatus::Accepted
+                    };
+                    assert_eq!(result.status, expected_status);
+                    replies.push(decode_use_result(result.payload).map_err(debug)?);
+                    break;
+                }
+            }
+            if command_id == 1 {
+                let counts: (i64, i64) = sqlx::query_as(
+                    "SELECT (SELECT count(*) FROM game_activity_handoff_groups), (SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid)"
+                ).bind(id(71).as_slice()).fetch_one(&h.pool).await?;
+                assert_eq!(counts, (0, 1), "refusal leaves the source Core and no group");
+                if let Some(tx) = blocked_read.take() {
+                    tx.rollback().await?;
+                    h.root.await_ready().await?;
+                } else {
+                    sqlx::query("ALTER TABLE game_activity_runtime_placements DROP CONSTRAINT fixture_g36_refuse_entry")
+                        .execute(&h.pool).await?;
+                }
+            }
+        }
+        Ok::<_, Box<dyn std::error::Error>>(replies)
+    };
+    let (_, replies) = tokio::time::timeout(
+        std::time::Duration::from_secs(25),
+        super::fixture::join_two(serving, driving),
+    )
+    .await?;
+    let expected = match case {
+        G36Case::Constraint => UseDisposition::Rejected,
+        G36Case::FailedRead => UseDisposition::Retryable,
+        G36Case::Entry => return Err("expected a refusal scenario".into()),
+    };
+    assert_eq!(replies?, [expected, UseDisposition::Committed]);
+    let counts: (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM game_activity_handoff_groups WHERE state=2), (SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid)"
+    ).bind(id(71).as_slice()).fetch_one(&h.pool).await?;
+    assert_eq!(counts, (1, 0));
+    Ok(())
 }
 
 fn run_native_soulpit_scenario(
@@ -79,6 +209,7 @@ fn run_native_soulpit_scenario(
     early_exit: bool,
     entry_cue_only: bool,
     occupy_before_final_wave: Option<BossTileOccupant>,
+    g36: Option<G36Case>,
 ) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
@@ -139,7 +270,12 @@ fn run_native_soulpit_scenario(
             sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
             .bind(id(42).as_slice()).bind(id(43).as_slice()).bind(active.identity().server_artifact_digest().as_slice()).bind(active.identity().client_artifact_digest().as_slice()).bind(room.frame_binding().digest().as_slice()).execute(&h.pool).await?;
             sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&h.pool).await?;
-            super::item_look_fixtures::seed_main_backpack(&h, &[("oteryn:item.tibia.i47398", 2)]).await?;
+            let (core_key, core_count) = if g36.is_some() {
+                ("oteryn:item.tibia.i47381", 1)
+            } else {
+                ("oteryn:item.tibia.i47398", 2)
+            };
+            super::item_look_fixtures::seed_main_backpack(&h, &[(core_key, core_count)]).await?;
             let content = ChannelContentPin::from_activation(
                 world,
                 active.activation_sequence(),
@@ -258,7 +394,7 @@ fn run_native_soulpit_scenario(
             );
             let reference = native
                 .item_index()
-                .and_then(|i| i.definition_ref("Item", "oteryn:item.tibia.i47398", "definition-r1"))
+                .and_then(|i| i.definition_ref("Item", core_key, "definition-r1"))
                 .ok_or("native Soul Core reference")?;
             let intent = UseIntent {
                 target: UseTarget::ItemByDefinition(reference),
@@ -284,7 +420,7 @@ fn run_native_soulpit_scenario(
                 "this regression fixture keeps artifact and Character revision namespaces distinct");
             eprintln!("SRX3_SOULPIT PREFLIGHT stage=interpretation active={interpretation} artifact={}",active.identity().content_revision());
             let actual_core = core_inventory.backpack.as_ref().into_iter().flat_map(|bag| &bag.entries)
-                .find(|entry| entry.item.definition.production_key == "oteryn:item.tibia.i47398")
+                .find(|entry| entry.item.definition.production_key == core_key)
                 .ok_or("actual fenced Core stack")?;
             eprintln!("SRX3_SOULPIT PREFLIGHT stage=core_inventory definition={} quantity={} instance={:02x?}",
                 actual_core.item.definition.production_key, actual_core.item.quantity, actual_core.item.item_instance_id);
@@ -322,6 +458,9 @@ fn run_native_soulpit_scenario(
                 crate::gameplay_transport::native_activity::srx3_faults::stop_after_soulpit_commit_once();
             }
             h.root.await_ready().await?;
+            if let Some(case @ (G36Case::Constraint | G36Case::FailedRead)) = g36 {
+                return g36_refusal_then_next_command(&h, &owner, admitted, &encoded, case).await;
+            }
             let result = if fault_after_commit { owner
                 .dispatch_soulpit_items(
                     deps.actor,
@@ -335,8 +474,14 @@ fn run_native_soulpit_scenario(
                     None,
                 )
                 .await } else {
-                let build_payload = |frames: &[Vec<u8>]| capture::core_use_payload(frames,&intent,reference.get(),
-                    source_admission.continuity.selected_capabilities.as_slice().contains(&oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_EQUIP_DROP_V1));
+                let build_payload = |frames: &[Vec<u8>]| {
+                    if g36.is_some() {
+                        Ok(encoded.clone())
+                    } else {
+                        capture::core_use_payload(frames, &intent, reference.get(),
+                            source_admission.continuity.selected_capabilities.contains(oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_EQUIP_DROP_V1))
+                    }
+                };
                 let (status, payload, scope, actual_command) = if entry_cue_only {
                     // Canary47df soulpit fight:75 -> libs/functions/lever.lua165-175:
                     // the actual destination player receives CONST_ME_TELEPORT (11).
@@ -347,7 +492,7 @@ fn run_native_soulpit_scenario(
                     let capture = super::guild_wire_fixtures::exchange_capture(&owner,&mut admitted,1,
                         oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
                         build_payload,true,&mut entry_frames);
-                    if early_exit || retained_grace {
+                    if g36.is_some() || early_exit || retained_grace {
                         capture.await?
                     } else {
                         // Select a wave plan whose ordinary draws leave the boss cell free.
@@ -443,6 +588,18 @@ fn run_native_soulpit_scenario(
                 .ok_or("Soulpit USE owner")?;
             assert_eq!(result.disposition, UseDisposition::Committed);
             let barrier = entry_scope.ok_or("actual continuous native scope barrier")?;
+            if g36.is_some() {
+                assert_eq!(barrier.source_session, *source_admission.game_session_id.as_bytes());
+                assert!(matches!(barrier.scope, oteryn_protocol_oteryn::activity_scope::ActivityScope::Instance { .. }));
+                let cells: (i32, i32, i16, i32, i32, i16) = sqlx::query_as(
+                    "SELECT destination_x,destination_y,destination_floor,exit_x,exit_y,exit_floor FROM game_activity_runtime_placements"
+                ).fetch_one(&h.pool).await?;
+                assert_eq!(cells, (32373, 31151, 8, 32373, 31158, 8));
+                let core: (i64, i16, bool) = sqlx::query_as("SELECT quantity, lifecycle, EXISTS(SELECT 1 FROM game_item_container_entries e WHERE e.item_instance_id=i.item_instance_id) FROM game_item_instances i WHERE item_instance_id=encode($1,'hex')::uuid")
+                    .bind(id(71).as_slice()).fetch_one(&h.pool).await?;
+                assert_eq!(core, (0, 2, false));
+                return Ok(());
+            }
             assert!(matches!(
                 barrier.scope,
                 oteryn_protocol_oteryn::activity_scope::ActivityScope::Instance { .. }

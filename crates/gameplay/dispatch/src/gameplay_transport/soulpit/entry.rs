@@ -3,7 +3,7 @@ use super::super::{
     connection::{UseCommand, UseOutcome},
     item_view::ItemKey,
 };
-use super::{SoulpitCoreSelection, SoulpitEntryIntent, SoulpitSelection, outcome};
+use super::{SoulpitCoreSelection, SoulpitEntryIntent, SoulpitSelection, placement_refusal};
 use crate::foundation::ExactActorRef;
 use crate::map::view::{self, MapEntryKey};
 use oteryn_gameplay_domain::domain::soulpit::{
@@ -24,6 +24,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         source: Option<ItemKey>,
         target: Option<ItemKey>,
     ) -> Result<Option<UseOutcome>, ()> {
+        let refuse = |disposition, reason| Ok(Some(placement_refusal(disposition, reason)));
         if !matches!(
             intent.target,
             UseTarget::Item(_) | UseTarget::ItemByDefinition(_)
@@ -61,7 +62,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let permit = self.spell_lane_permit().await.ok_or(())?;
         {
             let mut runtime = self.runtime.lock().await;
-            let states = self.states.spell_states.lock().await;
             let binding = runtime.binding();
             let Some(index) =
                 super::super::item_ref_admission::pinned_index(&runtime, self.active_generation)
@@ -130,6 +130,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ) {
                 return Ok(None);
             }
+            let Ok(states) = self.states.spell_states.try_lock() else {
+                return refuse(UseDisposition::Retryable, "spell_state_busy");
+            };
             if fence.game_session_id != command.game_session_id
                 || fence.runtime_scope != binding.runtime_scope()
                 || fence.scope_ownership_generation != binding.scope_generation()
@@ -140,34 +143,45 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .player_control_facts(actor, command.game_session_id)
                     .is_ok_and(|facts| facts.control_loss.is_none())
             {
-                return Ok(Some(outcome(UseDisposition::Rejected)));
+                return refuse(UseDisposition::Rejected, "source_authority");
             }
             if source_id == Some(OBELISK_ACTIVE_SOURCE_ID) {
-                return Ok(Some(outcome(UseDisposition::Rejected)));
+                return refuse(UseDisposition::Occupied, "obelisk_active");
             }
             if position.x != OBELISK_POSITION.x
                 || position.y != OBELISK_POSITION.y
                 || position.floor != OBELISK_POSITION.floor
             {
-                return Ok(Some(outcome(UseDisposition::Rejected)));
+                return refuse(UseDisposition::Rejected, "obelisk_position");
             }
             let current = oteryn_gameplay_domain::domain::map_position::TilePos {
                 x: u16::try_from(at.at.x).map_err(|_| ())?,
                 y: u16::try_from(at.at.y).map_err(|_| ())?,
                 floor: match at.at.floor {
                     -8 | 8 => -8,
-                    _ => return Ok(Some(outcome(UseDisposition::TooFar))),
+                    _ => {
+                        return refuse(UseDisposition::TooFar, "not_at_staging_slot");
+                    }
                 },
             };
             if soulpit::entry_slot(current) != Some(0) {
-                return Ok(Some(outcome(UseDisposition::TooFar)));
+                return refuse(UseDisposition::TooFar, "not_at_staging_slot");
             }
         }
-        let inventory = self
+        use crate::durability::item_use::ItemUseError;
+        let inventory = match self
             .root
             .read_item_use_inventory(self.character, self.holder, fence)
             .await
-            .map_err(|_| ())?;
+        {
+            Ok(inventory) => inventory,
+            Err(ItemUseError::Unavailable(_)) => {
+                return refuse(UseDisposition::Retryable, "inventory_read_failed");
+            }
+            Err(_) => {
+                return refuse(UseDisposition::StaleState, "inventory_authority");
+            }
+        };
         let source = match intent.target {
             UseTarget::Item(_) => match source {
                 Some(ItemKey::Instance(id)) => Some(id),
@@ -191,7 +205,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             _ => None,
         };
         let Some(source) = source else {
-            return Ok(Some(outcome(UseDisposition::StaleState)));
+            return refuse(UseDisposition::StaleState, "core_not_carried");
         };
         let carried = inventory
             .backpack
@@ -202,7 +216,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .into_iter()
             .find(|entry| entry.item.item_instance_id == source)
         else {
-            return Ok(Some(outcome(UseDisposition::StaleState)));
+            return refuse(UseDisposition::StaleState, "core_not_carried");
         };
         let source_id = native
             .item_policy(
@@ -223,7 +237,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .player_trades
                 .physical(command.game_session_id, Some(source))
         {
-            return Ok(Some(outcome(UseDisposition::Rejected)));
+            return refuse(UseDisposition::Rejected, "core_not_available");
         }
         request.selected = Some(SoulpitSelection::Core(SoulpitCoreSelection {
             item_instance_id: source,
@@ -233,7 +247,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // participants. Never retain this Channel lane while handing authority to it.
         drop(permit);
         let Some(owner) = owner else {
-            return Ok(Some(outcome(UseDisposition::Rejected)));
+            return refuse(UseDisposition::Retryable, "handoff_owner_unavailable");
         };
         owner
             .enter_soulpit(self, request)

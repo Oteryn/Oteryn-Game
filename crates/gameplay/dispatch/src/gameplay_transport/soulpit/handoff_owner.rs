@@ -4,11 +4,11 @@ use super::super::connection::AdmissionRefusal;
 use super::super::connection::{ConnectionIdentifiers, UseOutcome};
 use super::super::native_activity::NativeActivityOutcome;
 use super::super::{AdmissionRetryBudget, ComposedFreshAdmission, SecureIdentifiers};
-use super::{SoulpitEntryIntent, outcome};
+use super::{SoulpitEntryIntent, outcome, placement_refusal};
 use crate::durability::DurabilityError;
 use crate::durability::activity_handoff::{
     ActivityContentPin, ActivityEnterRequest, ActivityHandoffOwner, ActivityParticipant,
-    ActivityReturnReason,
+    ActivityRefusal, ActivityReturnReason,
 };
 use crate::durability::character_last_position::LastPositionCell;
 use crate::durability::soulpit::{
@@ -349,6 +349,16 @@ async fn return_shared_soulpit<'a, 'f, 's>(
     }
 }
 
+fn refuse_placement(reason: ActivityRefusal) -> UseOutcome {
+    let disposition = match reason {
+        ActivityRefusal::StorageUnavailable | ActivityRefusal::NoCapacity => {
+            UseDisposition::Retryable
+        }
+        _ => UseDisposition::Rejected,
+    };
+    placement_refusal(disposition, &format!("{reason:?}"))
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) fn soulpit_result(
         &self,
@@ -359,7 +369,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.publish_activity_commit(&commit)?;
                 Ok(Some(outcome(UseDisposition::Committed)))
             }
-            NativeActivityOutcome::Refused(_) => Ok(Some(outcome(UseDisposition::Rejected))),
+            NativeActivityOutcome::Refused(reason) => Ok(Some(refuse_placement(reason))),
         }
     }
 
@@ -367,17 +377,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         request: SoulpitEntryIntent,
     ) -> Result<Option<UseOutcome>, ()> {
+        let refuse = |disposition, reason| Ok(Some(placement_refusal(disposition, reason)));
         let _cycle = self.activity_runtimes.soulpit_transitions.lock().await;
         let Some(admitted) = self
             .activity_runtimes
             .connection(request.command.game_session_id)
         else {
-            return Ok(request.selected.map(|_| outcome(UseDisposition::Rejected)));
+            return Ok(request
+                .selected
+                .map(|_| refuse_placement(ActivityRefusal::AuthorityRejected)));
         };
         if admitted.runtime_actor != Some(request.actor)
             || admitted.item_fence != request.command.item_fence
         {
-            return Ok(Some(outcome(UseDisposition::Rejected)));
+            return refuse(UseDisposition::Rejected, "source_authority");
         }
         if let Some(replay) = self
             .retry_native_soulpit(
@@ -416,7 +429,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let Some(species) =
                     crate::durability::item_craft::soulpit::entry_species(native, definition)
                 else {
-                    return Ok(Some(outcome(UseDisposition::Rejected)));
+                    return refuse(UseDisposition::Rejected, "invalid_core_species");
                 };
                 species
             }
@@ -428,7 +441,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .iter()
             .find(|record| record.profile.target.key == species)
         else {
-            return Ok(Some(outcome(UseDisposition::Rejected)));
+            return refuse(UseDisposition::Rejected, "missing_creature_profile");
         };
         {
             let runtime = self.runtime.lock().await;
@@ -439,22 +452,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .is_err()
             {
-                return Ok(Some(outcome(UseDisposition::Rejected)));
+                return refuse(UseDisposition::Rejected, "invalid_creature_profile");
             }
         }
         let Some(fence) = admitted.item_fence else {
-            return Ok(Some(outcome(UseDisposition::Rejected)));
+            return refuse(UseDisposition::Rejected, "missing_source_fence");
         };
         if !admitted
             .continuity
             .selected_capabilities
             .contains(oteryn_protocol_oteryn::boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1)
         {
-            return Ok(Some(outcome(UseDisposition::Rejected)));
+            return refuse(UseDisposition::Rejected, "boss_capability_missing");
         }
         let retry = AdmissionRetryBudget::for_command(self.root);
-        if self.ensure_soulpit_template_runtime(&retry).await.is_err() {
-            return Ok(Some(outcome(UseDisposition::Rejected)));
+        if let Err(reason) = self.ensure_soulpit_template_runtime(&retry).await {
+            return Ok(Some(if reason == ActivityRefusal::StorageUnavailable {
+                placement_refusal(UseDisposition::Retryable, "template_read_failed")
+            } else {
+                refuse_placement(reason)
+            }));
         }
         let template = self.activity_runtimes.soulpit_template().ok_or(())?;
         let mut after = None;
@@ -465,7 +482,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .ready_allocations(self.character, self.holder, admitted.world_id, after)
                     .await
             })
-            .await?;
+            .await;
+            let Ok(candidates) = candidates else {
+                return refuse(UseDisposition::Retryable, "ready_allocations_read_failed");
+            };
             let mut found = None;
             for allocation in &candidates {
                 if let Some(registered) = self
@@ -485,7 +505,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 break found;
             }
             if candidates.len() < 15 {
-                return Ok(Some(outcome(UseDisposition::Rejected)));
+                return Ok(Some(refuse_placement(ActivityRefusal::NoCapacity)));
             }
             let Some(crate::foundation::RuntimeScopeRefV1::Instance { instance_id, .. }) =
                 candidates.last().map(|a| a.scope)
@@ -513,7 +533,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     continue;
                 };
                 if occupants.next().is_some() {
-                    return Ok(Some(outcome(UseDisposition::Rejected)));
+                    return refuse(UseDisposition::Occupied, "staging_slot_occupied");
                 }
                 let member = self.activity_runtimes.connection(*session).ok_or(())?;
                 let member_fence = member.item_fence.ok_or(())?;
@@ -524,7 +544,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         oteryn_protocol_oteryn::boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1,
                     )
                 {
-                    return Ok(Some(outcome(UseDisposition::Rejected)));
+                    return refuse(UseDisposition::Rejected, "participant_authority");
                 }
                 let source = self.placed_record(&runtime, position.position());
                 let exit = self.placed_record(
@@ -564,7 +584,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .iter()
             .any(|p| p.source == fence && p.source_position.cell.y == 31158)
         {
-            return Ok(Some(outcome(UseDisposition::Rejected)));
+            return refuse(UseDisposition::TooFar, "initiator_not_at_staging_slot");
         }
         let destination_content = {
             let runtime = registered.runtime.lock().await;

@@ -43,6 +43,7 @@ mod transfer_recovery;
 pub use transfer_recovery::ActivityTransferRecovery;
 pub(crate) use transfer_recovery::OfflineActivityMismatchRelease;
 mod returning;
+mod selection;
 pub use returning::ActivityReturnPlacement;
 mod departed_death;
 pub use departed_death::DepartedActivityDeath;
@@ -67,6 +68,8 @@ pub enum ActivityRefusal {
     InvalidInput,
     AuthorityRejected,
     NoCapacity,
+    PlacementConstraint,
+    StorageUnavailable,
     ContentChanged,
     ContentUnavailable,
     ReplayConflict,

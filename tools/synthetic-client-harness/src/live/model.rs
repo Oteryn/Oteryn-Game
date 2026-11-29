@@ -410,7 +410,8 @@ impl RenderModel {
             | UseDisposition::BedChooseSkill
             | UseDisposition::BedOccupied
             | UseDisposition::BedWoken
-            | UseDisposition::OfflineTraining => Notice::DoorRejected,
+            | UseDisposition::OfflineTraining
+            | UseDisposition::Retryable => Notice::DoorRejected,
         };
         next
     }

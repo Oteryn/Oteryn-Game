@@ -459,6 +459,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 attacks: held_attacks,
                 kill_marks,
                 receipt: None,
+                soulpit_write_uncertain: false,
                 moved: None,
                 entry_effect_starts: None,
                 states_installed: false,

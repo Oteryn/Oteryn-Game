@@ -5,18 +5,19 @@
 //! physical token and the moved live spell state while COMMIT is uncertain. No
 //! runtime lock is held across SQL. Cancellation cannot drop an extracted player.
 
-use super::ComposedFreshAdmission;
 use super::activity_runtime::{RegisteredRuntime, ScopeKey};
 use super::actor_spell::PreparedActivitySpellStates;
 use super::attack::PreparedActivityAttackStates;
 use super::connection::{AdmittedSession, ControllerBinding, FirstEntryOutcome, SessionContinuity};
 use super::kill_reward::{DrainOutcome, KillReleaseMark, ReleaseEnd, Seal};
+use super::{AdmissionRetryBudget, ComposedFreshAdmission};
 use crate::durability::activity_handoff::{
     ActivityContentPin, ActivityEnterOutcome, ActivityEnterReceipt, ActivityEnterRequest,
     ActivityHandoffOwner, ActivityRefusal,
 };
 use crate::durability::character_last_position::LastVitals;
 use crate::durability::fresh_admission::FreshAdmissionStore;
+use crate::durability::{DurabilityError, SqlxFailureClass};
 use crate::foundation::{
     ActivityTransferMember, ActivityTransferReservation, ActivityTransferredActor, CharacterLease,
     GameSessionId, GameSessionState, MovementLocalPosition, RuntimeScopeRefV1,
@@ -28,14 +29,24 @@ pub(super) async fn refresh_activity_accounts(
     root: &crate::durability::DurabilityRoot,
     node: &crate::durability::runtime_scope_assignment::NodeIncarnationProof,
     accounts: &[[u8; 16]],
+    retry: Option<&AdmissionRetryBudget<'_>>,
 ) -> Result<(), ()> {
     for account in accounts {
-        source
-            .refresh_account(root, node, &super::canonical_uuid(account))
-            .await
-            .map_err(|error| {
-                super::operator_event(&format!("activity_account_evidence_unavailable {error}"))
-            })?;
+        let account = super::canonical_uuid(account);
+        let refresh = async || source.refresh_account(root, node, &account).await;
+        let result = if let Some(retry) = retry {
+            retry
+                .retry_holder(
+                    refresh,
+                    super::fresh_evidence::EvidenceUnavailable::holder_busy,
+                )
+                .await
+        } else {
+            refresh().await
+        };
+        result.map_err(|error| {
+            super::operator_event(&format!("activity_account_evidence_unavailable {error}"))
+        })?;
     }
     Ok(())
 }
@@ -78,6 +89,8 @@ pub(super) struct NativeActivityAttempt<'a> {
     attacks: PreparedActivityAttackStates,
     kill_marks: Vec<KillReleaseMark>,
     receipt: Option<ActivityEnterReceipt>,
+    // Cancellation can leave a detached PostgreSQL outcome to reconcile.
+    soulpit_write_uncertain: bool,
     moved: Option<Vec<ActivityTransferredActor>>,
     entry_effect_starts: Option<Vec<(GameSessionId, u64)>>,
     states_installed: bool,
@@ -124,6 +137,10 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                     .await,
             );
         }
+        let retry = attempt
+            .soulpit
+            .is_some()
+            .then(|| AdmissionRetryBudget::for_command(self.root));
         if attempt.receipt.is_none() {
             // Refresh each independent account and finish its publication cleanup
             // before requesting another: the publication lane is exclusive.
@@ -141,13 +158,27 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 .collect::<Result<_, _>>()?;
             accounts.sort_unstable();
             accounts.dedup();
-            refresh_activity_accounts(self.evidence, self.root, self.holder, &accounts).await?;
+            let refreshed = refresh_activity_accounts(
+                self.evidence,
+                self.root,
+                self.holder,
+                &accounts,
+                retry.as_ref(),
+            )
+            .await;
+            if refreshed.is_err() && (retry.is_none() || attempt.soulpit_write_uncertain) {
+                return Err(());
+            }
             #[cfg(test)]
             if attempt.soulpit.is_some() {
                 eprintln!("SRX3_SOULPIT HANDOFF_STAGE evidence_held_durable_enter");
             }
             let owner = ActivityHandoffOwner::new(self.root.clone());
-            let result = if let Some(entry) = &attempt.soulpit {
+            let result = if refreshed.is_err() {
+                Ok(ActivityEnterOutcome::Refused(
+                    ActivityRefusal::StorageUnavailable,
+                ))
+            } else if let Some(retry) = &retry {
                 let native = self
                     .active_generation
                     .and_then(crate::content::ActiveGeneration::native_gameplay)
@@ -157,16 +188,37 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 } else {
                     &_second_lane
                 };
-                owner
-                    .enter_soulpit(
-                        self.character,
-                        self.holder,
-                        source_permit,
-                        attempt.request.clone(),
-                        entry,
-                        native,
+                let previously_uncertain = attempt.soulpit_write_uncertain;
+                attempt.soulpit_write_uncertain = true;
+                let entry = attempt.soulpit.as_ref().ok_or(())?;
+                let entered = retry
+                    .retry_holder(
+                        async || {
+                            owner
+                                .enter_soulpit(
+                                    self.character,
+                                    self.holder,
+                                    source_permit,
+                                    attempt.request.clone(),
+                                    entry,
+                                    native,
+                                )
+                                .await
+                        },
+                        |error| matches!(error, DurabilityError::RootUnavailable),
                     )
-                    .await
+                    .await;
+                match entered {
+                    Err(
+                        DurabilityError::RootUnavailable
+                        | DurabilityError::CommitRejected
+                        | DurabilityError::CommitTransactionTimeout
+                        | DurabilityError::Database(SqlxFailureClass::RetryableStatement),
+                    ) if !previously_uncertain => Ok(ActivityEnterOutcome::Refused(
+                        ActivityRefusal::StorageUnavailable,
+                    )),
+                    outcome => outcome,
+                }
             } else if attempt.boss_room {
                 owner
                     .enter_boss_room_with_premium(
@@ -313,10 +365,18 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 .find(|participant| participant.source.game_session_id == transfer.source_session)
                 .ok_or(())?;
             let transport = participant.destination_transport.ok_or(())?;
-            let (current, _) = FreshAdmissionStore::from_root(self.root.clone())
-                .current_session_at(transfer.destination_session)
-                .await
-                .map_err(|_| ())?;
+            let store = FreshAdmissionStore::from_root(self.root.clone());
+            let read = async || store.current_session_at(transfer.destination_session).await;
+            let (current, _) = if let Some(retry) = &retry {
+                retry
+                    .retry_holder(read, |error| {
+                        matches!(error, DurabilityError::RootUnavailable)
+                    })
+                    .await
+            } else {
+                read().await
+            }
+            .map_err(|_| ())?;
             let fence = super::item_fence_of(current).ok_or(())?;
             if current.session_state() != GameSessionState::Active
                 || current.current_transport() != Some(transport)

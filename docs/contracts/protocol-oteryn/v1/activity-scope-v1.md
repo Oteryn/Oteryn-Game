@@ -43,6 +43,10 @@ The server rebinds the entire composed native owner, the exact actor, the durabl
 session fence and its retained selected capabilities together. A retained
 notification is a receipt, never current assignment, node, lease or transport
 authority. Retries cannot resurrect a delivered barrier or widen selection.
+The placement receipt stores selections of up to 128 IDs in their original
+array form. Wider selections use ordered 16-ID bitmap blocks followed by
+the storage marker `4294967295`, which is not an offered capability. Recovery
+validates and expands those blocks before comparing or emitting the selection.
 The old socket's loss handler follows only its exact controlled successor chain;
 it cannot terminate a later resumed connection.
 

@@ -420,14 +420,8 @@ async fn load(
     if ownership_generation != generation.get() {
         return Err(DurabilityError::Unavailable);
     }
-    let selected_capabilities = row
-        .try_get::<Vec<i64>, _>("selected_capabilities")?
-        .into_iter()
-        .map(|id| u32::try_from(id).map_err(|_| DurabilityError::InvalidStoredState))
-        .collect::<Result<Vec<_>>>()?;
-    if !entry::valid_selection(&selected_capabilities) {
-        return Err(DurabilityError::InvalidStoredState);
-    }
+    let selected_capabilities = super::selection::decode(row.try_get("selected_capabilities")?)
+        .ok_or(DurabilityError::InvalidStoredState)?;
     let started: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_durability_admission_lifecycle_receipts WHERE operation_key=$1)")
         .bind(input_key(session)).fetch_one(&mut **tx).await?;
     let has_owning_loss = match snapshot.current_control_loss_epoch() {
