@@ -1,48 +1,25 @@
 //! C15 — hunting stamina drain, offline recovery, and XP effects.
 //!
-//! Concrete player scenario derived from matrix row C15, the parity audit, and
-//! `hunting_stamina.rs` / `stamina.rs`:
-//! 1. Admit the node-boot character and send the native GeneralStats tab command;
-//!    expect an accepted frame containing XP, level, and bounded hunting stamina.
-//! 2. Send ATTACK against the character's own visible actor (the refusal/no-kill path);
-//!    expect a non-OK native disposition and prove GeneralStats has no XP or stamina delta.
-//! 3. Walk through the compiled world to an ordinary unprotected rat spawn and send
-//!    ATTACK for the visible creature; expect an accepted attack, creature removal,
-//!    positive XP settlement, and one or two minutes of stamina debit in the same hunt.
-//!    The positive award also proves the non-empty stamina XP band is applied.
-//! 4. Send LOGOUT until the combat lock permits it; expect Accepted, then remain
-//!    genuinely offline for the ten-minute delay plus the applicable recovery period.
-//! 5. Freshly admit the same character; expect a new game-session id and durable XP,
-//!    plus exactly one recovered stamina minute, then send LOGOUT and expect Accepted.
+//! Verify a refused self-target, a single Rat kill with exact stamina and XP,
+//! and offline recovery after a committed logout and fresh admission.
 
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::{attack::AttackIntentDisposition, cyclopedia_character as character};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Progress {
-    xp: u64,
-    level: u32,
-    stamina: u16,
+pub(super) struct Progress {
+    pub(super) xp: u64,
+    pub(super) level: u32,
+    pub(super) stamina: u16,
 }
 
 async fn progress(client: &mut DevClientSession) -> TestResult<Progress> {
-    let reply = client
-        .session_mut()
-        .gated_command(
-            character::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
-            character::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
-            &[character::CharacterTab::GeneralStats as u8, 0, 0, 1],
-        )
-        .await?;
-    if reply.status != CommandStatus::Accepted {
-        return Err(format!("step-1 GeneralStats refused: {reply:?}").into());
-    }
-    decode_progress(&reply.payload, general_stats::selected(client))
+    Ok(client_row_c15::progress(client).await?.0)
 }
 
-fn decode_progress(payload: &[u8], vocation_selected: bool) -> TestResult<Progress> {
-    if general_stats::validate(payload, vocation_selected).is_err()
+pub(super) fn decode_progress(payload: &[u8], vocation_selected: bool) -> TestResult<Progress> {
+    if payload.len() != 42 + usize::from(vocation_selected)
         || payload.first() != Some(&(character::CharacterTab::GeneralStats as u8))
         || payload[33] > 1
     {
@@ -65,57 +42,249 @@ pub(super) fn adjacent_hunt_target(
 ) -> bool {
     entity.kind == oteryn_dev_client::EntityKind::Creature
         && entity.position.floor == at.floor
-        && entity.position.x.abs_diff(at.x).max(entity.position.y.abs_diff(at.y)) <= 1
-        && entity.display_name.as_ref().and_then(|name| name.as_str().ok())
-            .is_some_and(|name| name.eq_ignore_ascii_case("Rat"))
+        && entity
+            .position
+            .x
+            .abs_diff(at.x)
+            .max(entity.position.y.abs_diff(at.y))
+            <= 1
+        && entity
+            .display_name
+            .as_ref()
+            .and_then(|name| name.as_str().ok())
+            .is_some_and(|name| name == "Rat")
 }
 
-async fn hunt(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
-    let target = client_row_c15::reach_rat(client, world).await?;
-    let attack = client.session_mut().attack_target(Some(&target.entity)).await?;
-    if attack.disposition != AttackIntentDisposition::Ok {
-        return Err(format!("step-3 native ATTACK refused: {attack:?}").into());
+pub(super) fn check_hunt_events(client: &mut DevClientSession) -> TestResult {
+    use oteryn_dev_client::native_session::SessionEvent;
+    for event in client.take_events() {
+        if matches!(
+            event,
+            SessionEvent::Inventory(_)
+                | SessionEvent::ContainerViews(_)
+                | SessionEvent::OpenContainer(_)
+                | SessionEvent::AchievementEarned(_)
+        ) {
+            return Err(format!("C15 unexpected collateral publication: {event:?}").into());
+        }
     }
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+    let duplicates = client.take_duplicate_outcomes();
+    if !duplicates.is_empty() {
+        return Err(format!("C15 unexpected duplicate outcomes: {duplicates:?}").into());
+    }
+    Ok(())
+}
+
+pub(super) async fn wait_for_combat_expiry(client: &mut DevClientSession) -> TestResult {
+    if !client
+        .session_mut()
+        .combat_state()
+        .is_some_and(|state| state.in_fight)
+    {
+        return Err("C15 kill did not publish an active combat lock".into());
+    }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(920);
+    verdict::Harness::global().bounded_wait(deadline, "combat-lock-expiry");
     loop {
-        client.service_liveness(Duration::from_millis(50)).await?;
-        client.take_events();
-        if client.world_entities().is_some_and(|entities| entities.get(&target.entity).is_none()) {
-            client.session_mut().attack_target(None).await?;
+        client.service_liveness(Duration::from_millis(250)).await?;
+        check_hunt_events(client)?;
+        if client
+            .session_mut()
+            .combat_state()
+            .is_some_and(|state| !state.in_fight)
+        {
             return Ok(());
         }
         if tokio::time::Instant::now() >= deadline {
-            client.session_mut().attack_target(None).await?;
-            return Err(format!("step-3 ATTACK timed out without creature removal; reply={attack:?}").into());
+            return Err("C15 combat lock expiry was not published".into());
         }
     }
 }
 
-async fn logout(client: &mut DevClientSession) -> TestResult {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(920);
-    verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
-    loop {
-        let reply = client.session_mut().logout().await?;
-        match reply.result {
-            Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-                if reply.status == CommandStatus::Accepted => return Ok(()),
-            Some(oteryn_protocol_oteryn::logout::LogoutResult::InFight { .. })
-                if tokio::time::Instant::now() < deadline =>
-            {
-                client.service_liveness(Duration::from_millis(250)).await?;
-                client.take_events();
-            }
-            _ => return Err(format!("step-4 LOGOUT refused: {reply:?}").into()),
-        }
+pub(super) async fn inventory_tree(
+    clients: &SeamClients<'_>,
+) -> TestResult<Vec<serde_json::Value>> {
+    use sqlx::Connection;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let rows = sqlx::query_scalar(
+        "WITH RECURSIVE placements(item_instance_id, placement) AS (
+            SELECT item_instance_id, to_jsonb(b) FROM game_item_container_slots b
+             WHERE character_id=encode($1,'hex')::uuid
+            UNION ALL
+            SELECT item_instance_id, to_jsonb(e) FROM game_character_equipment_slots e
+             WHERE character_id=encode($1,'hex')::uuid
+         ), edges AS (
+            SELECT item_instance_id, parent_item_instance_id, to_jsonb(c) AS placement
+              FROM game_item_container_entries c
+            UNION ALL
+            SELECT item_instance_id, parent_item_instance_id, to_jsonb(n)
+              FROM game_item_nested_entries n
+         ), carried AS (
+            SELECT * FROM placements
+            UNION
+            SELECT e.item_instance_id, e.placement FROM edges e
+             JOIN carried c ON e.parent_item_instance_id=c.item_instance_id
+         )
+         SELECT jsonb_build_array(c.placement, to_jsonb(i))
+           FROM carried c JOIN game_item_instances i USING (item_instance_id)
+          ORDER BY item_instance_id",
+    )
+    .bind(clients.characters[1].as_slice())
+    .fetch_all(&mut database)
+    .await?;
+    if rows.is_empty() {
+        return Err("C15 durable carried inventory is empty".into());
     }
+    Ok(rows)
 }
 
-fn first_hunt_debit_valid(before: u16, after: u16) -> bool {
-    matches!(before.checked_sub(after), Some(1 | 2))
+pub(super) async fn assert_durable(clients: &SeamClients<'_>, expected: Progress) -> TestResult {
+    use sqlx::Connection;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let (xp, level, stamina): (i64, i64, i32) = sqlx::query_as(
+        "SELECT p.total_experience::bigint,p.level,b.stamina_minutes
+           FROM game_character_progression_state p
+           JOIN game_character_build_state b USING (character_id)
+          WHERE p.character_id=encode($1,'hex')::uuid",
+    )
+    .bind(clients.characters[1].as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    let durable = Progress {
+        xp: xp.try_into()?,
+        level: level.try_into()?,
+        stamina: stamina.try_into()?,
+    };
+    if durable != expected {
+        return Err(format!("C15 durable progression {durable:?}, expected {expected:?}").into());
+    }
+    evidence(&format!("C15_DURABLE {durable:?}"));
+    Ok(())
 }
 
-// Crystal's regenerate_stamina.lua uses a ten-minute delay, then three
-// minutes per point below 2,340 and six minutes per point from 2,340 onward.
+pub(super) async fn assert_kill_receipt(
+    clients: &SeamClients<'_>,
+    target: oteryn_dev_client::EntityRef,
+    before: Progress,
+    expected: Progress,
+) -> TestResult {
+    use crate::foundation::{
+        ActorLocalGeneration, ActorLocalId, ActorRef, ExactActorRef, ScopeOwnershipGeneration,
+    };
+    use sqlx::Connection;
+
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let rows: Vec<(Vec<u8>, String, i64, i64, i32, i64, i64)> = sqlx::query_as(
+        "SELECT r.death_key, r.creature_key, r.base_xp, m.raw_share,
+                m.stamina_minutes, x.experience_awarded, r.death_at_ms
+           FROM game_party_kill_xp_members m
+           JOIN game_party_kill_xp_receipts r USING (death_key)
+           JOIN game_character_xp_receipts x USING (reward_occurrence_id)
+          WHERE m.character_id=encode($1,'hex')::uuid AND x.experience_before >= $2",
+    )
+    .bind(clients.characters[1].as_slice())
+    .bind(i64::try_from(before.xp)?)
+    .fetch_all(&mut database)
+    .await?;
+    let [(key, creature, base, share, stamina, xp, at)] = rows.as_slice() else {
+        return Err(format!("C15 expected exactly one XP receipt, got {}", rows.len()).into());
+    };
+    if key.len() != 52 || key[..16] != clients.world || key[16..32] != clients.channel {
+        return Err("C15 XP receipt did not name a death in the admitted channel".into());
+    }
+    let scope = ScopeOwnershipGeneration::new(u64::from_be_bytes(key[32..40].try_into()?))?;
+    let local = ActorLocalId(u32::from_be_bytes(key[40..44].try_into()?));
+    let generation = u64::from_be_bytes(key[44..52].try_into()?);
+    let actor = ExactActorRef(ActorRef::from_owner_parts(
+        WorldId::decode(&clients.world)?,
+        ChannelId::decode(&clients.channel)?,
+        scope,
+        local,
+        ActorLocalGeneration(generation),
+    ));
+    if actor.placement_identity() != target.identity
+        || generation != target.generation
+        || creature != "oteryn:creature.rat"
+        || *base != 5
+        || *share != 5
+        || *stamina != i32::from(expected.stamina)
+        || u64::try_from(*xp)? != expected.xp - before.xp
+    {
+        return Err(
+            format!("C15 XP receipt does not match the asserted Rat kill: {rows:?}").into(),
+        );
+    }
+    evidence(&format!(
+        "C15_KILL_RECEIPT server_ts={at} target={target:?} xp={xp} stamina={stamina}"
+    ));
+    Ok(())
+}
+
+pub(super) async fn assert_recovery_receipt(
+    clients: &SeamClients<'_>,
+    predecessor: crate::foundation::GameSessionId,
+    successor: crate::foundation::GameSessionId,
+    saved: Progress,
+) -> TestResult {
+    use sqlx::Connection;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let (logout_at, settled_at, before, after): (i64, i64, i32, i32) = sqlx::query_as(
+        "SELECT logout.committed_at_us, settled.committed_at_us,
+                receipt.stamina_minutes_before, receipt.stamina_minutes_after
+           FROM game_character_training_markers logout
+           JOIN game_character_training_markers settled
+             ON settled.character_id=logout.character_id
+            AND settled.lease_generation=logout.lease_generation+1
+           JOIN game_character_build_receipts receipt
+             ON receipt.build_occurrence_id=settled.build_occurrence_id
+          WHERE logout.game_session_id=encode($1,'hex')::uuid AND logout.cause='logout'
+            AND settled.game_session_id=encode($2,'hex')::uuid AND settled.cause='offline_settlement'",
+    )
+    .bind(predecessor.as_bytes().as_slice())
+    .bind(successor.as_bytes().as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    let seconds = u64::try_from(
+        settled_at
+            .checked_sub(logout_at)
+            .ok_or("C15 recovery clock overflow")?,
+    )? / 1_000_000;
+    let required = recovery_interval(saved.stamina).as_secs();
+    if !(required..required + 360).contains(&seconds)
+        || before != i32::from(saved.stamina)
+        || after != before + 1
+    {
+        return Err(format!(
+            "C15 recovery receipt mismatch: elapsed_seconds={seconds} stamina={before}->{after}"
+        )
+        .into());
+    }
+    evidence(&format!(
+        "C15_RECOVERY logout_server_ts={logout_at} settlement_server_ts={settled_at} elapsed_seconds={seconds} stamina={before}->{after}"
+    ));
+    Ok(())
+}
+
+/// TibiaWiki Rat and Experience Point, and Tibia Fandom Stamina.
+pub(super) fn expected_rat_settlement(before: Progress) -> TestResult<Progress> {
+    if before.stamina != 2_520 {
+        return Err(format!("C15 needs natural full stamina, got {}", before.stamina).into());
+    }
+    // Rat gives 5 XP. The low-level bonus starts at 100% through level 2
+    // and decreases by 2 1/12 percentage points per level up to 50.
+    let levels = u64::from(before.level.clamp(2, 50) - 2);
+    let xp = before.xp + 5 * (2_400 - levels * 25) * 3 / 2_400;
+    let level = u128::from(before.level);
+    // The Tibia experience table for the next level.
+    let next_level_xp = (50 * level * (level * level + 5) - 150 * level * level) / 3;
+    Ok(Progress {
+        xp,
+        level: before.level + u32::from(u128::from(xp) >= next_level_xp),
+        stamina: 2_518,
+    })
+}
+
+// Fandom Stamina: ten minutes offline, then three or six minutes per point.
 pub(super) fn recovery_interval(stamina: u16) -> Duration {
     Duration::from_secs(if stamina < 2_340 { 780 } else { 960 })
 }
@@ -131,7 +300,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     )?;
     let mut client = connect_world(clients, 0xc5).await?;
     let first_session = client.join_snapshot().game_session_id;
+    character_prep::grant_premium(&client).await?;
+    evidence(&format!(
+        "FIXTURE row=C15.full premium=true session={first_session:?}"
+    ));
     let before = progress(&mut client).await?;
+    let inventory = inventory_tree(clients).await?;
+    let expected = expected_rat_settlement(before)?;
 
     let own = client
         .world_entities()
@@ -143,38 +318,43 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .map(|entity| entity.entity)
         .ok_or("step-2 own visible actor missing")?;
     let refusal = client.session_mut().attack_target(Some(&own)).await?;
-    if refusal.disposition == AttackIntentDisposition::Ok {
-        return Err(format!("step-2 self-target ATTACK was not refused: {refusal:?}").into());
+    evidence(&format!("C15_EXPECTED_REFUSAL {refusal:?}"));
+    if refusal.status != CommandStatus::Rejected
+        || refusal.disposition != AttackIntentDisposition::TargetNotACreature
+    {
+        return Err(format!(
+            "step-2 self-target ATTACK did not return TargetNotACreature: {refusal:?}"
+        )
+        .into());
     }
     client.service_liveness(Duration::from_millis(100)).await?;
     if progress(&mut client).await? != before {
         return Err("step-2 refused self-target ATTACK changed XP, level, or stamina".into());
     }
 
-    // HuntingClock's first due boundary is the admission second. Cross it
-    // naturally so this credited kill must exercise (rather than merely arm)
-    // a debit. A late first kill can consume two minutes under the server clock.
-    tokio::time::sleep(Duration::from_secs(2)).await;
-    hunt(&mut client, world).await?;
-    let settlement_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    let after = loop {
-        let current = progress(&mut client).await?;
-        if current.xp > before.xp || tokio::time::Instant::now() >= settlement_deadline {
-            break current;
-        }
-        client.service_liveness(Duration::from_millis(50)).await?;
-        client.take_events();
-    };
-    if after.xp <= before.xp || after.level < before.level || !first_hunt_debit_valid(before.stamina, after.stamina) {
-        return Err(format!("step-3 kill settlement mismatch: before={before:?} after={after:?}").into());
+    let target = client_row_c15::hunt(&mut client, world).await?;
+    let after = progress(&mut client).await?;
+    if after != expected {
+        return Err(format!(
+            "step-3 kill settlement mismatch: expected={expected:?} after={after:?}"
+        )
+        .into());
     }
-    logout(&mut client).await?;
+    wait_for_combat_expiry(&mut client).await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
+    check_hunt_events(&mut client)?;
     drop(client);
+    assert_durable(clients, after).await?;
+    if inventory_tree(clients).await? != inventory {
+        return Err("C15 hunt changed durable carried inventory".into());
+    }
+    assert_kill_receipt(clients, target, before, expected).await?;
 
     let recovery = recovery_interval(after.stamina);
-    verdict::Harness::global().bounded_wait(tokio::time::Instant::now() + recovery, "offline-recovery");
+    verdict::Harness::global()
+        .bounded_wait(tokio::time::Instant::now() + recovery, "offline-recovery");
     tokio::time::sleep(recovery).await;
-    let mut fresh = connect_world(clients, 0xc6).await?;
+    let mut fresh = connect_character_once(clients, 0xc6, 1).await?;
     if fresh.join_snapshot().game_session_id == first_session {
         return Err("step-5 fresh admission reused the previous game session".into());
     }
@@ -183,15 +363,35 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         || recovered.level != after.level
         || recovered.stamina != after.stamina + 1
     {
-        return Err(format!("step-5 durable/offline recovery mismatch: saved={after:?} fresh={recovered:?}").into());
+        return Err(format!(
+            "step-5 durable/offline recovery mismatch: saved={after:?} fresh={recovered:?}"
+        )
+        .into());
     }
-    logout(&mut fresh).await?;
+    assert_durable(clients, recovered).await?;
+    if inventory_tree(clients).await? != inventory {
+        return Err("C15 readmission changed durable carried inventory".into());
+    }
+    assert_recovery_receipt(
+        clients,
+        first_session,
+        fresh.join_snapshot().game_session_id,
+        after,
+    )
+    .await?;
+    assert_kill_receipt(clients, target, before, expected).await?;
+    harness_support::asserted_logout(&mut fresh, clients.url).await?;
+    check_hunt_events(&mut fresh)?;
     Ok(())
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(1_800), verdict::observe(journey(clients))).await;
+    let result = verdict::indexed_timeout(
+        Duration::from_secs(1_800),
+        verdict::observe(journey(clients)),
+    )
+    .await;
     let result = match result {
         Ok(result) => result,
         Err(_) => Err("C15 journey deadline after a real native lifecycle attempt".into()),
@@ -216,14 +416,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reviewed_stamina_first_kill_accepts_the_two_minute_branch() {
-        assert!(first_hunt_debit_valid(2520, 2519));
-        assert!(first_hunt_debit_valid(2520, 2518));
-        assert!(!first_hunt_debit_valid(2520, 2520));
-        assert!(!first_hunt_debit_valid(2520, 2517));
-    }
-
-    #[test]
     fn offline_wait_recovers_one_minute_in_the_saved_stamina_band() {
         assert_eq!(recovery_interval(2_339), Duration::from_secs(780));
         assert_eq!(recovery_interval(2_340), Duration::from_secs(960));
@@ -237,12 +429,21 @@ mod tests {
             entity_names::EntityDisplayName, world_spatial::ActorPosition,
         };
 
-        let at = ActorPosition { x: 100, y: 100, floor: -7 };
+        let at = ActorPosition {
+            x: 100,
+            y: 100,
+            floor: -7,
+        };
         let mut creature = WorldSpatialEntity {
             motion: None,
-            display_name: Some(EntityDisplayName::new("Rat").map_err(|error| format!("{error:?}"))?),
+            display_name: Some(
+                EntityDisplayName::new("Rat").map_err(|error| format!("{error:?}"))?,
+            ),
             kind: EntityKind::Creature,
-            entity: EntityRef { identity: [7; 16], generation: 1 },
+            entity: EntityRef {
+                identity: [7; 16],
+                generation: 1,
+            },
             position: ActorPosition { x: 101, ..at },
             detail: EntityDetail::Actor {
                 direction: StepDirection::South,
@@ -254,7 +455,8 @@ mod tests {
         creature.position.x = 102;
         assert!(!adjacent_hunt_target(&creature, at));
         creature.position.x = 101;
-        creature.display_name = Some(EntityDisplayName::new("Cave Rat").map_err(|error| format!("{error:?}"))?);
+        creature.display_name =
+            Some(EntityDisplayName::new("Cave Rat").map_err(|error| format!("{error:?}"))?);
         assert!(!adjacent_hunt_target(&creature, at));
         Ok(())
     }
@@ -269,7 +471,14 @@ mod tests {
         })
         .encode()
         .map_err(|error| format!("encode fixture: {error:?}"))?;
-        assert_eq!(decode_progress(&payload, false)?, Progress { xp: 123, level: 7, stamina: 2_519 });
+        assert_eq!(
+            decode_progress(&payload, false)?,
+            Progress {
+                xp: 123,
+                level: 7,
+                stamina: 2_519
+            }
+        );
         assert!(decode_progress(&payload[..41], false).is_err());
         Ok(())
     }

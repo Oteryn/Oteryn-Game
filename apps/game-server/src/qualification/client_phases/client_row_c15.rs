@@ -2,51 +2,76 @@
 
 use super::*;
 use oteryn_dev_client::DevClientSession;
-use oteryn_protocol_oteryn::{attack::AttackIntentDisposition, cyclopedia_character as character};
+use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
 use std::collections::BTreeSet;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Progress {
-    xp: u64,
-    level: u32,
-    stamina: u16,
-}
+use full_row_c15::{Progress, assert_durable, decode_progress};
 
-async fn progress(client: &mut DevClientSession) -> TestResult<(Progress, Vec<u8>)> {
-    let reply = client
-        .session_mut()
-        .gated_command(
-            character::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
-            character::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
-            &[character::CharacterTab::GeneralStats as u8, 0, 0, 1],
-        )
-        .await?;
+pub(super) async fn progress(
+    client: &mut DevClientSession,
+) -> TestResult<(
+    Progress,
+    oteryn_dev_client::native_session::GatedCommandResult,
+)> {
+    use oteryn_dev_client::{client_runtime, client_ui::cyclopedia_character as panel};
+    let mut view = panel::CyclopediaCharacterPanel {
+        selected: true,
+        extensions: panel::TabExtensions {
+            vocation: general_stats::selected(client),
+            death_details: false,
+        },
+        ..Default::default()
+    };
+    let command = panel::request(
+        &mut view,
+        panel::Intent::SelectTab(client_runtime::cyclopedia_character::CharacterTab::GeneralStats),
+    )
+    .ok_or("C15 GeneralStats control did not issue a command")?;
+    let reply = client_runtime::raw_feature::send(client.session_mut(), &command).await?;
     if reply.status != CommandStatus::Accepted {
         return Err(format!("C15 client GeneralStats refused: {reply:?}").into());
     }
-    if general_stats::validate(&reply.payload, general_stats::selected(client)).is_err()
-        || reply.payload.first() != Some(&(character::CharacterTab::GeneralStats as u8))
-        || reply.payload[33] > 1
-    {
-        return Err(format!("C15 client malformed GeneralStats: {} bytes", reply.payload.len()).into());
+    let value = decode_progress(&reply.payload, general_stats::selected(client))?;
+    if !panel::apply_result(&mut view, &reply) {
+        return Err("C15 panel failed to apply the correlated reply".into());
     }
-    let value = Progress {
-        xp: u64::from_le_bytes(reply.payload[1..9].try_into()?),
-        level: u32::from_le_bytes(reply.payload[9..13].try_into()?),
-        stamina: u16::from_le_bytes(reply.payload[29..31].try_into()?),
-    };
-    if value.level == 0 || value.stamina > 2_520 {
-        return Err(format!("C15 client invalid GeneralStats values: {value:?}").into());
-    }
-    Ok((value, reply.payload))
+    Ok((value, reply))
 }
 
-fn capture(name: &str, bytes: &[u8]) {
-    if let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR")
-        && let Err(error) = std::fs::write(Path::new(&path).join(name), bytes)
-    {
-        evidence(&format!("C15_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
-    }
+fn capture(name: &str, bytes: &[u8]) -> TestResult {
+    use std::io::Write;
+    let directory = required("E2E_ALL_CAPTURE_DIR")?;
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(Path::new(&directory).join(name))?;
+    file.write_all(bytes)?;
+    Ok(())
+}
+
+fn capture_stats(
+    name: &str,
+    reply: &oteryn_dev_client::native_session::GatedCommandResult,
+    client: &DevClientSession,
+) -> TestResult {
+    let vocation_selected = general_stats::selected(client);
+    let vocation = reply
+        .payload
+        .get(42)
+        .map_or_else(|| "none".into(), u8::to_string);
+    capture(
+        &format!("{name}.selection"),
+        format!(
+            "vocation_selected={}\nvocation_id={vocation}\n",
+            u8::from(vocation_selected)
+        )
+        .as_bytes(),
+    )?;
+    capture(name, &reply.payload)?;
+    capture(
+        &format!("{name}.result"),
+        format!("{} {} Accepted\n", reply.command_id, reply.server_sequence).as_bytes(),
+    )
 }
 
 pub(super) async fn reach_rat(
@@ -92,74 +117,82 @@ pub(super) async fn reach_rat(
         |at| !spawn_cells.contains(&at),
     )
     .ok_or("C15 no route to an unprotected Rat approach outside compiled spawn cells")?;
+    let mut landing = tile(client.world_spatial().actor_position)?;
+    let mut steps = Vec::with_capacity(path.len());
     for direction in path {
-        let before = tile(client.world_spatial().actor_position)?;
-        let expected = destination(world, before, direction);
-        let outcome = client.step(direction).await?;
-        let actual = tile(client.world_spatial().actor_position)?;
-        if outcome.disposition != StepDisposition::Moved
-            || outcome.world_spatial_delta.is_none()
-            || Some(actual) != expected
-        {
-            return Err(format!(
-                "C15 Rat approach STEP {direction:?} from={before:?} expected={expected:?} actual={actual:?}: {outcome:?}"
-            ).into());
-        }
+        landing =
+            destination(world, landing, direction).ok_or("C15 planned step has no destination")?;
+        steps.push((direction, landing));
+    }
+    let mut adjacent = rats.into_iter().filter(|rat| {
+        rat.floor == landing.floor && rat.x.abs_diff(landing.x).max(rat.y.abs_diff(landing.y)) == 1
+    });
+    let rat_cell = adjacent
+        .next()
+        .ok_or("C15 planned approach has no Rat spawn")?;
+    if adjacent.next().is_some() {
+        return Err("C15 planned approach has multiple Rat spawns".into());
+    }
+    for (direction, expected) in steps {
+        harness_support::route_step(client, direction, expected).await?;
+        full_row_c15::check_hunt_events(client)?;
         verdict::Harness::global().progress("walk");
-        client.take_events();
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
         let at = client.world_spatial().actor_position;
         if let Some(rat) = client.world_entities().and_then(|entities| {
-            entities.iter().find(|entity| full_row_c15::adjacent_hunt_target(entity, at))
+            entities.iter().find(|entity| {
+                full_row_c15::adjacent_hunt_target(entity, at)
+                    && tile(entity.position).ok() == Some(rat_cell)
+            })
         }) {
-            evidence(&format!("C15_RAT_APPROACH player={at:?} rat={:?}", rat.position));
+            evidence(&format!(
+                "C15_RAT_APPROACH player={at:?} rat={:?}",
+                rat.position
+            ));
             return Ok(*rat);
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(format!("C15 Rat absent at the selected approach tile: {at:?}").into());
         }
         client.service_liveness(Duration::from_millis(50)).await?;
+        full_row_c15::check_hunt_events(client)?;
     }
 }
 
-async fn hunt(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
+pub(super) async fn hunt(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+) -> TestResult<oteryn_dev_client::EntityRef> {
     let target = reach_rat(client, world).await?;
-    let attack = client.session_mut().attack_target(Some(&target.entity)).await?;
-    if attack.disposition != AttackIntentDisposition::Ok {
+    let attack = client
+        .session_mut()
+        .attack_target(Some(&target.entity))
+        .await?;
+    if attack.status != CommandStatus::Accepted || attack.disposition != AttackIntentDisposition::Ok
+    {
         return Err(format!("C15 client ATTACK refused: {attack:?}").into());
     }
+    evidence(&format!("C15_ATTACK target={:?} {attack:?}", target.entity));
     let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
     loop {
         client.service_liveness(Duration::from_millis(50)).await?;
-        client.take_events();
-        if client.world_entities().is_some_and(|entities| entities.get(&target.entity).is_none()) {
-            client.session_mut().attack_target(None).await?;
-            return Ok(());
+        full_row_c15::check_hunt_events(client)?;
+        if client
+            .world_entities()
+            .is_some_and(|entities| entities.get(&target.entity).is_none())
+        {
+            let cleared = client.session_mut().attack_target(None).await?;
+            if cleared.status != CommandStatus::Accepted
+                || cleared.disposition != AttackIntentDisposition::Ok
+            {
+                return Err(format!("C15 clear target refused: {cleared:?}").into());
+            }
+            return Ok(target.entity);
         }
         if tokio::time::Instant::now() >= deadline {
-            client.session_mut().attack_target(None).await?;
             return Err("C15 client ATTACK timed out".into());
-        }
-    }
-}
-
-async fn logout(client: &mut DevClientSession) -> TestResult {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(920);
-    verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
-    loop {
-        let reply = client.session_mut().logout().await?;
-        match reply.result {
-            Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-                if reply.status == CommandStatus::Accepted => return Ok(()),
-            Some(oteryn_protocol_oteryn::logout::LogoutResult::InFight { .. })
-                if tokio::time::Instant::now() < deadline =>
-            {
-                client.service_liveness(Duration::from_millis(250)).await?;
-                client.take_events();
-            }
-            _ => return Err(format!("C15 client LOGOUT refused: {reply:?}").into()),
         }
     }
 }
@@ -174,42 +207,52 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         ChannelId::decode(&clients.channel)?,
     )?;
     let mut client = connect_world(clients, 0xc7).await?;
+    let first_session = client.join_snapshot().game_session_id;
+    character_prep::grant_premium(&client).await?;
+    evidence(&format!(
+        "FIXTURE row=C15.client premium=true session={first_session:?}"
+    ));
     let (before, before_payload) = progress(&mut client).await?;
-    general_stats::record_selection("c15-before.bin", &before_payload, general_stats::selected(&client))?;
-    capture("c15-before.bin", &before_payload);
+    let inventory = full_row_c15::inventory_tree(clients).await?;
+    capture_stats("c15-before.bin", &before_payload, &client)?;
 
-    tokio::time::sleep(Duration::from_secs(2)).await;
-    hunt(&mut client, world).await?;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    let (after, after_payload) = loop {
-        let current = progress(&mut client).await?;
-        if current.0.xp > before.xp || tokio::time::Instant::now() >= deadline {
-            break current;
-        }
-        client.service_liveness(Duration::from_millis(50)).await?;
-        client.take_events();
-    };
-    if after.xp <= before.xp || after.level < before.level || after.stamina + 1 != before.stamina {
-        return Err(format!("C15 client kill mismatch: before={before:?} after={after:?}").into());
+    let expected = full_row_c15::expected_rat_settlement(before)?;
+    let target = hunt(&mut client, world).await?;
+    let (after, after_payload) = progress(&mut client).await?;
+    if after != expected {
+        return Err(
+            format!("C15 client kill mismatch: expected={expected:?} after={after:?}").into(),
+        );
     }
-    general_stats::record_selection("c15-after.bin", &after_payload, general_stats::selected(&client))?;
-    capture("c15-after.bin", &after_payload);
-    logout(&mut client).await?;
+    capture_stats("c15-after.bin", &after_payload, &client)?;
+    full_row_c15::wait_for_combat_expiry(&mut client).await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
+    full_row_c15::check_hunt_events(&mut client)?;
     drop(client);
+    assert_durable(clients, after).await?;
+    if full_row_c15::inventory_tree(clients).await? != inventory {
+        return Err("C15 hunt changed durable carried inventory".into());
+    }
+    full_row_c15::assert_kill_receipt(clients, target, before, expected).await?;
 
     let recovery = full_row_c15::recovery_interval(after.stamina);
-    verdict::Harness::global().bounded_wait(tokio::time::Instant::now() + recovery, "offline-recovery");
+    verdict::Harness::global()
+        .bounded_wait(tokio::time::Instant::now() + recovery, "offline-recovery");
     tokio::time::sleep(recovery).await;
-    let mut fresh = connect_world(clients, 0xc8).await?;
+    let mut fresh = connect_character_once(clients, 0xc8, 1).await?;
+    if fresh.join_snapshot().game_session_id == first_session {
+        return Err("C15 fresh admission reused the previous game session".into());
+    }
     let (recovered, recovered_payload) = progress(&mut fresh).await?;
     if recovered.xp != after.xp
         || recovered.level != after.level
         || recovered.stamina != after.stamina + 1
     {
-        return Err(format!("C15 client recovery mismatch: saved={after:?} fresh={recovered:?}").into());
+        return Err(
+            format!("C15 client recovery mismatch: saved={after:?} fresh={recovered:?}").into(),
+        );
     }
-    general_stats::record_selection("c15-recovered.bin", &recovered_payload, general_stats::selected(&fresh))?;
-    capture("c15-recovered.bin", &recovered_payload);
+    capture_stats("c15-recovered.bin", &recovered_payload, &fresh)?;
     capture(
         "c15-expected.txt",
         format!(
@@ -217,25 +260,42 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             before.xp,
             before.level,
             before.stamina,
-            after.xp,
-            after.level,
-            after.stamina,
-            recovered.xp,
-            recovered.level,
-            recovered.stamina
+            expected.xp,
+            expected.level,
+            expected.stamina,
+            expected.xp,
+            expected.level,
+            expected.stamina + 1
         )
         .as_bytes(),
-    );
-    logout(&mut fresh).await?;
+    )?;
+    assert_durable(clients, recovered).await?;
+    if full_row_c15::inventory_tree(clients).await? != inventory {
+        return Err("C15 readmission changed durable carried inventory".into());
+    }
+    full_row_c15::assert_recovery_receipt(
+        clients,
+        first_session,
+        fresh.join_snapshot().game_session_id,
+        after,
+    )
+    .await?;
+    full_row_c15::assert_kill_receipt(clients, target, before, expected).await?;
+    harness_support::asserted_logout(&mut fresh, clients.url).await?;
+    full_row_c15::check_hunt_events(&mut fresh)?;
     Ok(())
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    let result = verdict::indexed_timeout(Duration::from_secs(1_800), verdict::observe(journey(clients))).await;
+    let result = verdict::indexed_timeout(
+        Duration::from_secs(1_800),
+        verdict::observe(journey(clients)),
+    )
+    .await;
     let result = result.unwrap_or_else(|_| Err("C15 client journey deadline".into()));
     evidence(&format!(
         "SEAM_EVIDENCE e2e_all scenario=C15.client status={}{}",
-        if result.is_ok() { "PASS" } else { "FAIL" },
+        if result.is_ok() { "CAPTURED" } else { "FAIL" },
         result
             .as_ref()
             .err()

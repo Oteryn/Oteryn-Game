@@ -67,7 +67,7 @@ pub(super) async fn asserted_logout(
         if let Some(path) = std::env::var_os("NODE_BOOT_ASSERTED_LOGOUT_LOG").filter(|path| !path.is_empty()) {
             use tokio::io::AsyncBufReadExt;
             let mut lines = tokio::io::BufReader::new(tokio::fs::File::open(path).await?).lines();
-            let session = super::uuid_text(session.as_bytes());
+            let session = crate::node::uuid_text(session.as_bytes());
             while let Some(line) = lines.next_line().await? {
                 if let Some(trace) = logout_recovery_trace(&line, &session) {
                     super::evidence(&format!("ASSERTED_LOGOUT_RECOVERY event=logout_fence_recovered session={session} trace={trace}"));
@@ -181,6 +181,30 @@ async fn retry_busy_observed(
             .checked_add(1)
             .ok_or("busy retry command ID exhausted")?;
     }
+}
+
+/// Send the planned step once and require the first position publication.
+pub(super) async fn route_step(
+    client: &mut DevClientSession,
+    direction: super::StepDirection,
+    expected: super::TilePos,
+) -> TestResult {
+    let outcome = client.step(direction).await?;
+    let actual = super::tile(client.world_spatial().actor_position)?;
+    if outcome.status != CommandStatus::Accepted
+        || outcome.disposition != super::StepDisposition::Moved
+        || outcome.world_spatial_delta.is_none()
+        || actual != expected
+    {
+        super::evidence(&format!(
+            "ROUTE_REFUSAL direction={direction:?} expected={expected:?} actual={actual:?} {outcome:?}"
+        ));
+        return Err(format!(
+            "route step {direction:?} expected {expected:?}, got {actual:?}: {outcome:?}"
+        )
+        .into());
+    }
+    Ok(())
 }
 
 /// A stationary Blocked step can detour only around an identified live occupant.
@@ -489,6 +513,7 @@ pub(in crate::qualification) fn exact_visible_actor<'a>(
 }
 
 #[cfg(test)]
+#[path = "harness_support/tests.rs"]
 mod tests;
 
 /// Correlation for one asserted hit in a live capture. EntityRef includes the incarnation.
