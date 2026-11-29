@@ -107,6 +107,7 @@ pub use oteryn_protocol_oteryn::presentation::{
 };
 mod recovery;
 mod replay_capture;
+pub use replay_capture::{ChatWireCapture, decode_captured_chat_line};
 use join::JoinAcceptance;
 pub use oteryn_protocol_oteryn::coin_market;
 pub use oteryn_protocol_oteryn::coin_transfer;

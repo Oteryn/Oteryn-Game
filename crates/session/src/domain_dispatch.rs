@@ -324,6 +324,11 @@ impl<S: SessionStream> Session<S> {
                         match chat_extended::decode_line(delta.payload, &self.selected_capabilities)?
                         {
                             chat_extended::Decoded::Line { line, extra } => {
+                                if let Some(capture) = self.replay.chat_capture.as_mut()
+                                    && capture.lines.len() < 32
+                                {
+                                    capture.lines.push((server_sequence, delta.payload.to_vec()));
+                                }
                                 line_extra = Some(extra);
                                 SessionEvent::ChatLine(applied(
                                     server_sequence,

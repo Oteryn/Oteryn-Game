@@ -20,8 +20,29 @@ pub struct RawReplayDelta {
     pub payload: Arc<[u8]>,
 }
 
+/// Original command and server bodies observed during an explicitly captured chat exchange.
+#[derive(Clone, Debug, Default)]
+pub struct ChatWireCapture {
+    pub command: Vec<u8>,
+    pub result: Vec<u8>,
+    pub result_sequence: u64,
+    pub lines: Vec<(u64, Vec<u8>)>,
+}
+
+/// Decode a captured chat line using the same selected-capability decoder as a live Session.
+pub fn decode_captured_chat_line(
+    payload: &[u8],
+    selected: &[u32],
+) -> Result<ChatLine, SessionError> {
+    match chat_extended::decode_line(payload, selected)? {
+        chat_extended::Decoded::Line { line, .. } => Ok(line),
+        chat_extended::Decoded::Notice(_) => Err(FoundationProtocolError::MalformedFrame.into()),
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub(super) struct ReplayRetention {
+    pub(super) chat_capture: Option<ChatWireCapture>,
     pub(super) world_snapshot: Option<Arc<GatedSnapshot>>,
     pub(super) world_sequence: u64,
     pub(super) world_deltas: VecDeque<RawReplayDelta>,
@@ -47,6 +68,14 @@ pub(super) fn retain_delta(
 }
 
 impl<S> Session<S> {
+    pub fn begin_chat_wire_capture(&mut self) {
+        self.replay.chat_capture = Some(ChatWireCapture::default());
+    }
+
+    pub fn take_chat_wire_capture(&mut self) -> Option<ChatWireCapture> {
+        self.replay.chat_capture.take()
+    }
+
     /// Most recent applied world entity deltas, oldest first, since the latest world snapshot.
     /// The oldest entries are evicted at [`REPLAY_DELTA_LIMIT`].
     pub fn raw_world_entity_deltas(&self) -> &VecDeque<RawReplayDelta> {

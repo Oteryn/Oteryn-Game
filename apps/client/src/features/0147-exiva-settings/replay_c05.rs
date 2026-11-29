@@ -27,6 +27,7 @@ fn e2e_c05_replays_exiva_mode_change_and_player_list() -> Result<(), Box<dyn std
     let path = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("missing C05 capture directory")?;
     let expected_session = std::env::var("OTERYN_C05_REPLAY_SESSION")?;
     let path = std::path::Path::new(&path);
+    replay_cast(path)?;
     let expected = std::fs::read_to_string(path.join("c05-expected.txt"))?;
     let session = expected
         .lines()
@@ -124,5 +125,136 @@ fn e2e_c05_replays_exiva_mode_change_and_player_list() -> Result<(), Box<dyn std
         assert_eq!(mailbox.exiva.list, authoritative);
         assert!(mailbox.exiva.error.is_some());
     }
+    Ok(())
+}
+
+fn replay_cast(path: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
+    use crate::combat_input::PlayCommand;
+    use crate::play::feature_local_spell_action_bar::view::BarAction;
+    use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
+    use oteryn_protocol_oteryn as wire;
+    use sha2::{Digest, Sha256};
+
+    let hashes = std::env::var("OTERYN_C05_CAST_HASHES")?;
+    let hashes = hashes.split(',').collect::<Vec<_>>();
+    if hashes.len() != 4 {
+        return Err("C05 requires four cast digests".into());
+    }
+    let frames = [
+        "c05-cast-command.bin",
+        "c05-cast-result.bin",
+        "c05-cast-line.bin",
+        "c05-chat-rooms.bin",
+    ]
+    .into_iter()
+    .zip(hashes)
+    .map(|(file, hash)| {
+        let bytes = std::fs::read(path.join(file))?;
+        let actual: String = Sha256::digest(&bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        if (file != "c05-chat-rooms.bin" && bytes.is_empty()) || actual != hash {
+            return Err(format!("C05 invalid cast capture: {file}").into());
+        }
+        Ok::<_, Box<dyn std::error::Error>>(bytes)
+    })
+    .collect::<Result<Vec<_>, _>>()?;
+    let [command, result, line, rooms] = frames.as_slice() else {
+        return Err("C05 missing captured cast".into());
+    };
+    let sequence = std::env::var("OTERYN_C05_CAST_SEQUENCES")?
+        .split(':')
+        .map(str::parse::<u64>)
+        .collect::<Result<Vec<_>, _>>()?;
+    let [command_id, result_sequence, line_sequence] = sequence.as_slice() else {
+        return Err("C05 invalid cast sequence metadata".into());
+    };
+    assert!(line_sequence > result_sequence);
+    let selected = std::env::var("OTERYN_C05_CAST_CAPABILITIES")?
+        .split(',')
+        .map(str::parse::<u32>)
+        .collect::<Result<Vec<_>, _>>()?;
+    let target = std::env::var("OTERYN_C05_CAST_TARGET")?;
+    let (link, mut commands, outbox) = crate::play::play_channel();
+    outbox.chat_initialize(true);
+    assert!(link.assign_bar_action(
+        0,
+        BarAction::Text {
+            text: format!("exiva \"{target}\""),
+            send_automatically: true,
+        },
+    ));
+    assert!(link.bind_action_key(0, "SUPER+ALT+F12"));
+    assert!(link.custom_hotkeys_input(&[NormalizedInputEvent::Key {
+        code: KeyCode::new(69)?,
+        state: ButtonState::Pressed,
+        modifiers: Modifiers::one(Modifier::Super).with(Modifier::Alt),
+        repeat: false,
+    }]));
+    let PlayCommand::ChatPublic(intent) = commands.try_recv()? else {
+        return Err("C05 Exiva slot did not emit the public chat command".into());
+    };
+    assert!(commands.try_recv().is_err());
+    let envelope = wire::decode_wire_envelope(command)?;
+    let generation = envelope.connection_generation();
+    let live = envelope.client_command(generation)?;
+    assert_eq!(live.command_id, *command_id);
+    assert_eq!(live.command_type, wire::chat::COMMAND_TYPE_CHAT_INTENT);
+    let payload = wire::chat::encode_chat_intent(&intent).map_err(|e| format!("{e:?}"))?;
+    let command_value = wire::ClientCommandValue {
+        command_id: *command_id,
+        command_type: wire::chat::COMMAND_TYPE_CHAT_INTENT,
+        payload: &payload,
+    };
+    let encoded = if let Some(session) = envelope.client_command_session_id()? {
+        let session: &[u8; 16] = session.try_into()?;
+        let expected = std::env::var("OTERYN_C05_CAST_SESSION")?.replace('-', "");
+        assert_eq!(
+            session
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>(),
+            expected
+        );
+        wire::encode_client_command_for_session(generation, &command_value, session)?
+    } else {
+        wire::encode_client_command(generation, &command_value)?
+    };
+    assert_eq!(
+        &encoded, command,
+        "C05 production input changed the live command bytes"
+    );
+
+    let decoded = wire::decode_command_result(result)?;
+    assert_eq!(decoded.command_id, *command_id);
+    assert_eq!(decoded.status, wire::CommandStatus::Accepted);
+    let result =
+        wire::chat::decode_chat_intent_result(decoded.payload).map_err(|e| format!("{e:?}"))?;
+    assert_eq!(result.disposition, wire::chat::ChatDisposition::Ok);
+    outbox.chat_result(
+        &intent,
+        &oteryn_session::ChatOutcome {
+            command_id: decoded.command_id,
+            status: decoded.status,
+            disposition: result.disposition,
+            wait_seconds: result.wait_seconds,
+            result_server_sequence: *result_sequence,
+        },
+    );
+    let feedback = oteryn_session::decode_captured_chat_line(line, &selected)?;
+    let expected = format!("{target} is standing next to you.");
+    assert_eq!(
+        feedback,
+        wire::chat::ChatLine::Private {
+            speaker_name: "Game".into(),
+            text: expected.clone()
+        }
+    );
+    outbox.chat_public_state(
+        wire::chat::decode_chat_rooms(rooms).map_err(|e| format!("{e:?}"))?,
+        vec![feedback],
+    );
+    assert!(oteryn_client_ui::chat::panel_text(&link.chat_panel()).contains(&expected));
     Ok(())
 }

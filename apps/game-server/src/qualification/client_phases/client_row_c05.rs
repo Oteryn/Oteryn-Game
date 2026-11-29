@@ -154,6 +154,7 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
         return Err("C05 mixed-mode settings lacked an accepted receipt".into());
     }
     let (mixed_modes, mixed_modes_wire) = require_list(&mut target, 21, &[]).await?;
+    caster.session_mut().begin_chat_wire_capture();
     let (reply, feedback) =
         full_row_c05::cast(&mut caster, &target_name, CommandStatus::Accepted, false).await?;
     if reply.disposition != ChatDisposition::Ok
@@ -161,6 +162,24 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
     {
         return Err("C05 mixed Allow Everyone did not admit an unrelated caster".into());
     }
+    let cast_wire = caster
+        .session_mut()
+        .take_chat_wire_capture()
+        .ok_or("missing C05 cast capture")?;
+    let selected = caster
+        .session_mut()
+        .selected_capabilities()
+        .iter()
+        .map(u32::to_string)
+        .collect::<Vec<_>>()
+        .join(",");
+    let caster_session = uuid_text(caster.join_snapshot().game_session_id.as_bytes());
+    let rooms = caster
+        .session_mut()
+        .chat_log()
+        .ok_or("C05 missing chat rooms")?
+        .rooms();
+    let rooms = oteryn_protocol_oteryn::chat::encode_chat_rooms(rooms);
     let mut add = vec![6];
     add.extend(caster_name.as_bytes());
     let expected = [(caster_id, caster_name.clone())];
@@ -322,6 +341,39 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
             .collect::<String>()
     })
     .join(",");
+    let [(line_sequence, line)] = cast_wire.lines.as_slice() else {
+        return Err("C05 cast replay requires exactly one observed chat line".into());
+    };
+    if cast_wire.command.is_empty()
+        || cast_wire.result.is_empty()
+        || cast_wire.result_sequence != reply.result_server_sequence
+        || *line_sequence <= cast_wire.result_sequence
+    {
+        return Err("C05 missing or out-of-order cast wire capture".into());
+    }
+    let cast_frames = [
+        ("c05-cast-command.bin", cast_wire.command.as_slice()),
+        ("c05-cast-result.bin", cast_wire.result.as_slice()),
+        ("c05-cast-line.bin", line.as_slice()),
+        ("c05-chat-rooms.bin", rooms.as_slice()),
+    ];
+    let cast_hashes = cast_frames
+        .iter()
+        .map(|(name, bytes)| {
+            std::fs::write(capture.join(name), bytes)?;
+            Ok::<_, std::io::Error>(
+                Sha256::digest(bytes)
+                    .iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect::<String>(),
+            )
+        })
+        .collect::<Result<Vec<_>, _>>()?
+        .join(",");
+    let cast_sequences = format!(
+        "{}:{}:{}",
+        reply.command_id, reply.result_server_sequence, line_sequence
+    );
     stage.set("named-ui-replay");
     let output = tokio::task::spawn_blocking(move || {
         std::process::Command::new(replay_binary)
@@ -329,6 +381,11 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
             .env("OTERYN_C05_REPLAY_SESSION", session)
             .env("OTERYN_C05_REPLAY_SEQUENCES", sequences)
             .env("OTERYN_C05_REPLAY_HASHES", hashes)
+            .env("OTERYN_C05_CAST_HASHES", cast_hashes)
+            .env("OTERYN_C05_CAST_SEQUENCES", cast_sequences)
+            .env("OTERYN_C05_CAST_CAPABILITIES", selected)
+            .env("OTERYN_C05_CAST_SESSION", caster_session)
+            .env("OTERYN_C05_CAST_TARGET", target_name)
             .args([REPLAY_TEST, "--exact", "--ignored"])
             .output()
     })

@@ -254,6 +254,13 @@ impl<S: SessionStream> Session<S> {
                     actual: result.command_id,
                 });
             }
+            if command_type == COMMAND_TYPE_CHAT_INTENT
+                && let Some(capture) = self.replay.chat_capture.as_mut()
+            {
+                capture.command = frame;
+                capture.result = result_payload.clone();
+                capture.result_sequence = server_sequence;
+            }
             return Ok(ReceivedResult {
                 command_id,
                 status: result.status,
