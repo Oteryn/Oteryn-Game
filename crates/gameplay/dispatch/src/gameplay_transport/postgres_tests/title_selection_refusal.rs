@@ -45,9 +45,22 @@ fn title_refusal_preserves_empty_legacy_bytes() -> TestResult {
             SelectedCapabilities::select(offers, &[CAPABILITY_TITLE_SELECTION_REFUSAL_V1])
                 .ok_or("title refusal prerequisite selection")?;
         assert!(extension_alone.as_slice().is_empty());
-        admitted.continuity.selected_capabilities =
-            SelectedCapabilities::select(offers, &[CAPABILITY_CHARACTER_INFO_V1])
-                .ok_or("legacy character info selection")?;
+        // Start with the stale title fence. On a resumed command, retained Bank
+        // reconciliation would reject the stale fence before title dispatch.
+        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+            offers,
+            &[
+                CAPABILITY_CHARACTER_INFO_V1,
+                CAPABILITY_TITLE_SELECTION_REFUSAL_V1,
+            ],
+        )
+        .ok_or("typed title refusal selection")?;
+        admitted.item_fence = Some(
+            crate::durability::item_transfer::CurrentCharacterItemFence {
+                character_lease_generation: fence.character_lease_generation + 1,
+                ..fence
+            },
+        );
         assert_eq!(
             exchange_result_body(
                 &owner,
@@ -58,6 +71,22 @@ fn title_refusal_preserves_empty_legacy_bytes() -> TestResult {
             )
             .await?,
             [0x08, 1, 0x10, 2, 0x2a, 0]
+        );
+        admitted.item_fence = Some(fence);
+
+        admitted.continuity.selected_capabilities =
+            SelectedCapabilities::select(offers, &[CAPABILITY_CHARACTER_INFO_V1])
+                .ok_or("legacy character info selection")?;
+        assert_eq!(
+            exchange_result_body(
+                &owner,
+                &mut admitted,
+                2,
+                COMMAND_TYPE_CHARACTER_INFO,
+                &request
+            )
+            .await?,
+            [0x08, 2, 0x10, 2, 0x2a, 0]
         );
 
         admitted.continuity.selected_capabilities = SelectedCapabilities::select(
@@ -71,33 +100,16 @@ fn title_refusal_preserves_empty_legacy_bytes() -> TestResult {
         let body = exchange_result_body(
             &owner,
             &mut admitted,
-            2,
+            3,
             COMMAND_TYPE_CHARACTER_INFO,
             &request,
         )
         .await?;
-        assert_eq!(body, [0x08, 2, 0x10, 2, 0x2a, 1, title.id()]);
+        assert_eq!(body, [0x08, 3, 0x10, 2, 0x2a, 1, title.id()]);
         let result = decode_command_result(&body).map_err(debug)?;
         assert_eq!(result.status, CommandStatus::Rejected);
         assert_eq!(decode_ineligible_title(result.payload), Some(title));
 
-        admitted.item_fence = Some(
-            crate::durability::item_transfer::CurrentCharacterItemFence {
-                character_lease_generation: fence.character_lease_generation + 1,
-                ..fence
-            },
-        );
-        assert_eq!(
-            exchange_result_body(
-                &owner,
-                &mut admitted,
-                3,
-                COMMAND_TYPE_CHARACTER_INFO,
-                &request
-            )
-            .await?,
-            [0x08, 3, 0x10, 2, 0x2a, 0]
-        );
         Ok(())
     })
 }
