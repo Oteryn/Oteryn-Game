@@ -984,14 +984,18 @@ async fn run_journey(
             "I07 picker relog inventory differs from the exact grant and baseline entries".into(),
         );
     }
+    timing.enter("inbox_baseline_travel");
+    walk_for_inbox_search(&mut client, &inbox_world, |at| {
+        near_locker(&inbox_world, at)
+            && at.x.checked_sub(1).is_some_and(|x| {
+                inbox_world.enterable(TilePos { x, ..at })
+            })
+    })
+    .await?;
     let admitted_position = client.world_spatial().actor_position;
-    if tile(admitted_position)? != TOWN {
-        return Err("I07 fixture requires admission at the seeded corpse tile".into());
-    }
-    walk_for_inbox_search(&mut client, &inbox_world, |at| near_locker(&inbox_world, at)).await?;
     let gold_before = inbox(&depot_search(&mut client, 3031).await?);
     let platinum_before = inbox(&depot_search(&mut client, 3035).await?);
-    walk_for_inbox_search(&mut client, &inbox_world, |at| at == TOWN).await?;
+    evidence(&format!("FIXTURE_PLACEMENT I07 loot_anchor={admitted_position:?} near_depot=true"));
     timing.enter("loot_provisioning");
     let provisioning_log = provision_while_serving(&mut client, "i07-loot-full".into()).await?;
     if !provisioning_log.is_empty() {
@@ -1506,6 +1510,9 @@ async fn run_journey(
     }
     fresh.session_mut().enable_extended_world_entity_replay();
     timing.enter("relog_loot_commands");
+    if fresh.world_spatial().actor_position != admitted_position {
+        return Err("I07 relog changed the locker-side loot anchor".into());
+    }
     let fresh_session = fresh.join_snapshot().game_session_id;
     if fresh_session == original_session
         || owned_containers(&mut database, character, &clients.world).await? != (pouch, backpack)
@@ -2301,8 +2308,9 @@ async fn run_journey(
         }
         evidence("I07_FULL_QUIVER bolts=7 backpack_debit=7 after_relog=true");
     }
-    walk_for_inbox_search(&mut readback, &inbox_world, |at| near_locker(&inbox_world, at))
-        .await?;
+    if readback.world_spatial().actor_position != admitted_position {
+        return Err("I07 final relog changed the locker-side loot anchor".into());
+    }
     for (item, before, committed) in [
         (3031, gold_before, expected_pouch[0].quantity),
         (3035, platinum_before, expected_pouch[1].quantity),

@@ -165,6 +165,21 @@ pub(super) async fn seed(
             ordinal,
         )
     };
+    let origin = {
+        let runtime = spawn.runtime.lock().await;
+        let (_, position) = runtime
+            .positioned_player_for_session(fence.game_session_id)
+            .map_err(qualification_build::debug)?
+            .ok_or("I07 fixture actor is not positioned")?;
+        position.position()
+    };
+    let offset = |east: i32, south: i32| -> Result<_, Box<dyn std::error::Error>> {
+        Ok(oteryn_gameplay_entities::MovementLocalPosition {
+            x: origin.x.checked_add(east).ok_or("I07 corpse x overflow")?,
+            y: origin.y.checked_add(south).ok_or("I07 corpse y overflow")?,
+            floor: origin.floor,
+        })
+    };
     let permit = SpellLanePermit::of_fresh_scope(scope).await?;
     let coin = &[(1, 3031, 1)][..];
     let mut corpses: Vec<(u32, i32, i32, &[(u32, u32, u32)])> = Vec::new();
@@ -198,6 +213,7 @@ pub(super) async fn seed(
         }
     }
     for (death_slot, east, south, items) in corpses {
+        let position = offset(east, south)?;
         let mut corpse = root
             .freeze_item_mint(
                 authority,
@@ -209,10 +225,9 @@ pub(super) async fn seed(
                     ground: GroundPlacement {
                         spatial_position:
                             crate::durability::map_item_mint_audit::map_item_spatial_position(
-                                // Item custody uses the runtime floor, which is +7 at the town tile.
-                                u16::try_from(32369 + east)?,
-                                u16::try_from(32238 + south)?,
-                                7,
+                                u16::try_from(position.x)?,
+                                u16::try_from(position.y)?,
+                                i8::try_from(position.floor)?,
                             ),
                         corpse_ref: [transaction_id.as_slice(), &death_slot.to_be_bytes()].concat(),
                         map_revision: "qualification-v1".into(),
@@ -272,45 +287,21 @@ pub(super) async fn seed(
                 return Err("I07 fixture corpse entry did not commit".into());
             }
         }
-        publish_corpse(
-            spawn,
-            fence.game_session_id,
-            corpse.item_instance_id,
-            east,
-            south,
-        )
-        .await
-        .map_err(|error| format!("I07 publish corpse slot {death_slot}: {error}"))?;
+        publish_corpse(spawn, corpse.item_instance_id, position)
+            .await
+            .map_err(|error| format!("I07 publish corpse slot {death_slot}: {error}"))?;
     }
     Ok(())
 }
 
 async fn publish_corpse(
     spawn: SpawnOwners<'_>,
-    session: crate::foundation::GameSessionId,
     item: [u8; 16],
-    east: i32,
-    south: i32,
+    position: oteryn_gameplay_entities::MovementLocalPosition,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    use oteryn_gameplay_entities::MovementLocalPosition;
     let mut runtime = spawn.runtime.lock().await;
-    let (_, position) = runtime
-        .positioned_player_for_session(session)
-        .map_err(qualification_build::debug)?
-        .ok_or("I07 fixture actor is not positioned")?;
-    let position = position.position();
     let creature = runtime
-        .admit_pinned_test_creature(MovementLocalPosition {
-            x: position
-                .x
-                .checked_add(east)
-                .ok_or("I07 corpse position overflow")?,
-            y: position
-                .y
-                .checked_add(south)
-                .ok_or("I07 corpse position overflow")?,
-            floor: position.floor,
-        })
+        .admit_pinned_test_creature(position)
         .map_err(qualification_build::debug)?;
     runtime
         .commit_monster_lab_damage(creature, b"quick-loot-corpse", 20)
