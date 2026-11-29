@@ -106,6 +106,34 @@ fn ambiguous_crystal_use_retains_command_and_wire_for_recovery()
 }
 
 #[test]
+fn settled_crystal_use_can_finish_or_resume_before_ingress_records_it()
+-> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_protocol_oteryn::world_object::UseDisposition;
+    let owner = SessionCommands::default();
+    let admitted = session()?;
+    let session = admitted.game_session_id;
+    let mut stream = SessionCommandStream::open(Some(&owner), &admitted).ok_or("open")?;
+    assert!(matches!(
+        stream.begin(1, 1, 0, false),
+        Ok(CommandAction::Execute)
+    ));
+    let command = crate::foundation::CommandRef::new(session, CommandId::new(1)?);
+    let wire = [3, 7];
+    assert_eq!(owner.remember_use_wire(command, &wire), Some(()));
+    owner.set_use_receipt(command, Some(UseReceipt::CrystalPackage));
+    owner.set_use_receipt(
+        command,
+        Some(UseReceipt::CrystalOutcome(UseDisposition::Committed)),
+    );
+    assert!(!owner.crystal_use_pending(session));
+    drop(stream);
+    assert!(matches!(owner.pending_use_receipt(session),
+        Some(Some((retained, payload, UseReceipt::CrystalOutcome(UseDisposition::Committed))))
+            if retained == command && payload == wire));
+    Ok(())
+}
+
+#[test]
 fn autowalk_use_redispatch_keeps_the_original_reservation() -> Result<(), Box<dyn std::error::Error>>
 {
     let owner = SessionCommands::default();

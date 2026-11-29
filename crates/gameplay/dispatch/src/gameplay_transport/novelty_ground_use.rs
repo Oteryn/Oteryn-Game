@@ -70,6 +70,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 drop(states);
                 drop(runtime);
+                self.mark_use_receipt(
+                    command,
+                    Some(super::super::session_ingress::UseReceipt::CrystalPackage),
+                );
                 let receipt = self
                     .root
                     .consume_transform_on_ground(
@@ -85,6 +89,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await
                     .map_err(|_| ())?
                     .ok_or(())?;
+                if receipt.disposition == UseDisposition::Committed {
+                    self.states.loop_ground.invalidate();
+                }
+                self.record_crystal_outcome(command, receipt.disposition);
                 return Ok(Some(outcome(receipt.disposition)));
             }
             let plan = if oteryn_gameplay_items::event_items::is_event_reward(

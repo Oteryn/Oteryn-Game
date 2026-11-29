@@ -1140,6 +1140,20 @@
             "type": "Text",
             "value": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/....lua sha256=6a167beaed12476682af973eeb1d72a480753aa56d63d688244c49ebb75a130a"
           }
+        },
+        {
+          "field_path": "oteryn:source.npc.base_speed",
+          "value": {
+            "type": "Integer",
+            "value": 55
+          }
+        },
+        {
+          "field_path": "oteryn:source.npc.floor_change",
+          "value": {
+            "type": "Boolean",
+            "value": false
+          }
         }
       ]
     },
@@ -1258,6 +1272,20 @@
             "type": "Text",
             "value": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/eustacios_spy_rat.lua sha256=8ab58c88432b7c4b76947fa1c95233dcb43940c711cc904d25aba9864129d1f7"
           }
+        },
+        {
+          "field_path": "oteryn:source.npc.base_speed",
+          "value": {
+            "type": "Integer",
+            "value": 55
+          }
+        },
+        {
+          "field_path": "oteryn:source.npc.floor_change",
+          "value": {
+            "type": "Boolean",
+            "value": false
+          }
         }
       ]
     },
@@ -1330,6 +1358,20 @@
           "value": {
             "type": "Text",
             "value": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/harlow.lua sha256=a7b39edd4830c79d07e02ca715260a48577184cea2463002506b62796f6109e3"
+          }
+        },
+        {
+          "field_path": "oteryn:source.npc.base_speed",
+          "value": {
+            "type": "Integer",
+            "value": 55
+          }
+        },
+        {
+          "field_path": "oteryn:source.npc.floor_change",
+          "value": {
+            "type": "Boolean",
+            "value": false
           }
         }
       ]

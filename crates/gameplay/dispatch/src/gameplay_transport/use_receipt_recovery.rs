@@ -65,6 +65,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 
+    pub(super) fn record_crystal_outcome(&self, command: UseCommand, disposition: UseDisposition) {
+        self.mark_use_receipt(command, Some(UseReceipt::CrystalOutcome(disposition)));
+    }
+
     /// The lost entry carries the original scope. Receipt probes do not need
     /// a live item handle and cannot start a new write or grant control.
     pub(super) async fn recover_pending_use_receipt(&self, lost: &AdmittedSession) -> Option<()> {
@@ -88,6 +92,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.recover_drome_use(actor, fence, reference, &encoded)
                     .await?
             }
+            UseReceipt::CrystalOutcome(disposition) => disposition,
             UseReceipt::CrystalPackage => {
                 let native = self.active_generation?.native_gameplay()?;
                 self.root
@@ -187,6 +192,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
         };
+        if matches!(receipt, UseReceipt::CrystalPackage) && disposition == UseDisposition::Committed
+        {
+            self.states.loop_ground.invalidate();
+        }
         ingress.complete_item_use(reference, disposition)?;
         if disposition == UseDisposition::Committed
             && matches!(

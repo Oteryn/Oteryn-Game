@@ -5069,22 +5069,7 @@
         {
           "kind": "give_item",
           "item": "oteryn:item.tibia.i19219",
-          "count": 1
-        },
-        {
-          "kind": "give_item",
-          "item": "oteryn:item.tibia.i19219",
-          "count": 1
-        },
-        {
-          "kind": "give_item",
-          "item": "oteryn:item.tibia.i19219",
-          "count": 1
-        },
-        {
-          "kind": "give_item",
-          "item": "oteryn:item.tibia.i19219",
-          "count": 1
+          "count": 4
         }
       ],
       "reply": [

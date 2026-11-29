@@ -676,6 +676,10 @@ fn grizzly_real_quest_log_shows_live_counts() -> Result<(), String> {
     use crate::quest::log::{QuestLogFacts, QuestLogState};
     struct Facts(GrizzlyState);
     impl QuestLogFacts for Facts {
+        fn pirate_repeat_reported(&self) -> bool {
+            self.0.contains_key("repeat-report receipt")
+        }
+
         fn track_value(&self, key: &str) -> Option<i64> {
             self.0.get(key).copied()
         }
@@ -831,6 +835,23 @@ fn grizzly_real_quest_log_shows_live_counts() -> Result<(), String> {
         "pirates",
         "You discovered the secret hideout of a pirate leader. Talk to Ray Striker if you like.",
         false,
+    )?;
+    state.insert(
+        "oteryn:quest-progress/hunting-tasks/pirates/boss-visits".into(),
+        3,
+    );
+    check_mission(
+        &state,
+        "pirates",
+        "You discovered the secret hideout of a pirate leader. Talk to Ray Striker if you like.",
+        false,
+    )?;
+    state.insert("repeat-report receipt".into(), 1);
+    check_mission(
+        &state,
+        "pirates",
+        "You succesfully killed 3000 pirates.",
+        true,
     )?;
     for (hunt, quota, level) in [
         ("trolls", 100, 20),

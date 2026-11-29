@@ -1662,13 +1662,6 @@
           "set": 6
         },
         {
-          "track": "oteryn:quest-progress/chosen/wrath/magistrati",
-          "minimum": 4,
-          "maximum": 4,
-          "set": 4,
-          "preserve": true
-        },
-        {
           "track": "oteryn:quest-progress/chosen/wrath/nobles",
           "minimum": 6,
           "maximum": 6,
@@ -3351,7 +3344,10 @@
           "maximum": 6
         }
       ],
-      "msg_contains": true
+      "msg_contains": true,
+      "exclude_keywords": [
+        "mission"
+      ]
     },
     {
       "key": "oteryn:quest-reward/chosen/wrath/drink-potion",

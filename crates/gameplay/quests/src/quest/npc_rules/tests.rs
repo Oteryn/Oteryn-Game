@@ -1990,6 +1990,21 @@ fn spike_tasks_enforce_level_attempt_and_report_cooldown() -> Result<(), NpcRule
                 .iter()
                 .any(|change| change.key == stage && change.after == 0)
         );
+        if task == "lower_parcel" {
+            let parcels: Vec<_> = start
+                .effects
+                .iter()
+                .filter_map(|effect| match effect {
+                    NpcRuleEffect::GiveItem { item, count, .. }
+                        if item == "oteryn:item.tibia.i19219" =>
+                    {
+                        Some(*count)
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(parcels, [4]);
+        }
         facts.tracks.insert(stage.clone(), goal);
         let report = catalogue
             .plan(&facts.input(&npc, &format!("report {report_word}"), 0))?

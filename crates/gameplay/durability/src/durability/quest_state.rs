@@ -312,6 +312,7 @@ pub struct QuestStateCopy {
     character_revision: Option<CharacterRevision>,
     tracks: BTreeMap<String, i64>,
     projected_initials: BTreeSet<String>,
+    pirate_repeat_reported: bool,
     states: BTreeMap<String, QuestStateRecord>,
     obligations: Vec<QuestObligationRecord>,
     xp_obligations: Vec<QuestXpObligation>,
@@ -322,6 +323,8 @@ pub struct QuestStateCopy {
     save_event_snapshot_valid: bool,
     save_event_epoch: Option<u64>,
 }
+
+const PIRATE_REPEAT_REPORT: &str = "oteryn:quest-reward/hunting-tasks/pirates/repeat-report";
 
 impl QuestStateCopy {
     /// Whether this copy contains a save-scoped profile or source-cycle quest.
@@ -501,6 +504,7 @@ impl QuestStateCopy {
             return false;
         }
         self.xp_obligations.extend(new_xp);
+        self.pirate_repeat_reported |= committed.transition_key == PIRATE_REPEAT_REPORT;
         self.counter_quests.clear();
         self.save_events.clear();
         self.save_event_snapshot_valid = false;
