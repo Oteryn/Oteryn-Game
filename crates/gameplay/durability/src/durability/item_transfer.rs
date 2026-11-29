@@ -1386,7 +1386,32 @@ async fn derived_transfer_capacity(
     } else {
         0
     };
-    base.checked_add(wheel)
+    // The main backpack is a worn slot with its own custody table. A carried
+    // backpack or a retained zero-time lifetime must not increase capacity.
+    let featherweight_tier: Option<i16> = sqlx::query_scalar(
+        "SELECT b.tier FROM game_item_container_slots s \
+         JOIN game_item_instances i USING (item_instance_id, world_id) \
+         JOIN game_item_imbuements b USING (item_instance_id) \
+         WHERE s.character_id=encode($1,'hex')::uuid AND i.lifecycle=1 \
+         AND b.category=8 AND b.remaining_ms>0",
+    )
+    .bind(character.as_bytes().as_slice())
+    .fetch_optional(&mut **tx)
+    .await?;
+    // Featherweight scales the level/vocation capacity. Wheel capacity is added separately.
+    let percent = match featherweight_tier {
+        None => 0,
+        Some(1) => 3,
+        Some(2) => 8,
+        Some(3) => 15,
+        Some(_) => return Err(DurabilityError::InvalidStoredState),
+    };
+    let bonus = base
+        .checked_mul(percent)
+        .ok_or(DurabilityError::InvalidStoredState)?
+        / 100;
+    base.checked_add(bonus)
+        .and_then(|capacity| capacity.checked_add(wheel))
         .ok_or(DurabilityError::InvalidStoredState)
 }
 
