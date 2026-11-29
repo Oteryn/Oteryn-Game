@@ -398,7 +398,7 @@ impl CounterState {
                 } else {
                     0
                 };
-                if next.stage == 3 && difference.unsigned_abs() > 400 {
+                if next.stage == 3 && difference.unsigned_abs() >= 400 {
                     next.stage = if difference > 0 { 5 } else { 1 };
                 } else {
                     next.stage = u8::try_from((next.stage as i8 + step).clamp(1, 5))
@@ -703,4 +703,25 @@ pub struct SpawnSourceCell {
     pub x: u16,
     pub y: u16,
     pub floor: u8,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CounterError, CounterKind, CounterState, Parameters};
+
+    #[test]
+    fn demon_wars_net_balance_four_hundred_advances() -> Result<(), CounterError> {
+        let kind = CounterKind::DemonWars;
+        let at_stalemate = CounterState::new(kind, 0, false);
+        let parameters = Parameters::default();
+        for (counts, leader_stage) in [([401, 1, 0], 5), ([1, 401, 0], 1)] {
+            let pending = CounterState {
+                counts,
+                ..at_stalemate
+            };
+            let saved = pending.at_save(kind, 1, false, &parameters, 0)?;
+            assert_eq!(saved.stage, leader_stage, "kill counts {counts:?}");
+        }
+        Ok(())
+    }
 }
