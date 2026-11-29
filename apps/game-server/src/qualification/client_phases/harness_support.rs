@@ -326,6 +326,19 @@ impl CapacityAssertions {
         })
     }
 
+    pub(in crate::qualification) fn finish(
+        &self,
+        expected_change: &Option<CapacityChange>,
+    ) -> TestResult<()> {
+        if self.last.is_none() {
+            return Err("missing admission capacity frame".into());
+        }
+        if expected_change.is_some() {
+            return Err("missing capacity publication for asserted command".into());
+        }
+        Ok(())
+    }
+
     /// The row supplies the committed result of an asserted command as a
     /// one-use explanation. It cannot explain the admission publication.
     pub(in crate::qualification) fn observe_delta(

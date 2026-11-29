@@ -443,10 +443,11 @@ fn route_occupant_rejects_empty_tile_and_unexpected_motion() -> TestResult {
 }
 
 #[test]
-fn g15_keeps_shared_logout_and_route_assertions() {
+fn g15_keeps_shared_logout_route_and_capacity_assertions() {
     let row = include_str!("../full_row_g15.rs");
     assert_eq!(row.matches("harness_support::asserted_logout(").count(), 1);
-    assert_eq!(row.matches("harness_support::route_step(").count(), 2);
+    assert_eq!(row.matches("harness_support::route_step(").count(), 3);
+    assert_eq!(row.matches("CapacityAssertions::new(").count(), 1);
     assert!(!row.contains(".logout().await"));
     assert!(!row.contains("step_retrying("));
 }

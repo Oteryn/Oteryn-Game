@@ -454,6 +454,7 @@ fn compare_relog_inventory(
 struct SupplyOutcome {
     inventory: CharacterInventory,
     command: u64,
+    published_through: u64,
 }
 
 async fn consume_supply(
@@ -537,7 +538,10 @@ async fn consume_supply(
                             .position(|item| item.item_definition_ref == flask)
                             .ok_or("new flask stack missing")?;
                         let actual = observed.entries.remove(index);
-                        if actual.count.get() != 1 || actual.sub_type != 0 {
+                        if index != expected_inventory.entries.len()
+                            || actual.count.get() != 1
+                            || actual.sub_type != 0
+                        {
                             return Err(format!("expected one new empty flask: {actual:?}").into());
                         }
                     }
@@ -570,6 +574,7 @@ async fn consume_supply(
             return Ok(SupplyOutcome {
                 inventory,
                 command: reply.command_id,
+                published_through: client.last_server_sequence(),
             });
         }
         if tokio::time::Instant::now() >= deadline {
@@ -1252,19 +1257,135 @@ async fn durable_inventory(
     .await?)
 }
 
+// TibiaWiki/Fandom item infobox weights, in centi-ounces. Scorcher is
+// absent there; Crystal 201189f8, data/items/items.xml (21348), gives 1500.
+// Only the pinned G15 sorcerer starter fixture and its empty flask are expected.
+fn carried_weight(inventory: &[DurableItem]) -> TestResult<u64> {
+    inventory.iter().try_fold(0_u64, |total, item| {
+        let weight = match item.definition.strip_prefix("oteryn:item.tibia.i") {
+            Some("266" | "268") => 270,
+            Some("285") => 75,
+            Some("2854" | "3003" | "3559") => 1800,
+            Some("3031") => 1,
+            Some("3355") => 2200,
+            Some("3457") => 3500,
+            Some("3552") => 900,
+            Some("3561") => 2400,
+            Some("3578") => 520,
+            Some("21348") => 1500,
+            Some("21351") => 210,
+            Some("21400") => 1400,
+            Some("34017") => 500,
+            _ => return Err(format!("no G15 reference weight for {}", item.definition).into()),
+        };
+        Ok(total + weight * u64::try_from(item.quantity)?)
+    })
+}
+
+async fn maximum_capacity(db: &mut sqlx::PgConnection, character: &[u8; 16]) -> TestResult<u64> {
+    let (level, vocation): (i64, String) = sqlx::query_as(
+        "SELECT p.level, b.vocation FROM game_character_progression_state p
+         JOIN game_character_build_state b USING (character_id)
+         WHERE p.character_id=encode($1,'hex')::uuid",
+    )
+    .bind(character.as_slice())
+    .fetch_one(db)
+    .await?;
+    if level <= 0 || !matches!(vocation.as_str(), "sorcerer" | "master_sorcerer") {
+        return Err(
+            format!("unexpected G15 capacity fixture: level={level}, vocation={vocation}").into(),
+        );
+    }
+    // Global Formulae sorcerer curve (10 oz per level), with the reviewed
+    // Newhaven 600 oz level-one baseline (ITEM-LOOP-1, D1199).
+    Ok(59_000 + u64::try_from(level)? * 1_000)
+}
+
+fn check_capacity_trace(
+    client: &DevClientSession,
+    capture: &oteryn_dev_client::WireCapture,
+    maximum: u64,
+    carried: u64,
+    initial_sequence: u64,
+    supply: Option<&SupplyOutcome>,
+) -> TestResult {
+    use harness_support::{CapacityAssertions, CapacityChange};
+    use oteryn_protocol_oteryn::{
+        FrameLength, MessageType, decode_command_result, decode_state_delta, decode_wire_envelope,
+        inventory_capacity::InventoryCapacity,
+    };
+
+    let capacity = InventoryCapacity::from_carried(maximum, carried)
+        .ok_or("invalid G15 reference capacity")?;
+    let mut audit = CapacityAssertions::new(
+        client.selected_capabilities(),
+        capacity,
+        carried,
+        initial_sequence,
+    )?;
+    let (_, received, _) = capture.bytes();
+    let mut remaining = received.as_slice();
+    let mut expected_change = None;
+    let mut saw_supply = false;
+    while !remaining.is_empty() {
+        let prefix = remaining.get(..4).ok_or("truncated G15 frame prefix")?;
+        let end = 4 + FrameLength::from_prefix(prefix)?.get() as usize;
+        let frame = remaining.get(4..end).ok_or("truncated G15 frame")?;
+        remaining = &remaining[end..];
+        let envelope = decode_wire_envelope(frame)?;
+        let sequence = envelope.server_sequence();
+        if let Some(supply) = supply
+            && sequence > supply.published_through
+            && expected_change.is_some()
+        {
+            return Err(format!(
+                "supply capacity arrived after its command effects: command={}",
+                supply.command
+            )
+            .into());
+        }
+        match envelope.message_type() {
+            MessageType::CommandResult
+                if let Some(supply) = supply
+                    && decode_command_result(envelope.payload())?.command_id == supply.command =>
+            {
+                if saw_supply {
+                    return Err("duplicate G15 supply command result".into());
+                }
+                saw_supply = true;
+                // One 2.70 oz mana potion is replaced by one 0.75 oz small flask.
+                expected_change = Some(CapacityChange::from_command(frame, supply.command, -195)?);
+            }
+            MessageType::StateDelta => audit.observe_delta(
+                decode_state_delta(envelope.payload())?,
+                sequence,
+                &mut expected_change,
+            )?,
+            _ => {}
+        }
+    }
+    if saw_supply != supply.is_some() {
+        return Err("missing captured supply result for capacity assertion".into());
+    }
+    audit.finish(&expected_change)
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
-    let capture = std::env::var_os("OTERYN_G15_CAPTURE_PATH")
-        .map(|_| oteryn_dev_client::WireCapture::default());
-    let mut a = connect_character_recorded(
+    let capture = oteryn_dev_client::WireCapture::default();
+    let peer_capture = oteryn_dev_client::WireCapture::default();
+    let capabilities = oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES;
+    let mut a =
+        connect_character_recorded(clients, 0x78, 0, capabilities, Some(capture.clone())).await?;
+    let mut b = match connect_character_recorded(
         clients,
-        0x78,
-        0,
-        oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES,
-        capture.clone(),
+        0x79,
+        1,
+        capabilities,
+        Some(peer_capture.clone()),
     )
-    .await?;
-    let mut b = match connect_character(clients, 0x79, 1).await {
+    .await
+    {
         Ok(b) => b,
         Err(error) => {
             verdict::record_error(error.as_ref());
@@ -1276,6 +1397,31 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         durable_inventory(&mut db, &clients.characters[0]).await?,
         durable_inventory(&mut db, &clients.characters[1]).await?,
     ];
+    let capacity_sequence = [a.last_server_sequence() + 1, b.last_server_sequence() + 1];
+    let maximum = [
+        maximum_capacity(&mut db, &clients.characters[0]).await?,
+        maximum_capacity(&mut db, &clients.characters[1]).await?,
+    ];
+    let carried = [
+        carried_weight(&expected_inventory[0])?,
+        carried_weight(&expected_inventory[1])?,
+    ];
+    let backpack = expected_inventory[0]
+        .iter()
+        .find(|item| item.location == "backpack")
+        .ok_or("leader main backpack missing before supply use")?;
+    let direct_entry = format!("backpack/{}:", backpack.id);
+    let last_ordinal = expected_inventory[0]
+        .iter()
+        .filter_map(|item| item.location.strip_prefix(&direct_entry))
+        .filter(|location| !location.contains('/'))
+        .try_fold(0, |last: u64, location| {
+            location.parse::<u64>().map(|ordinal| last.max(ordinal))
+        })?;
+    let next_ordinal = last_ordinal
+        .checked_add(1)
+        .ok_or("backpack ordinal exhausted")?;
+    let expected_flask_location = format!("{direct_entry}{next_ordinal}");
     let potion_positions: Vec<_> = expected_inventory[0]
         .iter()
         .enumerate()
@@ -1301,7 +1447,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .ok_or("peer admission inventory missing")?
         .clone();
     let outcome = verdict::observe(async {
-        let supply = body(&mut a, &mut b, clients, capture.as_ref()).await?;
+        let replay_capture = std::env::var_os("OTERYN_G15_CAPTURE_PATH").map(|_| &capture);
+        let supply = body(&mut a, &mut b, clients, replay_capture).await?;
         let (reply, _) = party(&mut b, Some(PartyIntent::Leave)).await?;
         if reply != PartyDisposition::Ok {
             return Err(format!("step=leave observed={reply:?}").into());
@@ -1327,6 +1474,22 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let (expected, remaining) = outcome?;
     closed_b?;
     closed_a?;
+    check_capacity_trace(
+        &a,
+        &capture,
+        maximum[0],
+        carried[0],
+        capacity_sequence[0],
+        Some(&remaining),
+    )?;
+    check_capacity_trace(
+        &b,
+        &peer_capture,
+        maximum[1],
+        carried[1],
+        capacity_sequence[1],
+        None,
+    )?;
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
     let (flask_id, before_flasks, after_flasks): (String, Option<i64>, i64) = sqlx::query_as(
         "SELECT flask_item_instance_id::text, flask_quantity_before, flask_quantity_after
@@ -1350,23 +1513,26 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         if before_flasks.is_some() {
             return Err("new flask receipt claims prior custody".into());
         }
-        let actual = durable_inventory(&mut db, &clients.characters[0]).await?;
-        let item = actual
-            .into_iter()
-            .find(|item| item.id == flask_id)
-            .ok_or("receipt's new flask is missing from custody")?;
-        if item.definition != "oteryn:item.tibia.i285"
-            || item.quantity != 1
-            || !item.location.starts_with("backpack/")
-            || item.location.matches('/').count() != 1
-        {
-            return Err(format!("new flask durable custody is wrong: {item:?}").into());
-        }
-        leader_inventory.push(item);
+        leader_inventory.push(DurableItem {
+            id: flask_id,
+            definition: "oteryn:item.tibia.i285".to_owned(),
+            revision: "definition-r1".to_owned(),
+            quantity: 1,
+            location: expected_flask_location,
+        });
         leader_inventory.sort_by(|a, b| a.id.cmp(&b.id));
     }
     for (index, tag, position) in [(0, 0x7a, expected), (1, 0x7b, member_position)] {
-        let mut relogged = connect_character(clients, tag, index).await?;
+        let relog_capture = oteryn_dev_client::WireCapture::default();
+        let mut relogged = connect_character_recorded(
+            clients,
+            tag,
+            index,
+            capabilities,
+            Some(relog_capture.clone()),
+        )
+        .await?;
+        let initial_sequence = relogged.last_server_sequence() + 1;
         let restored = verdict::observe(async {
             let actual = relogged.world_spatial().actor_position;
             if actual != position {
@@ -1420,6 +1586,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         let closed = verdict::observe(close(&mut relogged, clients.url)).await;
         restored?;
         closed?;
+        check_capacity_trace(
+            &relogged,
+            &relog_capture,
+            maximum[index],
+            carried_weight(&expected_inventory[index])?,
+            initial_sequence,
+            None,
+        )?;
     }
     Ok(())
 }
