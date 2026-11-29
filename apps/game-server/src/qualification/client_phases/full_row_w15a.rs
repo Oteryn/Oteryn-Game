@@ -131,40 +131,26 @@ async fn talk(
         npc_actor: actor,
         text: text.into(),
     }).map_err(|error| format!("npc={NPC}:text={text}:encode={error:?}"))?;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    let reply = loop {
-        let reply = client.session_mut().gated_command(
-            npc::CAPABILITY_NPC_SERVICE_V1,
-            npc::COMMAND_TYPE_NPC_TALK_INTENT,
-            &payload,
-        ).await?;
-        if reply.status != CommandStatus::Accepted {
-            return Err(format!("npc={NPC}:text={text}:reply={reply:?}").into());
-        }
-        let disposition = npc::decode_npc_intent_result(&reply.payload)
-            .map_err(|error| format!("npc={NPC}:text={text}:result={error:?}"))?;
-        if disposition == npc::NpcIntentDisposition::RateLimited
-            && tokio::time::Instant::now() < deadline
-        {
-            client.service_liveness(Duration::from_millis(50)).await?;
-            continue;
-        }
-        if disposition != npc::NpcIntentDisposition::Ok {
-            return Err(format!("npc={NPC}:text={text}:disposition={disposition:?}").into());
-        }
-        break reply;
-    };
-    loop {
-        let delta = client.session_mut()
-            .read_gated_delta(npc::STATE_DOMAIN_NPC_CONVERSATION, 1).await?;
-        if delta.server_sequence <= reply.server_sequence { continue; }
-        let conversation = npc::decode_npc_conversation(&delta.payload)
-            .map_err(|error| format!("npc={NPC}:text={text}:conversation={error:?}"))?;
-        if conversation.open.map(|(open, _)| open) == Some(actor) {
-            return Ok(conversation.lines);
-        }
+    settle_rate(client).await?;
+    let reply = client.session_mut().gated_command(
+        npc::CAPABILITY_NPC_SERVICE_V1,
+        npc::COMMAND_TYPE_NPC_TALK_INTENT,
+        &payload,
+    ).await?;
+    let disposition = npc::decode_npc_intent_result(&reply.payload);
+    if reply.status != CommandStatus::Accepted || !matches!(disposition, Ok(npc::NpcIntentDisposition::Ok)) {
+        return Err(format!("npc={NPC}:text={text}:reply={reply:?}:disposition={disposition:?}").into());
+    }
+    let delta = client.session_mut()
+        .read_gated_delta(npc::STATE_DOMAIN_NPC_CONVERSATION, 1).await?;
+    let conversation = npc::decode_npc_conversation(&delta.payload)
+        .map_err(|error| format!("npc={NPC}:text={text}:conversation={error:?}"))?;
+    if delta.server_sequence <= reply.server_sequence
+        || conversation.open.map(|(open, _)| open) != Some(actor)
+    {
         return Err(format!("npc={NPC}:text={text}:unexpected-conversation={conversation:?}").into());
     }
+    Ok(conversation.lines)
 }
 
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
@@ -210,7 +196,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     row.pass(3, &before);
     settle_rate(&mut client).await?;
     let tracked = query(&mut client, &wire::QuestLogQuery::Track { quest_indexes: vec![started_index] }).await?;
-    if tracked.tracked.iter().all(|entry| entry.quest_index != started_index) {
+    if tracked.tracked.as_slice() != [before.clone()] {
         return Err(format!("track={started_index}:delta={tracked:?}").into());
     }
     row.pass(4, started_index);
@@ -240,7 +226,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     settle_rate(&mut client).await?;
     let tracked = query(&mut client, &wire::QuestLogQuery::Track { quest_indexes: vec![changed_index] }).await?;
-    if tracked.tracked.iter().all(|entry| entry.quest_index != changed_index) {
+    if tracked.tracked.as_slice() != [changed.clone()] {
         return Err(format!("changed-track={changed_index}:delta={tracked:?}").into());
     }
     row.pass(6, &changed);

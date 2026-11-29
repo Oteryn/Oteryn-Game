@@ -8,6 +8,7 @@ game_platform_retain_test_logs() {
   [[ -n "${NODE_BOOT_FAILURE_LOG_DIR:-}" && -n "${WORK:-}" ]] || return 0
   local log value
   local -a evidence_args=()
+  mkdir -p -- "$NODE_BOOT_FAILURE_LOG_DIR" || return 1
   for value in "$GAME_PLATFORM_SHA" "$(git -C "$GAME_SOURCE" rev-parse HEAD)" "${WORLD_DIGEST:-}"; do
     [[ -z "$value" ]] || evidence_args+=(--evidence "$value")
   done

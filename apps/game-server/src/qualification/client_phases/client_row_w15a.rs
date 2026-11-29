@@ -8,11 +8,13 @@ use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::client_runtime::quest_log as journal;
 
 fn capture(name: &str, bytes: &[u8]) -> TestResult {
-    let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
-        return Ok(());
-    };
-    std::fs::write(Path::new(&root).join(name), bytes)
-        .map_err(|error| format!("W15A_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"))?;
+    use std::io::Write;
+    let root = required("E2E_ALL_CAPTURE_DIR")?;
+    std::fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(Path::new(&root).join(name))?
+        .write_all(bytes)?;
     Ok(())
 }
 
@@ -183,6 +185,9 @@ async fn prepare_journal(clients: &SeamClients<'_>) -> TestResult<DevClientSessi
         .into());
     }
     character_prep::grant_item(&client, OLD_BACKPACK, 1).await?;
+    evidence(&format!(
+        "FIXTURE row=W15a.client item={OLD_BACKPACK} quantity=1 purpose=sam_hand_in_input"
+    ));
     logout(&mut client).await?;
     drop(client);
 

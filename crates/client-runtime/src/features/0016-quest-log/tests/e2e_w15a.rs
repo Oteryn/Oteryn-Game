@@ -31,100 +31,16 @@ fn unescape(text: &str) -> String {
     out
 }
 
-fn escape(text: &str) -> String {
-    text.replace('\\', "\\\\")
-        .replace('\n', "\\n")
-        .replace('\t', "\\t")
-}
-
-fn fixture_line(index: u32, done: bool) -> QuestLine {
-    QuestLine {
-        quest_index: index,
-        completed: false,
-        missions: vec![
-            QuestMission {
-                mission_index: 0,
-                name: "Dormovo's Amulet".into(),
-                text: "Bring the amulet.\nSpeak with Morris.".into(),
-                done,
-            },
-            QuestMission {
-                mission_index: 1,
-                name: "Dawnfire".into(),
-                text: "Gather herbs.".into(),
-                done: false,
-            },
-        ],
-    }
-}
-
-fn line_text(prefix: &str, line: &QuestLine) -> String {
-    let mut text = format!(
-        "{prefix}={}\t{}\t{}\n",
-        line.quest_index,
-        u8::from(line.completed),
-        line.missions.len()
-    );
-    for mission in &line.missions {
-        text.push_str(&format!(
-            "{prefix}.mission={}\t{}\t{}\t{}\n",
-            mission.mission_index,
-            u8::from(mission.done),
-            escape(&mission.name),
-            escape(&mission.text)
-        ));
-    }
-    text
-}
-
 fn capture() -> Result<Capture, BoxError> {
-    if let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-        let root = std::path::Path::new(&root);
-        return Ok(Capture {
-            snapshot: std::fs::read(root.join("w15a-snapshot.bin"))?,
-            list: std::fs::read(root.join("w15a-list.bin"))?,
-            line: std::fs::read(root.join("w15a-line.bin"))?,
-            track: std::fs::read(root.join("w15a-track.bin"))?,
-            expected: std::fs::read_to_string(root.join("w15a-expected.txt"))?,
-        });
-    }
-    let encode = |log: &QuestLog| encode_quest_log(log).map_err(|error| format!("{error:?}"));
-    let line = fixture_line(7, true);
-    let list = QuestLog {
-        map_marks: Vec::new(),
-        view: Some(QuestLogView::List(vec![
-            QuestListEntry {
-                quest_index: 7,
-                completed: false,
-            },
-            QuestListEntry {
-                quest_index: 12,
-                completed: true,
-            },
-        ])),
-        tracked: vec![],
-    };
-    let mut expected = String::from(
-        "snapshot_revision=4\nlist_base=4\nlist_new=5\nlist_sequence=19\nline_base=5\nline_new=6\nline_sequence=21\ntrack_base=6\ntrack_new=7\ntrack_sequence=23\n\
-         list=7\t0\nlist=12\t1\n",
-    );
-    expected.push_str(&line_text("line", &line));
-    expected.push_str(&line_text("tracked", &line));
-    expected.push_str("invalid=13\nrefused=Rejected\n");
+    let root =
+        std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("W15a requires a live capture directory")?;
+    let root = std::path::Path::new(&root);
     Ok(Capture {
-        snapshot: encode(&QuestLog::default())?,
-        list: encode(&list)?,
-        line: encode(&QuestLog {
-            map_marks: Vec::new(),
-            view: Some(QuestLogView::Line(line.clone())),
-            tracked: vec![],
-        })?,
-        track: encode(&QuestLog {
-            map_marks: Vec::new(),
-            view: None,
-            tracked: vec![line],
-        })?,
-        expected,
+        snapshot: std::fs::read(root.join("w15a-snapshot.bin"))?,
+        list: std::fs::read(root.join("w15a-list.bin"))?,
+        line: std::fs::read(root.join("w15a-line.bin"))?,
+        track: std::fs::read(root.join("w15a-track.bin"))?,
+        expected: std::fs::read_to_string(root.join("w15a-expected.txt"))?,
     })
 }
 
@@ -182,14 +98,14 @@ fn delta(expected: &str, stage: &str, payload: &[u8]) -> Result<AppliedDelta<Que
 }
 
 #[test]
+#[ignore = "requires fresh node-boot capture"]
 fn e2e_w15a_quest_journal_payloads_replay_into_the_quest_reducer() -> Result<(), BoxError> {
     let capture = capture()?;
     let expected = capture.expected.as_str();
-    if let Ok(session) = std::env::var("W15A_REPLAY_SESSION") {
-        assert_eq!(value(expected, "session")?, session);
-        assert!(number(expected, "list_sequence")? < number(expected, "line_sequence")?);
-        assert!(number(expected, "line_sequence")? < number(expected, "track_sequence")?);
-    }
+    let session = std::env::var("W15A_REPLAY_SESSION")?;
+    assert_eq!(value(expected, "session")?, session);
+    assert!(number(expected, "list_sequence")? < number(expected, "line_sequence")?);
+    assert!(number(expected, "line_sequence")? < number(expected, "track_sequence")?);
     let snapshot = GatedSnapshot {
         domain_id: STATE_DOMAIN_QUEST_LOG,
         snapshot_type: SNAPSHOT_TYPE_QUEST_LOG_V1,
