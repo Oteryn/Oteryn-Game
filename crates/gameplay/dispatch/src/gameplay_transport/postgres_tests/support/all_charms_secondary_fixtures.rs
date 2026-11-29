@@ -8,6 +8,7 @@ use crate::foundation::{ExactActorRef, GameSessionId};
 
 use crate::gameplay_transport::ComposedFreshAdmission;
 
+use oteryn_gameplay_combat_rules::resolution::equipped_offence::FATAL_ROLL_MAX;
 use oteryn_gameplay_combat_rules::{attack::*, resolution::*};
 
 use oteryn_protocol_oteryn::attack::{AttackIntentDisposition, FightModes};
@@ -104,6 +105,7 @@ pub(super) async fn qualify(
     // The same roll must cross Low Blow's exact boundary, including stage III's 9%.
     // Both species are inspected on every attack, independently of assignment order.
     let mut command_floor = 100;
+    let mut fatal_outcomes = [false; 2];
     for (name, bonuses) in [
         ("low_blow", [400, 800, 900]),
         ("savage_blow", [2000, 4000, 4400]),
@@ -265,10 +267,12 @@ pub(super) async fn qualify(
                                 b"fatal-hit",
                                 "attack.fatal-hit",
                                 0,
-                                10_000,
+                                FATAL_ROLL_MAX,
                             )
                             .ok_or("fatal")?;
-                            damage = offence.fatal(damage, u64::try_from(fatal)?);
+                            let fatal_damage = offence.fatal(damage, u64::try_from(fatal)?);
+                            fatal_outcomes[usize::from(fatal_damage > damage)] = true;
+                            damage = fatal_damage;
                         }
                         let snapshot = runtime.companion_snapshot(victim).map_err(debug)?;
                         let policy = &snapshot.state.policy;
@@ -375,5 +379,9 @@ pub(super) async fn qualify(
             }
         }
     }
+    assert_eq!(
+        fatal_outcomes, [true; 2],
+        "the drain must exercise hits on both sides of the fatal threshold"
+    );
     Ok(())
 }
