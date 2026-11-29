@@ -31,7 +31,7 @@ const REQUIRED: &[&str] = &[
 
 // Tibia Fandom, Health Potion: npcprice = 50. The row buys two from a regular seller.
 const HEALTH_POTION_PRICE: u64 = 50;
-const MEAT_PRICE: u64 = 5;
+pub(super) const MEAT_PRICE: u64 = 5;
 const POTION_FUNDING: u32 = 100;
 const POTION_PURCHASE_QUANTITY: u32 = 2;
 
@@ -122,7 +122,7 @@ pub(super) async fn acquire(client: &mut DevClientSession, world: &BundleWorld, 
     acquire_with_approach::<false>(client, world, id, amount).await
 }
 
-async fn acquire_with_approach<const I14: bool>(
+pub(super) async fn acquire_with_approach<const I14: bool>(
     client: &mut DevClientSession,
     world: &BundleWorld,
     id: u32,
@@ -187,11 +187,21 @@ async fn acquire_with_approach<const I14: bool>(
     let delta = client.session_mut().read_gated_delta(wire::STATE_DOMAIN_NPC_TRADE_WINDOW, 1).await?;
     let window = decode_trade_window(client.selected_capabilities(), &delta.payload)?;
     let (offer_index, offer) = window.offers.iter().enumerate().find(|(_, offer)| offer.side == wire::NpcTradeSide::Buy && offer.item_definition_ref == reference.get()).ok_or("live seller omitted requested offer")?;
+    if I14 {
+        let expected_price = match id {
+            3577 => Some(MEAT_PRICE),
+            266 => Some(HEALTH_POTION_PRICE),
+            _ => None,
+        };
+        if offer.count != 1 || expected_price.is_some_and(|price| u64::from(offer.unit_price) != price) {
+            return Err(format!("I14 unexpected quote for item {id}: count={} price={}", offer.count, offer.unit_price).into());
+        }
+    }
     let before = quantity(client, reference)?;
     client.take_events();
     let reply = runtime::buy(client.session_mut(), &wire::NpcTradeIntent { npc_actor: actor, catalogue_revision: window.open.ok_or("trade window closed")?.1, offer_index: u32::try_from(offer_index)?, side: offer.side, quantity: amount, expected_unit_price: offer.unit_price }).await?;
     if reply != wire::NpcIntentDisposition::Ok { return Err(format!("buy item={id} reply={reply:?} price={} quantity={amount}", offer.unit_price).into()); }
-    let expected = before + u64::from(offer.count) * u64::from(amount);
+    let expected = before + u64::from(if I14 { 1 } else { offer.count }) * u64::from(amount);
     wait_quantity(client, reference, expected).await
 }
 

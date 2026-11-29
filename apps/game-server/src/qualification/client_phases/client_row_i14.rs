@@ -21,20 +21,37 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 }
 
 async fn capture(clients: &SeamClients<'_>) -> TestResult {
+    let capture_dir = std::env::var_os("E2E_ALL_CAPTURE_DIR")
+        .map(std::path::PathBuf::from)
+        .ok_or("I14 requires a fresh E2E_ALL_CAPTURE_DIR")?
+        .join("i14");
+    std::fs::create_dir(&capture_dir)?;
     let fixture = character_prep::dedicated_character(clients, "NODE_BOOT_I14_ACCOUNT").await?;
     let scope = fixture.clients(clients);
     let mut client = connect_character(&scope, 0xb4, 0).await?;
-    let seed_session = client.join_snapshot().game_session_id;
-    character_prep::declare_seeded("I14.client", "meat (3577) x2", "food-use input");
-    character_prep::grant_item(&client, 3577, 2).await?;
+    let purchase_session = client.join_snapshot().game_session_id;
+    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
+    let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
+    let world = load_world(
+        bytes,
+        &pin,
+        WorldId::decode(&scope.world)?,
+        ChannelId::decode(&scope.channel)?,
+    )?;
+    let before_gold = full_e2ef7::player_gold(&mut client).await?;
+    full_row_i14::acquire_with_approach::<true>(&mut client, world, 3577, 2).await?;
+    let after_gold = full_e2ef7::player_gold(&mut client).await?;
+    if before_gold.checked_sub(2 * full_row_i14::MEAT_PRICE) != Some(after_gold) {
+        return Err("I14 client meat purchase did not debit the exact cost".into());
+    }
     logout(&mut client).await?;
     drop(client);
     let index = provisioning::item_index()?;
     let meat = provisioning::item_reference(&index, 3577)?;
     let (live, wire) = oteryn_dev_client::native_session::capture_server_frames(async {
         let mut client = connect_character(&scope, 0xb4, 0).await?;
-        if client.join_snapshot().game_session_id == seed_session {
-            return Err("I14 seed relog reused the session".into());
+        if client.join_snapshot().game_session_id == purchase_session {
+            return Err("I14 purchase relog reused the session".into());
         }
         let proof = consume(client.session_mut(), meat).await?;
         Ok::<_, Box<dyn std::error::Error>>((client, proof))
@@ -45,7 +62,15 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     let durability = verdict::observe(verify_relog(client, &scope, meat)).await;
     let replayed = async {
         let character = crate::foundation::CharacterId::decode(&scope.characters[0])?;
-        persist_and_replay(wire?, character, meat, use_session.as_bytes(), live).await
+        persist_and_replay(
+            &capture_dir,
+            wire?,
+            character,
+            meat,
+            use_session.as_bytes(),
+            live,
+        )
+        .await
     }
     .await;
     match &replayed {
@@ -80,14 +105,13 @@ async fn verify_relog(
 }
 
 async fn persist_and_replay(
+    capture_dir: &std::path::Path,
     wire: Vec<u8>,
     character: crate::foundation::CharacterId,
     meat: std::num::NonZeroU32,
     session_id: &[u8; 16],
     live: InventoryProof,
 ) -> TestResult {
-    let capture_dir = std::env::var_os("E2E_ALL_CAPTURE_DIR")
-        .map_or_else(std::env::temp_dir, std::path::PathBuf::from);
     let path = capture_dir.join(format!("i14-food-server-{}.wire", uuid_text(session_id)));
     use std::io::Write;
     let mut options = std::fs::OpenOptions::new();
@@ -186,17 +210,10 @@ async fn replay(
     expected: InventoryProof,
 ) -> TestResult {
     use oteryn_dev_client::native_session::{Admission, Session};
-    use tokio::io::AsyncWriteExt;
-    let (stream, peer) = tokio::io::duplex(64 * 1024);
-    let (mut outbound, mut inbound) = tokio::io::split(peer);
-    let writer = tokio::spawn(async move {
-        let mut sink = tokio::io::sink();
-        tokio::try_join!(
-            inbound.write_all(&wire),
-            tokio::io::copy(&mut outbound, &mut sink)
-        )
-    });
-    let result = async {
+    let mut unread = wire.as_slice();
+    let mut outbound = Vec::new();
+    {
+        let stream = tokio::io::join(&mut unread, &mut outbound);
         let mut client = Session::admit(
             stream,
             Admission {
@@ -220,15 +237,11 @@ async fn replay(
             )
             .into());
         }
-        Ok(())
     }
-    .await;
-    if result.is_err() {
-        writer.abort();
-        return result;
+    if !unread.is_empty() {
+        return Err(format!("I14 replay left {} captured bytes unread", unread.len()).into());
     }
-    writer.await??;
-    result
+    Ok(())
 }
 
 async fn logout(client: &mut oteryn_dev_client::DevClientSession) -> TestResult {
