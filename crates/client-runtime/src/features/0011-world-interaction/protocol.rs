@@ -218,7 +218,7 @@ pub async fn send_observing_result<S: SessionStream>(
     Ok(format!("{label}: {text}"))
 }
 
-fn project_look_result(payload: &[u8]) -> String {
+pub fn project_look_result(payload: &[u8]) -> String {
     match item_look::decode_item_look_result_for(payload, ItemLookSelection { extended: true }) {
         Ok(item_look::ItemLookResult::Text(text)) => text,
         Ok(item_look::ItemLookResult::Refused(_)) => "Look refused".into(),

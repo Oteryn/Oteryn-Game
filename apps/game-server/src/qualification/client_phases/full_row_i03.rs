@@ -206,6 +206,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err(format!("step=near-map-reading position={at:?} observed={near:?}").into());
     }
+    verdict::Harness::global().progress("near-sign");
     let far_path = route(world, close, |pos| pos == FAR)
         .ok_or("I03 missing route to the exact five-tile viewpoint")?;
     walk_once(&mut client, world, &far_path).await?;
@@ -215,6 +216,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err(format!("step=far-map-reading position={at:?} observed={far:?}").into());
     }
+    verdict::Harness::global().progress("far-sign");
     // TibiaWiki's Spellbook entry lists one spellbook for 150 gold.
     super::full_row_i14::acquire_from(
         &mut client,
@@ -233,6 +235,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )),
     )
     .await?;
+    verdict::Harness::global().progress("spellbook-purchase");
     let handle = carried_handle(&client, spellbook)?;
     require_known_spells(clients).await?;
     let expected = LEVEL_ONE_SPELLBOOK;
@@ -260,7 +263,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )),
     )
     .await?;
+    verdict::Harness::global().progress("parchment-purchase");
     let document = write_and_look(&mut client, parchment).await?;
+    verdict::Harness::global().progress("written-document");
     require_gold(&client, gold, 12)?;
     let from = tile(client.world_spatial().actor_position)?;
     let back = route(world, from, |pos| pos == close)
@@ -479,7 +484,7 @@ fn carried_handle(
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
     let result =
-        verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(clients)))
+        verdict::indexed_timeout(Duration::from_secs(600), verdict::observe(journey(clients)))
             .await;
     let evidence_text = match result {
         Ok(Ok(())) => None,

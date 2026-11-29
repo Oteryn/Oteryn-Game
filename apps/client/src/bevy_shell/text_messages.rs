@@ -212,14 +212,18 @@ fn project(
                     .kind
                     .is_none_or(|kind| kind.visible(&owner.settings.preferences))
         });
-        let value = message.map_or("", |message| message.text.as_str());
-        if text.0 != value {
-            text.0 = value.into();
-        }
-        if let Some(message) = message {
-            let [r, g, b] = message.colour;
-            colour.0 = Color::srgb_u8(r, g, b);
-        }
+        project_text(&mut text, &mut colour, message);
+    }
+}
+
+fn project_text(text: &mut Text, colour: &mut TextColor, message: Option<&ScreenMessage>) {
+    let value = message.map_or("", |message| message.text.as_str());
+    if text.0 != value {
+        text.0 = value.into();
+    }
+    if let Some(message) = message {
+        let [r, g, b] = message.colour;
+        colour.0 = Color::srgb_u8(r, g, b);
     }
 }
 

@@ -3,40 +3,10 @@
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::client_runtime::world_interaction::{
-    Action, Command, Selection, Target, look_payload, send_observing_result,
+    Action, Command, Selection, Target, send_observing_result,
 };
 use oteryn_protocol_oteryn::item_look as wire;
 use std::num::NonZeroU64;
-
-async fn look(
-    client: &mut DevClientSession,
-    target: Target,
-) -> TestResult<(
-    oteryn_dev_client::client_runtime::server_mechanic::ServerMechanicResponse,
-    wire::ItemLookResult,
-)> {
-    let selection = wire::ItemLookSelection { extended: true };
-    let request = look_payload(&target)?;
-    let reply = client
-        .session_mut()
-        .gated_command(
-            wire::ITEM_LOOK_CAPABILITY_ID.ok_or("I03.client LOOK capability unallocated")?,
-            wire::ITEM_LOOK_COMMAND_ID.ok_or("I03.client LOOK command unallocated")?,
-            &request,
-        )
-        .await?;
-    let decoded = wire::decode_item_look_result_for(&reply.payload, selection)
-        .map_err(|error| format!("I03.client LOOK decode: {error:?}"))?;
-    if matches!(decoded, wire::ItemLookResult::Refused(_))
-        || reply.status != CommandStatus::Accepted
-    {
-        evidence(&format!(
-            "I03_LOOK_REFUSAL command_id={} server_sequence={} status={:?} result={decoded:?}",
-            reply.command_id, reply.server_sequence, reply.status
-        ));
-    }
-    Ok((reply, decoded))
-}
 
 fn capture(
     directory: &Path,
@@ -161,18 +131,86 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .into());
     }
     assert_unchanged(&mut client, "native stale LOOK")?;
-    let refusal_reply = look(&mut client, Target::Item(absent)).await?;
-    if own_reply.status != CommandStatus::Accepted
-        || item_reply.status != CommandStatus::Accepted
-        || refusal_reply.0.status != CommandStatus::Accepted
+    // The ground at the fixed admission tile is selectable through native LOOK.
+    // Terrain is visible on the map, but has no item inspection policy.
+    use oteryn_protocol_oteryn::world_map::{MapDefinition, MapOrigin};
+    if tile(position_before)? != TOWN {
+        return Err(
+            format!("I03.client expected admission at {TOWN:?}, got {position_before:?}").into(),
+        );
+    }
+    let map = client
+        .session_mut()
+        .world_map_snapshot()
+        .ok_or("I03.client world map missing")?;
+    let position = oteryn_protocol_oteryn::world_spatial::ActorPosition {
+        x: i32::from(TOWN.x),
+        y: i32::from(TOWN.y),
+        floor: -i16::from(TOWN.floor),
+    };
+    let ground = map
+        .tiles
+        .iter()
+        .find(|tile| tile.position == position)
+        .and_then(|tile| tile.items.first())
+        .ok_or("I03.client admission ground missing")?;
+    let MapOrigin::BaseOrdinal {
+        ordinal: 0,
+        object_revision,
+    } = ground.origin
+    else {
+        return Err("I03.client admission ground is not base ordinal zero".into());
+    };
+    if !matches!(ground.definition, MapDefinition::Terrain(_)) {
+        return Err("I03.client admission ground is not terrain".into());
+    }
+    let mut placement = map.header.bundle_digest.to_vec();
+    placement.extend_from_slice(
+        &crate::map::view::placement_key(TOWN, 0)
+            .ok_or("I03.client invalid terrain placement key")?
+            .to_be_bytes(),
+    );
+    let terrain = Command {
+        action: Action::Look,
+        target: Target::Object(oteryn_protocol_oteryn::world_object::WorldObjectTarget {
+            placement,
+            expected_revision: object_revision,
+        }),
+        selection: Some(Selection {
+            position,
+            binding: Some((
+                map.header.content_generation,
+                map.header.bundle_digest,
+                map.header.reset_epoch,
+            )),
+        }),
+    };
+    let mut refusal_reply = None;
+    let refusal_text = send_observing_result(client.session_mut(), &terrain, true, |reply| {
+        refusal_reply = Some(reply.clone());
+    })
+    .await?;
+    let refusal_reply = refusal_reply.ok_or("I03.client terrain LOOK did not dispatch")?;
+    let decoded = wire::decode_item_look_result_for(
+        &refusal_reply.payload,
+        wire::ItemLookSelection { extended: true },
+    )
+    .map_err(|error| format!("I03.client LOOK decode: {error:?}"))?;
+    evidence(&format!(
+        "I03_LOOK_REFUSAL command_id={} server_sequence={} status={:?} result={decoded:?}",
+        refusal_reply.command_id, refusal_reply.server_sequence, refusal_reply.status
+    ));
+    if [own_reply.status, item_reply.status, refusal_reply.status]
+        .into_iter()
+        .any(|status| status != CommandStatus::Accepted)
+        || decoded != wire::ItemLookResult::Refused(wire::ItemLookRefusal::NotAvailable)
+        || refusal_text != "Look refused"
     {
-        return Err("I03.client LOOK command was not accepted".into());
+        return Err(
+            format!("I03.client terrain LOOK: {decoded:?} feedback={refusal_text:?}").into(),
+        );
     }
-    if refusal_reply.1 != wire::ItemLookResult::Refused(wire::ItemLookRefusal::NotAvailable) {
-        return Err("I03.client absent item did not return NotAvailable".into());
-    }
-
-    assert_unchanged(&mut client, "absent-item LOOK")?;
+    assert_unchanged(&mut client, "terrain LOOK")?;
     let expected_own = "You see yourself (Level 1, sorcerer).";
     let expected_item = "You see backpack (Vol:20).\nImbuement slots: 1.\nIt weighs 18.00 oz.";
     if own_text != expected_own || item_text != expected_item {
@@ -194,7 +232,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     assert_unchanged(&mut fresh, "through post-relog asserted logout")?;
     capture(&directory, "i03-self.json", &session, &own_reply)?;
     capture(&directory, "i03-item.json", &session, &item_reply)?;
-    capture(&directory, "i03-refusal.json", &session, &refusal_reply.0)?;
+    capture(&directory, "i03-refusal.json", &session, &refusal_reply)?;
     use std::io::Write;
     let head = std::process::Command::new("git")
         .args(["rev-parse", "HEAD"])

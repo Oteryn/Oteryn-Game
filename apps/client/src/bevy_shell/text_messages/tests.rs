@@ -813,3 +813,96 @@ fn private_message_receipt(project_history: bool) -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "requires a fresh I03 live capture"]
+fn e2e_i03_replays_original_look_results() -> TestResult {
+    use oteryn_session::{
+        CommandStatus,
+        world_context::item_look::{self, ItemLookSelection},
+    };
+    let directory = std::env::var_os("E2E_ALL_CAPTURE_DIR")
+        .ok_or("I03 replay requires a fresh live capture")?;
+    let live_session = std::env::var("I03_LIVE_CAPTURE_SESSION")?;
+    let directory = std::fs::canonicalize(directory)?;
+    let meta = std::fs::read_to_string(directory.join("i03-run.txt"))?;
+    let lines: Vec<_> = meta.lines().collect();
+    let [session, commit, capture_dir] = lines.as_slice() else {
+        return Err("invalid I03 run metadata".into());
+    };
+    let head = std::process::Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()?;
+    if live_session != *session
+        || !head.status.success()
+        || std::str::from_utf8(&head.stdout)?.trim() != *commit
+        || directory.as_path() != std::path::Path::new(capture_dir)
+        || !session.split('-').map(str::len).eq([8, 4, 4, 4, 12])
+        || !session.bytes().all(|b| b == b'-' || b.is_ascii_hexdigit())
+    {
+        return Err("I03 capture run identity mismatch".into());
+    }
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(directory.join("i03.replayed"))?;
+    let mut previous = (0, 0);
+    let mut state = ScreenMessages::default();
+    for (file, expected) in [
+        ("i03-self.json", "You see yourself (Level 1, sorcerer)."),
+        (
+            "i03-item.json",
+            "You see backpack (Vol:20).\nImbuement slots: 1.\nIt weighs 18.00 oz.",
+        ),
+        ("i03-refusal.json", "Look refused"),
+    ] {
+        let capture: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(directory.join(file))?)?;
+        let frame = capture.as_object().ok_or("I03 capture must be an object")?;
+        let command = capture["command_id"]
+            .as_u64()
+            .ok_or("missing I03 command ID")?;
+        let sequence = capture["server_sequence"]
+            .as_u64()
+            .ok_or("missing I03 server sequence")?;
+        if frame.len() != 5
+            || capture["game_session_id"].as_str() != Some(*session)
+            || capture["status"].as_u64() != Some(CommandStatus::Accepted as u64)
+            || command <= previous.0
+            || sequence <= previous.1
+        {
+            return Err(format!("{file}: I03 envelope metadata mismatch").into());
+        }
+        let payload: Vec<u8> = serde_json::from_value(capture["payload"].clone())?;
+        state.observe_look(
+            &LookMessage {
+                receipt: sequence,
+                text: oteryn_client_runtime::world_interaction::project_look_result(&payload),
+            },
+            Duration::ZERO,
+        );
+        let mut text = Text::default();
+        let mut colour = TextColor::default();
+        project_text(
+            &mut text,
+            &mut colour,
+            state.visible(Area::Look, Duration::ZERO),
+        );
+        assert_eq!(colour.0, Color::srgb_u8(0, 235, 0));
+        assert_eq!(text.0, expected, "{file}");
+        if file == "i03-refusal.json" {
+            let refusal = item_look::decode_item_look_result_for(
+                &payload,
+                ItemLookSelection { extended: true },
+            )
+            .map_err(|error| format!("I03 refusal decode: {error:?}"))?;
+            assert_eq!(
+                refusal,
+                item_look::ItemLookResult::Refused(item_look::ItemLookRefusal::NotAvailable)
+            );
+        }
+        previous = (command, sequence);
+    }
+    Ok(())
+}

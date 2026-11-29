@@ -126,9 +126,9 @@ def replay_targets():
         "oteryn-client", "e2e_e09_real_mail_outcomes_replay_into_mail_panel",
         capture_names("e09", mail.read_text()),
     )]
-    i03 = ROOT / "crates/client-runtime/src/features/0011-world-interaction/tests/e2e_i03.rs"
+    i03 = ROOT / "apps/client/src/bevy_shell/text_messages/tests.rs"
     targets["e2e_i03"] = [(
-        "oteryn-client-runtime", "e2e_i03_replays_original_look_results",
+        "oteryn-client", "e2e_i03_replays_original_look_results",
         capture_names("i03", i03.read_text()),
     )]
     return targets
@@ -164,10 +164,11 @@ def replay_cause(row, package, test, names, captures, server, log):
         replay_env["I03_LIVE_CAPTURE_SESSION"] = sessions[0]
         test_args.append("--ignored")
 
+    cargo_features = ["--features", "bevy-shell"] if row == "I03" else []
     try:
         result = subprocess.run(
             [os.environ.get("CARGO", "cargo"), "test", "--locked", "-p", package,
-             "--lib", test, "--", *test_args],
+             "--lib", *cargo_features, test, "--", *test_args],
             cwd=ROOT, env=replay_env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
     except OSError:

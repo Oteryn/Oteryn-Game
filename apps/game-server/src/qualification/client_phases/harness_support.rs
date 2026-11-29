@@ -211,6 +211,11 @@ pub(super) async fn route_step(
     {
         return Err(format!("route {direction:?}: expected={expected:?} observed={after:?} reply={reply:?}").into());
     }
+    super::verdict::Harness::global().progress("verified-route-landing");
+    super::evidence(&format!(
+        "ROUTE_STEP command_id={} server_sequence={} landing={after:?} wait_ms={}",
+        reply.command_id, reply.result_server_sequence, reply.step_wait_ms
+    ));
     if reply.step_wait_ms != 0 {
         client.service_liveness(Duration::from_millis(u64::from(reply.step_wait_ms))).await?;
     }
