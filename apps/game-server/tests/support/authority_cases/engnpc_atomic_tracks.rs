@@ -38,7 +38,7 @@ fn engnpc_sixteen_tracks_commit_refuse_and_replay_atomically() -> fixture::TestR
         .map_err(Into::into)
 }
 
-async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
+pub(crate) async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
     let quest = "oteryn:quest.engnpc_atomic_tracks";
     let tracks: Vec<_> = (0..16)
         .map(|i| QuestTrack {
@@ -130,17 +130,50 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
     let QuestTransitionOutcome::Committed(receipt) = committed else {
         return Err(format!("sixteen-track commit: {committed:?}").into());
     };
-    assert_eq!(receipt.changes.len(), 16);
-    assert!(
-        receipt
+    let expected_keys: Vec<_> = (0..16)
+        .map(|index| format!("oteryn:quest-progress/engnpc-atomic/{index:02}"))
+        .collect();
+    let expected_tracks: Vec<_> = expected_keys
+        .iter()
+        .cloned()
+        .map(|key| (key, 1_i64))
+        .collect();
+    if receipt.changes.len() != expected_keys.len()
+        || !receipt
             .changes
             .iter()
-            .all(|c| c.before == 0 && c.after == 1)
-    );
-    let persisted: (i64, i32, i64) = sqlx::query_as("SELECT count(*), min(cardinality(track_keys)), min(committed_character_revision-original_character_revision)::bigint FROM game_character_quest_receipts WHERE quest_key=$1").bind(quest).fetch_one(&h.pool).await?;
-    assert_eq!(persisted, (1, 16, 1));
-    let stored: (i64, i64, i64) = sqlx::query_as("SELECT count(*), min(value), max(value) FROM game_character_quest_tracks WHERE quest_key=$1").bind(quest).fetch_one(&h.pool).await?;
-    assert_eq!(stored, (16, 1, 1));
+            .zip(&expected_keys)
+            .all(|(change, key)| change.track == *key && (change.before, change.after) == (0, 1))
+    {
+        return Err(format!(
+            "sixteen-track receipt has wrong effects: {:?}",
+            receipt.changes
+        )
+        .into());
+    }
+    let persisted: Vec<(Vec<String>, Vec<i64>, Vec<i64>, i64, bool)> = sqlx::query_as(
+        "SELECT track_keys, values_before, values_after,
+                (committed_character_revision-original_character_revision)::bigint,
+                cause_kind = 'command' AND cause_id = encode($2, 'hex')::uuid
+                    AND cause_ordinal = 9001 AND completes
+         FROM game_character_quest_receipts WHERE quest_key=$1",
+    )
+    .bind(quest)
+    .bind(session.as_bytes().as_slice())
+    .fetch_all(&h.pool)
+    .await?;
+    if persisted != [(expected_keys, vec![0; 16], vec![1; 16], 1, true)] {
+        return Err(format!("sixteen-track persisted receipt differs: {persisted:?}").into());
+    }
+    let stored: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT track_key, value FROM game_character_quest_tracks WHERE quest_key=$1 ORDER BY track_key",
+    )
+    .bind(quest)
+    .fetch_all(&h.pool)
+    .await?;
+    if stored != expected_tracks {
+        return Err(format!("sixteen-track persisted state differs: {stored:?}").into());
+    }
     let replay = h
         .root
         .commit_character_quest_transition(&authority, &h.node, fence, command, catalogue)

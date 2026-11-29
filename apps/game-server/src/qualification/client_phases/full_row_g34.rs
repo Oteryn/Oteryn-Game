@@ -30,7 +30,18 @@ const PROMPT: &str = "Pretty, isn't it? My friend Amber taught me how to make it
 // Tibia Fandom, Citizen Outfits Quest/Spoiler, Feather Hat transcript.
 const CONFIRMATION: &str = "Okay, here we go, listen closely! I need a few things... a basic hat of course, maybe a legion helmet would do. Then about 100 chicken feathers... and 50 honeycombs as glue. That's it, come back to me once you gathered it!";
 const RETURN_PROMPT: &str = "Oh, you're back already? Did you bring a legion helmet, 100 chicken feathers and 50 honeycombs?";
-const HAT_GRANT: &str = "oteryn:outfit.citizen/quest-grant/2";
+// Crystal 201189f8, data-global/npc/hanna.lua, topic 2 with no legion helmet.
+const HELMET_REFUSAL: &str = "Sorry, but I can't see a legion helmet.";
+
+#[path = "../../../tests/support/authority_cases/engnpc_atomic_tracks.rs"]
+mod engnpc_atomic_tracks;
+
+fn is_citizen_hat_grant(key: &str) -> bool {
+    matches!(
+        key.strip_prefix("oteryn:outfit.citizen/quest-grant/"),
+        Some("2" | "3" | "female/2" | "female/3" | "male/2" | "male/3")
+    )
+}
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
@@ -71,18 +82,17 @@ fn greeting(client: &DevClientSession) -> TestResult<String> {
 
 async fn require_hat_ungranted(clients: &SeamClients<'_>) -> TestResult {
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
-    let granted: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM game_account_appearance_unlocks u \
+    let grants: Vec<String> = sqlx::query_scalar(
+        "SELECT u.unlock_key FROM game_account_appearance_unlocks u \
          JOIN game_character_roots r ON r.account_id = u.account_id \
-         WHERE r.character_id = encode($1, 'hex')::uuid AND u.unlock_key = $2)",
+         WHERE r.character_id = encode($1, 'hex')::uuid ORDER BY u.unlock_key",
     )
     .bind(clients.characters[1].as_slice())
-    .bind(HAT_GRANT)
-    .fetch_one(&mut database)
+    .fetch_all(&mut database)
     .await?;
     database.close().await?;
-    if granted {
-        return Err("step=appearance;observed=citizen-hat-granted-before-material-hand-in".into());
+    if let Some(key) = grants.iter().find(|key| is_citizen_hat_grant(key)) {
+        return Err(format!("step=appearance;observed=early-citizen-hat-grant;key={key}").into());
     }
     Ok(())
 }
@@ -248,6 +258,7 @@ async fn send_talk(
     client: &mut DevClientSession,
     actor: oteryn_dev_client::EntityRef,
     text: &str,
+    expected: wire::NpcIntentDisposition,
 ) -> TestResult<(u64, u64)> {
     expect_no_conversation(client.take_events())?;
     let payload = wire::encode_npc_talk_intent(&wire::NpcTalkIntent {
@@ -263,13 +274,25 @@ async fn send_talk(
             &payload,
         )
         .await?;
-    if reply.status != CommandStatus::Accepted
-        || wire::decode_npc_intent_result(&reply.payload).ok()
-            != Some(wire::NpcIntentDisposition::Ok)
+    let status = if expected == wire::NpcIntentDisposition::Rejected {
+        CommandStatus::Rejected
+    } else {
+        CommandStatus::Accepted
+    };
+    if reply.status != status
+        || wire::decode_npc_intent_result(&reply.payload).ok() != Some(expected)
     {
         return Err(format!("step=talk;text={text};observed={reply:?}").into());
     }
     Ok((reply.command_id, reply.server_sequence))
+}
+
+fn talk_disposition(expected: Option<&str>) -> wire::NpcIntentDisposition {
+    if expected == Some(HELMET_REFUSAL) {
+        wire::NpcIntentDisposition::Rejected
+    } else {
+        wire::NpcIntentDisposition::Ok
+    }
 }
 
 async fn talk(
@@ -280,7 +303,8 @@ async fn talk(
     expected_line: &str,
 ) -> TestResult<u64> {
     let marker = client.session_mut().frame_marker();
-    let (command_id, result_sequence) = send_talk(client, actor, text).await?;
+    let (command_id, result_sequence) =
+        send_talk(client, actor, text, talk_disposition(Some(expected_line))).await?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
         let replies = conversation_after_result(client.take_events(), result_sequence)?;
@@ -494,7 +518,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     // An unrecognized yes is acknowledged as speech but must have no conversation effect.
     let marker = client.session_mut().frame_marker();
-    send_talk(&mut client, actor, "yes").await?;
+    send_talk(&mut client, actor, "yes", wire::NpcIntentDisposition::Ok).await?;
     initial_inputs.push(talk_input(marker, &mut client, actor, "yes", None));
     require_planned_position(planned_from, tile(client.world_spatial().actor_position)?)?;
     expect_no_conversation(client.take_events())?;
@@ -552,6 +576,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         RETURN_PROMPT,
     )
     .await?;
+    talk(
+        &mut client,
+        &mut initial_inputs,
+        actor,
+        "yes",
+        HELMET_REFUSAL,
+    )
+    .await?;
+    require_hat_ungranted(clients).await?;
     require_planned_position(planned_from, tile(client.world_spatial().actor_position)?)?;
     require_tracks(&mut database, &participants, &tracks_after).await?;
     let initial_logout = client.session_mut().frame_marker();
@@ -603,6 +636,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     .await?;
     require_planned_position(planned_from, tile(fresh.world_spatial().actor_position)?)?;
     talk(&mut fresh, &mut fresh_inputs, actor, "hat", RETURN_PROMPT).await?;
+    talk(&mut fresh, &mut fresh_inputs, actor, "yes", HELMET_REFUSAL).await?;
     require_planned_position(planned_from, tile(fresh.world_spatial().actor_position)?)?;
     require_hat_ungranted(clients).await?;
     for (track, committed) in TRACKS.into_iter().zip(committed_receipts) {
@@ -653,10 +687,31 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         run_named_replay(&captures, record).map_err(|e| e.to_string())
     })
     .await??;
+    prove_sixteen_track_writer(clients.url).await?;
     Ok(format!(
-        "npc={NPC};transition={TRANSITION};durable-tracks={}",
+        "npc={NPC};transition={TRANSITION};durable-tracks={};writer-tracks=16",
         TRACKS.len()
     ))
+}
+
+async fn prove_sixteen_track_writer(url: &str) -> TestResult {
+    let admin = url
+        .strip_suffix("/oteryn_node_boot")
+        .ok_or("G34 requires the node boot PostgreSQL admin for the isolated writer proof")?;
+    let fixture = crate::bestiary_postgres_harness::Harness::create(
+        format!("{admin}/postgres"),
+        "engnpc_g34",
+        true,
+    )
+    .await?;
+    evidence(
+        "FIXTURE row=G34.full source=isolated-quest-writer account=40 character=41 level=50 xp=1000",
+    );
+    let result = engnpc_atomic_tracks::exercise(&fixture).await;
+    fixture.cleanup().await?;
+    result?;
+    evidence("G34_TRACK_WRITER status=PASS command_id=9001 tracks=16 before=0 after=1");
+    Ok(())
 }
 
 type Custody = Vec<(String, String, i64, String, String, bool)>;
@@ -841,6 +896,7 @@ fn check_collateral(event: &SessionEvent) -> TestResult {
             | SessionEvent::ContainerViews(_)
             | SessionEvent::OpenContainer(_)
             | SessionEvent::NpcTradeWindow(_)
+            | SessionEvent::ItemEffects(_)
             | SessionEvent::AchievementEarned(_)
     ) {
         return Err(format!("G34 unexpected collateral frame: {event:?}").into());
@@ -982,7 +1038,7 @@ async fn replay_dialogue(record: ReplayRecord) -> TestResult {
                             let intent = npc_dialogue::request(&mut panel, actor, &text)
                                 .ok_or("G34 native dialogue rejected the input")?;
                             let disposition = native_talk(session, &intent).await?;
-                            if disposition != wire::NpcIntentDisposition::Ok {
+                            if disposition != talk_disposition(expected.as_deref()) {
                                 return Err(format!(
                                     "G34 replay dialogue refused: {disposition:?}"
                                 )
@@ -1146,6 +1202,73 @@ mod tests {
         }
         assert!(dialogue_matches(&[RETURN_PROMPT.into()], RETURN_PROMPT));
     }
+    #[test]
+    fn detects_both_sex_specific_hat_grants() {
+        for suffix in ["2", "female/2", "male/2", "3", "female/3", "male/3"] {
+            assert!(is_citizen_hat_grant(&format!(
+                "oteryn:outfit.citizen/quest-grant/{suffix}"
+            )));
+        }
+        for suffix in ["1", "female/1", "male/1"] {
+            assert!(!is_citizen_hat_grant(&format!(
+                "oteryn:outfit.citizen/quest-grant/{suffix}"
+            )));
+        }
+    }
+
+    #[test]
+    fn prompt_without_topic_two_hand_in_response_is_not_enough() {
+        let actor = oteryn_dev_client::EntityRef {
+            identity: [1; 16],
+            generation: 1,
+        };
+        let prompt = wire::NpcConversation {
+            open: Some((actor, wire::NpcConversationState::Open)),
+            lines: vec![RETURN_PROMPT.into()],
+        };
+        assert!(!conversation_batch_matches(&[], actor, HELMET_REFUSAL));
+        assert!(!conversation_batch_matches(
+            &[prompt.clone()],
+            actor,
+            HELMET_REFUSAL
+        ));
+        assert!(conversation_batch_matches(
+            &[wire::NpcConversation {
+                lines: vec![HELMET_REFUSAL.into()],
+                ..prompt
+            }],
+            actor,
+            HELMET_REFUSAL,
+        ));
+    }
+
+    #[test]
+    fn rejects_committed_hand_in_effect_at_quest_start() {
+        use oteryn_protocol_oteryn::presentation::{
+            PresentationEvent, PresentationEventKind, PresentationSource,
+        };
+        let event = SessionEvent::ItemEffects(oteryn_dev_client::AppliedDelta {
+            server_sequence: 2,
+            base_revision: 1,
+            new_revision: 2,
+            value: vec![PresentationEvent {
+                decision_ordinal: 1,
+                emission_ordinal: 1,
+                kind: PresentationEventKind::MagicEffect {
+                    position: oteryn_protocol_oteryn::world_spatial::ActorPosition {
+                        x: i32::from(HANNA_PLACEMENT.x),
+                        y: i32::from(HANNA_PLACEMENT.y),
+                        floor: i16::from(HANNA_PLACEMENT.floor),
+                    },
+                    effect_id: 13, // CONST_ME_MAGIC_BLUE
+                    source: PresentationSource::Own,
+                },
+            }],
+        });
+        assert!(conversation_after_result(vec![event.clone()], 1).is_err());
+        assert!(expect_no_conversation(vec![event]).is_err());
+    }
+
     #[test]
     fn receipt_rejects_extra_tracks_and_premature_completion() {
         let mut keys = TRACKS.map(str::to_owned).to_vec();

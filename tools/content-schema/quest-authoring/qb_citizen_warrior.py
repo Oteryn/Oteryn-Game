@@ -151,6 +151,11 @@ def append(add, storage, offers, callbacks, prefix):
         requires_premium=False,
     )
     callbacks[-1]["forbids_addons"] = [{"outfit": "oteryn:outfit.citizen", "addons": 2}]
+    # Crystal Hanna checks the legion helmet first when the player confirms topic 2.
+    callbacks[-1]["inventory"] = [
+        {"item": "oteryn:item.tibia.i3374", "minimum": 1, "maximum": 4294967295}
+    ]
+    callbacks[-1]["failure_reply"] = ["Sorry, but I can't see a legion helmet."]
     offer(
         "hanna",
         ["addon", "outfit", "hat"],

@@ -71,7 +71,10 @@ pub(crate) struct Database {
 
 impl Database {
     async fn create(admin_url: String, name: &str) -> TestResult<Self> {
-        if !admin_url.starts_with("postgresql://oteryn_test_admin:")
+        let permitted_user = admin_url.starts_with("postgresql://oteryn_test_admin:")
+            || (name == "engnpc_g34"
+                && admin_url.starts_with("postgresql://oteryn_node_boot_admin:"));
+        if !permitted_user
             || !admin_url.rsplit_once('@').is_some_and(|(_, host)| {
                 host.strip_prefix("127.0.0.1:")
                     .and_then(|rest| rest.strip_suffix("/postgres"))
@@ -391,10 +394,13 @@ impl Harness {
             async || RuntimeScopeAssignmentWriter::open(root.clone(), "bestiary-writer").await,
         )
         .await?;
+        let control_role: String = sqlx::query_scalar("SELECT session_user::text")
+            .fetch_one(&pool)
+            .await?;
         let outcome = writer
             .submit(&AssignmentRequest {
                 operation_key: OperationKey::from_bytes([7_u8; 32]),
-                actor: ControlActor::new("oteryn_test_admin").map_err(debug)?,
+                actor: ControlActor::new(&control_role).map_err(debug)?,
                 command: AssignmentCommand::Assign {
                     scope: scope()?,
                     target: node.fact(),
