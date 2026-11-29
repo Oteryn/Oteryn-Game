@@ -225,6 +225,8 @@ async fn journey(admin: String, chain: &[(Room, &str)], soul_war: bool) -> TestR
     );
     assert!(barrier.is_none());
 
+    // Each Soul War target gets a new combat command, including across rooms.
+    let mut next_combat_id = 32101;
     for (index, &(kind, key)) in chain.iter().enumerate() {
         let player = admitted.runtime_actor.ok_or("current World player")?;
         relocate(&owner, player, admitted.game_session_id, lever(key)?).await?;
@@ -257,15 +259,18 @@ async fn journey(admin: String, chain: &[(Room, &str)], soul_war: bool) -> TestR
         }
         let greed_clock = (kind == Room::GoshnarsGreed).then(|| NativeOwnerClock::new(&view));
         if let Some(clock) = &greed_clock {
-            open_greed(&view, &admitted, clock).await?;
+            open_greed(&view, &admitted, clock, &mut next_combat_id).await?;
         }
         let lethal_key = if kind == Room::GoshnarsMegalomania {
-            open_megalomania(&view).await?;
+            open_megalomania(&view, &admitted, &mut next_combat_id).await?;
             GREEN
         } else {
             key
         };
-        defeat(&view, &admitted, lethal_key).await?;
+        defeat(&view, &admitted, lethal_key, next_combat_id).await?;
+        if soul_war {
+            next_combat_id += 1;
+        }
         let exit_deadline: i64 = sqlx::query_scalar(
             "SELECT exit_deadline FROM game_boss_room_activities
              WHERE instance_id=encode($1,'hex')::uuid AND state=2",
@@ -419,10 +424,11 @@ async fn open_greed(
     view: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
     clock: &NativeOwnerClock<'_>,
+    next_combat_id: &mut u64,
 ) -> TestResult {
     // Global's Soul War Quest/Spoiler calls for five Greedbeast kills and
     // destroying the Soul Sphere. Drive both before the credited boss hit.
-    for ordinal in 0..greed::GREEDBEAST_KILLS_FOR_SPHERE {
+    for _ in 0..greed::GREEDBEAST_KILLS_FOR_SPHERE {
         if let Some(due) = view
             .states
             .spell_states
@@ -440,7 +446,7 @@ async fn open_greed(
         let beast = live_creature(view, greed::GREEDBEAST)
             .await
             .ok_or("scheduled Greedbeast")?;
-        defeat_uncredited(view, beast, greed::GREEDBEAST, u8::try_from(ordinal)?).await?;
+        defeat_phase_creature(view, admitted, beast, greed::GREEDBEAST, next_combat_id).await?;
     }
     // Stay inside native sight when Greed teleports from its starting cell.
     let at = greed::GreedMinion::Greedbeast.spawn_position();
@@ -462,7 +468,7 @@ async fn open_greed(
     let sphere = live_creature(view, greed::SOUL_SPHERE)
         .await
         .ok_or("Greed's Soul Sphere")?;
-    defeat_uncredited(view, sphere, greed::SOUL_SPHERE, 0).await?;
+    defeat_phase_creature(view, admitted, sphere, greed::SOUL_SPHERE, next_combat_id).await?;
     drive_greed_until(view, clock, async || {
         let Some(boss) = live_creature(view, greed::GOSHNARS_GREED).await else {
             return false;
@@ -505,40 +511,60 @@ async fn drive_greed_until(
     .map_err(|_| "Greed's vulnerability phase did not advance")?
 }
 
-async fn open_megalomania(view: &ComposedFreshAdmission<'_, '_, '_>) -> TestResult {
+async fn open_megalomania(
+    view: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    next_combat_id: &mut u64,
+) -> TestResult {
     // Global archive, Soul War Quest/Spoiler: "After a round of 4 Aspects
     // are killed, Goshnar's Megalomania becomes vulnerable for 70 seconds".
-    for ordinal in 0_u8..4 {
+    for _ in 0..4 {
         let actor = await_creature(view, ASPECT).await?;
         super::srx3_activity_source_fixture::drive_native_cycle(view).await?;
-        defeat_uncredited(view, actor, ASPECT, ordinal).await?;
+        defeat_phase_creature(view, admitted, actor, ASPECT, next_combat_id).await?;
     }
     Ok(())
 }
 
-async fn defeat_uncredited(
+async fn defeat_phase_creature(
     view: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
     actor: ExactActorRef,
     key: &str,
-    ordinal: u8,
+    next_combat_id: &mut u64,
 ) -> TestResult {
+    let player = admitted.runtime_actor.ok_or("current phase fight player")?;
+    let session = admitted.game_session_id;
+    let lineage = CommandRef::new(session, CommandId::new(*next_combat_id).map_err(debug)?);
+    *next_combat_id += 1;
     let now = view.owner_now();
     {
         let mut runtime = view.runtime.lock().await;
         let damage = runtime.companion_snapshot(actor).map_err(debug)?.health;
         let hit = runtime
             .borrow_exact_actor_commit_at_us(now.get())
-            .commit_damage(
+            .commit_swing_damage_for_bound_attacker(
                 actor,
+                player,
+                lineage,
+                0,
                 OwnerDamageCommand {
                     target: key.as_bytes(),
-                    occurrence: &[ordinal],
+                    occurrence: &[],
                     binding: if key == ASPECT { b"w11-aspect" } else { b"w11-greed" },
                     damage,
                 },
             )
-            .map_err(debug)?;
+            .map_err(|error| format!("{key}: phase hit: {error:?}"))?;
         assert!(hit.applied && hit.health_after == 0);
+        let contributor = runtime
+            .borrow_combat_death()
+            .top_damage_contributor(actor)
+            .map_err(debug)?
+            .present()
+            .ok_or_else(|| format!("{key}: lethal phase hit needs a current player contributor"))?;
+        assert_eq!(contributor.actor, player, "{key}");
+        assert_eq!(contributor.session, session, "{key}");
         let receipt = runtime
             .borrow_combat_death()
             .committed_lethal_receipt(actor)
@@ -548,13 +574,14 @@ async fn defeat_uncredited(
             .project_committed_lethal(receipt)
             .map_err(debug)?;
     }
-    settle_uncredited_death(view, actor, now).await
+    settle_phase_death(view, actor, now).await
 }
 
 async fn defeat(
     view: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
     key: &str,
+    combat_id: u64,
 ) -> TestResult {
     use crate::gameplay_transport::kill_reward::{KillSink, record_creature_kill};
     let boss = await_creature(view, key).await?;
@@ -586,7 +613,7 @@ async fn defeat(
             .commit_damage_for_bound_attacker(
                 boss,
                 player,
-                CommandRef::new(session, CommandId::new(32101).map_err(debug)?),
+                CommandRef::new(session, CommandId::new(combat_id).map_err(debug)?),
                 0,
                 OwnerDamageCommand {
                     target: key.as_bytes(),
@@ -687,7 +714,7 @@ async fn await_reward_drain(
     Ok(drained)
 }
 
-async fn settle_uncredited_death(
+async fn settle_phase_death(
     view: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
     now: oteryn_simulation_determinism::SemanticTimeMicros,
@@ -701,12 +728,12 @@ async fn settle_uncredited_death(
             .await
             .next_source_creature_death()
             .map_err(debug)?
-            .ok_or("copied uncredited death")?;
+            .ok_or("copied phase-creature death")?;
         assert_eq!(head.actor(), actor);
         view.root.await_ready().await?;
         assert!(
             view.drive_head_source_death().await,
-            "the native owner must acknowledge the copied uncredited death"
+            "the native owner must acknowledge the copied phase-creature death"
         );
         assert!(!view.runtime.lock().await.has_pending_source_creature_deaths());
         // The uncredited writer releases this exact pin after its terminal ACK.
