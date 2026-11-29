@@ -67,7 +67,7 @@ fn admitted_steps_are_sequenced_and_a_replayed_id_expires() -> Result<(), Box<dy
                 cooldown_revision: 0,
                 achievement_notice_revision: None,
                 selected_capabilities: SelectedCapabilities::NONE,
-                house_input_pending: None,
+                house_input_pending: Some(false),
                 item_view: ItemViewContinuity::default(),
                 quest_log: QuestLogContinuity::FRESH,
                 look: LookWindow::EMPTY,

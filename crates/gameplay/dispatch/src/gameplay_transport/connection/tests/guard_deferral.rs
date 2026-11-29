@@ -158,21 +158,34 @@ fn guard_case(
                         1,
                         &oteryn_protocol_oteryn::ClientCommandValue { command_id: 1, command_type, payload: &payload },
                     )?
-                } else if command_type == COMMAND_TYPE_USE_INTENT {
-                    use_command(1, 1, u64::from(command_type), b"oteryn:cell/entry-door", 0)
+                } else if command_type == oteryn_protocol_oteryn::arena::COMMAND_TYPE_ARENA_MATCH {
+                    use oteryn_protocol_oteryn::arena::{ArenaAction, encode_match_request};
+                    let payload = encode_match_request(ArenaAction::Enter)
+                        .map_err(|error| format!("{error:?}"))?;
+                    oteryn_protocol_oteryn::encode_client_command(
+                        1,
+                        &oteryn_protocol_oteryn::ClientCommandValue { command_id: 1, command_type, payload: &payload },
+                    )?
+                } else if command_type == oteryn_protocol_oteryn::prey::COMMAND_TYPE_PREY {
+                    use oteryn_protocol_oteryn::prey::{Request, encode_request};
+                    let payload = encode_request(&Request::Query).map_err(|error| format!("{error:?}"))?;
+                    oteryn_protocol_oteryn::encode_client_command(
+                        1,
+                        &oteryn_protocol_oteryn::ClientCommandValue { command_id: 1, command_type, payload: &payload },
+                    )?
                 } else {
                     command(1, 1, u64::from(command_type), StepDirection::East)
                 };
                 let mut admitted = positioned()?;
+                admitted.continuity.house_input_pending = Some(true);
                 let expert = command_type
                     == oteryn_protocol_oteryn::pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT;
-                let offered = if expert {
-                    crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES
-                } else {
-                    crate::gameplay_transport::capabilities::PRODUCTION_OFFERED_CAPABILITIES
-                };
+                let offered = crate::gameplay_transport::prey::offered(
+                    crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
+                    command_type == oteryn_protocol_oteryn::prey::COMMAND_TYPE_PREY,
+                );
                 admitted.continuity.selected_capabilities =
-                    SelectedCapabilities::select(offered, capabilities).ok_or("capability selection")?;
+                    SelectedCapabilities::select(&offered, capabilities).ok_or("capability selection")?;
                 if expert {
                     assert!(admitted.continuity.selected_capabilities.command_selected(command_type));
                 }
@@ -238,8 +251,23 @@ fn guard_case(
                             "busy guard must keep the command stream open"
                         );
                         assert_eq!(results[0].command_id, 1);
-                        assert_eq!(results[0].status, CommandStatus::Rejected);
+                        if command_type == oteryn_protocol_oteryn::arena::COMMAND_TYPE_ARENA_MATCH {
+                            assert_eq!(
+                                results[0].status, CommandStatus::Accepted,
+                                "Arena guard must send its typed Busy result, payload={:?}",
+                                results[0].payload,
+                            );
+                        } else {
+                            assert_eq!(results[0].status, CommandStatus::Rejected);
+                        }
                         match command_type {
+                            oteryn_protocol_oteryn::arena::COMMAND_TYPE_ARENA_MATCH => {
+                                use oteryn_protocol_oteryn::arena::{ArenaDisposition, decode_match_result};
+                                assert_eq!(
+                                    decode_match_result(results[0].payload).map(|result| result.disposition),
+                                    Ok(ArenaDisposition::Busy),
+                                );
+                            }
                             COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => {
                                 assert_eq!(
                                     decode_step_result(results[0].payload),
@@ -269,12 +297,9 @@ fn guard_case(
                                     Ok(oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected)
                                 );
                             }
-                            COMMAND_TYPE_USE_INTENT => assert_eq!(
-                                oteryn_protocol_oteryn::world_object::decode_use_result(
-                                    results[0].payload
-                                ),
-                                Ok(UseDisposition::Rejected)
-                            ),
+                            oteryn_protocol_oteryn::prey::COMMAND_TYPE_PREY => {
+                                assert_eq!(results[0].payload, oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL);
+                            }
                             _ => assert!(results[0].payload.is_empty()),
                         }
                         assert_eq!(results[1].command_id, 1);
@@ -350,17 +375,6 @@ fn selected_chat_guard_deferral_returns_typed_rejection() -> Result<(), Box<dyn 
 }
 
 #[test]
-fn use_guard_deferral_returns_typed_rejection() -> Result<(), Box<dyn Error>> {
-    guard_case(
-        || DurabilityError::RootUnavailable,
-        true,
-        COMMAND_TYPE_USE_INTENT,
-        &[],
-        false,
-    )
-}
-
-#[test]
 fn unselected_chat_and_unknown_command_keep_empty_guard_rejection() -> Result<(), Box<dyn Error>> {
     guard_case(
         || DurabilityError::RootUnavailable,
@@ -398,6 +412,15 @@ fn house_scope_step_guard_defers_and_replay_never_executes() -> Result<(), Box<d
 
 #[test]
 fn ordinary_commands_ignore_busy_house_input_holder() -> Result<(), Box<dyn Error>> {
+    ordinary_commands_with_house_flag(Some(false))
+}
+
+#[test]
+fn non_house_command_does_not_wait_on_house_transfer_guard() -> Result<(), Box<dyn Error>> {
+    ordinary_commands_with_house_flag(SessionContinuity::FRESH.house_input_pending)
+}
+
+fn ordinary_commands_with_house_flag(pending: Option<bool>) -> Result<(), Box<dyn Error>> {
     use oteryn_protocol_oteryn::{
         ClientCommandValue, attack, cyclopedia_character as cyclopedia,
         house_transfer::CAPABILITY_HOUSE_TRANSFER_V1, logout, world_spatial::encode_step_intent,
@@ -405,7 +428,7 @@ fn ordinary_commands_ignore_busy_house_input_holder() -> Result<(), Box<dyn Erro
 
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(|| {
+        .spawn(move || {
             run(async {
                 let mut admitted = positioned()?;
                 let caps = [
@@ -421,7 +444,7 @@ fn ordinary_commands_ignore_busy_house_input_holder() -> Result<(), Box<dyn Erro
                 )
                 .ok_or("capability selection")?;
                 assert_eq!(admitted.continuity.selected_capabilities.as_slice(), caps);
-                admitted.continuity.house_input_pending = Some(false);
+                admitted.continuity.house_input_pending = pending;
                 let authority = GuardAuthority {
                     movement: StepAuthority {
                         steps: RefCell::new(Vec::new()),
@@ -505,6 +528,30 @@ fn selected_expert_mode_guard_deferral_returns_retryable_refusal() -> Result<(),
             CAPABILITY_ATTACK_V1,
             CAPABILITY_PVP_EXPERT_V1,
         ],
+        false,
+    )
+}
+
+#[test]
+fn guard_deferral_returns_typed_retryable_refusal() -> Result<(), Box<dyn Error>> {
+    use oteryn_protocol_oteryn::arena::{CAPABILITY_ARENA_V1, COMMAND_TYPE_ARENA_MATCH};
+    guard_case(
+        || DurabilityError::RootUnavailable,
+        true,
+        COMMAND_TYPE_ARENA_MATCH,
+        &[CAPABILITY_ARENA_V1],
+        false,
+    )
+}
+
+#[test]
+fn prey_query_deferral_returns_typed_refusal() -> Result<(), Box<dyn Error>> {
+    use oteryn_protocol_oteryn::prey::{CAPABILITY_PREY_V1, COMMAND_TYPE_PREY};
+    guard_case(
+        || DurabilityError::RootUnavailable,
+        true,
+        COMMAND_TYPE_PREY,
+        &[CAPABILITY_PREY_V1],
         false,
     )
 }
