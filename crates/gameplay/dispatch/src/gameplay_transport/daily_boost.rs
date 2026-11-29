@@ -58,6 +58,20 @@ pub(super) fn offered(
     offers
 }
 
+fn global_daily_boss(key: &str) -> bool {
+    include_str!("daily_boost_bosses.txt")
+        .lines()
+        .any(|eligible| eligible == key)
+}
+
+#[test]
+fn global_daily_boss_pool_excludes_unlisted_archfoes_and_variant_ids() {
+    assert!(global_daily_boss("oteryn:creature.sir_baeloc"));
+    assert!(!global_daily_boss("oteryn:creature.raging_mage"));
+    assert!(global_daily_boss("oteryn:creature.eradicator"));
+    assert!(!global_daily_boss("oteryn:creature.eradicator2"));
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) fn daily_boost_pools(&self) -> (Vec<String>, Vec<String>) {
         let mut creatures = Vec::new();
@@ -81,19 +95,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 {
                     creatures.push(record.profile.target.key.clone());
                 }
-                if profile
-                    .bosstiary
-                    .as_ref()
-                    .map(|b| b.category.as_str())
-                    .or_else(|| {
-                        profile
-                            .details
-                            .as_ref()?
-                            .bosstiary
-                            .as_ref()
-                            .map(|b| b.category.as_str())
-                    })
-                    .is_some_and(|category| category.eq_ignore_ascii_case("archfoe"))
+                if global_daily_boss(&record.profile.target.key)
+                    && profile
+                        .bosstiary
+                        .as_ref()
+                        .map(|b| b.category.as_str())
+                        .or_else(|| {
+                            profile
+                                .details
+                                .as_ref()?
+                                .bosstiary
+                                .as_ref()
+                                .map(|b| b.category.as_str())
+                        })
+                        .is_some_and(|category| category.eq_ignore_ascii_case("archfoe"))
                 {
                     bosses.push(record.profile.target.key.clone());
                 }
@@ -118,7 +133,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Result<tokio::sync::MutexGuard<'_, ChannelRuntimeV1>, DailyBoostRefusal> {
         #[cfg(test)]
         if busy == DailyBoostRefusal::RuntimeBusyBeforeSelection
-            && let Ok((query_started, runtime_held)) = DAILY_BOOST_RUNTIME_PROBE.try_with(Clone::clone)
+            && let Ok((query_started, runtime_held)) =
+                DAILY_BOOST_RUNTIME_PROBE.try_with(Clone::clone)
         {
             query_started.notify_one();
             runtime_held.notified().await;

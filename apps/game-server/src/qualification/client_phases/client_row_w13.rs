@@ -75,6 +75,7 @@ async fn query<S: SessionStream>(
         .gated_command(command.capability, command.kind, &command.payload)
         .await?;
     require_reply(&reply, CommandStatus::Accepted)?;
+    require_global_boss_reply(&reply.payload)?;
     daily_boost::apply_result(panel, &reply);
     let names = expected_names(expected)?;
     let text = require_card_projection(&daily_boost::spotlight_cards(panel), expected, &names)?;
@@ -300,6 +301,7 @@ async fn audit_frames(
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let expected = persisted(clients).await?;
+    require_global_boss(&expected.2)?;
     let mut files = Vec::new();
     let mut baseline = None;
     let mut sessions = Vec::new();
@@ -380,10 +382,53 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     Ok(provenance.join(":"))
 }
 
-fn expected_names(expected: &Selection) -> TestResult<[String; 2]> {
-    let reference: serde_json::Value = serde_json::from_str(include_str!(
+fn global_reference() -> serde_json::Result<serde_json::Value> {
+    serde_json::from_str(include_str!(
         "../../../../../docs/reference/content-prep/w13-global-labels.json"
-    ))?;
+    ))
+}
+
+fn require_global_boss(key: &str) -> TestResult {
+    let id = key
+        .strip_prefix("oteryn:creature.")
+        .ok_or("invalid spotlight boss identity")?;
+    if !global_reference()?["boostable_bosses"][id].is_string() {
+        return Err(format!(
+            "W13 boss {key} is absent from the published Global boostable-boss pool"
+        )
+        .into());
+    }
+    Ok(())
+}
+
+fn require_global_boss_reply(payload: &[u8]) -> TestResult {
+    let observed = wire::DailyBoostView::decode(payload)
+        .map_err(|_| "invalid accepted daily boost payload")?;
+    require_global_boss(&observed.boss_key)
+}
+
+#[test]
+fn wrong_committed_boss_fails_even_when_its_display_label_matches() -> TestResult {
+    let wrong = (
+        "42".into(),
+        "oteryn:creature.braindeath".into(),
+        "oteryn:creature.raging_mage".into(),
+    );
+    assert_eq!(expected_names(&wrong)?[1], "Raging Mage");
+    assert!(require_global_boss(&wrong.2).is_err());
+    let reply = wire::encode_view(&wire::DailyBoostView {
+        reset_epoch: 42,
+        creature_key: wrong.1,
+        boss_key: wrong.2,
+    })?;
+    assert!(require_global_boss_reply(&reply).is_err());
+    assert!(require_global_boss("oteryn:creature.eradicator2").is_err());
+    require_global_boss("oteryn:creature.sir_baeloc")?;
+    require_global_boss("oteryn:creature.eradicator")
+}
+
+fn expected_names(expected: &Selection) -> TestResult<[String; 2]> {
+    let reference = global_reference()?;
     let canonical = |group: &str, key: &str| -> TestResult<String> {
         let id = key
             .strip_prefix("oteryn:creature.")
@@ -607,6 +652,7 @@ fn e2e_w13_replays_daily_boost_selection_and_refusal() -> TestResult {
     }
     let (character, expected, sessions): ([u8; 16], Selection, [[u8; 16]; 2]) =
         serde_json::from_slice(&metadata)?;
+    require_global_boss(&expected.2)?;
     let character_id = crate::foundation::CharacterId::decode(&character)?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
