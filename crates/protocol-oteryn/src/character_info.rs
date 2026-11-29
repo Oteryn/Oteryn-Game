@@ -109,7 +109,7 @@ macro_rules! title_catalogue {
     };
 }
 
-pub const TITLE_COUNT: usize = 95;
+pub const TITLE_COUNT: usize = 96;
 
 title_catalogue! {
     AdeptArmorer = 1, "Adept Armorer", None, true, WeaponMastery,
@@ -302,6 +302,8 @@ title_catalogue! {
         "Visited Schrödinger's Island.";
     BigBoss = 95, "Big Boss", None, false, WorldLead(12),
         "Highest score of accumulated boss points on character's world.";
+    CleansingConqueror = 96, "Cleansing Conqueror", Some("Cleansing Conqueress"), true, RottenBloodCompletion,
+        "You encountered the embodiment of blooded decay and prevailed.";
 }
 
 impl CharacterTitle {
@@ -468,6 +470,7 @@ pub enum TitleRule {
     HotCuisineMenu,
     HeroOfBounacFinale,
     PlanegazerFinale,
+    RottenBloodCompletion,
     FormalDressQuest,
     SchrodingerVisit,
     /// Crystal discovery_system.lua:527-538: completed main areas / all main areas.
@@ -529,12 +532,11 @@ pub enum NotAdmitted {
     DonorRule,
 }
 
-/// The 17 Global titles outside the catalogue, with the missing fact. Together with
+/// The 16 Global titles outside the catalogue, with the missing fact. Together with
 /// `CharacterTitle::ALL` they are the 112 titles of TibiaWiki revid 1197515.
-pub const NOT_ADMITTED_TITLES: [(&str, NotAdmitted); 17] = [
+pub const NOT_ADMITTED_TITLES: [(&str, NotAdmitted); 16] = [
     ("Armor Breaker", NotAdmitted::DonorRule),
     ("Bringer of Rain", NotAdmitted::Tibiadrome),
-    ("Cleansing Conqueror", NotAdmitted::DonorRule),
     ("Djinn Dominator", NotAdmitted::DonorRule),
     ("Eclipse Bringer", NotAdmitted::DonorRule),
     ("Jack of all Taints", NotAdmitted::NoHighscore),
@@ -565,6 +567,7 @@ pub struct TitleFacts {
     pub hot_cuisine_menu: bool,
     pub hero_of_bounac_finale: bool,
     pub planegazer_finale: bool,
+    pub rotten_blood_completed: bool,
     pub formal_dress_quest: bool,
     pub schrodinger_visit: bool,
     pub explored_map_percent: u8,
@@ -616,6 +619,7 @@ pub fn qualify(title: CharacterTitle, facts: TitleFacts) -> Qualification {
         TitleRule::HotCuisineMenu => facts.hot_cuisine_menu,
         TitleRule::HeroOfBounacFinale => facts.hero_of_bounac_finale,
         TitleRule::PlanegazerFinale => facts.planegazer_finale,
+        TitleRule::RottenBloodCompletion => facts.rotten_blood_completed,
         TitleRule::FormalDressQuest => facts.formal_dress_quest,
         TitleRule::SchrodingerVisit => facts.schrodinger_visit,
         TitleRule::MapPercent(percent) => facts.explored_map_percent >= percent,

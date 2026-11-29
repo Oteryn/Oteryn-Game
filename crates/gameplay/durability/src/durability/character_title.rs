@@ -163,6 +163,7 @@ async fn read_title_facts(
         hot_cuisine_menu: row.try_get("hot_cuisine_menu")?,
         hero_of_bounac_finale: row.try_get("hero_of_bounac_finale")?,
         planegazer_finale: row.try_get("planegazer_finale")?,
+        rotten_blood_completed: row.try_get("rotten_blood_completed")?,
         schrodinger_visit: row.try_get("schrodinger_visit")?,
         formal_dress_quest: cosmetics.formal_dress_quest,
         explored_map_percent,
@@ -210,6 +211,7 @@ const TITLE_FACTS_SQL: &str = "WITH me AS (SELECT character_id,account_id,world_
  (SELECT count(*)=15 FROM game_character_quest_tracks q WHERE q.character_id=me.character_id AND q.track_key=ANY(ARRAY(SELECT 'oteryn:quest-progress/quest/u8_5/hot_cuisine_quest/kv/cookcount-'||n::text FROM generate_series(2,16) n)) AND q.value>=1) AS hot_cuisine_menu, \
  EXISTS(SELECT 1 FROM game_character_quest_tracks q WHERE q.character_id=me.character_id AND q.track_key='oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/augustin_door' AND q.value=1) AS hero_of_bounac_finale, \
  EXISTS(SELECT 1 FROM game_character_quest_states q WHERE q.character_id=me.character_id AND q.quest_key='oteryn:quest.opticording_sphere_quest' AND q.completed_character_revision IS NOT NULL) AS planegazer_finale, \
+ EXISTS(SELECT 1 FROM game_character_rotten_blood r WHERE r.character_id=me.character_id AND r.completed) AS rotten_blood_completed, \
  EXISTS(SELECT 1 FROM game_character_quest_tracks q WHERE q.character_id=me.character_id AND q.track_key='oteryn:quest-progress/schrodingers_island/visited' AND q.value=1) AS schrodinger_visit, \
  COALESCE((SELECT (progress->>'discovered')::boolean FROM game_character_cyclopedia c WHERE c.character_id=me.character_id),false) AS map_discovered, \
  EXISTS(SELECT 1 FROM game_character_quest_tracks q WHERE q.character_id=me.character_id AND q.track_key=$4 AND q.value=1) AS monk_pilgrimage, \
