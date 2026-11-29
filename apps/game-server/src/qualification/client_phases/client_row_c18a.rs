@@ -498,7 +498,7 @@ async fn capture(
     let mut damage = None;
     let (health_sequence, health_after, rat_position, damage_sequence, damage_value) = loop {
         for event in client.take_events() {
-            observation.record(&event);
+            observation.record(&event)?;
             match event {
                 SessionEvent::WorldSpatialEntities(delta)
                     if delta.server_sequence > result_server_sequence =>
@@ -897,6 +897,9 @@ async fn capture(
     let mut fresh = connect_character(clients, 0xcb, 0).await?;
     if fresh.join_snapshot().game_session_id == session {
         return Err("C18a relog reused the cast session".into());
+    }
+    if fresh.session_mut().combat_state().is_none_or(|state| state.in_fight) {
+        return Err("C18a fresh admission did not preserve the unlocked combat state".into());
     }
     let saved_tile = rest;
     if tile(fresh.world_spatial().actor_position)? != saved_tile {
@@ -1749,7 +1752,7 @@ impl CombatLockTrace {
             return Err("C18a unlock sample did not name the last Server renewal".into());
         }
         require_renewal_window(Some(now), expiry)?;
-        evidence(&format!("c18a_authoritative_unlock now_us={now} expires_at_us={expiry}"));
+        evidence(&format!("c18a_authoritative_unlock now_us={now} expires_at_us={expiry} unlock_minus_expiry_us={}", now - expiry));
         Ok(())
     }
 
@@ -1864,7 +1867,7 @@ fn collect_events(
             trace_setup_combat(client, &event);
         }
         if let Some(history) = history.as_deref_mut() {
-            history.record(&event);
+            history.record(&event)?;
         }
         if let SessionEvent::AnalyserAttributedFacts(delta) = &event {
             frames.aggressors.extend(
@@ -1950,7 +1953,7 @@ async fn first_inventory_publication(
         let mut first = None;
         for event in client.take_events() {
             if let Some(observation) = observation.as_deref_mut() {
-                observation.record(&event);
+                observation.record(&event)?;
             }
             match event {
                 SessionEvent::Inventory(delta) if delta.server_sequence > preceding => {
@@ -2183,7 +2186,7 @@ struct CastObservation {
 }
 
 impl CastObservation {
-    fn record(&mut self, event: &SessionEvent) {
+    fn record(&mut self, event: &SessionEvent) -> TestResult {
         match event {
             SessionEvent::ActorVitals(delta) if delta.server_sequence > self.charge_sequence => {
                 let elapsed_ms = self.started.elapsed().as_millis() as u64;
@@ -2197,6 +2200,13 @@ impl CastObservation {
             SessionEvent::ActorCombatState(delta) if delta.server_sequence > self.preceding_sequence => {
                 self.last_combat = Some((delta.server_sequence, delta.value));
                 if delta.value.in_fight {
+                    // The remainder of this journey takes place away from aggression.
+                    if self.first_unlock.is_some() {
+                        return Err(format!(
+                            "C18a combat lock reappeared after unlock at server sequence {}",
+                            delta.server_sequence,
+                        ).into());
+                    }
                     self.lock_sequence.get_or_insert(delta.server_sequence);
                 } else if self.lock_sequence.is_some() {
                     self.first_unlock.get_or_insert_with(|| self.started.elapsed());
@@ -2204,6 +2214,7 @@ impl CastObservation {
             }
             _ => {}
         }
+        Ok(())
     }
 }
 
