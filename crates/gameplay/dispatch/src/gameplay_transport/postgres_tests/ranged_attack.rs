@@ -26,6 +26,12 @@ fn ranged_attack_postgres_bow_kills_at_four_consumes_and_reloads() -> TestResult
     })
 }
 #[test]
+fn ranged_attack_postgres_bow_sends_attributed_damage_before_kill() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("ranged-bow-presentation", || {
+        ranged_scenario(3350, 4, true, 100, false, false, None, (3447, false), true)
+    })
+}
+#[test]
 fn ranged_attack_postgres_wand_pays_mana_and_deals_death() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("ranged-wand", || {
         scenario(25760, 3, false, 100, false, false)
@@ -122,6 +128,7 @@ fn scenario_with_quiver(
         reconcile,
         quiver_slot,
         (3447, false),
+        false,
     )
 }
 
@@ -147,7 +154,7 @@ fn scripted_arrow_postgres_black_skull_burst_spends_without_damage() -> TestResu
 
 fn scripted_arrow(projectile: u32, black: bool) -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("scripted-arrow", move || {
-        ranged_scenario(3350, 3, true, 100, false, false, None, (projectile, black))
+        ranged_scenario(3350, 3, true, 100, false, false, None, (projectile, black), false)
     })
 }
 
@@ -161,6 +168,7 @@ fn ranged_scenario(
     reconcile: bool,
     quiver_slot: Option<i16>,
     (projectile, black): (u32, bool),
+    verify_presentation: bool,
 ) -> TestResult {
     let scripted = projectile != 3447;
     let starter_element = match weapon {
@@ -566,7 +574,7 @@ fn ranged_scenario(
                 .enable_owned_training(&build, native.training_formula().ok_or("training formula")?)
                 .map_err(debug)?;
         }
-        if quiver_slot.is_some() || starter {
+        if quiver_slot.is_some() || starter || verify_presentation {
             use crate::gameplay_transport::connection::{
                 AdmittedSession, ControllerBinding, FirstEntryOutcome, FreshAdmissionAuthority,
                 SessionContinuity,
@@ -585,6 +593,13 @@ fn ranged_scenario(
                 continuity: SessionContinuity::FRESH,
                 item_fence: None,
             };
+            if verify_presentation {
+                verify_bow_presentation(&owner, &harness, &mut admitted, rat, initial_ammo).await?;
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return harness.cleanup().await;
+            }
             admitted.continuity.selected_capabilities =
                 crate::gameplay_transport::capabilities::SelectedCapabilities::select(
                     owner.offered_capabilities(),
@@ -971,4 +986,155 @@ fn ranged_scenario(
         drop(seal);
         harness.cleanup().await
     })
+}
+
+async fn verify_bow_presentation(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    harness: &Harness,
+    admitted: &mut crate::gameplay_transport::connection::AdmittedSession,
+    rat: EntityRef,
+    initial_ammo: u32,
+) -> TestResult {
+    use super::party_membership_fixtures::read_live_frame;
+    use crate::gameplay_transport::capabilities::SelectedCapabilities;
+    use crate::gameplay_transport::connection::{
+        FreshAdmissionAuthority, IDLE_LIVENESS, serve_admitted,
+    };
+    use crate::gameplay_transport::kill_reward::DrainOutcome;
+    use crate::gameplay_transport::tcp_tls::write_frame;
+    use oteryn_protocol_oteryn::{
+        self as wire, attack,
+        presentation::{self, PresentationEventKind, PresentationValueKind},
+        world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+        world_spatial_entities as spatial,
+    };
+
+    let caps = [
+        spatial::CAPABILITY_WORLD_SPATIAL_ENTITIES,
+        attack::CAPABILITY_ATTACK_V1,
+        presentation::CAPABILITY_PRESENTATION_V1,
+    ];
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(owner.offered_capabilities(), &caps)
+            .ok_or("bow presentation capabilities")?;
+    owner.admit_progression_session(admitted).await;
+    assert!(owner.progression_binding(admitted.game_session_id).is_some());
+    let attacker = admitted.runtime_actor.ok_or("bow attacker")?;
+    let attacker = EntityRef {
+        identity: attacker.placement_identity(),
+        generation: attacker.actor_local_generation(),
+    };
+    let health = {
+        let runtime = owner.runtime.lock().await;
+        let creature = runtime.visible_entities().creatures[0].actor;
+        u64::try_from(runtime.companion_snapshot(creature).map_err(debug)?.health)?
+    };
+    let xp_before: i64 =
+        sqlx::query_scalar("SELECT total_experience FROM game_character_progression_state")
+            .fetch_one(&harness.pool)
+            .await?;
+    let admitted_session = admitted.game_session_id;
+    let generation = admitted.continuity.connection_generation;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let serving = async move { serve_admitted(&mut server, *admitted, owner, IDLE_LIVENESS).await };
+    let driving = async move {
+        loop {
+            let frame = read_live_frame(&mut client, generation).await?;
+            if wire::decode_wire_envelope(&frame)?.message_type()
+                == wire::MessageType::SnapshotCommit
+            {
+                break;
+            }
+        }
+        let payload = attack::encode_attack_target_intent(Some(&rat)).map_err(debug)?;
+        let frame = wire::encode_client_command(
+            generation,
+            &wire::ClientCommandValue {
+                command_id: 1,
+                command_type: attack::COMMAND_TYPE_ATTACK_TARGET_INTENT,
+                payload: &payload,
+            },
+        )?;
+        write_frame(&mut client, &frame).await?;
+        let mut accepted = false;
+        let mut damage = 0;
+        loop {
+            let frame = read_live_frame(&mut client, generation).await?;
+            let envelope = wire::decode_wire_envelope(&frame)?;
+            if envelope.message_type() == wire::MessageType::CommandResult {
+                let reply = wire::decode_command_result(envelope.payload())?;
+                assert_eq!(reply.command_id, 1);
+                assert_eq!(reply.status, wire::CommandStatus::Accepted);
+                assert_eq!(
+                    attack::decode_attack_intent_result(reply.payload).map_err(debug)?,
+                    AttackIntentDisposition::Ok
+                );
+                accepted = true;
+            }
+            if envelope.message_type() != wire::MessageType::StateDelta {
+                continue;
+            }
+            let delta = wire::decode_state_delta(envelope.payload())?;
+            if delta.domain_id == presentation::STATE_DOMAIN_WORLD_PRESENTATION {
+                for event in presentation::decode_presentation_batch(delta.payload).map_err(debug)? {
+                    if let PresentationEventKind::ValueText {
+                        kind,
+                        target,
+                        attacker: source,
+                        primary,
+                        secondary,
+                        ..
+                    } = event.kind
+                        && target == rat
+                    {
+                        assert!(accepted);
+                        assert_eq!(kind, PresentationValueKind::DamageDealt);
+                        assert_eq!(source, Some(attacker));
+                        assert!(primary.value > 0);
+                        assert!(secondary.is_none(), "a plain arrow deals only physical damage");
+                        damage += primary.value;
+                    }
+                }
+            }
+            if delta.domain_id == STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY
+                && spatial::decode_world_spatial_entities_delta(delta.payload)
+                    .map_err(debug)?
+                    .leave
+                    .contains(&rat)
+            {
+                assert!(accepted);
+                assert_eq!(
+                    damage, health,
+                    "the attacker received all committed damage before the rat left view"
+                );
+                return Ok::<_, Box<dyn std::error::Error>>(());
+            }
+        }
+    };
+    let (end, result) = tokio::time::timeout(
+        Duration::from_secs(60),
+        super::fixture::join_two(serving, driving),
+    )
+    .await
+    .map_err(|_| "bow attack and kill wire deadline")?;
+    result.map_err(|error| format!("bow attack wire ended {end:?}: {error}"))?;
+
+    // The live tick may have deferred reward settlement while its holder was busy.
+    let mut attempts = 0;
+    while owner.drain_kill_rewards(admitted_session).await != DrainOutcome::Drained {
+        attempts += 1;
+        assert!(attempts < 8, "the queued bow kill settles");
+        owner.root.maintain_ready_once().await.map_err(debug)?;
+    }
+    let (remaining, shots, xp): (i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid),
+                (SELECT count(*) FROM game_spell_item_receipts WHERE swing_ordinal IS NOT NULL),
+                (SELECT total_experience FROM game_character_progression_state)",
+    )
+    .bind(id(71).as_slice())
+    .fetch_one(&harness.pool).await?;
+    assert!(shots > 0);
+    assert_eq!(remaining, i64::from(initial_ammo) - shots);
+    assert!(xp > xp_before, "the lethal arrow awarded durable XP");
+    Ok(())
 }

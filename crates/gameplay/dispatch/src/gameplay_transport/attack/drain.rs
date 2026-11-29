@@ -1340,6 +1340,41 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             0,
                         )
                         .unwrap_or(final_parts[0]);
+                    if let Some(loss) = result.committed_health_loss() {
+                        use crate::content::ProjectV2RangedElement as Element;
+                        use oteryn_protocol_oteryn::presentation::{
+                            PresentationColor as Color, PresentationValue,
+                        };
+                        let physical = u64::try_from(primary).unwrap_or(0).min(loss.get());
+                        let physical = PresentationValue {
+                            value: physical,
+                            color: Color::Red,
+                        };
+                        let elemental = PresentationValue {
+                            value: loss.get() - physical.value,
+                            color: match resolved_element {
+                                Element::Physical => Color::Red,
+                                Element::Death => Color::DarkRed,
+                                Element::Earth => Color::LightGreen,
+                                Element::Energy => Color::Purple,
+                                Element::Fire => Color::Orange,
+                                Element::Ice => Color::SkyBlue,
+                            },
+                        };
+                        let (primary, secondary) = if physical.value == 0 {
+                            (elemental, None)
+                        } else {
+                            (physical, (elemental.value > 0).then_some(elemental))
+                        };
+                        states.sounds.record_damage(
+                            &runtime,
+                            entry.actor,
+                            target,
+                            snapshot.position,
+                            primary,
+                            secondary,
+                        );
+                    }
                     let primary = reported_primary(primary, value);
                     let element = ranged::analyser_element(resolved_element);
                     states.analyser.impact(

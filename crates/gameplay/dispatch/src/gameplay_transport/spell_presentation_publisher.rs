@@ -18,6 +18,7 @@ use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, Movement
 use crate::movement::interest::{
     InterestIndex, VisibilityPosition, VisibilitySettings, tibia_floor,
 };
+use oteryn_protocol_oteryn::presentation::PresentationValue;
 use oteryn_protocol_oteryn::{spell_presentation_candidate as wire, world_spatial::ActorPosition};
 use sqlx::{Postgres, Transaction};
 use std::collections::VecDeque;
@@ -564,20 +565,31 @@ mod cooldowns;
 pub struct SoundPublisher {
     revision: u64,
     binding: Option<ScopeContext>,
-    sounds: VecDeque<SoundEntry>,
+    sounds: VecDeque<PositionalEntry>,
     ambient: std::collections::BTreeMap<GameSessionId, (ExactActorRef, u8, u16, u64)>,
 }
 #[derive(Debug)]
-struct SoundEntry {
+struct PositionalEntry {
     revision: u64,
     actor: ExactActorRef,
     position: MovementLocalPosition,
-    cue: u16,
-    secondary: u16,
+    kind: PositionalCue,
     creature: bool,
-    effect: bool,
     private: bool,
     house_scope: Option<(crate::foundation::RuntimeScopeRefV1, u64)>,
+}
+#[derive(Debug)]
+enum PositionalCue {
+    Sound {
+        cue: u16,
+        secondary: u16,
+    },
+    Effect(u16),
+    Damage {
+        target: ExactActorRef,
+        primary: PresentationValue,
+        secondary: Option<PresentationValue>,
+    },
 }
 impl SoundPublisher {
     /// Channel outbox ownership does not change when its caster enters a House
@@ -590,6 +602,50 @@ impl SoundPublisher {
         cue: u16,
         secondary: u16,
     ) {
+        let (cue, secondary) = if cue == 0 {
+            (secondary, 0)
+        } else {
+            (cue, secondary)
+        };
+        self.record_positional(
+            runtime,
+            actor,
+            position,
+            PositionalCue::Sound { cue, secondary },
+            false,
+        );
+    }
+
+    pub(super) fn record_damage(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        attacker: ExactActorRef,
+        target: ExactActorRef,
+        position: MovementLocalPosition,
+        primary: PresentationValue,
+        secondary: Option<PresentationValue>,
+    ) {
+        self.record_positional(
+            runtime,
+            attacker,
+            position,
+            PositionalCue::Damage {
+                target,
+                primary,
+                secondary,
+            },
+            false,
+        );
+    }
+
+    fn record_positional(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        position: MovementLocalPosition,
+        kind: PositionalCue,
+        private: bool,
+    ) {
         let Ok(binding) = context(runtime) else {
             return;
         };
@@ -598,12 +654,7 @@ impl SoundPublisher {
             self.ambient.clear();
             self.binding = Some(binding);
         }
-        let (cue, secondary) = if cue == 0 {
-            (secondary, 0)
-        } else {
-            (cue, secondary)
-        };
-        if cue == 0 {
+        if matches!(kind, PositionalCue::Sound { cue: 0, .. }) {
             return;
         }
         let Some(revision) = self.revision.checked_add(1) else {
@@ -613,18 +664,17 @@ impl SoundPublisher {
         if self.sounds.len() == oteryn_protocol_oteryn::presentation::MAX_PRESENTATION_EVENTS {
             self.sounds.pop_front();
         }
-        self.sounds.push_back(SoundEntry {
+        self.sounds.push_back(PositionalEntry {
             revision,
             actor,
             position,
-            cue,
-            secondary,
+            kind,
             creature: runtime.companion_snapshot_including_dead(actor).is_ok(),
-            effect: false,
-            private: false,
+            private,
             house_scope: None,
         });
     }
+
     pub(super) fn record_item_effect(
         &mut self,
         runtime: &ChannelRuntimeV1,
@@ -633,16 +683,14 @@ impl SoundPublisher {
         cue: u16,
         private: bool,
     ) {
-        if cue == 0 {
-            return;
-        }
-        let before = self.revision;
-        self.record(runtime, actor, position, cue, 0);
-        if self.revision != before
-            && let Some(entry) = self.sounds.back_mut()
-        {
-            entry.effect = true;
-            entry.private = private;
+        if cue != 0 {
+            self.record_positional(
+                runtime,
+                actor,
+                position,
+                PositionalCue::Effect(cue),
+                private,
+            );
         }
     }
     /// Crystal 201189f `data-global/scripts/actions/other/fish_tank.lua:3-5` emits at
@@ -701,7 +749,7 @@ impl SoundPublisher {
         Vec<oteryn_protocol_oteryn::presentation::PresentationEvent>,
     )> {
         use oteryn_protocol_oteryn::presentation::{
-            PresentationEvent, PresentationEventKind, PresentationSource,
+            PresentationEvent, PresentationEventKind, PresentationSource, PresentationValueKind,
         };
         if !selected {
             return Some((after, Vec::new()));
@@ -745,7 +793,11 @@ impl SoundPublisher {
             });
         }
         for sound in self.sounds.iter().filter(|sound| sound.revision > after) {
-            if sound.house_scope != house_scope || (sound.private && sound.actor != actor) {
+            if sound.house_scope != house_scope
+                || (sound.private && sound.actor != actor)
+                || (matches!(sound.kind, PositionalCue::Damage { .. })
+                    && sound.position.floor != position.floor)
+            {
                 continue;
             }
             let Ok(target) = view(sound.position) else {
@@ -765,19 +817,40 @@ impl SoundPublisher {
             events.push(PresentationEvent {
                 decision_ordinal: u32::try_from(events.len() + 1).ok()?,
                 emission_ordinal: 1,
-                kind: if sound.effect {
-                    PresentationEventKind::MagicEffect {
+                kind: match sound.kind {
+                    PositionalCue::Effect(cue) => PresentationEventKind::MagicEffect {
                         position,
-                        effect_id: u32::from(sound.cue),
+                        effect_id: u32::from(cue),
                         source,
-                    }
-                } else {
-                    PresentationEventKind::Sound {
+                    },
+                    PositionalCue::Sound { cue, secondary } => PresentationEventKind::Sound {
                         position,
-                        cue_id: u32::from(sound.cue),
+                        cue_id: u32::from(cue),
                         source,
-                        secondary_cue_id: u32::from(sound.secondary),
-                    }
+                        secondary_cue_id: u32::from(secondary),
+                    },
+                    PositionalCue::Damage {
+                        target,
+                        primary,
+                        secondary,
+                    } => PresentationEventKind::ValueText {
+                        kind: if sound.actor == actor {
+                            PresentationValueKind::DamageDealt
+                        } else {
+                            PresentationValueKind::DamageOthers
+                        },
+                        position,
+                        target: oteryn_protocol_oteryn::world_spatial_entities::EntityRef {
+                            identity: target.placement_identity(),
+                            generation: target.actor_local_generation(),
+                        },
+                        attacker: Some(oteryn_protocol_oteryn::world_spatial_entities::EntityRef {
+                            identity: sound.actor.placement_identity(),
+                            generation: sound.actor.actor_local_generation(),
+                        }),
+                        primary,
+                        secondary,
+                    },
                 },
             });
         }
