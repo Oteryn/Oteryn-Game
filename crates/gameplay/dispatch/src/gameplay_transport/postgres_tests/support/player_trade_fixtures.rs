@@ -68,23 +68,29 @@ pub(super) fn run_scenario_with_read_priority(
 }
 
 async fn seed(h: &Harness, character: [u8; 16], bag: u8, leaf: u8, key: &str) -> TestResult {
-    let mut tx = h.pool.begin().await?;
+    let quantity = if key == "oteryn:item.tibia.i2854" {
+        1
+    } else {
+        3
+    };
+    seed_trade_backpack(&h.pool, character, bag, leaf, key, quantity).await
+}
+
+pub(super) async fn seed_trade_backpack(
+    pool: &sqlx::PgPool,
+    character: [u8; 16],
+    bag: u8,
+    leaf: u8,
+    key: &str,
+    quantity: i32,
+) -> TestResult {
+    let mut tx = pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
     sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(character.as_slice()).execute(&mut *tx).await?;
-    for (item, definition, quantity) in [
-        (bag, "oteryn:item.tibia.i2854", 1),
-        (
-            leaf,
-            key,
-            if key == "oteryn:item.tibia.i2854" {
-                1
-            } else {
-                3
-            },
-        ),
-    ] {
+    for (item, definition, quantity) in [(bag, "oteryn:item.tibia.i2854", 1), (leaf, key, quantity)]
+    {
         sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item',$3,'definition-r1',$4,1,encode($5,'hex')::uuid)")
             .bind(id(item).as_slice()).bind(id(WORLD).as_slice()).bind(definition).bind(quantity).bind(id(120).as_slice()).execute(&mut *tx).await?;
     }
