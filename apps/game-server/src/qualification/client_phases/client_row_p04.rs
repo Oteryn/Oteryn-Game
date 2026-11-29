@@ -436,7 +436,7 @@ impl MasterCatalogue {
         }
         for delivery in &week.deliveries {
             let expected = self.amounts.get(&delivery.item);
-            let current = available.get(&delivery.item).copied().unwrap_or(0);
+            let current = measured_delivery_count(available, delivery.item)?;
             if !expected.is_some_and(|&(min, max)| (min..=max).contains(&delivery.required))
                 || delivery.current != current
             {
@@ -575,14 +575,14 @@ async fn capture_master_assignments(
         .iter()
         .map(|task| {
             let item = u32::from(task.item_id);
-            (
+            Ok((
                 item,
                 task.required,
-                available.get(&item).copied().unwrap_or(0),
+                measured_delivery_count(available, item)?,
                 task.delivered,
-            )
+            ))
         })
-        .collect::<Vec<_>>();
+        .collect::<TestResult<Vec<_>>>()?;
     let expected = serde_json::json!([kills, deliveries]);
     let actual = serde_json::json!([
         week.kills
@@ -650,6 +650,20 @@ fn durable_delivery_amounts(custody: &Custody) -> TestResult<std::collections::B
         }
     }
     Ok(amounts)
+}
+
+// Count every eligible item against the complete custody snapshot. The sum of
+// zero matching rows is a measured zero. A missing measurement is an error.
+fn measure_master_deliveries(pool: &DeliveryPool, custody: &Custody) -> TestResult<std::collections::BTreeMap<u32, u32>> {
+    let carried = durable_delivery_amounts(custody)?;
+    Ok(pool.keys().map(|&item| {
+        (item, carried.get(&item).into_iter().copied().sum())
+    }).collect())
+}
+
+fn measured_delivery_count(available: &std::collections::BTreeMap<u32, u32>, item: u32) -> TestResult<u32> {
+    available.get(&item).copied()
+        .ok_or_else(|| format!("P04 Master delivery item {item} has no custody measurement").into())
 }
 
 fn seeded_carried(client: &DevClientSession) -> TestResult<std::collections::BTreeMap<u32, u32>> {
@@ -1127,7 +1141,6 @@ async fn verify_boundary(
     let projected_before = seeded_carried(&client)?;
     let character = &clients.characters[0];
     let durable_before = durable_carried(database, character).await?;
-    let available = durable_delivery_amounts(&durable_before)?;
     let experience_before = durable_experience(database, character).await?;
     let catalogue = (case.level == 400)
         .then(MasterCatalogue::load)
@@ -1144,6 +1157,10 @@ async fn verify_boundary(
     verify_start(&initial, &start, case.level)?;
     let committed_board = durable_board(database, character).await?;
     if let Some(catalogue) = &catalogue {
+        if !durable_stash(database, &clients).await?.is_empty() {
+            return Err("P04 fresh Master character already has Stash custody".into());
+        }
+        let available = measure_master_deliveries(&catalogue.amounts, &durable_before)?;
         catalogue.verify(&start.weekly, &available)?;
         capture_master_assignments(
             database,
@@ -1390,8 +1407,8 @@ mod tests {
             7,
             1,
         )];
-        let available = durable_delivery_amounts(&custody)?;
         let catalogue = MasterCatalogue::load()?;
+        let available = measure_master_deliveries(&catalogue.amounts, &custody)?;
         let mut week = fresh_weekly();
         week.deliveries.push(DeliveryTask {
             item: 28568,
@@ -1570,7 +1587,9 @@ mod tests {
             current: 0,
             delivered: false,
         });
-        let available = std::collections::BTreeMap::new();
+        let missing = std::collections::BTreeMap::new();
+        assert!(catalogue.verify(&week, &missing).is_err());
+        let available = measure_master_deliveries(&catalogue.amounts, &Vec::new())?;
         catalogue.verify(&week, &available)?;
         for mutate in [
             (|week: &mut Weekly| week.kills[0].race = "oteryn:creature.rat".into())
