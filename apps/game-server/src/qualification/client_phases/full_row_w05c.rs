@@ -385,17 +385,20 @@ pub(super) async fn approach(
     walk_once(client, world, &path).await.map_err(|error| { verdict::record_error(verdict::IndexedError::as_error(&error)); verdict::context(format!(
             "step=walk-weekday-destination observed={error} need=accepted-STEP-and-spatial-delta"
         ), error) })?;
-    let entities = client
-        .world_entities()
-        .ok_or("step=observe-weekday-spawn observed=missing-world-entities")?;
-    let mut named = entities.iter().filter(|entry| named_rashid(entry));
-    let id = named
-        .next()
-        .ok_or("step=observe-weekday-spawn observed=Rashid-not-visible")?
-        .entity;
-    if named.next().is_some() {
-        return Err("step=observe-weekday-spawn observed=duplicate-Rashid-actors".into());
-    }
+    let id = {
+        let entities = client
+            .world_entities()
+            .ok_or("step=observe-weekday-spawn observed=missing-world-entities")?;
+        let mut named = entities.iter().filter(|entry| named_rashid(entry));
+        let id = named
+            .next()
+            .ok_or("step=observe-weekday-spawn observed=Rashid-not-visible")?
+            .entity;
+        if named.next().is_some() {
+            return Err("step=observe-weekday-spawn observed=duplicate-Rashid-actors".into());
+        }
+        id
+    };
     for _ in 0..8 {
         let entities = client
             .world_entities()
