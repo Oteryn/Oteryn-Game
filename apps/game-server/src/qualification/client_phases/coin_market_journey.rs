@@ -12,8 +12,8 @@ const NON_TRANSFERABLE: &str = "50";
 const PRICE: u64 = 100;
 const GOLD: i64 = 124_000_000;
 const FLOOR_PRICE: u64 = 20;
-const CAP_PRICE: u64 = 4_800_000;
-// The floor case is 500 gp gross and the cap case is 120,000,000 gp gross.
+const CAP_PRICE: u64 = 4_000_000;
+// The floor case is 500 gp gross and the cap case is 100,000,000 gp gross.
 const BUY_CASES: [(u64, u64); 4] = [
     (PRICE, 62),
     (FLOOR_PRICE, 20),
@@ -209,12 +209,9 @@ async fn run_buyer(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult
     )
     .await?;
     require_ok("platform-wallet-balance", &balance)?;
-    require_coin_classes("platform-wallet-balance", &balance)?;
     if balance["reserved"] != "0" {
         return Err("step=platform-wallet-balance observed=unexpected-reserved-coins".into());
     }
-    evidence("G25_CHECK step=platform-wallet-balance status=PASS");
-
     let mut offers = Vec::with_capacity(BUY_CASES.len());
     let mut expected_gold = initial_gold;
     for (price, fee) in BUY_CASES {
@@ -225,6 +222,10 @@ async fn run_buyer(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult
         if expected_gold != full_row_e06::bank_balance(clients, 1).await? {
             return Err("step=read-bank-gold observed=incorrect-buy-escrow-or-fee".into());
         }
+        let total = AMOUNT * price;
+        evidence(&format!(
+            "G25_CHECK step=buy-fee status=PASS total={total} fee={fee}"
+        ));
         offers.push(offer);
     }
     verdict::Harness::global().progress("coin-market-buy-committed");
@@ -234,6 +235,8 @@ async fn run_buyer(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult
     logout(&mut client).await?;
     drop(client);
     wait_character_released(clients, 1).await?;
+    require_coin_classes("platform-wallet-balance", &balance)?;
+    evidence("G25_CHECK step=platform-wallet-balance status=PASS");
     let mut client = connect_world(clients, 0xd6).await?;
     if client.join_snapshot().game_session_id == original_session {
         return Err("step=fresh-session observed=reused-session".into());

@@ -323,11 +323,18 @@ mod tests {
 
     #[test]
     fn market_review_shows_2026_10_placement_fee() {
-        for (action, price, fee) in [(2, 25, 25), (3, 2_500_001, 2_500_000)] {
+        for (action, price, total, fee) in [
+            (2, 25, 1_000, 25),
+            (3, 2_500_000, 100_000_000, 2_500_000),
+            (3, 2_500_001, 100_000_040, 2_500_000),
+        ] {
             let mut p = CoinPanel::default();
             let fields = ["40".into(), price.to_string(), String::new()];
             assert!(coin_control(&mut p, true, action, fields, [0; 16]).is_none());
-            assert!(p.feedback.contains(&format!("fee {fee} gold")));
+            assert!(
+                p.feedback
+                    .contains(&format!("total {total} gold, fee {fee} gold;"))
+            );
         }
     }
 

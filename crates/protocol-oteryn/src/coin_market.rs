@@ -5,7 +5,7 @@ pub const COMMAND: u32 = 6128;
 
 /// Gold charged for opening a coin offer, using the gross offer value.
 pub fn opening_fee(total: u64) -> u64 {
-    (total / 50).clamp(20, 1_000_000)
+    (total / 40).clamp(20, 2_500_000)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -163,6 +163,19 @@ fn cursor_id(s: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn opening_fee_applies_floor_rate_and_cap() {
+        for (total, expected) in [
+            (500, 20),
+            (1_000, 25),
+            (100_000_000, 2_500_000),
+            (120_000_000, 2_500_000),
+            (u64::MAX, 2_500_000),
+        ] {
+            assert_eq!(opening_fee(total), expected);
+        }
+    }
     #[test]
     fn coin_market_codec_binds_confirmed_operation_and_refuses_unbounded_intents()
     -> Result<(), Error> {

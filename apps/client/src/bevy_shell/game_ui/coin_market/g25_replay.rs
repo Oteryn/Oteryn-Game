@@ -31,7 +31,7 @@ const BUY_CASES: [(u64, u64, &str); 4] = [
     (100, 62, "g25-primary-buy.bin"),
     (20, 20, "g25-floor-buy.bin"),
     (42, 26, "g25-above-floor-buy.bin"),
-    (4_800_000, 2_500_000, "g25-cap-buy.bin"),
+    (4_000_000, 2_500_000, "g25-cap-buy.bin"),
 ];
 
 #[derive(serde::Deserialize)]
@@ -308,20 +308,31 @@ fn bind_buy_reply(
     Ok(reply)
 }
 
+fn check_buy_review(buyer: &mut Replay, price: u64, total: u64, fee: u64) -> TestResult {
+    for (index, value) in ["25".to_owned(), price.to_string()].into_iter().enumerate() {
+        let field = buyer.named(&format!("coin_market.field.{index}"))?;
+        buyer
+            .app
+            .world_mut()
+            .entity_mut(field)
+            .insert(EditableText::new(value));
+    }
+    buyer.click(3)?;
+    let rendered = buyer.text()?;
+    assert!(
+        rendered.contains(&format!("total {total} gold, fee {fee} gold;")),
+        "{rendered}"
+    );
+    assert!(buyer.link()?.market_panel().coins.pending.is_none());
+    Ok(())
+}
+
 async fn check_buys(buyer: &mut Replay, captures: &Path, offers: &[Offer; 4]) -> TestResult {
+    check_buy_review(buyer, 40, 1_000, 25)?;
+    check_buy_review(buyer, 4_800_000, 120_000_000, 2_500_000)?;
     let mut generated = BTreeSet::new();
     for (offer, (price, fee, reply_file)) in offers.iter().zip(BUY_CASES) {
-        for (index, value) in ["25".to_owned(), price.to_string()].into_iter().enumerate() {
-            let field = buyer.named(&format!("coin_market.field.{index}"))?;
-            buyer
-                .app
-                .world_mut()
-                .entity_mut(field)
-                .insert(EditableText::new(value));
-        }
-        buyer.click(3)?;
-        assert!(buyer.text()?.contains(&format!("fee {fee} gold;")));
-        assert!(buyer.link()?.market_panel().coins.pending.is_none());
+        check_buy_review(buyer, price, 25 * price, fee)?;
         let before = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();
         buyer.click(6)?;
         let exchange = buyer.market_request().await?;
