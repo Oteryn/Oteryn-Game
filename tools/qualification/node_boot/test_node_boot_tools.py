@@ -752,6 +752,93 @@ class CloudRunSummaryTests(unittest.TestCase):
             '''))
 
 
+class E02ClientReplayTests(unittest.TestCase):
+    def test_only_single_e02_rows_select_the_default_e02_profile(self):
+        selection = section(
+            'if [[ "$NODE_BOOT_WORLD" == 1 && "${NODE_BOOT_E2E_ONLY:-}" == rows && -z',
+            'WORLD_START=(32369 32238 7)',
+        )
+        for group, batch, profile, expected in (
+            ('rows', '87:1', '', 'e02'),
+            ('rows', '147:1', '', 'e02'),
+            ('rows', '147:2', '', 'town'),
+            ('rows', '147:1', 'town', 'town'),
+            ('core', '87:1', '', 'town'),
+        ):
+            with self.subTest(group=group, batch=batch, profile=profile):
+                result = bash(selection + 'printf "%s\\n" "$NODE_BOOT_WORLD_PROFILE"\n', {
+                    'NODE_BOOT_WORLD': '1', 'NODE_BOOT_E2E_ONLY': group,
+                    'OTERYN_E2E_ROW_BATCH': batch, 'NODE_BOOT_WORLD_PROFILE': profile,
+                })
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip(), expected)
+
+    def test_e02_replay_selection_matches_numeric_ranges(self):
+        selector = section("e02_selected_rows() {", "e02_replays=")
+        for batch, expected in (
+            ("87:1", "full"), ("147:1", "client"), ("0147:1", "client"),
+            ("146:2", "client"), ("086:2", "full"), ("87:61", "full client"),
+            ("all", "full client"), ("147:0", ""), ("18446744073709551616:1", ""),
+        ):
+            with self.subTest(batch=batch):
+                result = bash(selector + 'e02_selected_rows "$BATCH"\n', {"BATCH": batch})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip(), expected)
+
+    def test_e02_capture_keeps_the_shared_capture_directory(self):
+        setup = section('if [[ -n "${e02_replays:-}" ]]; then\n  # The live row', 'if [[ "$NODE_BOOT_REUSE_STACK" == 1 ]]; then')
+        with tempfile.TemporaryDirectory() as work:
+            result = bash(setup + 'printf "%s|%s\n" "$E2E_ALL_CAPTURE_DIR" "$E02_CAPTURE_DIR"\n', {
+                "WORK": work, "e02_replays": "full client", "E2E_ALL_CAPTURE_DIR": "other-rows",
+            })
+            self.assertEqual(result.returncode, 0, result.stderr)
+            original, isolated = result.stdout.strip().split("|")
+            self.assertEqual(original, "other-rows")
+            self.assertTrue(Path(isolated).is_dir())
+
+    def test_full_live_capture_requires_full_replay(self):
+        helper = section("e02_replay() {", "seam_stages() {")
+        with tempfile.TemporaryDirectory() as work:
+            log = Path(work, "stage-seam_stages.log")
+            log.write_text("SEAM_EVIDENCE e2e_capture scenario=E02.full status=CAPTURED seconds=1.000 session=01934f10-7c00-7000-8000-000000000001 sequence=8\n")
+            with log.open("a") as stream:
+                stream.write("SEAM_EVIDENCE E02_CAPTURE_SEAL variant=full hashes=" + ",".join(["a" * 64] * 3) + "\n")
+            result = bash(helper + """
+                cargo() {
+                    [[ "$E02_LIVE_VARIANT" == full ]] || return 1
+                    printf '%s\\n' 'test qualification::client_world::client_row_e02::shipped_replay::e02_shipped_client_replay ... ok' 'test result: ok. 1 passed; 0 failed; 0 ignored;'
+                }
+                e02_replay full
+            """, {"WORK": work})
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("scenario=E02.full status=PASS", result.stdout)
+
+    def test_pass_requires_one_live_capture_and_executed_replay(self):
+        helper = section('e02_replay() {', 'seam_stages() {')
+        capture = 'SEAM_EVIDENCE e2e_capture scenario=E02.client status=CAPTURED evidence=live session=01934f10-7c00-7000-8000-000000000001 sequence=8\n'
+        passing_test = 'test qualification::client_world::client_row_e02::shipped_replay::e02_shipped_client_replay ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored;'
+        with tempfile.TemporaryDirectory() as work:
+            for live_log, test_output, test_exit, expected in (
+                ('', passing_test, 0, 'expected-one-live-capture'),
+                (capture.replace('e2e_capture', 'e2e_all'), passing_test, 0, 'expected-one-live-capture'),
+                (capture * 2, passing_test, 0, 'expected-one-live-capture'),
+                (capture.replace('sequence=8', 'sequence=bad'), passing_test, 0, 'missing-live-capture-binding'),
+                (capture, 'running 0 tests', 0, 'replay-did-not-run'),
+                (capture, passing_test.replace('1 passed', '2 passed'), 0, 'replay-did-not-run'),
+                (capture, '', 101, 'replay-failed'),
+                (capture, passing_test, 0, 'live-backpack-coin-replay'),
+            ):
+                with self.subTest(expected=expected, live_log=live_log):
+                    seal = "SEAM_EVIDENCE E02_CAPTURE_SEAL variant=client hashes=" + ",".join(["a" * 64] * 3) + "\n"
+                    Path(work, 'stage-seam_stages.log').write_text(live_log + seal)
+                    result = bash(helper + '''
+                        cargo() { printf '%s\\n' "$TEST_OUTPUT"; return "$TEST_EXIT"; }
+                        e02_replay
+                    ''', {'WORK': work, 'TEST_OUTPUT': test_output, 'TEST_EXIT': str(test_exit)})
+                    self.assertIn(f'evidence={expected}', result.stdout)
+                    self.assertEqual(result.returncode, int(expected != 'live-backpack-coin-replay'))
+
+
 class FailureSummaryTests(unittest.TestCase):
     summary = load('failure_summary')
 
