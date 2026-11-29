@@ -729,6 +729,45 @@ async fn kill_timestamp(clients: &SeamClients<'_>) -> TestResult<i64> {
     Ok(at)
 }
 
+async fn verify_pvp_damage(
+    clients: &SeamClients<'_>,
+    session: &[u8; 16],
+    command_id: u64,
+    observed: &[(u32, u32)],
+) -> TestResult {
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let harm: Vec<(i32, i64)> = sqlx::query_as(
+        "SELECT damage, (extract(epoch FROM created_at) * 1000000)::bigint
+         FROM game_character_pvp_harm
+         WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric
+           AND attacker=encode($3,'hex')::uuid AND victim=encode($4,'hex')::uuid AND damage > 0
+         ORDER BY ordinal",
+    )
+    .bind(session.as_slice())
+    .bind(command_id.to_string())
+    .bind(clients.characters[0].as_slice())
+    .bind(clients.characters[1].as_slice())
+    .fetch_all(&mut db)
+    .await?;
+    if observed.is_empty() || harm.len() != observed.len() {
+        return Err(
+            format!("P12c damage frame count differs: vitals={observed:?} harm={harm:?}").into(),
+        );
+    }
+    for (&(before, after), &(damage, at_us)) in observed.iter().zip(&harm) {
+        if before.saturating_sub(u32::try_from(damage)?) != after {
+            return Err(format!(
+                "P12c damage mismatch at {at_us}: health={before}->{after} damage={damage}"
+            )
+            .into());
+        }
+        evidence(&format!(
+            "P12C_PVP_DAMAGE command_id={command_id} server_unix_us={at_us} damage={damage} health={before}->{after}"
+        ));
+    }
+    Ok(())
+}
+
 fn require_kill(rows: &[panel::HistoryRow], at: i64, victim: &str) -> TestResult {
     let expected = format!("{at}\tUnjustified\tKilled {victim}.");
     require_history_label(rows, &expected)
@@ -966,6 +1005,8 @@ async fn earn_pvp_kill(
         .ok_or("missing pre-fight victim vitals")?
         .health;
     let mut lowest_health = initial_health;
+    let mut previous_health = initial_health;
+    let mut damage_frames = Vec::new();
     let attack = attacker.session_mut().attack_target(Some(&target)).await?;
     if attack.disposition != attack::AttackIntentDisposition::Ok {
         return Err(format!("Open PvP attack refused: {attack:?}").into());
@@ -980,7 +1021,12 @@ async fn earn_pvp_kill(
         attacker_custody.drain(&mut attacker, "PvP attacker", true)?;
         for event in victim_custody.drain(&mut victim, "PvP victim", true)? {
             if let SessionEvent::ActorVitals(delta) = event {
-                lowest_health = lowest_health.min(delta.value.health);
+                let current = delta.value.health;
+                if lowest_health != 0 && current < previous_health {
+                    damage_frames.push((previous_health, current));
+                }
+                lowest_health = lowest_health.min(current);
+                previous_health = current;
             }
         }
         if lowest_health == 0
@@ -996,6 +1042,13 @@ async fn earn_pvp_kill(
             return Err(format!("no live PvP respawn before deadline; victim-health={initial_health}->{lowest_health} victim-position={:?}", victim.world_spatial().actor_position).into());
         }
     }
+    verify_pvp_damage(
+        clients,
+        admission.as_bytes(),
+        attack.command_id,
+        &damage_frames,
+    )
+    .await?;
     let after = query(&mut attacker, 0, 50).await?;
     let victim_page = query(&mut victim, 0, 50).await?;
     if after.pvp_kills != before.pvp_kills + 1 || victim_page.deaths != before_victim.deaths + 1 {
