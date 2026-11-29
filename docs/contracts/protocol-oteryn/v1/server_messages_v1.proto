@@ -33,3 +33,12 @@ message ServerMessageV1 {
   }
   Category category = 6;
 }
+
+// Capability 672, domain 57 delta type 3. A transient, committed party drop.
+message PartyLootNoticeV1 {
+  string text = 1; // 1..4096 UTF-8 bytes
+  // Present for peers only when the party's shared XP setting is enabled.
+  // Uses the KillLoot fact encoding with gold zero. Only the loot tracker
+  // consumes this field. It gives no personal analyser or screenshot credit.
+  bytes tracker = 2;
+}

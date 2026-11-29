@@ -81,9 +81,15 @@ pub(super) enum Case {
     ForgeBoostedExhausted,
     ForgeBoostedExhaustedDoubleLoot,
     ForgeDuplexRetry,
+    PartyLoot,
+    PartyLootShared,
+    PartyLootLock,
 }
 
 impl Case {
+    fn party_loot(self) -> bool {
+        matches!(self, Self::PartyLoot | Self::PartyLootShared | Self::PartyLootLock)
+    }
     fn forge(self) -> bool {
         matches!(
             self,
@@ -147,7 +153,21 @@ pub(super) fn run_with_admin(case: Case, admin: String) -> TestResult {
                         let source_world = Some(include_bytes!(
                             "../../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
                         ).as_slice());
-                        if matches!(case, Case::ForgeDuplexRetry) {
+                        if case.party_loot() {
+                            let mut loot: serde_json::Value = serde_json::from_slice(
+                                &super::forge_creature_fixtures::rat_loot_that_misses()?,
+                            )?;
+                            let rat = loot["tables"].as_array_mut().ok_or("loot tables")?.iter_mut()
+                                .find(|table| table["identity"]["key"] == "oteryn:loot.creature.rat")
+                                .ok_or("Rat loot table")?;
+                            let coin = rat["entries"].as_array_mut().ok_or("Rat drops")?.iter_mut()
+                                .find(|entry| entry["item"]["key"] == crate::domain::currency::Coin::Gold.production_key())
+                                .ok_or("Rat coin drop")?;
+                            coin["probability_ppm"] = 1_000_000.into();
+                            crate::content::native_gameplay::test_support::activated_with_custom_loot_tables(
+                                world, source_world, Some(&serde_json::to_vec(&loot)?),
+                            )
+                        } else if matches!(case, Case::ForgeDuplexRetry) {
                             crate::content::native_gameplay::test_support::activated_with_custom_loot_tables(
                                 world, source_world, Some(&super::forge_creature_fixtures::rat_loot_that_misses()?),
                             )
@@ -567,6 +587,38 @@ async fn scenario(
     for (actor, session) in &players {
         assert!(owner.refresh_source_party_presence(*actor, *session).await);
     }
+    let loot_peer = if case.party_loot() {
+        use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+        let (actor, session) = players[1];
+        let mut admitted = AdmittedSession {
+            game_session_id: session,
+            world_id: world,
+            channel_id: channel,
+            runtime_actor: Some(actor),
+            first_entry: FirstEntryOutcome::NotApplicable,
+            controller: None,
+            continuity: SessionContinuity::FRESH,
+            item_fence: None,
+        };
+        let mut loot_capabilities = vec![92, oteryn_protocol_oteryn::zones_nologout::CAPABILITY_PARTY_LOOT_NOTICE_V1];
+        if !matches!(case, Case::PartyLootLock) {
+            loot_capabilities.insert(0, 10);
+        }
+        admitted.continuity.selected_capabilities =
+            crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+                crate::gameplay_transport::capabilities::PRODUCTION_OFFERED_CAPABILITIES,
+                &loot_capabilities,
+            )
+            .ok_or("loot peer capability selection")?;
+        assert!(owner.server_messages_joined(admitted));
+        if admitted.continuity.selected_capabilities.contains(10) {
+            assert_eq!(owner.analyser_snapshot(admitted).await, Some(false));
+        }
+        Some(admitted)
+    } else {
+        None
+    };
+
     if matches!(
         task_board_case,
         Case::TaskBoardParty
@@ -641,6 +693,7 @@ async fn scenario(
     if matches!(case, Case::Offence) {
         return super::equipped_offence_fixtures::qualify(&mut owner, h, &players).await;
     }
+    let shared_xp = !case.party_loot() || matches!(case, Case::PartyLootShared);
     owner
         .states
         .chat
@@ -665,7 +718,7 @@ async fn scenario(
         (
             0,
             4,
-            "/sharedxp on",
+            if shared_xp { "/sharedxp on" } else { "/sharedxp off" },
             oteryn_protocol_oteryn::chat::ChatDisposition::Ok,
         ),
     ] {
@@ -685,7 +738,7 @@ async fn scenario(
         let enabled: bool = sqlx::query_scalar("SELECT shared_xp_enabled FROM game_parties")
             .fetch_one(&h.pool)
             .await?;
-        assert_eq!(enabled, command_id == 4);
+        assert_eq!(enabled, command_id == 4 && shared_xp);
     }
     assert_eq!(owner.states.chat.drain(players[0].1).len(), 2);
     assert_eq!(owner.states.chat.drain(players[1].1).len(), 1);
@@ -1571,7 +1624,9 @@ async fn scenario(
             .await?;
         h.root.maintain_ready_once().await?;
     }
-    if matches!(case, Case::Concurrent) {
+    if matches!(case, Case::PartyLootLock) {
+        assert_party_loot_does_not_wait_for_world_lock(&owner, h, players[0].1).await?;
+    } else if matches!(case, Case::Concurrent) {
         let (a, b) = join_two(
             owner.drain_kill_rewards(players[0].1),
             owner.drain_kill_rewards(players[1].1),
@@ -1599,6 +1654,44 @@ async fn scenario(
                 DrainOutcome::Drained
             );
         }
+    }
+    if let Some(peer) = loot_peer {
+        use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+        use oteryn_protocol_oteryn::analyser::decode_analyser_facts;
+        let mut panel = oteryn_client_ui::analyser::Panel {
+            selected: true,
+            ..Default::default()
+        };
+        while let Some(bytes) = owner.analyser_next(peer).await {
+            let facts = decode_analyser_facts(&bytes).map_err(debug)?;
+            oteryn_client_ui::analyser::protocol::apply_at(&mut panel, &facts, 1);
+        }
+        assert_eq!((panel.gold, panel.loot_items), (0, 0), "peer personal loot");
+        let (mut reader, mut writer) = tokio::io::duplex(8 * 1024);
+        let mut peer = peer;
+        let mut sequence = 0;
+        crate::gameplay_transport::connection::test_drain_server_notices(
+            &mut writer, &owner, &mut peer, &mut sequence,
+        ).await.ok_or("loot notice egress")?;
+        drop(writer);
+        assert_eq!(sequence, 1, "one peer loot notice for the committed coin drop");
+        let frame = crate::gameplay_transport::tcp_tls::read_frame(&mut reader).await?;
+        let envelope = oteryn_protocol_oteryn::decode_wire_envelope(&frame).map_err(debug)?;
+        let delta = oteryn_protocol_oteryn::decode_state_delta(envelope.payload()).map_err(debug)?;
+        use oteryn_protocol_oteryn::zones_nologout::{
+            DELTA_TYPE_PARTY_LOOT_NOTICE_V1, decode_party_loot_notice,
+        };
+        assert_eq!(delta.delta_type, DELTA_TYPE_PARTY_LOOT_NOTICE_V1);
+        let notice = decode_party_loot_notice(delta.payload).map_err(debug)?;
+        assert!(notice.text.starts_with("Loot of Rat:"), "{notice:?}");
+        assert_eq!(notice.tracker.is_some(), matches!(case, Case::PartyLootShared));
+        if let Some(tracker) = &notice.tracker {
+            oteryn_client_ui::analyser::protocol::party_loot_tracker(&mut panel, tracker.race, &tracker.items);
+            assert_eq!(panel.loot_drops.len(), 1);
+            assert_eq!((panel.gold, panel.loot_items), (0, 0), "shared tracker");
+        }
+        assert!(owner.take_server_notice(peer).is_none());
+        return Ok(());
     }
     if t94_case {
         t94::verify(h, &recovery).await?;
@@ -1777,3 +1870,109 @@ mod task_board;
 
 #[path = "party_xp/t94.rs"]
 mod t94;
+
+async fn assert_party_loot_does_not_wait_for_world_lock(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    principal: crate::foundation::GameSessionId,
+) -> TestResult {
+    // Queue a World writer behind the mint transaction, after the authoritative
+    // XP reads have finished. Its lock is retained through the entire notice path.
+    const GATE: i32 = 1849;
+    let mut gate = h.pool.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(46, $1)")
+        .bind(GATE)
+        .execute(&mut *gate)
+        .await?;
+    let world_lock: i32 = sqlx::query_scalar("SELECT hashtext(encode($1, 'hex'))")
+        .bind(owner.world_id.as_bytes().as_slice())
+        .fetch_one(&h.pool)
+        .await?;
+    // Only the integer gate namespace key is interpolated into the test DDL.
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "CREATE FUNCTION party_loot_hold_world() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+            IF NEW.loot_purpose_key <> 'CORPSE_MATERIALIZATION' THEN
+                PERFORM pg_advisory_xact_lock(45, hashtext(encode(uuid_send(NEW.death_world_id), 'hex')));
+                PERFORM pg_advisory_xact_lock(46, {GATE});
+            END IF;
+            RETURN NEW;
+        END $$;
+        CREATE TRIGGER party_loot_hold_world BEFORE INSERT ON game_item_mint_receipts
+            FOR EACH ROW EXECUTE FUNCTION party_loot_hold_world();"
+    ))).execute(&h.pool).await?;
+    let wait_for_waiter = |namespace: i32, key: i32| async move {
+        loop {
+            let waiting: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory'
+                 AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                 AND objsubid = 2 AND classid::bigint = ($1::bigint & 4294967295)
+                 AND objid::bigint = ($2::bigint & 4294967295) AND NOT granted)",
+            )
+            .bind(i64::from(namespace))
+            .bind(i64::from(key))
+            .fetch_one(&h.pool)
+            .await?;
+            if waiting {
+                return Ok::<(), sqlx::Error>(());
+            }
+            tokio::task::yield_now().await;
+        }
+    };
+    let mut writer = h.pool.begin().await?;
+    let mut drain = std::pin::pin!(owner.drain_kill_rewards(principal));
+    let mut at_mint = std::pin::pin!(tokio::time::timeout(
+        Duration::from_secs(10),
+        wait_for_waiter(46, GATE)
+    ));
+    tokio::select! {
+        outcome = &mut drain => return Err(format!("kill finished before the mint barrier: {outcome:?}").into()),
+        ready = &mut at_mint => ready??,
+    }
+    let early = {
+        let mut acquire = std::pin::pin!(
+            sqlx::query("SELECT pg_advisory_xact_lock(45, $1)")
+                .bind(world_lock)
+                .execute(&mut *writer)
+        );
+        let mut queued = std::pin::pin!(tokio::time::timeout(
+            Duration::from_secs(5),
+            wait_for_waiter(45, world_lock)
+        ));
+        tokio::select! {
+            result = &mut acquire => {
+                result?;
+                return Err("World writer acquired the lock before the mint released it".into());
+            },
+            ready = &mut queued => ready??,
+        }
+        gate.rollback().await?;
+        tokio::select! {
+            result = &mut acquire => {
+                result?;
+                None
+            },
+            outcome = &mut drain => {
+                acquire.await?;
+                Some(outcome)
+            },
+        }
+    };
+    let outcome = if let Some(outcome) = early {
+        outcome
+    } else {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::select! {
+                waiting = wait_for_waiter(45, world_lock) => {
+                    waiting?;
+                    Err("committed kill waited for the World writer".into())
+                },
+                outcome = &mut drain => Ok::<_, Box<dyn std::error::Error>>(outcome),
+            }
+        })
+        .await??
+    };
+    assert_eq!(outcome, DrainOutcome::Drained);
+    assert!(owner.spell_lane_permit().await.is_some());
+    writer.rollback().await?;
+    Ok(())
+}

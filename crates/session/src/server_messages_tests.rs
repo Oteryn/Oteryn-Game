@@ -129,8 +129,8 @@ fn party_membership_notices_share_the_domain_57_revision_only_when_selected() ->
                 assert!(matches!(session.apply_state_delta(41, &payload(0, 1, 2, &malformed)?),
                     Err(SessionError::Protocol(FoundationProtocolError::MalformedFrame))));
             }
-            assert!(matches!(session.apply_state_delta(41, &payload(0, 1, 3, &notice)?),
-                Err(SessionError::UnregisteredDeltaType { domain_id: 57, delta_type: 3 })));
+            assert!(matches!(session.apply_state_delta(41, &payload(0, 1, 4, &notice)?),
+                Err(SessionError::UnregisteredDeltaType { domain_id: 57, delta_type: 4 })));
             assert!(session.apply_state_delta(41, &payload(1, 2, 2, &notice)?).is_err());
             assert_eq!(revision(&session), Some(0));
             let event = session.apply_state_delta(41, &payload(0, 1, 2, &notice)?)?;
@@ -150,6 +150,61 @@ fn party_membership_notices_share_the_domain_57_revision_only_when_selected() ->
                     if delta.value.change == PartyMembershipChange::Left));
             assert_eq!(revision(&session), Some(3));
             Ok(())
+        })??;
+    }
+    Ok(())
+}
+
+#[test]
+fn party_loot_notice_is_negotiated_independently_of_the_analyser() -> Result<(), BoxError> {
+    use oteryn_protocol_oteryn::zones_nologout::{
+        CAPABILITY_PARTY_LOOT_NOTICE_V1, DELTA_TYPE_PARTY_LOOT_NOTICE_V1, PartyLootNotice,
+        encode_party_loot_notice,
+    };
+    assert!(CLIENT_SUPPORTED_CAPABILITIES.contains(&CAPABILITY_PARTY_LOOT_NOTICE_V1));
+    for selected in [false, true] {
+        block_on(async {
+            let (client, mut server) = tokio::io::duplex(64 * 1024);
+            let capabilities = if selected {
+                &[92, CAPABILITY_PARTY_LOOT_NOTICE_V1][..]
+            } else {
+                &[92][..]
+            };
+            let peer = tokio::spawn(async move {
+                join_peer_with(
+                    &mut server,
+                    capabilities,
+                    capabilities,
+                    &[],
+                    (SNAPSHOT_TYPE_WORLD_SPATIAL_V1, spatial(0)),
+                    &[(57, 0, 1, vec![8, 1])],
+                )
+                .await
+            });
+            let mut session = Session::admit(client, admission_with(capabilities)?).await?;
+            peer.await??;
+            assert!(!session.is_selected(10));
+            let notice = PartyLootNotice {
+                text: "Loot of Rat: 1 × gold coin".into(),
+                tracker: None,
+            };
+            let payload =
+                encode_party_loot_notice(&notice).map_err(|error| format!("{error:?}"))?;
+            let frame =
+                encode_state_delta(1, 41, 57, 0, 1, DELTA_TYPE_PARTY_LOOT_NOTICE_V1, &payload)?;
+            let event = session.apply_state_delta(41, decode_wire_envelope(&frame)?.payload());
+            if selected {
+                assert!(matches!(event?, SessionEvent::ServerMessage(delta)
+                    if delta.new_revision == 1 && delta.value == ServerMessage::PartyLoot(notice)));
+            } else {
+                assert!(matches!(
+                    event,
+                    Err(SessionError::CapabilityNotSelected {
+                        capability: CAPABILITY_PARTY_LOOT_NOTICE_V1,
+                    })
+                ));
+            }
+            Ok::<(), BoxError>(())
         })??;
     }
     Ok(())

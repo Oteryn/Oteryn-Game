@@ -56,7 +56,10 @@ pub(super) async fn emit<S: AsyncWrite + Unpin>(
     .await
 }
 
-pub(super) async fn drain<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
+pub(in crate::gameplay_transport) async fn drain<
+    S: AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+>(
     stream: &mut S,
     authority: &A,
     admitted: &mut AdmittedSession,
@@ -92,6 +95,24 @@ pub(super) async fn emit_notification<S: AsyncWrite + Unpin>(
 ) -> Option<()> {
     if !selected(admitted) {
         return Some(());
+    }
+    if let ServerMessage::PartyLoot(loot) = &notice.message {
+        if !admitted
+            .continuity
+            .selected_capabilities
+            .contains(CAPABILITY_PARTY_LOOT_NOTICE_V1)
+        {
+            return Some(());
+        }
+        let payload = encode_party_loot_notice(loot).ok()?;
+        return emit_delta(
+            stream,
+            admitted,
+            sequence,
+            DELTA_TYPE_PARTY_LOOT_NOTICE_V1,
+            &payload,
+        )
+        .await;
     }
     if matches!(notice.message, ServerMessage::BossDefeated(_))
         && !admitted

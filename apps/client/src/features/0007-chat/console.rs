@@ -420,7 +420,13 @@ impl Mailbox {
                         oteryn_session::ServerMessage::Warning(text) => {
                             (NoticeClass::Status, format!("Warning: {text}"))
                         }
-                        oteryn_session::ServerMessage::BossDefeated(_) => continue,
+                        oteryn_session::ServerMessage::PartyLoot(loot)
+                            if self.local_preferences.game_window.loot_messages =>
+                        {
+                            (NoticeClass::Loot, loot.text.clone())
+                        }
+                        oteryn_session::ServerMessage::BossDefeated(_)
+                        | oteryn_session::ServerMessage::PartyLoot(_) => continue,
                     };
                     self.chat.console.notices.push(class, &text, received);
                 }

@@ -1082,6 +1082,32 @@ impl super::DurabilityRoot {
         }).await
     }
 
+    /// Advisory, single-statement membership snapshot for a committed loot notice.
+    /// No World writer lock: the caller revalidates the local actor before publication.
+    pub async fn read_party_loot_roster(
+        &self,
+        world: crate::foundation::WorldId,
+        character: crate::foundation::CharacterId,
+    ) -> Result<PartySnapshot> {
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
+                    let mut snapshots = observe_world_party_batch(
+                        &mut tx,
+                        *world.as_bytes(),
+                        vec![*character.as_bytes()],
+                    )
+                    .await
+                    .map_err(|_| super::DurabilityError::Unavailable)?;
+                    super::db::commit_semantic_read(tx, deadline).await?;
+                    snapshots.pop().ok_or(super::DurabilityError::InvalidStoredState)
+                })
+            })
+            .await
+            .map_err(SpellItemError::from)
+    }
+
     /// Complete current Channel-census source pass for node refresh/revision checks.
     /// The membership batch and its source authority stay inside one native transaction.
     pub async fn read_current_world_party_views(

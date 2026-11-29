@@ -2,8 +2,9 @@
 //! Capability 576 adds type 2 Party join and leave notices on the same domain revision.
 use super::*;
 use oteryn_protocol_oteryn::zones_nologout::{
-    CAPABILITY_BOSS_DEFEATED_V1, CAPABILITY_ZONES_NOLOGOUT_V1, SERVER_MESSAGES_EMPTY_SNAPSHOT,
-    STATE_DOMAIN_SERVER_MESSAGES, decode_server_message,
+    CAPABILITY_BOSS_DEFEATED_V1, CAPABILITY_PARTY_LOOT_NOTICE_V1, CAPABILITY_ZONES_NOLOGOUT_V1,
+    DELTA_TYPE_PARTY_LOOT_NOTICE_V1, SERVER_MESSAGES_EMPTY_SNAPSHOT, STATE_DOMAIN_SERVER_MESSAGES,
+    decode_party_loot_notice, decode_server_message,
 };
 
 pub(super) fn validate_join(
@@ -53,6 +54,7 @@ pub(super) fn apply<S: SessionStream>(
     }
     let boss_defeats = session.is_selected(CAPABILITY_BOSS_DEFEATED_V1);
     let party_notices = session.is_selected(party::CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V1);
+    let loot_notices = session.is_selected(CAPABILITY_PARTY_LOOT_NOTICE_V1);
     let delta = decode_state_delta(payload)?;
     let entry = session
         .gated_revisions
@@ -80,9 +82,19 @@ pub(super) fn apply<S: SessionStream>(
             value,
         }));
     }
-    check_delta(&delta, 1, entry.1)?;
-    let value = decode_server_message(delta.payload)
-        .map_err(|_| SessionError::Protocol(FoundationProtocolError::MalformedFrame))?;
+    let value = if delta.delta_type == DELTA_TYPE_PARTY_LOOT_NOTICE_V1 {
+        if !loot_notices {
+            return Err(SessionError::CapabilityNotSelected {
+                capability: CAPABILITY_PARTY_LOOT_NOTICE_V1,
+            });
+        }
+        check_delta(&delta, DELTA_TYPE_PARTY_LOOT_NOTICE_V1, entry.1)?;
+        decode_party_loot_notice(delta.payload).map(ServerMessage::PartyLoot)
+    } else {
+        check_delta(&delta, 1, entry.1)?;
+        decode_server_message(delta.payload)
+    }
+    .map_err(|_| SessionError::Protocol(FoundationProtocolError::MalformedFrame))?;
     if matches!(value, ServerMessage::BossDefeated(_)) && !boss_defeats {
         return Err(SessionError::CapabilityNotSelected {
             capability: CAPABILITY_BOSS_DEFEATED_V1,

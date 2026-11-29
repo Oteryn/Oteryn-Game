@@ -210,3 +210,66 @@ fn private_tab_guild_and_npc_audio_follow_received_message_type()
     assert!(view.take_ui_sounds().is_empty());
     Ok(())
 }
+
+#[test]
+fn party_loot_routes_to_loot_or_server_log_without_personal_credit() {
+    use oteryn_client_ui::chat::ChannelTab;
+    use oteryn_protocol_oteryn::zones_nologout::{PartyLootNotice, PartyLootTracker};
+    use oteryn_session::analyser_transport::AnalyserItemCount;
+    use std::num::{NonZeroU16, NonZeroU32};
+
+    let (link, _commands, outbox) = play_channel();
+    outbox.chat_initialize(true);
+    lock(&link.mailbox).analyser.selected = true;
+    let disabled_xp = "Loot of Rat: 1 × gold coin";
+    let enabled_xp = "Loot of Cave Rat: 1 × gold coin";
+    let receive = |text: &str, revision, tracker| {
+        outbox.push(vec![SessionEvent::ServerMessage(AppliedDelta {
+            server_sequence: revision,
+            base_revision: revision - 1,
+            new_revision: revision,
+            value: ServerMessage::PartyLoot(PartyLootNotice {
+                text: text.into(),
+                tracker,
+            }),
+        })]);
+    };
+    let open = |tab| {
+        lock(&link.mailbox).chat.console.open_channel(tab);
+    };
+    receive(disabled_xp, 1, None);
+    open(ChannelTab::ServerLog);
+    assert!(panel_text(&link.chat_panel()).contains(disabled_xp));
+    assert!(link.analyser_panel().loot_drops.is_empty());
+
+    open(ChannelTab::Loot);
+    receive(
+        enabled_xp,
+        2,
+        Some(PartyLootTracker {
+            race: None,
+            items: vec![AnalyserItemCount {
+                item_type: NonZeroU32::MIN,
+                count: NonZeroU16::MIN,
+            }],
+        }),
+    );
+    assert!(panel_text(&link.chat_panel()).contains(enabled_xp));
+    open(ChannelTab::ServerLog);
+    assert!(!panel_text(&link.chat_panel()).contains(enabled_xp));
+    let measurements = link.analyser_panel();
+    assert_eq!((measurements.gold, measurements.loot_items), (0, 0));
+    assert_eq!(measurements.loot_drops.len(), 1);
+    assert_eq!(measurements.tracked_loot_receipts, 0);
+    #[cfg(bevy_shell)]
+    assert_eq!(link.loot_receipt(), 0);
+
+    lock(&link.mailbox)
+        .local_preferences
+        .game_window
+        .loot_messages = false;
+    let hidden = "Loot of Bear: 1 × honeycomb";
+    receive(hidden, 3, None);
+    open(ChannelTab::Loot);
+    assert!(!panel_text(&link.chat_panel()).contains(hidden));
+}

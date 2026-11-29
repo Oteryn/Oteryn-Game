@@ -11,8 +11,8 @@ use crate::foundation::GameSessionId;
 use crate::map::boot::BundleCollisionIndexExt;
 use oteryn_gameplay_encounter_rules::raid::{MAX_ANNOUNCEMENTS, MAX_CANDIDATES};
 use oteryn_protocol_oteryn::zones_nologout::{
-    CAPABILITY_ZONES_NOLOGOUT_V1, ServerMessage, ServerMessageCategory, ServerNotification,
-    encode_server_message,
+    CAPABILITY_ZONES_NOLOGOUT_V1, PartyLootNotice, ServerMessage, ServerMessageCategory,
+    ServerNotification, encode_server_message,
 };
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -29,6 +29,7 @@ struct Recipient {
     connection_root: ConnectionRoot,
     boss_defeats: bool,
     categorized: bool,
+    party_loot: bool,
     soulpit_completion: Option<[u8; 16]>,
     queue: VecDeque<Arc<ServerNotification>>,
 }
@@ -59,7 +60,7 @@ impl ServerMessageHub {
 
     #[cfg(test)]
     pub(super) fn join(&self, session: GameSessionId, connection_generation: u64) -> bool {
-        self.join_selected(session, connection_generation, false, false)
+        self.join_selected(session, connection_generation, false, false, false)
     }
 
     pub(super) fn join_selected(
@@ -68,6 +69,7 @@ impl ServerMessageHub {
         connection_generation: u64,
         boss_defeats: bool,
         categorized: bool,
+        party_loot: bool,
     ) -> bool {
         if connection_generation == 0 {
             return false;
@@ -101,6 +103,7 @@ impl ServerMessageHub {
                 connection_root,
                 boss_defeats,
                 categorized,
+                party_loot,
                 soulpit_completion: None,
                 queue: VecDeque::new(),
             },
@@ -143,6 +146,23 @@ impl ServerMessageHub {
         self.changed.notify_waiters();
         true
     }
+    pub(super) fn send_party_loot(&self, session: GameSessionId, notice: &PartyLootNotice) {
+        let Ok(mut state) = self.state.lock() else {
+            return;
+        };
+        let Some(recipient) = state.recipients.get_mut(&session) else {
+            return;
+        };
+        if !recipient.party_loot || recipient.queue.len() >= MAX_ANNOUNCEMENTS {
+            return;
+        }
+        recipient
+            .queue
+            .push_back(Arc::new(ServerMessage::PartyLoot(notice.clone()).into()));
+        drop(state);
+        self.changed.notify_waiters();
+    }
+
     /// A selected peer uses the categorized surface even if its bounded queue is full.
     pub(super) fn send_team_finder(
         &self,

@@ -1,0 +1,13 @@
+{
+  "id": 672,
+  "name": "PARTY_LOOT_NOTICE_V1",
+  "owner_decision": "b46-soc-038-fx",
+  "owner": "Game party transport",
+  "requires": [
+    92
+  ],
+  "command_types": [],
+  "state_domains": [],
+  "offered": true,
+  "offer_gate": "Adds type 3 loot notice deltas to domain 57."
+}

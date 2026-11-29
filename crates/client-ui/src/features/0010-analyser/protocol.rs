@@ -43,6 +43,35 @@ pub fn apply_at(panel: &mut Panel, facts: &[AnalyserFact], seconds: u64) {
     }
     apply_facts(panel, facts, seconds);
 }
+/// Share a confirmed drop with the tracker without changing personal measurements.
+pub fn party_loot_tracker(
+    panel: &mut Panel,
+    race: Option<std::num::NonZeroU32>,
+    items: &[oteryn_client_runtime::analyser::AnalyserItemCount],
+) {
+    if !panel.selected {
+        return;
+    }
+    let seconds = panel.clock.seconds();
+    let mut report = panel.reports.remove(super::Tool::LootTracker.key());
+    if let Some(report) = &mut report {
+        report.swap(panel);
+    }
+    for item in items {
+        super::tracking::record(
+            panel,
+            item.item_type.get(),
+            u64::from(item.count.get()),
+            seconds,
+            race,
+        );
+    }
+    if let Some(mut report) = report {
+        report.swap(panel);
+        panel.reports.insert(super::Tool::LootTracker.key(), report);
+    }
+}
+
 fn apply_facts(panel: &mut Panel, facts: &[AnalyserFact], seconds: u64) {
     for fact in facts {
         match fact {

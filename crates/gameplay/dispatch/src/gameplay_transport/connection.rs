@@ -76,6 +76,8 @@ use crate::foundation::{
     encode_protocol_error, encode_protocol_error_with_trace, encode_server_accepted,
     encode_server_accepted_with_trace, encode_server_resume_accepted,
 };
+#[cfg(test)]
+pub(super) use zones_nologout_transport::drain as test_drain_server_notices;
 mod item_use_view_refresh;
 pub(in crate::gameplay_transport) use item_use_view_refresh::refresh_newhaven_inventory;
 

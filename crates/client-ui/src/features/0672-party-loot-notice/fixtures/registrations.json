@@ -1,0 +1,25 @@
+[
+  {
+    "mechanic": "0672-party-loot-notice",
+    "kind": "handlers",
+    "id": "0672-party-loot-notice-handler",
+    "status": "supported",
+    "commands": [],
+    "direction": "server_to_client",
+    "capability": 672,
+    "entry_owner": "native",
+    "entry": "play/mailbox/operations.rs::Mailbox::push_events",
+    "push_messages": [
+      "ServerMessage::PartyLoot"
+    ],
+    "reducer": "features/0007-chat/console.rs::Mailbox::console_events",
+    "test": "features/0007-chat/filter_tests.rs::party_loot_routes_to_loot_or_server_log_without_personal_credit",
+    "not_applicable": {
+      "state": "Uses the existing console notice and loot tracker state.",
+      "protocol": "Session decodes the selected server-message delta.",
+      "view": "Uses the existing Loot and Server Log tabs.",
+      "input": "This capability carries unsolicited server output.",
+      "settings": "Uses the existing Loot Messages preference."
+    }
+  }
+]
