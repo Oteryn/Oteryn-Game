@@ -174,10 +174,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if !busy {
                 return reply;
             }
-            if !retry
-                .retries_unavailable(super::AdmissionRefusal::Unavailable)
-                .await
-            {
+            if !retry.retries_busy_checkout().await {
                 return unavailable("holder_busy_deadline");
             }
         }

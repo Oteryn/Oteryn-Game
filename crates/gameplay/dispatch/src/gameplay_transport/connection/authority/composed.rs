@@ -618,7 +618,9 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         admitted: AdmittedSession,
     ) -> Vec<crate::durability::world_party::MembershipNotice> {
         let fence = {
-            let Ok(runtime) = self.runtime.try_lock() else {
+            let Ok(runtime) =
+                tokio::time::timeout(Duration::from_millis(100), self.runtime.lock()).await
+            else {
                 return Vec::new();
             };
             party_command::party_notice_fence(&admitted, &runtime)
@@ -626,15 +628,26 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         let Some((fence, house)) = fence else {
             return Vec::new();
         };
-        self.root
-            .with_periodic_lock_budget(self.root.take_party_membership_notices(
-                self.character,
-                self.holder,
-                fence,
-                house,
-            ))
-            .await
-            .unwrap_or_default()
+        let drain = || {
+            self.root
+                .with_periodic_lock_budget(self.root.take_party_membership_notices(
+                    self.character,
+                    self.holder,
+                    fence,
+                    house.clone(),
+                ))
+        };
+        match DurabilityRoot::with_background_holder(drain()).await {
+            // A refused checkout leaves the mailbox intact. Let each waiting peer
+            // take a bounded foreground turn instead of racing the next background tick.
+            Err(crate::durability::DurabilityError::RootUnavailable) => {
+                AdmissionRetryBudget::for_command(self.root)
+                    .retry_durability("party_membership_notices", drain)
+                    .await
+                    .unwrap_or_default()
+            }
+            result => result.unwrap_or_default(),
+        }
     }
 
     fn server_save_countdown(

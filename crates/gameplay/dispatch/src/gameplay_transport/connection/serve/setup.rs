@@ -485,6 +485,9 @@ async fn live<A: FreshAdmissionAuthority>(
         .map(|effect| effect.0)
         .unwrap_or(0);
     record_join_progress("live_ready", admitted.first_entry);
+    let party_notice_refresh = selected_capabilities
+        .contains(oteryn_protocol_oteryn::party::CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V1)
+        .then(party_membership::interval);
     Ok(ServeState {
         cooldowns,
         input_after_refresh: false,
@@ -551,6 +554,7 @@ async fn live<A: FreshAdmissionAuthority>(
         quest_log_refresh,
         chat_refresh,
         npc_refresh,
+        party_notice_refresh,
         npc_shown,
         combat_refresh,
         visibility_refresh,
