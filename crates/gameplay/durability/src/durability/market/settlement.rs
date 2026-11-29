@@ -145,8 +145,13 @@ impl DurabilityRoot {
             assert_recovery_fence(&mut tx,&recovery).await?;
             lock_admission_relations(&mut tx).await?;
             assert_market_item_fence(&mut tx,&fence,&node).await?.map_err(|_|invalid())?;
-            let expiry_owner = matches!(request.action, 3 | 4).then_some(fence.character_id);
-            advance_jobs(&mut tx, fence.runtime_scope.world_id(), expiry_owner).await?;
+            let world = fence.runtime_scope.world_id();
+            if request.action == 4 {
+                expire_owner_history(&mut tx, world, fence.character_id).await?;
+            } else {
+                let expiry_owner = (request.action == 3).then_some(fence.character_id);
+                advance_jobs(&mut tx, world, expiry_owner).await?;
+            }
             let rows = if request.action == 8 {
                 sqlx::query("SELECT offer_id::text,world_id::text,definition_key,definition_revision,side,account_id::text,character_id::text,piece_price::text,amount,remaining,anonymous,created_at_us,expires_at_us,state,ended_as,escrow_gold::text,held_credit_gold::text,matching_pending,NULL::integer AS history_amount FROM game_market_offers WHERE offer_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid LIMIT 1")
                     .bind(request.offer.as_slice()).bind(fence.runtime_scope.world_id().as_bytes().as_slice()).fetch_all(&mut *tx).await?
@@ -185,6 +190,31 @@ fn visible_offset(action: u8, page: u32) -> Option<i64> {
     };
     let offset = page.checked_mul(32)?;
     (offset < per_side * 2).then_some(i64::from(offset))
+}
+
+/// History settles the full owner batch due at its cutoff. Placement caps open
+/// offers at 100 per Character. Lock books in key order before writing any escrow.
+async fn expire_owner_history(
+    tx: &mut Transaction<'_, Postgres>,
+    world: crate::foundation::WorldId,
+    character: CharacterId,
+) -> Result<()> {
+    let offers: Vec<String> = sqlx::query_scalar(
+        "SELECT o.offer_id::text FROM game_market_offers o
+         JOIN game_market_books b USING(world_id, definition_key)
+         WHERE o.world_id=encode($1,'hex')::uuid AND o.character_id=encode($2,'hex')::uuid
+           AND o.state=1 AND o.expires_at_us<=floor(extract(epoch FROM statement_timestamp())*1000000)::bigint
+         ORDER BY b.definition_key, o.offer_id
+         LIMIT 100 FOR UPDATE OF b",
+    )
+    .bind(world.as_bytes().as_slice())
+    .bind(character.as_bytes().as_slice())
+    .fetch_all(&mut **tx)
+    .await?;
+    for offer in offers {
+        expire_offer(tx, world, uuid_text(&offer)?).await?;
+    }
+    Ok(())
 }
 
 async fn advance_jobs(

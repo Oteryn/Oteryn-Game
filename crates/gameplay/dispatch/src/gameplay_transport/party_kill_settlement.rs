@@ -565,7 +565,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             return Err(DurabilityError::Unavailable);
                         }
                     }
-                    let awards = match party_kill_xp::commit_in_transaction(
+                    let awards = match party_kill_xp::commit_in_transaction_at_rate(
                         &mut tx,
                         &scope,
                         owner.holder,
@@ -588,6 +588,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             party_revision: current.source.revision,
                             members,
                         },
+                        entry.event_experience_rate(),
                     )
                     .await
                     {

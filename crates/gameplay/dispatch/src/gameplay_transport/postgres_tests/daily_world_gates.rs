@@ -92,19 +92,21 @@ fn fury_gate_entry_postgres_boundary() -> TestResult {
         return Ok(());
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("fury-gate-entry-boundary", || {
-        // The qualified fixture supplies Premium, promotion and level 60.
+        let started = std::time::Instant::now();
         scenario(
             Some(9710),
             None,
             "fury_gates/thais",
             true,
             MovementLocalPosition {
-                x: 100,
-                y: 100,
-                floor: 7,
+                x: 33290,
+                y: 31786,
+                floor: 13,
             },
             true,
-        )
+        )?;
+        eprintln!("Fury Gates level-60 PostgreSQL entry executed in {:?}", started.elapsed());
+        Ok(())
     })
 }
 

@@ -252,6 +252,10 @@ impl PendingKillSettlement {
             .or_else(|| self.row.as_ref().map(|row| row.xp_amount))
             .or(self.encounter_experience)
     }
+    pub(super) fn event_experience_rate(&self) -> u32 {
+        self.source_drop_rates.unwrap_or_default().experience
+    }
+
     pub(super) fn base_experience(&self) -> Option<i64> {
         self.experience().map(|amount| amount.get())
     }
@@ -353,16 +357,13 @@ pub(super) async fn prepare_experience(
         let mastered = masteries.iter().any(|key| key == &entry.creature);
         let animus =
             animus_mastery_experience(u64::try_from(base).unwrap_or(0), masteries.len(), mastered);
-        // Crystal player.lua:428-429 applies the event rate before the party split.
-        let event =
-            oteryn_gameplay_foundation::scheduled_events::scale_gain(animus, rates.experience);
         let _ = entry.prepared_experience.set(PreparedKillExperience {
             creature: entry.creature.clone(),
             character,
             base,
             event_rate: rates.experience,
             amount: oteryn_simulation_determinism::ExactI64::new(
-                i64::try_from(event).unwrap_or(i64::MAX),
+                i64::try_from(animus).unwrap_or(i64::MAX),
             ),
         });
     }
@@ -378,6 +379,7 @@ pub(super) async fn prepare_experience(
         return Err(CharacterProgressionError::InvalidInput);
     }
     Arc::make_mut(row).xp_amount = prepared.amount;
+    entry.source_drop_rates.get_or_insert(rates);
     Ok(Arc::clone(row))
 }
 
@@ -3757,10 +3759,6 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                 .unwrap_or(0);
             let mastered = masteries.iter().any(|key| key == &entry.creature);
             let amount = crate::combat::animus_mastery_experience(base, masteries.len(), mastered);
-            let amount = oteryn_gameplay_foundation::scheduled_events::scale_gain(
-                amount,
-                self.event_rates.experience,
-            );
             let Ok(amount) = i64::try_from(amount) else {
                 return SettleReport {
                     verdict: SettleVerdict::Retry,
@@ -3827,14 +3825,7 @@ impl DurableKillSettle<'_, '_, '_, '_> {
         let mastered = masteries.iter().any(|key| key == &entry.creature);
         let base_xp = u64::try_from(base).unwrap_or(0);
         let animus_xp = animus_mastery_experience(base_xp, masteries.len(), mastered);
-        // W05d: the scheduled event experience rate (Crystal `player.lua:428-429`) applies to the
-        // kill's experience before the party split, so solo and party kills both carry it.
-        let event_rates = self.event_rates;
-        let event_xp = oteryn_gameplay_foundation::scheduled_events::scale_gain(
-            animus_xp,
-            event_rates.experience,
-        );
-        oteryn_simulation_determinism::ExactI64::new(i64::try_from(event_xp).unwrap_or(i64::MAX))
+        oteryn_simulation_determinism::ExactI64::new(i64::try_from(animus_xp).unwrap_or(i64::MAX))
     }
 
     /// W22c: the corpse owner's live Wealth Duplex rolls the creature's base loot once more,

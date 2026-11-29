@@ -196,8 +196,8 @@ mod tests {
 
     /// Whether `tries` banked by one real `train_hit` reach the next sword level of a fresh
     /// player while `now` reads a W05d event schedule (skill rate 200%) on this thread.
-    fn tries_reach_a_level(tries: u64, now: Option<i64>) -> bool {
-        let _clock = now.map(|now| test_clock::set(double_skill_schedule(), now));
+    fn tries_reach_a_level(tries: u64, now: i64) -> bool {
+        let _clock = test_clock::set(double_skill_schedule(), now);
         let (runtime, actor, session, mut states, formula) = player_with_training();
         let mut due = TrainingDue::new();
         train_hit(
@@ -220,16 +220,16 @@ mod tests {
         const START: i64 = 1_893_456_000;
         const END: i64 = 1_893_628_799;
         let needed = (1..=10_000)
-            .find(|&tries| tries_reach_a_level(tries, None))
+            .find(|&tries| tries_reach_a_level(tries, START - 1))
             .expect("a reachable sword level");
         assert!(needed >= 2, "one try below the level is a positive count");
         let short = needed - 1;
-        assert!(!tries_reach_a_level(short, None), "no event: no level");
+        assert!(!tries_reach_a_level(short, START - 1), "no event: no level");
         for now in [START - 1, END + 1] {
-            assert!(!tries_reach_a_level(short, Some(now)), "outside the window");
+            assert!(!tries_reach_a_level(short, now), "outside the window");
         }
         for now in [START, END] {
-            assert!(tries_reach_a_level(short, Some(now)), "doubled at an edge");
+            assert!(tries_reach_a_level(short, now), "doubled at an edge");
         }
     }
 

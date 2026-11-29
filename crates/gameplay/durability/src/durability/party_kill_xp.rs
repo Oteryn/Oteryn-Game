@@ -246,6 +246,23 @@ pub async fn commit_in_transaction<const N: usize>(
     node: &NodeIncarnationProof,
     input: PartyKillXpRequest<N>,
 ) -> Result<Vec<PartyKillXpAward>> {
+    commit_in_transaction_at_rate(
+        tx,
+        scope,
+        node,
+        input,
+        oteryn_gameplay_foundation::scheduled_events::NEUTRAL_RATE,
+    )
+    .await
+}
+
+pub async fn commit_in_transaction_at_rate<const N: usize>(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: &SpellItemScopeAuthority,
+    node: &NodeIncarnationProof,
+    input: PartyKillXpRequest<N>,
+    event_xp_rate: u32,
+) -> Result<Vec<PartyKillXpAward>> {
     if input.members.is_empty()
         || input.members.len() > 50
         || input
@@ -384,13 +401,14 @@ pub async fn commit_in_transaction<const N: usize>(
         } else {
             raw
         };
-        let amount = oteryn_gameplay_characters::hunting_experience::hunting_experience(
+        let amount = oteryn_gameplay_characters::hunting_experience::hunting_experience_at_rate(
             share,
             modifiers.prey_percent,
             modifiers.xp_boost_percent,
             modifiers.stamina_minutes,
             member.premium,
             modifiers.level,
+            event_xp_rate,
         )
         .map_err(|_| CharacterProgressionError::InvalidInput)?;
         let mut request = member.request;
@@ -409,7 +427,7 @@ pub async fn commit_in_transaction<const N: usize>(
                     member.party_id,
                     member.party_revision,
                     member.shared,
-                    cake_applied,
+                    (cake_applied, event_xp_rate),
                 )),
             )
             .await??;
@@ -442,7 +460,7 @@ fn hunting_binding(
     party_id: Option<[u8; 16]>,
     party_revision: Option<u64>,
     shared: bool,
-    cake_applied: bool,
+    (cake_applied, event_xp_rate): (bool, u32),
 ) -> [u8; 32] {
     let mut binding = Vec::new();
     binding.extend_from_slice(death);
@@ -462,6 +480,10 @@ fn hunting_binding(
     }
     if cake_applied {
         binding.extend_from_slice(b"cake-world-bonus");
+    }
+    if event_xp_rate != oteryn_gameplay_foundation::scheduled_events::NEUTRAL_RATE {
+        binding.extend_from_slice(b"scheduled-xp-rate");
+        binding.extend_from_slice(&event_xp_rate.to_be_bytes());
     }
     Sha256::digest(binding).into()
 }

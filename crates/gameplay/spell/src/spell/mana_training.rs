@@ -6,6 +6,7 @@ use crate::durability::character_build::{
     DurableBuildState, MAX_BUILD_PROGRESS,
 };
 
+use oteryn_gameplay_foundation::scheduled_events::{current_rates, scale_gain};
 use oteryn_gameplay_progression::hit_training::{HitTrainingCounters, SkillFamily};
 
 pub use crate::content::training_formula::{CompiledTrainingFormula, TrainingError};
@@ -118,17 +119,17 @@ impl LiveManaTraining {
     }
     pub fn prepare_paid_cast(
         &self,
-        paid_mana: u32,
+        training_mana: u64,
         now: u64,
         formula: &CompiledTrainingFormula,
         occurrence: BuildOccurrence,
     ) -> Result<TrainingStage, TrainingError> {
-        self.prepare_delta(paid_mana, now, formula, occurrence, false, false)
+        self.prepare_delta(training_mana, now, formula, occurrence, false, false)
     }
     /// `with_skills`: a checkpoint also banks the pending skill tries; a cast banks mana only.
     fn prepare_delta(
         &self,
-        paid_mana: u32,
+        training_mana: u64,
         now: u64,
         formula: &CompiledTrainingFormula,
         occurrence: BuildOccurrence,
@@ -141,7 +142,7 @@ impl LiveManaTraining {
         let mut live = self.clone();
         live.pending_mana = live
             .pending_mana
-            .saturating_add(u64::from(paid_mana))
+            .saturating_add(training_mana)
             .min(MAX_BUILD_PROGRESS);
         live.last_cast_micros = Some(now);
         let skills_pending = live.pending_skills.iter().any(|tries| *tries > 0);
@@ -283,6 +284,46 @@ mod tests {
     fn seed() -> DurableBuildState {
         DurableBuildState::new("druid", (0, 0), [(10, 0); 7]).unwrap()
     }
+    #[test]
+    fn paid_cast_and_weapon_shot_bank_the_scheduled_magic_gain() {
+        use super::super::cast::{CharacterCastFacts, PlayerSpellState};
+        use oteryn_gameplay_foundation::scheduled_events::{content_schedule, test_clock};
+
+        const START: i64 = 1_788_508_800;
+        let formula = formula();
+        let mut before = PlayerSpellState::new(
+            CharacterCastFacts {
+                vocation: super::super::Vocation::Druid,
+                level: 10,
+                magic_level: 0,
+                max_health: 150,
+                max_mana: 55,
+                max_soul: 100,
+            },
+            0,
+            0,
+        )
+        .unwrap();
+        before.enable_owned_training(&seed(), &formula).unwrap();
+        let mut paid = before.clone();
+        paid.mana -= 20;
+        paid.revision += 1;
+        let anchor = paid.payment_anchor_from(&before).unwrap();
+        for (instant, expected) in [(START - 1, 20), (START, 40)] {
+            let _clock = test_clock::set(content_schedule().clone(), instant);
+            let cast = before
+                .prepare_paid_training(&paid, &anchor, &formula, occurrence(), 1)
+                .unwrap()
+                .qualified_preview(&paid)
+                .unwrap();
+            let shot = before.after_weapon_shot(20, 1).unwrap();
+            for after in [cast, shot] {
+                assert_eq!(after.vitals().mana, 35);
+                assert_eq!(after.training.unwrap().pending_mana(), expected);
+            }
+        }
+    }
+
     #[test]
     fn live_cost_does_not_write_until_advance_or_sixty_second_checkpoint() {
         let f = formula();
@@ -778,8 +819,9 @@ impl super::cast::PlayerSpellState {
             return Err(TrainingError::InvalidBuild);
         }
         let current = self.training.as_ref().ok_or(TrainingError::InvalidBuild)?;
+        let training_mana = scale_gain(u64::from(source_training_mana), current_rates().skill);
         let (live_after, durable) =
-            match current.prepare_paid_cast(source_training_mana, now, formula, occurrence)? {
+            match current.prepare_paid_cast(training_mana, now, formula, occurrence)? {
                 TrainingStage::Live(live) => (Some(live), None),
                 TrainingStage::Durable(prepared) => (None, Some(prepared)),
             };
@@ -1033,7 +1075,7 @@ impl super::cast::PlayerSpellState {
             }
             training.pending_mana = training
                 .pending_mana
-                .saturating_add(u64::from(mana))
+                .saturating_add(scale_gain(u64::from(mana), current_rates().skill))
                 .min(MAX_BUILD_PROGRESS);
             training.checkpoint_started_micros.get_or_insert(now);
             training.last_cast_micros = Some(now);
@@ -1256,6 +1298,8 @@ mod enchanting_tests {
     use super::super::cast::{CharacterCastFacts, PlayerSpellState};
     #[test]
     fn gem_enchanting_live_cost_scaled_and_refused_without_mutation() -> Result<(), &'static str> {
+        use oteryn_gameplay_foundation::scheduled_events::{content_schedule, test_clock};
+        let _clock = test_clock::set(content_schedule().clone(), 1_704_067_200);
         let mut state = PlayerSpellState::new(
             CharacterCastFacts {
                 vocation: super::super::Vocation::Druid,

@@ -106,24 +106,29 @@ fn market_postgres_expiry_clears_pending_match() -> TestResult {
 
 #[test]
 fn market_offer_expires_after_thirty_days() -> TestResult {
-    personal_expiry(false)
+    personal_expiry(false, false)
 }
 
 #[test]
 fn market_offer_expiry_replays_once() -> TestResult {
-    personal_expiry(true)
+    personal_expiry(true, false)
 }
 
-fn personal_expiry(replay: bool) -> TestResult {
+#[test]
+fn market_history_materializes_all_three_due_offers_on_first_read() -> TestResult {
+    personal_expiry(true, true)
+}
+
+fn personal_expiry(replay: bool, three_offers: bool) -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(move || personal_expiry_scenario(replay).map_err(|error| error.to_string()))?
+        .spawn(move || personal_expiry_scenario(replay, three_offers).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "personal market expiry scenario panicked")??;
     Ok(())
 }
 
-fn personal_expiry_scenario(replay: bool) -> TestResult {
+fn personal_expiry_scenario(replay: bool, three_offers: bool) -> TestResult {
     use crate::durability::market::{EndState, LIFETIME_US, OfferState};
     use crate::foundation::GameSessionId;
 
@@ -181,6 +186,17 @@ fn personal_expiry_scenario(replay: bool) -> TestResult {
             .bind(item.as_slice()).bind(id(42).as_slice()).bind(id(201).as_slice()).execute(&mut *seed).await?;
         sqlx::query("INSERT INTO game_item_market_escrow_locations VALUES (encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,1)")
             .bind(item.as_slice()).bind(id(42).as_slice()).bind(offer.as_slice()).execute(&mut *seed).await?;
+        let additional = [id(192), id(193)];
+        if three_offers {
+            for additional_offer in additional {
+                sqlx::query("INSERT INTO game_market_offers(offer_id,world_id,definition_key,definition_revision,side,account_id,character_id,piece_price,amount,remaining,created_at_us,expires_at_us,state,escrow_gold,held_credit_gold,inbox_reservation)
+                    SELECT encode($1,'hex')::uuid,world_id,definition_key,definition_revision,1,account_id,character_id,1,1,1,created_at_us,expires_at_us,1,1,0,1
+                    FROM game_market_offers WHERE offer_id=encode($2,'hex')::uuid")
+                    .bind(additional_offer.as_slice()).bind(offer.as_slice()).execute(&mut *seed).await?;
+            }
+            sqlx::query("UPDATE game_character_inbox_counters SET market_reserved=3 WHERE character_id=encode($1,'hex')::uuid")
+                .bind(id(41).as_slice()).execute(&mut *seed).await?;
+        }
         seed.commit().await?;
 
         let request = MarketRequest {
@@ -208,8 +224,16 @@ fn personal_expiry_scenario(replay: bool) -> TestResult {
                 "an expired sell offer was visible while its book was busy"
             );
         }
+        let started = std::time::Instant::now();
         let first = read().await?;
-        if replay {
+        if three_offers {
+            assert_eq!(first.len(), 3);
+            for id in [offer, additional[0], additional[1]] {
+                assert!(first.iter().any(|(row, amount)|
+                    row.id.as_bytes() == &id && row.state == OfferState::Ended(EndState::Expired) && *amount == Some(1)));
+            }
+            eprintln!("Market history PostgreSQL first read returned three expiries in {:?}", started.elapsed());
+        } else if replay {
             assert_eq!(
                 first.len(),
                 1,
