@@ -13,6 +13,17 @@ pub fn target_rule(spell: &SpellDefinition) -> AllowedTargets {
     }
 }
 
+/// Admit a player reference for ordinary damage runes. The combat owner checks PvP legality.
+pub fn selects_player_for_damage(spell: &SpellDefinition) -> bool {
+    spell.aggressive
+        && spell.needs_target
+        && matches!(spell.carrier, Carrier::Rune { .. })
+        && !has_world_geometry(spell)
+        && matches!(&spell.execution, Execution::Effects(effects)
+            if !effects.is_empty()
+                && effects.iter().all(|effect| matches!(effect, SpellEffect::Damage { .. })))
+}
+
 /// Rune families implemented by the admitted USE adapter. Geometry, source Item
 /// policy, World policy and payment remain qualified by the existing cast owner.
 pub fn direct_rune(spell: &SpellDefinition) -> bool {
@@ -57,7 +68,8 @@ pub fn direct_rune(spell: &SpellDefinition) -> bool {
         }
         (
             Carrier::Rune {
-                item: 3174 | 17512, ..
+                item: 3174 | 3179 | 17512,
+                ..
             },
             Execution::Effects(effects),
         ) => {
@@ -157,6 +169,12 @@ mod tests {
         assert!(!rule.allows(&target));
         target.creature = target.caster;
         assert!(rule.allows(&target));
+    }
+
+    #[test]
+    fn stalagmite_is_admitted_as_a_direct_rune() {
+        let spell = test_source("candidate:spell/rune/stalagmite_rune");
+        assert!(direct_rune(&spell));
     }
 
     #[test]

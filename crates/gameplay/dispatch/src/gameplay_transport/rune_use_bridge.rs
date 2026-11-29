@@ -19,6 +19,7 @@ use super::item_view::{ItemKey, SessionItemView};
 use super::world_spatial::SessionVisibility;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef};
 use crate::spell::SpellDefinition;
+use oteryn_gameplay_spell_rules::dispatch_plans::rune_use::selects_player_for_damage;
 use oteryn_protocol_oteryn::actor_spell::{
     SpellCastDisposition, SpellCastIntent, SpellTarget, SpellTargetPosition,
 };
@@ -172,6 +173,7 @@ fn target(
         spell.carrier,
         crate::spell::Carrier::Rune { item: 3152, .. }
     );
+    let damage_to_player = selects_player_for_damage(spell);
     let entity = |a: ExactActorRef| {
         entities
             .creatures
@@ -185,7 +187,8 @@ fn target(
                 (matches!(
                     spell.carrier,
                     crate::spell::Carrier::Rune { item: 3165, .. }
-                ) || (intense_healing && a == actor))
+                ) || (intense_healing && a == actor)
+                    || (damage_to_player && a != actor))
                     .then(|| entities.players.iter().find(|p| p.actor == a))
                     .flatten()
                     .map(|p| EntityRef {
@@ -399,7 +402,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 && !matches!(
                     spell.carrier,
                     crate::spell::Carrier::Rune {
-                        item: 3152 | 3165 | 3174 | 3177 | 3178 | 3188 | 3197 | 17512,
+                        item: 3152 | 3165 | 3174 | 3177 | 3178 | 3179 | 3188 | 3197 | 17512,
                         ..
                     }
                 )

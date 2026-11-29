@@ -1,6 +1,86 @@
 use super::*;
 
 #[test]
+fn offensive_rune_use_preserves_the_exact_player_from_entity_and_tile() -> Result<(), String> {
+    let mut scene = crate::gameplay_transport::wire_position::test_scene::source_scene()?;
+    let spell = scene.book.rune(3179).ok_or("activated Stalagmite Rune")?;
+    let mut session = *scene.session.as_bytes();
+    session[15] ^= 1;
+    let session =
+        crate::foundation::GameSessionId::decode(&session).map_err(|e| format!("{e:?}"))?;
+    let reserved = scene
+        .runtime
+        .reserve_fresh_session(session)
+        .map_err(|e| format!("{e:?}"))?;
+    let player = scene
+        .runtime
+        .commit_fresh_session(reserved)
+        .map_err(|e| format!("{e:?}"))?;
+    scene
+        .runtime
+        .initialize_first_entry_position(player)
+        .map_err(|e| format!("{e:?}"))?;
+    let position = scene
+        .runtime
+        .read_actor_position(player)
+        .map_err(|e| format!("{e:?}"))?;
+    let at = crate::foundation::MovementLocalPosition {
+        x: position.position().x + 1,
+        ..position.position()
+    };
+    scene
+        .runtime
+        .borrow_movement_position()
+        .commit_cardinal(position, at)
+        .map_err(|e| format!("{e:?}"))?;
+    let visible = scene.runtime.visible_entities();
+    let player = visible
+        .players
+        .iter()
+        .find(|p| p.actor == player)
+        .ok_or("visible player")?;
+    let entity = EntityRef {
+        identity: player.actor.placement_identity(),
+        generation: player.generation,
+    };
+    let frame = crate::gameplay_transport::wire_position::WirePositionFrame::from_pin(
+        Some(&scene.room),
+        scene.room.movement_cells(),
+        scene.runtime.content_pin(),
+        scene.runtime.map_revision_digest(),
+    )
+    .ok_or("actual sealed Source frame")?;
+    let at = frame.project(at).ok_or("wire target")?;
+    let position = SpellTargetPosition {
+        x: at.x,
+        y: at.y,
+        floor: at.floor,
+    };
+    for (use_with, use_with_position) in [(Some(entity), None), (None, Some(position))] {
+        let original = UseIntent {
+            target: UseTarget::Item(
+                oteryn_protocol_oteryn::item_view::ItemHandle::new(1).ok_or("handle")?,
+            ),
+            use_with,
+            use_with_position,
+            use_with_map_item: None,
+        };
+        let (mapped, legacy) = target(
+            &scene.runtime,
+            scene.actor,
+            spell,
+            original,
+            scene.fence,
+            frame,
+        )
+        .map_err(|e| format!("Stalagmite USE target {use_with:?}/{use_with_position:?}: {e:?}"))?;
+        assert_eq!(mapped, SpellTarget::AttackTarget);
+        assert_eq!(legacy.creature, Some(entity));
+    }
+    Ok(())
+}
+
+#[test]
 fn srx3_source_rune_position_boundary_maps_target_and_keeps_original_use() -> Result<(), String> {
     let scene = crate::gameplay_transport::wire_position::test_scene::source_scene()?;
     assert!(scene.room.pinned_activity_source_room().is_some());

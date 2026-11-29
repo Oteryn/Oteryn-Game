@@ -69,6 +69,7 @@ pub(super) enum Case {
     IntenseHealingOwnSummon,
     ParalyzeMonster,
     ParalyzePlayer,
+    StalagmitePlayer,
     Replay,
     Protection,
     TooFar,
@@ -79,6 +80,12 @@ pub(super) enum Case {
     BeforeCommit,
     AfterCommit,
     StaleRevision,
+}
+
+impl Case {
+    fn player_target(self) -> bool {
+        matches!(self, Self::ParalyzePlayer | Self::StalagmitePlayer)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -249,26 +256,39 @@ async fn client_cast(
             .await?;
             send_use(client, first_id, &intent, Expected::Replay).await?;
         }
-        Case::ParalyzeMonster | Case::ParalyzePlayer => {
-            if case == Case::ParalyzePlayer {
+        Case::ParalyzeMonster | Case::ParalyzePlayer | Case::StalagmitePlayer => {
+            let mut command_id = first_id;
+            if case == Case::StalagmitePlayer {
+                send_use(
+                    client,
+                    command_id,
+                    &intent,
+                    Expected::Result(UseDisposition::TargetIllegal),
+                )
+                .await?;
+                command_id += 1;
+            }
+            if case.player_target() {
                 let mut modes = oteryn_protocol_oteryn::pvp_expert::ExpertFightModes::default();
                 modes.modes.secure = false;
                 modes.expert = oteryn_protocol_oteryn::pvp_expert::ExpertMode::RedFist;
                 assert_eq!(
                     owner
-                        .set_expert_fight_modes(actor, session, first_id, modes)
+                        .set_expert_fight_modes(actor, session, command_id, modes)
                         .await.map_err(debug)?,
                     oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
                 );
             }
             send_use(
                 client,
-                first_id,
+                command_id,
                 &intent,
                 Expected::Result(UseDisposition::Committed),
             )
             .await?;
-            super::paralyze_rune_fixtures::assert_paralyzed(owner, victim, case).await?;
+            if case != Case::StalagmitePlayer {
+                super::paralyze_rune_fixtures::assert_paralyzed(owner, victim, case).await?;
+            }
         }
         Case::Replay => {
             let bad = UseIntent {
@@ -537,12 +557,15 @@ async fn serve_cast(
 pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
     let trained_caster = matches!(
         case,
-        Case::ParalyzeMonster | Case::ParalyzePlayer | Case::IntenseHealingOwnSummon
+        Case::ParalyzeMonster
+            | Case::ParalyzePlayer
+            | Case::IntenseHealingOwnSummon
+            | Case::StalagmitePlayer
     );
     let harness =
         Harness::create_with_admission_seed(admin, "rune_bridge", !trained_caster, false).await?;
     prepare_current_session(&harness).await?;
-    if case == Case::ParalyzePlayer {
+    if case.player_target() {
         harness.seed_pvp_target().await?;
         super::appearance_change_postgres_fixtures::observer_visibility_tests::admit(&harness).await?;
     }
@@ -643,7 +666,7 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
         runtime
             .initialize_first_entry_position(actor)
             .map_err(debug)?;
-        if case != Case::ParalyzePlayer {
+        if !case.player_target() {
             runtime
                 .realize_native_qualification_spawn(channel_pin, target_key, target_position)
                 .map_err(debug)?;
@@ -664,7 +687,7 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
     let mut owner = dependencies.owner(&harness, &authority);
     owner.active_generation = Some(active);
     owner.rooms = SeamRooms::new(Some(&room), Some(&room));
-    if case == Case::ParalyzePlayer {
+    if case.player_target() {
         victim = Some(super::paralyze_rune_fixtures::initialize_player(&dependencies, &owner).await?);
     }
     let victim = victim.ok_or("rune target")?;
@@ -784,6 +807,8 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
         "oteryn:item.tibia.i17512"
     } else if matches!(case, Case::ParalyzeMonster | Case::ParalyzePlayer) {
         "oteryn:item.tibia.i3165"
+    } else if case == Case::StalagmitePlayer {
+        "oteryn:item.tibia.i3179"
     } else {
         "oteryn:item.tibia.i3174"
     };
@@ -814,8 +839,17 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
         drop(seal);
         return harness.cleanup().await;
     }
-    if matches!(case, Case::ParalyzeMonster | Case::ParalyzePlayer) {
-        super::paralyze_rune_fixtures::prepare_target(&owner, &harness, victim, case).await?;
+    if matches!(
+        case,
+        Case::ParalyzeMonster | Case::ParalyzePlayer | Case::StalagmitePlayer
+    ) {
+        // Reuse the already admitted opponent and Open PvP policy of the paralysis case.
+        let fixture = if case == Case::StalagmitePlayer {
+            Case::ParalyzePlayer
+        } else {
+            case
+        };
+        super::paralyze_rune_fixtures::prepare_target(&owner, &harness, victim, fixture).await?;
         tokio::time::timeout(
             std::time::Duration::from_secs(30),
             serve_cast(&owner, &harness, admitted, victim, case, None),
@@ -828,6 +862,11 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
             let harm: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_pvp_harm WHERE game_session_id=encode($1,'hex')::uuid AND damage=0")
                 .bind(id(50).as_slice()).fetch_one(&harness.pool).await?;
             assert_eq!(harm, 1, "paralysis records condition-only PvP aggression");
+        }
+        if case == Case::StalagmitePlayer {
+            let harm: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_pvp_harm WHERE game_session_id=encode($1,'hex')::uuid AND damage>0")
+                .bind(id(50).as_slice()).fetch_one(&harness.pool).await?;
+            assert_eq!(harm, 1, "only the legal cast damages the player");
         }
         drop(owner);
         drop(authority);

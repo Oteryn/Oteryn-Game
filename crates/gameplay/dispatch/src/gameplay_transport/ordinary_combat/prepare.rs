@@ -1,5 +1,6 @@
 //! Source, spatial, legality and payment phases of ordinary cast preparation.
 use super::*;
+use oteryn_gameplay_spell_rules::dispatch_plans::rune_use::selects_player_for_damage;
 
 struct SpatialPhase {
     position: MovementPositionSnapshot,
@@ -447,6 +448,7 @@ async fn prepare_spatial(
                 .map(|c| c.actor)
                 .or_else(|| {
                     (held_target_profile
+                        || selects_player_for_damage(spell)
                         || matches!(
                             spell.carrier,
                             crate::spell::Carrier::Rune { item: 3165, .. }
