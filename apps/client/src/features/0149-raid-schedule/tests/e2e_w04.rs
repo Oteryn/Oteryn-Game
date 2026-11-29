@@ -140,8 +140,11 @@ fn assert_exchange(
     }
     assert_eq!(refusal.summary, COMPLETED_BADGER_SUMMARY);
     assert_eq!(refusal.feedback, "The server refused the request");
-    assert_eq!(unchanged.feedback, "Raid schedule updated");
-    assert_eq!(unchanged.summary, COMPLETED_BADGER_SUMMARY);
+    if unchanged.feedback != "Raid schedule updated"
+        || unchanged.summary != COMPLETED_BADGER_SUMMARY
+    {
+        return Err(format!("unexpected display after refusal: {}", unchanged.feedback).into());
+    }
 
     let [fresh] = replay_queries([restored])?;
     assert_eq!(fresh.feedback, "Raid schedule updated");
