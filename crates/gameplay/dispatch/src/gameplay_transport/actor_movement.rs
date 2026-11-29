@@ -157,15 +157,19 @@ fn duration_onto(
         .ok_or(MovementError::NotQualified)
 }
 
-fn bundle_duration_onto(
-    proof: &crate::map::floor::BundleStepProof<'_>,
+pub(in crate::gameplay_transport) fn bundle_duration_onto(
+    ground_speed: u16,
     speed: Option<u16>,
     direction: CardinalStep,
 ) -> Result<Duration, MovementError> {
-    use crate::movement::speed::SERVER_BEAT_MS;
+    use crate::movement::speed::{SERVER_BEAT_MS, StepSpeedTable};
+    let duration = speed
+        .and_then(|speed| StepSpeedTable::embedded()?.step_duration(speed, ground_speed))
+        .and_then(|duration| duration.checked_mul(direction.duration_multiplier()))
+        .ok_or(MovementError::NotQualified)?;
     // A very fast actor on low-speed ground can truncate to zero in the table.
     let minimum = Duration::from_millis(SERVER_BEAT_MS) * direction.duration_multiplier();
-    Ok(duration_onto(proof, proof.destination(), speed, direction)?.max(minimum))
+    Ok(duration.max(minimum))
 }
 
 /// A player without spell state: SPEED-1's level term until a progression owner supplies it,
@@ -320,7 +324,7 @@ pub(in crate::gameplay_transport) fn prewalk_forecast(
             if proof.destination() != onto {
                 return 0;
             }
-            bundle_duration_onto(&proof, speed, direction)
+            bundle_duration_onto(proof.ground_speed(cell(onto)), speed, direction)
         } else if source {
             let Ok(proof) = crate::movement::source_floor_change::prepare_source_step(
                 runtime, cells, actor, session, expected, direction,
@@ -644,7 +648,7 @@ fn bundle_step(
     if blocking.blocks(cell(onto)) {
         return Err(MovementError::Blocked);
     }
-    let duration = bundle_duration_onto(&proof, speed, direction)?;
+    let duration = bundle_duration_onto(proof.ground_speed(cell(onto)), speed, direction)?;
     runtime
         .commit_source_step(proof)
         .map(|snapshot| (snapshot, duration))
@@ -888,13 +892,36 @@ mod tests {
         ExactActorRef,
         GameSessionId,
     ) {
+        bundle_owner_at(
+            fixture,
+            crate::map::overlay::TilePos {
+                x: 0,
+                y: 0,
+                floor: -8,
+            },
+        )
+    }
+
+    fn bundle_owner_at(
+        fixture: fn() -> (Vec<u8>, crate::map::BundlePins),
+        start: crate::map::overlay::TilePos,
+    ) -> (
+        ChannelRuntimeV1,
+        ChannelSpellStates,
+        NativeEntryMovementCells,
+        ExactActorRef,
+        GameSessionId,
+    ) {
         use crate::map::boot::tests::{floor_items, floor_pins};
         let world = WorldId::decode(&id(1)).unwrap();
         let channel = ChannelId::decode(&id(2)).unwrap();
         let room = crate::content::qualify_native_entry_room(world).unwrap();
         let (bytes, load) = fixture();
-        let booted =
-            crate::map::boot::boot(&bytes, &floor_pins(load), world, channel, floor_items).unwrap();
+        let pins = crate::map::boot::BootPins {
+            start,
+            ..floor_pins(load)
+        };
+        let booted = crate::map::boot::boot(&bytes, &pins, world, channel, floor_items).unwrap();
         let cells = booted.movement_cells(room.movement_cells()).unwrap();
         let pin = ChannelContentPin::from_activation(
             world,
@@ -903,7 +930,11 @@ mod tests {
             room.compiled().client_digest(),
             booted.frame_binding_digest(world),
             booted.map_revision_digest(),
-            (0, 0, 8),
+            (
+                i32::from(start.x),
+                i32::from(start.y),
+                -i16::from(start.floor),
+            ),
         );
         let mut runtime = ChannelRuntimeV1::from_committed_assignment(
             world,
@@ -1253,6 +1284,243 @@ mod tests {
     #[test]
     fn bundle_steps_publish_nonzero_wait_and_motion_durations() -> Result<(), MovementError> {
         assert_bundle_pacing(&[100, 150, 0, 1])
+    }
+
+    fn assert_callback_pacing(
+        start: crate::map::overlay::TilePos,
+        direction: CardinalStep,
+        from_speed: u16,
+        appearance: u16,
+        ground_speed: u16,
+        wait_ms: u32,
+    ) -> Result<(), MovementError> {
+        use crate::content::native_cell_lookup::NativeMovementCollisionIndex;
+        use crate::gameplay_transport::{
+            bundle_world_map, item_view::SessionItemView, world_map::MapUpdate,
+            world_spatial::moved_step_wait_ms,
+        };
+        use crate::map::{
+            boot::BundleCollisionIndexExt,
+            view::{MapFacts, placement_key},
+        };
+        use oteryn_protocol_oteryn::world_map::decode_world_map_snapshot;
+
+        let (mut runtime, mut states, cells, actor, session) =
+            bundle_owner_at(crate::map::boot::tests::pacing_bundle, start);
+        let NativeMovementCollisionIndex::Bundle(index) = cells.index() else {
+            panic!("bundle fixture");
+        };
+        let map = index.map();
+        let (dx, dy) = if direction == CardinalStep::East {
+            (1, 0)
+        } else {
+            (0, 1)
+        };
+        let onto = crate::map::overlay::TilePos {
+            x: start.x + dx,
+            y: start.y + dy,
+            ..start
+        };
+        let key = placement_key(onto, 0).expect("ground key");
+        let tile = map
+            .overlay
+            .base()
+            .tile(onto.x, onto.y, onto.floor)
+            .expect("ground");
+        assert_eq!(tile.stored_ground_speed(), from_speed);
+        if appearance == 12113 {
+            let before = map
+                .facts
+                .base_entry(onto, 0, tile.ids()[0])
+                .expect("base ground");
+            let after = map
+                .facts
+                .movement_item_facts(appearance)
+                .expect("endcap ground");
+            assert!(
+                map.facts
+                    .install_cake_bridge_state(key, 1, before, Some(after))
+            );
+        } else {
+            assert!(map.facts.transform_movement_item(key, appearance));
+        }
+        assert_eq!(baseline_speed(&runtime, actor, session, 0), Some(110));
+        let (landed, duration) = step_in_channel(
+            &mut runtime,
+            &mut states,
+            &cells,
+            actor,
+            session,
+            0,
+            direction,
+            &std::collections::BTreeSet::new(),
+            None,
+        )?;
+        assert_eq!(
+            (landed.position().x, landed.position().y),
+            (i32::from(onto.x), i32::from(onto.y))
+        );
+        let mut items = SessionItemView::resume(Default::default()).with_map_view();
+        let Some(MapUpdate::Snapshot(snapshot)) = bundle_world_map(
+            &mut runtime,
+            &cells,
+            actor,
+            &mut Default::default(),
+            &mut items,
+        )
+        .expect("bundle view")
+        .expect("view update") else {
+            panic!("map snapshot");
+        };
+        let view = decode_world_map_snapshot(&snapshot.payload).expect("domain 17");
+        let tile = view
+            .tiles
+            .iter()
+            .find(|tile| tile.position == view.header.origin)
+            .expect("landing");
+        assert_eq!(tile.items[0].appearance_id, appearance);
+        assert_eq!(
+            (moved_step_wait_ms(Some(duration)), tile.ground_speed),
+            (wait_ms, ground_speed)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn q_m01d_vortex_restored_ground_paces_step_and_map() -> Result<(), MovementError> {
+        use crate::map::overlay::TilePos;
+        assert_callback_pacing(
+            TilePos {
+                x: 0,
+                y: 0,
+                floor: -8,
+            },
+            CardinalStep::South,
+            100,
+            23049,
+            150,
+            550,
+        )
+    }
+
+    #[test]
+    fn q_m01d_white_marble_paces_step_and_map() -> Result<(), MovementError> {
+        use crate::map::overlay::TilePos;
+        assert_callback_pacing(
+            TilePos {
+                x: 0,
+                y: 1,
+                floor: -8,
+            },
+            CardinalStep::East,
+            150,
+            409,
+            100,
+            400,
+        )
+    }
+
+    #[test]
+    fn q_m01d_cake_endcap_paces_step_and_map() -> Result<(), MovementError> {
+        use crate::map::overlay::TilePos;
+        assert_callback_pacing(
+            TilePos {
+                x: 33299,
+                y: 32052,
+                floor: -7,
+            },
+            CardinalStep::East,
+            0,
+            12113,
+            100,
+            400,
+        )
+    }
+
+    #[test]
+    fn q_m01d_blocked_feroxa_ground_keeps_zero_minimap_speed() {
+        use crate::content::{
+            feroxa_source_maps::FeroxaSourceMaps, native_cell_lookup::NativeMovementCollisionIndex,
+        };
+        use crate::gameplay_transport::{
+            item_view::SessionItemView,
+            world_map::{MapViewSource, SessionMapView},
+            world_spatial::ActorPosition,
+        };
+        use crate::map::{
+            boot::BundleCollisionIndexExt, facts::FeroxaPhaseTile, overlay::TilePos,
+            view::EntryFacts,
+        };
+        use oteryn_protocol_oteryn::world_map::{MapDefinition, decode_world_map_snapshot};
+        use oteryn_world_bundle::bundle::TerrainKind;
+
+        let (_, _, cells, _, _) = bundle_owner();
+        let NativeMovementCollisionIndex::Bundle(index) = cells.index() else {
+            panic!("bundle fixture");
+        };
+        let map = index.map();
+        let maps = FeroxaSourceMaps::embedded().expect("Feroxa capture");
+        let phase = maps.due(u64::MAX).expect("final phase");
+        let pos = TilePos {
+            x: 33415,
+            y: 31538,
+            floor: -11,
+        };
+        let source = phase
+            .tiles
+            .iter()
+            .find(|tile| (tile.0, tile.1, tile.2) == (pos.x, pos.y, 11))
+            .expect("phase tile");
+        assert_eq!(source.4, [1128]);
+        let spell = maps.spell_tile(source).expect("phase spell facts");
+        assert!(spell.flags().block_solid);
+        assert_eq!(spell.ground_speed(), Some(0));
+        assert!(map.publish_feroxa_phase(
+            id(5),
+            phase.phase,
+            maps.capture_digest(),
+            vec![FeroxaPhaseTile {
+                position: pos,
+                entries: vec![EntryFacts {
+                    definition: MapDefinition::Terrain(std::num::NonZeroU32::MIN),
+                    appearance_id: 1128,
+                    terrain_kind: Some(TerrainKind::Ground),
+                    blocks_projectile: spell.flags().block_projectile,
+                    pickupable: false,
+                    bound: false,
+                    count: 1,
+                    sub_type: 0,
+                }],
+                spell,
+                no_logout: false,
+                teleport: None,
+            },]
+        ));
+        let mut items = SessionItemView::resume(Default::default()).with_map_view();
+        let snapshot = SessionMapView::default()
+            .snapshot(
+                &mut items,
+                &MapViewSource {
+                    overlay: &map.overlay,
+                    facts: &map.facts.pinned(),
+                    content_generation: [1; 32],
+                    reset_epoch: 0,
+                },
+                ActorPosition {
+                    x: i32::from(pos.x),
+                    y: i32::from(pos.y),
+                    floor: i16::from(pos.floor),
+                },
+            )
+            .expect("phase snapshot");
+        let view = decode_world_map_snapshot(&snapshot.payload).expect("domain 17");
+        let tile = view
+            .tiles
+            .iter()
+            .find(|tile| tile.position == view.header.origin)
+            .expect("phase ground");
+        assert_eq!(tile.items[0].appearance_id, 1128);
+        assert_eq!(tile.ground_speed, 0);
     }
 
     #[test]

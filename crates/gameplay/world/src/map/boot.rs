@@ -19,7 +19,7 @@ use crate::content::{
     NativeEntryMovementCells,
 };
 use crate::foundation::{ChannelId, RuntimeScopeRefV1, WorldId};
-use crate::movement::speed::{DEFAULT_GROUND_SPEED, GroundSpeedSource};
+use crate::movement::speed::GroundSpeedSource;
 use oteryn_gameplay_content::content::{ProjectV2SpawnEligibility, ProjectV2SpawnPeriod};
 use oteryn_gameplay_entities::carrier::ActivationSpawnPoint;
 use oteryn_world_bundle::bundle;
@@ -864,25 +864,13 @@ impl GroundSpeedSource for BundleMap {
 }
 
 impl BundleMap {
-    // Match domain 17: active phase ground takes precedence over the base tile.
     fn ground_speed_at(&self, pos: TilePos) -> u16 {
-        use super::view::MapFacts;
-        let stored = match self.facts.phase_tile(pos) {
-            Ok(Some(tile)) => tile.ground_speed,
-            Ok(None) => self
-                .overlay
-                .base()
-                .tile(pos.x, pos.y, pos.floor)
-                .map_or(0, |tile| tile.stored_ground_speed()),
-            Err(_) => 0,
-        };
-        // The step proof qualifies collision separately. Missing pacing data must not
-        // refuse a walkable destination.
-        if stored == 0 {
-            DEFAULT_GROUND_SPEED
-        } else {
-            stored
-        }
+        super::view::ground_speed(self.overlay.base(), &self.facts, pos).unwrap_or(0)
+    }
+
+    /// House snapshots read the authored ground under their own custody.
+    pub fn house_ground_speed(&self, pos: TilePos) -> u16 {
+        super::view::ground_speed(self.overlay.base(), &self.facts.base_only(), pos).unwrap_or(0)
     }
 
     fn bind_phase_owner(self) -> Result<Arc<Self>, BootRefusal> {
@@ -1719,7 +1707,7 @@ pub mod tests {
         for tiles in [&mut lower, &mut upper] {
             tiles.sort_by_key(|tile| (tile.y, tile.x));
         }
-        let sectors = [
+        let mut sectors = vec![
             Sector {
                 floor: -8,
                 sx: 0,
@@ -1733,6 +1721,39 @@ pub mod tests {
                 tiles: upper,
             },
         ];
+        if pacing {
+            let vortex = "oteryn:terrain.tibia.i23049";
+            let id = crate::content::static_surface_definition_id(vortex).expect("vortex id");
+            let mut vortex = terrain(vortex, id);
+            vortex.terrain.as_mut().expect("terrain").blocks_projectile = Some(false);
+            let mut endcap = item("oteryn:item.tibia.i12113", 4);
+            let mut marble = terrain("oteryn:terrain.tibia.i408", 8);
+            marble.terrain.as_mut().expect("terrain").ground_speed = Some(100);
+            endcap.terrain = marble.terrain;
+            manifest.palette.extend([vortex, endcap, marble]);
+            manifest.world.max_x = 33306;
+            manifest.world.max_y = 32803;
+            sectors.extend([
+                Sector {
+                    floor: -7,
+                    sx: 33300 / 32,
+                    sy: 32052 / 32,
+                    tiles: vec![tile(33299, 32052, &[0]), tile(33300, 32052, &[6])],
+                },
+                Sector {
+                    floor: -7,
+                    sx: 32306 / 32,
+                    sy: 32802 / 32,
+                    tiles: (32306..=32307)
+                        .map(|x| Tile {
+                            house: 1,
+                            ..tile(x, 32802, &[10])
+                        })
+                        .collect(),
+                },
+            ]);
+            sectors.sort_by_key(|sector| (sector.floor, sector.sy, sector.sx));
+        }
         let bytes =
             bundle::write(&manifest, &sectors, &Default::default()).expect("written bundle");
         let digest = bundle::read(&bytes).expect("read bundle").digest;
@@ -1754,6 +1775,7 @@ pub mod tests {
             "oteryn:item.tibia.i100" => (2, Some(true)),
             "oteryn:item.tibia.i1947" => (3, Some(false)),
             "oteryn:item.tibia.i37001" => (4, Some(false)),
+            "oteryn:item.tibia.i12113" => (5, Some(false)),
             _ => return None,
         };
         Some(ItemDefinition {

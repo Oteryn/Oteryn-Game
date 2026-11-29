@@ -825,6 +825,20 @@ fn house_step_duration(
     speed: u16,
     direction: CardinalStep,
 ) -> Option<Duration> {
+    use crate::content::{
+        bundle_spell_tiles::tile_pos, native_cell_lookup::NativeMovementCollisionIndex,
+    };
+    use crate::map::boot::BundleCollisionIndexExt;
+
+    if let NativeMovementCollisionIndex::Bundle(index) = cells.index() {
+        let pos = tile_pos(cell(destination))?;
+        return crate::gameplay_transport::actor_spell::actor_movement::bundle_duration_onto(
+            index.map().house_ground_speed(pos),
+            Some(speed),
+            direction,
+        )
+        .ok();
+    }
     if crate::movement::source_floor_change::is_source_profile(cells) {
         crate::movement::speed::player_directional_step_duration(
             &QualifiedCellGroundSpeed { cells },
@@ -861,5 +875,91 @@ fn review1_house_diagonal_pacing_applies_multiplier_once() -> Result<(), String>
     let diagonal =
         house_step_duration(cells, destination, 220, CardinalStep::NorthEast).ok_or("diagonal")?;
     assert_eq!(Some(diagonal), cardinal.checked_mul(3));
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn q_m01d_house_step_uses_the_published_ground_speed() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::content::native_cell_lookup::NativeMovementCollisionIndex;
+    use crate::gameplay_transport::{
+        item_view::SessionItemView,
+        world_map::{MapUpdate, MapViewSource, SessionMapView},
+        world_spatial::{ActorPosition, moved_step_wait_ms},
+    };
+    use crate::map::{
+        boot::{self, BundleCollisionIndexExt},
+        overlay::TilePos,
+    };
+    use oteryn_protocol_oteryn::world_map::decode_world_map_snapshot;
+    let id = [1, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, 16];
+    let world = crate::foundation::WorldId::decode(&id).map_err(|_| "world")?;
+    let channel = crate::foundation::ChannelId::decode(&id).map_err(|_| "channel")?;
+    let room = crate::content::qualify_native_entry_room(world).map_err(|_| "entry room")?;
+    let (bytes, pins) = boot::tests::pacing_bundle();
+    let start = TilePos {
+        x: 32306,
+        y: 32802,
+        floor: -7,
+    };
+    let pins = boot::BootPins {
+        start,
+        ..boot::tests::floor_pins(pins)
+    };
+    let bundle = boot::boot(&bytes, &pins, world, channel, boot::tests::floor_items)?;
+    let cells = bundle
+        .movement_cells(room.movement_cells())
+        .map_err(|_| "cells")?;
+    let NativeMovementCollisionIndex::Bundle(index) = cells.index() else {
+        return Err("bundle collision".into());
+    };
+    let map = index.map();
+    let origin = MovementLocalPosition {
+        x: i32::from(start.x),
+        y: i32::from(start.y),
+        floor: 7,
+    };
+    let direction = CardinalStep::East;
+    let (onto, _) = resolve_destination(
+        &cells,
+        origin,
+        direction,
+        &BTreeSet::new(),
+        &BTreeMap::new(),
+    )
+    .map_err(|_| "house destination")?;
+    assert_eq!(onto.x, origin.x + 1);
+    let mut items = SessionItemView::resume(Default::default()).with_map_view();
+    let source = MapViewSource {
+        overlay: &map.overlay,
+        facts: &map.facts.base_only(),
+        content_generation: [1; 32],
+        reset_epoch: 0,
+    };
+    let Some(MapUpdate::Snapshot(snapshot)) = SessionMapView::default()
+        .update_house(
+            &mut items,
+            &source,
+            ActorPosition {
+                x: onto.x,
+                y: onto.y,
+                floor: -onto.floor,
+            },
+            &[],
+        )
+        .map_err(|_| "house view")?
+    else {
+        return Err("house snapshot".into());
+    };
+    let view = decode_world_map_snapshot(&snapshot.payload).map_err(|_| "decode house snapshot")?;
+    let tile = view
+        .tiles
+        .iter()
+        .find(|tile| tile.position == view.header.origin)
+        .ok_or("house tile")?;
+    assert_eq!(tile.items[0].appearance_id, 408);
+    assert_eq!(tile.ground_speed, 100);
+    let duration = house_step_duration(&cells, onto, 110, direction).ok_or("house duration")?;
+    assert_eq!(moved_step_wait_ms(Some(duration)), 400);
     Ok(())
 }

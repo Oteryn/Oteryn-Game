@@ -288,7 +288,11 @@ impl CallbackStates {
         )
     }
 
-    pub(super) fn phase_composition(&self, pos: TilePos) -> Option<view::ComposedTile> {
+    pub(super) fn phase_composition(
+        &self,
+        pos: TilePos,
+        facts: &BundleFacts,
+    ) -> Option<view::ComposedTile> {
         let tile = self.feroxa_phase.as_ref()?.tiles.get(&pos)?;
         let entries = tile
             .entries
@@ -315,10 +319,29 @@ impl CallbackStates {
                 })
             })
             .collect();
+        let ground_speed = tile
+            .entries
+            .iter()
+            .enumerate()
+            .find(|(_, entry)| entry.terrain_kind == Some(TerrainKind::Ground))
+            .and_then(|(ordinal, entry)| {
+                Some((placement_key(pos, u8::try_from(ordinal).ok()?)?, entry))
+            })
+            .map_or(0, |(key, entry)| {
+                facts.projected_ground_speed(
+                    self,
+                    key,
+                    (
+                        !tile.spell.flags().block_solid,
+                        tile.spell.ground_speed().unwrap_or(0),
+                    ),
+                    Some(*entry),
+                )
+            });
         Some(view::ComposedTile {
             pos,
             entries,
-            ground_speed: tile.spell.ground_speed().unwrap_or(0),
+            ground_speed,
         })
     }
 

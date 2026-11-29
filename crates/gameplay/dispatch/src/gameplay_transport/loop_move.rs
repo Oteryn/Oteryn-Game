@@ -564,6 +564,9 @@ impl<F: MapFacts> MapFacts for LoopGroundFacts<'_, F> {
                 .base_ground_pushable(pos, ordinal, id, depths, definition)
     }
 
+    fn base_ground_speed(&self, pos: TilePos, tile: crate::map::TileView<'_>) -> u16 {
+        self.inner.base_ground_speed(pos, tile)
+    }
     fn phase_tile(&self, pos: TilePos) -> Result<Option<view::ComposedTile>, view::ViewError> {
         self.inner.phase_tile(pos)
     }

@@ -1002,6 +1002,7 @@ fn the_view_sends_the_stored_ground_speed() {
         .tile(ACTOR.x, ACTOR.y, ACTOR.floor)
         .expect("base tile")
         .stored_ground_speed();
+    assert_eq!(stored, 220);
     fixture.join(ACTOR);
     assert_eq!(
         fixture.client_tile(ACTOR).expect("tile").ground_speed,

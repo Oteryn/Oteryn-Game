@@ -28,7 +28,7 @@ use super::door::{self, DoorBook, DoorStates, PaletteDoor};
 use super::floor::palette_mask;
 use super::overlay::{AddedItem, EntryId, TilePos, pickup};
 use super::view::{self, EntryFacts, MapFacts, placement_key};
-use super::{LoadError, palette_appearance};
+use super::{LoadError, TileView, palette_appearance};
 use oteryn_protocol_oteryn::world_map::{MAX_BASE_ORDINAL, MapDefinition};
 use oteryn_world_bundle::bundle::{Family, Manifest, PaletteEntry, Sector, TerrainKind};
 use oteryn_world_bundle::sector::Attrs;
@@ -152,6 +152,7 @@ struct PaletteFacts {
     family: Family,
     id: u32,
     facts: EntryFacts,
+    ground_speed: Option<u16>,
     solid: bool,
     door: PaletteDoor,
 }
@@ -502,23 +503,79 @@ impl BundleFacts {
         {
             return Some(*blocked);
         }
+        self.override_palette(after)
+            .map(|entry| entry.facts.terrain_kind == Some(TerrainKind::Wall) || entry.solid)
+    }
+
+    fn override_palette(&self, after: EntryFacts) -> Option<&PaletteFacts> {
         let reference = match after.definition {
             MapDefinition::Item(reference) | MapDefinition::Terrain(reference) => reference,
         };
-        if let Some(index) = self.unique_index(reference.get() - 1)
-            && self.palette.get(index as usize).is_some_and(|entry| {
-                entry.facts.definition == after.definition
-                    && entry.facts.appearance_id == after.appearance_id
-            })
-        {
-            return Some(self.blocks(index));
-        }
-        let mut entries = self.palette.iter().enumerate().filter(|(_, entry)| {
+        let matches = |entry: &&PaletteFacts| {
             entry.facts.definition == after.definition
                 && entry.facts.appearance_id == after.appearance_id
-        });
-        let (index, _) = entries.next()?;
-        entries.next().is_none().then(|| self.blocks(index as u32))
+        };
+        if let Some(entry) = self
+            .unique_index(reference.get() - 1)
+            .and_then(|index| self.palette.get(index as usize))
+            .filter(matches)
+        {
+            return Some(entry);
+        }
+        let mut entries = self.palette.iter().filter(matches);
+        let entry = entries.next()?;
+        entries.next().is_none().then_some(entry)
+    }
+
+    fn projected_base_ground_speed(
+        &self,
+        callbacks: &CallbackStates,
+        pos: TilePos,
+        tile: TileView<'_>,
+    ) -> u16 {
+        let Some((ordinal, _)) = tile.ground() else {
+            return 0;
+        };
+        placement_key(pos, ordinal).map_or(0, |key| {
+            // The callback collision owner retains authored walkability unless it publishes
+            // an explicit passability change for this ground placement.
+            let walkable = callbacks
+                .passable
+                .get(&key)
+                .copied()
+                .unwrap_or(tile.walkable());
+            self.projected_ground_speed(
+                callbacks,
+                key,
+                (walkable, tile.stored_ground_speed()),
+                None,
+            )
+        })
+    }
+
+    fn projected_ground_speed(
+        &self,
+        callbacks: &CallbackStates,
+        key: u64,
+        authored: (bool, u16),
+        phase_ground: Option<EntryFacts>,
+    ) -> u16 {
+        if callbacks.hidden.contains(&key) {
+            return 0;
+        }
+        let (walkable, stored) = authored;
+        let stored = match callbacks.changed.get(&key) {
+            Some((_, after)) if Some(*after) != phase_ground => {
+                if after.terrain_kind != Some(TerrainKind::Ground) {
+                    return 0;
+                }
+                self.override_palette(*after)
+                    .and_then(|entry| entry.ground_speed)
+                    .unwrap_or(0)
+            }
+            _ => stored,
+        };
+        view::effective_ground_speed(walkable, stored)
     }
 
     /// Records the placements, house tiles and doors of one sector of `manifest`, and adds to
@@ -1281,7 +1338,12 @@ fn palette_facts(
         let closed = super::door_registry::closed_of(appearance).unwrap_or(appearance);
         door = palette_door(&entry.key, appearance, closed, item);
     }
+    let ground_speed = entry
+        .terrain
+        .filter(|terrain| terrain.kind == TerrainKind::Ground)
+        .and_then(|terrain| terrain.ground_speed);
     Ok(PaletteFacts {
+        ground_speed,
         static_surface: static_surface.is_some(),
         family: entry.family,
         id: entry.id,
@@ -1408,12 +1470,17 @@ impl MapFacts for BundleFacts {
         self.empty_amphora_pushable(pos, ordinal, id, depths, definition)
     }
 
+    fn base_ground_speed(&self, pos: TilePos, tile: TileView<'_>) -> u16 {
+        self.callbacks.lock().map_or(0, |callbacks| {
+            self.projected_base_ground_speed(&callbacks, pos, tile)
+        })
+    }
     fn phase_tile(&self, pos: TilePos) -> Result<Option<view::ComposedTile>, view::ViewError> {
         Ok(self
             .callbacks
             .lock()
             .map_err(|_| view::ViewError::MissingFacts)?
-            .phase_composition(pos))
+            .phase_composition(pos, self))
     }
     fn movement_item(&self, id: u64) -> Option<(TilePos, EntryId)> {
         self.callbacks.lock().ok()?.movement_item(id)
@@ -1506,12 +1573,17 @@ impl MapFacts for PinnedFacts<'_> {
             .empty_amphora_pushable(pos, ordinal, id, depths, definition)
     }
 
+    fn base_ground_speed(&self, pos: TilePos, tile: TileView<'_>) -> u16 {
+        self.callbacks.as_ref().map_or(0, |callbacks| {
+            self.facts.projected_base_ground_speed(callbacks, pos, tile)
+        })
+    }
     fn phase_tile(&self, pos: TilePos) -> Result<Option<view::ComposedTile>, view::ViewError> {
         Ok(self
             .callbacks
             .as_ref()
             .ok_or(view::ViewError::MissingFacts)?
-            .phase_composition(pos))
+            .phase_composition(pos, self.facts))
     }
     fn movement_item(&self, id: u64) -> Option<(TilePos, EntryId)> {
         self.callbacks.as_ref()?.movement_item(id)
@@ -2100,6 +2172,7 @@ mod tests {
                 family: Family::Item,
                 id: 0,
                 facts: before,
+                ground_speed: None,
                 solid: false,
                 door: PaletteDoor::No,
             });

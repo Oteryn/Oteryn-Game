@@ -25,6 +25,7 @@ fn w19_house_base_facts_exclude_channel_door_rotation_and_callback_overrides() {
         family: Family::Item,
         id: 17,
         facts: before,
+        ground_speed: None,
         solid: false,
         door: PaletteDoor::No,
     });

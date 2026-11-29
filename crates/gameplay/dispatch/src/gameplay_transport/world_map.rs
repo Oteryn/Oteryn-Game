@@ -40,7 +40,6 @@ use crate::map::overlay::{ChannelOverlay, TileOverlayView, TilePos};
 use crate::map::view::{
     self, ComposedEntry, EntrySource, MapEntryKey, MapFacts, RoofFacts, ViewError, WindowLayout,
 };
-use crate::movement::speed::DEFAULT_GROUND_SPEED;
 use oteryn_gameplay_world::map_view_diff::{Planned, SentView, encode};
 use oteryn_protocol_oteryn::item_view::ItemMoveOutcome;
 use oteryn_protocol_oteryn::world_map::{
@@ -53,7 +52,6 @@ use oteryn_protocol_oteryn::world_map::{
     MAX_DELTA_ENTRIES, WorldMapViewDelta, in_window, tile_order,
 };
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
-use oteryn_world_bundle::bundle::TerrainKind;
 
 /// What a map view reads: the Channel overlay over its base, the per-entry facts, and the
 /// binding of the view.
@@ -347,29 +345,8 @@ fn plan_with_house<F: MapFacts>(
         };
         let overlay = overlays.as_ref().and_then(|tiles| tiles[index]);
         let start = pool.len();
-        let stored =
+        let ground_speed =
             view::compose_into(source.overlay.base(), overlay, source.facts, pos, &mut pool)?;
-        // Use the same fallback for walkable base ground and projected ground without
-        // waypoints. Keep unchanged, explicitly blocked zero-speed ground off the minimap.
-        let ground_speed = if stored == 0
-            && pool[start..].iter().any(|entry| {
-                entry.facts.terrain_kind == Some(TerrainKind::Ground)
-                    && match entry.source {
-                        EntrySource::Base { placement_key, .. } => {
-                            source.facts.object_revision(placement_key) != 0
-                                || source
-                                    .overlay
-                                    .base()
-                                    .tile(pos.x, pos.y, pos.floor)
-                                    .is_some_and(|tile| tile.walkable())
-                        }
-                        _ => false,
-                    }
-            }) {
-            DEFAULT_GROUND_SPEED
-        } else {
-            stored
-        };
         append_house(pos, &mut pool);
         *slot = Slot {
             start,

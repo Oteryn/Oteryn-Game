@@ -17,6 +17,9 @@ pub(in crate::gameplay_transport) struct DecoratedFacts<'a, F> {
 }
 
 impl<F: MapFacts> MapFacts for DecoratedFacts<'_, F> {
+    fn base_ground_speed(&self, pos: TilePos, tile: crate::map::TileView<'_>) -> u16 {
+        self.base.base_ground_speed(pos, tile)
+    }
     fn phase_tile(&self, pos: TilePos) -> Result<Option<view::ComposedTile>, view::ViewError> {
         self.base.phase_tile(pos)
     }
@@ -64,6 +67,9 @@ pub(super) struct Facts<'a, F>(pub &'a F);
 impl<F: MapFacts> MapFacts for Facts<'_, F> {
     fn phase_tile(&self, pos: TilePos) -> Result<Option<view::ComposedTile>, view::ViewError> {
         self.0.phase_tile(pos)
+    }
+    fn base_ground_speed(&self, pos: TilePos, tile: crate::map::TileView<'_>) -> u16 {
+        self.0.base_ground_speed(pos, tile)
     }
     // The default movement_item/movement_items methods are deliberately empty.
     // Those items belong to the Channel callback owner, even at the same coordinates.
