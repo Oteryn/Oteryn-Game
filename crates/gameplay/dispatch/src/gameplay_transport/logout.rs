@@ -522,9 +522,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let step = {
                 let mut progress = ReleaseProgress::for_logout(self.root, command_id, channel_switch);
                 let step = loop {
-                    let step = self
-                        .release_attempt(&admitted, &store, release, &mut hold, &mut progress)
-                        .await;
+                    let attempt = Box::pin(self.release_attempt(
+                        &admitted, &store, release, &mut hold, &mut progress,
+                    ));
+                    let step = LogoutFenceWait::attempt(&mut fence_wait, attempt).await;
                     let Err(stage) = step else {
                         break step;
                     };
