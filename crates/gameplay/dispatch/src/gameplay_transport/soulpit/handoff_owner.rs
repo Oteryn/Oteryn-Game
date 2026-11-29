@@ -126,8 +126,15 @@ impl NativeSoulpitHandoff {
             let page = admission
                 .root
                 .with_background_operation(async {
-                    let read = owner
-                        .active_soulpits(admission.character, admission.holder, world, after)
+                    // Discovery must yield the holder on SQL contention even when there are no rooms.
+                    let read = admission
+                        .root
+                        .with_periodic_lock_budget(owner.active_soulpits(
+                            admission.character,
+                            admission.holder,
+                            world,
+                            after,
+                        ))
                         .await;
                     holder_busy = matches!(read, Err(DurabilityError::RootUnavailable));
                     let Some(bindings) = owner_read(read)? else {
