@@ -703,7 +703,10 @@ pub(super) async fn grant_trader_precondition(clients: &SeamClients<'_>) -> Test
         .map_err(|error| format!("W05c quest catalogue: {error:?}"))?;
     let hash = lowered.catalogue().definition_hash(&rule.quest)
         .ok_or("W05c Travelling Trader definition absent")?;
+    let track = lowered.catalogue().track(&rule.track)
+        .ok_or("W05c Travelling Trader stage absent")?;
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let mut tx = db.begin().await?;
     let inserted: i64 = sqlx::query_scalar(
         "WITH root AS (
              UPDATE game_character_roots AS c SET character_revision=c.character_revision+1
@@ -714,12 +717,37 @@ pub(super) async fn grant_trader_precondition(clients: &SeamClients<'_>) -> Test
                    WHERE s.character_id=c.character_id AND s.world_id=c.world_id AND s.session_state<>3
                )
              RETURNING c.character_id, c.character_revision
+         ), progression AS (
+             UPDATE game_character_progression_state AS p
+             SET character_revision=root.character_revision
+             FROM root WHERE p.character_id=root.character_id
+               AND p.character_revision=root.character_revision-1
+             RETURNING p.*
+         ), receipt AS (
+             INSERT INTO game_character_quest_receipts (
+                 character_id,cause_kind,cause_id,cause_ordinal,transition_key,quest_key,
+                 request_binding,pinned_content_revision,definition_hash,completes,
+                 track_keys,values_before,values_after,
+                 original_character_revision,committed_character_revision,
+                 level_before,level_after,experience_before,experience_after,
+                 profile_revision,ruleset_revision,content_revision,simulation_revision,
+                 evidence_revision,declaration_revision,policy_revision,reward_revision,committed_at
+             )
+             SELECT character_id,'command',uuidv7(),1,'oteryn:quest-transition/fixture/w05c-shop',
+                    $4,convert_to('w05c-shop-precondition','UTF8'),$3,$5,true,
+                    ARRAY[$6::text],ARRAY[$8::bigint],ARRAY[$7::bigint],
+                    character_revision-1,character_revision,level,level,total_experience,total_experience,
+                    profile_revision,ruleset_revision,content_revision,simulation_revision,
+                    evidence_revision,declaration_revision,policy_revision,reward_revision,
+                    floor(extract(epoch FROM statement_timestamp())*1000)::bigint
+             FROM progression RETURNING character_id,committed_character_revision
          ), completion AS (
              INSERT INTO game_character_quest_states
                  (character_id,quest_key,pinned_content_revision,definition_hash,
                   started_character_revision,completed_character_revision,committed_character_revision)
-             SELECT character_id,$4,$3,$5,character_revision,character_revision,character_revision
-             FROM root RETURNING character_id,committed_character_revision
+             SELECT character_id,$4,$3,$5,committed_character_revision,
+                    committed_character_revision,committed_character_revision
+             FROM receipt RETURNING character_id,committed_character_revision
          ), stage AS (
              INSERT INTO game_character_quest_tracks
                  (character_id,track_key,quest_key,value,committed_character_revision)
@@ -734,9 +762,14 @@ pub(super) async fn grant_trader_precondition(clients: &SeamClients<'_>) -> Test
     .bind(&rule.quest)
     .bind(&rule.track)
     .bind(rule.minimum)
-    .fetch_one(&mut db)
+    .bind(track.initial)
+    .fetch_one(&mut *tx)
     .await?;
-    if inserted != 1 || !recognized_trader(clients).await? {
+    if inserted != 1 {
+        return Err("W05c shop precondition requires exactly one offline Character".into());
+    }
+    tx.commit().await?;
+    if !recognized_trader(clients).await? {
         return Err("W05c shop precondition requires one offline character with completed trader quest".into());
     }
     evidence(&format!("W05c_FIXTURE step=eligible-shop-precondition quest={} stage={}", rule.quest, rule.minimum));
