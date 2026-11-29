@@ -621,6 +621,19 @@ fn inspect_approach_events(
     )
 }
 
+fn actors_on_tile(client: &DevClientSession, expected: TilePos) -> Vec<EntityRef> {
+    client
+        .world_entities()
+        .into_iter()
+        .flat_map(|entities| entities.others())
+        .filter(|entry| {
+            matches!(entry.kind, EntityKind::Player | EntityKind::Npc | EntityKind::Creature)
+                && tile(entry.position).is_ok_and(|at| at == expected)
+        })
+        .map(|entry| entry.entity)
+        .collect()
+}
+
 fn watch_offer(offers: &[npc::NpcOffer], watch: u32) -> TestResult<(usize, &npc::NpcOffer)> {
     let mut matches = offers.iter().enumerate().filter(|(_, offer)| {
         offer.side == npc::NpcTradeSide::Buy && offer.item_definition_ref == watch
@@ -756,11 +769,46 @@ async fn buy_watch(
         path.len()
     ));
     inspect_approach_events(client, &before, expected_seller, home, &npc_state, false)?;
+    let mut from = here;
     for direction in path {
-        let from = tile(client.world_spatial().actor_position)?;
+        let observed = tile(client.world_spatial().actor_position)?;
+        if observed != from {
+            return Err(format!("step=walk departed planned route from {from:?} to {observed:?}").into());
+        }
         let expected = destination_with_teleports(world, from, direction, false)
             .ok_or("step=walk observed=missing-planned-landing")?;
-        let step_wait_ms = harness_support::route_step(client, direction, expected).await?;
+        // A live actor may cross this route. Wait for its publication before sending
+        // the one asserted STEP. An actual Blocked reply always fails.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        let mut observed = std::collections::BTreeSet::new();
+        loop {
+            inspect_approach_events(client, &before, expected_seller, home, &npc_state, false)?;
+            let occupants = actors_on_tile(client, expected);
+            let stationary = tile(client.world_spatial().actor_position)? == from;
+            if !stationary {
+                return Err(format!("step=walk left planned origin {from:?} before STEP").into());
+            }
+            if occupants.is_empty() {
+                break;
+            }
+            for entity in occupants {
+                let occupant = harness_support::route_occupant(stationary, [entity])?;
+                if observed.insert(occupant) {
+                    evidence(&format!(
+                        "G09_ROUTE_OCCUPIED tile={expected:?} occupant={occupant:?} server_sequence={}",
+                        client.last_server_sequence()
+                    ));
+                }
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return Err(format!("step=walk planned tile {expected:?} stayed occupied by {observed:?}").into());
+            }
+            client.service_liveness(Duration::from_millis(50)).await?;
+        }
+        let step_wait_ms = harness_support::route_step(client, direction, expected).await.map_err(|error| {
+            verdict::context(format!("step=walk observed_occupants={:?}", actors_on_tile(client, expected)), error)
+        })?;
+        from = expected;
         verdict::Harness::global().progress("walk");
         inspect_approach_events(client, &before, expected_seller, home, &npc_state, false)?;
         if step_wait_ms != 0 {
