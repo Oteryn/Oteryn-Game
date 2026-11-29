@@ -196,9 +196,17 @@ pub(in super::super) fn editor(
         );
         commands.entity(form).add_child(editor);
     }
+    let warning = commands
+        .spawn((
+            Preview::PriceWarning,
+            source::text("", source::font(skin.font.clone(), false)),
+        ))
+        .insert(TextColor(Color::srgb(1., 0.3, 0.3)))
+        .id();
+    commands.entity(parent).add_child(warning);
     let summary = commands
         .spawn((
-            Summary,
+            Preview::Summary,
             source::text(
                 if sell { "Sell offer" } else { "Buy offer" },
                 source::font(skin.font.clone(), false),
