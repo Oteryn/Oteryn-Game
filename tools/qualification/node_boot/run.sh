@@ -1143,6 +1143,25 @@ stage_rows() { grep -oE "e2e_all scenario=[^ ]+ status=$2( |$)" "$1" | sed -E 's
 # Row ids listed in the known-failure file (first field, comments skipped); a missing file lists none.
 known_rows() { [[ -f $1 ]] && grep -vE '^[[:space:]]*(#|$)' "$1" | awk '{print $1}' || true; }
 
+row_capture_directory() {
+  local requested=$1
+  if [[ -z "$requested" ]]; then
+    mktemp -d "$WORK/row-captures.XXXXXX"
+    return
+  fi
+  local entry
+  if [[ ! -d "$requested" || -L "$requested" ]]; then
+    fail "row capture destination must be an empty directory" >&2
+    return 1
+  fi
+  entry="$(find "$requested" -mindepth 1 -maxdepth 1 -print -quit)" || return 1
+  if [[ -n "$entry" ]]; then
+    fail "row capture destination was already used" >&2
+    return 1
+  fi
+  printf '%s\n' "$requested"
+}
+
 stage() { # name prerequisite... -- function
   local name=$1; shift
   local prerequisites=()
@@ -1598,6 +1617,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   (
     cd "$test_dir"
     env "${NODE_GAMEPLAY_ENV[@]}" "${test_env[@]}" \
+      NODE_BOOT_ASSERTED_LOGOUT_LOG="${node_log:-}" \
       NODE_BOOT_SPELL_MANIFEST="$staged_manifest" \
       NODE_BOOT_CONTROL_SOCKET="$BASE/run/control.sock" \
       NODE_BOOT_ADDRESS="127.0.0.1:${NODE_BOOT_GAME_PORT:-17181}" \
@@ -1912,7 +1932,7 @@ fi
 seam_stage_name=seam_stages
 [[ "$NODE_BOOT_SPELLS" != 1 ]] || seam_stage_name=spell_scenarios
 if s15b_client_selected; then
-  OTERYN_S15B_CAPTURE_DIR="$(mktemp -d "$WORK/s15b-capture.XXXXXX")" \
+  OTERYN_S15B_CAPTURE_DIR="$(row_capture_directory "${OTERYN_S15B_CAPTURE_DIR:-}")" \
     || fail "S15b capture directory creation"
   export OTERYN_S15B_CAPTURE_DIR
 fi

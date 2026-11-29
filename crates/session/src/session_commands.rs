@@ -335,6 +335,22 @@ impl<S: SessionStream> Session<S> {
         self.poison_on_error(outcome)
     }
 
+    /// Finish the accepted terminal exchange, including the TLS shutdown.
+    pub async fn drain_through_logout(
+        &mut self,
+        outcome: LogoutOutcome,
+    ) -> Result<(), SessionError> {
+        if outcome.status != CommandStatus::Accepted
+            || outcome.result != Some(LogoutResult::Accepted)
+            || outcome.result_server_sequence != self.last_server_sequence
+        {
+            return Err(SessionError::Io(std::io::Error::other(
+                "logout drain requires the accepted terminal reply",
+            )));
+        }
+        self.expect_logout_transport_end(self.deadline).await
+    }
+
     async fn exchange_logout(&mut self) -> Result<(LogoutOutcome, Vec<u8>), SessionError> {
         let result = self
             .send_and_read_result(
