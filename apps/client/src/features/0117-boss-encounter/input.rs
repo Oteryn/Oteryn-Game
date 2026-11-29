@@ -55,19 +55,25 @@ impl PlayLink {
         let panel = &mut mailbox.boss_encounter;
         let difficulty = &mut mailbox.boss_difficulty;
         let request_pity = difficulty.selected && difficulty.pity_selected;
-        if !panel.selected || panel.pending || (request_pity && difficulty.pending) {
+        if !panel.selected || panel.pending {
             return;
         }
         let search = panel.browser_search.clone();
         browse(panel, &search, panel.browser_category, previous);
 
         let key = &panel.fields[0];
-        if request_pity && boss_maximum(key).is_some() {
+        if request_pity
+            && !difficulty.open
+            && !difficulty.pending
+            && (difficulty.context.is_none() || difficulty.browsing)
+            && boss_maximum(key).is_some()
+        {
             // Catalogue rows identify the creature; Open expects the boss room key.
             difficulty.boss_key = key
                 .strip_prefix("oteryn:creature.")
                 .map_or_else(|| key.clone(), |name| format!("oteryn:boss.{name}"));
             send_difficulty(difficulty, &self.commands, Open);
+            difficulty.browsing = difficulty.pending;
         }
     }
 

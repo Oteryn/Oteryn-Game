@@ -5,29 +5,34 @@ impl PlayLink {
     }
 }
 
-pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail::view::form::Form {
+pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::view::form::Form {
     use crate::play::feature_0115_mail::view::form::Form;
+    let mailbox = lock(&link.mailbox);
+    let buttons: &[_] = if mailbox.properties.timed_item.open
+        && other_repair_target(&mailbox).is_some()
+    {
+        &["Inspect", "Use"]
+    } else {
+        &["Inspect", "Use", "Repair"]
+    };
     Form {
         title: "Timed items",
         labels: &["Item handle", "Expected revision"],
-        buttons: &["Inspect", "Use", "Repair"],
+        buttons,
         snapshot: |mailbox| {
             let panel = &mailbox.properties.timed_item;
             let mut text = oteryn_client_ui::timed_item::panel_text(panel);
             if panel.open && panel.selected && super::input::repair_npc(mailbox).is_some() {
-                let offer = if panel.fields[0].is_empty() {
-                    "Choose Timed item from the worn soft boots' item menu."
-                } else {
-                    "Repair worn soft boots with Aldo for 10,000 gold."
-                };
+                let offer = repair_selection_error(mailbox)
+                    .unwrap_or_else(|| "Repair worn soft boots with Aldo for 10,000 gold.".into());
                 text.push_str("\r\n");
-                text.push_str(offer);
+                text.push_str(&offer);
             }
             (panel.open, panel.pending, panel.fields.to_vec(), text)
         },
         set_open: |mailbox, value| mailbox.properties.timed_item.open = value,
         submit: |mailbox, commands, action, values| {
-            let panel = &mut mailbox.properties.timed_item;
+            let panel = &mailbox.properties.timed_item;
             if panel.pending {
                 return;
             }
@@ -40,16 +45,41 @@ pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail:
             };
             if intent == Intent::Repair {
                 if values.as_slice() != panel.fields || panel.fields[0].is_empty() {
-                    panel.feedback = "Select the worn soft boots again from the item menu".into();
+                    mailbox.properties.timed_item.feedback =
+                        "Select the worn soft boots again from the item menu".into();
+                    return;
+                }
+                if let Some(message) = repair_selection_error(mailbox) {
+                    mailbox.properties.timed_item.feedback = message;
                     return;
                 }
             } else {
                 for (index, value) in values.into_iter().enumerate() {
-                    super::input::edit(panel, index, value);
+                    super::input::edit(&mut mailbox.properties.timed_item, index, value);
                 }
             }
             super::input::submit(mailbox, commands, intent);
         },
+    }
+}
+
+fn other_repair_target(mailbox: &crate::play::mailbox::Mailbox) -> Option<oteryn_session::ItemHandle> {
+    let target = &mailbox.properties.timed_item.fields[0];
+    super::input::preferred_repair_target(mailbox, target)
+        .filter(|&preferred| target.trim().parse() != Ok(preferred))
+}
+
+fn repair_selection_error(mailbox: &crate::play::mailbox::Mailbox) -> Option<String> {
+    let target = &mailbox.properties.timed_item.fields[0];
+    let preferred = super::input::preferred_repair_target(mailbox, target);
+    match preferred {
+        Some(preferred) if target.trim().parse() != Ok(preferred) => Some(format!(
+            "Aldo repairs the first matching pair in your main backpack. Choose Timed item on item {preferred}."
+        )),
+        Some(_) => None,
+        None => Some(
+            "Choose Timed item from the worn soft boots' item menu in your main backpack.".into(),
+        ),
     }
 }
 

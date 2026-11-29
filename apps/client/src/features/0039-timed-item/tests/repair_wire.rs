@@ -57,7 +57,11 @@ pub(super) fn conversation() -> npc_service::NpcConversation {
     }
 }
 
-async fn join(server: &mut tokio::io::DuplexStream) -> Result<(), Error> {
+pub(super) fn newest_boots() -> Result<ItemHandle, Error> {
+    ItemHandle::new(8).ok_or_else(|| "newest worn boots handle".into())
+}
+
+async fn join(server: &mut tokio::io::DuplexStream, two_pairs: bool) -> Result<(), Error> {
     let _bootstrap = read_frame(server).await?;
     write_frame(
         server,
@@ -109,9 +113,13 @@ async fn join(server: &mut tokio::io::DuplexStream) -> Result<(), Error> {
             sub_type: 0,
         })
     };
+    let mut entries = vec![item(boots()?, 6530)?];
+    if two_pairs {
+        entries.insert(0, item(newest_boots()?, 6530)?);
+    }
     let inventory = item_view::encode_character_inventory(&item_view::CharacterInventory {
         main_backpack: Some(item(ItemHandle::new(1).ok_or("backpack handle")?, 1)?),
-        entries: vec![item(boots()?, 6530)?],
+        entries,
         equipment: Vec::new(),
     })
     .checked()?;
@@ -166,8 +174,12 @@ async fn join(server: &mut tokio::io::DuplexStream) -> Result<(), Error> {
     Ok(())
 }
 
-pub(super) async fn peer(mut server: tokio::io::DuplexStream) -> Result<(), Error> {
-    join(&mut server).await?;
+pub(super) async fn peer(
+    mut server: tokio::io::DuplexStream,
+    expired_revision: u64,
+    two_pairs: bool,
+) -> Result<(), Error> {
+    join(&mut server, two_pairs).await?;
     let frame = read_frame(&mut server).await?;
     let envelope = wire::decode_wire_envelope(&frame)?;
     let command = envelope.client_command(1)?;
@@ -207,28 +219,57 @@ pub(super) async fn peer(mut server: tokio::io::DuplexStream) -> Result<(), Erro
     let inspected = timed::TimedItemResult::refused(timed::TimedDisposition::Rejected);
     let repaired = timed::TimedItemResult {
         disposition: timed::TimedDisposition::Ok,
-        revision: WORN_REVISION + 1,
+        revision: expired_revision + 1,
         charges: None,
         remaining_ms: Some(14_400_000),
         retired: false,
         fee_gold: 10_000,
     };
-    for (sequence, action, npc, status, result) in [
-        (
-            4,
+    let mut exchanges = vec![(
+        4,
+        boots()?,
+        0,
+        timed::TimedAction::Inspect,
+        None,
+        CommandStatus::Rejected,
+        inspected,
+    )];
+    if two_pairs {
+        exchanges.push((
+            5,
+            newest_boots()?,
+            0,
             timed::TimedAction::Inspect,
             None,
             CommandStatus::Rejected,
             inspected,
-        ),
-        (
+        ));
+    }
+    if expired_revision != 0 {
+        exchanges.push((
             5,
+            boots()?,
+            0,
             timed::TimedAction::Repair,
             Some(ALDO),
-            CommandStatus::Accepted,
-            repaired,
-        ),
-    ] {
+            CommandStatus::Rejected,
+            timed::TimedItemResult {
+                revision: expired_revision,
+                ..timed::TimedItemResult::refused(timed::TimedDisposition::Stale)
+            },
+        ));
+    }
+    let selected = if two_pairs { newest_boots()? } else { boots()? };
+    exchanges.push((
+        5 + u64::from(expired_revision != 0 || two_pairs),
+        selected,
+        expired_revision,
+        timed::TimedAction::Repair,
+        Some(ALDO),
+        CommandStatus::Accepted,
+        repaired,
+    ));
+    for (sequence, target, expected_revision, action, npc, status, result) in exchanges {
         let frame = read_frame(&mut server).await?;
         let envelope = wire::decode_wire_envelope(&frame)?;
         let command = envelope.client_command(1)?;
@@ -237,8 +278,8 @@ pub(super) async fn peer(mut server: tokio::io::DuplexStream) -> Result<(), Erro
             timed::decode_timed_item_intent(command.payload).checked()?,
             timed::TimedItemIntent {
                 action,
-                target: boots()?,
-                expected_revision: WORN_REVISION,
+                target,
+                expected_revision,
                 npc
             },
         );
@@ -249,7 +290,12 @@ pub(super) async fn peer(mut server: tokio::io::DuplexStream) -> Result<(), Erro
                 sequence,
                 command.command_id,
                 status,
-                &timed::encode_timed_item_result(result).checked()?,
+                &if result.disposition == timed::TimedDisposition::Stale {
+                    // Native peer bytes, including the existing revision field.
+                    vec![8, 3, 16, u8::try_from(expired_revision)?, 40, 0, 48, 0]
+                } else {
+                    timed::encode_timed_item_result(result).checked()?
+                },
             )?,
         )
         .await?;

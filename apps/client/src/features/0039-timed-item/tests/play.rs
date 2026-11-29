@@ -360,17 +360,32 @@ mod repair_wire;
 
 #[test]
 fn repair_from_aldo_conversation_uses_live_npc_identity() -> Result<(), Error> {
+    repair_from_aldo(0, false)
+}
+
+#[test]
+fn timed_item_menu_retries_expired_boots_once_with_the_server_revision() -> Result<(), Error> {
+    repair_from_aldo(4, false)
+}
+
+#[test]
+fn timed_item_menu_offers_the_newest_worn_pair_for_repair() -> Result<(), Error> {
+    repair_from_aldo(0, true)
+}
+
+fn repair_from_aldo(expired_revision: u64, two_pairs: bool) -> Result<(), Error> {
     use crate::play::FeatureForm;
     use oteryn_session::{Admission, CharacterId, Session};
 
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(|| {
+        .spawn(move || {
             let runtime = oteryn_client_runtime::ClientRuntime::new().checked()?;
             runtime
                 .block_on(async {
                     let (client, server) = tokio::io::duplex(64 * 1024);
-                    let peer = tokio::spawn(repair_wire::peer(server));
+                    let peer =
+                        tokio::spawn(repair_wire::peer(server, expired_revision, two_pairs));
                     let session = Session::admit(
                         client,
                         Admission {
@@ -414,7 +429,20 @@ fn repair_from_aldo_conversation_uses_live_npc_identity() -> Result<(), Error> {
                         .inventory_panel()
                         .selected_item()
                         .ok_or("selected worn boots")?;
-                    link.timed_item_inspect(boots.handle);
+                    let inspect_from_menu = |target| -> Result<(), Error> {
+                        #[cfg(bevy_shell)]
+                        PlayLink {
+                            owns_session: false,
+                            commands: link.commands.clone(),
+                            mailbox: Arc::clone(&link.mailbox),
+                        }
+                        .click_bevy_timed_item(target)
+                        .checked()?;
+                        #[cfg(not(bevy_shell))]
+                        link.timed_item_inspect(target);
+                        Ok(())
+                    };
+                    inspect_from_menu(boots.handle)?;
                     ready(&link).await?;
 
                     let form = FeatureForm::all()
@@ -426,6 +454,14 @@ fn repair_from_aldo_conversation_uses_live_npc_identity() -> Result<(), Error> {
                     assert!(shown.open);
                     assert_eq!(shown.fields[0], boots.handle.to_string());
                     assert_eq!(shown.fields[1], repair_wire::WORN_REVISION.to_string());
+                    if two_pairs {
+                        link.feature_form_submit(form, 2, shown.fields);
+                        assert!(!link.timed_item_panel().pending);
+                        assert!(!shown.buttons.contains(&"Repair"));
+                        assert!(shown.text.contains("first matching pair"), "{}", shown.text);
+                        inspect_from_menu(repair_wire::newest_boots()?)?;
+                        ready(&link).await?;
+                    }
                     #[cfg(bevy_shell)]
                     {
                         link.feature_form_close(form);
@@ -439,6 +475,7 @@ fn repair_from_aldo_conversation_uses_live_npc_identity() -> Result<(), Error> {
                     }
                     #[cfg(not(bevy_shell))]
                     {
+                        let shown = link.feature_form_view(form);
                         let button = shown
                             .buttons
                             .iter()
@@ -450,7 +487,7 @@ fn repair_from_aldo_conversation_uses_live_npc_identity() -> Result<(), Error> {
                     let result = link.timed_item_panel();
                     assert_eq!(
                         result.fields[1],
-                        (repair_wire::WORN_REVISION + 1).to_string(),
+                        (expired_revision + 1).to_string(),
                         "Repair must use the live Aldo conversation: {}",
                         result.feedback,
                     );

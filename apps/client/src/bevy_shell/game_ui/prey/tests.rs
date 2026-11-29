@@ -521,6 +521,8 @@ fn prey_paid_reroll_warns_about_missing_gold_quote() -> TestResult {
         .as_secs()
         + 7200;
     let (mut app, mut commands) = fixture_details(5, future)?;
+    observe_server_time(&app, future - 7200)?;
+    app.update();
     assert!(
         app.world_mut()
             .query::<&Text>()
@@ -835,7 +837,8 @@ fn prey_open_confirmation_updates_when_actor_level_arrives() -> TestResult {
 #[test]
 fn prey_pending_local_deadline_still_discloses_possible_charge() -> TestResult {
     let (mut app, mut commands) = fixture_level(5, 1, true)?;
-    app.insert_resource(RerollClock(|| 0));
+    let received_at = observe_server_time(&app, 0)?;
+    app.insert_resource(RerollClock(Box::new(move || received_at)));
     app.update();
     click(&mut app, Kind::Reroll(2))?;
     app.update();
@@ -847,6 +850,56 @@ fn prey_pending_local_deadline_still_discloses_possible_charge() -> TestResult {
     );
     assert!(commands.try_recv().is_err());
     Ok(())
+}
+
+#[test]
+fn prey_clock_ahead_cannot_quote_a_nonzero_deadline_as_free() -> TestResult {
+    let (mut app, mut commands) = fixture_level(5, 100, true)?;
+    // The server's deadline is in the distant past according to this client's wall clock.
+    assert!(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_secs()
+            > 100
+    );
+    let received_at = observe_server_time(&app, 50)?;
+    app.insert_resource(RerollClock(Box::new(move || received_at)));
+    app.update();
+    click(&mut app, Kind::Reroll(2))?;
+    app.update();
+    assert!(
+        app.world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .any(|text| text.0.contains("6000 gold"))
+    );
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}
+
+fn observe_server_time(app: &App, unix_seconds: u64) -> Result<Instant, &'static str> {
+    use oteryn_client_ui::mechanics_status::{MechanicsStatus, MechanicsStatusPanel};
+    let payload = MechanicsStatus {
+        observed_unix_ms: i64::try_from(unix_seconds * 1000).map_err(|_| "server time")?,
+        dust: 0,
+        dust_limit: 100,
+        deaths: vec![],
+        timers: vec![],
+        members: vec![],
+    }
+    .encode()
+    .ok_or("mechanics observation")?;
+    let mut panel = MechanicsStatusPanel::default();
+    assert!(panel.finish(true, &payload));
+    let received_at = panel.received_at.ok_or("observation receipt")?;
+    let owner = app.world().non_send::<HostOwner>();
+    owner.play.as_ref().ok_or("play")?.link.bevy_status_fixture(
+        Default::default(),
+        Default::default(),
+        Default::default(),
+        panel,
+    );
+    Ok(received_at)
 }
 
 #[test]
@@ -883,7 +936,8 @@ fn elapsed_free_reroll_deadline_is_free() -> Result<(), reroll_wire::Error> {
                             .map(|play| play.link.prey_panel())
                             .ok_or("missing active play")
                     };
-                    app.insert_resource(RerollClock(|| DEADLINE - 1));
+                    let received_at = observe_server_time(&app, DEADLINE - 1)?;
+                    app.insert_resource(RerollClock(Box::new(move || received_at)));
                     app.update();
                     click(&mut app, Kind::Reroll(2))?;
                     app.update();
@@ -896,7 +950,9 @@ fn elapsed_free_reroll_deadline_is_free() -> Result<(), reroll_wire::Error> {
                     assert!(panel(&app)?.pending.is_none());
 
                     // Reprice the open confirmation at expiry, then reopen it past expiry.
-                    app.insert_resource(RerollClock(|| DEADLINE));
+                    app.insert_resource(RerollClock(Box::new(move || {
+                        received_at + Duration::from_secs(1)
+                    })));
                     app.update();
                     assert!(
                         texts.iter(app.world()).any(|text| {
@@ -907,7 +963,9 @@ fn elapsed_free_reroll_deadline_is_free() -> Result<(), reroll_wire::Error> {
                         "the open confirmation must be free at the deadline"
                     );
                     click(&mut app, Kind::Cancel)?;
-                    app.insert_resource(RerollClock(|| DEADLINE + 1));
+                    app.insert_resource(RerollClock(Box::new(move || {
+                        received_at + Duration::from_secs(2)
+                    })));
                     app.update();
                     click(&mut app, Kind::Reroll(2))?;
                     app.update();

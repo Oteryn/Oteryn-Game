@@ -131,11 +131,19 @@ pub fn decode_timed_item_intent(input: &[u8]) -> WireResult<TimedItemIntent> {
 }
 
 pub fn encode_timed_item_result(value: TimedItemResult) -> WireResult<Vec<u8>> {
+    let refusal_revision = match value.disposition {
+        TimedDisposition::Rejected | TimedDisposition::Stale => value.revision,
+        _ => 0,
+    };
     if value.charges.is_some_and(|n| n == 0 || n > 65_535)
         || value.remaining_ms.is_some_and(|n| n > 604_800_000)
         || ![0, 10_000].contains(&value.fee_gold)
         || (value.disposition != TimedDisposition::Ok
-            && value != TimedItemResult::refused(value.disposition))
+            && value
+                != TimedItemResult {
+                    revision: refusal_revision,
+                    ..TimedItemResult::refused(value.disposition)
+                })
     {
         return malformed();
     }
@@ -199,6 +207,27 @@ pub fn decode_timed_item_result(input: &[u8]) -> WireResult<TimedItemResult> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn timed_item_revision_refusals_keep_v1_field_order_and_layout() -> WireResult<()> {
+        for (disposition, legacy) in [
+            (TimedDisposition::Stale, [8, 3, 16, 0, 40, 0, 48, 0]),
+            (TimedDisposition::Rejected, [8, 2, 16, 0, 40, 0, 48, 0]),
+        ] {
+            let refusal = TimedItemResult::refused(disposition);
+            assert_eq!(encode_timed_item_result(refusal)?, legacy);
+            assert_eq!(decode_timed_item_result(&legacy)?, refusal);
+            let result = TimedItemResult {
+                revision: 9,
+                ..refusal
+            };
+            let mut current = legacy;
+            current[3] = 9;
+            assert_eq!(encode_timed_item_result(result)?, current);
+            assert_eq!(decode_timed_item_result(&current)?, result);
+        }
+        Ok(())
+    }
+
     #[test]
     fn timed_item_codecs_are_bounded_and_closed() -> WireResult<()> {
         for action in [TimedAction::Inspect, TimedAction::Use, TimedAction::Repair] {

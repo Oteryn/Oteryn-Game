@@ -67,8 +67,10 @@ impl Mailbox {
         self.item_forge.scope_changed();
         self.store.pending = Default::default();
         self.sanctions.pending = false;
-        self.tutorial_vocation.pending = false;
-        self.tutorial_vocation.observation = None;
+        self.tutorial_vocation = oteryn_client_ui::tutorial_vocation::VocationPanel {
+            selected: self.tutorial_vocation.selected,
+            ..Default::default()
+        };
         self.weapon_proficiency.invalidate_observation();
         self.achievements.pending = Default::default();
         self.wheel.pending = Default::default();
@@ -76,6 +78,7 @@ impl Mailbox {
         self.wheel.diagram.invalidate();
         self.exiva.pending = Default::default();
         self.mechanics_status.pending = Default::default();
+        self.mechanics_status.received_at = None;
         self.condition_status.pending = Default::default();
         self.rest_status.pending = Default::default();
         self.battle_instinct_status.pending = Default::default();
@@ -228,6 +231,8 @@ mod tests {
         mailbox.battle.pending_command = Some(crate::combat_input::CombatCommand::Stop);
         mailbox.spellbook_details.pending = Some(Default::default());
         mailbox.chat.pending = true;
+        mailbox.tutorial_vocation.selected = true;
+        mailbox.tutorial_vocation.background_poll_refused = true;
         mailbox.market.hand_pending = Some(42);
         mailbox.market.funds_pending = true;
         mailbox.market.funds = Some((10, 20));
@@ -263,6 +268,8 @@ mod tests {
         assert!(mailbox.battle.pending_command.is_none());
         assert!(mailbox.spellbook_details.pending.is_none());
         assert!(!mailbox.chat.pending);
+        assert!(mailbox.tutorial_vocation.selected);
+        assert!(mailbox.tutorial_vocation.needs_background_poll());
         assert!(mailbox.market.hand_pending.is_none());
         assert!(!mailbox.market.funds_pending);
         assert!(mailbox.market.funds.is_none());

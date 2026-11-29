@@ -33,7 +33,6 @@ fn views() -> std::result::Result<ContainerViews, Box<dyn std::error::Error>> {
     })
 }
 fn app() -> std::result::Result<Fixture, Box<dyn std::error::Error>> {
-    use bevy::asset::AssetPlugin;
     let (link, commands, outbox) = play_channel();
     PlayLink::bevy_items_fixture(
         &outbox,
@@ -42,6 +41,12 @@ fn app() -> std::result::Result<Fixture, Box<dyn std::error::Error>> {
         true,
         true,
     );
+    Ok((inventory_app(link)?, commands, outbox))
+}
+
+fn inventory_app(link: PlayLink) -> Result<App> {
+    use bevy::asset::AssetPlugin;
+
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
@@ -68,7 +73,7 @@ fn app() -> std::result::Result<Fixture, Box<dyn std::error::Error>> {
     super::super::modal::install(&mut app);
     install(&mut app);
     app.update();
-    Ok((app, commands, outbox))
+    Ok(app)
 }
 fn click(app: &mut App, name: &str) -> Result {
     let entity = app
@@ -563,6 +568,12 @@ fn item_menu(app: &mut App, handle: u64, write: bool) -> Result {
     app.world_mut().trigger(Activate { entity });
     Ok(())
 }
+impl PlayLink {
+    pub(crate) fn click_bevy_timed_item(self, target: oteryn_session::ItemHandle) -> Result {
+        item_menu(&mut inventory_app(self)?, target.get(), false)
+    }
+}
+
 fn property_form(link: &PlayLink, title: &str) -> Result<crate::play::FeatureForm> {
     crate::play::FeatureForm::all()
         .iter()

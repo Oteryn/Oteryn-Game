@@ -5,7 +5,7 @@ use crate::play::{
 };
 use oteryn_client_ui::timed_item::Intent;
 use oteryn_input_actions::NormalizedInputEvent;
-use oteryn_session::{EntityKind, EntityRef};
+use oteryn_session::{EntityKind, EntityRef, ItemHandle};
 use tokio::sync::mpsc::UnboundedSender;
 
 pub(in crate::play) fn submit(
@@ -67,6 +67,20 @@ pub(in crate::play) fn repair_npc(mailbox: &Mailbox) -> Option<EntityRef> {
             && entity.display_name.as_ref().and_then(|name| name.as_str().ok()) == Some("Aldo"))
         .then_some(target)
     })
+}
+
+/// The main backpack projection is newest first, in descending placement ordinal.
+pub(super) fn preferred_repair_target(mailbox: &Mailbox, selected: &str) -> Option<ItemHandle> {
+    let entries = &mailbox.inventory.inventory.as_ref()?.entries;
+    let handle = selected.trim().parse::<ItemHandle>().ok()?;
+    let definition = entries
+        .iter()
+        .find(|item| item.handle == handle)?
+        .item_definition_ref;
+    entries
+        .iter()
+        .find(|item| item.item_definition_ref == definition)
+        .map(|item| item.handle)
 }
 
 #[cfg(bevy_shell)]

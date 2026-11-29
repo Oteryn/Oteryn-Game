@@ -335,10 +335,11 @@ fn refused_summon_is_not_shown_as_dismissal() -> Result<(), Error> {
                             CommandStatus::Accepted,
                             vec![0],
                         ),
-                        // Older servers report both no eligible lamp and ambiguous lamp selection
-                        // as Accepted + false. The corrected route uses Rejected + the same byte.
+                        // V1 uses Accepted + false for refused summons and confirmed dismissals.
+                        // Retain coverage for the transient Rejected envelope as well.
                         (220, summon.encode(), CommandStatus::Accepted, vec![0]),
                         (220, summon.encode(), CommandStatus::Rejected, vec![0]),
+                        (220, hireling::Request::Dismiss.encode(), CommandStatus::Accepted, vec![0]),
                     ],
                 )
                 .await?;
@@ -348,7 +349,7 @@ fn refused_summon_is_not_shown_as_dismissal() -> Result<(), Error> {
                 ready(&link, &task, "initial query").await?;
                 assert_eq!(link.hireling_panel().active, Some(false));
                 link.hireling_target(7, 9, 1);
-                for phase in ["old server refusal", "server refusal"] {
+                for phase in ["V1 refusal", "Rejected refusal"] {
                     link.feature_form_submit(form, 0, Vec::new());
                     ready(&link, &task, phase).await?;
                     let shown = link.feature_form_view(form).text;
@@ -359,6 +360,11 @@ fn refused_summon_is_not_shown_as_dismissal() -> Result<(), Error> {
                     assert!(!shown.contains("dismissed"), "{phase}: {shown}");
                     assert_eq!(link.hireling_panel().active, Some(false));
                 }
+                link.feature_form_submit(form, 1, Vec::new());
+                ready(&link, &task, "confirmed dismissal").await?;
+                let shown = link.feature_form_view(form).text;
+                assert!(shown.contains("dismissed"), "{shown}");
+                assert!(!shown.contains("refused"), "{shown}");
                 drop(link);
                 stop(task).await?;
                 peer.await??;

@@ -28,12 +28,10 @@ pub(super) fn project(
         state.confirmation = None;
         state.wildcard = None;
     }
-    let now = (clock.0)();
+    let play = owner.play.as_ref();
+    let server_time = play.and_then(|play| clock.server_time(&play.link));
     let reroll_price = state.confirmation.and_then(|slot| {
-        owner
-            .play
-            .as_ref()
-            .map(|play| RerollPrice::for_slot(&panel, slot, &play.link, now))
+        play.map(|play| RerollPrice::for_slot(&panel, slot, &play.link, server_time))
     });
     let seen = (
         generation,
@@ -287,7 +285,7 @@ pub(super) fn project(
                         &mut commands,
                         &skin,
                         root,
-                        &reroll_time(slot.free_reroll_at, now),
+                        &reroll_time(slot.free_reroll_at, server_time),
                     );
                     commands
                         .entity(availability)

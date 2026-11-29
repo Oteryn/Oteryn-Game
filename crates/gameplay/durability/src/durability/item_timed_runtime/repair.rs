@@ -94,7 +94,10 @@ pub(super) async fn apply(
     }
     let revision = plan.timed_before.map_or(0, |row| row.revision);
     if revision != request.expected_revision {
-        return Ok(TimedItemResult::refused(TimedDisposition::Stale));
+        return Ok(TimedItemResult {
+            revision,
+            ..TimedItemResult::refused(TimedDisposition::Stale)
+        });
     }
     let state = |definition: &TypedDefinitionRef| OneItemStateV1 {
         item_instance_id: request.item.to_vec(),
@@ -146,8 +149,17 @@ pub(super) async fn apply(
         .bind(request.item.as_slice()).bind(revision.to_string()).bind(request.transaction_id.as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(&plan.before_definition.production_key).bind(&plan.before_definition.revision_ref).bind(&plan.after_definition.production_key).bind(&plan.after_definition.revision_ref).execute(&mut ***tx).await?;
     sqlx::query("UPDATE game_item_instances SET definition_production_key=$2,definition_revision_ref=$3,last_transaction_id=encode($4,'hex')::uuid WHERE item_instance_id=encode($1,'hex')::uuid AND lifecycle=1")
         .bind(request.item.as_slice()).bind(&plan.after_definition.production_key).bind(&plan.after_definition.revision_ref).bind(request.transaction_id.as_slice()).execute(&mut ***tx).await?;
-    sqlx::query("INSERT INTO game_item_timed_states(item_instance_id,charges,remaining_ms,deadline_at,state_revision) VALUES(encode($1,'hex')::uuid,NULL,14400000,NULL,1) ON CONFLICT(item_instance_id) DO UPDATE SET charges=NULL,remaining_ms=14400000,deadline_at=NULL,state_revision=game_item_timed_states.state_revision+1")
-        .bind(request.item.as_slice()).execute(&mut ***tx).await?;
+    if revision == 0 {
+        sqlx::query("INSERT INTO game_item_timed_states(item_instance_id,charges,remaining_ms,deadline_at,state_revision) VALUES(encode($1,'hex')::uuid,NULL,14400000,NULL,1)")
+            .bind(request.item.as_slice()).execute(&mut ***tx).await?;
+    } else {
+        // The timed row's BEFORE INSERT guard runs before ON CONFLICT could update it.
+        let updated = sqlx::query("UPDATE game_item_timed_states SET charges=NULL,remaining_ms=14400000,deadline_at=NULL,state_revision=state_revision+1 WHERE item_instance_id=encode($1,'hex')::uuid AND state_revision=$2::text::numeric")
+            .bind(request.item.as_slice()).bind(revision.to_string()).execute(&mut ***tx).await?;
+        if updated.rows_affected() != 1 {
+            return Err(TimedWriteError::NotAStoreableChange);
+        }
+    }
     Ok(TimedItemResult {
         disposition: TimedDisposition::Ok,
         revision: revision + 1,

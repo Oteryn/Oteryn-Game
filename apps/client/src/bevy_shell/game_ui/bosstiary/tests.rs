@@ -742,7 +742,47 @@ async fn check_selected_boss_pity() -> Result<(), Box<dyn std::error::Error + Se
             &wire::encode_command_result(1, 3, open.command_id, CommandStatus::Accepted, &payload)?,
         )
         .await?;
-        std::future::pending::<Result<(), Box<dyn std::error::Error + Send + Sync>>>().await
+        let first = read_frame(&mut peer).await?;
+        let first = wire::decode_wire_envelope(&first)?.client_command(1)?;
+        assert_eq!(
+            difficulty::decode_request(first.payload),
+            Ok(difficulty::Request::Preview {
+                context: HANDOFF,
+                difficulty: 3
+            }),
+        );
+        let mut prepared = reply.clone();
+        if let difficulty::Reply::Window {
+            selected_difficulty,
+            ..
+        } = &mut prepared
+        {
+            *selected_difficulty = 3;
+        }
+        let payload = difficulty::encode_reply_with_pity(&prepared, Some(&pity))
+            .map_err(|e| format!("prepared reply: {e:?}"))?;
+        write_frame(
+            &mut peer,
+            &wire::encode_command_result(
+                1,
+                4,
+                first.command_id,
+                CommandStatus::Accepted,
+                &payload,
+            )?,
+        )
+        .await?;
+        let next = read_frame(&mut peer).await?;
+        let next = wire::decode_wire_envelope(&next)?.client_command(1)?;
+        assert_eq!(
+            difficulty::decode_request(next.payload),
+            Ok(difficulty::Request::Preview {
+                context: HANDOFF,
+                difficulty: 3
+            }),
+            "browsing Next must preserve the server's prepared context",
+        );
+        Ok(())
     };
     let ui = async {
         let session = Session::admit(
@@ -817,10 +857,72 @@ async fn check_selected_boss_pity() -> Result<(), Box<dyn std::error::Error + Se
         let text = window_text(&mut app);
         assert!(text.contains("Selected boss: Ferumbras"));
         assert!(!text.contains("Bad luck"));
-        Ok(())
+        fn active_link(app: &App) -> Option<&crate::play::PlayLink> {
+            Some(&app.world().non_send::<HostOwner>().play.as_ref()?.link)
+        }
+        let form = crate::play::FeatureForm::all()
+            .iter()
+            .copied()
+            .find(|form| {
+                active_link(&app).is_some_and(|link| form.title(link) == "Boss difficulty")
+            })
+            .ok_or("boss difficulty form")?;
+        let preview = |link: &crate::play::PlayLink| {
+            let mut fields = link.feature_form_view(form).fields;
+            fields[2] = "3".into();
+            link.feature_form_submit(form, 1, fields);
+        };
+        let open_form =
+            |link: &crate::play::PlayLink| -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+                use oteryn_input_actions::{
+                    ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent,
+                };
+                assert!(link.boss_difficulty_input(&[NormalizedInputEvent::Key {
+                    code: KeyCode::new(28)?,
+                    state: ButtonState::Pressed,
+                    modifiers: Modifiers::one(Modifier::Control),
+                    repeat: false,
+                }]));
+                Ok(())
+            };
+        open_form(active_link(&app).ok_or("play link")?)?;
+        preview(active_link(&app).ok_or("play link")?);
+        tokio::time::timeout(deadline, async {
+            loop {
+                if active_link(&app).is_some_and(|link| {
+                    let panel = link.boss_difficulty_panel();
+                    panel.difficulty == 3 && !panel.pending
+                }) {
+                    break;
+                }
+                advance(session.as_mut());
+                tokio::task::yield_now().await;
+            }
+        })
+        .await?;
+        active_link(&app)
+            .ok_or("play link")?
+            .feature_form_close(form);
+        app.update();
+        click(&mut app, Kind::Boss(false)).map_err(|e| e.to_string())?;
+        assert!(window_text(&mut app).contains("Selected boss: Mimar Haffar"));
+        let link = active_link(&app).ok_or("play link")?;
+        let panel = link.boss_difficulty_panel();
+        assert_eq!(panel.context, Some(HANDOFF));
+        assert_eq!(panel.difficulty, 3);
+        assert!(!panel.open && !panel.pending);
+        open_form(link)?;
+        preview(link);
+        loop {
+            advance(session.as_mut());
+            tokio::task::yield_now().await;
+        }
     };
-    tokio::select! {
-        result = ui => result,
-        result = server => result,
-    }
+    tokio::time::timeout(deadline + deadline + deadline, async {
+        tokio::select! {
+            result = ui => result,
+            result = server => result,
+        }
+    })
+    .await?
 }

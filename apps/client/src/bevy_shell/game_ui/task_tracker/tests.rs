@@ -216,20 +216,60 @@ fn task_tracker_prey_uses_server_hunting_time_and_capability_gates() -> TestResu
     ));
     let mut spent = reply;
     spent.slots[0].hunting_seconds = 3600;
+    spent.slots[0].free_reroll_at = 1060;
+    use oteryn_client_ui::mechanics_status::{MechanicsStatus, MechanicsStatusPanel};
+    let mut mechanics = MechanicsStatusPanel::default();
+    let observation = MechanicsStatus {
+        observed_unix_ms: 1_000_000,
+        dust: 0,
+        dust_limit: 100,
+        deaths: vec![],
+        timers: vec![],
+        members: vec![],
+    }
+    .encode()
+    .ok_or("server clock observation")?;
+    assert!(mechanics.finish(true, &observation));
+    link(&app)?.bevy_status_fixture(
+        Default::default(),
+        Default::default(),
+        Default::default(),
+        mechanics,
+    );
     apply(&spent)?;
     app.update();
     assert!(text(&mut app).contains("Hunting time: 01:00:00"));
+    assert!(
+        text(&mut app).contains("Free reroll in 00:01:00"),
+        "{}",
+        text(&mut app)
+    );
     let mut panel = oteryn_client_ui::prey::PreyPanel {
         selected: true,
         confirmed: Some(spent),
         ..default()
     };
     panel.confirmed.as_mut().ok_or("reply")?.slots[0].free_reroll_at = 1060;
-    let first = content(&TaskBoardPanel::default(), &panel, 1000);
-    let later = content(&TaskBoardPanel::default(), &panel, 1030);
+    let first = content(
+        &TaskBoardPanel::default(),
+        &panel,
+        Some(Duration::from_secs(1000)),
+    );
+    let later = content(
+        &TaskBoardPanel::default(),
+        &panel,
+        Some(Duration::from_secs(1030)),
+    );
     assert!(first.contains("Free reroll in 00:01:00"));
     assert!(later.contains("Free reroll in 00:00:30"));
-    assert!(!content(&TaskBoardPanel::default(), &panel, 1060).contains("Free reroll in"));
+    assert!(
+        !content(
+            &TaskBoardPanel::default(),
+            &panel,
+            Some(Duration::from_secs(1060))
+        )
+        .contains("Free reroll in")
+    );
     Ok(())
 }
 #[test]

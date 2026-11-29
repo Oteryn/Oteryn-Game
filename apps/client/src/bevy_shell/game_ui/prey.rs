@@ -11,6 +11,7 @@ use bevy::{
 };
 use oteryn_client_ui::prey::{Intent, PreyPanel, creature_label};
 use oteryn_client_ui_bevy as source;
+use std::time::{Duration, Instant};
 mod catalogue;
 mod portraits;
 #[cfg(test)]
@@ -50,11 +51,15 @@ enum RerollPrice {
     Unknown,
 }
 impl RerollPrice {
-    fn for_slot(panel: &PreyPanel, slot: u8, link: &crate::play::PlayLink, now: u64) -> Self {
-        if panel
-            .slot(slot)
-            .is_some_and(|slot| slot.free_reroll_at <= now)
-        {
+    fn for_slot(
+        panel: &PreyPanel,
+        slot: u8,
+        link: &crate::play::PlayLink,
+        server_time: Option<Duration>,
+    ) -> Self {
+        if panel.slot(slot).is_some_and(|slot| {
+            reroll_remaining(slot.free_reroll_at, server_time) == Some(Duration::ZERO)
+        }) {
             Self::Free
         } else {
             link.spellbook_actor_level()
@@ -63,15 +68,21 @@ impl RerollPrice {
     }
 }
 
-fn now_seconds() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs()
+#[derive(Resource)]
+struct RerollClock(Box<dyn Fn() -> Instant + Send + Sync>);
+
+impl RerollClock {
+    fn server_time(&self, link: &crate::play::PlayLink) -> Option<Duration> {
+        server_time_at(link, (self.0)())
+    }
 }
 
-#[derive(Resource)]
-struct RerollClock(fn() -> u64);
+pub(super) fn server_time_at(link: &crate::play::PlayLink, now: Instant) -> Option<Duration> {
+    // Character Effects samples the same database clock that prices rerolls. Anchoring
+    // that observation at receipt conservatively leaves out the network transit time.
+    let (unix_ms, received_at) = link.mechanics_status_clock()?;
+    Some(Duration::from_millis(unix_ms).saturating_add(now.saturating_duration_since(received_at)))
+}
 type Seen = (
     u64,
     PreyPanel,
@@ -94,7 +105,7 @@ pub(super) fn install(app: &mut App) {
         .init_resource::<tracker::Tracker>()
         .add_systems(Update, tracker::project)
         .init_resource::<State>()
-        .insert_resource(RerollClock(now_seconds))
+        .insert_resource(RerollClock(Box::new(Instant::now)))
         .add_systems(
             Update,
             (
@@ -189,11 +200,23 @@ fn affordable(panel: &PreyPanel, kind: &Kind) -> bool {
             .as_ref()
             .is_some_and(|reply| reply.wildcard_balance >= cost)
 }
-fn reroll_time(free_at: u64, now: u64) -> String {
-    if free_at <= now {
+pub(super) fn reroll_remaining(free_at: u64, server_time: Option<Duration>) -> Option<Duration> {
+    if free_at == 0 {
+        return Some(Duration::ZERO);
+    }
+    Some(Duration::from_secs(free_at).saturating_sub(server_time?))
+}
+
+fn reroll_time(free_at: u64, server_time: Option<Duration>) -> String {
+    let Some(remaining) = reroll_remaining(free_at, server_time) else {
+        return "Free list reroll time unavailable".into();
+    };
+    if remaining.is_zero() {
         "Free list reroll available".into()
     } else {
-        let minutes = (free_at - now).div_ceil(60);
+        let minutes = remaining
+            .as_nanos()
+            .div_ceil(Duration::from_secs(60).as_nanos());
         format!(
             "Next free list reroll in {:02}:{:02} (estimated)",
             minutes / 60,
@@ -227,10 +250,14 @@ fn activate(
         return;
     }
     if matches!(action.kind, Kind::Confirm)
-        && state
-            .confirmation
-            .map(|slot| RerollPrice::for_slot(&action.panel, slot, &play.link, (clock.0)()))
-            != state.seen.as_ref().and_then(|seen| seen.5)
+        && state.confirmation.map(|slot| {
+            RerollPrice::for_slot(
+                &action.panel,
+                slot,
+                &play.link,
+                clock.server_time(&play.link),
+            )
+        }) != state.seen.as_ref().and_then(|seen| seen.5)
     {
         return;
     }
@@ -407,10 +434,17 @@ fn button(
     child
 }
 
-fn refresh_rerolls(clock: Res<RerollClock>, mut labels: Query<(&FreeReroll, &mut Text)>) {
-    let now = (clock.0)();
+fn refresh_rerolls(
+    clock: Res<RerollClock>,
+    owner: NonSend<HostOwner>,
+    mut labels: Query<(&FreeReroll, &mut Text)>,
+) {
+    let server_time = owner
+        .play
+        .as_ref()
+        .and_then(|play| clock.server_time(&play.link));
     for (deadline, mut text) in &mut labels {
-        let value = reroll_time(deadline.0, now);
+        let value = reroll_time(deadline.0, server_time);
         if text.0 != value {
             text.0 = value;
         }

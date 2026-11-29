@@ -11,6 +11,16 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedSender;
 
 impl PlayLink {
+    #[cfg(bevy_shell)]
+    pub(crate) fn mechanics_status_clock(&self) -> Option<(u64, Instant)> {
+        let mailbox = lock(&self.mailbox);
+        let status = &mailbox.mechanics_status;
+        Some((
+            status.snapshot.as_ref()?.observed_unix_ms.try_into().ok()?,
+            status.received_at?,
+        ))
+    }
+
     pub fn mechanics_status_request(&self) {
         let mut mailbox = lock(&self.mailbox);
         // The HUD and open form share the same cadence and pending request.

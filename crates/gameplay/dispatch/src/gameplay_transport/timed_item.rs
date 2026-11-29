@@ -249,6 +249,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
         } else {
             let Some((full, target)) = facts(native, &definition) else {
+                if intent.action == TimedAction::Inspect
+                    && definition.production_key == "oteryn:item.tibia.i6530"
+                {
+                    let revision = self
+                        .root
+                        .read_timed_row(self.character, self.holder, fence, item)
+                        .await
+                        .ok()?
+                        .map_or(0, |row| row.revision);
+                    return encode_timed_item_result(TimedItemResult {
+                        revision,
+                        ..TimedItemResult::refused(TimedDisposition::Rejected)
+                    })
+                    .ok();
+                }
                 return refusal(TimedDisposition::Rejected);
             };
             (

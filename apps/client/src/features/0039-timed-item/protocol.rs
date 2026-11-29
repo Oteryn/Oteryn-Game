@@ -1,5 +1,8 @@
-use crate::play::feature_0115_mail::protocol::accepted;
-use crate::play::feature_0115_mail::protocol::handle;
+use crate::play::{
+    Outbox,
+    feature_0115_mail::protocol::{accepted, handle},
+    mailbox::lock,
+};
 use oteryn_client_runtime::{
     raw_feature::{FeatureCommand, GatedCommandResult},
     timed_item as wire,
@@ -58,6 +61,11 @@ pub(in crate::play) fn apply(
         }
     };
     use wire::TimedDisposition as Disposition;
+    if state.revision != 0
+        && matches!(state.disposition, Disposition::Rejected | Disposition::Stale)
+    {
+        panel.fields[1] = state.revision.to_string();
+    }
     panel.feedback = match state.disposition {
         Disposition::Rejected => tr!("The server refused the timed item request"),
         Disposition::Stale => tr!("The item revision is stale; inspect the item again"),
@@ -69,6 +77,46 @@ pub(in crate::play) fn apply(
             tr!("Timed item updated")
         }
     }.into();
+}
+
+impl Outbox {
+    pub(in crate::play) fn timed_repair_retry(
+        &self,
+        command: &FeatureCommand,
+        result: &GatedCommandResult,
+    ) -> Option<FeatureCommand> {
+        let mut intent = wire::decode_timed_item_intent(&command.payload).ok()?;
+        if intent.action != wire::TimedAction::Repair {
+            return None;
+        }
+        let state = wire::decode_timed_item_result(&result.payload).ok()?;
+        if state.disposition != wire::TimedDisposition::Stale
+            || state.revision == 0
+            || state.revision == intent.expected_revision
+        {
+            return None;
+        }
+
+        let mut mailbox = lock(&self.0);
+        let properties = &mailbox.properties;
+        let panel = &properties.timed_item;
+        if !panel.open
+            || !panel.pending
+            || properties.timed_item_deferred.is_some()
+            || super::input::repair_npc(&mailbox) != intent.npc
+            || super::input::preferred_repair_target(&mailbox, &panel.fields[0]) != Some(intent.target)
+        {
+            return None;
+        }
+
+        intent.expected_revision = state.revision;
+        let payload = wire::encode_timed_item_intent(intent).ok()?;
+        mailbox.properties.timed_item.fields[1] = state.revision.to_string();
+        Some(FeatureCommand {
+            payload,
+            ..command.clone()
+        })
+    }
 }
 
 #[cfg(test)]

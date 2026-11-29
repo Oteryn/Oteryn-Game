@@ -14,12 +14,10 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     let active = authority
         .hireling(*admitted, command.command_id, request)
         .await?;
-    let status = if matches!(request, Request::Summon { .. }) && !active {
-        CommandStatus::Rejected
-    } else {
-        CommandStatus::Accepted
-    };
-    Some(Dispatch::Reply(status, hireling::encode_reply(active)))
+    Some(Dispatch::Reply(
+        CommandStatus::Accepted,
+        hireling::encode_reply(active),
+    ))
 }
 
 #[cfg(test)]
@@ -50,7 +48,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn hireling_route_distinguishes_refused_summon_from_inactive_status() -> Result<(), String>
+    async fn hireling_route_preserves_v1_inactive_envelope() -> Result<(), String>
     {
         let (runtime, actor, session) = runtime_with_player(31);
         let admitted = AdmittedSession {
@@ -82,7 +80,7 @@ mod tests {
                     y: 9,
                     floor: 1,
                 },
-                CommandStatus::Rejected,
+                CommandStatus::Accepted,
             ),
         ] {
             let command = ClientCommandView {
@@ -97,6 +95,9 @@ mod tests {
             };
             assert_eq!(status, expected, "{request:?}");
             assert_eq!(bytes, [0]);
+            let frame = oteryn_protocol_oteryn::encode_command_result(1, 1, 1, status, &bytes)
+                .map_err(|error| format!("{error:?}"))?;
+            assert_eq!(frame, [8, 8, 16, 1, 24, 1, 34, 7, 8, 1, 16, 1, 42, 1, 0]);
         }
         Ok(())
     }

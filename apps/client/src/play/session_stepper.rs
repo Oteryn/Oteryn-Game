@@ -3,6 +3,10 @@
 use super::{Outbox, Stepper};
 use crate::combat_input::{CombatCommand, CombatReport, run_combat};
 use crate::spell::SpellFeedback;
+use oteryn_client_runtime::{
+    raw_feature::{FeatureCommand, GatedCommandResult},
+    timed_item::CAPABILITY_TIMED_ITEM_V1,
+};
 use oteryn_session::{
     LogoutResult, Session, SessionError, SessionEvent, SessionStream, StepDirection, StepOutcome,
     WorldSpatialEntity,
@@ -48,6 +52,24 @@ pub(super) fn publish<T: Stepper>(
         outbox.chat_extras_publish(session);
     }
     false
+}
+
+pub(super) async fn exchange_feature<T: Stepper>(
+    session: &mut T,
+    outbox: &Outbox,
+    held: &mut Vec<WorldSpatialEntity>,
+    mut command: FeatureCommand,
+) -> (FeatureCommand, Result<GatedCommandResult, SessionError>) {
+    let mut result = session.feature(&command).await;
+    if command.capability == CAPABILITY_TIMED_ITEM_V1
+        && let Ok(reply) = &result
+        && !publish(session, outbox, held)
+        && let Some(retry) = outbox.timed_repair_retry(&command, reply)
+    {
+        result = session.feature(&retry).await;
+        command = retry;
+    }
+    (command, result)
 }
 
 #[path = "session_adapter.rs"]
