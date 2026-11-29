@@ -77,6 +77,16 @@
       "note": "Merged quest mechanics owner refusal; pending obligations are retained."
     },
     {
+      "event": "boss_activity_unavailable",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stage"
+      ],
+      "codes": [],
+      "note": "#3547: boss activity command ended without a reply; stage names the closed exit site (room_read, allocation_read, native_handoff_*, ...). No player identifiers, payloads or raw errors."
+    },
+    {
       "event": "command_guard_deferred",
       "level": "info",
       "span": false,
@@ -99,6 +109,18 @@
       "fields": [],
       "codes": [],
       "note": "Seeded from current server code."
+    },
+    {
+      "event": "command_unavailable",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stage",
+        "command_type",
+        "command_id"
+      ],
+      "codes": [],
+      "note": "#3547: command serve ended the connection; stage is the closed exit site (retained_npc_receipt_unknown). command_type and command_id are wire numbers. No player identifiers or payloads."
     },
     {
       "event": "connection_admit_failed",
