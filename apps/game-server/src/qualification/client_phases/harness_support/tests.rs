@@ -22,7 +22,7 @@ async fn busy_retry_logs_each_attempt_and_stops_at_five() -> TestResult {
         |line| logs.push(line.to_owned()),
     )
     .await?;
-    assert_eq!(reply, LogoutResult::Busy);
+    assert_eq!(reply, vec![LogoutResult::Busy; 5]);
     assert_eq!(
         logs,
         (1..=5)
@@ -52,7 +52,7 @@ async fn busy_retry_returns_first_terminal_reply_or_error() -> TestResult {
         })
     })
     .await?;
-    assert_eq!(reply, LogoutResult::Accepted);
+    assert_eq!(reply, [LogoutResult::Busy, LogoutResult::Accepted]);
     assert_eq!(attempts, 2);
 
     let mut attempts = 0;
@@ -65,7 +65,7 @@ async fn busy_retry_returns_first_terminal_reply_or_error() -> TestResult {
         })
     })
     .await?;
-    assert_eq!(reply, LogoutResult::Busy);
+    assert_eq!(reply, [LogoutResult::Busy]);
     assert_eq!(attempts, 1);
 
     let reply = retry_busy("move", busy, async || Err("transport closed".into())).await;

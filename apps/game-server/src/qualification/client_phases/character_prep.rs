@@ -150,7 +150,7 @@ pub(super) async fn connect_c08(
         .ok_or("C08 preparation vitals absent")?;
     let items = c08_item_observation(&mut initial)?;
     let mut preceding_busy = false;
-    let reply = harness_support::retry_busy(
+    let replies = harness_support::retry_busy(
         "C08.fixture-logout",
         |reply: &oteryn_dev_client::native_session::LogoutOutcome| {
             reply.result == Some(LogoutResult::Busy)
@@ -186,6 +186,14 @@ pub(super) async fn connect_c08(
         },
     )
     .await?;
+    let (reply, refused) = replies
+        .split_last()
+        .ok_or("C08 fixture logout was never sent")?;
+    if refused.iter().any(|response| {
+        response.status != CommandStatus::Rejected || response.result != Some(LogoutResult::Busy)
+    }) {
+        return Err(format!("C08 fixture logout retried a non-Busy outcome: {refused:?}").into());
+    }
     if reply.status != CommandStatus::Accepted || reply.result != Some(LogoutResult::Accepted) {
         return Err(format!("C08 preparation logout failed: {reply:?}").into());
     }

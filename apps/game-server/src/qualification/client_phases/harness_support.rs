@@ -39,7 +39,7 @@ pub(in crate::qualification) async fn retry_busy<T>(
     step: &str,
     is_busy: impl Fn(&T) -> bool,
     attempt: impl AsyncFnMut() -> TestResult<RetryAttempt<T>>,
-) -> TestResult<T> {
+) -> TestResult<Vec<T>> {
     retry_busy_observed(step, is_busy, attempt, |line| println!("{line}")).await
 }
 
@@ -48,22 +48,24 @@ async fn retry_busy_observed<T>(
     is_busy: impl Fn(&T) -> bool,
     mut attempt: impl AsyncFnMut() -> TestResult<RetryAttempt<T>>,
     mut log: impl FnMut(&str),
-) -> TestResult<T> {
+) -> TestResult<Vec<T>> {
     const MAX_ATTEMPTS: usize = 5;
-    let mut number = 1;
+    let mut replies = Vec::with_capacity(MAX_ATTEMPTS);
     loop {
         let RetryAttempt {
             reply,
             state_unchanged,
             server_ts,
         } = attempt().await?;
+        let number = replies.len() + 1;
         log(&format!(
             "RETRY step={step} attempt={number} server_ts={server_ts}"
         ));
-        if !is_busy(&reply) || !state_unchanged || number == MAX_ATTEMPTS {
-            return Ok(reply);
+        let retry = is_busy(&reply) && state_unchanged && number < MAX_ATTEMPTS;
+        replies.push(reply);
+        if !retry {
+            return Ok(replies);
         }
-        number += 1;
     }
 }
 

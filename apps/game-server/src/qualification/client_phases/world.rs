@@ -3990,7 +3990,38 @@ async fn c08_logout(client: &mut oteryn_dev_client::DevClientSession) -> TestRes
         return Err("C08 logout left unverified frames in its reply".into());
     }
     require_logout_eof(client.session_mut()).await?;
-    Ok(())
+    use std::io::BufRead;
+    let session = format!(
+        "session={}",
+        uuid_text(client.join_snapshot().game_session_id.as_bytes())
+    );
+    let sequence = format!("server_sequence={}", reply.result_server_sequence);
+    let receipts = std::fs::File::open(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
+    let mut committed = None;
+    for line in std::io::BufReader::new(receipts).lines() {
+        let line = line?;
+        let fields = line.split_whitespace();
+        if !fields.clone().any(|field| field == session) {
+            continue;
+        }
+        if fields
+            .clone()
+            .any(|field| field == "event=qualification_logout_committed")
+        {
+            if committed.replace(line).is_some() {
+                return Err("C08 saw multiple release commits for one logout".into());
+            }
+        } else if fields
+            .clone()
+            .any(|field| field == "event=qualification_logout")
+            && fields.clone().any(|field| field == sequence)
+        {
+            let commit = committed.ok_or("C08 logout reply preceded durable release")?;
+            evidence(&format!("C08_RELEASE_COMMIT {commit}"));
+            return Ok(());
+        }
+    }
+    Err("C08 missing server receipt for accepted logout".into())
 }
 
 /// Rejects collateral item and quest frames and duplicate or late replies in a live C08 capture.
@@ -3999,17 +4030,27 @@ async fn audit_c08_frames(frames: &[u8]) -> TestResult {
     use oteryn_protocol_oteryn::{
         MessageType,
         container_tree::STATE_DOMAIN_CONTAINER_VIEWS,
-        decode_command_result, decode_state_delta, decode_wire_envelope,
+        decode_command_result, decode_server_accepted, decode_state_delta, decode_wire_envelope,
+        inventory_capacity::InventoryCapacity,
         item_view::{STATE_DOMAIN_CHARACTER_INVENTORY, STATE_DOMAIN_OPEN_CONTAINER},
         quest_log::STATE_DOMAIN_QUEST_LOG,
+        world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+        world_spatial_entities::{
+            DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2, DeltaSidecar, EntityFields,
+            decode_world_spatial_entities_delta_with_sidecar,
+        },
     };
     let mut cursor = std::io::Cursor::new(frames);
     let mut last_command = 0;
+    let mut admissions = Vec::new();
     while cursor.position() < frames.len() as u64 {
         let body = read_frame(&mut cursor).await?;
         let frame = decode_wire_envelope(&body)?;
         match frame.message_type() {
-            MessageType::ServerAccepted => last_command = 0,
+            MessageType::ServerAccepted => {
+                last_command = 0;
+                admissions.push((decode_server_accepted(frame.payload())?, Vec::new()));
+            }
             MessageType::CommandResult => {
                 let result = decode_command_result(frame.payload())?;
                 if result.command_id <= last_command
@@ -4028,6 +4069,18 @@ async fn audit_c08_frames(frames: &[u8]) -> TestResult {
             }
             MessageType::StateDelta => {
                 let delta = decode_state_delta(frame.payload())?;
+                if delta.domain_id == STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY
+                    && delta.delta_type == DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2
+                    && let Some((admission, capacities)) = admissions.last_mut()
+                    && let (_, _, Some(DeltaSidecar::InventoryCapacity(capacity))) =
+                        decode_world_spatial_entities_delta_with_sidecar(
+                            delta.payload,
+                            EntityFields::selected(&admission.selected_capabilities),
+                        )
+                        .map_err(|error| format!("C08 spatial sidecar decode: {error:?}"))?
+                {
+                    capacities.push(capacity);
+                }
                 if matches!(
                     delta.domain_id,
                     STATE_DOMAIN_CHARACTER_INVENTORY
@@ -4044,6 +4097,50 @@ async fn audit_c08_frames(frames: &[u8]) -> TestResult {
             }
             _ => {}
         }
+    }
+    let [.., first, relog] = admissions.as_slice() else {
+        return Err("C08 capture is missing active and relog admissions".into());
+    };
+    use std::io::BufRead;
+    let records = std::io::BufReader::new(std::fs::File::open(required(
+        "NODE_BOOT_CAST_EVIDENCE_LOG",
+    )?)?)
+    .lines()
+    .collect::<Result<Vec<_>, _>>()?;
+    for (admission, capacities) in [first, relog] {
+        let [actual] = capacities.as_slice() else {
+            return Err(format!(
+                "C08 expected one capacity publication per admission, got {capacities:?}"
+            )
+            .into());
+        };
+        let session = format!(
+            "session={}",
+            uuid_text(admission.game_session_id.as_bytes())
+        );
+        let committed = records
+            .iter()
+            .find(|line| {
+                let fields = line.split_whitespace();
+                fields
+                    .clone()
+                    .any(|field| field == "event=qualification_capacity_committed")
+                    && fields.clone().any(|field| field == session)
+            })
+            .ok_or("C08 capacity publication has no committed owner receipt")?;
+        let total = full_row_c08::timing_field(committed, "capacity")?;
+        let carried = full_row_c08::timing_field(committed, "carried")?;
+        let expected = InventoryCapacity {
+            capacity: total.try_into()?,
+            free: total.saturating_sub(carried).try_into()?,
+        };
+        if *actual != expected {
+            return Err(format!(
+                "C08 capacity disagreed with committed owner receipt: {actual:?} {committed}"
+            )
+            .into());
+        }
+        evidence(&format!("C08_CAPACITY {committed}"));
     }
     Ok(())
 }

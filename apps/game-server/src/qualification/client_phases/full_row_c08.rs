@@ -320,7 +320,7 @@ fn c08_timing_receipts(client: &DevClientSession, event: &str) -> TestResult<Vec
     Ok(receipts)
 }
 
-fn timing_field(line: &str, name: &str) -> TestResult<u64> {
+pub(super) fn timing_field(line: &str, name: &str) -> TestResult<u64> {
     let prefix = format!("{name}=");
     Ok(line.split_whitespace()
         .find_map(|field| field.strip_prefix(&prefix))

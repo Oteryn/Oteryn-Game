@@ -355,6 +355,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await;
         Ok(match step {
             ReleaseAttempt::Done(GraceExpiryResult::Released) => {
+                #[cfg(feature = "qualification-cast-evidence")]
+                operator_event(&format!(
+                    "event=qualification_logout_committed session={}",
+                    super::format_connection_trace(*session.as_bytes()),
+                ));
                 LogoutReply::Result(LogoutResult::Accepted)
             }
             // The session is not this logout's to end, and its fence is lifted.
