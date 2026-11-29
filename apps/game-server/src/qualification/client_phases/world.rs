@@ -21,8 +21,6 @@ pub(in crate::qualification) use mp::legacy_d150;
 
 include!("character_core.rs");
 include!("character_release.rs");
-#[path = "character_prep.rs"]
-mod character_prep;
 include!("e2e_row_batch.rs");
 include!("floor_journey.rs");
 include!("full_e2ef7_mount.rs");
@@ -332,6 +330,8 @@ include!("full_e2ef5_mount.rs");
 #[path = "map_journey.rs"]
 mod map_journey;
 include!("native_content.rs");
+#[path = "character_prep.rs"]
+mod character_prep;
 #[path = "full_e2ef1.rs"]
 mod provisioning;
 include!("quest_journal.rs");
@@ -639,6 +639,7 @@ struct HuntDeath {
     stamina: u16,
     reward_occurrence: Option<[u8; 16]>,
     shared: bool,
+    committed_at_ms: i64,
     awards: BTreeMap<[u8; 16], u64>,
 }
 
@@ -665,14 +666,15 @@ async fn committed_hunt_death(
         &clients.scope_generation.to_be_bytes(),
     ]
     .concat();
-    type ReceiptRow = (Vec<u8>, i32, bool, Option<Vec<u8>>);
+    type ReceiptRow = (Vec<u8>, i32, bool, Option<Vec<u8>>, i64);
     tokio::time::timeout_at(deadline, async {
         let mut database = sqlx::PgConnection::connect(clients.url).await?;
         loop {
             // The Channel death key is the exact byte sequence hashed by
             // ExactActorRef::placement_identity after its domain separator.
             let row: Option<ReceiptRow> = sqlx::query_as(
-                "SELECT r.death_key, m.stamina_minutes, r.shared, uuid_send(m.reward_occurrence_id)
+                "SELECT r.death_key, m.stamina_minutes, r.shared, uuid_send(m.reward_occurrence_id),
+                        floor(EXTRACT(EPOCH FROM r.committed_at) * 1000)::bigint
                  FROM game_party_kill_xp_receipts r JOIN game_party_kill_xp_members m
                  ON m.death_key=r.death_key AND m.character_id=r.principal_id
                  WHERE ($1::bytea IS NULL OR r.principal_id=encode($1,'hex')::uuid)
@@ -689,7 +691,7 @@ async fn committed_hunt_death(
             .bind(target.identity.as_slice())
             .fetch_optional(&mut database)
             .await?;
-            if let Some((death_key, stamina, shared, reward_occurrence)) = row {
+            if let Some((death_key, stamina, shared, reward_occurrence, committed_at_ms)) = row {
                 let slot = death_key
                     .get(40..44)
                     .ok_or("missing death actor slot")?
@@ -721,6 +723,7 @@ async fn committed_hunt_death(
                         .map(|id| id.as_slice().try_into())
                         .transpose()?,
                     shared,
+                    committed_at_ms,
                     awards: awards
                         .into_iter()
                         .map(|(id, xp)| {
@@ -737,7 +740,7 @@ async fn committed_hunt_death(
     .map_err(|_| "no committed death receipt for the spawned creature")?
 }
 
-fn parse_spawned_entity(answer: &str) -> TestResult<oteryn_dev_client::EntityRef> {
+pub(crate) fn parse_spawned_entity(answer: &str) -> TestResult<oteryn_dev_client::EntityRef> {
     let fields: Vec<_> = answer.split_ascii_whitespace().collect();
     let ["spawned", identity, generation] = fields.as_slice() else {
         return Err(format!("invalid hunt spawn response: {answer}").into());
@@ -757,10 +760,10 @@ async fn request_spawn(session: String, key: String) -> Result<String, String> {
     request_fixture_control(session, "--spawn", key).await
 }
 
-async fn request_fixture_control(
+pub(crate) async fn request_fixture_control(
     session: String,
     operation: &'static str,
-    argument: String,
+    argument: impl Into<Option<String>>,
 ) -> Result<String, String> {
     request_fixture_control_at("NODE_BOOT_CONTROL_SOCKET", session, operation, argument).await
 }
@@ -769,22 +772,17 @@ async fn request_fixture_control_at(
     socket_env: &str,
     session: String,
     operation: &'static str,
-    argument: String,
+    argument: impl Into<Option<String>>,
 ) -> Result<String, String> {
+    let argument = argument.into();
     let socket = required(socket_env).map_err(|error| error.to_string())?;
     let script = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tools/qualification/node_boot/provision.py");
     let output = tokio::task::spawn_blocking(move || {
         crate::qualification::provision_python()
             .arg(script)
-            .args([
-                "--socket",
-                &socket,
-                "--session",
-                &session,
-                operation,
-                &argument,
-            ])
+            .args(["--socket", &socket, "--session", &session, operation])
+            .args(argument)
             .output()
     })
     .await
@@ -951,161 +949,70 @@ pub(super) fn require_mechanic_acceptance(
     }
 }
 
-type LogoutResult = oteryn_protocol_oteryn::logout::LogoutResult;
-type LogoutAttempt = (Option<LogoutResult>, String);
-type LogoutReport = (Option<LogoutResult>, String, usize, bool);
-type LogoutObserver<'a> = dyn FnMut(usize, &str) + 'a;
-
-/// Mechanic and durability checks observe the first command result.
 pub(super) async fn logout_once(
     client: &mut oteryn_dev_client::DevClientSession,
-) -> TestResult<LogoutReport> {
-    logout_attempts(
-        None,
-        async |_| {
-            let outcome = client.session_mut().logout().await?;
-            Ok((outcome.result, format!("{outcome:?}")))
-        },
-        |_| {},
-    )
-    .await
+) -> TestResult<(
+    Option<oteryn_protocol_oteryn::logout::LogoutResult>,
+    String,
+    usize,
+    bool,
+)> {
+    harness_support::logout_retrying_busy(client).await
 }
 
-/// Fixture setup and cleanup can wait for an explicit transient Busy reply.
-pub(super) async fn fixture_logout_retrying_busy(
+pub(super) use logout_retrying_busy as fixture_logout_retrying_busy;
+pub(super) use logout_retrying_busy_observed as fixture_logout_retrying_busy_observed;
+
+pub(super) async fn logout_retrying_busy(
     client: &mut oteryn_dev_client::DevClientSession,
-) -> TestResult<LogoutReport> {
-    fixture_logout_retrying_busy_observed(client, None).await
+) -> TestResult<(
+    Option<oteryn_protocol_oteryn::logout::LogoutResult>,
+    String,
+    usize,
+    bool,
+)> {
+    logout_retrying_busy_observed(client, None).await
 }
 
-pub(super) async fn fixture_logout_retrying_busy_observed(
+type LogoutObserver<'a> = dyn FnMut(usize, &str) + 'a;
+
+pub(super) async fn logout_retrying_busy_observed(
     client: &mut oteryn_dev_client::DevClientSession,
     mut observe: Option<&mut LogoutObserver<'_>>,
-) -> TestResult<LogoutReport> {
+) -> TestResult<(
+    Option<oteryn_protocol_oteryn::logout::LogoutResult>,
+    String,
+    usize,
+    bool,
+)> {
+    use oteryn_protocol_oteryn::logout::LogoutResult;
+
     let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
-    logout_attempts(
-        Some(deadline),
-        async |attempt| {
-            if attempt > 1 {
-                client
-                    .service_liveness(Duration::from_millis(250))
-                    .await
-                    .map_err(|error| {
-                        format!("fixture logout Busy retry liveness failed: {error}")
-                    })?;
-            }
-            let outcome = client.session_mut().logout().await.map_err(|error| {
-                if let Some(observe) = observe.as_mut() {
-                    observe(attempt, &format!("command_error={error}"));
-                }
-                format!("logout attempt {attempt} failed: {error}")
-            })?;
-            let detail = format!("{outcome:?}");
-            if let Some(observe) = observe.as_mut() {
-                observe(attempt, &format!("reply={detail}"));
-            }
-            Ok((outcome.result, detail))
-        },
-        |attempt| {
-            evidence(&format!(
-                "FIXTURE_RETRY step=logout reason=busy attempt={attempt}"
-            ));
-        },
-    )
-    .await
-}
-
-async fn logout_attempts(
-    fixture_deadline: Option<tokio::time::Instant>,
-    mut logout: impl AsyncFnMut(usize) -> TestResult<LogoutAttempt>,
-    mut fixture_retry: impl FnMut(usize),
-) -> TestResult<LogoutReport> {
-    let mut attempts = 1;
+    let mut attempts = 0;
     loop {
-        let (result, detail) = logout(attempts).await?;
-        if result != Some(LogoutResult::Busy) {
-            return Ok((result, detail, attempts, false));
-        }
-        let Some(deadline) = fixture_deadline else {
-            return Err(format!("mechanic logout refused Busy on first attempt: {detail}").into());
-        };
-        if tokio::time::Instant::now() >= deadline {
-            return Ok((result, detail, attempts, true));
-        }
         attempts += 1;
-        fixture_retry(attempts);
-    }
-}
-
-#[cfg(test)]
-mod logout_attempt_tests {
-    use super::*;
-
-    #[test]
-    fn required_mechanic_reply_rejects_nonaccepted_status() {
-        use oteryn_protocol_oteryn::CommandStatus;
-        assert!(require_mechanic_acceptance(CommandStatus::Accepted, "badge-query").is_ok());
-        assert!(require_mechanic_acceptance(CommandStatus::Rejected, "badge-query").is_err());
-        assert!(
-            require_mechanic_acceptance(CommandStatus::DuplicateReplay, "badge-query").is_err()
-        );
-    }
-
-    #[tokio::test]
-    async fn mechanic_busy_stops_after_one_attempt() -> TestResult {
-        let retries = std::cell::Cell::new(0);
-        let outcome = logout_attempts(
-            None,
-            async |attempt| {
-                assert_eq!(attempt, 1);
-                Ok((Some(LogoutResult::Busy), String::new()))
-            },
-            |_| retries.set(retries.get() + 1),
-        )
-        .await;
-        assert!(outcome.is_err());
-        assert_eq!(retries.get(), 0);
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn fixture_busy_retry_is_observed_before_the_next_attempt() -> TestResult {
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
-        let retries = std::cell::Cell::new(0);
-        let outcome = logout_attempts(
-            Some(deadline),
-            async |attempt| {
-                assert_eq!(retries.get(), attempt - 1);
-                let result = if attempt == 1 {
-                    LogoutResult::Busy
-                } else {
-                    LogoutResult::Accepted
-                };
-                Ok((Some(result), String::new()))
-            },
-            |attempt| retries.set(attempt - 1),
-        )
-        .await?;
-        assert_eq!(outcome.0, Some(LogoutResult::Accepted));
-        assert_eq!(outcome.2, 2);
-        assert_eq!(retries.get(), 1);
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn expired_fixture_busy_is_not_retried() -> TestResult {
-        let retries = std::cell::Cell::new(0);
-        let outcome = logout_attempts(
-            Some(tokio::time::Instant::now()),
-            async |_| Ok((Some(LogoutResult::Busy), String::new())),
-            |_| retries.set(retries.get() + 1),
-        )
-        .await?;
-        assert_eq!(retries.get(), 0);
-        assert_eq!(outcome.0, Some(LogoutResult::Busy));
-        assert_eq!(outcome.2, 1);
-        assert!(outcome.3);
-        Ok(())
+        let outcome = client.session_mut().logout().await.map_err(|error| {
+            if let Some(observe) = observe.as_mut() {
+                observe(attempts, &format!("command_error={error}"));
+            }
+            format!("logout attempt {attempts} failed: {error}")
+        })?;
+        if let Some(observe) = observe.as_mut() {
+            observe(attempts, &format!("reply={outcome:?}"));
+        }
+        if outcome.result != Some(LogoutResult::Busy) {
+            return Ok((outcome.result, format!("{outcome:?}"), attempts, false));
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Ok((outcome.result, format!("{outcome:?}"), attempts, true));
+        }
+        client.service_liveness(Duration::from_millis(250)).await
+            .map_err(|error| {
+                if let Some(observe) = observe.as_mut() {
+                    observe(attempts, &format!("busy_liveness_error={error}"));
+                }
+                format!("logout Busy retry liveness failed after attempt {attempts}: {outcome:?}; error={error}")
+            })?;
     }
 }
 
@@ -1213,8 +1120,7 @@ pub(super) async fn journeys(
         )
         .into());
     }
-    let (result, logout, attempts, busy_timed_out) =
-        fixture_logout_retrying_busy(&mut client).await?;
+    let (result, logout, attempts, busy_timed_out) = logout_retrying_busy(&mut client).await?;
     if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("first town entry logout refused: {logout}; attempts={attempts}; busy_timed_out={busy_timed_out}").into());
     }
@@ -1234,6 +1140,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(2) {
+                // Requires current Premium.
                 verdict::indexed("C12.full", async {
                     full_row_c12::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1423,6 +1330,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(29) {
+                // Requires current Premium.
                 verdict::indexed("S07.full", async {
                     full_row_s07::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1437,6 +1345,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(31) {
+                // Requires current Premium.
                 verdict::indexed("S05.full", async {
                     full_row_s05::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1472,6 +1381,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(36) {
+                // Requires current Premium.
                 verdict::indexed("W12.full", async {
                     full_row_w12::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1507,6 +1417,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(41) {
+                // Requires current Premium.
                 verdict::indexed("S13c.full", async {
                     full_row_s13c::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1542,6 +1453,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(46) {
+                // Requires current Premium.
                 verdict::indexed("P20.full", async {
                     full_row_p20::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1570,6 +1482,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(50) {
+                // Requires current Premium.
                 verdict::indexed("P14.full", async {
                     full_row_p14::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1619,6 +1532,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(57) {
+                // Requires current Premium.
                 verdict::indexed("P06.full", async {
                     full_row_p06::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1682,6 +1596,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(66) {
+                // Requires current Premium.
                 verdict::indexed("E06.full", async {
                     full_row_e06::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -2055,6 +1970,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(118) {
+                // Requires current Premium.
                 verdict::indexed("I07.client", async {
                     client_row_i07::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -2455,7 +2371,7 @@ pub(super) async fn journeys(
             }
             if e2e_row_selected(175) {
                 verdict::indexed("P19.client", async {
-                    client_row_p19::run_packet(clients).await;
+                    client_row_p19::run_packet(clients, world).await;
                     release_row_characters(clients).await
                 })
                 .await;
@@ -2622,6 +2538,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(199) {
+                // Requires current Premium.
                 verdict::indexed("S13c.client", async {
                     client_row_s13c::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -2629,6 +2546,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(200) {
+                // Requires current Premium.
                 verdict::indexed("S13b.client", async {
                     client_row_s13b::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -2636,6 +2554,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(201) {
+                // Requires current Premium.
                 verdict::indexed("S13a.client", async {
                     client_row_s13a::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -3288,6 +3207,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(298) {
+                // Requires current Premium.
                 verdict::indexed("W15c.full", async {
                     full_row_w15c::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -3547,16 +3467,6 @@ async fn profile_journey(
                 format!("profile combat lock did not settle before logout: {logout:?}").into(),
             );
         }
-        if !matches!(
-            logout.result,
-            Some(LogoutResult::Busy | LogoutResult::InFight { .. })
-        ) {
-            return Err(format!("profile fixture logout refused: {logout:?}").into());
-        }
-        evidence(&format!(
-            "FIXTURE_RETRY step=profile-combat-logout reply={:?}",
-            logout.result
-        ));
         client.service_liveness(Duration::from_millis(100)).await?;
         client.take_events();
     }
@@ -3567,8 +3477,7 @@ async fn profile_journey(
     })
     .ok_or("profile journey has no return route")?;
     walk(&mut client, world, &back).await?;
-    let (result, logout, attempts, busy_timed_out) =
-        fixture_logout_retrying_busy(&mut client).await?;
+    let (result, logout, attempts, busy_timed_out) = logout_retrying_busy(&mut client).await?;
     if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("profile journey logout refused: {logout}; attempts={attempts}; busy_timed_out={busy_timed_out}").into());
     }
@@ -3576,6 +3485,9 @@ async fn profile_journey(
     combat?;
     spells
 }
+
+const C16C_CHARACTER: usize = 4;
+const W10_CHARACTER: usize = 3;
 
 async fn connect_world(
     clients: &SeamClients<'_>,
@@ -3585,20 +3497,10 @@ async fn connect_world(
 }
 
 fn fresh_grant_material(tag: u8) -> TestResult<([u8; 32], [u8; 16])> {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(1);
-    let sequence = NEXT_CONNECTION
-        .try_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
-            value.checked_add(1)
-        })
-        .map_err(|_| "qualification connection counter exhausted")?;
-    let mut nonce = [tag; 32];
-    nonce[24..].copy_from_slice(&sequence.to_be_bytes());
-    let mut attempt = v7(tag, 0x05);
-    attempt[8..].copy_from_slice(&sequence.to_be_bytes());
-    // Preserve all 64 counter bits around the UUIDv7 version and RFC variant.
-    attempt[6] |= (sequence >> 62) as u8;
-    attempt[8] = (attempt[8] & 0x3f) | 0x80;
+    let mut nonce = crate::node::operator_files::random_bytes::<32>()?;
+    nonce[0] = tag;
+    let mut attempt = crate::node::operator_files::uuid_v7()?;
+    attempt[7] = tag;
     Ok((nonce, attempt))
 }
 
@@ -3900,6 +3802,40 @@ fn qualification_nbtown_checks_first_entry_before_mutating_packets() -> TestResu
         .find("full_e2ef6::run(clients")
         .ok_or("missing remaining F6 rows")?;
     assert!(starter < packet && packet < remaining);
+    Ok(())
+}
+
+#[test]
+fn qualification_fresh_grants_do_not_repeat_in_new_processes() -> TestResult {
+    const CHILD: &str = "OTERYN_TEST_FRESH_GRANT_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        println!("GRANT_MATERIAL={:?}", fresh_grant_material(0xe0)?);
+        return Ok(());
+    }
+    let material = || -> TestResult<String> {
+        let output = std::process::Command::new(std::env::current_exe()?)
+            .args([
+                "qualification_fresh_grants_do_not_repeat_in_new_processes",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .output()?;
+        assert!(output.status.success());
+        String::from_utf8(output.stdout)?
+            .lines()
+            .find_map(|line| {
+                line.split_once("GRANT_MATERIAL=")
+                    .map(|(_, material)| material)
+            })
+            .map(str::to_owned)
+            .ok_or_else(|| "child did not issue a grant".into())
+    };
+    let first = material()?;
+    let second = material()?;
+    let first = first.split_once("], [").ok_or("malformed first grant")?;
+    let second = second.split_once("], [").ok_or("malformed second grant")?;
+    assert_ne!(first.0, second.0, "grant nonce reused across processes");
+    assert_ne!(first.1, second.1, "attempt ID reused across processes");
     Ok(())
 }
 

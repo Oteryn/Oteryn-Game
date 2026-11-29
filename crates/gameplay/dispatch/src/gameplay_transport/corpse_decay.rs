@@ -1,11 +1,6 @@
 //! D113/D135 and NIGHT-W1 decision 11: corpse deadlines are independent of ordinary Ground.
 use super::ComposedFreshAdmission;
-use crate::durability::DurabilityError;
-use crate::durability::item_decay_retire::{CorpseDecayFence, DecayRetireError};
-use std::time::Duration;
-
-pub(super) const DECAY_HOLDER_RETRIES: usize = 2;
-const DECAY_HOLDER_RETRY_WINDOW: Duration = Duration::from_millis(50);
+use crate::durability::item_decay_retire::CorpseDecayFence;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Called by the server's one-second item clock, including with no connected players.
@@ -13,97 +8,76 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// retirement re-proves the deadline and current scope authority inside the existing writer.
     pub(super) async fn drain_corpse_deadlines(&self) {
         self.root
-            .with_background_operation(self.reconcile_corpse_schedule(true))
+            .with_background_operation(self.drain_corpse_deadline_unit())
             .await;
     }
 
-    pub(super) async fn reconcile_corpse_schedule(&self, retire_due: bool) {
-        for retry in 0..=DECAY_HOLDER_RETRIES {
-            let Err(error) = self.try_reconcile_corpse_schedule(retire_due).await else {
-                return;
-            };
-            self.log_corpse_read_deferral("schedule", retirement_deferral_reason(&error), retry)
-                .await;
-            if !matches!(
-                error,
-                DecayRetireError::Unavailable(DurabilityError::RootUnavailable)
-            ) || retry == DECAY_HOLDER_RETRIES
-            {
-                return;
-            }
-            self.wait_for_decay_holder().await;
-        }
-    }
-
-    async fn try_reconcile_corpse_schedule(
-        &self,
-        retire_due: bool,
-    ) -> Result<(), DecayRetireError> {
+    async fn drain_corpse_deadline_unit(&self) {
         let Some(permit) = self.spell_lane_permit().await else {
-            return Ok(());
+            return;
         };
         let fence = {
             let runtime = self.runtime.lock().await;
             if runtime.binding().world_id() != self.world_id {
-                return Ok(());
+                return;
             }
             let Ok(owner) = runtime.owner_fence() else {
-                return Ok(());
+                return;
             };
             CorpseDecayFence {
                 runtime_scope: runtime.binding().runtime_scope(),
                 scope_ownership_generation: owner.generation(),
             }
         };
-        let schedule = self
+        let schedule = match self
             .root
             .read_scoped_corpse_decay_schedule(self.character, fence.runtime_scope)
-            .await?;
+            .await
+        {
+            Ok(schedule) => schedule,
+            Err(error) => {
+                super::operator_event(&format!("corpse_decay_read_deferred reason={error}"));
+                return;
+            }
+        };
         let mut live: Vec<_> = schedule
             .corpses
             .iter()
             .map(|corpse| corpse.corpse_item_instance_id)
             .collect();
-        if retire_due {
-            let due: Vec<_> = schedule
-                .corpses
-                .iter()
-                .filter(|corpse| {
-                    corpse
-                        .decay_at_unix_ms
-                        .is_some_and(|deadline| deadline <= schedule.database_now_unix_ms)
-                })
-                .collect();
-            let start = self.background_start("corpse", due.len());
-            if let Some(corpse) = due.get(start) {
-                match self
-                    .root
-                    .retire_decayed_corpse(
-                        &permit,
-                        self.character,
-                        self.holder,
-                        fence,
-                        corpse.corpse_item_instance_id,
-                    )
-                    .await
-                {
-                    Ok(_) => {
-                        live.retain(|item| *item != corpse.corpse_item_instance_id);
-                        if let Ok(mut cursors) = self.states.background_cursors.lock() {
-                            cursors.insert("corpse", start + 1);
-                        }
+        let due: Vec<_> = schedule
+            .corpses
+            .iter()
+            .filter(|corpse| {
+                corpse
+                    .decay_at_unix_ms
+                    .is_some_and(|deadline| deadline <= schedule.database_now_unix_ms)
+            })
+            .collect();
+        let start = self.background_start("corpse", due.len());
+        if let Some(corpse) = due.get(start) {
+            match self
+                .root
+                .retire_decayed_corpse(
+                    &permit,
+                    self.character,
+                    self.holder,
+                    fence,
+                    corpse.corpse_item_instance_id,
+                )
+                .await
+            {
+                Ok(_) => {
+                    live.retain(|item| *item != corpse.corpse_item_instance_id);
+                    if corpse.relocated_position.is_some() {
+                        self.states.loop_ground.invalidate();
                     }
-                    Err(error) => {
-                        log_decay_deferral(
-                            "retire",
-                            Some((
-                                corpse.corpse_item_instance_id,
-                                &corpse.definition.production_key,
-                            )),
-                            retirement_deferral_reason(&error),
-                            0,
-                        );
+                    if let Ok(mut cursors) = self.states.background_cursors.lock() {
+                        cursors.insert("corpse", start + 1);
                     }
+                }
+                Err(error) => {
+                    super::operator_event(&format!("corpse_decay_retire_deferred reason={error}"));
                 }
             }
         }
@@ -117,9 +91,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             self.states
                 .loop_ground
-                .reconcile_plain_corpses(fence.runtime_scope, &live);
+                .reconcile_retired_corpses(fence.runtime_scope, &live);
             let _ = runtime.retain_live_corpse_items(&live);
             for corpse in &schedule.corpses {
+                if let Some(position) = corpse.relocated_position {
+                    let _ = runtime.relocate_bound_corpse(corpse.corpse_item_instance_id, position);
+                }
                 let _ = runtime.refresh_corpse_item(
                     corpse.corpse_item_instance_id,
                     &corpse.definition.family,
@@ -128,59 +105,5 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 );
             }
         }
-        Ok(())
-    }
-
-    pub(super) async fn wait_for_decay_holder(&self) {
-        let now = tokio::time::Instant::now();
-        self.root
-            .wait_holder_retry(now, now + DECAY_HOLDER_RETRY_WINDOW)
-            .await;
-    }
-
-    pub(super) async fn log_corpse_read_deferral(&self, phase: &str, reason: &str, retry: usize) {
-        let corpses = self.runtime.lock().await.visible_corpses();
-        if corpses.is_empty() {
-            log_decay_deferral(phase, None, reason, retry);
-        }
-        for corpse in corpses {
-            log_decay_deferral(
-                phase,
-                Some((corpse.item.item_instance_id, &corpse.item.production_key)),
-                reason,
-                retry,
-            );
-        }
-    }
-}
-
-fn log_decay_deferral(phase: &str, corpse: Option<([u8; 16], &str)>, reason: &str, retry: usize) {
-    let (corpse_id, stage) = corpse
-        .map(|(id, stage)| (super::format_connection_trace(id), stage))
-        .unwrap_or_else(|| ("unknown".into(), "unknown"));
-    super::operator_event(&format!(
-        "event=corpse_decay_deferred corpse_id={corpse_id} stage={stage} phase={phase} reason={reason} retry={retry}"
-    ));
-}
-
-fn retirement_deferral_reason(error: &DecayRetireError) -> &'static str {
-    match error {
-        DecayRetireError::Unavailable(error) => durability_deferral_reason(error),
-        DecayRetireError::AuthorityRejected => "authority",
-        DecayRetireError::Refused(_) => "retirement_refused",
-        _ => "retirement_rejected",
-    }
-}
-
-pub(super) fn durability_deferral_reason(error: &DurabilityError) -> &'static str {
-    match error {
-        DurabilityError::RootUnavailable => "holder_unavailable",
-        DurabilityError::Database(_) => "database",
-        DurabilityError::RootPassDeadlineExceeded | DurabilityError::CommitTransactionTimeout => {
-            "deadline"
-        }
-        DurabilityError::CommitOutcomeUnknown => "commit_unknown",
-        DurabilityError::InvalidStoredState => "invalid_state",
-        _ => "durability",
     }
 }

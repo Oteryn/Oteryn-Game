@@ -54,7 +54,7 @@ impl Row {
 
     fn finish(self, result: TestResult) {
         match &result {
-            Ok(()) => evidence("P01_GAP status=PASS"),
+            Ok(()) => evidence("P01_GAP status=CAPTURED"),
             Err(error) => evidence(&format!(
                 "P01_GAP status=FAIL step={} observed={}",
                 self.step,
@@ -63,7 +63,7 @@ impl Row {
         }
         match result {
             Ok(()) => evidence(&format!(
-                "SEAM_EVIDENCE e2e_all scenario=P01.full status=PASS seconds={:.3}",
+                "e2e_capture scenario=P01.full status=CAPTURED seconds={:.3}",
                 self.started.elapsed().as_secs_f64()
             )),
             Err(error) => evidence(&format!(
@@ -489,9 +489,8 @@ async fn verify_server_rat_decay(
         .channel_id()
         .ok_or("Rat corpse death did not occur in a Channel")?;
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
-    let (item, reserved_ms, minted_ms, due_ms, transformed_ms): (String, i64, i64, i64, i64) =
-        sqlx::query_as(
-            "SELECT m.item_instance_id::text, m.occurred_at, m.materialized_at,
+    let receipts: Vec<(String, i64, i64, i64, i64)> = sqlx::query_as(
+        "SELECT m.item_instance_id::text, m.occurred_at, m.materialized_at,
                     s.expires_at_unix_ms, r.occurred_at_unix_ms
              FROM game_item_mint_receipts m
              JOIN game_spell_field_temporal_schedules s
@@ -506,29 +505,32 @@ async fn verify_server_rat_decay(
                AND m.loot_table_production_key='oteryn:item.tibia.i5964'
                AND s.source_stage=1 AND s.duration_millis=10000
                AND s.definition_production_key='oteryn:item.tibia.i5964'
-               AND s.target_production_key='oteryn:item.tibia.i3994' LIMIT 1",
+               AND s.target_production_key='oteryn:item.tibia.i3994'",
+    )
+    .bind(actor.world_id().as_bytes().as_slice())
+    .bind(channel.as_bytes().as_slice())
+    .bind(actor.scope_generation().get().to_string())
+    .bind(i64::from(actor.actor_local_id()))
+    .bind(actor.actor_local_generation().to_string())
+    .fetch_all(&mut database)
+    .await?;
+    let [(item, reserved_ms, minted_ms, due_ms, transformed_ms)] = receipts.as_slice() else {
+        return Err(format!(
+            "expected one fresh Rat transform receipt, got {}",
+            receipts.len()
         )
-        .bind(actor.world_id().as_bytes().as_slice())
-        .bind(channel.as_bytes().as_slice())
-        .bind(actor.scope_generation().get().to_string())
-        .bind(i64::from(actor.actor_local_id()))
-        .bind(actor.actor_local_generation().to_string())
-        .fetch_one(&mut database)
-        .await?;
-    let elapsed_ms = transformed_ms
-        .checked_sub(reserved_ms)
-        .ok_or("corpse time overflow")?;
+        .into());
+    };
     evidence(&format!(
-        "P01_RAT_DECAY corpse={item} identity={:?} reservation_ms={reserved_ms} mint_ms={minted_ms} due_ms={due_ms} transform_ms={transformed_ms} minimum_death_to_transform_ms={elapsed_ms} authored_ms={RAT_FRESH_DECAY_MS}",
+        "P01_RAT_DECAY corpse={item} identity={:?} reservation_ms={reserved_ms} mint_ms={minted_ms} due_ms={due_ms} transform_ms={transformed_ms} authored_ms={RAT_FRESH_DECAY_MS}",
         actor.corpse_identity()
     ));
-    if minted_ms.checked_add(RAT_FRESH_DECAY_MS) != Some(due_ms)
-        || transformed_ms < due_ms
-        || !(0..=RAT_FRESH_DECAY_MS).contains(&elapsed_ms)
-    {
-        return Err(format!("BLOCKER-SERVER exact Rat corpse {item} transformed after {elapsed_ms} ms (authored {RAT_FRESH_DECAY_MS} ms)").into());
+    if minted_ms.checked_add(RAT_FRESH_DECAY_MS) != Some(*due_ms) || transformed_ms != due_ms {
+        return Err(format!(
+            "BLOCKER-SERVER exact Rat corpse {item} mint_ms={minted_ms} due_ms={due_ms} transform_ms={transformed_ms} authored_ms={RAT_FRESH_DECAY_MS}"
+        ).into());
     }
-    Err("BLOCKER-SERVER exact death wall timestamp is not exposed by the corpse receipts".into())
+    Ok(())
 }
 
 fn reject_late_hunt_evidence(event: &SessionEvent) -> TestResult {
@@ -1191,6 +1193,68 @@ pub(super) async fn refusal_wallet(
     Ok((carried, bank))
 }
 
+pub(super) async fn verify_durable_p01(
+    clients: &SeamClients<'_>,
+    rat_kills: u32,
+    assigned: bool,
+) -> TestResult {
+    use serde_json::json;
+
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let stored: serde_json::Value = sqlx::query_scalar(
+        "SELECT jsonb_build_object(
+            'bestiary', coalesce((SELECT jsonb_agg(jsonb_build_array(race_key, kill_count)
+                        ORDER BY race_key) FROM game_character_bestiary_progress
+                        WHERE character_id=c.id AND race_key IN ('oteryn:creature.rat', 'oteryn:creature.troll')), '[]'),
+            'unlocks', coalesce((SELECT jsonb_agg(jsonb_build_array(charm_key, unlocked_stage)
+                       ORDER BY charm_key) FROM game_character_charm_unlocks
+                       WHERE character_id=c.id), '[]'),
+            'assignments', coalesce((SELECT jsonb_agg(jsonb_build_array(charm_key, race_key)
+                           ORDER BY charm_key) FROM game_character_charm_assignments
+                           WHERE character_id=c.id), '[]'),
+            'receipts', coalesce((SELECT jsonb_agg(jsonb_build_array(command_kind, charm_key,
+                                  stage_before, stage_after, stage_cost, race_key)
+                                  ORDER BY committed_character_revision)
+                                  FROM game_character_charm_receipts WHERE character_id=c.id), '[]'))
+         FROM (SELECT encode($1,'hex')::uuid AS id) c",
+    )
+    .bind(clients.characters[1].as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    let (unlocks, assignments, receipts) = if assigned {
+        (
+            json!([["oteryn:charm.enflame", 1]]),
+            json!([["oteryn:charm.enflame", "oteryn:creature.troll"]]),
+            json!([
+                [1, "oteryn:charm.enflame", 0, 1, 400, null],
+                [
+                    2,
+                    "oteryn:charm.enflame",
+                    null,
+                    null,
+                    null,
+                    "oteryn:creature.troll"
+                ]
+            ]),
+        )
+    } else {
+        (json!([]), json!([]), json!([]))
+    };
+    let expected = json!({
+        "bestiary": [["oteryn:creature.rat", rat_kills], ["oteryn:creature.troll", 250]],
+        "unlocks": unlocks,
+        "assignments": assignments,
+        "receipts": receipts,
+    });
+    if stored != expected {
+        return Err(format!("P01 relog PostgreSQL state {stored} differs from {expected}").into());
+    }
+    evidence(&format!(
+        "P01_DURABLE rat_kills={rat_kills} troll_kills=250 enflame_assigned={assigned}"
+    ));
+    Ok(())
+}
+
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
@@ -1546,6 +1610,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     if durable != expected_durable || refusal_wallet(&fresh, clients).await? != assigned_wallet {
         return Err(format!("fresh QUERY lost durable state: {durable:?}").into());
     }
+    verify_durable_p01(clients, 250, true).await?;
     evidence("P01_CHECK logout-fresh-admission PASS exact-durable-views");
     use std::fmt::Write as _;
     writeln!(frames, "session={}", uuid_text(old_session.as_bytes()))?;

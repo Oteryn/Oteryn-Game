@@ -15,7 +15,7 @@ use crate::foundation::{ChannelId, RuntimeScopeRefV1, WorldId};
 use sqlx::{Postgres, Row, Transaction};
 use std::any::Any;
 use std::sync::Arc;
-use std::time::Instant;
+use tokio::time::Instant;
 
 /// The spell lane (ARCH-SPELL-LOCK-2 §1.2): one async mutex per Channel owner, the in-memory
 /// mirror of the Channel item advisory lock (key 33). Every in-process key-33 caller takes it
@@ -88,6 +88,18 @@ impl SpellLane {
     /// possibly committed attempt still waits for its install.
     pub async fn acquire(&self) -> Result<SpellLanePermit, UnresolvedLane> {
         let guard = Arc::clone(&self.state).lock_owned().await;
+        self.permit_from(guard)
+    }
+
+    /// Try without keeping another resource waiting behind a held or parked lane.
+    pub fn try_acquire(&self) -> Option<Result<SpellLanePermit, UnresolvedLane>> {
+        Some(self.permit_from(Arc::clone(&self.state).try_lock_owned().ok()?))
+    }
+
+    fn permit_from(
+        &self,
+        guard: tokio::sync::OwnedMutexGuard<SpellLaneState>,
+    ) -> Result<SpellLanePermit, UnresolvedLane> {
         let permit = SpellLanePermit {
             scope: self.scope,
             guard,

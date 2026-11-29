@@ -39,11 +39,16 @@ const RAT_SPAWNS: [TilePos; 2] = [
 const RAT_THRESHOLDS: [u32; 3] = [10, 100, 250];
 
 pub(super) fn capture(name: &str, bytes: &[u8]) -> TestResult {
+    use sha2::{Digest, Sha256};
     use std::io::Write as _;
 
     let root = required("E2E_ALL_CAPTURE_DIR")?;
     let mut file = std::fs::File::create_new(Path::new(&root).join(name))?;
     file.write_all(bytes)?;
+    evidence(&format!(
+        "P01_CAPTURE file={name} sha256={}",
+        client_row_p20::hex(&Sha256::digest(bytes))
+    ));
     Ok(())
 }
 
@@ -64,6 +69,10 @@ pub(super) async fn send(
             &payload,
         )
         .await?;
+    evidence(&format!(
+        "P01_CHARM_REPLY command={command_id} server_sequence={} action={action:?} status={:?}",
+        reply.server_sequence, reply.status
+    ));
     require_mechanic_acceptance(reply.status, &format!("CHARM_PROGRESSION {action:?}"))?;
     if reply.payload.is_empty() {
         return Err(format!("{action:?} returned an empty reply").into());
@@ -76,6 +85,7 @@ pub(super) async fn send(
         "command_id": reply.command_id,
         "game_session_id": session,
         "payload": reply.payload,
+        "request": payload,
         "server_sequence": reply.server_sequence,
         "status": reply.status as u32,
     }))?;
@@ -441,6 +451,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err("P01.client refused assignment changed the wallet across relog".into());
     }
     evidence("P01_CHECK client-refusal-durable-wallet PASS carried-and-bank-unchanged");
+    full_row_p01::verify_durable_p01(clients, 2, false).await?;
     evidence("P01_CHECK client-relog PASS exact-durable-views");
     full_row_p01::close_relog_fixture(&mut fresh).await?;
     let session = uuid_text(old_session.as_bytes());

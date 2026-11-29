@@ -623,7 +623,8 @@ async fn tame_war_bear(
                             delta.value
                             && speaker_name == "Game"
                         {
-                            success_seen |= text == "You have tamed the war bear.";
+                            // https://tibia.fandom.com/wiki/Slingshot?oldid=1016150
+                            success_seen |= text == "You tamed the wild bear.";
                             failed |= matches!(
                                 text.as_str(),
                                 "The bear ran away."

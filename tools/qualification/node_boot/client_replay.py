@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
 """Gate the cloud wrapper's selected client rows on their fresh Rust replays."""
 
+import hashlib
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 
 ROOT = Path(__file__).resolve().parents[3]
 PHASES = ROOT / "apps/game-server/src/qualification/client_phases"
 SCENARIO = r"[A-Za-z0-9_.-]+\.(?:full|client)"
 ROW_SELECTOR = re.compile(r"\be2e_row_selected\s*\(\s*(\d+)\s*\)")
 ROW_REPORTER = re.compile(
-    rf'\s*\{{\s*(?:verdict::indexed\s*\(\s*"({SCENARIO})"\s*,'
+    rf'\s*\{{\s*(?://[^\n]*\n\s*)*(?:verdict::indexed\s*\(\s*"({SCENARIO})"\s*,'
     r'|(\w+::\w+)\s*\(\s*clients\s*[,\)])'
 )
 # These older indexed call sites invoke their reporters directly.
@@ -33,7 +35,7 @@ PACKAGES = (
 )
 
 
-def selected_rows(batch):
+def selected_rows(batch, p01_only=False):
     if batch is None:
         source = (PHASES / "e2e_row_batch.rs").read_text()
         default = re.search(r"^const E2E_ROW_BATCH_DEFAULT: \(usize, usize\) = \((\d+), (\d+)\);$",
@@ -55,13 +57,19 @@ def selected_rows(batch):
     for selector in ROW_SELECTOR.finditer(source):
         index = int(selector[1])
         match = ROW_REPORTER.match(source, selector.end())
+        if match is None and p01_only:
+            continue
         if match is None:
             raise RuntimeError(f"unmapped row selector {index}")
         scenario, reporter = match.groups()
         if reporter is not None:
             scenario = LEGACY_REPORTERS.get(reporter)
+            if scenario is None and p01_only:
+                continue
             if scenario is None:
                 raise RuntimeError(f"unmapped row selector {index}: {reporter}")
+        if p01_only and scenario not in {"P01.full", "P01.client"}:
+            continue
         if index in rows:
             raise RuntimeError(f"duplicate row selector {index}")
         rows[index] = scenario
@@ -73,7 +81,9 @@ def read_verdicts(log):
     for line in log.read_text(errors="replace").splitlines():
         if match := SERVER_ROW.match(line):
             kind, scenario, status = match.groups()
-            if kind == "e2e_capture" and (not scenario.endswith(".client") or status != "CAPTURED"):
+            if kind == "e2e_capture" and (
+                (not scenario.endswith(".client") and scenario != "P01.full") or status != "CAPTURED"
+            ):
                 continue
             if kind == "e2e_all" and status == "CAPTURED":
                 continue
@@ -149,10 +159,27 @@ def replay_cause(row, package, test, names, captures, server, log):
              if path.is_file() and not path.is_symlink() and path.stat().st_size}
     if not files or not names <= files:
         return "capture-missing"
-    if not package or not server:
+    if not package:
         return "replay-not-run"
+    is_p01 = row in {"P01", "p01-full"}
+    allowed = [[("e2e_capture", "CAPTURED")]]
+    if not is_p01:
+        allowed.append([("e2e_all", "PASS")])
+    if server not in allowed:
+        return "server-failed"
+    if is_p01:
+        digests = re.findall(
+            r"^SEAM_EVIDENCE P01_CAPTURE file=([\w.-]+) sha256=([a-f0-9]{64})$",
+            log.read_text(errors="replace"), re.MULTILINE,
+        )
+        expected = {name: digest for name, digest in digests if name in names}
+        if expected.keys() != names or sum(name in names for name, _ in digests) != len(names):
+            return "capture-provenance"
+        if any(hashlib.sha256((captures / name).read_bytes()).hexdigest() != digest
+               for name, digest in expected.items()):
+            return "capture-provenance"
 
-    flags = ["--ignored"] if row in {"P01", "p01-full"} else []
+    flags = ["--ignored"] if is_p01 else []
     try:
         result = subprocess.run(
             [os.environ.get("CARGO", "cargo"), "test", "--locked", "-p", package,
@@ -162,6 +189,9 @@ def replay_cause(row, package, test, names, captures, server, log):
     except OSError:
         return "replay-not-run"
     log.with_name(f"{log.stem}-{row}.replay.log").write_text(result.stdout)
+    if is_p01 and any(hashlib.sha256((captures / name).read_bytes()).hexdigest() != digest
+                      for name, digest in expected.items()):
+        return "capture-provenance"
     if result.returncode:
         if re.search(r"^test result: FAILED\.", result.stdout, re.MULTILINE) and (
             "kind: NotFound" in result.stdout or "No such file or directory (os error 2)" in result.stdout
@@ -176,14 +206,12 @@ def replay_cause(row, package, test, names, captures, server, log):
     passed_test = re.search(rf"^test (?:\w+::)*{test} \.\.\. ok$", result.stdout, re.MULTILINE)
     if counts != [("1", "0")] or not passed_test:
         return "replay-failed"
-    if len(server) != 1 or server[0] not in {("e2e_all", "PASS"), ("e2e_capture", "CAPTURED")}:
-        return "server-failed"
     return None
 
 
-def main(log, batch, validate=False):
+def main(log, batch, validate=False, p01_only=False, skip_p01=False):
     try:
-        selected, registered = selected_rows(batch)
+        selected, registered = selected_rows(batch, p01_only)
     except ValueError:
         return batch_failure("malformed-batch")
     if not selected:
@@ -193,25 +221,48 @@ def main(log, batch, validate=False):
         return validate_rows(selected, registered, server_rows)
 
     rows = sorted(scenario for scenario in selected if scenario.endswith(".client") or scenario == "P01.full")
+    if p01_only:
+        rows = [scenario for scenario in rows if scenario in {"P01.full", "P01.client"}]
+    if skip_p01:
+        rows = [scenario for scenario in rows if scenario not in {"P01.full", "P01.client"}]
     if not rows:
-        return 0
+        return batch_failure("empty-p01-selection") if p01_only else 0
     captures = Path(os.environ["E2E_ALL_CAPTURE_DIR"])
     targets = replay_targets()
     failed = False
     for scenario in rows:
+        server = server_rows.get(scenario)
+        if scenario in {"P01.full", "P01.client"} and server == [("e2e_all", "FAIL")]:
+            failed = True
+            continue
         row = scenario.removesuffix(".client")
         module = f"e2e_{row.lower()}"
         matches = targets.get(module, [])
         package, test, names = matches[0] if len(matches) == 1 else (None, module, set())
         capture_prefix = "p01-full" if scenario == "P01.full" else row
-        cause = replay_cause(capture_prefix, package, test, names, captures, server_rows.get(scenario), log)
-        verdict = f"FAIL cause={cause}" if cause else "PASS"
-        print(f"SEAM_EVIDENCE e2e_all scenario={scenario} replay={test} status={verdict}")
+        started = time.monotonic()
+        cause = replay_cause(capture_prefix, package, test, names, captures, server, log)
+        if scenario in {"P01.full", "P01.client"}:
+            status = "FAIL" if cause else "PASS"
+            detail = f" cause={cause} root={scenario}/replay" if cause else ""
+            print(
+                f"SEAM_EVIDENCE e2e_all scenario={scenario} status={status} "
+                f"seconds={time.monotonic() - started:.3f} evidence=replay={test}{detail}"
+            )
+        else:
+            verdict = f"FAIL cause={cause}" if cause else "PASS"
+            print(f"SEAM_EVIDENCE e2e_all scenario={scenario} replay={test} status={verdict}")
         failed |= cause is not None
     return int(failed)
 
 
 if __name__ == "__main__":
     args = sys.argv[1:]
-    validate = args[0] == "--validate"
-    sys.exit(main(Path(args[-1]), os.environ.get("OTERYN_E2E_ROW_BATCH"), validate))
+    batch = os.environ.get("OTERYN_E2E_ROW_BATCH")
+    if args == ["--p01-selected"]:
+        groups = {group.strip() for group in os.environ.get("NODE_BOOT_E2E_ONLY", "").split(",")}
+        selected, _ = selected_rows(batch, p01_only=True)
+        if (groups == {""} or "rows" in groups) and selected & {"P01.full", "P01.client"}:
+            print("yes")
+        sys.exit(0)
+    sys.exit(main(Path(args[-1]), batch, args[0] == "--validate", args[0] == "--p01-only", args[0] == "--skip-p01"))

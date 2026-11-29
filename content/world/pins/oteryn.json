@@ -1,9 +1,9 @@
 {
   "schema": "OTERYN_WORLD_PIN/v2",
-  "digest": "615b174673e7f04633b912e7321cfb60e2d108c4fdea85c07ae0461d4fa1a36c",
+  "digest": "df2cd22c0dbd17f303f4864c83d8f1df230c0b526f247eb51ade08b9c0f584ec",
   "project_format_version": "OTERYN_WORLD_PROJECT_ROOT/v2",
   "world_schema_version": "reference-schema-v1",
-  "content_revision": "seasonal-cake-creature-20261107-r1",
+  "content_revision": "cyclopedia-creatures-crystal-201189f-r1",
   "production": false,
   "entry_start": {
     "x": 32534,

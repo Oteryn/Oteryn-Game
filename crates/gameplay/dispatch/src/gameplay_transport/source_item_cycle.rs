@@ -1,12 +1,13 @@
 //! Bounded source-owned world deadlines in the actual Channel owner cycle.
 use super::ComposedFreshAdmission;
-use super::corpse_decay::{DECAY_HOLDER_RETRIES, durability_deferral_reason};
-use crate::durability::DurabilityError;
-use crate::durability::spell_item_transaction::SpellItemError;
+use crate::durability::{DurabilityError, spell_item_transaction::SpellItemError};
 
 use std::future::{Future, poll_fn};
 use std::pin::pin;
 use std::task::Poll;
+
+const SOURCE_ITEM_SWEEP_INTERVAL_US: u64 = 1_000_000;
+const SOURCE_ITEM_HOLDER_RETRY_US: u64 = 50_000;
 
 #[cfg(test)]
 tokio::task_local! {
@@ -25,6 +26,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return;
         }
+        let binding = {
+            let runtime = self.runtime.lock().await;
+            if runtime.owner_fence().is_err() {
+                return;
+            }
+            runtime.binding()
+        };
+        let deadline_stop = oteryn_foundation::CancellationToken::new();
+        let sweep = async {
+            self.run_source_owner_sweeps(shutdown).await;
+            deadline_stop.cancel();
+        };
+        let transforms = crate::durability::DurabilityRoot::with_holder_owner(Box::pin(
+            self.run_corpse_transform_cycle(
+                binding.runtime_scope(),
+                binding.scope_generation().get(),
+                &deadline_stop,
+            ),
+        ));
+        let conditions = crate::durability::DurabilityRoot::with_holder_owner(Box::pin(
+            self.run_condition_damage_cycle(&deadline_stop),
+        ));
+        // Poll deadlines before the ordinary sweep on every wake.
+        tokio::join!(biased; transforms, conditions, Box::pin(sweep));
+    }
+
+    async fn run_source_owner_sweeps(&self, shutdown: &oteryn_foundation::CancellationToken) {
         let wake = self.states.spell_states.lock().await.owner_wake.clone();
         let mut npc_voices = {
             let runtime = self.runtime.lock().await;
@@ -43,7 +71,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return;
                 }
                 let now = self.owner_now().get();
-                states
+                let delay_until = |due: u64| match due.saturating_sub(now) {
+                    // An unavailable due producer cannot cause a busy loop.
+                    0 => 50_000,
+                    remaining => remaining.min(1_000_000),
+                };
+                let other_delay = states
                     .spell_timers
                     .as_ref()
                     .and_then(|timer| timer.next_due_time())
@@ -68,16 +101,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             .and_then(super::npc_voice::NpcVoiceCycle::next_due_us),
                     )
                     .min()
-                    .map_or(1_000_000, |due| {
-                        // An unavailable due producer cannot cause a busy loop.
-                        // A newly committed schedule wakes this pass immediately.
-                        let remaining = due.saturating_sub(now);
-                        if remaining == 0 {
-                            50_000
-                        } else {
-                            remaining.min(1_000_000)
-                        }
-                    })
+                    .map_or(1_000_000, delay_until);
+                let next_item_pass = states.next_item_deadline_pass_us;
+                if next_item_pass == 0 {
+                    other_delay
+                } else {
+                    other_delay.min(delay_until(next_item_pass))
+                }
             };
             let mut stopping = pin!(shutdown.cancelled());
             let mut delay = pin!(tokio::time::sleep(std::time::Duration::from_micros(
@@ -122,6 +152,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // No whole-population grant is introduced.
             let start = self.background_start("source-cycle", 16);
             for index in (start..16).chain(0..start) {
+                // Empty maintenance units can finish synchronously. Let the
+                // deadline workers run between units even on that path.
+                tokio::task::yield_now().await;
                 self.background_turn("source-cycle", index + 1, async {
                     match index {
                         0 => {
@@ -140,7 +173,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             if self.ensure_source_map_initialized().await {
                                 self.root
                                     .with_background_operation(
-                                        self.drain_source_item_deadlines_and_project(),
+                                        self.drain_other_source_item_deadlines(),
                                     )
                                     .await;
                                 self.drain_spite_recovery_notices().await;
@@ -294,6 +327,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
+    pub(super) fn source_map_initialization_room(
+        &self,
+    ) -> Option<&crate::content::QualifiedNativeEntryRoom> {
+        self.rooms()
+            .gate_source_map_initialization()
+            .filter(|room| room.source_world().is_some())
+    }
+
     async fn ensure_source_map_initialized_inner(&self) -> bool {
         #[cfg(test)]
         let stage = |name: &str| {
@@ -303,11 +344,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         #[cfg(test)]
         stage("entered");
-        let Some(room) = self
-            .rooms()
-            .gate_source_map_initialization()
-            .filter(|room| room.source_world().is_some())
-        else {
+        let Some(room) = self.source_map_initialization_room() else {
             return true;
         };
         // BOOSTED-1 is best effort here: movement must not depend on the daily choice,
@@ -397,87 +434,96 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         true
     }
 
-    async fn drain_source_item_deadlines_and_project(&self) {
-        // A change and its visibility read share one background turn. With
-        // sustained foreground demand, separate grants can delay projection
-        // well after the durable stage has changed.
-        if self.drain_source_item_deadlines().await {
-            self.reconcile_corpse_schedule(false).await;
-        }
+    #[cfg(test)]
+    pub(super) async fn drain_source_item_deadlines(&self) {
+        self.drain_source_item_deadline_pass(true).await;
     }
 
-    pub(super) async fn drain_source_item_deadlines(&self) -> bool {
-        for retry in 0..=DECAY_HOLDER_RETRIES {
-            match self.try_drain_source_item_deadlines().await {
-                Ok(changed) => return changed != 0,
-                Err(error) => {
-                    let reason = match &error {
-                        SpellItemError::Durability(error) => durability_deferral_reason(error),
-                        SpellItemError::Database(_) => "database",
-                        _ => "source_timer_rejected",
-                    };
-                    self.log_corpse_read_deferral("transform", reason, retry)
-                        .await;
-                    if !matches!(
-                        error,
-                        SpellItemError::Durability(DurabilityError::RootUnavailable)
-                    ) || retry == DECAY_HOLDER_RETRIES
-                    {
-                        return false;
-                    }
-                    self.wait_for_decay_holder().await;
-                }
-            }
-        }
-        false
+    pub(super) async fn drain_other_source_item_deadlines(&self) {
+        self.drain_source_item_deadline_pass(false).await;
     }
 
-    async fn try_drain_source_item_deadlines(&self) -> Result<usize, SpellItemError> {
+    async fn drain_source_item_deadline_pass(&self, include_corpses: bool) {
         let Some(source) = self
             .active_generation
             .and_then(|active| active.native_gameplay())
         else {
-            return Ok(0);
+            return;
         };
         // Lock order (§1.2): the lane before any Channel guard.
         let Some(permit) = self.spell_lane_permit().await else {
-            return Ok(0);
+            return;
         };
-        let runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
         let now = self.owner_now().get();
-        if now < states.next_item_deadline_pass_us
-            || runtime.owner_fence().is_err()
+        let next = {
+            let states = self.states.spell_states.lock().await;
+            states.next_item_deadline_pass_us
+        };
+        if now < next {
+            return;
+        }
+        let runtime = self.runtime.lock().await;
+        if runtime.owner_fence().is_err()
             || source.source_digest() != runtime.content_pin().server_artifact_digest()
         {
-            return Ok(0);
+            return;
         }
         let scope = runtime.binding().runtime_scope();
-        let mut ground_change = super::loop_move::GroundChange(Some(&self.states.loop_ground));
-        let result = self
-            .root
-            .drain_spell_item_deadlines(
-                &permit,
-                self.character,
-                self.holder,
-                scope,
-                runtime.binding().scope_generation().get(),
-            )
-            .await;
-        // A failed checkout did no work. Leave this turn due so it can retry
-        // as soon as the holder returns. Unknown commits still reconcile on
-        // the next normal pass against the original absolute SQL deadlines.
-        if matches!(
+        let mut change = DeadlineChange {
+            ground: super::loop_move::GroundChange(Some(&self.states.loop_ground)),
+            inventory: Some(&self.states.item_deadline_epoch),
+        };
+        let generation = runtime.binding().scope_generation().get();
+        let result = if include_corpses {
+            self.root
+                .drain_spell_item_deadlines(&permit, self.character, self.holder, scope, generation)
+                .await
+        } else {
+            self.root
+                .drain_other_spell_item_deadlines(
+                    &permit,
+                    self.character,
+                    self.holder,
+                    scope,
+                    generation,
+                )
+                .await
+        };
+        let holder_unavailable = matches!(
             result,
             Err(SpellItemError::Durability(DurabilityError::RootUnavailable))
-        ) {
-            ground_change.0 = None;
-        } else {
-            states.next_item_deadline_pass_us = now.saturating_add(1_000_000);
-            if matches!(result, Ok(0)) {
-                ground_change.0 = None;
-            }
+        );
+        if matches!(result, Ok(0)) || holder_unavailable {
+            change.ground.0 = None;
+            change.inventory = None;
         }
-        result
+        drop(change);
+        drop(runtime);
+
+        // A refused checkout did no work. Retry on a short owner wake, with fresh
+        // scope and lane checks. Other outcomes keep the ordinary sweep cadence,
+        // including unknown commits, which reconcile from the immutable schedule.
+        let delay = if holder_unavailable {
+            SOURCE_ITEM_HOLDER_RETRY_US
+        } else {
+            SOURCE_ITEM_SWEEP_INTERVAL_US
+        };
+        let mut states = self.states.spell_states.lock().await;
+        states.next_item_deadline_pass_us = now.saturating_add(delay);
+    }
+}
+
+// Cancelled passes and lost acknowledgements may still commit. Invalidate the
+// display projections before releasing the lane so readers re-observe custody.
+pub(super) struct DeadlineChange<'a> {
+    pub(super) ground: super::loop_move::GroundChange<'a>,
+    pub(super) inventory: Option<&'a std::sync::atomic::AtomicU64>,
+}
+
+impl Drop for DeadlineChange<'_> {
+    fn drop(&mut self) {
+        if let Some(epoch) = self.inventory {
+            epoch.fetch_add(1, std::sync::atomic::Ordering::Release);
+        }
     }
 }

@@ -59,6 +59,7 @@ mod container_view;
 mod control_loss;
 mod control_loss_reconciliation;
 mod corpse_decay;
+mod corpse_transform_cycle;
 mod cosmetic_item_use;
 mod creature_field;
 mod dawnport_departure;
@@ -226,6 +227,7 @@ pub mod spectate_session;
 mod spell_access_facts;
 mod spell_catalog;
 mod spell_character_facts;
+mod spell_cooldowns;
 mod spell_magnitude_facts;
 mod spell_parameter_cast;
 pub mod spell_premium_coordinator;
@@ -246,6 +248,7 @@ mod timed_item_wire;
 mod tutorial_corruptor;
 mod tutorial_movement;
 mod tutorial_session;
+mod use_receipt_recovery;
 mod viola_book;
 mod vip_presence;
 mod vocation_choice;
@@ -268,6 +271,7 @@ use bundle_map_position::bundle_world_map;
 pub use coin_market::reconcile_coin_market;
 pub use connection::{GameplayIdlePolicy, IDLE_LIVENESS, quest_log};
 pub use last_position::LastPositionFlush;
+pub use npc_command::validate_quest_reward_offers;
 pub use npc_talk::NpcTalkBook;
 pub use paced_movement::{AutoWalkRoute, AutoWalkTarget};
 pub use promotion_login::PremiumSessions;
@@ -1384,9 +1388,20 @@ fn record_join_progress(phase: &str, first_entry: connection::FirstEntryOutcome)
     oteryn_error_codes::emit("oteryn-game-server", &line);
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    static CORPSE_DECAY_EVENTS: tokio::sync::mpsc::UnboundedSender<String>;
+}
+
 /// One structured stderr event line for the operator, as the node's own events are written
 /// (OPS-NODE-BOOT-01 D6).
 fn operator_event(line: &str) {
+    #[cfg(test)]
+    if line.starts_with("event=corpse_decay_deferred ")
+        || line.starts_with("event=corpse_decay_committed ")
+    {
+        let _ = CORPSE_DECAY_EVENTS.try_with(|events| events.send(line.to_owned()));
+    }
     operator_event_with_trace(line, connection::diagnostic_connection_trace());
 }
 

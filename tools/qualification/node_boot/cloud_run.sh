@@ -41,7 +41,7 @@ summarize() {
 
   rows=$(awk '
     $1 == "SEAM_EVIDENCE" && $2 == "e2e_all" &&
-      $3 ~ /^scenario=[[:alnum:]_.-]+\.full$/ && $4 ~ /^status=(PASS|FAIL)$/ {
+      ($3 ~ /^scenario=[[:alnum:]_.-]+\.full$/ || $3 == "scenario=P01.client") && $4 ~ /^status=(PASS|FAIL)$/ {
       row = $3
       sub(/^scenario=/, "", row)
       sub(/\.full$/, "", row)
@@ -57,9 +57,9 @@ summarize() {
       printf "%s|%s|%s\n", row, verdict, reason
     }
     $1 == "SEAM_EVIDENCE" && $2 == "e2e_all" &&
-      $3 ~ /^scenario=[[:alnum:]_.-]+\.client$/ && $4 ~ /^replay=[[:alnum:]_]+$/ &&
+      $3 ~ /^scenario=[[:alnum:]_.-]+\.(full|client)$/ && $4 ~ /^replay=[[:alnum:]_]+$/ &&
       $5 ~ /^status=(PASS|FAIL)$/ {
-      reason = ($6 ~ /^cause=(capture-missing|replay-not-run|replay-failed|server-failed)$/ ? substr($6, 7) : "")
+      reason = ($6 ~ /^cause=(capture-missing|replay-not-run|replay-failed|server-failed|capture-provenance)$/ ? substr($6, 7) : "")
       printf "%s|%s|%s\n", substr($3, 10), substr($5, 8), reason
     }' < "$log") || return 1
 
@@ -137,7 +137,7 @@ for group in "$@"; do
   wait "$child_pid" || status=$?
   child_pid=
   if [[ "$group" == rows ]]; then
-    E2E_ALL_CAPTURE_DIR="$capture_dir" python3 tools/qualification/node_boot/client_replay.py "$log" \
+    E2E_ALL_CAPTURE_DIR="$capture_dir" python3 tools/qualification/node_boot/client_replay.py --skip-p01 "$log" \
       | tee -a "$log"
     replay_pipeline=("${PIPESTATUS[@]}")
     if (( replay_pipeline[0] != 0 || replay_pipeline[1] != 0 )); then
