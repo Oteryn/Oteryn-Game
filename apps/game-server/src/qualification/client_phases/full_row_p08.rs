@@ -408,6 +408,80 @@ pub(super) async fn enter_protection_zone(
     Ok(())
 }
 
+/// Train proficiency against the exact Rat selected by the authored spawn route.
+pub(super) async fn hunt_rat(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+) -> TestResult {
+    use oteryn_dev_client::SessionEvent;
+    use oteryn_protocol_oteryn::{analyser::AnalyserFact, attack::AttackIntentDisposition};
+
+    let target = full_row_p05::wait_for_spawn(client, world, spawns, "oteryn:creature.rat").await?;
+    if !target.display_name.is_some_and(|name| {
+        name.as_str()
+            .is_ok_and(|name| name.eq_ignore_ascii_case("Rat"))
+    }) {
+        return Err(format!("P08 authored Rat spawn returned another actor: {target:?}").into());
+    }
+    let attack = client
+        .session_mut()
+        .attack_target(Some(&target.entity))
+        .await?;
+    if attack.disposition != AttackIntentDisposition::Ok {
+        return Err(format!("P08 Rat attack refused: {attack:?}").into());
+    }
+
+    // The canonical race registry binds Rat to race 615. The caller separately
+    // verifies the exact Global proficiency XP awarded to the equipped wand.
+    let expected_race = NonZeroU32::new(615);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(90);
+    verdict::Harness::global().bounded_wait(deadline, "P08 Rat kill credit");
+    let (mut removed, mut credited) = (false, false);
+    loop {
+        for event in client.take_events() {
+            let facts: Vec<_> = match event {
+                SessionEvent::WorldSpatialEntities(delta) => {
+                    removed |= delta.value.leave.contains(&target.entity);
+                    continue;
+                }
+                SessionEvent::AnalyserFacts(delta) => delta.value,
+                SessionEvent::AnalyserAttributedFacts(delta) => {
+                    delta.value.into_iter().map(|fact| fact.fact).collect()
+                }
+                _ => continue,
+            };
+            for fact in facts {
+                if let AnalyserFact::Kill { race } = fact {
+                    if race != expected_race || credited {
+                        return Err(format!(
+                            "P08 unexpected kill credit for {:?}: {race:?}",
+                            target.entity
+                        )
+                        .into());
+                    }
+                    credited = true;
+                }
+            }
+        }
+        if removed && credited {
+            let cleared = client.session_mut().attack_target(None).await?;
+            if cleared.disposition != AttackIntentDisposition::Ok {
+                return Err(format!("P08 Rat attack clear refused: {cleared:?}").into());
+            }
+            return Ok(());
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!(
+                "P08 Rat {:?} kill incomplete: removed={removed} credited={credited}",
+                target.entity
+            )
+            .into());
+        }
+        client.service_liveness(Duration::from_millis(100)).await?;
+    }
+}
+
 async fn journey(clients: &SeamClients<'_>, observed: &mut Observations) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
@@ -480,8 +554,7 @@ async fn journey(clients: &SeamClients<'_>, observed: &mut Observations) -> Test
         (catalogue_entry, browse_row),
     );
 
-    full_row_p05::hunt_for_race(&mut client, world, &metadata.spawns, "oteryn:creature.rat")
-        .await?;
+    hunt_rat(&mut client, world, &metadata.spawns).await?;
     let mut after_kill = browse(&mut client, browse_offset).await?;
     observed.require(
         "2-xp-delta",
@@ -505,8 +578,7 @@ async fn journey(clients: &SeamClients<'_>, observed: &mut Observations) -> Test
         if xp >= first_threshold {
             break;
         }
-        full_row_p05::hunt_for_race(&mut client, world, &metadata.spawns, "oteryn:creature.rat")
-            .await?;
+        hunt_rat(&mut client, world, &metadata.spawns).await?;
         after_kill = browse(&mut client, browse_offset).await?;
         if !after_kill.rows.iter().any(|row| {
             row.definition == definition

@@ -334,8 +334,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         if before.experience >= STANDARD_THRESHOLDS[0] {
             break;
         }
-        full_row_p05::hunt_for_race(&mut client, world, &metadata.spawns, "oteryn:creature.rat")
-            .await?;
+        full_row_p08::hunt_rat(&mut client, world, &metadata.spawns).await?;
         let earned = track(&mut client, definition).await?;
         if earned.experience.checked_sub(before.experience) != Some(RAT_PROFICIENCY_XP) {
             return Err(format!(
