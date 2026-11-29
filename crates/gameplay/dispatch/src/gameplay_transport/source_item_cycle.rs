@@ -26,6 +26,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return;
         }
+        let binding = {
+            let runtime = self.runtime.lock().await;
+            if runtime.owner_fence().is_err() {
+                return;
+            }
+            runtime.binding()
+        };
+        let deadline_stop = oteryn_foundation::CancellationToken::new();
+        let sweep = async {
+            self.run_source_owner_sweeps(shutdown).await;
+            deadline_stop.cancel();
+        };
+        let transforms = crate::durability::DurabilityRoot::with_holder_owner(Box::pin(
+            self.run_corpse_transform_cycle(
+                binding.runtime_scope(),
+                binding.scope_generation().get(),
+                &deadline_stop,
+            ),
+        ));
+        let conditions = crate::durability::DurabilityRoot::with_holder_owner(Box::pin(
+            self.run_condition_damage_cycle(&deadline_stop),
+        ));
+        // Poll deadlines before the ordinary sweep on every wake.
+        tokio::join!(biased; transforms, conditions, Box::pin(sweep));
+    }
+
+    async fn run_source_owner_sweeps(&self, shutdown: &oteryn_foundation::CancellationToken) {
         let wake = self.states.spell_states.lock().await.owner_wake.clone();
         let mut npc_voices = {
             let runtime = self.runtime.lock().await;
@@ -125,6 +152,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // No whole-population grant is introduced.
             let start = self.background_start("source-cycle", 16);
             for index in (start..16).chain(0..start) {
+                // Empty maintenance units can finish synchronously. Let the
+                // deadline workers run between units even on that path.
+                tokio::task::yield_now().await;
                 self.background_turn("source-cycle", index + 1, async {
                     match index {
                         0 => {
@@ -142,7 +172,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         3 => {
                             if self.ensure_source_map_initialized().await {
                                 self.root
-                                    .with_background_operation(self.drain_source_item_deadlines())
+                                    .with_background_operation(
+                                        self.drain_other_source_item_deadlines(),
+                                    )
                                     .await;
                                 self.drain_spite_recovery_notices().await;
                             }
@@ -295,6 +327,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
+    pub(super) fn source_map_initialization_room(
+        &self,
+    ) -> Option<&crate::content::QualifiedNativeEntryRoom> {
+        self.rooms()
+            .gate_source_map_initialization()
+            .filter(|room| room.source_world().is_some())
+    }
+
     async fn ensure_source_map_initialized_inner(&self) -> bool {
         #[cfg(test)]
         let stage = |name: &str| {
@@ -304,11 +344,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         #[cfg(test)]
         stage("entered");
-        let Some(room) = self
-            .rooms()
-            .gate_source_map_initialization()
-            .filter(|room| room.source_world().is_some())
-        else {
+        let Some(room) = self.source_map_initialization_room() else {
             return true;
         };
         // BOOSTED-1 is best effort here: movement must not depend on the daily choice,
@@ -398,7 +434,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         true
     }
 
+    #[cfg(test)]
     pub(super) async fn drain_source_item_deadlines(&self) {
+        self.drain_source_item_deadline_pass(true).await;
+    }
+
+    pub(super) async fn drain_other_source_item_deadlines(&self) {
+        self.drain_source_item_deadline_pass(false).await;
+    }
+
+    async fn drain_source_item_deadline_pass(&self, include_corpses: bool) {
         let Some(source) = self
             .active_generation
             .and_then(|active| active.native_gameplay())
@@ -428,16 +473,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ground: super::loop_move::GroundChange(Some(&self.states.loop_ground)),
             inventory: Some(&self.states.item_deadline_epoch),
         };
-        let result = self
-            .root
-            .drain_spell_item_deadlines(
-                &permit,
-                self.character,
-                self.holder,
-                scope,
-                runtime.binding().scope_generation().get(),
-            )
-            .await;
+        let generation = runtime.binding().scope_generation().get();
+        let result = if include_corpses {
+            self.root
+                .drain_spell_item_deadlines(&permit, self.character, self.holder, scope, generation)
+                .await
+        } else {
+            self.root
+                .drain_other_spell_item_deadlines(
+                    &permit,
+                    self.character,
+                    self.holder,
+                    scope,
+                    generation,
+                )
+                .await
+        };
         let holder_unavailable = matches!(
             result,
             Err(SpellItemError::Durability(DurabilityError::RootUnavailable))
@@ -464,9 +515,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
 // Cancelled passes and lost acknowledgements may still commit. Invalidate the
 // display projections before releasing the lane so readers re-observe custody.
-struct DeadlineChange<'a> {
-    ground: super::loop_move::GroundChange<'a>,
-    inventory: Option<&'a std::sync::atomic::AtomicU64>,
+pub(super) struct DeadlineChange<'a> {
+    pub(super) ground: super::loop_move::GroundChange<'a>,
+    pub(super) inventory: Option<&'a std::sync::atomic::AtomicU64>,
 }
 
 impl Drop for DeadlineChange<'_> {
