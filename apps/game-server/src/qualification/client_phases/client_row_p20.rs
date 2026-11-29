@@ -351,8 +351,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if !(greeting_sequence < quote_sequence && quote_sequence < confirm_sequence) {
         return Err("P20 conversation sequences did not advance".into());
     }
+    use sha2::{Digest, Sha256};
+    let greeting_hash = hex(&Sha256::digest(&greeting_bytes));
+    let quote_hash = hex(&Sha256::digest(&quote_bytes));
+    let confirm_hash = hex(&Sha256::digest(&confirm_bytes));
     let expected = format!(
-        "session={}\ngreeting_sequence={greeting_sequence}\nquote_sequence={quote_sequence}\nconfirm_sequence={confirm_sequence}\nnpc_identity={}\nnpc_generation={}\ngreeting={}\nquote={}\nconfirm={}\n",
+        "session={}\ngreeting_hash={greeting_hash}\nquote_hash={quote_hash}\nconfirm_hash={confirm_hash}\ngreeting_sequence={greeting_sequence}\nquote_sequence={quote_sequence}\nconfirm_sequence={confirm_sequence}\nnpc_identity={}\nnpc_generation={}\ngreeting={}\nquote={}\nconfirm={}\n",
         hex(session.as_bytes()),
         hex(&npc.identity),
         npc.generation,
@@ -360,10 +364,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         quote.join("|"),
         confirm.join("|")
     );
-    let logout = client.session_mut().logout().await?;
-    if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("P20 client logout refused: {logout:?}").into());
-    }
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     drop(client);
     let mut fresh = connect_character(clients, 0x53, 0).await?;
     if fresh.join_snapshot().game_session_id == session
@@ -374,10 +375,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err("P20 relog did not retain refused character state at the saved position".into());
     }
     expect_unpromoted("after relog", super::full_row_p20::promotion_record(clients.url, character).await?)?;
-    let logout = fresh.session_mut().logout().await?;
-    if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("P20 relog logout refused: {logout:?}").into());
-    }
+    harness_support::asserted_logout(&mut fresh, clients.url).await?;
     for (name, bytes) in [
         ("p20-greeting.bin", greeting_bytes.as_slice()),
         ("p20-quote.bin", quote_bytes.as_slice()),

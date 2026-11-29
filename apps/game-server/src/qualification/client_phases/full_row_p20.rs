@@ -169,35 +169,19 @@ async fn talk_with(
         text: text.into(),
     })
     .map_err(|error| format!("step-3 {text} encode: {error:?}"))?;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    let reply = loop {
-        let reply = client
-            .session_mut()
-            .gated_command(
-                wire::CAPABILITY_NPC_SERVICE_V1,
-                wire::COMMAND_TYPE_NPC_TALK_INTENT,
-                &payload,
-            )
-            .await?;
-        let disposition = wire::decode_npc_intent_result(&reply.payload)
-            .map_err(|error| format!("NPC {text} reply decode: {error:?}"))?;
-        if reply.status != CommandStatus::Accepted {
-            return Err(format!("NPC {text} command status={:?}", reply.status).into());
-        }
-        if disposition == wire::NpcIntentDisposition::RateLimited
-            && tokio::time::Instant::now() < deadline
-        {
-            client.service_liveness(Duration::from_millis(50)).await?;
-            client.take_events();
-            continue;
-        }
-        if disposition != expected {
-            return Err(
-                format!("NPC {text} disposition={disposition:?} expected={expected:?}").into(),
-            );
-        }
-        break reply;
-    };
+    tokio::time::sleep(Duration::from_millis(260)).await;
+    let reply = client
+        .session_mut()
+        .gated_command(wire::CAPABILITY_NPC_SERVICE_V1, wire::COMMAND_TYPE_NPC_TALK_INTENT, &payload)
+        .await?;
+    let disposition = wire::decode_npc_intent_result(&reply.payload)
+        .map_err(|error| format!("NPC {text} reply decode: {error:?}"))?;
+    if reply.status != CommandStatus::Accepted || disposition != expected {
+        return Err(format!(
+            "NPC {text} command_id={} sequence={} status={:?} disposition={disposition:?} expected={expected:?}",
+            reply.command_id, reply.server_sequence, reply.status
+        ).into());
+    }
     loop {
         let delta = client
             .session_mut()
@@ -293,7 +277,7 @@ async fn oressa(
     row.complete("step-1", initial);
 
     let old_session = client.join_snapshot().game_session_id;
-    logout(client).await?;
+    harness_support::asserted_logout(client, clients.url).await?;
     *client = connect_world(clients, 0xd2).await?;
     if client.join_snapshot().game_session_id == old_session || progress(client).await? != initial {
         return Err("step=oressa-under-level relog changed refused build or reused session".into());
@@ -337,24 +321,6 @@ async fn oressa(
     Ok(())
 }
 
-async fn logout(client: &mut DevClientSession) -> TestResult {
-    use oteryn_protocol_oteryn::logout::LogoutResult;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(70);
-    verdict::Harness::global().bounded_wait(deadline, "promotion-logout");
-    loop {
-        let reply = client.session_mut().logout().await?;
-        match reply.result {
-            Some(LogoutResult::Accepted) => return Ok(()),
-            Some(LogoutResult::Busy | LogoutResult::InFight { .. })
-                if tokio::time::Instant::now() < deadline =>
-            {
-                client.service_liveness(Duration::from_millis(100)).await?;
-                client.take_events();
-            }
-            _ => return Err(format!("step=promotion-logout observed={reply:?}").into()),
-        }
-    }
-}
 
 fn relocation_position(
     eligible: bool,
@@ -429,8 +395,8 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
             let mut earned_prerequisites = false;
             let (npc, unpromoted, unpaid_gold, quote, confirmation) = loop {
                 let npc = approach_npc(&mut client, world, &metadata.npcs, "oteryn:npc.king_tibianus").await?;
-                if talk(&mut client, npc, "hi").await?.is_empty() {
-                    return Err("step=promotion-greeting observed=empty-conversation".into());
+                if talk(&mut client, npc, "Hail King!").await? != ["I greet thee, my loyal subject."] {
+                    return Err("step=promotion-greeting observed=non-Global-conversation".into());
                 }
                 let unpromoted = promotion(clients).await?;
                 let uncharged = client.inventory().cloned().ok_or("step=promotion inventory absent")?;
@@ -510,7 +476,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
             let towns = &world.base().subareas;
             let hometown_before = home_town(clients, towns.default_town).await?;
             let old_session = client.join_snapshot().game_session_id;
-            logout(&mut client).await?;
+            harness_support::asserted_logout(&mut client, clients.url).await?;
             client = connect_world(clients, 0xd1).await?;
             if client.join_snapshot().game_session_id == old_session {
                 return Err("step-5 fresh admission reused the old game session".into());
@@ -549,7 +515,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
             Ok(())
         })
         .await;
-        let cleanup = logout(&mut client).await;
+        let cleanup = harness_support::asserted_logout(&mut client, clients.url).await;
         result.and(cleanup)
     })
     .await

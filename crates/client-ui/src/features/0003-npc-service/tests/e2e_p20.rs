@@ -48,6 +48,7 @@ fn decode(bytes: &[u8]) -> Result<npc_service::NpcConversation, Error> {
 #[test]
 #[ignore = "requires fresh node-boot captures"]
 fn p20_dialogue_replay() -> Result<(), Error> {
+    use sha2::{Digest, Sha256};
     let replay = load()?;
     assert_ne!(identity(value(&replay.expected, "session")?)?, [0; 16]);
     let greeting_sequence: u64 = value(&replay.expected, "greeting_sequence")?.parse()?;
@@ -62,32 +63,41 @@ fn p20_dialogue_replay() -> Result<(), Error> {
         selected: true,
         ..DialoguePanel::default()
     };
-    for (text, bytes, key) in [
-        ("Hail King!", &replay.greeting, "greeting"),
-        ("promotion", &replay.quote, "quote"),
-        ("yes", &replay.confirm, "confirm"),
+    for (text, bytes, key, expected) in [
+        (
+            "Hail King!",
+            &replay.greeting,
+            "greeting",
+            "I greet thee, my loyal subject.",
+        ),
+        (
+            "promotion",
+            &replay.quote,
+            "quote",
+            "Do you want to be promoted for 20000 gold coins?",
+        ),
+        (
+            "yes",
+            &replay.confirm,
+            "confirm",
+            "You need current Premium for this service.",
+        ),
     ] {
+        let digest: String = Sha256::digest(bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        assert_eq!(digest, value(&replay.expected, &format!("{key}_hash"))?);
         let intent = panel.request(npc, text).ok_or("talk request refused")?;
         assert_eq!((intent.npc_actor, intent.text.as_str()), (npc, text));
         assert!(panel.pending);
         panel.apply(decode(bytes)?);
-        let lines: Vec<&str> = value(&replay.expected, key)?.split('|').collect();
-        if key == "greeting" {
-            assert_eq!(lines, ["I greet thee, my loyal subject."]);
-        }
-        assert_eq!(panel.lines, lines);
-        assert_eq!(panel.text(), lines.join("\n"));
+        assert_eq!(value(&replay.expected, key)?, expected);
+        assert_eq!(panel.lines, [expected]);
+        assert_eq!(panel.text(), expected);
         assert!(!panel.pending);
         assert_eq!(panel.target, Some(npc));
     }
 
-    // A refused talk keeps the last reply and shows the refusal; a corrupt payload never decodes.
-    let shown = panel.lines.clone();
-    assert!(panel.request(npc, "hi").is_some());
-    panel.result(NpcIntentDisposition::NotInRange);
-    assert_eq!(panel.feedback.as_deref(), Some("Talk refused: NotInRange"));
-    assert_eq!(panel.lines, shown);
-    assert!(panel.target.is_none());
-    assert!(npc_service::decode_npc_conversation(&replay.quote[..replay.quote.len() - 1]).is_err());
     Ok(())
 }

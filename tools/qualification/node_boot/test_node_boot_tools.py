@@ -752,6 +752,7 @@ class CloudRunSummaryTests(unittest.TestCase):
         index = int(row.group(1))
         for group, batch, selected in [
             ("rows", f"{index}:1", True),
+            ("rows", "46:1", True),
             ("rows", f"+0{index}:+01", True),
             ("rows", f"{index - 1}:2", True),
             ("rows", f"{index - 1}:1", False),
@@ -781,6 +782,7 @@ class CloudRunSummaryTests(unittest.TestCase):
               [[ "${*:8}" == "-- --exact --ignored" ]] || return 1
               if [[ "$MODE" == pass ]]; then
                 printf 'test %s ... ok\n' "$7"
+                printf 'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n'
               else
                 printf 'running 0 tests\n'
               fi

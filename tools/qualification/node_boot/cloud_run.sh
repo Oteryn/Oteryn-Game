@@ -105,9 +105,13 @@ selected_promotion_replay() {
   first=${first#"${first%%[!0]*}"}
   length=${length#"${length%%[!0]*}"}
   [[ ${#first} -le 3 && -n "$length" ]] || return 1
-  local promotion_row=176 # client_phases/world.rs, P20.client
-  (( first <= promotion_row )) || return 1
-  [[ ${#length} -gt 3 ]] || (( promotion_row - first < length ))
+  local row
+  for row in 46 176; do # P20.full and its P20.client companion
+    if (( first <= row )) && { [[ ${#length} -gt 3 ]] || (( row - first < length )); }; then
+      return 0
+    fi
+  done
+  return 1
 }
 
 replay_promotion_capture() {
@@ -124,7 +128,8 @@ replay_promotion_capture() {
     [[ -s "$capture_dir/p20-greeting.bin" && -s "$capture_dir/p20-quote.bin" &&
       -s "$capture_dir/p20-confirm.bin" && -s "$capture_dir/p20-expected.txt" ]] &&
     E2E_ALL_CAPTURE_DIR="$capture_dir" cargo +1.100.0 test --locked -p oteryn-client-ui --lib "$test" -- --exact --ignored >"$replay_log" 2>&1 &&
-    grep -Fqx "test $test ... ok" "$replay_log"; then
+    grep -Fqx "test $test ... ok" "$replay_log" &&
+    grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay_log"; then
     printf 'SEAM_EVIDENCE e2e_all scenario=P20.client status=PASS seconds=%s evidence=live-capture-replayed\n' "$((SECONDS - started))" >>"$log"
     return 0
   fi
