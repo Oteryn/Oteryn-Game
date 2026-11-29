@@ -22,6 +22,7 @@ const STARTER_BACKPACK: u32 = 2854;
 const BACKPACK_CAPACITY: usize = 20;
 const QUIVER_CAPACITY: usize = 6;
 const BACKPACK_FILLER: u32 = 3270;
+const BACKPACK_REMAINING_FILLER: u32 = 3273;
 const QUIVER_FILLERS: [u32; 5] = [3446, 3448, 3449, 7363, 7364];
 const BLOCKED_AMMO: u32 = 7365;
 const LEVEL: u32 = 100;
@@ -654,14 +655,15 @@ async fn prepared_character(clients: &SeamClients<'_>) -> TestResult<AuditedClie
     .bind(uuid_text(&clients.characters[0]))
     .fetch_one(&mut connection)
     .await?;
-    let filler_count = BACKPACK_CAPACITY
-        .checked_sub(usize::try_from(occupied)?)
-        .filter(|count| *count > 0)
-        .ok_or("starter backpack has no fixture filler space")?;
-    character_prep::grant_item(&client, BACKPACK_FILLER, u32::try_from(filler_count)?).await?;
-    evidence(&format!(
-        "FIXTURE row=I17c.full item={BACKPACK_FILLER} count={filler_count}"
-    ));
+    if usize::try_from(occupied)? != BACKPACK_CAPACITY - 2 {
+        return Err(
+            format!("I17c expected two empty starter backpack slots, occupied={occupied}").into(),
+        );
+    }
+    for id in [BACKPACK_FILLER, BACKPACK_REMAINING_FILLER] {
+        character_prep::grant_item(&client, id, 1).await?;
+        evidence(&format!("FIXTURE row=I17c.full item={id} count=1"));
+    }
     let mut client = relog(&mut client, clients).await?;
     assert_build(&mut client).await?;
     for (id, count) in INPUTS {
