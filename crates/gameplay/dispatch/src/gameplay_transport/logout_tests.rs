@@ -4,6 +4,101 @@
 use super::logout::{in_fight_logout_retry, in_fight_retry_after_ms};
 
 #[test]
+fn one_logout_holder_wait_emits_one_recovered_line() -> Result<(), Box<dyn std::error::Error>> {
+    use super::{AdmissionRetryBudget, COMMAND_HOLDER_WINDOW, RECONCILE_BACKOFF};
+    use crate::durability::DurabilityError;
+
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .start_paused(true)
+        .build()?;
+    let mut recovered_wait_ms = 0;
+    let mut exhausted_wait_ms = 0;
+    let lines = oteryn_error_codes::capture(|| {
+        runtime.block_on(super::connection::with_connection_trace(
+            [0x11; 16],
+            super::logout::with_logout_command(7, 19, async {
+                let started = tokio::time::Instant::now();
+                let budget = AdmissionRetryBudget {
+                    deadline: started + COMMAND_HOLDER_WINDOW,
+                    backoff: RECONCILE_BACKOFF,
+                    stale_rounds: super::FRESH_ADMISSION_ROUNDS,
+                    root: None,
+                    _foreground: None,
+                    waiter: std::sync::OnceLock::new(),
+                };
+                let mut attempts = 0;
+                let recovered = budget
+                    .retry_durability("release_commit", || {
+                        attempts += 1;
+                        std::future::ready(if attempts == 1 {
+                            Err(DurabilityError::RootUnavailable)
+                        } else {
+                            Ok(())
+                        })
+                    })
+                    .await;
+                assert!(recovered.is_ok());
+                assert_eq!(attempts, 2);
+                recovered_wait_ms = started.elapsed().as_millis();
+                let started = tokio::time::Instant::now();
+                let exhausted = budget
+                    .retry_durability("logout_settle", || {
+                        std::future::ready(Err::<(), _>(DurabilityError::RootUnavailable))
+                    })
+                    .await;
+                assert!(matches!(exhausted, Err(DurabilityError::RootUnavailable)));
+                exhausted_wait_ms = started.elapsed().as_millis();
+            }),
+        ));
+    });
+    let retries: Vec<_> = lines
+        .iter()
+        .filter(|line| line.contains("event=holder_checkout_retry "))
+        .collect();
+    assert_eq!(retries.len(), 4, "{lines:?}");
+    assert!(lines[0].contains(
+        "event=holder_checkout_retry trace=11111111-1111-1111-1111-111111111111 command_id=19 stage=logout.rs-retry_durability attempt=1 waited_ms=0 bound_ms=1000 owner=unknown"
+    ));
+
+    for (event, stage, waited_ms, attempts, bound_ms) in [
+        (
+            "logout_fence_recovered",
+            "release_commit",
+            recovered_wait_ms,
+            2,
+            1000,
+        ),
+        (
+            "logout_fence_exhausted",
+            "logout_settle",
+            exhausted_wait_ms,
+            4,
+            1000 - recovered_wait_ms,
+        ),
+    ] {
+        let matching: Vec<_> = lines
+            .iter()
+            .filter(|line| line.contains(&format!("event={event} ")))
+            .collect();
+        assert_eq!(matching.len(), 1, "{event}: {lines:?}");
+        for field in [
+            "trace=11111111-1111-1111-1111-111111111111".to_owned(),
+            "session_gen=7".to_owned(),
+            "command_id=19".to_owned(),
+            format!("stage={stage}"),
+            format!("waited_ms={waited_ms}"),
+            format!("attempts={attempts}"),
+            format!("bound_ms={bound_ms}"),
+            "dominant_owner=unknown".to_owned(),
+        ] {
+            assert!(matching[0].split_whitespace().any(|token| token == field));
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn nbeof_logout_storage_and_unknown_commit_fail_without_retry()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::durability::{DurabilityError, SqlxFailureClass};
