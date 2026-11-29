@@ -2385,6 +2385,37 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         )
         .await
     }
+    /// A failed read can refuse a fresh cast, but an original cast may
+    /// already have a retained attempt or a committed result to replay.
+    async fn refuse_unstarted_native_cast(
+        &self,
+        actor: ExactActorRef,
+        command: CommandRef,
+        native: &NativeGameplayState,
+    ) -> NativeCastDispatch {
+        let session = command.game_session_id();
+        let runtime = self.runtime.lock().await;
+        let states = self.states.spell_states.lock().await;
+        if runtime.owner_fence().is_ok()
+            && runtime.content_pin().server_artifact_digest() == native.source_digest()
+            && !states.has_pending_spell_commit(actor, session)
+            && let Ok(lease) = runtime.bound_attacker_lease(actor, session)
+            && matches!(
+                runtime.retained_spell_batch(
+                    actor,
+                    lease.character_id(),
+                    lease.generation(),
+                    command
+                ),
+                Ok(None)
+            )
+        {
+            NativeCastDispatch::Outcome(super::SpellCastOutcome::rejected())
+        } else {
+            NativeCastDispatch::Pending
+        }
+    }
+
     /// Gated legacy USE port: the current Item owner resolves the revision for a fresh
     /// direct source; a retained attempt keeps its original instance and revision.
     pub(in crate::gameplay_transport) async fn cast_rune_item<
@@ -2565,38 +2596,48 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             }
         };
 
-        let Ok((current, _)) = FreshAdmissionStore::from_root(self.root.clone())
-            .current_session_at(session)
-            .await
-        else {
-            return NativeCastDispatch::Pending;
-        };
-        if current.session_state() != GameSessionState::Active {
-            return rejected();
-        }
-        let Ok(character) =
-            crate::domain::CharacterId::from_bytes(*current.commit().character_id().as_bytes())
-        else {
-            return rejected();
-        };
-        let Ok(root_record) = self
-            .root
-            .read_current_character(self.character, character)
-            .await
-        else {
-            return NativeCastDispatch::Pending;
-        };
-        let fence = CurrentCharacterGameplayFence {
-            character_id: character,
-            game_session_id: session,
-            connection_generation: current.current_connection_generation(),
-            character_lease_generation: current.current_character_lease().generation(),
-            runtime_scope: current.current_runtime_scope(),
-            scope_ownership_generation: current.current_scope_generation(),
-            expected_character_revision: root_record.revision,
-        };
         let Ok(command) = CommandId::new(command_id).map(|id| CommandRef::new(session, id)) else {
             return rejected();
+        };
+        let refuse_busy = rune.is_none() && parameter.is_none() && !reconcile_only;
+        use crate::durability::character_authority::CharacterAuthorityError;
+        let read_fence = async {
+            let (current, _) = FreshAdmissionStore::from_root(self.root.clone())
+                .current_session_at(session)
+                .await?;
+            if current.session_state() != GameSessionState::Active {
+                return Ok(None);
+            }
+            let Ok(character) =
+                crate::domain::CharacterId::from_bytes(*current.commit().character_id().as_bytes())
+            else {
+                return Ok(None);
+            };
+            let record = self
+                .root
+                .read_current_character(self.character, character)
+                .await?;
+            Ok::<_, CharacterAuthorityError>(Some(CurrentCharacterGameplayFence {
+                character_id: character,
+                game_session_id: session,
+                connection_generation: current.current_connection_generation(),
+                character_lease_generation: current.current_character_lease().generation(),
+                runtime_scope: current.current_runtime_scope(),
+                scope_ownership_generation: current.current_scope_generation(),
+                expected_character_revision: record.revision,
+            }))
+        };
+        let fence = match read_fence.await {
+            Ok(Some(fence)) => fence,
+            Ok(None) => return rejected(),
+            Err(CharacterAuthorityError::Unavailable(
+                DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded,
+            )) if refuse_busy => {
+                return self
+                    .refuse_unstarted_native_cast(actor, command, native)
+                    .await;
+            }
+            Err(_) => return NativeCastDispatch::Pending,
         };
         let mut runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
@@ -2606,7 +2647,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         {
             return rejected();
         }
-        let Ok(attacker) = CharacterId::decode(character.as_bytes()) else {
+        let Ok(attacker) = CharacterId::decode(fence.character_id.as_bytes()) else {
             return rejected();
         };
         match replay_with_rune(
@@ -2732,6 +2773,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         let Ok(pass) = self.root.try_issue_semantic_pass() else {
             drop(objects);
             let (leftover, parked) = writer.finish();
+            let unstarted = leftover.is_none() && !parked;
             super::PendingSpellMarker::settle(
                 &mut states.pending_native,
                 actor,
@@ -2741,6 +2783,20 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 leftover,
                 parked,
             );
+            if refuse_busy
+                && unstarted
+                && !states.has_pending_spell_commit(actor, session)
+                && runtime.binding().runtime_scope() == fence.runtime_scope
+                && runtime.binding().scope_generation() == fence.scope_ownership_generation
+                && runtime
+                    .bound_attacker_lease(actor, session)
+                    .is_ok_and(|lease| {
+                        lease.character_id() == attacker
+                            && lease.generation() == fence.character_lease_generation
+                    })
+            {
+                return rejected();
+            }
             return NativeCastDispatch::Pending;
         };
         let intent = *intent;
