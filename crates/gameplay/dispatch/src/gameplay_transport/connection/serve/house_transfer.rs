@@ -391,6 +391,15 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     CommandStatus::Rejected
                 };
                 (next, payload, status)
+            } else if guard_deferred
+                && command.command_type == COMMAND_TYPE_HOUSE_TRANSFER
+                && selected.command_selected(command.command_type)
+            {
+                (
+                    None,
+                    oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
+                    CommandStatus::Rejected,
+                )
             } else if permit.is_some()
                 && command.command_type == oteryn_protocol_oteryn::house_wrap::COMMAND_WRAP
                 && selected.command_selected(command.command_type)

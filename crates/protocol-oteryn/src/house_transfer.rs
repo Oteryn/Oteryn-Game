@@ -10,6 +10,9 @@ pub const STATE_DOMAIN_HOUSE_SCOPE: u32 = 51;
 pub const MAX_INTENT_BYTES: usize = 540;
 pub const MAX_ACK_BYTES: usize = 2048;
 
+/// Payload of a rejected transfer when a dependency could not prove the handoff.
+pub const TRANSFER_UNAVAILABLE_REFUSAL: &[u8] = b"unavailable";
+
 /// The client names no destination generation, Channel or selected capability.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HouseTransferIntent {
@@ -72,7 +75,7 @@ pub fn decode_house_transfer_intent(body: &[u8]) -> Result<HouseTransferIntent, 
     })
 }
 
-/// Empty is a refusal, never a grant. Every successful encoding includes the full selection.
+/// Every successful acknowledgement includes the full selection.
 pub fn encode_house_transfer_ack(ack: &HouseTransferAck) -> Result<Vec<u8>, Error> {
     for id in [ack.transfer, ack.session, ack.world, ack.channel] {
         if id[6] >> 4 != 7 || id[8] & 0xc0 != 0x80 {

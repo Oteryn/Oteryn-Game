@@ -8,8 +8,9 @@ message HouseTransferIntentV1 {
   string house = 2;
 }
 
-// A successful CommandResult payload. An empty payload refuses. Recovery sends
-// this same scope-identifying result before any destination snapshot/domain.
+// A successful CommandResult payload. Recovery sends this same scope-identifying
+// result before any destination snapshot/domain. A rejected CommandResult can
+// carry the retryable ASCII payload "busy" or "unavailable".
 message HouseTransferAckV1 {
   bytes transfer_id = 1;
   bytes destination_game_session_id = 2;

@@ -11,8 +11,9 @@ use super::fresh_admission::{
     CurrentCapabilityCheck, FreshAdmissionStore, commit_session_use, unused_session_revision,
 };
 use super::house_scope_handoff::{
-    HouseCommitOutcome, HouseEntryCommit, HouseEntryRequest, HouseHandoffDirection, HouseId,
-    HousePrepareOutcome, commit_house_entry_in_transaction, prepare_house_entry_in_transaction,
+    HouseCommitOutcome, HouseEntryCommit, HouseEntryRefusal, HouseEntryRequest,
+    HouseHandoffDirection, HouseHandoffError, HouseId, HousePrepareOutcome,
+    commit_house_entry_in_transaction, prepare_house_entry_in_transaction,
     release_house_entry_tile_in_transaction,
 };
 use super::item_transfer::CurrentCharacterItemFence;
@@ -39,6 +40,11 @@ pub struct HouseTransferRequest {
     pub last_position: LastPositionRecord,
 }
 
+pub enum HouseTransferOutcome {
+    Committed(HouseTransferAck, Vec<u8>),
+    Refused(HouseEntryRefusal),
+}
+
 impl DurabilityRoot {
     /// PREPARE and COMMIT share the source freeze and one transaction. Exit has
     /// its own direction in 0215 and never relaxes 0074's direction CHECK.
@@ -48,7 +54,7 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         mut request: HouseTransferRequest,
         capabilities: CurrentCapabilityCheck,
-    ) -> Result<(HouseTransferAck, Vec<u8>), DurabilityError> {
+    ) -> Result<HouseTransferOutcome, DurabilityError> {
         let recovery = authority
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
@@ -63,10 +69,12 @@ impl DurabilityRoot {
                     if !prove_current_incarnation(&mut tx, &node).await? {
                         return Err(DurabilityError::Unavailable);
                     }
-                    prepare(&mut tx, &node, &mut request).await?;
+                    if let Some(reason) = prepare(&mut tx, &node, &mut request).await? {
+                        return Ok(HouseTransferOutcome::Refused(reason));
+                    }
                     let payload = encode_house_transfer_ack(&request.ack)
                         .map_err(|_| DurabilityError::Unavailable)?;
-                    apply(
+                    if let Some(reason) = apply(
                         &mut tx,
                         &root,
                         &node,
@@ -75,9 +83,12 @@ impl DurabilityRoot {
                         &capabilities,
                         None,
                     )
-                    .await?;
+                    .await?
+                    {
+                        return Ok(HouseTransferOutcome::Refused(reason));
+                    }
                     commit_semantic_transaction(tx, deadline).await?;
-                    Ok((request.ack, payload))
+                    Ok(HouseTransferOutcome::Committed(request.ack, payload))
                 })
             })
             .await
@@ -88,21 +99,27 @@ async fn prepare(
     tx: &mut Transaction<'_, Postgres>,
     node: &NodeIncarnationProof,
     request: &mut HouseTransferRequest,
-) -> Result<(), DurabilityError> {
+) -> Result<Option<HouseEntryRefusal>, DurabilityError> {
     if request.ack.house.is_none() {
-        return Ok(());
+        return Ok(None);
     }
     let fact = node.fact();
-    let generation: String = sqlx::query_scalar(
-        "SELECT ownership_generation::text FROM game_runtime_scope_assignments \
-         WHERE scope_key=$1 AND state=1 AND holder_node_id=encode($2,'hex')::uuid \
-           AND holder_registration_revision=$3::text::numeric FOR SHARE",
+    let assignment: Option<(String, bool)> = sqlx::query_as(
+        "SELECT ownership_generation::text, holder_node_id=encode($2,'hex')::uuid
+                AND holder_registration_revision=$3::text::numeric
+         FROM game_runtime_scope_assignments WHERE scope_key=$1 AND state=1 FOR SHARE",
     )
     .bind(request.house.scope_key())
     .bind(fact.node_id().as_bytes().as_slice())
     .bind(fact.registration_revision().to_string())
-    .fetch_one(&mut **tx)
+    .fetch_optional(&mut **tx)
     .await?;
+    let Some((generation, local_holder)) = assignment else {
+        return Ok(Some(HouseEntryRefusal::HouseClosed));
+    };
+    if !local_holder {
+        return Ok(Some(HouseEntryRefusal::Busy));
+    }
     request.ack.scope_generation = generation
         .parse()
         .map_err(|_| DurabilityError::InvalidStoredState)?;
@@ -112,8 +129,11 @@ async fn prepare(
     .bind(request.house.world_id().as_bytes().as_slice())
     .bind(request.house.house_key())
     .bind(request.fence.character_id.as_bytes().as_slice())
-    .fetch_one(&mut **tx)
+    .fetch_optional(&mut **tx)
     .await?;
+    let Some(access) = access else {
+        return Ok(Some(HouseEntryRefusal::NoAccess));
+    };
     let acl: String = access.try_get("acl_revision")?;
     let prepared_at: i64 =
         sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
@@ -145,8 +165,10 @@ async fn prepare(
         prepared_at,
     };
     match prepare_house_entry_in_transaction(tx, node, &entry).await {
-        Ok(HousePrepareOutcome::Prepared(_) | HousePrepareOutcome::Replayed(_)) => Ok(()),
-        _ => Err(DurabilityError::Unavailable),
+        Ok(HousePrepareOutcome::Prepared(_) | HousePrepareOutcome::Replayed(_)) => Ok(None),
+        Ok(HousePrepareOutcome::Refused(reason)) => Ok(Some(reason)),
+        Err(HouseHandoffError::Unavailable(error)) => Err(error),
+        Err(_) => Err(DurabilityError::Unavailable),
     }
 }
 
@@ -158,7 +180,7 @@ async fn apply(
     payload: &[u8],
     capabilities: &CurrentCapabilityCheck,
     admission_restore: Option<&ScopedLastPosition>,
-) -> Result<(), DurabilityError> {
+) -> Result<Option<HouseEntryRefusal>, DurabilityError> {
     let ack = &request.ack;
     let fence = request.fence;
     let character = crate::foundation::CharacterId::decode(fence.character_id.as_bytes())
@@ -204,7 +226,7 @@ async fn apply(
         .bind(fence.game_session_id.as_bytes().as_slice()).fetch_optional(&mut **tx).await? {
         // Historical replay is returned only for the exact same immutable candidate.
         return if prior.try_get::<Vec<u8>,_>("acknowledgement")? == payload
-            && prior.try_get::<String,_>("command_id")? == request.command.to_string() { Ok(()) }
+            && prior.try_get::<String,_>("command_id")? == request.command.to_string() { Ok(None) }
             else { Err(DurabilityError::Unavailable) };
     }
     if exit
@@ -279,6 +301,8 @@ async fn apply(
         .await
         {
             Ok(HouseCommitOutcome::Committed(_)) => {}
+            Ok(HouseCommitOutcome::Refused(reason)) => return Ok(Some(reason)),
+            Err(HouseHandoffError::Unavailable(error)) => return Err(error),
             _ => return Err(DurabilityError::Unavailable),
         }
         sqlx::query("UPDATE game_durability_reconnect_sessions SET current_transport_ref=$2,session_state=2 WHERE game_session_id=encode($1,'hex')::uuid")
@@ -338,5 +362,5 @@ async fn apply(
     }
     sqlx::query("UPDATE game_house_transfer_receipts SET state=2,acknowledgement=$2 WHERE transfer_id=encode($1,'hex')::uuid AND state=1")
         .bind(ack.transfer.as_slice()).bind(payload).execute(&mut **tx).await?;
-    Ok(())
+    Ok(None)
 }

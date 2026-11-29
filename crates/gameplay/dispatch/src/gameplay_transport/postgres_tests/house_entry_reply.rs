@@ -13,7 +13,8 @@ use crate::gameplay_transport::fresh_evidence::FreshEvidenceSource;
 use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
 use oteryn_protocol_oteryn::house_transfer::COMMAND_TYPE_HOUSE_TRANSFER;
 use oteryn_protocol_oteryn::{
-    ClientCommandValue, CommandStatus, decode_command_result, encode_client_command,
+    COMMAND_BUSY_REFUSAL, ClientCommandValue, CommandStatus, decode_command_result,
+    encode_client_command,
 };
 use std::time::Duration;
 use tokio::io::{AsyncWriteExt, DuplexStream};
@@ -23,7 +24,7 @@ fn house_entry_owner_can_retry_after_preflight_refusal_postgres() -> TestResult 
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    scenario(admin, true)
+    scenario(admin, Access::Owner, true)
 }
 
 #[test]
@@ -31,23 +32,46 @@ fn house_entry_uninvited_non_owner_gets_refusal_postgres() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    scenario(admin, false)
+    scenario(admin, Access::Uninvited, false)
 }
 
-fn scenario(admin: String, is_owner: bool) -> TestResult {
+#[test]
+fn house_entry_guest_is_admitted_on_first_command_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    scenario(admin, Access::Guest, false)
+}
+
+#[test]
+fn house_entry_owner_is_admitted_on_first_command_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    scenario(admin, Access::Owner, false)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Access {
+    Owner,
+    Guest,
+    Uninvited,
+}
+
+fn scenario(admin: String, access: Access, hold_preflight: bool) -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("house-entry-reply", move || {
         let runtime = crate::bestiary_postgres_harness::runtime()?;
         runtime.block_on(async {
             let h = Harness::create_with_admission_seed(admin, "house_entry_reply", true, false)
                 .await?;
-            let result = exercise(&h, is_owner).await;
+            let result = exercise(&h, access, hold_preflight).await;
             h.cleanup().await?;
             result
         })
     })
 }
 
-async fn exercise(h: &Harness, is_owner: bool) -> TestResult {
+async fn exercise(h: &Harness, access: Access, hold_preflight: bool) -> TestResult {
     let evidence = RecoverySource::start(h).await?;
     prepare_owned_session(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
@@ -56,7 +80,7 @@ async fn exercise(h: &Harness, is_owner: bool) -> TestResult {
         .open_character_authority(&seal)
         .await
         .map_err(debug)?;
-    let house_owner = if is_owner {
+    let house_owner = if access == Access::Owner {
         id(41)
     } else {
         bootstrap_other_owner(h, &authority, &evidence.evidence).await?
@@ -74,6 +98,9 @@ async fn exercise(h: &Harness, is_owner: bool) -> TestResult {
         house_owner,
     )
     .await?;
+    if access == Access::Guest {
+        seed_guest_invitation(h, &admitted, house_owner).await?;
+    }
     let role: Option<String> = sqlx::query_scalar(
         "SELECT role FROM game_house_access(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid)
          LIMIT 1",
@@ -83,7 +110,16 @@ async fn exercise(h: &Harness, is_owner: bool) -> TestResult {
     .bind(id(41).as_slice())
     .fetch_optional(&h.pool)
     .await?;
-    assert_eq!(role.as_deref(), is_owner.then_some("OWNER"));
+    assert_eq!(
+        role.as_deref(),
+        match access {
+            Access::Owner => Some("OWNER"),
+            Access::Guest => Some("GUEST"),
+            Access::Uninvited => None,
+        }
+    );
+    h.root.await_ready().await?;
+    super::journal_inventory::runtime_role(&h.root).await?;
     admitted.continuity.house_input_pending = Some(false); // A fresh Channel login.
     let generation = admitted.continuity.connection_generation;
     let entry = crate::gameplay_transport::house_query::entrance(HOUSE).ok_or("house entrance")?;
@@ -96,7 +132,7 @@ async fn exercise(h: &Harness, is_owner: bool) -> TestResult {
     };
     let commands = async {
         read_message(&mut client, MessageType::SnapshotCommit).await?;
-        let held = if is_owner {
+        let held = if hold_preflight {
             // Complete the input gate's cold quest recovery before holding the
             // publication store. The transfer itself still runs through ingress.
             assert!(
@@ -110,34 +146,46 @@ async fn exercise(h: &Harness, is_owner: bool) -> TestResult {
         } else {
             None
         };
-        assert_eq!(
-            entry_status(&mut client, generation, 1).await?,
+        let expected = if access == Access::Uninvited {
             CommandStatus::Rejected
-        );
-        assert_eq!(
-            owner
-                .runtime
-                .lock()
-                .await
-                .read_actor_position(deps.actor)
-                .map_err(debug)?
-                .position(),
-            crate::foundation::MovementLocalPosition {
-                x: entry.x,
-                y: entry.y,
-                floor: entry.floor
-            },
-        );
-        if let Some(held) = held {
-            held.run(|_, _| Box::pin(async { Ok(()) })).await?;
-        }
-        let expected = if is_owner {
-            CommandStatus::Accepted
         } else {
-            CommandStatus::Rejected
+            CommandStatus::Accepted
         };
-        assert_eq!(entry_status(&mut client, generation, 2).await?, expected);
-        if is_owner {
+        let first = entry_reply(&mut client, generation, 1).await?;
+        if held.is_some() || access == Access::Uninvited {
+            assert_eq!(
+                first,
+                (
+                    CommandStatus::Rejected,
+                    if held.is_some() {
+                        COMMAND_BUSY_REFUSAL.to_vec()
+                    } else {
+                        Vec::new()
+                    },
+                )
+            );
+            assert_eq!(
+                owner
+                    .runtime
+                    .lock()
+                    .await
+                    .read_actor_position(deps.actor)
+                    .map_err(debug)?
+                    .position(),
+                crate::foundation::MovementLocalPosition {
+                    x: entry.x,
+                    y: entry.y,
+                    floor: entry.floor,
+                },
+            );
+            if let Some(held) = held {
+                held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+            }
+            assert_eq!(entry_reply(&mut client, generation, 2).await?.0, expected);
+        } else {
+            assert_eq!(first.0, expected);
+        }
+        if access != Access::Uninvited {
             read_message(&mut client, MessageType::SnapshotCommit).await?;
         }
         h.root.await_ready().await?;
@@ -145,7 +193,7 @@ async fn exercise(h: &Harness, is_owner: bool) -> TestResult {
             .root
             .house_transfer_recovery(admitted.game_session_id)
             .await?;
-        if is_owner {
+        if access != Access::Uninvited {
             let recovery = recovery.ok_or("committed house entry")?;
             let destination = GameSessionId::decode(&recovery.ack.session).map_err(debug)?;
             let inside = owner
@@ -174,7 +222,47 @@ async fn exercise(h: &Harness, is_owner: bool) -> TestResult {
         tokio::try_join!(serving, commands)
     })
     .await??;
-    eprintln!("I10_HOUSE_ENTRY_POSTGRES_COMPLETED is_owner={is_owner}");
+    eprintln!(
+        "I10_HOUSE_ENTRY_POSTGRES_COMPLETED access={access:?} busy_preflight={hold_preflight}"
+    );
+    Ok(())
+}
+
+async fn seed_guest_invitation(
+    h: &Harness,
+    admitted: &crate::gameplay_transport::connection::AdmittedSession,
+    house_owner: [u8; 16],
+) -> TestResult {
+    // Seed the prior owner's completed guest-list edit with its durable receipt.
+    let mut tx = h.pool.begin().await?;
+    let receipt_session: String = sqlx::query_scalar(
+        "INSERT INTO game_house_management_receipts
+            (game_session_id,command_id,character_id,world_id,house_key,request_binding,
+             result_revision,action_kind,list_key)
+         SELECT game_character_uuid_v7(),1,encode($1,'hex')::uuid,world_id,house_key,
+                decode(repeat('01',32),'hex'),acl_revision+1,1,'guest'
+         FROM game_house_properties WHERE world_id=encode($2,'hex')::uuid AND house_key=$3
+         RETURNING game_session_id::text",
+    )
+    .bind(house_owner.as_slice())
+    .bind(admitted.world_id.as_bytes().as_slice())
+    .bind(HOUSE)
+    .fetch_one(&mut *tx)
+    .await?;
+    sqlx::query("SELECT game_house_management_acl_advance($1::text::uuid,1)")
+        .bind(receipt_session)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO game_house_acl_entries(world_id,house_key,list_key,character_id)
+         VALUES(encode($1,'hex')::uuid,$2,'guest',encode($3,'hex')::uuid)",
+    )
+    .bind(admitted.world_id.as_bytes().as_slice())
+    .bind(HOUSE)
+    .bind(id(41).as_slice())
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
     Ok(())
 }
 
@@ -239,11 +327,11 @@ async fn read_message(client: &mut DuplexStream, kind: MessageType) -> TestResul
     }
 }
 
-async fn entry_status(
+async fn entry_reply(
     client: &mut DuplexStream,
     generation: u64,
     id: u64,
-) -> TestResult<CommandStatus> {
+) -> TestResult<(CommandStatus, Vec<u8>)> {
     let mut payload = vec![8, 1, 18, HOUSE.len() as u8];
     payload.extend_from_slice(HOUSE.as_bytes());
     let frame = encode_client_command(
@@ -260,5 +348,5 @@ async fn entry_status(
         .map_err(|error| format!("missing house-entry reply for command {id}: {error}"))?;
     let result = decode_command_result(decode_wire_envelope(&reply)?.payload())?;
     assert_eq!(result.command_id, id);
-    Ok(result.status)
+    Ok((result.status, result.payload.to_vec()))
 }

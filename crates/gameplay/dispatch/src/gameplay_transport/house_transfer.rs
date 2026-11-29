@@ -4,15 +4,17 @@ use super::connection::{
     AdmittedSession, ConnectionIdentifiers, FirstEntryOutcome, SessionContinuity,
 };
 use super::{ComposedFreshAdmission, SecureIdentifiers};
+use crate::durability::DurabilityError;
 use crate::durability::character_last_position::{
     LastPositionCell, LastPositionRecord, LastVitals,
 };
 use crate::durability::fresh_admission::FreshAdmissionStore;
-use crate::durability::house_scope_handoff::HouseId;
-use crate::durability::house_transfer::HouseTransferRequest;
+use crate::durability::house_scope_handoff::{HouseEntryRefusal, HouseId};
+use crate::durability::house_transfer::{HouseTransferOutcome, HouseTransferRequest};
 use crate::foundation::{
     CharacterLease, LocalPosition, RuntimeScopeRefV1, ScopeOwnershipGeneration,
 };
+use oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL;
 use oteryn_protocol_oteryn::house_transfer::{self as wire, HouseTransferAck};
 #[path = "house_transfer/admission.rs"]
 mod admission;
@@ -21,7 +23,7 @@ mod movement;
 #[path = "house_transfer/session_views.rs"]
 mod session_views;
 
-/// A refusal carries an empty payload. None requires recovery because the source
+/// A refusal preserves the source. None requires recovery because the source
 /// or the outcome of the handoff can no longer be proved.
 pub(super) type TransferResult = Option<(Option<AdmittedSession>, Vec<u8>)>;
 
@@ -50,16 +52,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: u64,
         body: &[u8],
     ) -> TransferResult {
-        let refuse = || Some((None, Vec::new()));
+        let log_refusal = |reason| {
+            super::operator_event(&format!(
+                "event=house_transfer_refused command_id={command} reason={reason}"
+            ));
+        };
+        let refusal = |reason, payload: &[u8]| {
+            log_refusal(reason);
+            Some((None, payload.to_vec()))
+        };
+        let refuse = |reason| refusal(reason, &[]);
+        let busy = |reason| refusal(reason, COMMAND_BUSY_REFUSAL);
+        let unavailable = |reason| refusal(reason, wire::TRANSFER_UNAVAILABLE_REFUSAL);
         let Ok(intent) = wire::decode_house_transfer_intent(body) else {
-            return refuse();
+            return refuse("malformed_intent");
         };
         let (Some(actor), Some(controller), Some(fence)) = (
             admitted.runtime_actor,
             admitted.controller,
             admitted.item_fence,
         ) else {
-            return refuse();
+            return refuse("missing_source_binding");
         };
         if !admitted
             .continuity
@@ -69,58 +82,57 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             || admitted.channel_id != self.channel_id
             || fence.game_session_id != admitted.game_session_id
             || fence.connection_generation.get() != admitted.continuity.connection_generation
-            || self
-                .states
-                .player_trades
-                .transitioning(admitted.game_session_id)
+        {
+            return refuse("source_binding_changed");
+        }
+        if self
+            .states
+            .player_trades
+            .transitioning(admitted.game_session_id)
             || self.states.newhaven_travel.held(admitted.game_session_id)
         {
-            return refuse();
+            return busy("source_transition");
         }
         let Some(house) = HouseId::new(self.world_id, &intent.house) else {
-            return refuse();
+            return refuse("invalid_house");
         };
-        // A busy publication holder is retryable. A failed preflight leaves
-        // the source in place, so the client can retry on the same route.
         let account = super::canonical_uuid(&controller.account_id);
         let budget = super::AdmissionRetryBudget::for_command(self.root);
-        if budget
-            .retry_unavailable(async || {
-                self.evidence
-                    .refresh_account(self.root, self.holder, &account)
-                    .await
-                    .map_err(|error| {
-                        if error.holder_busy() {
-                            super::connection::AdmissionRefusal::Unavailable
-                        } else {
-                            super::connection::AdmissionRefusal::Rejected
-                        }
-                    })
-            })
+        if let Err(error) = budget
+            .retry_holder(
+                async || {
+                    self.evidence
+                        .refresh_account(self.root, self.holder, &account)
+                        .await
+                },
+                super::fresh_evidence::EvidenceUnavailable::holder_busy,
+            )
             .await
-            .is_err()
         {
-            return refuse();
+            return if error.holder_busy() {
+                busy("account_evidence_holder")
+            } else {
+                unavailable("account_evidence_read")
+            };
         }
-        drop(budget);
         // The Channel selection is retained in the House, so exit cannot widen it.
         let Ok(capabilities) = self.required_capabilities.authenticate_resume_support(
             admitted.continuity.selected_capabilities.as_slice(),
             admitted.continuity.selected_capabilities,
         ) else {
-            return refuse();
+            return refuse("capability_binding");
         };
         if capabilities.selected() != admitted.continuity.selected_capabilities {
-            return refuse();
+            return refuse("capability_selection");
         }
         if !self
             .prepare_house_transfer_checkpoints(actor, admitted.game_session_id)
             .await
         {
-            return refuse();
+            return unavailable("checkpoint_unavailable");
         }
         let Some(_lane) = self.spell_lane_permit().await else {
-            return refuse();
+            return unavailable("spell_lane_unavailable");
         };
         let tracked_equipment = self
             .states
@@ -142,11 +154,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .checkpoint_timed_equipment(actor, admitted.game_session_id, true)
                 .await
         {
-            return refuse();
+            return unavailable("equipment_checkpoint_unavailable");
         }
-        let mut runtime = self.runtime.lock().await;
-        let mut spells = self.states.spell_states.lock().await;
-        let mut attack = self.states.attack.lock().await;
+        // Keep the existing runtime → spell → attack lock order. On
+        // contention, wait for the owner with the runtime guard released.
+        let lock_actor_state = async || loop {
+            let runtime = self.runtime.lock().await;
+            let spells = self.states.spell_states.try_lock();
+            match spells {
+                Ok(spells) => match self.states.attack.try_lock() {
+                    Ok(attack) => break (runtime, spells, attack),
+                    Err(_) => {
+                        drop(spells);
+                        drop(runtime);
+                        drop(self.states.attack.lock().await);
+                    }
+                },
+                Err(_) => {
+                    drop(runtime);
+                    drop(self.states.spell_states.lock().await);
+                }
+            }
+        };
+        let Ok((mut runtime, spells, attack)) =
+            tokio::time::timeout_at(budget.deadline, lock_actor_state()).await
+        else {
+            return busy("runtime_holder");
+        };
         let locks = super::combat_lock_fact::CombatLockFact::read(
             &spells,
             &attack,
@@ -159,30 +193,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             || locks.pve_in_fight_until.is_some()
             || locks.pvp == super::combat_lock_fact::PvpLockSource::LiveBlocked
         {
-            return refuse();
+            return refuse("combat_or_pending_spell");
         }
         let (lease, position, origin) = if intent.exit {
             let Ok(state) = runtime.house_actor_state(actor, admitted.game_session_id) else {
-                return refuse();
+                return refuse("house_actor_changed");
             };
             if state.house != intent.house
                 || state.scope != fence.runtime_scope
                 || state.generation != fence.scope_ownership_generation
             {
-                return refuse();
+                return refuse("house_binding_changed");
             }
             let position = if self.bundle_map().is_some() {
                 let Some(entrance) = super::house_query::entrance(&intent.house) else {
-                    return refuse();
+                    return refuse("unknown_entrance");
                 };
                 entrance
             } else {
                 state.origin_position
             };
             let Ok(census) = runtime.positioned_actor_census() else {
-                return refuse();
+                return unavailable("channel_census_unavailable");
             };
-            let doors = self.door.lock().await;
+            let Ok(doors) = self.door.try_lock() else {
+                return busy("door_state_holder");
+            };
             let clear = |p: LocalPosition| {
                 let cell = crate::foundation::MovementLocalPosition {
                     x: p.x,
@@ -207,24 +243,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ]
             .into_iter()
             .find(|p| clear(*p)) else {
-                return refuse();
+                return refuse("exit_blocked");
             };
             (state.lease, position, position)
         } else {
             if fence.runtime_scope != RuntimeScopeRefV1::channel(self.world_id, self.channel_id)
                 || fence.scope_ownership_generation != runtime.binding().scope_generation()
             {
-                return refuse();
+                return refuse("channel_binding_changed");
             }
             let Ok(lease) = runtime.bound_attacker_lease(actor, admitted.game_session_id) else {
-                return refuse();
+                return refuse("channel_lease_changed");
             };
             let Ok(current) = runtime.read_actor_position(actor) else {
-                return refuse();
+                return unavailable("channel_position_unavailable");
             };
             let origin = current.position();
             let Some(position) = self.house_door_destination(&intent.house, origin) else {
-                return refuse();
+                return refuse("door_admission");
             };
             (
                 lease,
@@ -239,11 +275,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if lease.character_id().as_bytes() != fence.character_id.as_bytes()
             || lease.generation() != fence.character_lease_generation
         {
-            return refuse();
+            return refuse("character_lease_changed");
         }
         let destination = SecureIdentifiers.game_session_id()?;
         if !self.house_session_views_ready(admitted.game_session_id, destination) {
-            return refuse();
+            return busy("session_views_busy");
         }
         let Some(views) = spells.prepare_house_transfer_views(
             &runtime,
@@ -252,37 +288,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             admitted.game_session_id,
             destination,
         ) else {
-            return refuse();
+            return busy("combat_views_busy");
         };
         let transfer = *SecureIdentifiers.game_session_id()?.as_bytes();
         let next_lease =
             CharacterLease::new(lease.character_id(), lease.generation().checked_add(1)?).ok()?;
-        let saved = if let Some((_, _, state)) = spells
+        let saved = spells
             .actors
             .iter()
             .find(|(held, session, _)| *held == actor && *session == admitted.game_session_id)
-        {
-            (
-                state
-                    .saved_vitals()
-                    .and_then(|(health, mana)| LastVitals::new(health, mana)),
-                Some(state.bed_rest_snapshot(self.owner_now().get())),
-            )
-        } else if intent.exit {
-            let previous = self
-                .root
-                .house_transfer_recovery(admitted.game_session_id)
-                .await
-                .ok()??;
-            (
-                previous.placement.record.vitals,
-                previous.placement.record.rest,
-            )
-        } else {
-            (None, None)
-        };
+            .map(|(_, _, state)| {
+                (
+                    state
+                        .saved_vitals()
+                        .and_then(|(health, mana)| LastVitals::new(health, mana)),
+                    Some(state.bed_rest_snapshot(self.owner_now().get())),
+                )
+            });
         let pin = runtime.content_pin();
-        let request = HouseTransferRequest {
+        let mut request = HouseTransferRequest {
             fence,
             transport: controller.transport,
             command,
@@ -310,49 +334,104 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 coordinate_frame_digest: pin.frame_binding_digest(),
                 map_revision_digest: runtime.map_revision_digest(),
                 server_artifact_digest: pin.server_artifact_digest(),
-                vitals: saved.0,
-                rest: saved.1,
+                vitals: saved.and_then(|(vitals, _)| vitals),
+                rest: saved.and_then(|(_, rest)| rest),
             },
         };
-        let saved_position = request.last_position;
-        let transition = if intent.exit {
-            None
+        let transition = crate::foundation::ChannelRuntimeV1::transition_fence(
+            runtime.mint_transition_fence().ok()?,
+        );
+        let freeze = if intent.exit {
+            runtime.fence_house_player_writes(actor, admitted.game_session_id, transition)
         } else {
-            let id = runtime.mint_transition_fence().ok()?;
-            let token = crate::foundation::ChannelRuntimeV1::transition_fence(id);
-            runtime
-                .fence_player_writes(actor, admitted.game_session_id, token)
-                .ok()?;
-            Some(token)
+            runtime.fence_player_writes(actor, admitted.game_session_id, transition)
         };
-        let committed = self
-            .root
-            .commit_house_transfer(
-                self.character,
-                self.holder,
-                request,
-                capabilities.current_check(),
+        if freeze.is_err() {
+            return busy("source_write_fence");
+        }
+        drop(attack);
+        drop(spells);
+        drop(runtime);
+
+        let lift_fence = |runtime: &mut crate::foundation::ChannelRuntimeV1| {
+            let lifted = if intent.exit {
+                runtime.lift_house_player_fence(actor, admitted.game_session_id, transition)
+            } else {
+                runtime.lift_player_fence(actor, admitted.game_session_id, transition)
+            };
+            lifted == Ok(true)
+        };
+        if intent.exit && saved.is_none() {
+            let previous = budget
+                .retry_command_guard(async || {
+                    self.root
+                        .house_transfer_recovery(admitted.game_session_id)
+                        .await
+                })
+                .await;
+            let Ok(Some(previous)) = previous else {
+                let mut runtime = self.runtime.lock().await;
+                return if lift_fence(&mut runtime) {
+                    unavailable("exit_placement_read")
+                } else {
+                    log_refusal("source_write_fence_changed");
+                    None
+                };
+            };
+            request.last_position.vitals = previous.placement.record.vitals;
+            request.last_position.rest = previous.placement.record.rest;
+        }
+        let saved_position = request.last_position;
+        // Only failed checkout is retried. The source stays frozen by its exact
+        // generation token while the PostgreSQL holder runs without the runtime lock.
+        let committed = budget
+            .retry_holder(
+                async || {
+                    self.root
+                        .commit_house_transfer(
+                            self.character,
+                            self.holder,
+                            request.clone(),
+                            capabilities.current_check(),
+                        )
+                        .await
+                },
+                |error| matches!(error, DurabilityError::RootUnavailable),
             )
             .await;
         let (ack, payload) = match committed {
-            Ok(committed) => committed,
-            Err(_) => {
-                let (source, _) = FreshAdmissionStore::from_root(self.root.clone())
-                    .current_session_at(admitted.game_session_id)
-                    .await
-                    .ok()?;
-                if source.session_state() == crate::foundation::GameSessionState::Active
-                    && super::item_fence_of(source) == Some(fence)
-                    && source.current_transport() == Some(controller.transport)
-                {
-                    if let Some(token) = transition {
-                        runtime
-                            .lift_player_fence(actor, admitted.game_session_id, token)
-                            .ok()?;
-                    }
-                    return refuse();
+            Ok(HouseTransferOutcome::Committed(ack, payload)) => (ack, payload),
+            refusal_or_error => {
+                let store = FreshAdmissionStore::from_root(self.root.clone());
+                // A failed commit response can be ambiguous. Refuse only after
+                // re-proving the original durable session, transport and generation.
+                let current = if matches!(refusal_or_error, Err(DurabilityError::RootUnavailable)) {
+                    // No checkout took place, so no handoff was attempted.
+                    true
+                } else {
+                    budget
+                        .retry_command_guard(async || {
+                            store.current_session_at(admitted.game_session_id).await
+                        })
+                        .await
+                        .is_ok_and(|(source, _)| {
+                            source.session_state() == crate::foundation::GameSessionState::Active
+                                && super::item_fence_of(source) == Some(fence)
+                                && source.current_transport() == Some(controller.transport)
+                        })
+                };
+                if !current || !lift_fence(&mut *self.runtime.lock().await) {
+                    log_refusal("source_outcome_unproven");
+                    return None;
                 }
-                return None;
+                return match refusal_or_error {
+                    Ok(HouseTransferOutcome::Refused(HouseEntryRefusal::Busy)) => {
+                        busy("house_holder")
+                    }
+                    Ok(HouseTransferOutcome::Refused(reason)) => refuse(reason.as_str()),
+                    Err(DurabilityError::RootUnavailable) => busy("commit_holder"),
+                    _ => unavailable("commit_unavailable"),
+                };
             }
         };
         // The native handoff retains the authenticated source selection. A new
@@ -360,10 +439,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if ack.selection.as_slice() != capabilities.selected().as_slice() {
             return None;
         }
-        if let Some(token) = transition {
-            runtime
-                .lift_player_fence(actor, admitted.game_session_id, token)
-                .ok()?;
+        let (mut runtime, mut spells, mut attack) = lock_actor_state().await;
+        if !lift_fence(&mut runtime) {
+            return None;
         }
         runtime
             .commit_house_custody(
