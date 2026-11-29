@@ -33,7 +33,7 @@ pub enum LogoutReply {
     /// Write this result. `Accepted` only once the terminal release has committed and the actor
     /// has left the Channel; the connection then stops reading and closes.
     Result(LogoutResult),
-    /// The combat state or release outcome is unknown: no result is written and the transport
+    /// The release outcome is unknown: no result is written and the transport
     /// closes. The control-loss lifecycle reconciles from the durable row, keeping any release
     /// fence until the outcome is known (`ControlLossResult::Terminal`).
     Unknown,
@@ -250,9 +250,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 operator_event("event=logout_busy stage=pvp_refresh");
                 return Err(LogoutReply::Result(LogoutResult::Busy));
             }
-            Err(_) => {
-                operator_event("event=logout_unknown stage=pvp_refresh kind=unknown");
-                return Err(LogoutReply::Unknown);
+            Err(error) => {
+                // Preflight has not started the terminal release. Keep the controller
+                // and let the client retry once the combat state can be proved.
+                operator_event(&format!(
+                    "event=logout_busy stage=pvp_refresh kind={}",
+                    durability_failure_kind(&error)
+                ));
+                return Err(LogoutReply::Result(LogoutResult::Busy));
             }
         }
         // Reconciliation can finish a retained spell relocation. Use its current cell
@@ -948,31 +953,34 @@ impl AdmissionRetryBudget<'_> {
                     {
                         continue;
                     }
-                    let kind = match &error {
-                        DurabilityError::RootNotReady | DurabilityError::HolderBusy(_) => {
-                            "holder_busy"
-                        }
-                        DurabilityError::Database(_)
-                        | DurabilityError::Migration(_)
-                        | DurabilityError::SchemaIncompatible(_) => "storage",
-                        DurabilityError::RootPassDeadlineExceeded
-                        | DurabilityError::CommitTransactionTimeout => "deadline",
-                        DurabilityError::CommitOutcomeUnknown => "commit_unknown",
-                        DurabilityError::SessionUseAuthorization(_)
-                        | DurabilityError::CommitRejected => "authority",
-                        DurabilityError::InvalidStoredState
-                        | DurabilityError::InvalidConfiguration
-                        | DurabilityError::AdmissionGameSessionLedgerExhausted => "invalid_state",
-                        DurabilityError::Unavailable | DurabilityError::RootTaskFailed => {
-                            "unavailable"
-                        }
-                    };
                     operator_event(&format!(
-                        "event=session_durability_failed stage={stage} kind={kind}"
+                        "event=session_durability_failed stage={stage} kind={}",
+                        durability_failure_kind(&error)
                     ));
                     return Err(error);
                 }
             }
         }
+    }
+}
+
+pub(super) fn durability_failure_kind(error: &crate::durability::DurabilityError) -> &'static str {
+    use crate::durability::DurabilityError;
+    match error {
+        DurabilityError::RootNotReady | DurabilityError::HolderBusy(_) => "holder_busy",
+        DurabilityError::Database(_)
+        | DurabilityError::Migration(_)
+        | DurabilityError::SchemaIncompatible(_) => "storage",
+        DurabilityError::RootPassDeadlineExceeded | DurabilityError::CommitTransactionTimeout => {
+            "deadline"
+        }
+        DurabilityError::CommitOutcomeUnknown => "commit_unknown",
+        DurabilityError::SessionUseAuthorization(_) | DurabilityError::CommitRejected => {
+            "authority"
+        }
+        DurabilityError::InvalidStoredState
+        | DurabilityError::InvalidConfiguration
+        | DurabilityError::AdmissionGameSessionLedgerExhausted => "invalid_state",
+        DurabilityError::Unavailable | DurabilityError::RootTaskFailed => "unavailable",
     }
 }
