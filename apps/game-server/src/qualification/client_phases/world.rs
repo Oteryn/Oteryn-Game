@@ -3972,6 +3972,28 @@ fn qualification_town_route_detours_around_live_wolf() -> TestResult {
 }
 
 /// Checks the original wire tail of a single asserted C08 logout.
+async fn c08_wait_first_capacity(client: &mut oteryn_dev_client::DevClientSession) -> TestResult {
+    use oteryn_dev_client::SessionEvent;
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        if client
+            .take_events()
+            .iter()
+            .any(|event| matches!(event, SessionEvent::InventoryCapacity(_)))
+        {
+            return Ok(());
+        }
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return Err("C08 fresh admission did not publish committed capacity".into());
+        }
+        client
+            .service_liveness(remaining.min(Duration::from_millis(250)))
+            .await?;
+    }
+}
+
 async fn c08_logout(client: &mut oteryn_dev_client::DevClientSession) -> TestResult {
     use oteryn_dev_client::native_session::test_support::{
         capture_inbound, require_logout_eof, without_inbound_capture,

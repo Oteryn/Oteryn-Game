@@ -553,6 +553,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let mut client = connect_character(&dedicated, 0xc9, 0)
         .await
         .map_err(|error| admission_error("fresh-admission", error))?;
+    c08_wait_first_capacity(&mut client).await?;
     if client.join_snapshot().game_session_id == old_session {
         return Err("step persistence: fresh admission reused game session".into());
     }

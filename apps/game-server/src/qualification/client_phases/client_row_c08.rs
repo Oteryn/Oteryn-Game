@@ -325,6 +325,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Replay> {
     drop(client);
     let dedicated = account.clients(clients);
     let mut fresh = connect_character(&dedicated, 0x31, 0).await?;
+    c08_wait_first_capacity(&mut fresh).await?;
     if fresh.join_snapshot().game_session_id == session
         || fresh.world_spatial().actor_position != saved_position
         || poison_status(&mut fresh).await?
