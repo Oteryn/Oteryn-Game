@@ -241,13 +241,14 @@ async fn capacity_baseline(
         return Err(format!("W20b committed loadout differs: {items:?}").into());
     }
 
-    // TibiaWiki Formulae: Sorcerer capacity is 10 × (level + 39) oz.
+    // D1199 Global capacity profile: common 600 oz at level 1 plus
+    // 10 oz per Sorcerer level (Formulae revision 1205374).
     let carried = STARTER
         .iter()
         .map(|&(_, _, count, weight)| u64::from(count) * weight)
         .sum();
     let capacity =
-        InventoryCapacity::from_carried(65_000, carried).ok_or("W20b invalid capacity baseline")?;
+        InventoryCapacity::from_carried(85_000, carried).ok_or("W20b invalid capacity baseline")?;
     evidence(&format!(
         "W20B_CAPACITY_COMMITTED value={capacity:?} carried_centi_oz={carried}"
     ));
