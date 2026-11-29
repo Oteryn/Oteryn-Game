@@ -278,7 +278,7 @@ impl CapacityChange {
         })
     }
 
-    /// A level transition already observed in the actor vitals stream.
+    /// An observed game event that requires an exact level transition.
     pub(in crate::qualification) fn from_level_change(
         after_sequence: u64,
         capacity_delta: i64,

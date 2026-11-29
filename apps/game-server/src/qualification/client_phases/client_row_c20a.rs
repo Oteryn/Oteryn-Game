@@ -268,6 +268,7 @@ async fn capture_journey(
     let mut attacker_sequence = None;
     let mut damage_sequence = None;
     let mut hits = Vec::new();
+    let mut remaining_health = u64::from(baseline.health);
     let mut level_changed = false;
     loop {
         let events = client.take_events();
@@ -284,10 +285,6 @@ async fn capture_journey(
                     );
                 }
                 level_changed = true;
-                capacity_change = Some(CapacityChange::from_level_change(
-                    delta.server_sequence,
-                    i64::from(CAPACITY_AFTER) - i64::from(CAPACITY_BEFORE),
-                ));
             }
             audit_events([&event], &inventory, &mut capacity, &mut capacity_change)?;
             if let SessionEvent::WorldSpatialEntities(delta) = &event {
@@ -319,7 +316,19 @@ async fn capture_journey(
                         if fact.attacker != Some(actor) {
                             return Err(format!("C20a invalid damage attribution: expected={actor:?} fact={fact:?} sequence={}", delta.server_sequence).into());
                         }
-                        hits.push((delta.server_sequence, u64::from(value.get())));
+                        let amount = u64::from(value.get());
+                        remaining_health = remaining_health
+                            .checked_sub(amount)
+                            .ok_or("C20a attributed damage exceeded pre-death health")?;
+                        hits.push((delta.server_sequence, amount));
+                        if remaining_health == 0 {
+                            // Capacity can publish ahead of the refilled vitals. The exact
+                            // lethal hit permits one level-down publication from this point.
+                            capacity_change = Some(CapacityChange::from_level_change(
+                                delta.server_sequence,
+                                i64::from(CAPACITY_AFTER) - i64::from(CAPACITY_BEFORE),
+                            ));
+                        }
                         attacker_sequence = Some(delta.server_sequence);
                         evidence(&format!(
                             "C20A_DAMAGE session={session_label} actor={actor:?} server_sequence={} hit={value}",
@@ -343,7 +352,7 @@ async fn capture_journey(
         }
         let position = client.world_spatial().actor_position;
         if spawn_visible
-            && !hits.is_empty()
+            && remaining_health == 0
             && damage_sequence.is_some()
             && level_changed
             && capacity_change.is_none()
