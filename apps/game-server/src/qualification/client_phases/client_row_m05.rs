@@ -368,6 +368,55 @@ async fn assert_admission_capacity(
     Ok(capacity)
 }
 
+async fn await_gorn_clear(
+    client: &mut DevClientSession,
+    landing: TilePos,
+    capacity: &mut CapacityAssertions,
+) -> TestResult {
+    // The authored Gorn occurrence in the qualification town. Both live failures
+    // identified this exact NPC on different tiles of his two-tile wander area.
+    const GORN_ID: [u8; 16] = [
+        186, 52, 21, 242, 143, 71, 190, 100, 14, 107, 13, 245, 246, 140, 10, 90,
+    ];
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(35);
+    loop {
+        let entities = client
+            .world_entities()
+            .ok_or("M05 Gorn visibility absent")?;
+        let gorn = entities.iter().find(|entity| {
+            entity.kind == oteryn_dev_client::EntityKind::Npc
+                && entity.entity.identity == GORN_ID
+                && entity.entity.generation == 1
+        });
+        if let Some(gorn) = gorn {
+            let observed = tile(gorn.position)?;
+            // Require a full intervening tile so one NPC step cannot occupy the landing
+            // between this observation and our next single send.
+            if observed.floor != landing.floor
+                || observed
+                    .x
+                    .abs_diff(landing.x)
+                    .max(observed.y.abs_diff(landing.y))
+                    > 1
+            {
+                evidence(&format!(
+                    "M05_ROUTE_CLEAR npc={:?} observed={observed:?} landing={landing:?}",
+                    gorn.entity
+                ));
+                return Ok(());
+            }
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!(
+                "M05 Gorn did not clear planned landing {landing:?}; observed={gorn:?}"
+            )
+            .into());
+        }
+        client.service_liveness(Duration::from_millis(25)).await?;
+        check_collateral(client.take_events(), None, capacity)?;
+    }
+}
+
 async fn walk_to_door(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -385,6 +434,11 @@ async fn walk_to_door(
         .ok_or_else(|| format!("M05 no fixed route to door approach {approach:?}"))?;
     for direction in path {
         planned = destination(world, planned, direction).ok_or("M05 missing route landing")?;
+        if planned.floor == gorn.floor
+            && planned.x.abs_diff(gorn.x).max(planned.y.abs_diff(gorn.y)) <= 2
+        {
+            await_gorn_clear(client, planned, capacity).await?;
+        }
         harness_support::route_step(client, direction, planned, StepDisposition::Moved).await?;
         verdict::Harness::global().progress("m05-verified-walk");
         check_collateral(client.take_events(), None, capacity)?;
