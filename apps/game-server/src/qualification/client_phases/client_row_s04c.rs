@@ -1,153 +1,182 @@
-//! S04c client replay capture: public channels with mute. Character one opens World and
-//! Advertising, speaks, is refused a second Advertising line (`Exhausted`), closes World and is
-//! refused there (`RoomNotOpen`), reopens it and spams until `Muted`. `Session::chat` decodes the
-//! `CommandResult` into `ChatOutcome` and the CHAT deltas into `ChatLog`, so the raw bytes are not
-//! retained; the server-observed outcomes are written to `s04c-expected.txt` (one
-//! `step status disposition wait speaker` line each) and the replay re-encodes them with the
-//! production chat encoders. No `.bin` file is written or claimed as raw.
+//! S04c captures exact TLS application bytes and replays them through the native chat panel.
+
 use super::*;
-use oteryn_dev_client::{ChatDisposition, ChatIntent, ChatLine, ChatRoom, DevClientSession};
+use full_row_s04c::{Action, ChatAssertions, FIRST, RELOG, speaker_name};
+use oteryn_client_ui::chat_public_channels::{self as ui, ChatPanel};
+use oteryn_dev_client::{ChatDisposition, ChatLine, WireCapture, native_session as native};
+use std::path::PathBuf;
 
-fn capture(root: &Path, bytes: &[u8]) -> TestResult {
+fn capture_root() -> TestResult<PathBuf> {
+    Ok(std::env::var_os("S04C_CAPTURE_DIR")
+        .ok_or("S04C_CAPTURE_DIR is required")?
+        .into())
+}
+
+pub(super) async fn save(
+    first: WireCapture,
+    relog: WireCapture,
+    row: &str,
+    character: [u8; 16],
+) -> TestResult {
+    use sha2::{Digest, Sha256};
     use std::io::Write;
-
+    let root = capture_root()?.join(row);
+    std::fs::create_dir(&root)?;
+    let mut manifest = String::new();
+    let mut write = |name: &str, bytes: &[u8]| -> TestResult {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(root.join(name))?
+            .write_all(bytes)?;
+        use std::fmt::Write as _;
+        writeln!(manifest, "{:x}  {name}", Sha256::digest(bytes))?;
+        Ok(())
+    };
+    for (name, capture) in [("first", first), ("relog", relog)] {
+        let (server, client) = capture.finish().await?;
+        write(&format!("{name}.server"), &server)?;
+        write(&format!("{name}.client"), &client)?;
+    }
+    write("character", &character)?;
     std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(root.join("s04c-expected.txt"))?
-        .write_all(bytes)?;
+        .open(root.join("SHA256SUMS"))?
+        .write_all(manifest.as_bytes())?;
+    evidence(&format!(
+        "S04C_CAPTURE row={row} directory={}",
+        root.display()
+    ));
     Ok(())
 }
 
-fn speaker(client: &DevClientSession, room: ChatRoom, text: &str) -> Option<String> {
-    client.chat_log()?.lines().find_map(|line| match line {
-        ChatLine::Room { room: seen, speaker_name, text: seen_text }
-            if *seen == room && seen_text == text => Some(speaker_name.clone()),
-        _ => None,
-    })
-}
-
-async fn settle(client: &mut DevClientSession) -> TestResult {
-    for _ in 0..10 {
-        client.service_liveness(Duration::from_millis(20)).await?;
-        client.take_events();
-    }
-    Ok(())
-}
-
-async fn say(
-    client: &mut DevClientSession,
-    room: ChatRoom,
-    text: &str,
-    expected: ChatDisposition,
-) -> TestResult<(CommandStatus, u32)> {
-    if speaker(client, room, text).is_some() {
-        return Err(format!("step=say {room:?} line already present").into());
-    }
-    let reply = client
-        .chat(&ChatIntent::Room { room, text: text.to_owned() })
-        .await?;
-    if reply.disposition != expected {
-        return Err(format!("step=say {room:?} observed {reply:?}, expected {expected:?}").into());
-    }
-    if expected == ChatDisposition::Ok {
-        full_row_s04c::wait_for(client, |client| speaker(client, room, text).is_some())
-            .await
-            .map_err(|error| format!("step=say {room:?} line delta missing: {error}"))?;
-    } else {
-        full_row_s04c::require_no_line(client, room, text).await?;
-    }
-    Ok((reply.status, reply.wait_seconds))
-}
-
-async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
-    let root = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("capture directory missing")?;
-    let mut client = full_row_s04c::connect_speaker(clients, "S04c.client", 0x63, 1).await?;
-    let mut expected = String::new();
-    let mut note = |step: &str, status: CommandStatus, disposition: ChatDisposition, wait: u32, who: &str| {
-        expected.push_str(&format!("{step}\t{status:?}\t{disposition:?}\t{wait}\t{who}\n"));
-    };
-    for (step, intent, room) in [
-        ("open-world", ChatIntent::OpenRoom(ChatRoom::World), ChatRoom::World),
-        ("open-advertising", ChatIntent::OpenRoom(ChatRoom::Advertising), ChatRoom::Advertising),
-    ] {
-        let reply = client.chat(&intent).await?;
-        if reply.disposition != ChatDisposition::Ok {
-            return Err(format!("step={step} observed {reply:?}").into());
+pub(super) async fn run(clients: &SeamClients<'_>, row: &str) {
+    let result = verdict::indexed_timeout(
+        Duration::from_secs(90),
+        verdict::observe(full_row_s04c::journey(clients, row)),
+    )
+    .await;
+    match result {
+        Ok(Ok(())) => evidence(&format!("e2e_capture scenario={row} status=CAPTURED")),
+        Ok(Err(error)) => {
+            evidence(&format!("S04C_GAP row={row} {error}"));
+            evidence(&format!(
+                "e2e_all scenario={row} status=FAIL evidence=live-chat"
+            ));
         }
-        settle(&mut client).await?;
-        if !client.chat_log().is_some_and(|log| log.rooms().contains(room)) {
-            return Err(format!("step={step} room delta missing").into());
-        }
-        note(step, reply.status, reply.disposition, reply.wait_seconds, "-");
+        Err(_) => evidence(&format!(
+            "e2e_all scenario={row} status=FAIL evidence=timeout"
+        )),
     }
-    let (status, wait) = say(&mut client, ChatRoom::World, "S04c-client world", ChatDisposition::Ok).await?;
-    let who = speaker(&client, ChatRoom::World, "S04c-client world").ok_or("step=line-world no CHAT line delta")?;
-    note("line-world", status, ChatDisposition::Ok, wait, &who);
-    let (status, wait) = say(&mut client, ChatRoom::Advertising, "S04c-client ad", ChatDisposition::Ok).await?;
-    let who = speaker(&client, ChatRoom::Advertising, "S04c-client ad").ok_or("step=line-advertising no CHAT line delta")?;
-    note("line-advertising", status, ChatDisposition::Ok, wait, &who);
-    let (status, wait) = say(&mut client, ChatRoom::Advertising, "S04c-client ad again", ChatDisposition::Exhausted).await?;
-    if wait == 0 || speaker(&client, ChatRoom::Advertising, "S04c-client ad again").is_some() {
-        return Err("step=exhausted missing wait or produced a line".into());
-    }
-    note("exhausted-advertising", status, ChatDisposition::Exhausted, wait, "-");
-    let close = client.chat(&ChatIntent::CloseRoom(ChatRoom::World)).await?;
-    settle(&mut client).await?;
-    if close.disposition != ChatDisposition::Ok || client.chat_log().is_some_and(|log| log.rooms().contains(ChatRoom::World)) {
-        return Err(format!("step=close-world observed {close:?}").into());
-    }
-    note("close-world", close.status, close.disposition, close.wait_seconds, "-");
-    let (status, wait) = say(&mut client, ChatRoom::World, "S04c-client closed", ChatDisposition::RoomNotOpen).await?;
-    note("closed-world", status, ChatDisposition::RoomNotOpen, wait, "-");
-    let reopen = client.chat(&ChatIntent::OpenRoom(ChatRoom::World)).await?;
-    settle(&mut client).await?;
-    if reopen.disposition != ChatDisposition::Ok {
-        return Err(format!("step=reopen-world observed {reopen:?}").into());
-    }
-    full_row_s04c::wait_for(&mut client, |client| {
-        client.chat_log().is_some_and(|log| log.rooms().contains(ChatRoom::World))
-    }).await?;
-    note("reopen-world", reopen.status, reopen.disposition, reopen.wait_seconds, "-");
-    let mut muted = None;
-    for index in 0..32 {
-        let text = format!("S04c-client spam {index}");
-        let reply = client
-            .chat(&ChatIntent::Room { room: ChatRoom::World, text: text.clone() })
-            .await?;
-        settle(&mut client).await?;
-        match reply.disposition {
-            ChatDisposition::Ok => {
-                full_row_s04c::wait_for(&mut client, |client| {
-                    speaker(client, ChatRoom::World, &text).is_some()
-                }).await?;
-            }
-            ChatDisposition::Muted if reply.wait_seconds > 0 => {
-                muted = Some((text, reply));
-                break;
-            }
-            _ => return Err(format!("step=spam {index} observed {reply:?}").into()),
-        }
-    }
-    let (text, reply) = muted.ok_or("step=muted 32 lines never reached the mute")?;
-    if speaker(&client, ChatRoom::World, &text).is_some() {
-        return Err("step=muted refused line produced a CHAT delta".into());
-    }
-    note("muted-world", reply.status, reply.disposition, reply.wait_seconds, "-");
-    let _ = client.session_mut().logout().await;
-    capture(Path::new(&root), expected.as_bytes())?;
-    Ok(format!("steps={}", expected.lines().count()))
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await {
-        Ok(Ok(observed)) => evidence(&format!(
-            "e2e_all scenario=S04c.client status=CAPTURED evidence={observed}"
-        )),
-        Ok(Err(error)) => evidence(&format!(
-            "e2e_all scenario=S04c.client status=FAIL evidence={}",
-            error.to_string().replace(' ', "_")
-        )),
-        Err(_) => evidence("e2e_all scenario=S04c.client status=FAIL evidence=timeout"),
-    }
+    run(clients, "S04c.client").await;
+}
+
+#[test]
+#[ignore = "requires a fresh S04c node-boot wire capture"]
+fn e2e_s04c_public_channels_and_mute_replay() -> TestResult {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(async {
+            let root = PathBuf::from(
+                std::env::var_os("S04C_REPLAY_DIR").ok_or("S04C_REPLAY_DIR is required")?,
+            );
+            let character = std::fs::read(root.join("character"))?;
+            let character = crate::foundation::CharacterId::decode(
+                &character
+                    .try_into()
+                    .map_err(|_| "invalid captured character identity length")?,
+            )?;
+            let admission = native::Admission {
+                appearance_items: None,
+                schema_revision: 1,
+                character_id: character,
+                admission_material: b"offline replay bootstrap",
+                client_build_id: "oteryn-dev-client/world-qualification",
+                supported_capabilities: native::CLIENT_SUPPORTED_CAPABILITIES,
+                deadline: Duration::from_secs(2),
+            };
+            for (name, plan) in [("first", FIRST), ("relog", RELOG)] {
+                let server = std::fs::read(root.join(format!("{name}.server")))?;
+                let client = std::fs::read(root.join(format!("{name}.client")))?;
+                harness_support::replay_production_path(
+                    &server,
+                    &client,
+                    admission,
+                    async |session| {
+                        let speaker = speaker_name(session.world_entities())?;
+                        let mut assertion = ChatAssertions::default();
+                        let mut panel = ChatPanel {
+                            selected: session.selected_capabilities().contains(&259),
+                            ..Default::default()
+                        };
+                        let mut lines = Vec::new();
+                        for &action in plan {
+                            let control = match action {
+                                Action::Open(room) => ui::Intent::Open(room),
+                                Action::Close(room) => ui::Intent::Close(room),
+                                Action::Speak(room, text, ..) => {
+                                    panel.text = text.into();
+                                    ui::Intent::Send(room)
+                                }
+                            };
+                            let intent = ui::request(&mut panel, control)
+                                .ok_or("native chat control emitted no command")?;
+                            if intent != action.intent() {
+                                return Err("native chat control emitted the wrong command".into());
+                            }
+                            let reply = session.chat(&intent).await?;
+                            action.validate(&reply)?;
+                            ui::apply_result(&mut panel, &reply);
+                            assertion.expect(action, &speaker)?;
+                            assertion.settle(session).await?;
+                            let log = session.chat_log().ok_or("CHAT log absent in replay")?;
+                            ui::replace_state(
+                                &mut panel,
+                                log.rooms(),
+                                log.lines().cloned().collect(),
+                            );
+                            let rendered = ui::panel_text(&panel);
+                            let expected = match action {
+                                Action::Open(room) => format!("{room:?}: open"),
+                                Action::Close(room) => format!("{room:?}: closed"),
+                                Action::Speak(room, text, ChatDisposition::Ok, _) => {
+                                    lines.push(ChatLine::Room {
+                                        room,
+                                        speaker_name: speaker.clone(),
+                                        text: text.into(),
+                                    });
+                                    format!("[{room:?}] {speaker}: {text}")
+                                }
+                                Action::Speak(_, _, ChatDisposition::RoomNotOpen, _) => {
+                                    "Open the room before speaking".into()
+                                }
+                                Action::Speak(_, _, _, wait) => {
+                                    format!("Wait {wait} seconds before speaking")
+                                }
+                            };
+                            if panel.pending
+                                || panel.lines != lines
+                                || !rendered.lines().any(|line| line == expected)
+                            {
+                                return Err(format!(
+                                    "native panel did not render {expected:?}: {rendered:?}"
+                                )
+                                .into());
+                            }
+                        }
+                        let outcome = session.logout().await?;
+                        assertion.inspect(session.take_events())?;
+                        session.drain_through_logout(outcome).await?;
+                        Ok(())
+                    },
+                )
+                .await?;
+            }
+            Ok(())
+        })
 }

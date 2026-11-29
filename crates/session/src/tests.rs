@@ -85,8 +85,6 @@ mod e2e_m11a;
 #[path = "tests/e2e_p11.rs"]
 mod e2e_p11;
 #[cfg(test)]
-#[path = "tests/e2e_s04c.rs"]
-mod e2e_s04c;
 #[cfg(test)]
 #[path = "tests/e2e_s09.rs"]
 mod e2e_s09;

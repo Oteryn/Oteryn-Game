@@ -482,6 +482,7 @@ class KnownFailRowsTests(unittest.TestCase):
                 "stop_runtime_diagnostics() { :; }; pg_observability_dump() { :; }",
                 helpers,
                 function("node_boot_required_rows"),
+                "s04c_replays() { :; }",
                 'node_log="$WORK/node.log"; failed_node_log="$WORK/failed.log"',
                 function("stage"),
                 "stage seam_stages -- printf '%s\\n' \"$4\"",
@@ -495,7 +496,9 @@ class KnownFailRowsTests(unittest.TestCase):
             ("42:1", world_chat, "PASS"),
             ("+42:+1", world_chat, "PASS"),
             ("all", "", "FAIL(rows)"),
-            ("all", world_chat, "PASS"),
+            ("all", world_chat, "FAIL(rows)"),
+            ("203:1", "", "FAIL(rows)"),
+            ("203:1", "e2e_all scenario=S04c.client status=PASS", "PASS"),
             ("41:1", "", "PASS"),
         )
         with tempfile.TemporaryDirectory() as work:

@@ -1163,7 +1163,7 @@ stage_rows() { grep -oE "e2e_all scenario=[^ ]+ status=$2( |$)" "$1" | sed -E 's
 # Row ids listed in the known-failure file (first field, comments skipped); a missing file lists none.
 known_rows() { [[ -f $1 ]] && grep -vE '^[[:space:]]*(#|$)' "$1" | awk '{print $1}' || true; }
 
-# Match the Rust row range when requiring the S04c.full verdict.
+# Match the Rust row range when requiring the S04c verdicts.
 node_boot_required_rows() {
   python3 - "${OTERYN_E2E_ROW_BATCH-0:15}" "${NODE_BOOT_E2E_ONLY:-}" <<'PY_ROW_SELECTION'
 import os
@@ -1196,9 +1196,42 @@ else:
         sys.exit(0)
 
 groups = env_text(raw_groups, "").strip()
-if (not groups or "rows" in (group.strip() for group in groups.split(","))) and start <= 42 and 42 - start < length:
-    print("S04c.full")
+if not groups or "rows" in (group.strip() for group in groups.split(",")):
+    for index, row in ((42, "S04c.full"), (203, "S04c.client")):
+        if start <= index and index - start < length:
+            print(row)
 PY_ROW_SELECTION
+}
+
+s04c_replays() {
+  local captures=$1 stage_log=$2 row root replay_log status=0
+  local test_name=qualification::client_world::client_row_s04c::e2e_s04c_public_channels_and_mute_replay
+  local -a replay=(cargo +1.100.0 test --locked -p oteryn-game-server --lib "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}" "$test_name" --)
+  if [[ -n "${NODE_BOOT_LIBTEST:-}" ]]; then
+    replay=("$NODE_BOOT_LIBTEST" "$test_name")
+  fi
+  while IFS= read -r row; do
+    [[ -n "$row" ]] || continue
+    root="$captures/$row"
+    replay_log="$WORK/replay-$row.log"
+    if ! grep -Fxq "SEAM_EVIDENCE e2e_capture scenario=$row status=CAPTURED" "$stage_log"; then
+      printf 'SEAM_EVIDENCE e2e_all scenario=%s status=FAIL evidence=capture-missing\n' "$row"
+      status=1
+      continue
+    fi
+    if [[ ! -d "$root" || -L "$root" ]] ||
+      ! (cd "$root" && sha256sum --check --strict SHA256SUMS) ||
+      ! S04C_REPLAY_DIR="$root" "${replay[@]}" --ignored --exact >"$replay_log" 2>&1 ||
+      ! grep -Fxq "test $test_name ... ok" "$replay_log" ||
+      ! grep -Eq '^test result: ok[.] 1 passed; 0 failed; 0 ignored;' "$replay_log"; then
+      printf 'SEAM_EVIDENCE e2e_all scenario=%s status=FAIL evidence=replay-failed log=%s\n' "$row" "$replay_log"
+      [[ ! -f "$replay_log" ]] || tail -n 40 "$replay_log"
+      status=1
+      continue
+    fi
+    printf 'SEAM_EVIDENCE e2e_all scenario=%s status=PASS evidence=replay:%s capture=%s log=%s\n' "$row" "$test_name" "$root" "$replay_log"
+  done < <(node_boot_required_rows)
+  return "$status"
 }
 
 stage() { # name prerequisite... -- function
@@ -1223,9 +1256,18 @@ stage() { # name prerequisite... -- function
   if [[ "$name" == seam_stages && ${STATUS[pvp_world_ready]:-} == PASS ]]; then
     start_runtime_diagnostics "${name}_pvp" "$WORK/pvp-node.log"
   fi
+  local s04c_captures=""
+  if [[ "$name" == seam_stages && "$NODE_BOOT_WORLD" == 1 && "${NODE_BOOT_D150_LEGACY:-0}" == 0 ]] &&
+    [[ -n "$(node_boot_required_rows)" ]]; then
+    s04c_captures="$(mktemp -d "$WORK/s04c-captures.XXXXXX")" || return 1
+  fi
   set +e
-  ( set -Eeuo pipefail; source "$VARS"; "$@" ) 2>&1 | tee "$WORK/stage-$name.log"
+  ( set -Eeuo pipefail; source "$VARS"; export S04C_CAPTURE_DIR="$s04c_captures"; "$@" ) 2>&1 | tee "$WORK/stage-$name.log"
   local rc=${PIPESTATUS[0]}
+  if [[ $rc == 0 && -n "$s04c_captures" ]]; then
+    s04c_replays "$s04c_captures" "$WORK/stage-$name.log" 2>&1 | tee -a "$WORK/stage-$name.log"
+    rc=${PIPESTATUS[0]}
+  fi
   stop_runtime_diagnostics
   pg_observability_dump "$name" "$rc"
   set -e
@@ -1667,6 +1709,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   (
     cd "$test_dir"
     env "${NODE_GAMEPLAY_ENV[@]}" "${test_env[@]}" \
+      NODE_BOOT_ASSERTED_LOGOUT_LOG="${node_log:-}" \
       NODE_BOOT_SPELL_MANIFEST="$staged_manifest" \
       NODE_BOOT_CONTROL_SOCKET="$BASE/run/control.sock" \
       NODE_BOOT_ADDRESS="127.0.0.1:${NODE_BOOT_GAME_PORT:-17181}" \
