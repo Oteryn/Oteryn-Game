@@ -8,7 +8,7 @@ use harness_support::{
 use oteryn_dev_client::client_ui::cyclopedia_character::{
     self as panel, CyclopediaCharacterPanel, Intent, TabExtensions,
 };
-use oteryn_dev_client::native_session::{Admission, Session, SessionStream, read_frame};
+use oteryn_dev_client::native_session::{Admission, Session, SessionStream};
 use oteryn_dev_client::{DevClientSession, SessionEvent, WireCapture};
 use oteryn_protocol_oteryn::analyser::AnalyserFact;
 use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
@@ -775,7 +775,7 @@ async fn replay(transcript: Transcript) -> TestResult {
         &transcript.encounter.0,
         &transcript.encounter.1,
         admission,
-        async |session| {
+        async |session, consumed| {
             if uuid_text(session.join_snapshot().game_session_id.as_bytes())
                 != transcript.encounter_session
             {
@@ -806,19 +806,9 @@ async fn replay(transcript: Transcript) -> TestResult {
                 }
                 session.take_events();
             }
-            replay_idle(
-                session,
-                &transcript.encounter.0,
-                transcript.idle_before_after,
-            )
-            .await?;
+            replay_idle(session, consumed, transcript.idle_before_after).await?;
             stats(session, AFTER).await?;
-            replay_idle(
-                session,
-                &transcript.encounter.0,
-                transcript.idle_before_logout,
-            )
-            .await?;
+            replay_idle(session, consumed, transcript.idle_before_logout).await?;
             replay_logout(session).await
         },
     )
@@ -827,7 +817,7 @@ async fn replay(transcript: Transcript) -> TestResult {
         &transcript.relog.0,
         &transcript.relog.1,
         admission,
-        async |session| {
+        async |session, _| {
             if uuid_text(session.join_snapshot().game_session_id.as_bytes())
                 != transcript.relog_session
             {
@@ -842,16 +832,18 @@ async fn replay(transcript: Transcript) -> TestResult {
 
 async fn replay_idle<S: SessionStream>(
     session: &mut Session<S>,
-    incoming: &[u8],
+    consumed: &std::cell::Cell<usize>,
     (start, end): (usize, usize),
 ) -> TestResult {
-    let mut idle = incoming
-        .get(start..end)
-        .ok_or("invalid C20a idle capture span")?;
-    while !idle.is_empty() {
-        read_frame(&mut idle).await?;
+    if consumed.get() != start || end < start {
+        return Err("C20a idle replay starts at a different capture position".into());
+    }
+    while consumed.get() < end {
         session.service_idle_frame().await?;
         session.take_events();
+    }
+    if consumed.get() != end {
+        return Err("C20a idle replay crossed its capture boundary".into());
     }
     Ok(())
 }

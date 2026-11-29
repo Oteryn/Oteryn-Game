@@ -627,10 +627,29 @@ pub(in crate::qualification) fn server_damage_oracle(
     Ok(())
 }
 
+pub(in crate::qualification) struct ReplayInput<'wire> {
+    unread: &'wire [u8],
+    consumed: std::rc::Rc<std::cell::Cell<usize>>,
+}
+
+impl AsyncRead for ReplayInput<'_> {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        let before = self.unread.len();
+        let result = std::pin::Pin::new(&mut self.unread).poll_read(cx, buf);
+        self.consumed
+            .set(self.consumed.get() + before - self.unread.len());
+        result
+    }
+}
+
 #[allow(dead_code)]
 pub(in crate::qualification) type ReplaySession<'a, 'wire> =
     oteryn_dev_client::native_session::Session<
-        tokio::io::Join<&'a mut &'wire [u8], &'a mut Vec<u8>>,
+        tokio::io::Join<ReplayInput<'wire>, &'a mut Vec<u8>>,
     >;
 
 /// Admit over the captured wire bytes using the production decoder and Session. The row
@@ -641,23 +660,27 @@ pub(in crate::qualification) async fn replay_production_path<R>(
     server_wire: &[u8],
     expected_commands: &[u8],
     admission: oteryn_dev_client::native_session::Admission<'_>,
-    drive_ui: impl AsyncFnOnce(&mut ReplaySession<'_, '_>) -> TestResult<R>,
+    drive_ui: impl AsyncFnOnce(&mut ReplaySession<'_, '_>, &std::cell::Cell<usize>) -> TestResult<R>,
 ) -> TestResult<R> {
     if server_wire.is_empty() || expected_commands.is_empty() {
         return Err("production replay requires captured server frames and client commands".into());
     }
-    let mut unread = server_wire;
+    let consumed = std::rc::Rc::new(std::cell::Cell::new(0));
     let mut outgoing = Vec::new();
     let rendered = {
-        let transport = tokio::io::join(&mut unread, &mut outgoing);
+        let input = ReplayInput {
+            unread: server_wire,
+            consumed: consumed.clone(),
+        };
+        let transport = tokio::io::join(input, &mut outgoing);
         let mut session =
             oteryn_dev_client::native_session::Session::admit(transport, admission).await?;
-        drive_ui(&mut session).await?
+        drive_ui(&mut session, &consumed).await?
     };
-    if !unread.is_empty() {
+    if consumed.get() != server_wire.len() {
         return Err(format!(
             "production replay left {} unread server bytes",
-            unread.len()
+            server_wire.len() - consumed.get()
         )
         .into());
     }
