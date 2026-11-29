@@ -24,3 +24,12 @@ pub fn row_text(entity: &WorldSpatialEntity) -> String {
         entity.position.floor
     )
 }
+
+/// Label used by the native Battle panel row.
+pub fn row_name(row: &WorldSpatialEntity) -> String {
+    row.display_name
+        .as_ref()
+        .and_then(|name| name.as_str().ok())
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("{:?}", row.kind))
+}

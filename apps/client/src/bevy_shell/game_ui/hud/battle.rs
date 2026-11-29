@@ -173,11 +173,7 @@ fn click(
     }
 }
 fn name(row: &WorldSpatialEntity) -> String {
-    row.display_name
-        .as_ref()
-        .and_then(|name| name.as_str().ok())
-        .map(str::to_owned)
-        .unwrap_or_else(|| format!("{:?}", row.kind))
+    oteryn_client_ui::battle::view::row_name(row)
 }
 // Separate ECS queries update retained controls without rebuilding them on health packets.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
