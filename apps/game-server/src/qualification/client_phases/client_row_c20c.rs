@@ -22,6 +22,31 @@ const ROPE_PRICE: u64 = 50;
 const STARTER_SWORD: u32 = 3272;
 const TWIST: &str = "oteryn:blessing.twist_of_fate";
 
+// Advertise the live commands and projections this row exercises and the Channel's required
+// map capabilities. Optional panels outside this journey add baseline owner work at each join.
+const CAPABILITIES: &[u32] = &[
+    oteryn_protocol_oteryn::npc_service::CAPABILITY_NPC_SERVICE_V1,
+    oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
+    oteryn_protocol_oteryn::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
+    oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1,
+    oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_EQUIP_DROP_V1,
+    oteryn_protocol_oteryn::world_spatial::CAPABILITY_PACED_MOVEMENT_V1,
+    oteryn_protocol_oteryn::container_tree::CAPABILITY_CONTAINER_TREE_V1,
+    oteryn_protocol_oteryn::world_object::CAPABILITY_ITEM_USE_V1,
+    oteryn_protocol_oteryn::attack::CAPABILITY_ATTACK_V1,
+    oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
+    oteryn_protocol_oteryn::logout::CAPABILITY_LOGOUT_V1,
+    oteryn_protocol_oteryn::presentation::CAPABILITY_PRESENTATION_V1,
+    oteryn_protocol_oteryn::capability_tables::CAPABILITY_WORLD_SPATIAL_FIELDS,
+    oteryn_protocol_oteryn::pvp_expert::CAPABILITY_PVP_EXPERT_V1,
+    oteryn_protocol_oteryn::cyclopedia_character::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
+    oteryn_protocol_oteryn::entity_names::CAPABILITY_WORLD_SPATIAL_ENTITIES_V2,
+    oteryn_protocol_oteryn::death_protection::CAPABILITY_DEATH_PROTECTION_V1,
+    oteryn_protocol_oteryn::native_map_cues::CAPABILITY_NATIVE_MAP_CUES_V1,
+    oteryn_protocol_oteryn::cyclopedia_character::CAPABILITY_CYCLOPEDIA_CHARACTER_VOCATION_V1,
+    oteryn_protocol_oteryn::cyclopedia_character::CAPABILITY_CYCLOPEDIA_DEATH_DETAILS_V1,
+];
+
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     character_prep::declare_seeded(
         ROW,
@@ -475,7 +500,7 @@ async fn prepare_level(
     index: usize,
     profile: &str,
 ) -> TestResult<DevClientSession> {
-    let mut client = connect_character(clients, tag, index).await?;
+    let mut client = connect_character_with_capabilities(clients, tag, index, CAPABILITIES).await?;
     let before = full_e2ef6::progress(&mut client).await?;
     if before.1 != 1 {
         return Err(format!("C20c fixture expected a fresh level-1 character: {before:?}").into());
@@ -1048,7 +1073,7 @@ async fn place_for_precondition(
     evidence(&format!(
         "FIXTURE_PLACEMENT row=C20c purpose={purpose} tile={at:?}"
     ));
-    *client = connect_character(clients, tag, index).await?;
+    *client = connect_character_with_capabilities(clients, tag, index, CAPABILITIES).await?;
     if client.join_snapshot().game_session_id == previous
         || tile(client.world_spatial().actor_position)? != at
         || inventory_contents(client)? != before_inventory
@@ -1068,7 +1093,7 @@ async fn relog(
 ) -> TestResult {
     let previous = client.join_snapshot().game_session_id;
     logout(client).await?;
-    *client = connect_character(clients, tag, index).await?;
+    *client = connect_character_with_capabilities(clients, tag, index, CAPABILITIES).await?;
     if client.join_snapshot().game_session_id == previous {
         return Err("C20c relog reused the original session".into());
     }
