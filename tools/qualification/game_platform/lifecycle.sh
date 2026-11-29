@@ -149,8 +149,8 @@ INSERT INTO premium_authority(account_id, authority_revision) VALUES (:'account'
 INSERT INTO premium_ledger(request_id, account_id, actor_id, event_type, duration_days,
                            reason_sha256, entitlement_id, lifecycle_revision, delta_seconds,
                            effective_from, effective_until)
-SELECT gen_random_uuid(), :'account', :'account', 'GRANT', 2, decode(repeat('00', 32), 'hex'),
-       gen_random_uuid(), 1, 172800, date_trunc('second', now()) - interval '1 day',
+SELECT uuidv7(), :'account', :'account', 'GRANT', 2, decode(repeat('00', 32), 'hex'),
+       uuidv7(), 1, 172800, date_trunc('second', now()) - interval '1 day',
        date_trunc('second', now()) + interval '1 day';
 COMMIT;
 SQL
