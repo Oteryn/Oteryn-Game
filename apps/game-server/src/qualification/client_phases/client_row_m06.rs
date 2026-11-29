@@ -1,9 +1,13 @@
 //! M06's real key acquisition and byte-for-byte node replay.
 
 use super::*;
-use oteryn_dev_client::native_session::{Admission, Session, SessionStream};
+use oteryn_dev_client::native_session::{Admission, GatedCommandResult, Session, SessionStream};
+use oteryn_protocol_oteryn::refusal_detail::{CAPABILITY_REFUSAL_DETAIL_V1, split_refusal_detail};
 use oteryn_protocol_oteryn::world_map::{MapOrigin, WorldMapViewSnapshot};
-use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
+use oteryn_protocol_oteryn::world_object::{
+    CAPABILITY_RUNE_USE_V1, CAPABILITY_WORLD_INTERACTION_V1, UseDisposition, WorldObjectTarget,
+    decode_use_result_with_gate, encode_use_intent,
+};
 use oteryn_protocol_oteryn::world_spatial::ActorPosition;
 use std::io;
 use std::pin::Pin;
@@ -96,10 +100,93 @@ pub(super) async fn use_map(
     target: &WorldObjectTarget,
     expected: UseDisposition,
 ) -> TestResult {
-    let reply = session.use_object(&target.placement, target.expected_revision).await?;
-    assert_eq!(reply.status, CommandStatus::Accepted);
-    assert_eq!(reply.disposition, expected);
-    Ok(())
+    let payload = encode_use_intent(target).map_err(|error| format!("M06 map USE: {error:?}"))?;
+    let reply = session.world_context_use(&payload).await?;
+    require_use_result(&reply, expected, session.selected_capabilities())
+}
+
+pub(super) fn require_use_result(
+    reply: &GatedCommandResult,
+    expected: UseDisposition,
+    selected: &[u32],
+) -> TestResult {
+    let observed = if reply.status == CommandStatus::Rejected
+        && reply.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+    {
+        "refusal=Busy".to_owned()
+    } else {
+        let decoded = split_refusal_detail(&reply.payload)
+            .map_err(|error| format!("refusal_detail_error={error:?}"))
+            .and_then(|(body, refusal)| {
+                decode_use_result_with_gate(body)
+                    .map(|(disposition, gate)| (disposition, gate, refusal))
+                    .map_err(|error| format!("use_result_error={error:?} refusal={refusal:?}"))
+            });
+        match decoded {
+            Ok((disposition, gate, refusal)) => {
+                let negotiated = (refusal.is_none() || selected.contains(&CAPABILITY_REFUSAL_DETAIL_V1))
+                    && (!(disposition.needs_world_interaction() || gate.is_some())
+                        || selected.contains(&CAPABILITY_WORLD_INTERACTION_V1))
+                    && (!disposition.needs_rune_use() || selected.contains(&CAPABILITY_RUNE_USE_V1));
+                if reply.status == CommandStatus::Accepted
+                    && disposition == expected
+                    && disposition != UseDisposition::Rejected
+                    && (disposition != UseDisposition::Committed || refusal.is_none())
+                    && negotiated
+                {
+                    return Ok(());
+                }
+                format!("disposition={disposition:?} refusal={refusal:?} gate_message={gate:?} negotiated={negotiated}")
+            }
+            Err(error) => error,
+        }
+    };
+    Err(format!(
+        "M06 USE expected {expected:?} command_id={} server_sequence={} status={:?} {observed} payload={:x?}",
+        reply.command_id, reply.server_sequence, reply.status, reply.payload,
+    ).into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn m06_use_reports_the_typed_node_refusal() {
+        let reply = GatedCommandResult {
+            command_id: 4,
+            status: CommandStatus::Rejected,
+            server_sequence: 6,
+            payload: vec![8, 6, 0x78, 1],
+        };
+        let result = require_use_result(
+            &reply,
+            UseDisposition::Committed,
+            &[CAPABILITY_REFUSAL_DETAIL_V1],
+        );
+        assert!(result.is_err_and(|error| error.to_string().contains("NotPossible")));
+    }
+
+    #[test]
+    fn m06_use_recognizes_only_the_negotiated_expected_result() -> TestResult {
+        let reply = GatedCommandResult {
+            command_id: 1,
+            status: CommandStatus::Accepted,
+            server_sequence: 2,
+            payload: vec![8, 11, 0x78, 8],
+        };
+        let selected = [CAPABILITY_WORLD_INTERACTION_V1, CAPABILITY_REFUSAL_DETAIL_V1];
+        require_use_result(&reply, UseDisposition::Locked, &selected)?;
+        assert!(require_use_result(&reply, UseDisposition::Locked, &selected[..1]).is_err());
+        assert!(require_use_result(&reply, UseDisposition::Locked, &selected[1..]).is_err());
+        assert!(require_use_result(&reply, UseDisposition::Committed, &selected).is_err());
+        let committed_with_detail = GatedCommandResult {
+            payload: vec![8, 1, 0x78, 1],
+            ..reply
+        };
+        assert!(require_use_result(&committed_with_detail, UseDisposition::Committed, &selected).is_err());
+        Ok(())
+    }
 }
 
 pub(super) async fn place(clients: &SeamClients<'_>, index: usize, at: TilePos) -> TestResult {

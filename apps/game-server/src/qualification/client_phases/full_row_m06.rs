@@ -1,8 +1,8 @@
 //! Authored key, level and quest gates on the running node.
 
 use super::client_row_m06::{
-    Trace, assert_pose, asserted_logout_with_trace, at, await_action_window, connect, place, target, track, use_map, wait_for_pose,
-    wire_position, world_for,
+    Trace, assert_pose, asserted_logout_with_trace, at, await_action_window, connect, place,
+    require_use_result, target, track, use_map, wait_for_pose, wire_position, world_for,
 };
 use super::*;
 use crate::map::door::DoorEntryRequirement;
@@ -11,7 +11,7 @@ use oteryn_dev_client::{EntityKind, EntityRef};
 use oteryn_protocol_oteryn::{COMMAND_BUSY_REFUSAL, npc_service as npc, world_clock};
 use oteryn_protocol_oteryn::item_view::ItemHandle;
 use oteryn_protocol_oteryn::world_object::{
-    MapUseTarget, UseDisposition, UseIntent, UseTarget, decode_use_result, encode_item_use_intent,
+    MapUseTarget, UseDisposition, UseIntent, UseTarget, encode_item_use_intent,
 };
 
 const DERMOT: TilePos = at(32165, 32437, -7);
@@ -29,6 +29,9 @@ const LEVEL: u32 = 20;
 // Tibia's experience formula: level 20 starts at 98,800 XP.
 const THRESHOLD: i64 = 98_800;
 const OUTFOX: &str = "oteryn:quest-progress/quest/u8_1/to_outfox_afox_quest";
+// The Mining Helmet door action 41492 reads this track, which Budrik sets alongside OUTFOX.
+const OUTFOX_DOOR: &str = "oteryn:quest-progress/quest/u8_1/to_outfox_afox_quest/questline";
+const QUEST_GATE_TRACKS: &[&str] = &[OUTFOX, OUTFOX_DOOR];
 const BUDRIK: TilePos = at(32525, 31905, -8);
 
 struct Gate {
@@ -239,21 +242,21 @@ async fn level_journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestRe
 struct Dialogue {
     name: &'static str,
     position: TilePos,
-    track: &'static str,
+    tracks: &'static [&'static str],
     turns: [(&'static str, Option<&'static str>); 3],
 }
 
 const BUDRIK_DIALOGUE: Dialogue = Dialogue {
     name: "Budrik",
     position: BUDRIK,
-    track: OUTFOX,
+    tracks: QUEST_GATE_TRACKS,
     turns: [("hi", None), ("mission", None), ("yes", None)],
 };
 
 const DERMOT_DIALOGUE: Dialogue = Dialogue {
     name: "Dermot",
     position: DERMOT,
-    track: KEY_TRACK,
+    tracks: &[KEY_TRACK],
     turns: [("hi", None), ("key", Some("2000 gold")), ("yes", Some("Here it is."))],
 };
 
@@ -274,19 +277,20 @@ async fn talk(
             reply.status == CommandStatus::Rejected && reply.payload == COMMAND_BUSY_REFUSAL
         };
         let reply = harness_support::retry_busy(&format!("M06-{}-{text}", dialogue.name), busy, async || {
-            let before = track(clients, index, dialogue.track).await?;
+            let before = read_dialogue_tracks(clients, index, dialogue.tracks).await?;
             let inventory = session.inventory().cloned();
             let position = session.world_spatial().actor_position;
             session.take_events();
+            let command_id = session.next_command_id();
             let reply = session.gated_command(
                 npc::CAPABILITY_NPC_SERVICE_V1,
                 npc::COMMAND_TYPE_NPC_TALK_INTENT,
                 &payload,
-            ).await?;
+            ).await.map_err(|error| format!("M06 {} {text} command_id={command_id}: {error}", dialogue.name))?;
             // A rejected Busy frame alone cannot prove the dialogue and quest stayed unchanged.
             let state_unchanged = if busy(&reply) {
                 await_action_window(session, trace).await?;
-                before == track(clients, index, dialogue.track).await?
+                before == read_dialogue_tracks(clients, index, dialogue.tracks).await?
                     && inventory.as_ref() == session.inventory()
                     && position == session.world_spatial().actor_position
                     && session.take_events().iter().all(|event| {
@@ -304,8 +308,14 @@ async fn talk(
                 .map_err(|error| format!("M06 server clock: {error:?}"))?.tibian_minute.into();
             Ok(harness_support::RetryAttempt { reply, state_unchanged, server_ts })
         }).await?;
-        assert_eq!(reply.status, CommandStatus::Accepted);
-        assert_eq!(npc::decode_npc_intent_result(&reply.payload).map_err(|error| format!("M06 {} {text}: {error:?}", dialogue.name))?, npc::NpcIntentDisposition::Ok);
+        let disposition = npc::decode_npc_intent_result(&reply.payload);
+        if reply.status != CommandStatus::Accepted || disposition != Ok(npc::NpcIntentDisposition::Ok) {
+            let reason = if busy(&reply) { "Busy".to_owned() } else { format!("{disposition:?}") };
+            return Err(format!(
+                "M06 {} {text} command_id={} server_sequence={} status={:?} reason={reason} payload={:x?}",
+                dialogue.name, reply.command_id, reply.server_sequence, reply.status, reply.payload,
+            ).into());
+        }
         let delta = session.read_gated_delta(npc::STATE_DOMAIN_NPC_CONVERSATION, 1).await?;
         assert!(delta.server_sequence > reply.server_sequence);
         let conversation = npc::decode_npc_conversation(&delta.payload).map_err(|error| format!("M06 {} {text}: {error:?}", dialogue.name))?;
@@ -318,6 +328,26 @@ async fn talk(
     Ok(())
 }
 
+async fn read_dialogue_tracks(
+    clients: &SeamClients<'_>,
+    index: usize,
+    tracks: &[&str],
+) -> TestResult<Vec<Option<i64>>> {
+    let mut values = Vec::with_capacity(tracks.len());
+    for key in tracks {
+        values.push(track(clients, index, key).await?);
+    }
+    Ok(values)
+}
+
+async fn assert_outfox(clients: &SeamClients<'_>, expected: Option<i64>) -> TestResult {
+    let values = read_dialogue_tracks(clients, QUEST_CHARACTER, QUEST_GATE_TRACKS).await?;
+    for (key, value) in QUEST_GATE_TRACKS.iter().zip(values) {
+        assert_eq!(value, expected, "M06 durable quest storage {key}");
+    }
+    Ok(())
+}
+
 async fn quest_journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
     let index = QUEST_CHARACTER;
     let (mut initial, trace) = connect(clients, 0xb9, index).await?;
@@ -325,24 +355,24 @@ async fn quest_journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestRe
     drop(initial);
     place(clients, index, QUEST_DOOR.approach).await?;
     let (mut client, trace) = connect(clients, 0xba, index).await?;
-    assert_eq!(track(clients, index, OUTFOX).await?, None);
+    assert_outfox(clients, None).await?;
     QUEST_DOOR.locked(&mut client, world).await?;
-    assert_eq!(track(clients, index, OUTFOX).await?, None);
+    assert_outfox(clients, None).await?;
     asserted_logout_with_trace(&mut client, &trace, clients.url).await?;
     drop(client);
 
     place(clients, index, at(32525, 31906, -8)).await?;
     let (mut client, trace) = connect(clients, 0xbb, index).await?;
-    assert_eq!(track(clients, index, OUTFOX).await?, None);
+    assert_outfox(clients, None).await?;
     talk(&mut client, &trace, clients, index, &BUDRIK_DIALOGUE).await?;
-    assert_eq!(track(clients, index, OUTFOX).await?, Some(1));
-    evidence("M06_EARNED quest=to_outfox_afox_quest track_value=1 actor=Budrik");
+    assert_outfox(clients, Some(1)).await?;
+    evidence("M06_EARNED quest=to_outfox_afox_quest track_value=1 actor=Budrik gate_action=41492 gate_track_value=1");
     asserted_logout_with_trace(&mut client, &trace, clients.url).await?;
     drop(client);
 
     place(clients, index, QUEST_DOOR.approach).await?;
     let (mut client, trace) = connect(clients, 0xbc, index).await?;
-    assert_eq!(track(clients, index, OUTFOX).await?, Some(1));
+    assert_outfox(clients, Some(1)).await?;
     QUEST_DOOR.open(&mut client, world, 0).await?;
     QUEST_DOOR.step_out(&mut client, world, 1).await?;
     let previous = client.join_snapshot().game_session_id;
@@ -350,7 +380,7 @@ async fn quest_journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestRe
     drop(client);
     let (mut fresh, trace) = connect(clients, 0xbd, index).await?;
     assert_ne!(fresh.join_snapshot().game_session_id, previous);
-    assert_eq!(track(clients, index, OUTFOX).await?, Some(1));
+    assert_outfox(clients, Some(1)).await?;
     QUEST_DOOR.open(&mut fresh, world, 2).await?;
     QUEST_DOOR.step_out(&mut fresh, world, 3).await?;
     asserted_logout_with_trace(&mut fresh, &trace, clients.url).await
@@ -447,13 +477,8 @@ pub(super) async fn key_journey(
         use_with_position: None,
     }).map_err(|error| format!("M06 key USE-WITH: {error:?}"))?;
     let result = client.world_context_use(&payload).await?;
-    let disposition = decode_use_result(&result.payload);
-    if result.status != CommandStatus::Accepted || disposition != Ok(UseDisposition::Committed) {
-        let refusal = oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(&result.payload)
-            .map(|(body, detail)| (decode_use_result(body), detail));
-        return Err(format!("M06 key USE-WITH server_sequence={} status={:?} disposition={disposition:?} refusal={refusal:?} payload={:x?}",
-            result.server_sequence, result.status, result.payload).into());
-    }
+    require_use_result(&result, UseDisposition::Committed, client.selected_capabilities())
+        .map_err(|error| format!("M06 key USE-WITH: {error}"))?;
     wait_for_pose(&mut client, world, LOCK, closed, (OPEN, 1)).await?;
     assert_eq!(key_ledger(clients, index).await?, (vec![KEY_NUMBER], 0));
     asserted_logout_with_trace(&mut client, &trace, clients.url).await?;
@@ -495,6 +520,44 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn m06_checks_the_storage_bound_to_the_authored_quest_door() -> TestResult {
+        let bindings: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tools/content-schema/world-authoring/samples/quest-door-bindings.json"
+        )))?;
+        let DoorEntryRequirement::Storage(action) = QUEST_DOOR.requirement else {
+            return Err("M06 quest door must have a storage requirement".into());
+        };
+        let binding = bindings["bindings"]
+            .as_array()
+            .ok_or("quest door bindings")?
+            .iter()
+            .find(|binding| binding["action"].as_u64() == Some(u64::from(action)))
+            .ok_or("M06 quest door action is not authored")?;
+        let gate_track = binding["track"].as_str().ok_or("M06 quest door track")?;
+        assert!(QUEST_GATE_TRACKS.contains(&gate_track), "missing M06 gate storage {gate_track}");
+
+        let callbacks: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"), "/../../content/quests/npc-callbacks/classic-missions.json"
+        )))?;
+        let reward = callbacks["callbacks"]
+            .as_array()
+            .ok_or("authored NPC rewards")?
+            .iter()
+            .find(|reward| reward["key"] == "oteryn:quest-reward/outfox-start")
+            .ok_or("Budrik's authored reward")?;
+        assert_eq!(reward["npc"], "oteryn:npc.budrik");
+        for track in QUEST_GATE_TRACKS {
+            assert!(reward["storage"]
+                .as_array()
+                .ok_or("Budrik's authored storage")?
+                .iter()
+                .any(|effect| effect["track"] == *track && effect["set"].as_i64() == Some(1)));
+        }
+        Ok(())
+    }
 
     #[test]
     fn m06_authored_gate_approaches_are_cardinal_neighbors() {
