@@ -177,7 +177,7 @@ async fn replay() -> Result<(), Error> {
         let mut view = PlayView::from_join(session.join_snapshot())?.with_join_scene(&session)?;
         let mut held = Vec::new();
         crate::play::session_stepper::publish(&mut session, &outbox, &mut held);
-        view.tick(&link)
+        view.apply_session_events(&link)
             .map_err(|_| "G38 admission delivery ended")?;
         if outbox.scope_needs_initialize() {
             crate::play::session_initialize::initialize(&session, &outbox)?;
@@ -212,14 +212,17 @@ async fn replay() -> Result<(), Error> {
                     Phase::Moved,
                     [center[0] + dx, center[1] + dy],
                 );
-                view.tick(&link).map_err(|_| "G38 joystick tick ended")?;
-                let PlayCommand::Step(gesture) = gestures.try_recv()? else {
-                    return Err("G38 joystick did not issue a STEP".into());
+                view.dispatch_inputs(&link)
+                    .map_err(|_| "G38 joystick dispatch ended")?;
+                let gesture = match gestures.try_recv()? {
+                    PlayCommand::Step(direction) => direction,
+                    other => return Err(format!("G38 joystick issued {other:?}").into()),
                 };
                 let native_direction =
                     crate::play::feature_0013_paced_movement::protocol::step_direction(gesture);
                 assert_eq!(native_direction, direction);
-                view.tick(&link).map_err(|_| "G38 in-flight tick ended")?;
+                view.dispatch_inputs(&link)
+                    .map_err(|_| "G38 in-flight dispatch ended")?;
                 assert!(gestures.try_recv().is_err(), "STEP issued before receipt");
                 touch(&mut view, &link, 1, Phase::Ended, center);
                 let outcome = crate::play::Stepper::step(&mut session, native_direction).await?;
@@ -229,7 +232,10 @@ async fn replay() -> Result<(), Error> {
                 let wait = Duration::from_millis(u64::from(outcome.step_wait_ms));
                 outbox.stepped(outcome);
                 crate::play::session_stepper::publish(&mut session, &outbox, &mut held);
-                view.tick(&link).map_err(|_| "G38 step delivery ended")?;
+                view.apply_session_events(&link)
+                    .map_err(|_| "G38 step delivery ended")?;
+                view.dispatch_inputs(&link)
+                    .map_err(|_| "G38 released joystick dispatch ended")?;
                 assert!(
                     gestures.try_recv().is_err(),
                     "released joystick issued STEP"
@@ -246,7 +252,7 @@ async fn replay() -> Result<(), Error> {
         session.service_liveness(Duration::from_millis(10)).await?;
         assert_eq!(read.load(Ordering::Relaxed), approach_end);
         crate::play::session_stepper::publish(&mut session, &outbox, &mut held);
-        view.tick(&link)
+        view.apply_session_events(&link)
             .map_err(|_| "G38 approach delivery ended")?;
         let tile = TileCoord::new(32402, 32235);
         let hotbar = Layout::new(view.scene().view()).button_center(3);
@@ -316,7 +322,9 @@ async fn replay() -> Result<(), Error> {
             );
             assert_eq!(read.load(Ordering::Relaxed), boundary);
             crate::play::session_stepper::publish(&mut session, &outbox, &mut held);
-            view.tick(&link).map_err(|_| "G38 door delivery ended")?;
+            view.apply_session_events(&link)
+                .map_err(|_| "G38 door delivery ended")?;
+            view.project_presentation(std::time::Instant::now())?;
             assert!(
                 view.local
                     .world()

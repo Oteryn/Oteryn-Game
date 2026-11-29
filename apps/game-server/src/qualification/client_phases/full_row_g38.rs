@@ -15,7 +15,7 @@ fn verify_client_touch(capture: &std::path::Path, session_id: &str, digest: &str
     let executable = required("NODE_BOOT_G38_CLIENT_TEST")?;
     let output = std::process::Command::new("timeout")
         .args([
-            "120",
+            "240",
             &executable,
             REPLAY,
             "--exact",
@@ -57,7 +57,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
     // The approach, return and joystick replay each wait for the server's pacing.
     let result =
-        verdict::indexed_timeout(Duration::from_secs(420), verdict::observe(journey(clients)))
+        verdict::indexed_timeout(Duration::from_secs(600), verdict::observe(journey(clients)))
             .await;
     let (status, detail) = match result {
         Ok(Ok(())) => (

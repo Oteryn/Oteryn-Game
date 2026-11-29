@@ -20,40 +20,8 @@ impl PlayView {
         const UNAVAILABLE: PlayEnd = PlayEnd::Ended(PublicClass::SessionUnavailable);
         self.sync_outfit_palette(link)
             .map_err(|_error| UNAVAILABLE)?;
-        while let Some(event) = link.poll() {
-            match event {
-                PlayEvent::ActionFeedback(line) => self.action_line = line,
-                PlayEvent::Stepped(outcome) => {
-                    self.apply(&outcome).map_err(|_error| UNAVAILABLE)?;
-                    #[cfg(bevy_shell)]
-                    {
-                        self.last_step = Some(super::StepReceipt {
-                            reply_count: self
-                                .last_step
-                                .map_or(1, |last| last.reply_count.saturating_add(1)),
-                            command_id: outcome.command_id,
-                            result_server_sequence: outcome.result_server_sequence,
-                            accepted: outcome.status == oteryn_session::CommandStatus::Accepted,
-                            moved: outcome.disposition == oteryn_session::StepDisposition::Moved,
-                        });
-                    }
-                }
-                PlayEvent::Pushed(pushed) => {
-                    self.apply_pushed(&pushed).map_err(|_error| UNAVAILABLE)?;
-                    if let Some(session) = pushed
-                        .scope_session
-                        .or_else(|| pushed.activity_scope.as_ref().map(|scope| scope.session))
-                    {
-                        link.scope_presented(session);
-                    }
-                    self.enqueue(pushed.sounds);
-                }
-                PlayEvent::Combat(report) => self.apply_combat(report),
-                PlayEvent::LogoutRefused(result) => self.apply_logout_refusal(result),
-                PlayEvent::LoggedOut => return Err(PlayEnd::LoggedOut),
-                PlayEvent::Ended(class) => return Err(PlayEnd::Ended(class)),
-            }
-        }
+        link.poll_weekly_results();
+        self.apply_session_events(link)?;
         link.pump_store_inbox_refresh();
         link.cyclopedia_atlas_pump();
         self.present_cyclopedia_discovery(link);
@@ -136,6 +104,50 @@ impl PlayView {
             floor: self.floor,
         });
         self.target_walk_feedback = link.target_walk_feedback();
+        self.dispatch_inputs(link)
+    }
+
+    pub(in crate::play) fn apply_session_events(&mut self, link: &PlayLink) -> Result<(), PlayEnd> {
+        const UNAVAILABLE: PlayEnd = PlayEnd::Ended(PublicClass::SessionUnavailable);
+        while let Some(event) = link.poll_event() {
+            match event {
+                PlayEvent::ActionFeedback(line) => self.action_line = line,
+                PlayEvent::Stepped(outcome) => {
+                    self.apply(&outcome).map_err(|_error| UNAVAILABLE)?;
+                    #[cfg(bevy_shell)]
+                    {
+                        self.last_step = Some(super::StepReceipt {
+                            reply_count: self
+                                .last_step
+                                .map_or(1, |last| last.reply_count.saturating_add(1)),
+                            command_id: outcome.command_id,
+                            result_server_sequence: outcome.result_server_sequence,
+                            accepted: outcome.status == oteryn_session::CommandStatus::Accepted,
+                            moved: outcome.disposition == oteryn_session::StepDisposition::Moved,
+                        });
+                    }
+                }
+                PlayEvent::Pushed(pushed) => {
+                    self.apply_pushed(&pushed).map_err(|_error| UNAVAILABLE)?;
+                    if let Some(session) = pushed
+                        .scope_session
+                        .or_else(|| pushed.activity_scope.as_ref().map(|scope| scope.session))
+                    {
+                        link.scope_presented(session);
+                    }
+                    self.enqueue(pushed.sounds);
+                }
+                PlayEvent::Combat(report) => self.apply_combat(report),
+                PlayEvent::LogoutRefused(result) => self.apply_logout_refusal(result),
+                PlayEvent::LoggedOut => return Err(PlayEnd::LoggedOut),
+                PlayEvent::Ended(class) => return Err(PlayEnd::Ended(class)),
+            }
+        }
+        Ok(())
+    }
+
+    pub(in crate::play) fn dispatch_inputs(&mut self, link: &PlayLink) -> Result<(), PlayEnd> {
+        const UNAVAILABLE: PlayEnd = PlayEnd::Ended(PublicClass::SessionUnavailable);
         self.pump_touch_step(link);
         // One chronological queue: each input goes out in the order it was given. A step still
         // in flight holds back the arrow and what was given after it.
