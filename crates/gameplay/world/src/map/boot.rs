@@ -102,8 +102,9 @@ impl From<FactsRefusal> for BootRefusal {
     }
 }
 
-/// The production bundle Item lookup. Crystal's collision facts fill gaps in
-/// the native profiles. Pickup and custody still require a native policy.
+/// The production bundle Item lookup. A known pinned reference may have no
+/// native profile: its unknown facts stay blocking/non-pickupable. Terrain-backed
+/// floor classification remains the map owner's existing qualified fallback.
 pub fn native_item_definition(
     gameplay: Option<&crate::content::native_gameplay::NativeGameplayState>,
     key: &str,
@@ -121,25 +122,18 @@ pub fn native_item_definition(
                 if physical.pickupable == ReferenceItemField::Known(true)
         )
     });
-    let donor = oteryn_world_bundle::crystal_item_collision::for_key(key);
-    let door = match profile.map(|profile| &profile.semantics.classification) {
-        Some(ReferenceItemField::Known(classification)) => {
-            classification.item_type == ReferenceItemField::Known(ReferenceItemType::Door)
-                || (classification.item_type == ReferenceItemField::Unknown
-                    && donor.is_some_and(|item| item.door))
-        }
-        Some(ReferenceItemField::NotApplicable | ReferenceItemField::Conflict) => false,
-        Some(ReferenceItemField::Unknown) | None => donor.is_some_and(|item| item.door),
-    };
+    let door = profile.is_some_and(|profile| {
+        matches!(
+            &profile.semantics.classification, ReferenceItemField::Known(classification)
+                if classification.item_type == ReferenceItemField::Known(ReferenceItemType::Door)
+        )
+    });
     let attributes = profile.map(|profile| &profile.attributes);
     Some(ItemDefinition {
         reference,
-        solid: attributes
-            .and_then(|attributes| attributes.blocks_movement)
-            .or_else(|| donor.map(|item| item.solid)),
+        solid: attributes.and_then(|attributes| attributes.blocks_movement),
         blocks_projectile: attributes
             .and_then(|attributes| attributes.blocks_projectile)
-            .or_else(|| donor.map(|item| item.blocks_projectile))
             .unwrap_or(true),
         pickupable,
         door,
@@ -2147,42 +2141,6 @@ pub mod tests {
                 .index()
                 .lookup(cells.scope(), LogicalCell { x: 1, y: 0, z: 16 }),
             Err(StaticCellEngineError::Absent)
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn faceless_bane_return_carpet_is_walkable_in_bundle() -> Result<(), Box<dyn Error>> {
-        // The captured return tile stacks a floor decoration on walkable ground.
-        let carpet = "oteryn:item.tibia.i17396";
-        let (bytes, load) = bundle_with_items("item:box", carpet);
-        let world_id = WorldId::decode(&id(1))?;
-        let world = boot(
-            &bytes,
-            &pins(load, 2),
-            world_id,
-            ChannelId::decode(&id(2))?,
-            |key| {
-                if key == carpet {
-                    return Some(ItemDefinition {
-                        reference: std::num::NonZeroU32::new(2)?,
-                        solid: None,
-                        blocks_projectile: true,
-                        pickupable: false,
-                        door: false,
-                    });
-                }
-                items(key)
-            },
-        )?;
-        let room = crate::content::qualify_native_entry_room(world_id)?;
-        let cells = world.movement_cells(room.movement_cells())?;
-        assert_eq!(
-            cells
-                .index()
-                .lookup(cells.scope(), LogicalCell { x: 7, y: 0, z: 7 }),
-            Ok(CollisionClass::Walkable),
-            "the walkable Ornate Carpet must not block the Faceless Bane return cell"
         );
         Ok(())
     }

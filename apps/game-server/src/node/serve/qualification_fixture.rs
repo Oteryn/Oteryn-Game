@@ -853,7 +853,10 @@ async fn prepare_build(
     #[cfg(not(feature = "qualification-spawn"))]
     let _ = premium;
     if profile == "g35-knight" {
-        let record = root.read_current_character(authority, character).await?;
+        let record = root
+            .read_current_character(authority, character)
+            .await
+            .map_err(qualification_build::debug)?;
         if uuid_text(record.account_id.as_bytes()) != G35_ACCOUNT {
             return Err("G35 preparation profile requires its dedicated account".into());
         }

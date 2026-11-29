@@ -448,6 +448,21 @@ class ReuseTests(unittest.TestCase):
             self.assertIn('reason=kept_stack_world_regions_mismatch', other_profile.stdout)
             self.assertEqual(self.run_guard(temp, 'teardown').returncode, 0)
 
+    def test_g35_crop_includes_the_primal_lobby_and_return_only_when_selected(self):
+        setup = textwrap.dedent(f"""\
+            set -Eeuo pipefail
+            GAME_SOURCE={HERE.parents[2]}
+            NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0
+            NODE_BOOT_E2E_ONLY=rows
+            """)
+        town = (HERE / 'town-regions.txt').read_text().strip().split(';')
+        for batch, extra in (('266:1', []), ('267:1', ['131,127', '131,128'])):
+            with self.subTest(batch=batch):
+                result = bash(setup + f'OTERYN_E2E_ROW_BATCH={batch}\n'
+                              + self.WORLD_SELECTION + 'printf "%s\\n" "$WORLD_REGIONS"\n')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip().split(';'), town + extra)
+
     def test_rows_reuse_requires_the_kept_premium_activation(self):
         with tempfile.TemporaryDirectory() as temp:
             self.assertEqual(self.save_state(temp).returncode, 0)
