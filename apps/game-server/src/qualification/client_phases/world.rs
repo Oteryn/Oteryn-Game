@@ -11,6 +11,9 @@ mod full_e2ef3;
 #[path = "general_stats.rs"]
 mod general_stats;
 
+#[path = "harness_support.rs"]
+mod harness_support;
+
 #[path = "creature_sweep.rs"]
 mod creature_sweep;
 #[path = "mp/mount.rs"]
@@ -114,7 +117,6 @@ include!("client_row_p13_mount.rs");
 include!("client_row_p14_mount.rs");
 include!("client_row_p15_mount.rs");
 include!("client_row_p16_mount.rs");
-mod harness_support;
 include!("client_row_p17_mount.rs");
 include!("client_row_p18_mount.rs");
 include!("client_row_p19_mount.rs");

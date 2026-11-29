@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+set +x
+umask 077
 
 blocked() {
   printf 'CLOUD_RUN=BLOCKED reason=%s\n' "$1"
@@ -84,18 +86,23 @@ selected_exiva_replay() {
 replay_exiva_capture() {
   local log=$1 capture_dir=$2 replay_log=$3 started=$SECONDS row=${4:-client}
   local test=play::tests::feature_0147_exiva_settings::e2e_p17_replays_live_exiva_results
+  local decoder=play::tests::feature_0147_exiva_settings::exiva_rejects_out_of_range_and_truncated_list_replies
+  local decoder_log="${replay_log%.log}-decoder.log"
   if grep -q "^SEAM_EVIDENCE e2e_all scenario=P17\.$row status=FAIL " "$log"; then
     return 1
   fi
   local binding
-  printf 'P17.%s capture=%s replay_log=%s\n' "$row" "$capture_dir" "$replay_log" >&2
   binding=$(sed -nE "s/^SEAM_EVIDENCE e2e_capture scenario=P17\.$row status=CAPTURED evidence=([0-9a-f-]{36}(:[0-9]+){3}:[0-9a-f-]{36}(:[0-9]+){2}:[0-9a-f]{64})$/\1/p" "$log")
   if ! grep -q "^SEAM_EVIDENCE e2e_all scenario=P17\.$row status=PASS " "$log" &&
     [[ -n "$binding" && "$binding" != *$'\n'* ]] &&
-    E2E_ALL_CAPTURE_DIR="$capture_dir" E2E_P17_BINDING="$binding" cargo +1.100.0 test --locked -p oteryn-client --lib "$test" -- --ignored --exact --show-output >"$replay_log" 2>&1 &&
+    E2E_ALL_CAPTURE_DIR="$capture_dir" E2E_P17_BINDING="$binding" cargo +1.100.0 test --locked -p oteryn-client --lib "$test" -- --exact --ignored >"$replay_log" 2>&1 &&
     grep -Fqx "test $test ... ok" "$replay_log" &&
-    grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay_log"; then
+    grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay_log" &&
+    cargo +1.100.0 test --locked -p oteryn-client --lib "$decoder" -- --exact >"$decoder_log" 2>&1 &&
+    grep -Fqx "test $decoder ... ok" "$decoder_log" &&
+    grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$decoder_log"; then
     printf 'SEAM_EVIDENCE e2e_all scenario=P17.%s status=PASS seconds=%s evidence=live-capture-replayed\n' "$row" "$((SECONDS - started))" >>"$log"
+    printf 'P17.%s replay PASS capture=%s log=%s decoder=%s\n' "$row" "$capture_dir" "$replay_log" "$decoder_log" >&2
     return 0
   fi
   printf 'SEAM_EVIDENCE e2e_all scenario=P17.%s status=FAIL seconds=%s evidence=client-replay-failed\n' "$row" "$((SECONDS - started))" >>"$log"
@@ -128,10 +135,6 @@ replay_loyalty_capture() {
   printf 'SEAM_EVIDENCE e2e_all scenario=P13.client status=FAIL seconds=%s evidence=client-replay-failed\n' "$((SECONDS - started))" >>"$log"
   return 1
 }
-
-[[ "${BASH_SOURCE[0]}" == "$0" ]] || return 0
-set +x
-umask 077
 
 if [[ ${1:-} == --summarize ]]; then
   [[ $# == 3 && -r "$2" && "$3" =~ ^[a-z0-9_]+$ ]] || blocked invalid_summary_arguments
@@ -185,14 +188,19 @@ for group in "$@"; do
   started=$SECONDS
   status=0
   capture_dir=
+  client_exiva_dir=
   full_exiva_dir=
   if selected_exiva_replay "$group" || selected_loyalty_replay "$group"; then
     capture_dir=$(mktemp -d "$work_dir/$index-capture.XXXXXX") || blocked work_dir_unavailable
+  fi
+  if selected_exiva_replay "$group"; then
+    client_exiva_dir=$(mktemp -d "$work_dir/$index-p17-client-capture.XXXXXX") || blocked work_dir_unavailable
   fi
   if selected_exiva_replay "$group" 48; then
     full_exiva_dir=$(mktemp -d "$work_dir/$index-p17-full-capture.XXXXXX") || blocked work_dir_unavailable
   fi
   (
+    [[ -z "$client_exiva_dir" ]] || export E2E_P17_CLIENT_CAPTURE_DIR="$client_exiva_dir"
     [[ -z "$full_exiva_dir" ]] || export E2E_P17_FULL_CAPTURE_DIR="$full_exiva_dir"
     [[ -z "$capture_dir" ]] || export E2E_ALL_CAPTURE_DIR="$capture_dir"
     export NODE_BOOT_UNPRIVILEGED=1 NODE_BOOT_E2E_ONLY="$group"
@@ -205,8 +213,8 @@ for group in "$@"; do
   if selected_loyalty_replay "$group" && ! replay_loyalty_capture "$log" "$capture_dir" "$work_dir/$index-loyalty.log"; then
     status=1
   fi
-  if selected_exiva_replay "$group" && [[ "$status" == 0 ]] &&
-    ! replay_exiva_capture "$log" "$capture_dir" "$work_dir/$index-exiva.log"; then
+  if selected_exiva_replay "$group" && [[ "$node_status" == 0 ]] &&
+    ! replay_exiva_capture "$log" "$client_exiva_dir" "$work_dir/$index-exiva.log"; then
     status=1
   fi
   if [[ -n "$full_exiva_dir" && "$node_status" == 0 ]] &&

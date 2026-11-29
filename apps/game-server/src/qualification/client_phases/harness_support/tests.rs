@@ -3,9 +3,7 @@ use oteryn_protocol_oteryn::entity_names::EntityDisplayName;
 use oteryn_protocol_oteryn::inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1;
 use oteryn_protocol_oteryn::world_spatial::{ActorPosition, StepDirection};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityDetail;
-use oteryn_protocol_oteryn::{
-    COMMAND_BUSY_REFUSAL, encode_command_result, encode_state_delta, logout,
-};
+use oteryn_protocol_oteryn::{encode_command_result, encode_state_delta, logout};
 
 #[tokio::test]
 async fn mechanic_logout_observes_exactly_one_reply() -> TestResult {
