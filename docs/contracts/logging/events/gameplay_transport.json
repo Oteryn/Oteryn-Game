@@ -452,6 +452,21 @@
       "note": "NBEOF-2: closed-schema stage and failure kind after holder retry exhaustion or a non-retryable durability failure."
     },
     {
+      "event": "soulpit_owner_pass_failed",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "step",
+        "transient",
+        "expected_generation",
+        "actual_generation",
+        "actual_node",
+        "error"
+      ],
+      "codes": [],
+      "note": "Soulpit pass failed before owner retirement. Actual fields describe the observed assignment or are unknown. Error is a bounded typed classification."
+    },
+    {
       "event": "source_death_pending",
       "level": "warn",
       "span": false,
