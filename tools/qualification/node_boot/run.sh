@@ -958,6 +958,18 @@ if (( ${#NODE_CLOCK_FEATURES[@]} )); then
     NODE_GAMEPLAY_ENV+=("OTERYN_QUALIFICATION_ECHO_PORTAL=1")
   fi
 fi
+if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_LIFECYCLE" == native_reference &&
+  "$NODE_BOOT_D150_LEGACY" == 0 && -n "$(node_boot_row_selection w09)" ]]; then
+  # The node pulls real Platform Premium using the dedicated purpose identity.
+  local_premium_dir="$WORK/portal/certs"
+  cat "$local_premium_dir/clients/premium.pem" "$local_premium_dir/clients/premium.key" > "$WORK/w09-premium-client.pem"
+  secret_to "$SERVICE_UID" "$WORK/w09-premium-client.pem" "$BASE/node/secrets/w09-premium-client.pem"
+  NODE_GAMEPLAY_ENV+=(
+    "OTERYN_PREMIUM_SNAPSHOT_URL=https://127.0.0.1:$PORTAL_E2E_INTERNAL_PORT"
+    "OTERYN_PREMIUM_CLIENT_IDENTITY_PEM=$BASE/node/secrets/w09-premium-client.pem"
+    "OTERYN_PREMIUM_PLATFORM_CA_PEM=$BASE/node/secrets/platform-roots.pem"
+  )
+fi
 fi # NODE_BOOT_REUSE_STACK == 0
 start_pg_sampler
 
