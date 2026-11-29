@@ -434,6 +434,36 @@ class SeamPassThroughTests(unittest.TestCase):
                              result.stderr)
 
 
+class S15bReplayTests(unittest.TestCase):
+    def test_replay_requires_one_named_test_in_one_batch(self):
+        name = ('play::session_loop::e2e_s15b::'
+                'e2e_s15b_in_fight_logout_refusal_keeps_the_session_playing')
+        success = 'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out'
+        empty = 'test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out'
+        for case, output, expected in (
+            ('exact', f'test {name} ... ok\n{success}\n', 0),
+            ('batch', f'test {name} ... ok\n{success}\n{empty}\n', 1),
+            ('wrong-test', f'test unrelated ... ok\n{success}\n', 1),
+            ('empty', f'{empty}\n', 1),
+        ):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as temp:
+                for filename in ('s15b-expected.txt', 's15b-wire.bin'):
+                    Path(temp, filename).write_text('fixture for the runner gate\n')
+                Path(temp, 'stage-seam_stages.log').write_text(
+                    'SEAM_EVIDENCE e2e_capture scenario=S15b.client status=CAPTURED evidence=fixture\n'
+                )
+                Path(temp, 'test-output').write_text(output)
+                script = (
+                    'set -Eeuo pipefail\n'
+                    'OTERYN_S15B_CAPTURE_DIR="$WORK"\n'
+                    'cargo() { cat "$WORK/test-output"; }\n'
+                    + function('s15b_client_replay') + '\ns15b_client_replay\n'
+                )
+                result = bash(script, env={'WORK': temp})
+                self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+                self.assertIn(f"status={'PASS' if expected == 0 else 'FAIL'}", result.stdout)
+
+
 class StageDumpTests(unittest.TestCase):
     def run_stage(self, command):
         with tempfile.TemporaryDirectory() as temp:

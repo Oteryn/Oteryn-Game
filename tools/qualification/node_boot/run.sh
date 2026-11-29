@@ -1887,7 +1887,13 @@ s15b_client_replay() {
     replay_state=replay-failed
     if OTERYN_S15B_CAPTURE_KEY="$capture_key" E2E_ALL_CAPTURE_DIR="$OTERYN_S15B_CAPTURE_DIR" cargo +1.100.0 test --locked \
       -p oteryn-client --lib "$replay_test" -- --exact --ignored > "$WORK/s15b-replay.log" 2>&1 &&
-      grep -q '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$WORK/s15b-replay.log"; then
+      awk -v replay_test="$replay_test" '
+        /^test result:/ { summaries++ }
+        /^test result: ok\. 1 passed; 0 failed; 0 ignored;/ { passing++ }
+        /^test .* \.\.\. / { tests++ }
+        $0 == "test " replay_test " ... ok" { named++ }
+        END { exit !(summaries == 1 && passing == 1 && tests == 1 && named == 1) }
+      ' "$WORK/s15b-replay.log"; then
       cat "$WORK/s15b-replay.log"
       printf 'SEAM_EVIDENCE e2e_all scenario=S15b.client status=PASS seconds=%s evidence=live-logout-replayed\n' "$((SECONDS - started))"
       return 0
