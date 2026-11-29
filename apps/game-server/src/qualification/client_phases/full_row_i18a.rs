@@ -1272,11 +1272,27 @@ async fn durable_custody(clients: &SeamClients<'_>) -> TestResult<Vec<serde_json
     ).bind(clients.characters[1].as_slice()).fetch_all(&mut database).await?)
 }
 
-async fn durable_ground(clients: &SeamClients<'_>, cell: WorldTilePosition) -> TestResult<Vec<serde_json::Value>> {
+fn durable_ground_cell(cell: WorldTilePosition) -> [u8; 10] {
+    let mut position = [0; 10];
+    position[..4].copy_from_slice(&cell.x.to_be_bytes());
+    position[4..8].copy_from_slice(&cell.y.to_be_bytes());
+    // Ground custody uses signed map floors. Live movement uses Tibia Z.
+    position[8..].copy_from_slice(&(-cell.floor).to_be_bytes());
+    position
+}
+
+#[test]
+fn browse_audit_matches_durable_ground_coordinates() {
+    let tile = WorldTilePosition { x: 32369, y: 32238, floor: 7 };
+    assert_eq!(durable_ground_cell(tile), [0, 0, 0x7e, 0x71, 0, 0, 0x7d, 0xee, 0xff, 0xf9]);
+}
+
+async fn durable_ground(
+    clients: &SeamClients<'_>,
+    cell: WorldTilePosition,
+) -> TestResult<Vec<serde_json::Value>> {
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
-    let mut position = cell.x.to_be_bytes().to_vec();
-    position.extend_from_slice(&cell.y.to_be_bytes());
-    position.extend_from_slice(&cell.floor.to_be_bytes());
+    let position = durable_ground_cell(cell);
     Ok(sqlx::query_scalar(
         "SELECT jsonb_build_array(i.item_instance_id, i.definition_family, i.definition_production_key,
                  i.definition_revision_ref, i.quantity, i.lifecycle)
@@ -1284,7 +1300,7 @@ async fn durable_ground(clients: &SeamClients<'_>, cell: WorldTilePosition) -> T
          WHERE g.world_id=encode($1,'hex')::uuid AND g.channel_id=encode($2,'hex')::uuid
            AND g.spatial_position=$3 AND g.scope_kind=1
          ORDER BY i.item_instance_id",
-    ).bind(clients.world.as_slice()).bind(clients.channel.as_slice()).bind(position)
+    ).bind(clients.world.as_slice()).bind(clients.channel.as_slice()).bind(position.as_slice())
         .fetch_all(&mut database).await?)
 }
 
@@ -1295,7 +1311,7 @@ async fn assert_durable_position(clients: &SeamClients<'_>, expected: TilePos) -
          WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid",
     ).bind(clients.characters[1].as_slice()).bind(clients.world.as_slice())
         .fetch_one(&mut database).await?;
-    if actual != (i32::from(expected.x), i32::from(expected.y), -i32::from(expected.floor)) {
+    if actual != (i32::from(expected.x), i32::from(expected.y), i32::from(-expected.floor)) {
         return Err(format!("durable relog position expected={expected:?} actual={actual:?}").into());
     }
     Ok(())
@@ -1363,8 +1379,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             Ok::<_, Box<dyn std::error::Error>>(serde_json::Value::Array(fields))
         })
         .collect::<TestResult<_>>()?;
-    if durable_ground(clients, at).await? != expected_ground {
-        return Err("drop relog did not preserve the two exact ground items".into());
+    let actual_ground = durable_ground(clients, at).await?;
+    if actual_ground != expected_ground {
+        return Err(format!("drop relog exact ground custody expected={expected_ground:?} actual={actual_ground:?}").into());
     }
     assert_durable_position(clients, t0).await?;
     let after_drop_relog = inventory(&client)?.clone();
