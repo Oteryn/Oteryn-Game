@@ -249,8 +249,11 @@ fn app(selected: bool) -> Result<Fixture, Box<dyn std::error::Error>> {
     link.use_shared_frontend();
     link.bevy_item_details_selected(selected);
     link.inspection_set_open(true);
+    let view = PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
+    Ok((app_with_play(&link, view)?, link, commands, outbox))
+}
+fn app_with_play(link: &PlayLink, mut view: PlayView) -> Result<App, Box<dyn std::error::Error>> {
     let mut owner = HostOwner::new(None)?;
-    let mut view = PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
     view.use_shared_frontend();
     owner.play = Some(crate::bevy_shell::owner::ActivePlay {
         view,
@@ -270,7 +273,7 @@ fn app(selected: bool) -> Result<Fixture, Box<dyn std::error::Error>> {
     .add_systems(Startup, crate::bevy_shell::ui::setup);
     install(&mut app);
     app.update();
-    Ok((app, link, commands, outbox))
+    Ok(app)
 }
 fn reply(name: &str) -> Reply {
     Reply {
@@ -691,3 +694,114 @@ fn two_handed_weapon_opens_proficiency_without_a_catalogue_row() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn inspect_permission_denied_offers_ask_and_grant() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            let run = || -> TestResult {
+                tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()?
+                    .block_on(async {
+                        tokio::time::timeout(consent_peer::DEADLINE, inspect_consent_flow()).await?
+                    })
+            };
+            run().map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "inspection consent scenario thread failed")??;
+    Ok(())
+}
+
+async fn inspect_consent_flow() -> TestResult {
+    let requester = consent_peer::player(1, "Ari", 100)?;
+    let recipient = consent_peer::player(2, "Bea", 101)?;
+    let (mut requester_app, requester_link, mut requester_wire) =
+        consent_peer::connect(&requester, &recipient).await?;
+    let (mut recipient_app, recipient_link, mut recipient_wire) =
+        consent_peer::connect(&recipient, &requester).await?;
+    let target = oteryn_renderer::TileCoord::new(101, 100);
+    assert!(inspect_player(
+        requester_app.world().non_send::<HostOwner>(),
+        target,
+        recipient.entity,
+    ));
+
+    let mut server = consent_peer::Consent::default();
+    requester_wire
+        .exchange(&mut server, Request::Player(recipient.entity))
+        .await?;
+    consent_peer::settle(&mut requester_app, &requester_link).await;
+    assert!(visible(&mut requester_app).contains("Permission denied"));
+    click_caption(&mut requester_app, "Ask")?;
+    requester_wire
+        .exchange(
+            &mut server,
+            Request::Permission {
+                action: 1,
+                target: Some(recipient.entity),
+            },
+        )
+        .await?;
+    consent_peer::settle(&mut requester_app, &requester_link).await;
+    assert!(visible(&mut requester_app).contains("Permission requested"));
+
+    recipient_link.inspection_set_open(true);
+    recipient_app.update();
+    click_caption(&mut recipient_app, "Requests")?;
+    recipient_wire
+        .exchange(
+            &mut server,
+            Request::Permission {
+                action: 6,
+                target: None,
+            },
+        )
+        .await?;
+    consent_peer::settle(&mut recipient_app, &recipient_link).await;
+    assert!(visible(&mut recipient_app).contains("Inspection request from Ari"));
+    click_caption(&mut recipient_app, "Grant")?;
+    recipient_wire
+        .exchange(
+            &mut server,
+            Request::Permission {
+                action: 2,
+                target: Some(requester.entity),
+            },
+        )
+        .await?;
+    consent_peer::settle(&mut recipient_app, &recipient_link).await;
+    assert!(visible(&mut recipient_app).contains("No pending inspection requests"));
+
+    click_caption(&mut requester_app, "Refresh")?;
+    requester_wire
+        .exchange(&mut server, Request::Player(recipient.entity))
+        .await?;
+    consent_peer::settle(&mut requester_app, &requester_link).await;
+    assert!(visible(&mut requester_app).contains("Bea's sword"));
+    Ok(())
+}
+
+fn click_caption(app: &mut App, caption: &str) -> TestResult {
+    let entity = app
+        .world_mut()
+        .query::<(&Text, &ChildOf)>()
+        .iter(app.world())
+        .find_map(|(text, parent)| {
+            let entity = parent.parent();
+            (text.0 == caption && app.world().get::<Control>(entity).is_some()).then_some(entity)
+        })
+        .ok_or_else(|| format!("missing inspection control: {caption}"))?;
+    assert!(
+        app.world()
+            .get::<bevy::ui::InteractionDisabled>(entity)
+            .is_none()
+    );
+    app.world_mut().trigger(Activate { entity });
+    Ok(())
+}
+
+#[path = "../../../features/0132-inspection/tests/consent_peer.rs"]
+mod consent_peer;
