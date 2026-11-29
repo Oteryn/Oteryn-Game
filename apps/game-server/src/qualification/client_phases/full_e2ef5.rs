@@ -4666,10 +4666,6 @@ async fn strict_tile_rejoin(
     use sqlx::Connection;
     let previous = client.join_snapshot().game_session_id;
     let position = client.world_spatial().actor_position;
-    let before = client
-        .actor_vitals()
-        .copied()
-        .ok_or("C16d pre-logout vitals absent")?;
     let own = *client
         .world_entities()
         .ok_or("C16d own identity absent")?
@@ -4683,43 +4679,41 @@ async fn strict_tile_rejoin(
         .ok_or("C16d current own look absent")?;
     let inventory_before = tile_inventory(client)?;
     c16d_logout(client, clients.url).await?;
-    *client = connect_character_recording(clients, tag, 0, capture.cloned()).await?;
+    let terminal_soul = client
+        .actor_vitals()
+        .ok_or("C16d logout soul observation absent")?
+        .soul;
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
     let character = clients
         .characters
         .first()
         .ok_or("C16d dedicated character absent")?;
-    let saved: (i32, i32, i16, i32, i32) = sqlx::query_as(
+    // Regeneration can advance during release. Read the committed fence before
+    // the next admission can touch the saved position or vitals.
+    let (x, y, floor, health, mana): (i32, i32, i16, i32, i32) = sqlx::query_as(
         "SELECT tile_x, tile_y, tile_floor, health, mana
          FROM game_character_last_positions WHERE character_id = encode($1, 'hex')::uuid",
     )
     .bind(character.as_slice())
     .fetch_one(&mut db)
     .await?;
-    if saved
-        != (
-            position.x as i32,
-            position.y as i32,
-            i16::from(position.floor),
-            i32::try_from(before.health)?,
-            i32::try_from(before.mana)?,
-        )
-    {
-        return Err(
-            format!("C16d PostgreSQL position or vitals differ after logout: {saved:?}").into(),
-        );
+    if (x, y, floor) != (position.x as i32, position.y as i32, i16::from(position.floor)) {
+        return Err(format!("C16d committed logout position mismatch: ({x}, {y}, {floor})").into());
     }
-    evidence(&format!("C16d persisted position and vitals {saved:?}"));
+    let health = u32::try_from(health)?;
+    let mana = u32::try_from(mana)?;
+    evidence(&format!(
+        "C16d logout fence session={previous:?} position={position:?} health={health} mana={mana} soul={terminal_soul}"
+    ));
 
+    *client = connect_character_recording(clients, tag, 0, capture.cloned()).await?;
     if previous == client.join_snapshot().game_session_id
         || client.world_spatial().actor_position != position
         || client.actor_vitals().is_none_or(|vitals| {
-            vitals.health != before.health
-                || vitals.mana != before.mana
-                || vitals.soul != before.soul
+            vitals.health != health || vitals.mana != mana || vitals.soul != terminal_soul
         })
     {
-        return Err("C16d relog did not retain position and paid vitals in a new session".into());
+        return Err(format!("C16d relog differs from the committed logout fence: {:?}", client.actor_vitals()).into());
     }
     let inventory_after = tile_inventory(client)?;
     if inventory_after != inventory_before {
