@@ -5,6 +5,8 @@ use super::*;
 #[cfg(test)]
 tokio::task_local! {
     pub(super) static FRESH_ENTRY_BARRIER: std::sync::Arc<FreshEntryBarrier>;
+    pub(super) static FRESH_SPELL_ADMISSION_BARRIER:
+        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
 #[cfg(test)]
@@ -14,14 +16,6 @@ pub(super) struct FreshEntryBarrier {
     pub(super) writer_locked: tokio::sync::Notify,
     pub(super) finished_resolving: tokio::sync::Notify,
     pub(super) writer_released: tokio::sync::Notify,
-}
-
-#[cfg(test)]
-tokio::task_local! {
-    pub(super) static FRESH_SPELL_ADMISSION_BARRIER:
-        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
-    pub(super) static RELOG_CONDITIONS_BARRIER:
-        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
 #[cfg(test)]
@@ -50,8 +44,6 @@ mod death;
 mod familiar;
 mod first_entry;
 mod grace_expiry;
-#[cfg(test)]
-pub(super) use grace_expiry::GRACE_RELEASE_CHECKOUT;
 mod items;
 mod npc;
 mod objects;
@@ -59,8 +51,6 @@ mod premium;
 mod progression;
 mod quest;
 mod release;
-#[cfg(test)]
-pub(super) use release::{CONDITION_RELEASE_PROBE, HolderCheckoutProbe};
 mod release_deferred;
 mod resume;
 mod spells;

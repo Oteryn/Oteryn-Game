@@ -197,7 +197,7 @@ pub(super) async fn fixture_stackable_deliveries(
         }
         selected.push(WeeklyDeliveryTask {
             item_id: item.item_id,
-            required: *item.quantity.start(),
+            required: item.amount,
             delivered: false,
         });
         if selected.len() == 2 {

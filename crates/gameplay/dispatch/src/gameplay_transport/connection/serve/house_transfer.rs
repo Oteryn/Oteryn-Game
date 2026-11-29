@@ -168,6 +168,12 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
         }
         admitted.continuity.server_sequence = sequence;
         zones_nologout_transport::delivered(&mut admitted);
+        if item_domains
+            .iter()
+            .any(|domain| domain.domain_id == STATE_DOMAIN_NPC_CONVERSATION)
+        {
+            super::setup::recovered_npc_reply(stream, authority, &mut admitted).await?;
+        }
         // A retained idle owner survives a House handoff or transport retry.
         // Only a genuinely fresh recovered actor needs its initial clock value.
         if admitted.continuity.gameplay_idle.last_activity().is_none() {
@@ -310,11 +316,12 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             }
             if envelope.message_type() == MessageType::LivenessAck {
                 liveness
-                    .ack(
+                    .ack_applied(
+                        authority,
+                        &admitted,
                         envelope
                             .liveness_ack(generation)
-                            .map_err(ServeEnd::Closed)?
-                            .probe_id,
+                            .map_err(ServeEnd::Closed)?,
                     )
                     .map_err(ServeEnd::Closed)?;
                 continue;
@@ -366,18 +373,13 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             let mut permit = if limited {
                 None
             } else {
-                super::command::enter_command_input(authority, admitted, command).await?
+                authority.enter_input(admitted.game_session_id).await
             };
-            let deferred_guard = if permit.is_some() {
-                super::command::guards(authority, &mut admitted, command).await?
-            } else {
-                None
-            };
-            let house_guard_deferred = deferred_guard == Some(super::command::InputGuard::House);
-            if deferred_guard.is_some() {
+            let guard_deferred = permit.is_some()
+                && !super::command::guards(authority, &mut admitted, command).await?;
+            if guard_deferred {
                 drop(permit.take());
-                if house_guard_deferred
-                    && command.command_type == COMMAND_PROJECTION
+                if command.command_type == COMMAND_PROJECTION
                     && selected.command_selected(command.command_type)
                 {
                     let _ = commands.cancel_undispatched(
@@ -430,16 +432,14 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     Some(Dispatch::Reply(status, payload)) => (None, payload, status),
                     _ => return Err(ServeEnd::Disconnected),
                 }
-            } else if permit.is_some() || (house_guard_deferred && podium_query) {
+            } else if permit.is_some() || (guard_deferred && podium_query) {
                 let dispatch = if command.command_type == COMMAND_TYPE_LOGOUT_INTENT
                     && selected.command_selected(command.command_type)
                 {
                     if decode_logout_intent(command.payload).is_err() {
                         Dispatch::Unregistered
                     } else {
-                        let outcome = queue
-                            .logout(stream, authority, admitted, command.command_id)
-                            .await?;
+                        let outcome = queue.logout(stream, authority, admitted).await?;
                         second_logout = outcome.second;
                         lost_while_logging_out = outcome.lost;
                         outcome.dispatch
@@ -473,7 +473,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         )
                         .await);
                     };
-                    let approach = if house_guard_deferred {
+                    let approach = if guard_deferred {
                         Approach::Unavailable
                     } else {
                         authority.house_podium_approach(admitted, item).await
@@ -513,10 +513,6 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 let (status, payload) = house_hireling::result(selected, &dispatch)?;
                 effects = Some(dispatch);
                 (None, payload, status)
-            } else if deferred_guard.is_some() {
-                let refusal = super::command::guard_refusal(selected, command)?;
-                let (status, payload) = house_hireling::result(selected, &refusal)?;
-                (None, payload, status)
             } else if command.command_type == COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT {
                 let (status, payload) =
                     house_hireling::result(selected, &Dispatch::Step(StepOutcome::rejected(), 0))?;
@@ -549,18 +545,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             let reply = fallback
                 .as_ref()
                 .map_or(payload.as_slice(), |bytes| bytes.as_slice());
-            let command_refused = matches!(effects, Some(Dispatch::CommandRefused));
-            let result = if command_refused {
-                encode_command_error_result(
-                    generation,
-                    sequence,
-                    command.command_id,
-                    FoundationProtocolError::CommandRefused,
-                )
-            } else {
+            let result =
                 encode_command_result(generation, sequence, command.command_id, status, reply)
-            }
-            .map_err(|_| ServeEnd::Disconnected)?;
+                    .map_err(|_| ServeEnd::Disconnected)?;
             commands
                 .terminalize_with(command.command_id, &result, || {})
                 .ok_or(ServeEnd::Disconnected)?;
@@ -607,9 +594,6 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 return Err(ServeEnd::LoggedOut);
             }
             super::cooldowns::write_batch(stream, &cooldown_frames, Some(&result)).await?;
-            if command_refused {
-                continue;
-            }
             if second_logout {
                 return Err(close(
                     stream,

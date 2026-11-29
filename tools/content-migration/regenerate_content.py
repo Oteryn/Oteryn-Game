@@ -145,6 +145,11 @@ AUTHORING_TOOLS = (
 )
 
 CHECKS = (
+    ["python3", "tools/content-schema/world-object-authoring/activity_static.py", "--check"],
+    ["python3", "tools/content-schema/world-authoring/crystal_traversal.py", "--check"],
+    ["python3", "tools/content-schema/world-authoring/quest_door_bindings.py", "--apply", "--check"],
+    ["python3", "tools/content-migration/build_floor_catalogue.py", "--check"],
+    ["python3", "tools/content-migration/build_ladder_catalogue.py", "--check"],
     ["python3", "tools/content-migration/regional_npc_prices.py", "--check"],
     [
         "python3",
@@ -564,8 +569,15 @@ def resolve_conflicts() -> list[str]:
             continue  # hashed below, once the files it names are resolved
         if path == PIN_PATH:
             merge_pin_test(write=True)
+        elif path in (
+            "content/items/definitions/spell-native-profiles.json",
+            "content/items/definitions/srx1-item-updates.json",
+        ) and show(":2:", path) is not None:
+            # Early reward authoring consumes the branch's native Item baseline
+            # before register_spell_families composes both sides' source inputs.
+            run(["git", "checkout", "--ours", "--", path])
         elif show(":3:", path) is not None:
-            # Fully derived: either side parses, and the steps below overwrite it exactly.
+            # Use a parseable seed until the owning generator rewrites it.
             run(["git", "checkout", "--theirs", "--", path])
         elif show(":2:", path) is not None:
             run(["git", "checkout", "--ours", "--", path])
@@ -993,40 +1005,6 @@ def refresh_quest_callback_proof() -> None:
     )
 
 
-def reconcile_terrain_layout(terrain: Path) -> None:
-    """Regenerate the Crystal fallback shard after dedicated terrain owners."""
-    fallback = terrain / "terrain-09000-09492.json"
-    if not fallback.exists():
-        return
-    owners = {}
-    for shard in sorted(terrain.glob("terrain-*.json")):
-        if shard == fallback:
-            continue
-        for record in json.loads(shard.read_bytes())["records"]:
-            key = record["identity"]["key"]
-            if key in owners:
-                raise ValueError(f"duplicate dedicated terrain identity: {key}")
-            owners[key] = record
-    document = json.loads(fallback.read_bytes())
-    retained = []
-    seen = set()
-    for record in document["records"]:
-        key = record["identity"]["key"]
-        if key in seen:
-            raise ValueError(f"duplicate Crystal fallback terrain identity: {key}")
-        seen.add(key)
-        if key not in owners:
-            retained.append(record)
-        elif owners[key] != record:
-            raise ValueError(f"conflicting Crystal fallback terrain identity: {key}")
-    if len(retained) != len(document["records"]):
-        document["records"] = retained
-        fallback.write_text(
-            json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n",
-            encoding="utf-8",
-        )
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
@@ -1054,19 +1032,7 @@ def main() -> int:
         action="store_true",
         help="regenerate native providers and their registry pins without rebuilding the unchanged World package",
     )
-    parser.add_argument(
-        "--terrain-layout-only",
-        action="store_true",
-        help="regenerate the terrain shard layout after a merge; refresh pins separately",
-    )
     args = parser.parse_args()
-    if args.terrain_layout_only:
-        if not args.resolve or any(
-            (args.no_stage, args.skip_checks, args.check, args.capability_golden, args.native_only)
-        ):
-            parser.error("--terrain-layout-only requires --resolve and no other options")
-        reconcile_terrain_layout(WORLD / "terrain")
-        return 0
     if args.capability_golden:
         if args.check or args.resolve or args.skip_checks or args.no_stage:
             parser.error("--capability-golden cannot be combined with content options")
@@ -1226,6 +1192,7 @@ def main() -> int:
     run(["python3", "tools/content-schema/world-authoring/quest_key_door_bindings.py"])
     run(["python3", "tools/content-schema/world-authoring/last_creep_arena.py"])
     run(["python3", "tools/content-schema/world-authoring/qh_jimmy_stub.py"])
+    run(["python3", "tools/content-schema/world-authoring/quest_door_bindings.py", "--apply"])
     run(["python3", "tools/content-schema/world-authoring/spirit_will_pickups.py"])
     for tool in AUTHORING_TOOLS:
         if tool.endswith("/reward_claim_authoring.py"):
@@ -1298,6 +1265,9 @@ def main() -> int:
             "--refresh-native-pin",
         ]
     )
+    run(["python3", "tools/content-schema/world-authoring/crystal_traversal.py"])
+    run(["python3", "tools/content-migration/build_floor_catalogue.py"])
+    run(["python3", "tools/content-migration/build_ladder_catalogue.py"])
     refresh_world_metadata()
     # The palette refresh can change the placement index after the scenery pass.
     run(["python3", "tools/content-schema/world-object-authoring/feroxa_static.py"])
@@ -1309,6 +1279,9 @@ def main() -> int:
     for census in ("equipment", "audit_sites", "room_sites"):
         run(["python3", "tools/contracts/refresh_quest_custody_" + census + ".py"])
     run(["python3", "tools/content-migration/refresh_equipment_profile_pin.py"])
+    # The Stampede collector reads the earlier raid catalogue. Refresh it again
+    # from the final placement regions before the seasonal inventory checks its pins.
+    run(["python3", "tools/content-migration/raid_catalogue.py", "content"])
     run(["python3", "tools/content-migration/refresh_season_creature_inventory.py"])
     # Variant evidence pins the final Claim, Item and Achievement inventories.
     run(
@@ -1338,8 +1311,6 @@ def main() -> int:
         for command in CHECKS:
             if command[0] != "python3" or (ROOT / command[1]).is_file():
                 run(command)
-    if args.resolve:
-        reconcile_terrain_layout(WORLD / "terrain")
     if args.resolve:
         derived = derived_paths() | {
             PIN_PATH,

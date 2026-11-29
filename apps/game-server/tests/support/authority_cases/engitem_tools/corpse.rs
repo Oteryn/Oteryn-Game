@@ -67,6 +67,7 @@ pub(super) async fn sample(
             },
             catalogue.clone(),
             QuestRewardAdmission {
+                selected_fish: None,
                 native,
                 weights: &weights,
                 fee_payment: None,
@@ -102,8 +103,7 @@ pub(super) async fn sample(
     let source: [u8; 16] = source.try_into().map_err(|_| "source UUID")?;
     let species = callback.creature_target.as_deref().ok_or("slug species")?;
     let old = mint_body(h, authority, native, &mut runtime, at, 901, species).await?;
-    // Production freshness remains ten seconds. No shortened clock or quest writes.
-    tokio::time::sleep(std::time::Duration::from_millis(10050)).await;
+    let fresh = mint_body(h, authority, native, &mut runtime, at, DELAYED_SLUG, species).await?;
     let far = mint_body(
         h,
         authority,
@@ -114,7 +114,6 @@ pub(super) async fn sample(
         species,
     )
     .await?;
-    let fresh = mint_body(h, authority, native, &mut runtime, at, 902, species).await?;
     let intent = UseIntent {
         target: UseTarget::ItemByDefinition(definition),
         use_with: None,
@@ -154,6 +153,7 @@ pub(super) async fn sample(
                     },
                     catalogue,
                     QuestRewardAdmission {
+                        selected_fish: None,
                         native,
                         weights: &weights,
                         fee_payment: None,
@@ -286,6 +286,7 @@ pub(super) async fn explorer_sample(
                 },
                 catalogue,
                 QuestRewardAdmission {
+                    selected_fish: None,
                     native, weights: &weights, fee_payment: None, actor_conditions: None,
                     carried_use: Some(carried), creature_use: Some(&proof), peer_use: None,
                 },
@@ -374,6 +375,8 @@ pub(super) async fn explorer_sample(
     assert_eq!(after, (2, 0, false), "successful collection must retire its native corpse");
     Ok(())
 }
+
+const DELAYED_SLUG: u16 = 902;
 
 async fn mint_body(
     h: &f::Harness,
@@ -526,6 +529,10 @@ async fn mint(
             ids.push(parent);
             children.push(child);
         }
+    }
+    if source == DELAYED_SLUG {
+        // The old slug expires while the fresh slug waits for publication.
+        tokio::time::sleep(std::time::Duration::from_millis(10050)).await;
     }
     let permit = candidate.fresh_death_lane_permit().await;
     let outcomes = h.root.commit_kill_loot_mints(

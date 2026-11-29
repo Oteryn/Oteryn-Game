@@ -417,13 +417,10 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
                         };
                         let outgoing = attacker == session.actor;
                         let attacker = entity_ref(attacker);
-                        let visible_attacker = channel
-                            .entities
-                            .iter()
-                            .any(|entry| {
-                                entry.identity == attacker.identity
-                                    && entry.generation == attacker.generation
-                            });
+                        let visible_attacker = channel.entities.iter().any(|entry| {
+                            entry.identity == attacker.identity
+                                && entry.generation == attacker.generation
+                        });
                         let visible_attacker = (outgoing || visible_attacker).then_some(attacker);
                         Some(wire::PresentationEvent {
                             decision_ordinal: 1,

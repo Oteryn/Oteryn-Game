@@ -3,29 +3,6 @@
   "owner": "crates",
   "events": [
     {
-      "event": "achievement_page_read_failed",
-      "level": "warn",
-      "span": false,
-      "fields": [
-        "kind"
-      ],
-      "codes": [],
-      "note": "An account achievements page read ended without data. Kind identifies holder exhaustion, recovery authority rejection, a deadline, an invalid stored state or unavailable storage. No account identifiers or raw errors."
-    },
-    {
-      "event": "activity_input_holder_attempt",
-      "level": "warn",
-      "span": false,
-      "fields": [
-        "command_id",
-        "attempt",
-        "holder",
-        "owner"
-      ],
-      "codes": [],
-      "note": "Activity input checkout failure or retry and the holder's source location when available. A successful first attempt is omitted. No player identifiers or command payloads."
-    },
-    {
       "event": "admission_entry_decision",
       "level": "info",
       "span": false,
@@ -63,11 +40,10 @@
       "level": "warn",
       "span": false,
       "fields": [
-        "class",
-        "reason"
+        "class"
       ],
       "codes": [],
-      "note": "PR3106: logical appearance observation refusal; class is content, fence, revision, state, visibility or conditions. Advisory storage failures include a fixed reason token. No player identifiers, payloads or raw errors."
+      "note": "PR3106: logical appearance observation refusal; class is content, fence, revision, state, visibility or conditions. Durable failures retain the existing retry diagnostics. No player identifiers, payloads or raw errors."
     },
     {
       "event": "appearance_observation_skipped",
@@ -91,20 +67,6 @@
       "note": "Seeded from current server code."
     },
     {
-      "event": "attack_target_resolution",
-      "level": "warn",
-      "span": false,
-      "fields": [
-        "action",
-        "command_id",
-        "reason",
-        "target_generation",
-        "target_identity"
-      ],
-      "codes": [],
-      "note": "Typed attack target refusal or loss. Clear uses the command that selected the target; refusal uses the incoming command. The target reference is opaque."
-    },
-    {
       "event": "bloodjaw_target_refused",
       "level": "warn",
       "span": false,
@@ -115,20 +77,15 @@
       "note": "Merged quest mechanics owner refusal; pending obligations are retained."
     },
     {
-      "event": "chest_command_refused",
+      "event": "boss_activity_unavailable",
       "level": "warn",
       "span": false,
-      "fields": ["command_id", "reason"],
+      "fields": [
+        "cause",
+        "stage"
+      ],
       "codes": [],
-      "note": "Typed reason for a refused World chest use, including an already claimed choice."
-    },
-    {
-      "event": "command_disconnected",
-      "level": "info",
-      "span": false,
-      "fields": ["command_type", "command_id", "stage", "kind"],
-      "codes": [],
-      "note": "Command execution diagnostics include the failing stage and error kind without recording command payloads."
+      "note": "#3547: boss activity command ended without a reply; stage names the closed exit site. Native handoff failures also include a fixed cause token. No player identifiers, payloads or raw errors."
     },
     {
       "event": "command_guard_deferred",
@@ -153,6 +110,18 @@
       "fields": [],
       "codes": [],
       "note": "Seeded from current server code."
+    },
+    {
+      "event": "command_unavailable",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stage",
+        "command_type",
+        "command_id"
+      ],
+      "codes": [],
+      "note": "#3547: command serve ended the connection; stage is the closed exit site (retained_npc_receipt_unknown). command_type and command_id are wire numbers. No player identifiers or payloads."
     },
     {
       "event": "connection_admit_failed",
@@ -217,14 +186,6 @@
       "note": "Node boot diagnostics (NBDIAG, #3057)."
     },
     {
-      "event": "container_view_refused",
-      "level": "info",
-      "span": false,
-      "fields": ["command_id", "error", "reason"],
-      "codes": [],
-      "note": "A read-only container view or page could not be projected."
-    },
-    {
       "event": "control_loss_grace",
       "level": "warn",
       "span": false,
@@ -267,38 +228,6 @@
       "note": "PR3106: listener control-loss result reported only when it changes; kind is recorded, resumed_history, terminal, unknown, not_applicable or refused. No player identifiers, payloads or raw errors."
     },
     {
-      "event": "corpse_open_refused",
-      "level": "warn",
-      "span": false,
-      "fields": [
-        "command_id",
-        "cause",
-        "detail"
-      ],
-      "codes": [],
-      "note": "Corpse USE refusal with the command id, typed cause and safe durability classification."
-    },
-    {
-      "event": "corpse_open_wait",
-      "level": "warn",
-      "span": false,
-      "fields": [
-        "command_id",
-        "cause",
-        "budget_ms"
-      ],
-      "codes": [],
-      "note": "Corpse USE is waiting within its command budget for the durability holder to return."
-    },
-    {
-      "event": "drome_use_probe_failed",
-      "level": "info",
-      "span": false,
-      "fields": ["command_id", "stage"],
-      "codes": [],
-      "note": "Cube or Kooldown Aid USE could not classify its receipt or prepare a new use."
-    },
-    {
       "event": "fresh_admission_pending",
       "level": "warn",
       "span": false,
@@ -307,50 +236,6 @@
       ],
       "codes": [],
       "note": "PR3106: post-commit admission continuation awaiting spell repair; phase is spell_facts or automatic_spells. No player identifiers, payloads or raw errors."
-    },
-    {
-      "event": "gameplay_owner_unavailable",
-      "level": "warn",
-      "span": false,
-      "fields": [
-        "owner",
-        "scope"
-      ],
-      "codes": [],
-      "note": "Serving loop stops with OwnerUnavailable after the named respawn owner exits. Scope identifies the serving Channel."
-    },
-    {
-      "event": "gameplay_respawn_owner_exit",
-      "level": "warn",
-      "span": false,
-      "fields": [
-        "owner",
-        "reason",
-        "scope",
-        "expected_generation",
-        "actual_generation",
-        "expected_node",
-        "actual_node",
-        "cause"
-      ],
-      "codes": [],
-      "note": "Respawn owner stopped before shutdown. Scope identifies its supervised runtime. Expected and actual assignments are local observations, with unknown for unavailable values. Soulpit exits include cause owner_pass_failed or deadline_not_advancing."
-    },
-    {
-      "event": "gameplay_respawn_owner_reacquired",
-      "level": "warn",
-      "span": false,
-      "fields": [
-        "owner",
-        "reason",
-        "scope",
-        "expected_generation",
-        "actual_generation",
-        "expected_node",
-        "actual_node"
-      ],
-      "codes": [],
-      "note": "Ordinary respawn owner accepted a same_node_successor. Scope identifies the runtime and the expected and actual fields describe the prior and successor assignments."
     },
     {
       "event": "hotkey_equip_rejected",
@@ -364,23 +249,12 @@
       "note": "PR3388: hotkey equip (command 348) rejection with the closed rejection stage that produced the existing Rejected reply; wire reply unchanged. Command_id is the client command id. No player identifiers, payloads or raw errors."
     },
     {
-      "event": "join_preparation_refused",
-      "level": "warn",
-      "span": false,
-      "fields": [
-        "reason_code",
-        "cause"
-      ],
-      "codes": [],
-      "note": "Join preparation failed before snapshot transmission. Logs the attempted SESSION_JOIN_UNAVAILABLE (1051) send and the failed preparation phase. Connection trace when available."
-    },
-    {
       "event": "join_prepare_failed",
       "level": "info",
       "span": false,
-      "fields": ["phase", "reason", "code"],
+      "fields": [],
       "codes": [],
-      "note": "Join preparation failure. Visibility and appearance failures include a typed reason."
+      "note": "Seeded from current server code."
     },
     {
       "event": "join_progress",
@@ -427,44 +301,10 @@
       "level": "info",
       "span": false,
       "fields": [
-        "caller",
-        "held_ms",
-        "holder_connection_generation",
-        "holder_lease_generation",
-        "holder_trace",
-        "ms",
-        "stage",
-        "waiter"
+        "stage"
       ],
       "codes": [],
-      "note": "Closed logout refusal stage with the waiter's connection trace in the log envelope. A release_retry_lifted summary is followed by one detail stage: release_condition_save, release_death_save, release_drome_sync, release_familiar_save, release_fence_wait, release_gourmet_checkpoint, release_item_effects, release_kill_rewards, release_offline_training, release_spell_training, release_timed_equipment, or release_wheel_or_monk_save. Optional checkout fields capture the last refusal in that release attempt and name the issuing call site and held time. The holder trace and its admitted connection and character lease generations are present when known. No account, session ID or authentication material."
-    },
-    {
-      "event": "logout_release_completed",
-      "level": "warn",
-      "span": false,
-      "fields": [
-        "command_id",
-        "attempt",
-        "elapsed_ms"
-      ],
-      "codes": [],
-      "note": "Terminal logout completed after a deferred actor-end checkpoint. No player identifiers or command payload."
-    },
-    {
-      "event": "logout_release_retry",
-      "level": "warn",
-      "span": false,
-      "fields": [
-        "phase",
-        "command_id",
-        "attempt",
-        "elapsed_ms",
-        "holder",
-        "held_ms"
-      ],
-      "codes": [],
-      "note": "Actor-end checkpoint that deferred the logout release. Elapsed time is measured from the first release attempt. Holder and held_ms describe the competing semantic pass when available. No player identifiers or command payload."
+      "note": "NBFIX: closed logout refusal stage; no account, session or authentication material."
     },
     {
       "event": "logout_unknown",
@@ -495,17 +335,6 @@
       "note": "Successfully encoded domain 17 map replacement (not delivery): exact encoded nonempty tile/item counts and native map origin, including whether its tile has items. Join delivery is established by snapshot_flushed. No player identity, item identity or payload."
     },
     {
-      "event": "monster_target_protection_started",
-      "level": "info",
-      "span": false,
-      "fields": [
-        "kind",
-        "started_owner_us"
-      ],
-      "codes": [],
-      "note": "A fresh_login or reentry window was installed for a traced connection. The log envelope carries the server Unix timestamp in milliseconds and the connection trace. started_owner_us is the exact monotonic owner time used to set the deadline. No player or session identifiers."
-    },
-    {
       "event": "native_owner_turn",
       "level": "info",
       "span": false,
@@ -515,14 +344,6 @@
       ],
       "codes": [],
       "note": "PR3056 test-only (cfg(test)): finite native profile boundary observations for actual pinned Primal/Bakragore rooms. Phase and class are static source tokens only; no identifiers, numeric clocks, payloads or raw errors. No production logging or authority is added."
-    },
-    {
-      "event": "npc_command_busy",
-      "level": "info",
-      "span": false,
-      "fields": ["command_id", "stage"],
-      "codes": [],
-      "note": "An NPC command returned RateLimited after its bounded holder wait. Stage identifies the refused read or checkout."
     },
     {
       "event": "party_refused",
@@ -545,22 +366,6 @@
       ],
       "codes": [],
       "note": "NBTRADE-1: a player trade offer, accept or look refused with Rejected; intent is offer, accept or look, cause names the refusal (refusal_*, durability_*, retry_budget_exhausted, native_gameplay_missing, book_poisoned, other). No player identifiers, payloads or raw errors."
-    },
-    {
-      "event": "qualification_taming_draw",
-      "level": "warn",
-      "span": false,
-      "fields": [],
-      "codes": [],
-      "note": "A disposable node-boot taming command consumed its one-use forced draw. Connection trace when available. No player identifiers or payloads."
-    },
-    {
-      "event": "quest_encounter_arrival_refused",
-      "level": "info",
-      "span": false,
-      "fields": ["callback", "destination", "error", "member", "origin"],
-      "codes": [],
-      "note": "An authored encounter arrival failed its movement proof before any member moved."
     },
     {
       "event": "release_deferred",
@@ -615,37 +420,6 @@
       "note": "NBEOF-2: closed-schema stage and failure kind after holder retry exhaustion or a non-retryable durability failure."
     },
     {
-      "event": "session_durability_wait",
-      "level": "info",
-      "span": false,
-      "fields": ["purpose", "owner", "waited_ms", "outcome"],
-      "codes": [],
-      "note": "Bounded pre-checkout wait by a session lifecycle owner."
-    },
-    {
-      "event": "session_holder_wait",
-      "level": "info",
-      "span": false,
-      "fields": ["purpose", "owner", "held_ms", "waited_ms", "outcome"],
-      "codes": [],
-      "note": "Bounded gameplay wait after a competing durability checkout."
-    },
-    {
-      "event": "soulpit_owner_pass_failed",
-      "level": "warn",
-      "span": false,
-      "fields": [
-        "step",
-        "transient",
-        "expected_generation",
-        "actual_generation",
-        "actual_node",
-        "error"
-      ],
-      "codes": [],
-      "note": "Soulpit pass failed before owner retirement. Actual fields describe the observed assignment or are unknown. Error is a bounded typed classification."
-    },
-    {
       "event": "source_death_pending",
       "level": "warn",
       "span": false,
@@ -663,19 +437,6 @@
       "fields": [],
       "codes": [],
       "note": "Seeded from current server code."
-    },
-    {
-      "event": "step_blocked",
-      "level": "warn",
-      "span": false,
-      "fields": [
-        "cause",
-        "creature",
-        "item_id",
-        "item_instance"
-      ],
-      "codes": [],
-      "note": "The movement owner refused a step for collision or a tile rule."
     },
     {
       "event": "step_rejected_dawnport",
@@ -791,30 +552,6 @@
       "note": "A bounded structured replacement for legacy transport operator diagnostics."
     },
     {
-      "event": "use_dispatch_refused",
-      "level": "info",
-      "span": false,
-      "fields": ["command_id", "reason"],
-      "codes": [],
-      "note": "USE input or read-only view projection was refused before publishing a change."
-    },
-    {
-      "event": "use_dispatch_unresolved",
-      "level": "info",
-      "span": false,
-      "fields": ["command_id", "path"],
-      "codes": [],
-      "note": "The USE route could not establish control or a terminal effect outcome."
-    },
-    {
-      "event": "use_receipt_refused",
-      "level": "info",
-      "span": false,
-      "fields": ["command_id", "stage"],
-      "codes": [],
-      "note": "An ordinary USE receipt or its live preflight could not be classified."
-    },
-    {
       "event": "visibility_refresh_refused",
       "level": "warn",
       "span": false,
@@ -823,53 +560,6 @@
       ],
       "codes": [],
       "note": "Visibility refresh failed; names the refresh step that failed."
-    },
-    {
-      "event": "holder_checkout_retry",
-      "level": "warn",
-      "span": false,
-      "fields": [
-        "command_id",
-        "stage",
-        "attempt",
-        "waited_ms",
-        "bound_ms",
-        "owner"
-      ],
-      "codes": [],
-      "note": "A wire logout checkout failed and the existing budget permits another attempt."
-    },
-    {
-      "event": "logout_fence_exhausted",
-      "level": "warn",
-      "span": false,
-      "fields": [
-        "session_gen",
-        "command_id",
-        "stage",
-        "waited_ms",
-        "attempts",
-        "bound_ms",
-        "dominant_owner"
-      ],
-      "codes": [],
-      "note": "A wire logout stage could not retry within its remaining holder budget."
-    },
-    {
-      "event": "logout_fence_recovered",
-      "level": "warn",
-      "span": false,
-      "fields": [
-        "session_gen",
-        "command_id",
-        "stage",
-        "waited_ms",
-        "attempts",
-        "bound_ms",
-        "dominant_owner"
-      ],
-      "codes": [],
-      "note": "A wire logout stage succeeded after a bounded holder retry."
     }
   ]
 }

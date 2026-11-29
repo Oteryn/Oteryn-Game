@@ -76,12 +76,11 @@ fn npc_shop_postgres_sell_all_can_include_equipped_items() -> TestResult {
 }
 
 #[test]
-fn npc_watch_purchase_then_use_and_logout_under_holder_contention_postgres() -> TestResult {
-    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+fn seasonal_merchant_offers_support_buy_and_look() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
-    };
-    drop(admin);
-    super::kill_reward_e2e_fixtures::scenario_thread::run("npc-watch-use", || {
-        scenario_for(ShopScenario::BuyWatch)
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("seasonal-shops", || {
+        scenario_for(ShopScenario::Seasonal)
     })
 }

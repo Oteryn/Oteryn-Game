@@ -207,7 +207,6 @@ pub trait FreshAdmissionAuthority {
     fn activity_transfer_input(
         &self,
         _admitted: AdmittedSession,
-        _command_id: u64,
     ) -> impl Future<Output = Result<(), crate::durability::DurabilityError>> {
         async { Ok(()) }
     }
@@ -303,13 +302,6 @@ pub trait FreshAdmissionAuthority {
         async { Some(InputPermit::ungated()) }
     }
 
-    fn enter_logout_input(
-        &self,
-        session: GameSessionId,
-    ) -> impl Future<Output = Option<InputPermit<'_>>> {
-        self.enter_input(session)
-    }
-
     /// The capabilities this server offers at fresh admission (CAP-NEG-1). Production offers
     /// the registry's offered set; tests inject theirs.
     fn offered_capabilities(&self) -> &'static [OfferedCapability] {
@@ -340,19 +332,6 @@ pub trait FreshAdmissionAuthority {
                     .await
                     .ok_or(AdmissionRefusal::Rejected)
             }
-        }
-    }
-
-    /// Retry only a typed transient failure of one join observation. Fixtures
-    /// have no durable holder to await, so the same admission budget backs off.
-    fn retry_join_observation<T>(
-        &self,
-        session: GameSessionId,
-        observe: impl AsyncFnMut() -> Result<T, AdmissionRefusal>,
-    ) -> impl Future<Output = Result<T, AdmissionRefusal>> {
-        async move {
-            let budget = crate::gameplay_transport::AdmissionRetryBudget::new(&session);
-            budget.retry_join_observation(observe).await
         }
     }
 
@@ -632,7 +611,7 @@ pub trait FreshAdmissionAuthority {
         0
     }
 
-    /// A durable Newhaven kit changed carried items; consume its bounded display notification.
+    /// Consume the bounded display notification for a background inventory change.
     fn take_newhaven_inventory_changed(&self, _session: GameSessionId) -> bool {
         false
     }
@@ -673,14 +652,6 @@ pub trait FreshAdmissionAuthority {
         _admitted: &mut AdmittedSession,
     ) -> impl Future<Output = bool> {
         async { true }
-    }
-
-    /// Whether this placement belongs to the bundle's door owner.
-    fn is_bundle_door_target(
-        &self,
-        _target: &oteryn_protocol_oteryn::world_object::WorldObjectTarget,
-    ) -> bool {
-        false
     }
 
     /// One `USE_INTENT` for the admitted actor against a world-object placement (USE-WIRE-V1,
@@ -1137,6 +1108,23 @@ pub trait FreshAdmissionAuthority {
         }
     }
 
+    /// Selects the regular depot address or a capability-627 town compartment.
+    fn depot_request(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        request: oteryn_protocol_oteryn::depot::DepotRequest,
+        item: Option<ItemKey>,
+    ) -> impl Future<Output = Option<DepotObservation>> {
+        async move {
+            if request.cross_town {
+                return None;
+            }
+            self.depot_at(actor, command, request.intent, request.slot, item)
+                .await
+        }
+    }
+
     /// ITEM-LOOP-1 replay: the item loop receipt of this command 9's CommandRef, read after the
     /// equipment replay and before its handle is resolved. `None` when it cannot be read: the
     /// connection ends before the CommandId is sequenced.
@@ -1179,25 +1167,6 @@ pub trait FreshAdmissionAuthority {
         _target: ItemKey,
     ) -> impl Future<Output = Option<ItemTargetObservation>> {
         async { None }
-    }
-
-    /// Direct corpse USE, with typed read, custody and availability failures.
-    fn observe_corpse_for_use(
-        &self,
-        actor: ExactActorRef,
-        _command: UseCommand,
-        target: ItemKey,
-    ) -> impl Future<Output = Result<ItemTargetObservation, super::super::item_view::CorpseOpenRefusal>>
-    {
-        async move {
-            use super::super::item_view::{CorpseOpenRefusal, UseItemTarget};
-            match self.observe_item_target(actor, target).await {
-                Some(observation) if !matches!(observation.target, UseItemTarget::Gone) => {
-                    Ok(observation)
-                }
-                _ => Err(CorpseOpenRefusal::CorpseAbsent),
-            }
-        }
     }
 
     fn look_item(
@@ -1270,15 +1239,6 @@ pub trait FreshAdmissionAuthority {
         async { None }
     }
 
-    /// Classify a server-projected Item definition using the active generation.
-    /// False keeps container observation for containers and unknown definitions.
-    fn is_projected_non_container(
-        &self,
-        _definition: std::num::NonZeroU32,
-    ) -> impl Future<Output = bool> {
-        std::future::ready(false)
-    }
-
     /// Legacy authorities keep capability14's original20 bound.
     fn observe_container_with_house_capacity(
         &self,
@@ -1288,22 +1248,6 @@ pub trait FreshAdmissionAuthority {
         _house_capacity_v2: bool,
     ) -> impl Future<Output = Option<ContainerObservation>> {
         self.observe_container(actor, fence, target)
-    }
-
-    /// Foreground USE keeps an unavailable carried observation distinct from proven absence.
-    fn observe_container_for_use(
-        &self,
-        actor: ExactActorRef,
-        fence: Option<CurrentCharacterItemFence>,
-        target: ItemKey,
-        house_capacity_v2: bool,
-    ) -> impl Future<Output = Result<Option<ContainerObservation>, crate::durability::DurabilityError>>
-    {
-        async move {
-            Ok(self
-                .observe_container_with_house_capacity(actor, fence, target, house_capacity_v2)
-                .await)
-        }
     }
 
     /// Current observer-relative icons. Unavailable facts produce no update.
@@ -1617,6 +1561,17 @@ pub trait FreshAdmissionAuthority {
         async {}
     }
 
+    fn recovered_npc_reply(&self, _session: GameSessionId) -> Option<(u64, NpcConversation)> {
+        None
+    }
+
+    fn npc_reply_sent(&self, _session: GameSessionId, _command: u64, _sequence: u64) {}
+
+    fn npc_replies_acknowledged(&self, _session: GameSessionId, _applied: u64) {}
+
+    #[cfg(test)]
+    fn recovered_npc_reply_delivered(&self, _session: GameSessionId, _command: u64) {}
+
     /// NPC-CMD-1a: the domain 7 payload when the conversation differs from the NPC `shown` to
     /// the client: one opened from chat, or ended by walking out of range.
     fn npc_follow(
@@ -1702,6 +1657,15 @@ pub trait FreshAdmissionAuthority {
         async { None }
     }
 
+    /// Validates the actor and transport after the refresh has collected its vitals.
+    fn vitals_publication_current(
+        &self,
+        _actor: ExactActorRef,
+        _admitted: AdmittedSession,
+    ) -> impl Future<Output = bool> {
+        async { true }
+    }
+
     fn observe_join_vitals(
         &self,
         actor: ExactActorRef,
@@ -1736,7 +1700,9 @@ pub trait FreshAdmissionAuthority {
         admitted: AdmittedSession,
     ) -> impl Future<Output = Option<(u64, ActorVitals)>> {
         async move {
-            let changed = self.tick_vitals(actor, admitted.game_session_id).await;
+            let changed = self
+                .tick_vitals(actor, admitted.game_session_id, &admitted.continuity)
+                .await;
             self.observe_house_vitals(actor, admitted).await.or(changed)
         }
     }
@@ -1883,11 +1849,13 @@ pub trait FreshAdmissionAuthority {
 
     /// The periodic Serene evaluation of the admitted actor (SPELL-D8 §8.2), run every
     /// [`SERENE_EVALUATION`] while it has `ACTOR_VITALS`: the new revision and value when Serene
-    /// changed, which the loop publishes as a delta.
+    /// changed, which the loop publishes as a delta. Continuity records the vitals revision
+    /// already sent to this transport.
     fn tick_vitals(
         &self,
         _actor: ExactActorRef,
         _game_session_id: GameSessionId,
+        _continuity: &SessionContinuity,
     ) -> impl Future<Output = Option<(u64, ActorVitals)>> {
         async { None }
     }

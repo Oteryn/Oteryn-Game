@@ -41,23 +41,6 @@ fn fixture() -> Result<Captured, BoxError> {
     })
 }
 
-fn captured() -> Result<Captured, BoxError> {
-    let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
-        return fixture();
-    };
-    let path = std::path::Path::new(&path);
-    let page = std::fs::read(path.join("p11-page.bin"))?;
-    let mut decoded = wire::decode_account_achievements_result(&page)
-        .map_err(|error| format!("captured page: {error:?}"))?;
-    decoded.page += 5;
-    Ok(Captured {
-        wrong_page: wire::encode_account_achievements_result(&decoded)
-            .map_err(|error| format!("wrong-page payload: {error:?}"))?,
-        page,
-        expected: std::fs::read_to_string(path.join("p11-expected.txt"))?,
-    })
-}
-
 fn value<'a>(expected: &'a str, key: &str) -> Result<&'a str, BoxError> {
     expected
         .lines()
@@ -127,14 +110,14 @@ async fn peer(
 
 #[test]
 fn e2e_p11_replays_achievement_page_refusal_and_wrong_page() -> Result<(), BoxError> {
-    let captured = captured()?;
+    let captured = fixture()?;
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
             block_on(async {
                 let e = captured.expected.as_str();
-                // Capture facts cover the typed page and a local codec boundary.
-                // Server rejection below is a separate synthetic session regression.
+                // This standalone session regression uses local fixtures.
+                // Node boot's registered replay uses the original live server frames.
                 assert_eq!(value(e, "malformed_query")?, "local-codec-refusal");
                 assert_eq!(value(e, "malformed_wire_submission")?, "false");
                 assert!(wire::decode_account_achievements_query(&[0x08]).is_err());

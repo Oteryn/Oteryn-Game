@@ -7,7 +7,6 @@
 //!    the character can afford two bags. Return on foot and open the shop again.
 //! 2. BUY each red Christmas bundle separately; expect two accepted purchases
 //!    and verify the exact inventory and gold change after each.
-//! If the world lacks a Messenger placement, record the purchase gap and use fixture bundles.
 //! 3. Send USE-WITH-POSITION for one bundle; expect Accepted/NothingToUse and no
 //!    inventory change (the refusal must not consume or mint anything).
 //! 4. Send ordinary USE for one bundle; expect Accepted/Committed and an inventory
@@ -121,7 +120,7 @@ fn bag_handle(
                 .find(|entry| entry.item_definition_ref == reference)
         })
         .map(|entry| entry.handle)
-        .ok_or_else(|| "step 3: red Christmas bundle has no server-issued handle".into())
+        .ok_or_else(|| "step 3: purchased red Christmas bundle has no server-issued handle".into())
 }
 
 async fn use_intent(
@@ -155,16 +154,17 @@ fn is_messenger_in_talk_range(
             <= npc::TALK_RANGE_TILES
 }
 
-const MESSENGER: &str = "oteryn:npc.messenger_of_santa";
 async fn quote(
     client: &mut DevClientSession,
     world: &BundleWorld,
     npcs: &oteryn_world_bundle::npc::Table,
 ) -> TestResult<(npc::NpcTradeIntent, u32)> {
     use oteryn_dev_client::client_runtime::npc_shop as shop;
-    let seller = npcs.npcs.iter().find(|entry| entry.key == MESSENGER && !entry.placements.is_empty())
-        .ok_or("step 2: compiled world has no Messenger of Santa placement")?;
-    let placements = seller.placements.iter().map(|p| TilePos { x: p.x, y: p.y, floor: p.floor });
+    let seller = npcs
+        .npcs
+        .iter()
+        .find(|entry| entry.key == "oteryn:npc.messenger_of_santa")
+        .ok_or("step 2: compiled world has no Messenger of Santa acquisition actor")?;
     let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
         seller
             .placements
@@ -182,18 +182,7 @@ async fn quote(
     let actor = loop {
         let at = client.world_spatial().actor_position;
         if let Some(merchant) = client.world_entities().and_then(|entities| {
-            let mut merchants = entities.iter().filter(|entry| {
-                is_messenger_in_talk_range(entry, at)
-                    && tile(entry.position).is_ok_and(|position| {
-                        placements.clone().any(|placement| {
-                            position.floor == placement.floor
-                                && u32::from(position.x.abs_diff(placement.x).max(position.y.abs_diff(placement.y)))
-                                    <= MESSENGER_WANDER_RADIUS
-                        })
-                    })
-            });
-            let merchant = merchants.next()?;
-            merchants.next().is_none().then_some(merchant)
+            entities.iter().find(|entry| is_messenger_in_talk_range(entry, at))
         }) {
             break merchant.entity;
         }
@@ -341,11 +330,8 @@ pub(super) async fn acquire_bundles(client: &mut DevClientSession, clients: &Sea
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
-    let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_W19A_ACCOUNT").await?;
-    let (accounts, characters) = dedicated.replace_slot(clients, 1)?;
-    let clients = &SeamClients { accounts: &accounts, characters: &characters, ..*clients };
     let mut client = connect_world(clients, 0xa9).await?;
-    let source_sequence = acquire_bundles(&mut client, clients).await?;
+    let purchase_sequence = acquire_bundles(&mut client, clients).await?;
     let before_refusal = quantities(&client)?;
     let position = client.world_spatial().actor_position;
     let source = bag_handle(&client)?;
@@ -434,7 +420,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("step 5: final LOGOUT refused".into());
     }
     evidence(&format!(
-        "W19A_CHECK source_sequence={source_sequence} purchased=true refusal_sequence={} committed_sequence={} durable_outcomes={}",
+        "W19A_CHECK purchase_sequence={purchase_sequence} refusal_sequence={} committed_sequence={} durable_outcomes={}",
         refused.2, committed.result_server_sequence, rule.picks
     ));
     Ok(())

@@ -160,14 +160,9 @@ pub(super) async fn replay(
         command.game_session_id,
         CommandId::new(command.command_id).ok()?,
     );
-    let budget = crate::gameplay_transport::AdmissionRetryBudget::for_command(admission.root);
-    match budget
-        .retry_command_guard(async || {
-            admission
-                .root
-                .reconcile_npc_marriage(admission.character, fence.character_id, reference)
-                .await
-        })
+    match admission
+        .root
+        .reconcile_npc_marriage(admission.character, fence.character_id, reference)
         .await
     {
         Ok(Some(receipt)) => {
@@ -197,9 +192,6 @@ pub(super) async fn replay(
             }
         }
         Ok(None) => None,
-        Err(error) if intent.is_some() && super::npc_holder_busy(&error) => Some(
-            NpcTalkOutcome::only(super::busy_disposition(command, "marriage_receipt")),
-        ),
         Err(_) => Some(NpcTalkOutcome {
             unknown: true,
             ..NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
@@ -242,18 +234,9 @@ pub(super) async fn apply(
         .revision_sequencer
         .acquire(pending.fence.character_id)
         .await;
-    let holder_budget =
-        crate::gameplay_transport::AdmissionRetryBudget::for_command(admission.root);
-    let fence =
-        match super::npc_gameplay_fence(admission, command, "marriage_fence", &holder_budget).await
-        {
-            Ok(fence) => fence,
-            Err(NpcIntentDisposition::RateLimited) => {
-                restore_prompt(admission, command, pending);
-                return NpcTalkOutcome::only(NpcIntentDisposition::RateLimited);
-            }
-            Err(_) => return unknown(),
-        };
+    let Ok(Some(fence)) = admission.current_quest_fence(command.game_session_id).await else {
+        return unknown();
+    };
     if fence.item_fence() != pending.fence {
         return rejected();
     }
@@ -264,7 +247,7 @@ pub(super) async fn apply(
         actor,
         command.game_session_id,
         &intent,
-    ) != Some(pending.context.clone())
+    ) != Some(pending.context)
     {
         return rejected();
     }
@@ -319,40 +302,22 @@ pub(super) async fn apply(
     };
     let weights = super::super::item_ref_admission::NativeItemWeights(native)
         .with_wheel(admission.premium_coordinator);
-    use crate::durability::{DurabilityError, character_progression::CharacterProgressionError};
-    match super::retry_npc_checkout(&holder_budget, async || {
-        slot.commit_npc_marriage(
+    match slot
+        .commit_npc_marriage(
             admission.root,
             admission.character,
             admission.holder,
             fence,
-            request.clone(),
+            request,
             &weights,
         )
         .await
-    })
-    .await
     {
         Ok(MarriageOutcome::Committed(receipt)) => completed(&intent, &receipt),
         Ok(MarriageOutcome::Refused(line)) => NpcConversations::bank_reply(&intent, line),
-        Err(CharacterProgressionError::Unavailable(DurabilityError::RootUnavailable)) => {
-            restore_prompt(admission, command, pending);
-            NpcTalkOutcome::only(super::busy_disposition(command, "marriage_write"))
-        }
-        Err(CharacterProgressionError::Unavailable(_)) => unknown(),
+        Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(
+            _,
+        )) => unknown(),
         Err(_) => rejected(),
-    }
-}
-
-fn restore_prompt(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
-    command: UseCommand,
-    pending: Pending,
-) {
-    if let Ok(mut sessions) = admission.states.npc_conversations.sessions.lock()
-        && let Some(state) = sessions.get_mut(&command.game_session_id)
-        && state.marriage.is_none()
-    {
-        state.marriage = Some(pending);
     }
 }

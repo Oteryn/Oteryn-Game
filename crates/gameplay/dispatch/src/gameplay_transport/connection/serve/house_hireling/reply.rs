@@ -134,7 +134,7 @@ pub(in super::super) fn result(
             }
             (CommandStatus::Accepted, payload)
         }
-        Dispatch::CommandRefused | Dispatch::Unregistered => (CommandStatus::Rejected, Vec::new()),
+        Dispatch::Unregistered => (CommandStatus::Rejected, Vec::new()),
         _ => return Err(ServeEnd::Disconnected),
     })
 }

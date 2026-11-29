@@ -148,17 +148,6 @@ pub struct ItemTargetObservation {
     pub target: UseItemTarget<Vec<ViewItem>>,
 }
 
-/// Why a corpse view could not be opened. The command logs the exact reason
-/// before adapting it to the existing USE wire dispositions.
-#[derive(Debug)]
-pub enum CorpseOpenRefusal {
-    DurableRead(crate::durability::item_transfer::ItemTransferError),
-    HolderBusy,
-    HandleStale,
-    CorpseAbsent,
-    NotOwner,
-}
-
 /// The item view part of one GameSession's continuity.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ItemViewContinuity {
@@ -368,6 +357,13 @@ impl ItemHandleTable {
         Some(self.slots[slot as usize].handle)
     }
 
+    /// A carried instance cannot enter the map-item owner through a handle
+    /// issued by its inventory or an open container.
+    pub(super) fn resolve_on_map(&self, handle: ItemHandle) -> Option<ItemKey> {
+        let slot = &self.slots[*self.by_handle.get(&handle)? as usize];
+        (slot.views & (1 << View::Map as usize) != 0).then_some(slot.key)
+    }
+
     /// The keys of `view` in key order.
     fn keys_of(&self, view: View) -> Vec<ItemKey> {
         let mut keys: Vec<ItemKey> = self.views[view as usize]
@@ -545,6 +541,7 @@ pub struct ItemViewSnapshotDomain {
 /// One whole-view delta, emitted after the change it shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ItemViewDelta {
+    pub(super) npc_purchase_command_ids: Vec<u64>,
     pub domain_id: u32,
     pub from: u64,
     pub to: u64,
@@ -569,6 +566,7 @@ pub struct SessionItemView {
     inventory: InventoryItems,
     /// A post-commit display read is retried on the existing visibility cadence.
     pub(super) inventory_refresh_pending: bool,
+    pending_npc_purchase_command_ids: Vec<u64>,
     pub(super) item_deadline_epoch: u64,
     open: Option<OpenCorpse>,
     open_entries: Vec<ViewItem>,
@@ -603,6 +601,7 @@ impl SessionItemView {
             view_commands: continuity.view_commands,
             inventory: InventoryItems::default(),
             inventory_refresh_pending: false,
+            pending_npc_purchase_command_ids: Vec::new(),
             item_deadline_epoch: 0,
             open: None,
             open_entries: Vec::new(),
@@ -699,28 +698,7 @@ impl SessionItemView {
 
     /// Whether `key` is a direct entry of the main backpack shown in domain 9.
     pub fn is_backpack_entry(&self, key: &ItemKey) -> bool {
-        self.backpack_entry_definition(*key).is_some()
-    }
-
-    pub(super) fn backpack_entry_definition(&self, key: ItemKey) -> Option<NonZeroU32> {
-        self.inventory
-            .entries
-            .iter()
-            .find(|entry| entry.key == key)
-            .map(|entry| entry.item_definition_ref)
-    }
-
-    /// The definition published for this live item. It selects a route only;
-    /// each writer still reads current custody and the exact item fence.
-    pub(super) fn shown_definition(&self, key: ItemKey) -> Option<NonZeroU32> {
-        self.inventory
-            .main_backpack
-            .iter()
-            .chain(&self.inventory.entries)
-            .chain(self.inventory.equipment.iter().map(|(_, item)| item))
-            .chain(&self.open_entries)
-            .find(|item| item.key == key)
-            .map(|item| item.item_definition_ref)
+        self.inventory.entries.iter().any(|entry| entry.key == *key)
     }
 
     /// The slot domain 9 shows `key` in, if it is equipped.
@@ -796,6 +774,7 @@ impl SessionItemView {
             }
         };
         Ok(ItemViewDelta {
+            npc_purchase_command_ids: Vec::new(),
             domain_id: STATE_DOMAIN_CONTAINER_VIEWS,
             from,
             to,
@@ -887,19 +866,29 @@ impl SessionItemView {
         ])
     }
 
+    pub(super) fn npc_purchase_attribution_full(&self) -> bool {
+        self.pending_npc_purchase_command_ids.len()
+            >= oteryn_protocol_oteryn::MAX_NPC_PURCHASE_COMMAND_IDS
+    }
+
+    pub(super) fn record_npc_purchase(&mut self, command_id: u64) {
+        self.pending_npc_purchase_command_ids.push(command_id);
+    }
+
     /// The domain 9 delta after a durable commit that may have changed the backpack; `None` when
-    /// the view is unchanged.
+    /// the view is unchanged and no committed NPC purchase needs attribution.
     pub fn inventory_committed(
         &mut self,
         inventory: InventoryItems,
     ) -> Result<Option<ItemViewDelta>, ItemViewError> {
-        if inventory == self.inventory {
+        if inventory == self.inventory && self.pending_npc_purchase_command_ids.is_empty() {
             return Ok(None);
         }
         let payload = self.set_inventory(inventory)?;
         let from = self.inventory_revision;
         let to = advance(&mut self.inventory_revision)?;
         Ok(Some(ItemViewDelta {
+            npc_purchase_command_ids: std::mem::take(&mut self.pending_npc_purchase_command_ids),
             domain_id: STATE_DOMAIN_CHARACTER_INVENTORY,
             from,
             to,
@@ -987,11 +976,11 @@ impl SessionItemView {
         open: Option<OpenCorpse>,
         entries: Vec<ViewItem>,
     ) -> Result<ItemViewDelta, ItemViewError> {
-        let from = self.container_revision;
-        let to = from.checked_add(1).ok_or(ItemViewError::Exhausted)?;
         let payload = self.set_container(open, entries)?;
-        self.container_revision = to;
+        let from = self.container_revision;
+        let to = advance(&mut self.container_revision)?;
         Ok(ItemViewDelta {
+            npc_purchase_command_ids: Vec::new(),
             domain_id: STATE_DOMAIN_OPEN_CONTAINER,
             from,
             to,
@@ -1055,28 +1044,24 @@ impl SessionItemView {
             .map(|open| open.key)
             .chain(entries.iter().map(|item| item.key))
             .collect();
-        let undo = self.table.replace_undoable(View::Container, &keys)?;
-        let payload = entries
-            .iter()
-            .map(|item| self.entry(item))
-            .collect::<Result<Vec<_>, _>>()
-            .and_then(|entries| {
-                let view = OpenContainer {
-                    container_handle: open.and_then(|open| self.table.handle(&open.key)),
-                    entries,
-                };
-                encode_open_container_for(&view, self.appearances, self.corpse_48)
-                    .map_err(|_| ItemViewError::Encode)
-            });
-        match payload {
+        let previous = self.table.keys_of(View::Container);
+        self.table.replace(View::Container, &keys)?;
+        let view = OpenContainer {
+            container_handle: open.and_then(|open| self.table.handle(&open.key)),
+            entries: entries
+                .iter()
+                .map(|item| self.entry(item))
+                .collect::<Result<_, _>>()?,
+        };
+        match encode_open_container_for(&view, self.appearances, self.corpse_48) {
             Ok(payload) => {
                 self.open = open;
                 self.open_entries = entries;
                 Ok(payload)
             }
-            Err(error) => {
-                self.table.rollback(undo);
-                Err(error)
+            Err(_) => {
+                let _ = self.table.replace(View::Container, &previous);
+                Err(ItemViewError::Encode)
             }
         }
     }

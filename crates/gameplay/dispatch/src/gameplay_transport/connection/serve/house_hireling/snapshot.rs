@@ -56,7 +56,7 @@ impl State {
         };
         let mut world_map = selected
             .contains(oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1)
-            .then(|| SessionMapView::for_session(admitted.continuity.world_map_revision, selected));
+            .then(|| SessionMapView::starting_after(admitted.continuity.world_map_revision));
         let mut payloads = Vec::new();
         let mut containers = None;
         if let Some(view) = items.as_mut() {
@@ -92,7 +92,9 @@ impl State {
         let mut spatial_revision = admitted.continuity.spatial_revision;
         if selected.contains(CAPABILITY_WORLD_SPATIAL_ENTITIES) {
             let entities =
-                super::super::snapshot::join_visibility(authority, actor, admitted).await?;
+                crate::gameplay_transport::entity_names::observe(authority, actor, selected)
+                    .await
+                    .ok_or(ServeEnd::Disconnected)?;
             let mut view = SessionVisibility::with_objects(items.is_some())
                 .lit(selected.contains(CAPABILITY_WORLD_LIGHT_V1))
                 .with_motion(
@@ -109,9 +111,7 @@ impl State {
                     items.as_mut(),
                 )
                 .await
-                .map_err(|refusal| {
-                    super::super::setup::observation_failed("appearances", refusal)
-                })?;
+                .ok_or(ServeEnd::Disconnected)?;
             spatial_revision = spatial_revision
                 .checked_add(1)
                 .ok_or(ServeEnd::Disconnected)?;

@@ -152,7 +152,7 @@ impl SessionAppearance {
         view: &mut SessionVisibility,
         channel: &ChannelEntities,
         item_view: Option<&mut SessionItemView>,
-    ) -> Result<(u32, Vec<u8>), AdmissionRefusal> {
+    ) -> Option<(u32, Vec<u8>)> {
         let mut item_view = item_view;
         let mut snapshot = note_none(
             view.snapshot(channel, &mut |entities| {
@@ -160,63 +160,21 @@ impl SessionAppearance {
             })
             .ok(),
             "mappings",
-        )
-        .ok_or(AdmissionRefusal::Rejected)?;
+        )?;
         if self.selected {
             self.select_hirelings(channel);
             let mut players = self.players(&snapshot.entities);
-            let observed = Box::pin(authority.retry_join_observation(
-                admitted.game_session_id,
-                async || {
-                    use crate::gameplay_transport::appearance_change::observation::ObservationError;
-                    authority
-                        .appearance_observation_projected_result(
-                            actor,
-                            admitted.game_session_id,
-                            self.empty_outfit,
-                            players.clone(),
-                        )
-                        .await
-                        .map_err(|error| match error {
-                            ObservationError::HolderBusy | ObservationError::RespawnPending => {
-                                AdmissionRefusal::Unavailable
-                            }
-                            ObservationError::Unavailable => AdmissionRefusal::Rejected,
-                        })
-                },
-            ))
-            .await;
-            let observation = match observed {
-                Ok(observation) => observation,
-                Err(AdmissionRefusal::Unavailable) => {
-                    let catalogue = note_none(authority.appearance_fallback_catalogue(), "content")
-                        .ok_or(AdmissionRefusal::Rejected)?;
-                    // The negotiated client requires its appearance domain and a binding for
-                    // each player. Publish placeholders which the first successful read can
-                    // replace without resetting the dictionary or granting any cosmetics.
-                    let bindings = players
-                        .iter()
-                        .map(|&entity| wire::Binding {
-                            context: catalogue.context,
-                            appearance_ref: 1,
-                            entity,
-                            root_revision: 1,
-                            condition_revision: 0,
-                            owner_time_us: 0,
-                            look: wire::Look::EmptyOutfit,
-                            selection_revision: None,
-                            forge_stacks: None,
-                        })
-                        .collect();
-                    super::super::appearance_change::observation::Observation {
-                        catalogue,
-                        bindings,
-                        skipped: Vec::new(),
-                    }
-                }
-                Err(error) => return Err(error),
-            };
-
+            let observation = note_none(
+                authority
+                    .appearance_observation_projected(
+                        actor,
+                        admitted.game_session_id,
+                        self.empty_outfit,
+                        players.clone(),
+                    )
+                    .await,
+                "observation",
+            )?;
             players.retain(|entity| !observation.skipped.contains(entity));
             if !observation.skipped.is_empty() {
                 let mut channel = channel.clone();
@@ -232,25 +190,20 @@ impl SessionAppearance {
                     })
                     .ok(),
                     "mappings",
-                )
-                .ok_or(AdmissionRefusal::Rejected)?;
+                )?;
             }
-            note_none(self.upserts(observation, &players), "mappings")
-                .ok_or(AdmissionRefusal::Rejected)?;
-            note_none(self.attach(&mut snapshot.entities), "attach")
-                .ok_or(AdmissionRefusal::Rejected)?;
+            note_none(self.upserts(observation, &players), "mappings")?;
+            note_none(self.attach(&mut snapshot.entities), "attach")?;
             let payload = note_none(
                 wire::Snapshot {
-                    catalogue: note_none(self.catalogue.clone(), "encode")
-                        .ok_or(AdmissionRefusal::Rejected)?,
+                    catalogue: note_none(self.catalogue.clone(), "encode")?,
                     bindings: self.bindings.values().cloned().collect(),
                     high_water: self.high_water,
                 }
                 .encode()
                 .ok(),
                 "encode",
-            )
-            .ok_or(AdmissionRefusal::Rejected)?;
+            )?;
             self.snapshot = Some(payload.into());
             self.revision = 1;
         }
@@ -263,7 +216,6 @@ impl SessionAppearance {
             .ok(),
             "encode",
         )
-        .ok_or(AdmissionRefusal::Rejected)
     }
     pub(super) fn domain<'a>(&'a self, domains: &mut Vec<DomainSnapshot<'a>>) {
         if let Some(payload) = &self.snapshot {
@@ -323,8 +275,7 @@ impl RegressionAppearanceWire {
         let (kind, spatial) = state
             .appearances
             .initial(authority, actor, &admitted, &mut state.view, &channel, None)
-            .await
-            .ok()?;
+            .await?;
         if kind != SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2 {
             return None;
         }

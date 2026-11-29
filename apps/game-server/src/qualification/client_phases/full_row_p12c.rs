@@ -7,12 +7,13 @@
 //! 2. Send the paged `QuerySelf(offset=1, limit=1)` player command and require an accepted,
 //!    strictly decoded bounded page (the history counts may be zero at that offset).
 //! 3. Send `QueryVisible` for the other provisioned character without Friends/VIP consent;
-//!    require the server's refusal and no disclosed payload.
+//!    require a typed authorization denial without Character information.
 //! 4. Walk the admitted character through the compiled world to a poison-spider spawn, receive
 //!    real combat damage until lethal respawn, then send `QuerySelf` again and require exactly
 //!    one additional recent-death entry while the PvP-kill count remains present.
 //! 5. Log out normally, obtain a fresh admission, send `QuerySelf` once more, and require the
 //!    same summary, death count, and PvP-kill count, proving the histories are durable.
+use super::client_row_p12c::connect_p12c;
 use super::*;
 use oteryn_dev_client::{DevClientSession, SessionEvent};
 use oteryn_protocol_oteryn::character_info as info;
@@ -256,12 +257,12 @@ async fn earn_pvp_kill(
     earn_level(&mut attacker, world, spawns).await?;
     logout(&mut attacker).await?;
     drop(attacker);
-    let mut victim = connect_character(clients, 0xcc, 1).await?;
+    let mut victim = connect_p12c(clients, 0xcc, 1).await?;
     earn_level(&mut victim, world, spawns).await?;
     logout(&mut victim).await?;
     drop(victim);
 
-    let mut victim = connect_character(clients, 0xcd, 1).await?;
+    let mut victim = connect_p12c(clients, 0xcd, 1).await?;
     let unprotected = |at: TilePos| {
         world
             .base()
@@ -282,7 +283,7 @@ async fn earn_pvp_kill(
         .own_identity();
 
     let moving = async {
-        let mut attacker = connect_character(clients, 0xce, 0).await?;
+        let mut attacker = connect_p12c(clients, 0xce, 0).await?;
         let path = route(
             world,
             tile(attacker.world_spatial().actor_position)?,
@@ -406,15 +407,13 @@ async fn journey(core: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
-    // Both nodes serve this bundle. Reuse the core map for route planning and
-    // keep every player connection scoped to the Open PvP node.
     let world = load_world(
         bytes,
         &pin,
-        WorldId::decode(&core.world)?,
-        ChannelId::decode(&core.channel)?,
+        WorldId::decode(&clients.world)?,
+        ChannelId::decode(&clients.channel)?,
     )?;
-    let mut client = connect_character(clients, 0xca, 0).await.map_err(|error| {
+    let mut client = connect_p12c(clients, 0xca, 0).await.map_err(|error| {
         verdict::context(
             format!("step=open-pvp-attacker-admission observed={error}"),
             error,
@@ -446,9 +445,11 @@ async fn journey(core: &SeamClients<'_>) -> TestResult {
             &encode(visible),
         )
         .await?;
-    if refused.status != CommandStatus::Rejected || !refused.payload.is_empty() {
+    if refused.status != CommandStatus::Rejected
+        || refused.payload != [info::CharacterInfoRefusal::AuthorizationDenied as u8]
+    {
         return Err(format!(
-            "step 3 refusal: observed status={:?} payload={:?}; need rejected empty disclosure",
+            "step 3 refusal: observed status={:?} payload={:?}; need authorization denied",
             refused.status, refused.payload
         )
         .into());
@@ -504,7 +505,7 @@ async fn journey(core: &SeamClients<'_>) -> TestResult {
     }
     let old_session = client.join_snapshot().game_session_id;
     logout(&mut client).await?;
-    client = connect_character(clients, 0xcb, 0).await?;
+    client = connect_p12c(clients, 0xcb, 0).await?;
     if client.join_snapshot().game_session_id == old_session {
         return Err("step 5 fresh admission: server reused GameSession".into());
     }

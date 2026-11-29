@@ -26,6 +26,7 @@ mod journal;
 
 use super::door::{self, DoorBook, DoorStates, PaletteDoor};
 use super::floor::palette_mask;
+use super::floor_catalogue::WALKABLE_TRAVERSAL_FIXTURES;
 use super::overlay::{AddedItem, EntryId, TilePos, pickup};
 use super::view::{self, EntryFacts, MapFacts, placement_key};
 use super::{LoadError, palette_appearance};
@@ -122,11 +123,12 @@ pub struct MonsterStep {
 pub struct ItemDefinition {
     /// The §1.6 index entry of the key: 1 + its Item compact id in the active generation.
     pub reference: NonZeroU32,
-    /// `block_solid`, when the native profile or the source supplies it.
+    /// `block_solid`; `None` when the definition does not say, which blocks.
     pub solid: Option<bool>,
     pub blocks_projectile: bool,
     pub pickupable: bool,
-    /// The native profile or Crystal item loader classifies this Item as a Door.
+    /// The content profile's `item_type` is `Door` (MAP-DOOR-1): the only thing that makes an
+    /// Item a door, whatever its appearance id.
     pub door: bool,
 }
 
@@ -188,6 +190,7 @@ pub struct BundleFacts {
     ids: Vec<(u32, u32)>,
     /// `(placement key, placement)` ascending by key.
     placements: Vec<(u64, Placement)>,
+    depot_towns: BTreeSet<u16>,
     map_source_items: BTreeMap<u64, CapturedMapItem>,
     map_source_children: BTreeMap<u64, Vec<u64>>,
     unsupported_source_containers: BTreeSet<u64>,
@@ -214,6 +217,7 @@ impl BundleFacts {
             movement_blocks: self.movement_blocks.clone(),
             ids: self.ids.clone(),
             placements: self.placements.clone(),
+            depot_towns: self.depot_towns.clone(),
             map_source_items: self.map_source_items.clone(),
             map_source_children: self.map_source_children.clone(),
             unsupported_source_containers: self.unsupported_source_containers.clone(),
@@ -301,6 +305,7 @@ impl BundleFacts {
             movement_blocks: self.movement_blocks.clone(),
             ids: self.ids.clone(),
             placements,
+            depot_towns: self.depot_towns.clone(),
             map_source_items: self
                 .map_source_items
                 .iter()
@@ -366,6 +371,7 @@ impl BundleFacts {
                 .filter(|(key, _)| view::placement_of(*key).is_some_and(|(pos, _)| inside(pos)))
                 .cloned()
                 .collect(),
+            depot_towns: self.depot_towns.clone(),
             houses: self
                 .houses
                 .iter()
@@ -393,6 +399,19 @@ impl BundleFacts {
         manifest: &Manifest,
         item: impl Fn(&str) -> Option<ItemDefinition>,
     ) -> Result<Self, FactsRefusal> {
+        let item = |key: &str| {
+            let mut definition = item(key)?;
+            if !definition.door
+                && let Some(solid) = palette_appearance(key)
+                    .and_then(super::door_registry::qualified_startup_door_solidity)
+            {
+                definition.door = true;
+                definition.solid = Some(solid);
+                definition.blocks_projectile = solid;
+                definition.pickupable = false;
+            }
+            Some(definition)
+        };
         let palette = manifest
             .palette
             .iter()
@@ -416,6 +435,7 @@ impl BundleFacts {
         // 3682, 12187, 12189: Bushwhacking entrance, laid net and captured merchant.
         // 4851, 4996: Ape City spent statue and jar (Crystal actions_mission9_snake_destroyer.lua).
         // 6473, 6474: the timed Rottin wall repairs.
+        // 167: open Koshei coffin (Crystal 201189f8 action_switch.lua:32).
         // 4851 and 4996: Banuta monument and broken amphora after Snake Destroyer strikes.
         // 7252: painted baby seal (Crystal actions_paint.lua:27), absent from the base palette.
         // 7845: the lava created by Crystal Brotherhood lever 3047.
@@ -423,11 +443,11 @@ impl BundleFacts {
         // 17678 and 17680: Rafzan's smashed trunk and sign, restored by timer.
         let mut movement_solidities = BTreeMap::new();
         let movement_definitions: BTreeMap<_, _> = [
-            188, 430, 435, 1025, 1841, 1949, 3145, 3146, 3682, 4851, 4996, 5022, 5858, 6473, 6474,
-            7181, 7252, 7845, 9125, 9126, 9929, 9933, 9934, 9935, 9936, 9937, 9938, 9939, 10186,
-            10187, 12187, 12189, 12369, 13842, 13843, 13976, 14018, 14020, 14053, 14055, 14064,
-            14074, 14076, 14077, 14163, 14164, 14255, 17678, 17680, 17939, 21804, 21805, 21812,
-            22059, 22074, 26077, 26087, 26100, 49362,
+            167, 188, 430, 435, 1025, 1841, 1949, 3145, 3146, 3682, 4851, 4996, 5022, 5858, 6473,
+            6474, 7181, 7252, 7845, 9125, 9126, 9929, 9933, 9934, 9935, 9936, 9937, 9938, 9939,
+            10186, 10187, 12187, 12189, 12369, 13842, 13843, 13976, 14018, 14020, 14053, 14055,
+            14064, 14074, 14076, 14077, 14163, 14164, 14255, 17678, 17680, 17939, 21804, 21805,
+            21812, 22059, 22074, 26077, 26087, 26100, 49362,
         ]
         .into_iter()
         .chain(6594..=6608)
@@ -460,6 +480,7 @@ impl BundleFacts {
             movement_blocks,
             ids: unique,
             placements: Vec::new(),
+            depot_towns: BTreeSet::new(),
             map_source_items: BTreeMap::new(),
             map_source_children: BTreeMap::new(),
             unsupported_source_containers: BTreeSet::new(),
@@ -473,12 +494,13 @@ impl BundleFacts {
         })
     }
 
-    /// Whether palette entry `index` has blocking collision facts. An index
+    /// Whether palette entry `index` blocks a tile: a `wall`, explicitly unwalkable
+    /// Terrain layer or a solid Item. An index
     /// outside the palette blocks.
     pub fn blocks(&self, index: u32) -> bool {
         self.palette
             .get(index as usize)
-            .is_none_or(|entry| entry.solid)
+            .is_none_or(|entry| entry.facts.terrain_kind == Some(TerrainKind::Wall) || entry.solid)
     }
 
     /// Collision of a transformed entry whose exact definition and appearance
@@ -707,6 +729,9 @@ impl BundleFacts {
                     .get(item.palette as usize)
                     .is_none_or(|entry| self.unique_index(entry.id) != Some(item.palette));
                 if placement != plain || ambiguous {
+                    if let Some(town) = placement.attrs.depot {
+                        self.depot_towns.insert(town);
+                    }
                     self.placements.push((key, placement));
                 }
             }
@@ -1045,6 +1070,11 @@ impl BundleFacts {
         ))
     }
 
+    /// An authored town compartment in the World containing this map.
+    pub fn has_depot_town(&self, town: u16) -> bool {
+        self.depot_towns.contains(&town)
+    }
+
     /// Authored town binding of this top-level placement in the admitted bundle.
     /// Reach, visibility and current session authority remain dispatch responsibilities.
     pub fn depot_at(&self, pos: TilePos, ordinal: u8) -> Option<u16> {
@@ -1152,24 +1182,6 @@ fn walkable_floor_change(key: &str) -> bool {
     })
 }
 
-/// Nonsolid source appearances on authored transition tiles whose pinned Item
-/// definitions lack collision facts. Crystal 201189f8 reads `unpass` for both
-/// portals and ordinary layers in `src/items/items.cpp:233`.
-const NONSOLID_TRANSITION_LAYERS: &[u16] = &[
-    775, 1055, 1056, 1959, 1979, 2586, 2696, 3112, 3116, 3654, 5022, 5590, 6383, 6717, 7707, 15846,
-    15848, 15851, 15852, 15855, 15856, 17396, 17399, 19773, 22106, 23178, 24069, 25049, 25055,
-    25056, 25057, 25058, 29979, 29980, 36973,
-];
-
-fn nonsolid_transition_layer(entry: &PaletteEntry) -> bool {
-    entry.terrain.is_none()
-        && entry
-            .key
-            .strip_prefix("oteryn:item.tibia.i")
-            .and_then(|id| id.parse::<u16>().ok())
-            .is_some_and(|id| NONSOLID_TRANSITION_LAYERS.binary_search(&id).is_ok())
-}
-
 /// The `border` Terrain records whose catalogue `walkable` fact is not KNOWN true (ascending
 /// Tibia appearance ids; kept equal to `content/world/terrain` by a test): shorelines, cliffs and
 /// other borders that must keep blocking when the bundle states no solidity for them.
@@ -1194,10 +1206,13 @@ const UNWALKABLE_BORDERS: &[u16] = &[
     38734, 38735,
 ];
 
-/// Whether the Item's routed Terrain facts allow passage when Item solidity is absent.
-/// The base tile's ground already decides whether it can be walked on. A border
-/// needs a walkable catalogue entry, and a wall needs an explicit walkable fact.
-fn terrain_allows_item_passage(entry: &PaletteEntry) -> bool {
+/// Whether the bundle routes the Item entry to a Terrain record that does not block by itself:
+/// the compiler routes the World's grounds and borders to Item keys whose production definitions
+/// leave them without a solidity fact. A `ground` never blocks by itself (the base tile's ground
+/// already decides whether the cell can be walked on); a `border` only when the terrain
+/// catalogue proves it walkable (`UNWALKABLE_BORDERS`), so an unwalkable or unknown border, a
+/// wall, any other Terrain kind and every other Item without the fact still block.
+fn terrain_floor(entry: &PaletteEntry) -> bool {
     let Some(terrain) = entry.terrain.as_ref() else {
         return false;
     };
@@ -1208,7 +1223,6 @@ fn terrain_allows_item_passage(entry: &PaletteEntry) -> bool {
                 && palette_appearance(&entry.key)
                     .is_some_and(|id| UNWALKABLE_BORDERS.binary_search(&id).is_err())
         }
-        TerrainKind::Wall => terrain.walkable == Some(true),
         _ => false,
     }
 }
@@ -1241,9 +1255,6 @@ fn palette_facts(
     };
     // Crystal 201189f src/items/items.cpp:233 applies unpass to every layer,
     // including Soulpit's non-wall static decorations and blocked ground.
-    let wall_blocks = entry
-        .terrain
-        .is_some_and(|terrain| terrain.kind == TerrainKind::Wall && terrain.walkable != Some(true));
     let mut solid = entry
         .terrain
         .as_ref()
@@ -1290,17 +1301,10 @@ fn palette_facts(
             );
         facts.pickupable = definition.pickupable;
         solid = definition.solid.unwrap_or_else(|| {
-            // Crystal 201189f8 gives these Library staging bookstands unmove without unpass.
             entry.key != CURSED_CRYSTAL_STAIR
                 && !walkable_floor_change(&entry.key)
-                && !terrain_allows_item_passage(entry)
-                && !nonsolid_transition_layer(entry)
-                && !matches!(
-                    entry.key.as_str(),
-                    "oteryn:item.tibia.i28142"
-                        | "oteryn:item.tibia.i28144"
-                        | "oteryn:item.tibia.i28891"
-                )
+                && !terrain_floor(entry)
+                && !WALKABLE_TRAVERSAL_FIXTURES.contains(&facts.appearance_id)
         });
         let appearance = u32::from(facts.appearance_id);
         let closed = super::door_registry::closed_of(appearance).unwrap_or(appearance);
@@ -1311,7 +1315,7 @@ fn palette_facts(
         family: entry.family,
         id: entry.id,
         facts,
-        solid: solid || wall_blocks,
+        solid,
         door,
     })
 }
@@ -1344,41 +1348,30 @@ fn palette_door(
     let Some(open_key) = door::open_key(key, closed, open) else {
         return PaletteDoor::Sealed;
     };
-    let source_collision_matches = |key: &str, definition: ItemDefinition| {
-        oteryn_world_bundle::crystal_item_collision::for_key(key).is_some_and(|source| {
-            source.door
-                && definition.solid == Some(source.solid)
-                && definition.blocks_projectile == source.blocks_projectile
-        })
-    };
     let (closed_solid, closed_projectile) = super::door_registry::closed_collision(closed);
     if item(key).is_none_or(|definition| {
-        (definition.solid.unwrap_or(true) != closed_solid
-            || definition.blocks_projectile != closed_projectile)
-            && !source_collision_matches(key, definition)
+        definition.solid.unwrap_or(true) != closed_solid
+            || definition.blocks_projectile != closed_projectile
     }) {
         return PaletteDoor::Sealed;
     };
     let Some(definition) = item(&open_key) else {
         return PaletteDoor::Sealed;
     };
-    // Crystal can give an open pose independent projectile collision, or keep it solid.
-    if (definition.solid != Some(false) || definition.blocks_projectile)
-        && !source_collision_matches(&open_key, definition)
-    {
+    // Qualified facts only: an item the profile does not describe reads `solid: None` and
+    // blocks projectiles, and must not pass as a walkable open doorway.
+    if definition.solid != Some(false) || definition.blocks_projectile {
         return PaletteDoor::Sealed;
     }
     let face = |appearance, default_solid| {
         let key = door::open_key(key, closed, appearance)?;
         let definition = item(&key)?;
         let (solid, projectile) = super::door_registry::closed_collision(appearance);
-        if (definition.solid.or(default_solid) != Some(solid)
-            || definition.blocks_projectile != projectile)
-            && !source_collision_matches(&key, definition)
+        if definition.solid.or(default_solid) != Some(solid)
+            || definition.blocks_projectile != projectile
         {
             return None;
         }
-        let projectile = definition.blocks_projectile;
         Some(EntryFacts {
             definition: MapDefinition::Item(definition.reference),
             appearance_id: u16::try_from(appearance).ok()?,
@@ -1428,7 +1421,7 @@ fn palette_door(
             count: 1,
             sub_type: 0,
         },
-        open_solid: definition.solid == Some(true),
+        open_solid: false,
     }
 }
 
@@ -2365,83 +2358,6 @@ mod tests {
             );
         }
         assert!(facts("oteryn:item.tibia.i4408", None, None), "plain item");
-    }
-
-    #[test]
-    fn a_walkable_wall_layer_does_not_block_an_authored_transition() {
-        for (key, family) in [
-            ("oteryn:item.tibia.i11553", Family::Item),
-            ("oteryn:terrain.tibia.i11553", Family::Terrain),
-        ] {
-            let mut facts = BundleFacts::default();
-            for (walkable, solid) in [
-                (Some(true), None),
-                (Some(false), None),
-                (None, None),
-                (Some(true), Some(true)),
-            ] {
-                let entry = PaletteEntry {
-                    key: key.into(),
-                    family,
-                    id: 0,
-                    terrain: Some(oteryn_world_bundle::bundle::Terrain {
-                        kind: TerrainKind::Wall,
-                        walkable,
-                        ground_speed: None,
-                        blocks_projectile: None,
-                    }),
-                };
-                let entry = palette_facts(&entry, &|_| {
-                    Some(ItemDefinition {
-                        reference: NonZeroU32::MIN,
-                        solid,
-                        blocks_projectile: false,
-                        pickupable: false,
-                        door: false,
-                    })
-                })
-                .expect("qualified wall layer");
-                facts.palette.push(entry);
-            }
-            assert!(!facts.blocks(0), "{key}");
-            assert!(facts.blocks(1), "{key}");
-            assert!(facts.blocks(2), "{key}");
-            if family == Family::Item {
-                assert!(facts.blocks(3), "{key}");
-            }
-        }
-    }
-
-    #[test]
-    fn map_transition_layers_use_source_collision_when_the_item_profile_has_none() {
-        for (id, solid, blocked) in [
-            (25056, None, false),
-            (25058, None, false),
-            (29980, None, false),
-            (21743, None, true),
-            (25056, Some(true), true),
-            (25056, Some(false), false),
-            (6383, None, false),
-            (65535, None, true),
-        ] {
-            let entry = PaletteEntry {
-                key: format!("oteryn:item.tibia.i{id}"),
-                family: Family::Item,
-                id: 0,
-                terrain: None,
-            };
-            let facts = palette_facts(&entry, &|_| {
-                Some(ItemDefinition {
-                    reference: NonZeroU32::MIN,
-                    solid,
-                    blocks_projectile: false,
-                    pickupable: false,
-                    door: false,
-                })
-            })
-            .expect("qualified Item");
-            assert_eq!(facts.solid, blocked, "appearance {id}, profile {solid:?}");
-        }
     }
 
     /// The unwalkable-border list equals the terrain catalogue's `border` records whose

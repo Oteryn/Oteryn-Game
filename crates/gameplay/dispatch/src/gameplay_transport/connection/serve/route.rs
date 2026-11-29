@@ -19,23 +19,18 @@ pub(super) async fn step<A: FreshAdmissionAuthority>(
         // refused and nothing moves.
         match decode_step_intent_selected(session.selected_capabilities.as_slice(), command.payload)
         {
-            Err(_) => {
-                operator_event("event=step_rejected_movement kind=MalformedIntent");
-                Dispatch::Step(StepOutcome::rejected(), 0)
-            }
+            Err(_) => Dispatch::Step(StepOutcome::rejected(), 0),
             Ok(direction)
                 if direction.is_diagonal()
                     && !session.selected_capabilities.contains(
                         oteryn_protocol_oteryn::world_spatial::CAPABILITY_DIAGONAL_MOVEMENT_V1,
                     ) =>
             {
-                operator_event("event=step_rejected_movement kind=DiagonalCapability");
                 Dispatch::Step(StepOutcome::rejected(), 0)
             }
             // STEP-PACE-WIRE-1: the receipt is the time left until the pacing clock is due,
             // after the buffered step ran; none when that step did not move.
             Ok(_) if arrived_while_buffered => {
-                operator_event("event=step_blocked cause=walking_exhausted");
                 let now = tokio::time::Instant::now();
                 let left = session
                     .pacer
@@ -121,11 +116,8 @@ where
                 .held
                 .iter()
                 .any(|(frame, _, _)| is_logout_command(frame, session.generation));
-            let mut logout = std::pin::pin!(super::super::super::logout::with_logout_command(
-                session.generation,
-                command.command_id,
-                authority.logout_command(session.admitted, command.command_id),
-            ));
+            let mut logout =
+                std::pin::pin!(authority.logout_command(session.admitted, command.command_id));
             let reply = loop {
                 let reading = !outcome.lost_while_logging_out
                     && session.held.len() < MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP;
@@ -156,11 +148,7 @@ where
                 LogoutReply::Result(result) => Dispatch::Logout(result),
                 // §1.6 unknown outcome: no result; the loss lifecycle reconciles the row.
                 LogoutReply::Unknown => {
-                    return Err(command::disconnect(
-                        command,
-                        "logout_release",
-                        "unknown_release",
-                    ));
+                    return Err(ServeEnd::Disconnected);
                 }
             }
         },

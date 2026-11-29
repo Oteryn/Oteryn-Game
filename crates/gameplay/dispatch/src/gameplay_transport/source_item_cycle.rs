@@ -102,7 +102,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // Keep the population sweep outside any operation. Multi-pass
             // units such as equipment checkpoints scope their own grants.
             {
-                let runtime = self.runtime.lock().await;
+                let mut runtime = self.runtime.lock().await;
+                self.states
+                    .quest_callbacks
+                    .finish_cancelled_ground_uses(&mut runtime);
+                for participants in self
+                    .states
+                    .quest_participant_cleanup
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .drain(..)
+                {
+                    participants.release_if_current(&mut runtime);
+                }
                 if runtime.owner_fence().is_err() {
                     return;
                 }
@@ -388,7 +400,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         stage("owner_sql_committed");
         // Only a real SQL COMMIT sets this physical owner's readiness. Tile
         // reads still inspect current custody; this never restores moved items.
-        self.states.loop_ground.invalidate();
         states.source_map_initialized = Some(binding);
         true
     }

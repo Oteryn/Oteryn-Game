@@ -46,9 +46,7 @@ pub(super) async fn test_use_frame(
         return None;
     }
     let actor = admitted.runtime_actor?;
-    match routing::use_item::route(owner, actor, admitted, command, items, &mut None, &None)
-        .await
-        .ok()?
+    match routing::use_item::route(owner, actor, admitted, command, items, &mut None, &None).await?
     {
         routing::Dispatch::Use(outcome) => Some(outcome),
         _ => None,
@@ -58,12 +56,9 @@ pub(super) async fn test_use_frame(
 mod serve;
 use crate::combat_pickup::GroundPickupError;
 use routing::Dispatch;
-use serve::serve_admitted_actor;
 #[cfg(test)]
-pub(in crate::gameplay_transport) use serve::{
-    ItemUseContention, regression_item_use_with_busy_holder, regression_routed_step,
-    regression_world_use_with_busy_holder,
-};
+pub(in crate::gameplay_transport) use serve::regression_routed_step;
+use serve::serve_admitted_actor;
 #[path = "newhaven_travel_transport.rs"]
 mod newhaven_travel_transport;
 #[path = "server_save_countdown_transport.rs"]
@@ -604,9 +599,8 @@ pub enum AccountAchievementsReply {
     /// `PAYLOAD_LIMIT_EXCEEDED` for a reply over its bounds, `ACCOUNT_DATA_INTEGRITY` for a fact
     /// under a key the catalogue lacks.
     Terminal(FoundationProtocolError),
-    /// The account read could not complete. The existing wire has no storage-unavailable status.
-    Unavailable,
-    /// No controller, an authority refusal, a malformed query or row: `REJECTED`, no rows or code.
+    /// No controller, a malformed query, unreadable storage or a malformed row: `REJECTED`, no
+    /// rows, no code.
     Rejected,
 }
 
@@ -796,6 +790,21 @@ impl Liveness {
         self.last_sent = next;
         self.awaiting = Some(next);
         Ok(next)
+    }
+
+    fn ack_applied<A: FreshAdmissionAuthority>(
+        &mut self,
+        authority: &A,
+        admitted: &AdmittedSession,
+        ack: oteryn_protocol_oteryn::LivenessAckView,
+    ) -> Result<(), FoundationProtocolError> {
+        self.ack(ack.probe_id)?;
+        if let Some(applied) = ack.last_applied_server_sequence
+            && applied <= admitted.continuity.server_sequence
+        {
+            authority.npc_replies_acknowledged(admitted.game_session_id, applied);
+        }
+        Ok(())
     }
 
     /// An ack of a probe never sent is a protocol violation.
@@ -1300,8 +1309,7 @@ where
 {
     #[cfg(test)]
     super::monk_save::postgres_tests::maintain_authority_ready(authority).await;
-    let serving = Box::pin(serve_admitted_actor(stream, admitted, authority, policy));
-    let end = crate::durability::with_holder_session(serving).await;
+    let end = Box::pin(serve_admitted_actor(stream, admitted, authority, policy)).await;
     let ended = match end {
         ConnectionEnd::AdmittedThenClosed(current, _)
         | ConnectionEnd::AdmittedThenDisconnected(current)
@@ -1413,15 +1421,26 @@ fn item_view_delta(
     delta: &ItemViewDelta,
 ) -> Option<(u64, Vec<u8>)> {
     let delta_sequence = sequence.checked_add(1)?;
-    let frame = encode_state_delta(
-        generation,
-        delta_sequence,
-        delta.domain_id,
-        delta.from,
-        delta.to,
-        delta.delta_type,
-        &delta.payload,
-    )
+    let frame = if delta.npc_purchase_command_ids.is_empty() {
+        encode_state_delta(
+            generation,
+            delta_sequence,
+            delta.domain_id,
+            delta.from,
+            delta.to,
+            delta.delta_type,
+            &delta.payload,
+        )
+    } else {
+        oteryn_protocol_oteryn::encode_npc_purchase_inventory_delta(
+            generation,
+            delta_sequence,
+            delta.from,
+            delta.to,
+            &delta.payload,
+            &delta.npc_purchase_command_ids,
+        )
+    }
     .ok()?;
     Some((delta_sequence, frame))
 }
@@ -1470,27 +1489,13 @@ async fn world_map_frames<A: FreshAdmissionAuthority>(
     view: &mut SessionMapView,
     items: &mut SessionItemView,
 ) -> Option<Option<(u64, Vec<Vec<u8>>)>> {
-    let update = authority
-        .observe_world_map(actor, view, items)
-        .await?
-        .ok()?;
-    match update {
-        None => Some(None),
-        Some(update) => encode_world_map_frames(generation, sequence, update).map(Some),
-    }
-}
-
-fn encode_world_map_frames(
-    generation: u64,
-    sequence: u64,
-    update: MapUpdate,
-) -> Option<(u64, Vec<Vec<u8>>)> {
-    match update {
-        MapUpdate::Delta(delta) => {
+    match authority.observe_world_map(actor, view, items).await? {
+        Ok(None) => Some(None),
+        Ok(Some(MapUpdate::Delta(delta))) => {
             let (sequence, frame) = item_view_delta(generation, sequence, &delta)?;
-            Some((sequence, vec![frame]))
+            Some(Some((sequence, vec![frame])))
         }
-        MapUpdate::Snapshot(snapshot) => {
+        Ok(Some(MapUpdate::Snapshot(snapshot))) => {
             // Admission reserves snapshot ID 1. Sequence boundaries also identify the
             // existing scope-barrier snapshots, so reserve at least boundary 2 here.
             let target = sequence.checked_add(1)?.max(2);
@@ -1506,8 +1511,9 @@ fn encode_world_map_frames(
                 }],
             )
             .ok()?;
-            Some((target, frames))
+            Some(Some((target, frames)))
         }
+        Err(_) => None,
     }
 }
 
@@ -1679,7 +1685,7 @@ async fn close_admitted<S: AsyncWrite + Unpin>(
 /// prepared or sent reports `SESSION_JOIN_UNAVAILABLE` once before the transport closes, at
 /// `generation` (0 before the client was told it was admitted). A slow or failed write changes
 /// nothing: the end stays the same.
-pub(super) async fn send_join_unavailable<S: AsyncWrite + Unpin>(stream: &mut S, generation: u64) {
+async fn send_join_unavailable<S: AsyncWrite + Unpin>(stream: &mut S, generation: u64) {
     let _ = tokio::time::timeout(
         ADMISSION_REFUSAL_WRITE_BOUND,
         send_error(

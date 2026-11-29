@@ -14,6 +14,22 @@ use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 
 use std::collections::BTreeMap;
 
+pub(super) async fn use_with_commit_probe<T>(
+    use_object: impl Future<Output = TestResult<T>>,
+    pause: &(tokio::sync::Notify, tokio::sync::Notify),
+    inspect: impl FnOnce(),
+) -> TestResult<T> {
+    let observer = async {
+        tokio::time::timeout(std::time::Duration::from_secs(5), pause.0.notified()).await?;
+        inspect();
+        pause.1.notify_one();
+        Ok(())
+    };
+    // A missed arrival deadline cancels the USE that would otherwise wait for release.
+    let (used, ()) = tokio::try_join!(use_object, observer)?;
+    Ok(used)
+}
+
 pub(super) fn callback(name: &str) -> TestResult<Callback> {
     // The Stampede entry is an authored binding of the content catalogue.
     if name == "m01b/asura-palace/s1/entry" || name == super::m01c_stampede_entry_fixtures::CALLBACK {
@@ -1159,40 +1175,6 @@ pub(super) async fn wire(
     kind: u32,
     payload: Vec<u8>,
 ) -> TestResult<Vec<u8>> {
-    wire_with_achievement_status(owner, admitted, id, kind, payload, None).await
-}
-
-pub(super) async fn wire_with_achievement_status(
-    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &mut AdmittedSession,
-    id: u64,
-    kind: u32,
-    payload: Vec<u8>,
-    expected: Option<&'static str>,
-) -> TestResult<Vec<u8>> {
-    wire_exchange(owner, admitted, id, kind, payload, false, expected).await
-}
-
-pub(super) async fn wire_followed_by_command(
-    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &mut AdmittedSession,
-    id: u64,
-    kind: u32,
-    payload: Vec<u8>,
-) -> TestResult<Vec<u8>> {
-    wire_exchange(owner, admitted, id, kind, payload, true, None).await
-}
-
-async fn wire_exchange(
-    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &mut AdmittedSession,
-    id: u64,
-    kind: u32,
-    payload: Vec<u8>,
-    follow_up: bool,
-    expected: Option<&'static str>,
-) -> TestResult<Vec<u8>> {
-    use oteryn_protocol_oteryn::tutorial_notices::{STATE_DOMAIN_TUTORIAL_NOTICES, TutorialNotice, decode_tutorial_notice};
     use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let frame = oteryn_protocol_oteryn::encode_client_command(
@@ -1205,7 +1187,6 @@ async fn wire_exchange(
     )
     .map_err(debug)?;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
-    let generation = admitted.continuity.connection_generation;
     client
         .write_all(&u32::try_from(frame.len())?.to_be_bytes())
         .await?;
@@ -1214,8 +1195,6 @@ async fn wire_exchange(
     // before the result correctly disconnects a real client before the queued step runs.
     let receiving = async move {
         let mut result = None;
-        let mut status_seen = false;
-        let mut follow_up_received = false;
         loop {
             let mut prefix = [0; 4];
             match client.read_exact(&mut prefix).await {
@@ -1229,50 +1208,10 @@ async fn wire_exchange(
             if envelope.message_type() == MessageType::CommandResult {
                 let command = oteryn_protocol_oteryn::decode_command_result(envelope.payload())
                     .map_err(debug)?;
-                if result.is_some() {
-                    assert!(follow_up);
-                    assert_eq!(command.command_id, id + 1);
-                    assert_eq!(command.status, oteryn_protocol_oteryn::CommandStatus::Rejected);
-                    follow_up_received = true;
-                    client.shutdown().await?;
-                    continue;
-                }
                 assert_eq!(command.command_id, id);
                 result = Some(command.payload.to_vec());
-                if follow_up {
-                    let next = oteryn_protocol_oteryn::encode_client_command(
-                        generation,
-                        &oteryn_protocol_oteryn::ClientCommandValue {
-                            command_id: id + 1,
-                            command_type: u32::MAX,
-                            payload: &[],
-                        },
-                    )
-                    .map_err(debug)?;
-                    crate::gameplay_transport::tcp_tls::write_frame(&mut client, &next).await?;
-                } else {
-                    client.shutdown().await?;
-                }
-            } else if let Some(expected) = expected
-                && result.is_some()
-                && envelope.message_type() == MessageType::StateDelta
-            {
-                let delta = oteryn_protocol_oteryn::decode_state_delta(envelope.payload())
-                    .map_err(debug)?;
-                if delta.domain_id == STATE_DOMAIN_TUTORIAL_NOTICES
-                    && let TutorialNotice::StatusText(text) =
-                        decode_tutorial_notice(delta.payload).map_err(debug)?
-                    && text.starts_with("Congratulations! You earned the achievement ")
-                {
-                    assert!(!status_seen, "the award emits one status line");
-                    assert_eq!(text, expected);
-                    status_seen = true;
-                }
+                client.shutdown().await?;
             }
-        }
-        assert!(expected.is_none() || status_seen, "achievement status was not delivered");
-        if follow_up && !follow_up_received {
-            return Err("connection ended before the follow-up command result".into());
         }
         result.ok_or_else(|| "no command result".into())
     };

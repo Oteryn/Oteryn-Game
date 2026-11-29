@@ -57,7 +57,6 @@ pub(in crate::gameplay_transport) use familiar_cast::{
 mod familiar_defense;
 #[path = "field_step_ingress.rs"]
 mod field_step_ingress;
-pub(super) use field_step_ingress::destination as field_step_destination;
 #[path = "native_combat_cast.rs"]
 pub(in crate::gameplay_transport) mod native_combat_cast;
 #[path = "parameter_cast.rs"]
@@ -71,7 +70,10 @@ mod world_item_cast;
 pub(in crate::gameplay_transport) use native_combat_cast::ordinary_combat::due_chain_presentations as prepare_ordinary_due_presentations;
 pub(in crate::gameplay_transport) use native_combat_cast::ordinary_combat::prepare_due as prepare_ordinary_due_from_owners;
 pub(in crate::gameplay_transport) use native_combat_cast::{
-    NativeCastDispatch, replay_with_rune, rune_item_cast::current_revision as current_rune_revision,
+    NativeCastDispatch, replay_with_rune,
+    rune_item_cast::{
+        current_revision as current_rune_revision, source_context as rune_source_context,
+    },
 };
 #[path = "spell_periodic.rs"]
 mod spell_periodic;
@@ -130,6 +132,7 @@ pub struct ChannelSpellStates {
         oteryn_gameplay_domain::domain::hireling::food::GourmetConditions,
         u64,
     )>,
+    pub(super) pending_house_clues: Vec<super::house_item_use::PendingHouseClue>,
     pub(in crate::gameplay_transport) pending_item_effects:
         Vec<super::novelty_item_use::PendingItemEffect>,
     pub(in crate::gameplay_transport) pending_gourmet: Vec<super::item_use::gourmet::PendingUse>,
@@ -342,6 +345,7 @@ impl Default for ChannelSpellStates {
             native_self_heal_content: None,
             enchanting_pending: Vec::new(),
             gourmet_checkpoints: Vec::new(),
+            pending_house_clues: Vec::new(),
             pending_item_effects: Vec::new(),
             pending_gourmet: Vec::new(),
             pending_hireling_lamps: Vec::new(),
@@ -714,6 +718,11 @@ impl ChannelSpellStates {
                 || runtime
                     .house_player_control_facts(pending.actor, pending.session)
                     .is_ok()
+        });
+        self.pending_house_clues.retain(|pending| {
+            runtime
+                .house_player_control_facts(pending.actor, pending.command.game_session_id())
+                .is_ok()
         });
         self.pending_item_effects.retain(|pending| {
             let session = pending.request.command.game_session_id();
@@ -1145,24 +1154,10 @@ impl ChannelSpellStates {
         occurrence: PlayerDeathOccurrence,
         now: SemanticTimeMicros,
     ) -> Option<(u64, ActorVitals)> {
-        self.respawn_with_level(runtime, actor, game_session_id, occurrence, now, None)
-    }
-
-    pub(super) fn respawn_with_level(
-        &mut self,
-        runtime: &ChannelRuntimeV1,
-        actor: ExactActorRef,
-        game_session_id: GameSessionId,
-        occurrence: PlayerDeathOccurrence,
-        now: SemanticTimeMicros,
-        level: Option<crate::spell::cast::CharacterCastFacts>,
-    ) -> Option<(u64, ActorVitals)> {
         let death = self.deaths.iter().position(|(dead, session, death)| {
             *dead == actor && *session == game_session_id && death.occurrence == occurrence
         })?;
-        let next = self
-            .get(runtime, actor, game_session_id)?
-            .respawned_with_level(now, level)?;
+        let next = self.get(runtime, actor, game_session_id)?.respawned(now)?;
         let vitals = (next.revision(), next.vitals());
         if !self.commit(runtime, actor, game_session_id, next) {
             return None;
@@ -1400,6 +1395,27 @@ impl ChannelSpellStates {
             false,
             public_cause,
         )
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "routing reuses native movement preflight without granting movement or Item authority"
+    )]
+    pub(super) fn cloak_blood_ingress_needed(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        cells: &crate::content::NativeEntryMovementCells,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        origin: crate::foundation::MovementPositionSnapshot,
+        direction: crate::movement::CardinalStep,
+        blocking: &dyn crate::map::floor::CellBlocker,
+    ) -> bool {
+        !self.cloak_blood_cells.is_empty()
+            && field_step_ingress::destination(
+                runtime, cells, actor, session, origin, direction, blocking,
+            )
+            .is_ok_and(|p| self.cloak_blood_cells.contains(&(p.x, p.y, p.floor)))
     }
 
     /// Crystal's blood MoveEvent uses addHealth with ENERGY and a null attacker.
@@ -3264,7 +3280,7 @@ impl ChannelSpellStates {
         proof: Option<crate::movement::source_floor_change::SourceStepProof<'_>>,
         contact: Option<NonPlayerFieldContact>,
     ) -> actor_movement::StepInChannel {
-        if self.is_dead(actor) {
+        if self.has_pending_spell_commit(actor, session) || self.is_dead(actor) {
             return Err(crate::movement::MovementError::NotQualified);
         }
         let Some(contact) = contact else {

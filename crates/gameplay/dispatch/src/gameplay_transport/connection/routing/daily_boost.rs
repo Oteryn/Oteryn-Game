@@ -7,8 +7,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     authority: &A,
     admitted: &AdmittedSession,
     command: ClientCommandView<'_>,
-) -> Dispatch {
-    match authority
+) -> Option<Dispatch> {
+    Some(
+        match authority
             .daily_boost_command(
                 *admitted,
                 command.command_id,
@@ -25,9 +26,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
             ),
             DailyBoostReply::Rejected => Dispatch::Unregistered,
-            DailyBoostReply::Unavailable => Dispatch::Reply(
-                crate::foundation::CommandStatus::Rejected,
-                Vec::new(),
-            ),
-        }
+            DailyBoostReply::Unavailable => return None,
+        },
+    )
 }

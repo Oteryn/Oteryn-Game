@@ -8,7 +8,7 @@ use crate::content::native_gameplay::NativeGameplayState;
 use crate::content::{ProjectV2RangedWeapon, ReferenceItemField, ReferenceWeaponType};
 use crate::domain::equipment_policy_abi::{EquipmentBaseVocation, EquipmentPolicyLookup};
 use crate::durability::character_build::DurableBuildState;
-use crate::durability::character_equipment::{CombatMode, EquipmentSnapshot, EquippedItem};
+use crate::durability::character_equipment::{EquipmentSnapshot, EquippedItem};
 use crate::foundation::{ExactActorRef, GameSessionId};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -76,6 +76,7 @@ pub enum OwnedFactsError {
     UnavailableWheel,
     UnavailableEquipment,
     UnknownItemPolicy,
+    UnknownCombatMode,
 }
 impl OwnedCastFacts {
     pub fn current_black_skull(&self, now: u64) -> Option<&CurrentProjection<bool>> {
@@ -197,17 +198,6 @@ impl OwnedCastFacts {
             .as_ref()
             .filter(|p| p.current(&self.binding, now))
             .map(|p| p.value)
-    }
-    pub fn elemental_stance_for_cast(
-        &self,
-        now: u64,
-    ) -> Result<super::native_combat::ElementalStance, OwnedFactsError> {
-        match &self.access.elemental_stance {
-            Some(projection) if projection.current(&self.binding, now) => Ok(projection.value),
-            Some(_) => Err(OwnedFactsError::StaleBinding),
-            // Crystal 201189f8 energy_beam.lua:46–53 uses the base element until a stance is set.
-            None => Ok(super::native_combat::ElementalStance::None),
-        }
     }
     pub fn has_current_wheel(&self, now: u64) -> bool {
         self.access
@@ -439,10 +429,8 @@ impl OwnedCastFacts {
         let mut shield = None;
         // Source-defined first shield is left hand then right. The snapshot is the actual owner.
         for slot in [6_u8, 5] {
-            let reads_weapon = needs_attack && slot == 5;
-            let reads_shield = spell.needs_shield && shield.is_none();
-            if !reads_weapon && !reads_shield {
-                continue;
+            if !needs_attack && !spell.needs_shield {
+                break;
             }
             if let Some(item) = self.equipment.items.iter().find(|i| i.slot == slot) {
                 let policy = content
@@ -451,16 +439,19 @@ impl OwnedCastFacts {
                         &item.definition.revision_ref,
                     )
                     .ok_or(OwnedFactsError::UnknownItemPolicy)?;
-                let weapon = match &policy.record().semantics.weapon {
-                    ReferenceItemField::Known(weapon) => weapon,
-                    ReferenceItemField::NotApplicable => continue,
-                    _ => return Err(OwnedFactsError::UnavailableEquipment),
+                if slot == 6
+                    && policy.record().semantics.weapon == ReferenceItemField::NotApplicable
+                {
+                    continue;
+                }
+                let ReferenceItemField::Known(weapon) = &policy.record().semantics.weapon else {
+                    return Err(OwnedFactsError::UnavailableEquipment);
                 };
                 let ReferenceItemField::Known(kind) = weapon.weapon_type else {
                     return Err(OwnedFactsError::UnavailableEquipment);
                 };
                 if kind == ReferenceWeaponType::Shield {
-                    if reads_shield {
+                    if shield.is_none() {
                         let ReferenceItemField::Known(defense) = weapon.defense else {
                             return Err(OwnedFactsError::UnavailableEquipment);
                         };
@@ -469,7 +460,7 @@ impl OwnedCastFacts {
                                 .map_err(|_| OwnedFactsError::UnavailableEquipment)?,
                         );
                     }
-                } else if reads_weapon {
+                } else if slot == 5 {
                     let skill = match kind {
                         ReferenceWeaponType::Fist => Some(0),
                         ReferenceWeaponType::Club => Some(1),
@@ -512,7 +503,7 @@ impl OwnedCastFacts {
                             if needs_attack {
                                 self.equipment
                                     .combat_mode
-                                    .unwrap_or(CombatMode::Attack)
+                                    .ok_or(OwnedFactsError::UnknownCombatMode)?
                                     .attack_factor()
                             } else {
                                 0.0
@@ -523,15 +514,13 @@ impl OwnedCastFacts {
                 }
             }
         }
-        // Initial casts admit equipment in source order with the other cast rules.
-        // An already accepted callback has no admission phase to check required inputs.
-        if !require_cast_access
-            && ((spell.needs_weapon && attack.is_none())
-                || (spell.needs_shield && shield.is_none()))
-        {
+        if spell.needs_weapon && attack.is_none() {
             return Err(OwnedFactsError::UnavailableEquipment);
         }
-        // Crystal initializes the callback with attack 7 and factor 0 when no weapon supplies skill damage.
+        if spell.needs_shield && shield.is_none() {
+            return Err(OwnedFactsError::UnavailableEquipment);
+        }
+        // Crystal COMBAT_FORMULA_SKILL initializes these inputs before looking up the weapon.
         let unarmed_attack = if skill_formula { 7 } else { 0 };
         let (attack_skill, attack_value, attack_factor, melee_weapon) =
             attack.unwrap_or((0, unarmed_attack, 0.0, false));

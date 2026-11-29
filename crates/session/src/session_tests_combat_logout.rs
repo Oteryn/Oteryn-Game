@@ -206,7 +206,6 @@ fn attack_intents_are_refused_before_sending_when_capability_17_is_not_selected(
 async fn logout_server(
     mut stream: DuplexStream,
     results: Vec<(CommandStatus, Option<LogoutResult>)>,
-    trailing: bool,
 ) -> Result<(), BoxError> {
     read_frame(&mut stream).await?;
     write_frame(
@@ -262,9 +261,6 @@ async fn logout_server(
         )
         .await?;
     }
-    if trailing {
-        write_frame(&mut stream, b"unexpected after logout").await?;
-    }
     Ok(())
 }
 
@@ -278,7 +274,7 @@ async fn logout_session(
     BoxError,
 > {
     let (client, server) = tokio::io::duplex(64 * 1024);
-    let server = tokio::spawn(logout_server(server, results, false));
+    let server = tokio::spawn(logout_server(server, results));
     let mut admission = admission()?;
     admission.supported_capabilities = &[logout::CAPABILITY_LOGOUT_V1];
     Ok((Session::admit(client, admission).await?, server))
@@ -364,33 +360,6 @@ fn a_logout_is_refused_before_sending_when_capability_21_is_not_selected() -> Re
             Err(SessionError::CapabilityNotSelected { capability: 21 })
         ));
         assert_eq!(session.next_command_id(), 7);
-        Ok(())
-    })?
-}
-
-#[test]
-fn accepted_logout_requires_eof_without_trailing_application_bytes() -> Result<(), BoxError> {
-    block_on(async {
-        for trailing in [false, true] {
-            let (client, server) = tokio::io::duplex(64 * 1024);
-            let server = tokio::spawn(logout_server(
-                server,
-                vec![(CommandStatus::Accepted, Some(LogoutResult::Accepted))],
-                trailing,
-            ));
-            let mut request = admission()?;
-            request.supported_capabilities = &[logout::CAPABILITY_LOGOUT_V1];
-            let mut session = Session::admit(client, request).await?;
-            let outcome = session.logout().await?;
-            let drained = session.drain_through_logout(outcome).await;
-            if trailing {
-                assert!(matches!(drained, Err(SessionError::Io(error))
-                    if error.kind() == std::io::ErrorKind::InvalidData));
-            } else {
-                drained?;
-            }
-            server.await??;
-        }
         Ok(())
     })?
 }

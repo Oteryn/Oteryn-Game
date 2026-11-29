@@ -17,7 +17,11 @@ where
         authority.cast_refresh(session.admitted).await;
     }
     let changed = authority
-        .tick_vitals(session.actor, session.admitted.game_session_id)
+        .tick_vitals(
+            session.actor,
+            session.admitted.game_session_id,
+            &session.admitted.continuity,
+        )
         .await;
     if let Some(catalog) = &mut session.spell_catalog {
         catalog
@@ -45,6 +49,14 @@ where
     else {
         return Ok(());
     };
+    // The tick can capture lethal vitals before the activity owner retires the
+    // actor. Recheck after the other awaited work, including for the fallback.
+    if !authority
+        .vitals_publication_current(session.actor, session.admitted)
+        .await
+    {
+        return Ok(());
+    }
     let Some((delta_sequence, delta)) = vitals_delta(
         session.generation,
         session.sequence,
@@ -462,58 +474,6 @@ where
         let now = tokio::time::Instant::now();
         session.chase_due = Some(session.pacer.wait_until(now).unwrap_or(now));
     }
-    publish_combat(stream, authority, session, state, true).await
-}
-
-pub(super) async fn publish_combat<S, A>(
-    stream: &mut S,
-    authority: &A,
-    session: &mut ServeState,
-    state: ActorCombatState,
-    synchronize_target_loss: bool,
-) -> Result<(), ServeEnd>
-where
-    S: AsyncRead + AsyncWrite + Unpin,
-    A: FreshAdmissionAuthority,
-{
-    // The attack owner can clear a dead target while the spatial view holds
-    // that incarnation for its committed corpse. Refresh the view first and
-    // retry on the next combat tick if the death is still held or the view is busy.
-    if synchronize_target_loss
-        && state.target.is_none()
-        && let Some(previous) = session
-            .admitted
-            .continuity
-            .combat
-            .sent
-            .and_then(|sent| sent.target)
-        && session
-            .visibility
-            .as_ref()
-            .is_some_and(|view| view.shows_creature(previous))
-    {
-        let mut step = "entity_names";
-        let observation = crate::durability::DurabilityRoot::with_background_holder(
-            authority.background_operation(Box::pin(spatial_entities(
-                stream,
-                authority,
-                session,
-                &mut step,
-                Some(previous),
-            ))),
-        )
-        .await;
-        match observation {
-            Ok(false) => {}
-            Ok(true) | Err(ObservationError::HolderBusy | ObservationError::RespawnPending) => {
-                return Ok(());
-            }
-            Err(ObservationError::Unavailable) => {
-                operator_event(&format!("event=visibility_refresh_refused step={step}"));
-                return Err(ServeEnd::Disconnected);
-            }
-        }
-    }
     let Some(change) =
         session
             .admitted
@@ -599,7 +559,26 @@ where
     let Some(observation) = outcome.moved_to else {
         return Ok(());
     };
-    effects::movement(stream, authority, session, observation).await?;
+    if moved_step_frames(
+        stream,
+        authority,
+        session.actor,
+        &mut session.admitted,
+        session.visibility.as_mut(),
+        session.item_view.as_mut(),
+        session.container_views.as_mut(),
+        session.world_map.as_mut(),
+        session.generation,
+        &mut session.sequence,
+        &mut session.revision,
+        &mut session.appearances,
+        observation,
+    )
+    .await
+    .is_none()
+    {
+        return Err(ServeEnd::Disconnected);
+    }
     let now = tokio::time::Instant::now();
     session.chase_due = Some(session.pacer.wait_until(now).unwrap_or(now));
     Ok(())
@@ -614,26 +593,16 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
-    if let Some(published) = session.legacy_spatial {
-        if let Some(current) = authority.observe(session.actor).await
-            && current != published
-        {
-            effects::movement(stream, authority, session, current).await?;
-        }
-        return Ok(());
-    }
     let mut step = "sounds";
     let result =
         crate::durability::DurabilityRoot::with_background_holder(authority.background_operation(
             Box::pin(visibility_inner(stream, authority, session, &mut step)),
         ))
         .await;
-    let Err(error) = result else {
-        return Ok(());
-    };
-    if matches!(&error, ServeEnd::Disconnected) && step == "world_map" {
-        // A return can retire the source during its map read. Release the
-        // background grant before settling the exact pending successor.
+    // A return can retire the source during its map read. Release the
+    // background grant before settling that handoff and let the serve loop
+    // write the barrier for the exact pending successor.
+    if matches!(&result, Err(ServeEnd::Disconnected)) && step == "world_map" {
         let source = session.admitted;
         if Box::pin(authority.settle_activity_connection(source))
             .await
@@ -645,12 +614,11 @@ where
         {
             return Ok(());
         }
-        // Keep the published cursor and retry the optional map next tick.
-        operator_event(&format!("event=visibility_refresh_refused step={step}"));
-        return Ok(());
     }
-    operator_event(&format!("event=visibility_refresh_refused step={step}"));
-    Err(error)
+    if result.is_err() {
+        operator_event(&format!("event=visibility_refresh_refused step={step}"));
+    }
+    result
 }
 
 async fn visibility_inner<S, A>(
@@ -735,11 +703,40 @@ where
         }
     }
     // VIS-3: entities that moved, entered or left without this actor's step.
-    if session.visibility.is_none() {
+    let Some(view) = session.visibility.as_mut() else {
         return Ok(());
-    }
-    match spatial_entities(stream, authority, session, step, None).await {
-        Ok(_) => {
+    };
+    *step = "entity_names";
+    let projection = match Box::pin(crate::gameplay_transport::entity_names::observe_result(
+        authority,
+        session.actor,
+        session.admitted.continuity.selected_capabilities,
+    ))
+    .await
+    {
+        Ok(channel) => {
+            *step = "appearances";
+            Box::pin(session.appearances.refresh_result(
+                stream,
+                authority,
+                session.actor,
+                &mut session.admitted,
+                view,
+                &channel,
+                session.item_view.as_mut(),
+                (session.sequence, session.revision),
+                false,
+            ))
+            .await
+        }
+        Err(AdmissionRefusal::Unavailable) => Err(ObservationError::HolderBusy),
+        Err(_) => return Err(ServeEnd::Disconnected),
+    };
+    match projection {
+        Ok((to_sequence, to_revision)) => {
+            session.sequence = to_sequence;
+            session.revision = to_revision;
+            session.admitted.continuity.spatial_revision = session.revision;
             *step = "party_skull";
             party_skull::refresh(stream, authority, session).await?;
             inventory_capacity::refresh(stream, authority, session).await?;
@@ -749,18 +746,21 @@ where
             if let (Some(view), Some(items)) =
                 (session.world_map.as_mut(), session.item_view.as_mut())
             {
-                let Some(Ok(observed)) = authority
-                    .observe_world_map(session.actor, view, items)
-                    .await
-                else {
+                let update = world_map_frames(
+                    authority,
+                    session.actor,
+                    session.generation,
+                    session.sequence,
+                    view,
+                    items,
+                )
+                .await;
+                session.admitted.continuity.item_view = items.continuity();
+                let Some(update) = update else {
                     return Err(ServeEnd::Disconnected);
                 };
-                session.admitted.continuity.item_view = items.continuity();
-                if let Some(update) = observed {
+                if let Some((next_sequence, frames)) = update {
                     *step = "world_map_write";
-                    let (next_sequence, frames) =
-                        encode_world_map_frames(session.generation, session.sequence, update)
-                            .ok_or(ServeEnd::Disconnected)?;
                     session.sequence = next_sequence;
                     session.admitted.continuity.server_sequence = session.sequence;
                     session.admitted.continuity.world_map_revision = view.revision();
@@ -832,72 +832,6 @@ where
     }
     Ok(())
 }
-async fn spatial_entities<S, A>(
-    stream: &mut S,
-    authority: &A,
-    session: &mut ServeState,
-    step: &mut &'static str,
-    cleared_target: Option<WireEntityRef>,
-) -> Result<bool, ObservationError>
-where
-    S: AsyncRead + AsyncWrite + Unpin,
-    A: FreshAdmissionAuthority,
-{
-    // VIS-3: entities that moved, entered or left without this actor's step.
-    let Some(view) = session.visibility.as_mut() else {
-        return Ok(false);
-    };
-    *step = "entity_names";
-    let mut channel = Box::pin(crate::gameplay_transport::entity_names::observe_result(
-        authority,
-        session.actor,
-        session.admitted.continuity.selected_capabilities,
-    ))
-    .await;
-    if matches!(channel, Err(AdmissionRefusal::Unavailable)) {
-        // Movement committed by another actor's command still belongs on this
-        // connection. The published names suffice for already introduced actors.
-        channel = Box::pin(
-            crate::gameplay_transport::entity_names::observe_with_published_names(
-                authority,
-                session.actor,
-                session.admitted.continuity.selected_capabilities,
-                view,
-            ),
-        )
-        .await;
-    }
-    let channel = match channel {
-        Ok(channel) => channel,
-        Err(AdmissionRefusal::Unavailable) => return Err(ObservationError::HolderBusy),
-        Err(_) => return Err(ObservationError::Unavailable),
-    };
-    let pending_target = cleared_target.filter(|target| {
-        channel.entities.iter().any(|entry| {
-            entry.kind == VisibleKind::PendingDeath
-                && entry.identity == target.identity
-                && entry.generation == target.generation
-        })
-    });
-    *step = "appearances";
-    let (to_sequence, to_revision) = Box::pin(session.appearances.refresh_result(
-        stream,
-        authority,
-        session.actor,
-        &mut session.admitted,
-        view,
-        &channel,
-        session.item_view.as_mut(),
-        (session.sequence, session.revision),
-        false,
-    ))
-    .await?;
-    session.sequence = to_sequence;
-    session.revision = to_revision;
-    session.admitted.continuity.spatial_revision = to_revision;
-    Ok(pending_target.is_some_and(|target| view.shows_creature(target)))
-}
-
 pub(super) async fn sounds<S, A>(
     stream: &mut S,
     authority: &A,

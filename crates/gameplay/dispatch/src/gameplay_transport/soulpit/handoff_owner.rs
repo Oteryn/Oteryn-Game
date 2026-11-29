@@ -4,7 +4,8 @@ use super::super::connection::AdmissionRefusal;
 use super::super::connection::{ConnectionIdentifiers, UseOutcome};
 use super::super::native_activity::NativeActivityOutcome;
 use super::super::{AdmissionRetryBudget, ComposedFreshAdmission, SecureIdentifiers};
-use super::{SoulpitEntryIntent, outcome, runtime::SoulpitRuntimeError};
+use super::{SoulpitEntryIntent, outcome};
+use crate::durability::DurabilityError;
 use crate::durability::activity_handoff::{
     ActivityContentPin, ActivityEnterRequest, ActivityHandoffOwner, ActivityParticipant,
     ActivityReturnReason,
@@ -13,10 +14,8 @@ use crate::durability::character_last_position::LastPositionCell;
 use crate::durability::soulpit::{
     SOULPIT_ACTIVITY_KEY, SoulpitEntryRequest, SoulpitParticipantFact,
 };
-use crate::durability::{DurabilityError, SqlxFailureClass, soulpit::SoulpitWriteError};
 use crate::foundation::{
-    CommandId, CommandRef, ExactActorRef, GameSessionId, MovementLocalPosition, NodeId,
-    RuntimeScopeRefV1,
+    CommandId, CommandRef, ExactActorRef, GameSessionId, MovementLocalPosition,
 };
 use oteryn_gameplay_domain::domain::soulpit::{self, EXIT_POSITION};
 use oteryn_protocol_oteryn::world_object::UseDisposition;
@@ -38,6 +37,20 @@ pub(super) async fn read_with_budget<T>(
         .retry_unavailable(async || read().await.map_err(classify_read))
         .await
         .map_err(|_| ())
+}
+
+fn owner_read<T>(read: Result<T, DurabilityError>) -> Result<Option<T>, ()> {
+    match read {
+        Ok(value) => Ok(Some(value)),
+        // These two callers only read current Soulpit bindings/members. A bounded
+        // read failing to acquire its locks does not prove the Channel was lost.
+        Err(
+            DurabilityError::RootUnavailable
+            | DurabilityError::RootPassDeadlineExceeded
+            | DurabilityError::Database(crate::durability::SqlxFailureClass::RetryableStatement),
+        ) => Ok(None),
+        Err(_) => Err(()),
+    }
 }
 
 pub(super) const READ_RETRY_MICROS: u64 = 10_000;
@@ -77,137 +90,6 @@ impl SoulpitWake {
     }
 }
 
-#[derive(Debug)]
-pub(in crate::gameplay_transport) struct SoulpitOwnerPassFailure {
-    pub(in crate::gameplay_transport) step: &'static str,
-    pub(in crate::gameplay_transport) expected_generation: u64,
-    pub(in crate::gameplay_transport) actual_generation: Option<u64>,
-    pub(in crate::gameplay_transport) actual_node: Option<NodeId>,
-    error: SoulpitRuntimeError,
-    scope: Option<RuntimeScopeRefV1>,
-}
-
-impl SoulpitOwnerPassFailure {
-    fn new(
-        step: &'static str,
-        expected_generation: u64,
-        actual: Option<(u64, NodeId)>,
-        error: SoulpitRuntimeError,
-    ) -> Self {
-        let (step, error) = match error {
-            SoulpitRuntimeError::At(step, error) => (step, *error),
-            error => (step, error),
-        };
-        let (actual_generation, actual_node) = match error {
-            // A canonical session read supplies a generation, but no holder node.
-            SoulpitRuntimeError::OwnerMismatch { actual_generation } => {
-                (Some(actual_generation), None)
-            }
-            _ => (
-                actual.map(|(generation, _)| generation),
-                actual.map(|(_, node)| node),
-            ),
-        };
-        Self {
-            step,
-            expected_generation,
-            actual_generation,
-            actual_node,
-            error,
-            scope: None,
-        }
-    }
-
-    fn for_scope(mut self, scope: RuntimeScopeRefV1) -> Self {
-        self.scope = Some(scope);
-        self
-    }
-
-    pub(super) async fn observe_assignment(
-        &mut self,
-        admission: &ComposedFreshAdmission<'_, '_, '_>,
-    ) {
-        use crate::durability::runtime_scope_assignment::AssignmentState;
-        let Some(scope) = self.scope else { return };
-        if !matches!(self.durability_error(), Some(DurabilityError::Unavailable))
-            && !matches!(
-                self.error,
-                SoulpitRuntimeError::Durable(SoulpitWriteError::AuthorityRejected)
-            )
-        {
-            return;
-        }
-        // These refusals also cover a guard that has not been published yet.
-        // Only the committed assignment can turn the ambiguous refusal into a mismatch.
-        let read = admission.root.with_background_operation(
-            admission
-                .root
-                .with_periodic_lock_budget(admission.root.read_runtime_scope_assignment(scope)),
-        );
-        if let Ok(Some(actual)) = read.await {
-            self.actual_generation = Some(actual.ownership_generation);
-            self.actual_node = actual.holder.map(|holder| holder.node_id());
-            if actual.ownership_generation != self.expected_generation
-                || actual.state == AssignmentState::Revoked
-                || actual
-                    .holder
-                    .is_some_and(|holder| holder != admission.holder.fact())
-            {
-                self.error = SoulpitRuntimeError::OwnerMismatch {
-                    actual_generation: actual.ownership_generation,
-                };
-            }
-        }
-    }
-
-    fn durability_error(&self) -> Option<&DurabilityError> {
-        match &self.error {
-            SoulpitRuntimeError::Durable(SoulpitWriteError::Unavailable(error)) => Some(error),
-            _ => None,
-        }
-    }
-
-    pub(super) fn holder_busy(&self) -> bool {
-        matches!(
-            self.durability_error(),
-            Some(DurabilityError::RootUnavailable)
-        )
-    }
-
-    pub(in crate::gameplay_transport) fn transient(&self) -> bool {
-        matches!(
-            self.error,
-            SoulpitRuntimeError::AdapterUnavailable
-                | SoulpitRuntimeError::FenceNotVisible
-                | SoulpitRuntimeError::Durable(
-                    SoulpitWriteError::StaleState | SoulpitWriteError::AuthorityRejected
-                )
-        ) || matches!(
-            self.durability_error(),
-            Some(
-                DurabilityError::RootUnavailable
-                    | DurabilityError::RootPassDeadlineExceeded
-                    | DurabilityError::Unavailable
-                    | DurabilityError::CommitTransactionTimeout
-                    | DurabilityError::Database(SqlxFailureClass::RetryableStatement)
-            )
-        )
-    }
-
-    pub(in crate::gameplay_transport) fn error_token(&self) -> String {
-        // SQL errors are already reduced to closed classes at the durability boundary.
-        match &self.error {
-            SoulpitRuntimeError::Durable(SoulpitWriteError::Unavailable(error)) => {
-                format!("{error:?}")
-            }
-            SoulpitRuntimeError::OwnerMismatch { .. } => "OwnerMismatch".into(),
-            SoulpitRuntimeError::Carrier(error) => format!("{error:?}"),
-            error => format!("{error:?}"),
-        }
-        .replace(' ', "_")
-    }
-}
-
 pub struct NativeSoulpitHandoff;
 
 impl NativeSoulpitHandoff {
@@ -216,66 +98,46 @@ impl NativeSoulpitHandoff {
         admission: &ComposedFreshAdmission<'_, '_, '_>,
         now_micros: u64,
         global_tick: bool,
-    ) -> Result<SoulpitWake, SoulpitOwnerPassFailure> {
+    ) -> Result<SoulpitWake, ()> {
         let (_cycle, now_micros) = lock_owner_cycle(
             &admission.activity_runtimes.soulpit_transitions,
             now_micros,
             || admission.owner_now().get(),
         )
         .await;
-        let (channel, fence) = {
-            let runtime = admission.runtime.lock().await;
-            (runtime.binding(), runtime.owner_fence().map(|_| ()))
-        };
-        let world = channel.runtime_scope().world_id();
-        let generation = channel.scope_generation().get();
-        let local = |step, error| {
-            SoulpitOwnerPassFailure::new(
-                step,
-                generation,
-                Some((generation, channel.node_id())),
-                error,
-            )
-        };
-        let node = admission.holder.fact();
-        if channel.node_id() != node.node_id()
-            || channel.node_registration_revision() != node.registration_revision()
-        {
-            return Err(local(
-                "channel_owner_fence",
-                SoulpitRuntimeError::InvalidScope,
-            ));
-        }
-        fence.map_err(|error| local("channel_owner_fence", error.into()))?;
+        let world = admission
+            .runtime
+            .lock()
+            .await
+            .binding()
+            .runtime_scope()
+            .world_id();
         let owner = ActivityHandoffOwner::new(admission.root.clone());
-        let cursor = &admission.activity_runtimes.soulpit_after;
-        let lock_cursor = || {
-            cursor
-                .lock()
-                .map_err(|_| local("soulpit_after", SoulpitRuntimeError::RegistryPoisoned))
-        };
-        let mut after = *lock_cursor()?;
-        // A retried traversal resumes at the failed room. Revisit completed rooms
-        // promptly to recover deadlines accumulated before the interruption.
-        let mut next = after.and(read_retry_deadline(now_micros, None));
+        let mut after = *admission
+            .activity_runtimes
+            .soulpit_after
+            .lock()
+            .map_err(|_| ())?;
+        let mut next = None;
         loop {
+            let mut holder_busy = false;
             // Discovery shares the first room's grant, so the page read cannot
             // consume every fairness window before any room is driven.
-            let (bindings, first_due) = admission
+            let page = admission
                 .root
                 .with_background_operation(async {
-                    let bindings = owner
+                    let read = owner
                         .active_soulpits(admission.character, admission.holder, world, after)
-                        .await
-                        .map_err(|error| {
-                            SoulpitOwnerPassFailure::new(
-                                "active_soulpits",
-                                generation,
-                                None,
-                                SoulpitWriteError::from(error).into(),
-                            )
-                            .for_scope(channel.runtime_scope())
-                        })?;
+                        .await;
+                    holder_busy = matches!(read, Err(DurabilityError::RootUnavailable));
+                    let Some(bindings) = owner_read(read)? else {
+                        return Ok(None);
+                    };
+                    *admission
+                        .activity_runtimes
+                        .soulpit_after
+                        .lock()
+                        .map_err(|_| ())? = bindings.first().map(|binding| binding.handoff_id);
                     let due = if let Some(binding) = bindings.first() {
                         self.drive_soulpit_room(
                             admission,
@@ -288,12 +150,19 @@ impl NativeSoulpitHandoff {
                     } else {
                         None
                     };
-                    Ok::<_, SoulpitOwnerPassFailure>((bindings, due))
+                    Ok::<_, ()>(Some((bindings, due)))
                 })
                 .await?;
-            if let Some(first) = bindings.first() {
-                *lock_cursor()? = Some(first.handoff_id);
-            }
+            let Some((bindings, first_due)) = page else {
+                return Ok(if holder_busy {
+                    SoulpitWake::DiscoveryBusy {
+                        room_due: next,
+                        refused_at: now_micros,
+                    }
+                } else {
+                    SoulpitWake::Scheduled(read_retry_deadline(now_micros, next))
+                });
+            };
             if let Some(due) = first_due {
                 next = Some(next.map_or(due, |old: u64| old.min(due)));
             }
@@ -308,7 +177,6 @@ impl NativeSoulpitHandoff {
                         global_tick,
                     ))
                     .await?;
-                *lock_cursor()? = Some(binding.handoff_id);
                 if let Some(due) = due {
                     next = Some(next.map_or(due, |old: u64| old.min(due)));
                 }
@@ -316,16 +184,16 @@ impl NativeSoulpitHandoff {
             if bindings.len() < 15 {
                 // A completed traversal must revisit its rooms at their next
                 // deadline, rather than spend that turn on an empty tail page.
-                *lock_cursor()? = None;
+                *admission
+                    .activity_runtimes
+                    .soulpit_after
+                    .lock()
+                    .map_err(|_| ())? = None;
                 break;
             }
             after = bindings.last().map(|binding| binding.handoff_id);
         }
-        for registered in admission
-            .activity_runtimes
-            .activity_owners()
-            .map_err(|_| local("activity_owners", SoulpitRuntimeError::RegistryPoisoned))?
-        {
+        for registered in admission.activity_runtimes.activity_owners()? {
             if registered.template.as_ref().is_none_or(|template| {
                 template.key != crate::content::soulpit_activity::SOULPIT_TEMPLATE_KEY
                     || template.revision
@@ -333,24 +201,13 @@ impl NativeSoulpitHandoff {
             }) {
                 continue;
             }
-            let binding = registered.runtime.lock().await.binding();
-            let actual = Some((binding.scope_generation().get(), binding.node_id()));
-            admission
-                .root
-                .with_background_operation(super::owner_runtime::cleanup_terminal(
-                    admission,
-                    &registered,
-                ))
-                .await
-                .map_err(|error| {
-                    SoulpitOwnerPassFailure::new(
-                        "cleanup_terminal",
-                        registered.generation,
-                        actual,
-                        error,
-                    )
-                    .for_scope(registered.scope)
-                })?;
+            match super::owner_runtime::cleanup_terminal(admission, &registered).await {
+                Ok(()) => {}
+                Err(super::runtime::SoulpitRuntimeError::AdapterUnavailable) => {
+                    next = read_retry_deadline(now_micros, next);
+                }
+                Err(_) => return Err(()),
+            }
         }
         Ok(SoulpitWake::Scheduled(next))
     }
@@ -362,51 +219,20 @@ impl NativeSoulpitHandoff {
         binding: crate::durability::activity_handoff::soulpit::SoulpitBinding,
         now_micros: u64,
         global_tick: bool,
-    ) -> Result<Option<u64>, SoulpitOwnerPassFailure> {
-        let generation = binding.generation.get();
-        // Discovery selected rows fenced to this holder and generation.
-        let node = admission.holder.fact();
-        let observed = Some((generation, node.node_id()));
-        let fail = |step, error| {
-            SoulpitOwnerPassFailure::new(step, generation, observed, error).for_scope(binding.scope)
+    ) -> Result<Option<u64>, ()> {
+        let registered = admission
+            .activity_runtimes
+            .get(binding.scope, binding.generation.get())
+            .ok_or(())?;
+        let Some(members) = owner_read(
+            owner
+                .soulpit_members(admission.character, admission.holder, binding)
+                .await,
+        )?
+        else {
+            return Ok(read_retry_deadline(now_micros, None));
         };
-        let registered = match admission.activity_runtimes.get(binding.scope, generation) {
-            Some(registered) => registered,
-            None => admission
-                .activity_runtimes
-                .activity_owners()
-                .map_err(|_| fail("activity_owners", SoulpitRuntimeError::RegistryPoisoned))?
-                .into_iter()
-                .find(|registered| registered.scope == binding.scope)
-                .ok_or_else(|| {
-                    fail("activity_runtime_get", SoulpitRuntimeError::FenceNotVisible)
-                })?,
-        };
-        {
-            let runtime = registered.runtime.lock().await;
-            let actual = runtime.binding();
-            let fail = |error| {
-                SoulpitOwnerPassFailure::new(
-                    "instance_owner_fence",
-                    generation,
-                    Some((actual.scope_generation().get(), actual.node_id())),
-                    error,
-                )
-            };
-            if actual.runtime_scope() != binding.scope
-                || actual.scope_generation() != binding.generation
-                || actual.node_id() != node.node_id()
-                || actual.node_registration_revision() != node.registration_revision()
-            {
-                return Err(fail(SoulpitRuntimeError::InvalidScope));
-            }
-            runtime.owner_fence().map_err(|error| fail(error.into()))?;
-        }
-        let members = owner
-            .soulpit_members(admission.character, admission.holder, binding)
-            .await
-            .map_err(|error| fail("soulpit_members", SoulpitWriteError::from(error).into()))?;
-        super::owner_runtime::drive_registered(
+        match super::owner_runtime::drive_registered(
             admission,
             &registered,
             super::runtime::SoulpitActivityBinding {
@@ -419,7 +245,14 @@ impl NativeSoulpitHandoff {
             global_tick,
         )
         .await
-        .map_err(|error| fail("drive_registered", error))
+        {
+            Ok(due) => Ok(due),
+            // Contention retains the room's receipts for the next short deadline.
+            Err(super::runtime::SoulpitRuntimeError::AdapterUnavailable) => {
+                Ok(read_retry_deadline(now_micros, None))
+            }
+            Err(_) => Err(()),
+        }
     }
 
     pub(super) async fn enter_soulpit(
@@ -765,6 +598,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 fence.character_id.as_bytes(),
             )
             .map_err(|_| ())?,
+            source_activation_sequence: None,
             activity_key: SOULPIT_ACTIVITY_KEY.into(),
             template_revision: template.template_revision().into(),
             content_revision: template.content_revision().into(),
@@ -786,32 +620,36 @@ mod read_retry_tests {
 
     #[test]
     fn soulpit_owner_busy_reads_retry_next_deadline_without_masking_authority_loss() {
-        let transient = |error: DurabilityError| {
-            SoulpitOwnerPassFailure::new(
-                "active_soulpits",
-                1,
-                None,
-                SoulpitWriteError::from(error).into(),
-            )
-            .transient()
-        };
-        assert!(transient(DurabilityError::Database(
-            SqlxFailureClass::RetryableStatement
-        )));
-        assert!(!transient(DurabilityError::Database(
-            SqlxFailureClass::Database(None)
-        )));
-        assert!(
-            transient(DurabilityError::RootPassDeadlineExceeded),
+        assert_eq!(
+            owner_read::<()>(Err(DurabilityError::Database(
+                crate::durability::SqlxFailureClass::RetryableStatement
+            ))),
+            Ok(None)
+        );
+        assert_eq!(
+            owner_read::<()>(Err(DurabilityError::Database(
+                crate::durability::SqlxFailureClass::Database(None)
+            ))),
+            Err(())
+        );
+        assert_eq!(
+            owner_read::<()>(Err(DurabilityError::RootPassDeadlineExceeded)),
+            Ok(None),
             "a read deadline is not proof that the Channel owner became stale"
         );
-        assert!(transient(DurabilityError::RootUnavailable));
-        assert!(
-            transient(DurabilityError::Unavailable),
-            "an unobserved fence needs another read"
+        assert_eq!(
+            owner_read::<()>(Err(DurabilityError::RootUnavailable)),
+            Ok(None)
         );
-        assert!(!transient(DurabilityError::InvalidStoredState));
-        assert!(!transient(DurabilityError::CommitOutcomeUnknown));
+        assert_eq!(owner_read::<()>(Err(DurabilityError::Unavailable)), Err(()));
+        assert_eq!(
+            owner_read::<()>(Err(DurabilityError::InvalidStoredState)),
+            Err(())
+        );
+        assert_eq!(
+            owner_read::<()>(Err(DurabilityError::CommitOutcomeUnknown)),
+            Err(())
+        );
         assert_eq!(read_retry_deadline(1_000, None), Some(11_000));
         assert_eq!(read_retry_deadline(1_000, Some(5_000)), Some(5_000));
     }

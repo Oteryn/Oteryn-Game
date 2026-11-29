@@ -1,7 +1,7 @@
 //! Literal source chest selection, shared claim replay, exit and claimed-door refusal.
 
 use oteryn_gameplay_world::map::view::MapFacts;
-use super::annihilator_route_fixtures::{step, target, use_target, use_target_with_achievement_status};
+use super::annihilator_route_fixtures::{step, target, use_target};
 
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult, fixture::debug};
 
@@ -86,13 +86,7 @@ pub(super) async fn complete(
     let chest = target(map, 33227, 31656)?;
     let command = member.continuity.next_command_id;
     assert_eq!(
-        use_target_with_achievement_status(
-            owner,
-            member,
-            &chest,
-            Some("Congratulations! You earned the achievement \"Annihilator\"."),
-        )
-        .await?,
+        use_target(owner, member, &chest).await?,
         UseDisposition::Committed,
         "earn the actual source armor chest"
     );
@@ -115,17 +109,11 @@ pub(super) async fn complete(
         UseDisposition::NothingToUse
     );
     step(owner, member, East).await?;
-    let actor = member.runtime_actor.ok_or("alternate chest actor")?;
-    let session = member.game_session_id;
-    owner.states.spell_states.lock().await.enchanting_pending.push((actor, session));
     assert_eq!(
         use_target(owner, member, &target(map, 33229, 31656)?).await?,
         UseDisposition::NothingToUse,
         "other source choice shares the durable claim"
     );
-    owner.states.spell_states.lock().await.enchanting_pending.retain(|entry| {
-        *entry != (actor, session)
-    });
     durable_counts(pool).await?;
     let fence = owner
         .current_quest_fence(member.game_session_id)

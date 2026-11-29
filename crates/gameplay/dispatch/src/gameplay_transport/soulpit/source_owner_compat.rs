@@ -6,17 +6,10 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         now: u64,
         global: bool,
     ) -> Result<Option<u64>, ()> {
-        match super::handoff_owner::NativeSoulpitHandoff
+        Ok(super::handoff_owner::NativeSoulpitHandoff
             .drive_soulpit(self, now, global)
-            .await
-        {
-            Ok(wake) => Ok(wake.scheduled_due()),
-            Err(failure) if failure.transient() => Ok(Some(
-                now.max(self.owner_now().get())
-                    .saturating_add(super::handoff_owner::READ_RETRY_MICROS),
-            )),
-            Err(_) => Err(()),
-        }
+            .await?
+            .scheduled_due())
     }
     pub(in crate::gameplay_transport) async fn drive_one_soulpit(
         &self,
@@ -54,14 +47,5 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             global,
         )
         .await
-        .map_err(|error| match error {
-            SoulpitRuntimeError::At(_, error) => match *error {
-                SoulpitRuntimeError::Durable(
-                    crate::durability::soulpit::SoulpitWriteError::Unavailable(_),
-                ) => SoulpitRuntimeError::AdapterUnavailable,
-                error => error,
-            },
-            error => error,
-        })
     }
 }

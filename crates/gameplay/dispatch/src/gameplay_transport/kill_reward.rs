@@ -1514,7 +1514,7 @@ impl KillSettlementQueue {
 
     /// The killed actor of every queued, parked or in-flight entry: the corpse projections the
     /// queue still binds to (Codex 4248192466).
-    pub(super) fn held_targets(&self) -> Vec<ExactActorRef> {
+    fn held_targets(&self) -> Vec<ExactActorRef> {
         let state = self.state();
         state
             .in_flight
@@ -3347,19 +3347,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Some(permit)
     }
 
+    fn kill_reward_deferred(&self, stage: &str, target: Option<ExactActorRef>) -> DrainOutcome {
+        let corpse_pinned = target.and_then(|target| {
+            self.runtime
+                .try_lock()
+                .ok()
+                .map(|runtime| runtime.corpse_projection_pinned(target))
+        });
+        operator_event(&format!(
+            "event=kill_reward_deferred stage={stage} corpse_pinned={corpse_pinned:?}"
+        ));
+        DrainOutcome::Deferred
+    }
+
     /// Drain in death-admission order, including other principals: a shared member's
     /// bounty may be changed by any earlier kill. Each entry gets its own current
     /// fence, and no later entry passes an in-flight, parked or retrying predecessor.
     pub(super) async fn drain_kill_rewards(&self, _session: GameSessionId) -> DrainOutcome {
         if !self.drain_native_quest_hits().await {
-            return DrainOutcome::Deferred;
+            return self.kill_reward_deferred("native_quest_hits", None);
         }
         for _ in 0..KILLRW_RL_01_UNSETTLED_ENTRIES_PER_CHANNEL_MAX {
             let principal = self.states.attack.lock().await.kills().ordered_principal();
             let principal = match principal {
                 Ok(Some(principal)) => principal,
                 Ok(None) => return self.reconcile_boss_achievement_queue().await,
-                Err(()) => return DrainOutcome::Deferred,
+                Err(()) => return self.kill_reward_deferred("ordered_principal", None),
             };
             let fence = match self.current_quest_fence(principal.0).await {
                 Ok(Some(fence)) => fence,
@@ -3372,12 +3385,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .discard_gone(principal.0, None);
                     continue;
                 }
-                Err(()) => return DrainOutcome::Deferred,
+                Err(()) => return self.kill_reward_deferred("quest_fence", None),
             };
             let core_head = match self.states.attack.lock().await.kills().core_head() {
                 Ok(Some(head)) => head,
                 Ok(None) => continue,
-                Err(()) => return DrainOutcome::Deferred,
+                Err(()) => return self.kill_reward_deferred("core_head", None),
             };
             // The actual queued lethal owner clock bounds retained callbacks;
             // an unavailable clock never authorizes skipping a Primal prefix.
@@ -3388,14 +3401,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
             }) {
                 let Some(cutoff) = core_head.2 else {
-                    return DrainOutcome::Deferred;
+                    return self.kill_reward_deferred("primal_cutoff", Some(core_head.0));
                 };
                 if self
                     .drain_primal_core_prefix(core_head.0, cutoff.get())
                     .await
                     .is_err()
                 {
-                    return DrainOutcome::Deferred;
+                    return self.kill_reward_deferred("primal_callbacks", Some(core_head.0));
                 }
             }
             let taken = {
@@ -3414,21 +3427,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 TakeOutcome::Empty => continue,
                 // Crystal settles onDeath and the reward on the death itself:
                 // a held source death task is driven here, then retaken.
-                TakeOutcome::CapacityWait
-                    if self
+                TakeOutcome::CapacityWait => {
+                    let source_death_pending = self
                         .runtime
                         .lock()
                         .await
-                        .has_pending_source_creature_deaths()
-                        && Box::pin(self.drive_head_source_death()).await =>
-                {
-                    continue;
+                        .has_pending_source_creature_deaths();
+                    if source_death_pending {
+                        if Box::pin(self.drive_head_source_death()).await {
+                            continue;
+                        }
+                        return self.kill_reward_deferred(
+                            "source_callback_unacknowledged",
+                            Some(core_head.0),
+                        );
+                    }
+                    return self.kill_reward_deferred("capacity_wait", Some(core_head.0));
                 }
-                TakeOutcome::CapacityWait => return DrainOutcome::Deferred,
                 TakeOutcome::Taken(taken) => taken,
             };
             let Some(entry) = taken.entry() else {
-                return DrainOutcome::Deferred;
+                return self.kill_reward_deferred("missing_taken_entry", Some(core_head.0));
             };
             let report = DurableKillSettle {
                 admission: self,
@@ -3448,12 +3467,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 SettleVerdict::Final => taken.finish(),
                 SettleVerdict::Retry => {
                     taken.requeue();
-                    return DrainOutcome::Deferred;
+                    return self.kill_reward_deferred("settlement_retry", Some(core_head.0));
                 }
             }
         }
         if self.states.attack.lock().await.kills().has_pending() {
-            DrainOutcome::Deferred
+            self.kill_reward_deferred("drain_limit", None)
         } else {
             DrainOutcome::Drained
         }
@@ -3465,13 +3484,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return DrainOutcome::Drained;
         }
         let Some(_permit) = self.spell_lane_permit().await else {
-            return DrainOutcome::Deferred;
+            return self.kill_reward_deferred("boss_achievement_lane", None);
         };
         if reconciled.load(Ordering::Acquire) {
             return DrainOutcome::Drained;
         }
         if self.states.attack.lock().await.kills().has_pending() {
-            return DrainOutcome::Deferred;
+            return self.kill_reward_deferred("boss_achievement_pending_kill", None);
         }
         let binding = self.runtime.lock().await.binding();
         for _ in 0..KILLRW_RL_01_UNSETTLED_ENTRIES_PER_CHANNEL_MAX {
@@ -3490,19 +3509,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return DrainOutcome::Drained;
                 }
                 Ok(false) => {}
-                Err(_) => return DrainOutcome::Deferred,
+                Err(_) => return self.kill_reward_deferred("boss_achievement_reconcile", None),
             }
         }
-        DrainOutcome::Deferred
+        self.kill_reward_deferred("boss_achievement_drain_limit", None)
     }
 
     /// Drain earlier deaths even for a non-damaging shared member before its
     /// terminal release. A prior committing mark only reconciles its own outcome.
     pub(super) async fn seal_kill_rewards(&self, session: GameSessionId) -> KillRelease {
-        let fence = match super::AdmissionRetryBudget::for_root(&session, self.root)
-            .retry_durability("kill_release", || self.current_quest_fence_durable(session))
-            .await
-        {
+        let fence = match self.current_quest_fence(session).await {
             Ok(Some(fence)) => fence,
             Ok(None) => {
                 self.states
@@ -3513,7 +3529,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .discard_gone(session, None);
                 return KillRelease::Send(None);
             }
-            Err(_) => return KillRelease::Deferred,
+            Err(()) => return KillRelease::Deferred,
         };
         let principal = (session, fence.character_lease_generation);
         for _ in 0..=KILLRW_RL_01_UNSETTLED_ENTRIES_PER_CHANNEL_MAX {
@@ -4697,11 +4713,6 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                 "kill_reward_corpse_unbound creature={} reason={error:?}",
                 entry.creature
             ));
-            // The committed MINT is replayable after transient projection allocation failure.
-            if matches!(error, CarrierError::AllocationFailed) {
-                report.verdict = SettleVerdict::Retry;
-                return report;
-            }
         }
         if !source_plain_body && let Ok(outcome) = &outcome {
             admission

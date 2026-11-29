@@ -4,7 +4,6 @@ use crate::durability::character_condition_snapshot::CharacterConditionSnapshot;
 use crate::durability::item_use::ItemUseError;
 use oteryn_gameplay_domain::domain::condition::ConflictKey;
 use oteryn_gameplay_foundation::foundation::condition::ConditionStore;
-use std::time::{Duration, Instant};
 
 fn has_world_cake_regeneration(conditions: &ConditionStore<String>) -> bool {
     conditions
@@ -85,41 +84,19 @@ pub(super) fn restore(
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) async fn restore_pve_logout_block(
-        &self,
-        runtime: &crate::foundation::ChannelRuntimeV1,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        saved: Option<&CharacterConditionSnapshot>,
-    ) -> bool {
-        let Some(deadline) = saved.and_then(|saved| saved.pve_logout_deadline) else {
-            return true;
-        };
-        let mut attack = self.states.attack.lock().await;
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        let Ok(remaining_us) = u64::try_from(remaining.as_micros()) else {
-            return false;
-        };
-        remaining_us == 0
-            || attack.restore_in_fight(runtime, actor, session, self.owner_now(), remaining_us)
-    }
-
     /// Called only after the release fence stops this actor's mutation lanes.
     pub(super) async fn save_conditions_at_actor_end(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
-    ) -> Result<bool, crate::durability::DurabilityError> {
+    ) -> bool {
         let store = FreshAdmissionStore::from_root(self.root.clone());
-        let budget = AdmissionRetryBudget::for_root(&session, self.root);
-        let (current, _) = budget
-            .retry_durability("condition_logout", || store.current_session_at(session))
-            .await?;
-        let Some(fence) = item_fence_of(current) else {
-            return Ok(false);
+        let Ok((current, _)) = store.current_session_at(session).await else {
+            return false;
         };
-        #[cfg(test)]
-        super::logout::pause_logout_checkout("condition_holder").await;
+        let Some(fence) = item_fence_of(current) else {
+            return false;
+        };
         let saved = {
             let runtime = self.runtime.lock().await;
             let valid = match fence.runtime_scope {
@@ -141,36 +118,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             };
             if !valid {
-                return Ok(true);
+                return true;
             }
             let Ok(states) = self.states.spell_states.try_lock() else {
-                return Ok(false);
+                return false;
             };
             let Some((_, _, state)) = states
                 .actors
                 .iter()
                 .find(|(a, s, _)| *a == actor && *s == session)
             else {
-                return Ok(true);
+                return true;
             };
-            let dead = states.is_dead(actor);
-            let Ok(attack) = self.states.attack.try_lock() else {
-                return Ok(false);
-            };
-            let now = self.owner_now();
-            let captured_at = Instant::now();
-            let pve_logout_deadline = if dead {
-                None
-            } else {
-                attack
-                    .in_fight_until(actor, session, now)
-                    .and_then(|until| {
-                        captured_at.checked_add(Duration::from_micros(until.get() - now.get()))
-                    })
-            };
-            drop(attack);
-            let now = now.get();
-            let native = if dead {
+            let now = self.owner_now().get();
+            let native = if states.is_dead(actor) {
                 // The spell owner has settled death. The native slot may still
                 // hold pre-death conditions until its respawn step clears them.
                 None
@@ -184,7 +145,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                 };
                 let Ok(native) = native else {
-                    return Ok(false);
+                    return false;
                 };
                 Some(native)
             };
@@ -200,42 +161,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .unwrap_or(live)
                 .persistent_snapshot_with_native(native, now)
             else {
-                return Ok(false);
+                return false;
             };
             CharacterConditionSnapshot {
                 lease_generation: fence.character_lease_generation,
                 content_digest: runtime.content_pin().server_artifact_digest(),
                 conditions,
-                pve_logout_deadline,
             }
         };
         // Never retain runtime/player locks across the database await. The release
         // fence remains held, and SQL independently locks and proves the live lease.
-        match budget
-            .retry_holder(
-                || {
-                    self.root.save_character_conditions(
-                        self.character,
-                        self.holder,
-                        fence,
-                        *self.channel_id.as_bytes(),
-                        saved.clone(),
-                    )
-                },
-                |error| {
-                    matches!(
-                        error,
-                        ItemUseError::Unavailable(
-                            crate::durability::DurabilityError::RootUnavailable
-                        )
-                    )
-                },
+        match self
+            .root
+            .save_character_conditions(
+                self.character,
+                self.holder,
+                fence,
+                *self.channel_id.as_bytes(),
+                saved,
             )
             .await
         {
-            Ok(()) | Err(ItemUseError::AuthorityRejected) => Ok(true),
-            Err(ItemUseError::Unavailable(error)) => Err(error),
-            Err(_) => Ok(false),
+            Ok(()) | Err(ItemUseError::AuthorityRejected) => true,
+            Err(_) => false,
         }
     }
 }
@@ -252,7 +200,6 @@ mod tests {
             conditions: ConditionStore::<String>::new()
                 .persistent_snapshot(0)
                 .map_err(|_| "snapshot")?,
-            pve_logout_deadline: None,
         };
         assert!(prepare(Some(&saved), 3, [7; 32], 1).is_some());
         assert!(prepare(Some(&saved), 2, [7; 32], 1).is_none());
@@ -326,7 +273,6 @@ mod tests {
                 .owned_conditions()
                 .persistent_snapshot(0)
                 .map_err(|_| "saved")?,
-            pve_logout_deadline: None,
         };
         for current in [
             GourmetConditions::default(),
@@ -369,7 +315,6 @@ mod tests {
                 .owned_conditions()
                 .persistent_snapshot(0)
                 .map_err(|_| "saved food")?,
-            pve_logout_deadline: None,
         };
         for food_ms in [0, 9_000] {
             let rest = [20, food_ms, 500, 400];

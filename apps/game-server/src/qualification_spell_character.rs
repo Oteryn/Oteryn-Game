@@ -28,95 +28,27 @@ pub(super) fn debug(error: impl std::fmt::Debug) -> String {
     format!("{error:?}")
 }
 
-/// The control request can replay its stable fixture occurrences after checkout exhaustion.
-#[derive(Debug)]
-pub(super) struct HolderBusy;
-
-impl std::fmt::Display for HolderBusy {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("qualification durability holder busy")
-    }
-}
-
-impl std::error::Error for HolderBusy {}
-
-pub(super) fn fixture_error(error: impl std::fmt::Debug, busy: bool) -> Box<dyn std::error::Error> {
-    if busy {
-        Box::new(HolderBusy)
-    } else {
-        debug(error).into()
-    }
-}
-
-/// Preserve typed checkout exhaustion for the root-only provisioning reply.
-pub(super) async fn retry_provision_holder<T, E: std::fmt::Debug>(
-    root: &DurabilityRoot,
-    deadline: tokio::time::Instant,
-    busy: impl Fn(&E) -> bool,
-    step: impl AsyncFnMut() -> Result<T, E>,
-) -> TestResult<T> {
-    retry_holder(Some(root), deadline, &busy, step)
-        .await
-        .map_err(|error| {
-            let retryable = busy(&error);
-            fixture_error(error, retryable)
-        })
-}
-
-/// Retry checkout failures before each exact fenced action. Earlier successful
-/// fixture actions have stable occurrence IDs and are safe to reconcile on replay.
+/// Retry only holder acquisition failure, which occurs before the semantic pass runs.
+/// Fenced writes retain their request/occurrence across attempts; ambiguous writes are final.
 pub(super) async fn retry_holder<T, E>(
     root: Option<&DurabilityRoot>,
     deadline: tokio::time::Instant,
     busy: impl Fn(&E) -> bool,
     mut step: impl AsyncFnMut() -> Result<T, E>,
 ) -> Result<T, E> {
-    if let Some(root) = root {
-        let mut wait = None;
-        let result = root
-            .retry_foreground_holder(deadline, &busy, async || {
-                let outcome = step().await;
-                if outcome.as_ref().is_err_and(&busy) && wait.is_none() {
-                    wait = Some((
-                        tokio::time::Instant::now(),
-                        root.checked_out_semantic_pass(),
-                    ));
-                }
-                outcome
-            })
-            .await;
-        if let Some((started, observation)) = wait {
-            use oteryn_error_codes::{FieldValue, Level, Line};
-            let owner = observation.map_or_else(|| "none".to_owned(), |(site, _)| site.to_string());
-            let outcome = if result.as_ref().is_err_and(&busy) {
-                "holder_busy"
-            } else {
-                "retry_finished"
-            };
-            oteryn_error_codes::emit(
-                "oteryn-game-server",
-                &Line::new(Level::Info, "node", "qualification_holder_wait")
-                    .field("purpose", FieldValue::Token("provision"))
-                    .field("owner", FieldValue::Owned(owner))
-                    .field(
-                        "waited_ms",
-                        FieldValue::U64(
-                            u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
-                        ),
-                    )
-                    .field("outcome", FieldValue::Token(outcome)),
-            );
-        }
-        return result;
-    }
     loop {
         let outcome = step().await;
-        let now = tokio::time::Instant::now();
-        if !outcome.as_ref().is_err_and(&busy) || now >= deadline {
+        if !outcome.as_ref().is_err_and(&busy) || tokio::time::Instant::now() >= deadline {
             return outcome;
         }
-        let retry_at = (now + std::time::Duration::from_millis(50)).min(deadline);
-        tokio::time::sleep_until(retry_at).await;
+        let now = tokio::time::Instant::now();
+        let latest = (now + std::time::Duration::from_millis(250)).min(deadline);
+        let earliest = (now + std::time::Duration::from_millis(50)).min(latest);
+        if let Some(root) = root {
+            root.wait_holder_retry(earliest, latest).await;
+        } else {
+            tokio::time::sleep_until(earliest).await;
+        }
         if tokio::time::Instant::now() >= deadline {
             return outcome;
         }
@@ -274,11 +206,8 @@ pub(super) async fn prepare_character_with_policy_until<const N: usize>(
     policy: FiniteProgressionPolicy<String, N>,
     deadline: tokio::time::Instant,
 ) -> TestResult {
-    let playable = PLAYABLE_VOCATIONS.contains(&spec.vocation);
-    #[cfg(feature = "qualification-spawn")]
-    let playable = playable || (spec.vocation == NO_VOCATION && spec.level == 8);
-    if !playable || spec.level == 0 || usize::try_from(spec.level)? > N {
-        return Err(format!("qualification requires a base vocation and source level 1..{N}").into());
+    if !PLAYABLE_VOCATIONS.contains(&spec.vocation) || !(1..=1000).contains(&spec.level) {
+        return Err("qualification requires a base vocation and source level 1..1000".into());
     }
     let xp_occurrence =
         ExperienceRewardOccurrence::from_bytes(spec.xp_occurrence).map_err(debug)?;
@@ -298,24 +227,22 @@ pub(super) async fn prepare_character_with_policy_until<const N: usize>(
     // CHAR-REV-SEQ-1: the fixture's revision writes run through one slot of this Character.
     let sequencer = CharacterRevisionSequencer::new();
     let mut slot = sequencer.acquire(character).await;
-    let before = retry_provision_holder(root, deadline, progression_busy, async || {
+    let before = retry_holder(Some(root), deadline, progression_busy, async || {
         root.read_character_build_state(authority, character).await
     })
-    .await?;
-    let progression = retry_provision_holder(root, deadline, progression_busy, async || {
+    .await
+    .map_err(debug)?;
+    let progression = retry_holder(Some(root), deadline, progression_busy, async || {
         root.read_character_progression(authority, character).await
     })
-    .await?;
+    .await
+    .map_err(debug)?;
     let experience = policy
         .thresholds
         .iter()
         .find(|threshold| threshold.level == level)
         .ok_or("qualification level absent from the served progression policy")?
         .minimum_experience;
-    #[cfg(feature = "qualification-spawn")]
-    if vocation == NO_VOCATION && before.vocation() != NO_VOCATION {
-        return Err("unassigned preparation requires an unassigned birth".into());
-    }
     let classed = before.vocation() != NO_VOCATION;
     let requested_vocation_present = classed && before.vocation() == vocation;
     let xp_checkpoint = if level > 1
@@ -323,11 +250,12 @@ pub(super) async fn prepare_character_with_policy_until<const N: usize>(
             .as_ref()
             .is_some_and(|state| classed || state.level >= level)
     {
-        retry_provision_holder(root, deadline, progression_busy, async || {
+        retry_holder(Some(root), deadline, progression_busy, async || {
             root.reconcile_character_experience(authority, xp_occurrence)
                 .await
         })
-        .await?
+        .await
+        .map_err(debug)?
         .filter(|receipt| {
             receipt.character_id == character
                 && receipt.level_before == 1
@@ -343,11 +271,12 @@ pub(super) async fn prepare_character_with_policy_until<const N: usize>(
         .as_ref()
         .filter(|_| requested_vocation_present)
     {
-        retry_provision_holder(root, deadline, progression_busy, async || {
+        retry_holder(Some(root), deadline, progression_busy, async || {
             root.reconcile_character_build(authority, build_occurrence)
                 .await
         })
-        .await?
+        .await
+        .map_err(debug)?
         .is_some_and(|receipt| {
             receipt.character_id == character
                 && receipt.after.vocation() == vocation
@@ -362,11 +291,12 @@ pub(super) async fn prepare_character_with_policy_until<const N: usize>(
     };
     if classed
         && !fixture_build
-        && !retry_provision_holder(root, deadline, progression_busy, async || {
+        && !retry_holder(Some(root), deadline, progression_busy, async || {
             root.has_unchanged_bootstrap_vocation(authority, character, before.vocation())
                 .await
         })
-        .await?
+        .await
+        .map_err(debug)?
     {
         return Err("spell fixture vocation is set".into());
     }
@@ -404,11 +334,12 @@ pub(super) async fn prepare_character_with_policy_until<const N: usize>(
         }
         if !checkpoint
             && state.character_revision.get() != 1
-            && retry_provision_holder(root, deadline, progression_busy, async || {
+            && retry_holder(Some(root), deadline, progression_busy, async || {
                 root.has_character_experience_or_death_receipts(authority, character)
                     .await
             })
-            .await?
+            .await
+            .map_err(debug)?
         {
             return Err(
                 "spell fixture noninitial progression revision has XP or death history".into(),
@@ -455,13 +386,14 @@ pub(super) async fn prepare_character_with_policy_until<const N: usize>(
         character_lease_generation: current.current_character_lease().generation(),
         runtime_scope: current.current_runtime_scope(),
         scope_ownership_generation: current.current_scope_generation(),
-        expected_character_revision: retry_provision_holder(
-            root,
+        expected_character_revision: retry_holder(
+            Some(root),
             deadline,
             authority_busy,
             async || root.read_current_character(authority, character).await,
         )
-        .await?
+        .await
+        .map_err(debug)?
         .revision,
     };
     if !resume_items
@@ -472,7 +404,7 @@ pub(super) async fn prepare_character_with_policy_until<const N: usize>(
         return Err("spell fixture progression revision differs from current root revision".into());
     }
     if progression.is_none() {
-        retry_provision_holder(root, deadline, progression_busy, async || {
+        retry_holder(Some(root), deadline, progression_busy, async || {
             root.initialize_character_progression(
                 authority,
                 node,
@@ -486,10 +418,11 @@ pub(super) async fn prepare_character_with_policy_until<const N: usize>(
             )
             .await
         })
-        .await?;
+        .await
+        .map_err(debug)?;
     }
     if level > 1 && !checkpoint {
-        retry_provision_holder(root, deadline, progression_busy, async || {
+        retry_holder(Some(root), deadline, progression_busy, async || {
             slot.commit_experience(
                 root,
                 authority,
@@ -507,29 +440,24 @@ pub(super) async fn prepare_character_with_policy_until<const N: usize>(
             )
             .await
         })
-        .await?;
+        .await
+        .map_err(debug)?;
     }
     fence.expected_character_revision =
-        retry_provision_holder(root, deadline, authority_busy, async || {
+        retry_holder(Some(root), deadline, authority_busy, async || {
             root.read_current_character(authority, character).await
         })
-        .await?
+        .await
+        .map_err(debug)?
         .revision;
     let formula = crate::spell::mana_training::CompiledTrainingFormula::from_profile(
         include_bytes!("../../../tools/content-schema/native-gameplay/build-training.json"),
         &context.content,
     )
     .map_err(debug)?;
-    #[cfg(not(feature = "qualification-spawn"))]
     let after = convert_vocation(&formula, &before, vocation).map_err(debug)?;
-    #[cfg(feature = "qualification-spawn")]
-    let after = if vocation == NO_VOCATION {
-        before.clone()
-    } else {
-        convert_vocation(&formula, &before, vocation).map_err(debug)?
-    };
     if before != after {
-        retry_provision_holder(root, deadline, progression_busy, async || {
+        retry_holder(Some(root), deadline, progression_busy, async || {
             slot.commit_build(
                 root,
                 authority,
@@ -551,7 +479,8 @@ pub(super) async fn prepare_character_with_policy_until<const N: usize>(
             )
             .await
         })
-        .await?;
+        .await
+        .map_err(debug)?;
     }
     let after = if let Some((magic_level, occurrence)) = magic_seed {
         if after.magic() != (0, 0) {
@@ -594,24 +523,27 @@ pub(super) async fn prepare_character_with_policy_until<const N: usize>(
     };
     // Verify the requested owned state with typed errors; the cast-facts loader
     // erases holder-busy into Unavailable, which cannot safely be retried.
-    let verification_revision =
-        retry_provision_holder(root, deadline, authority_busy, async || {
-            root.read_current_character(authority, character).await
-        })
-        .await?
-        .revision;
-    let final_build = retry_provision_holder(root, deadline, progression_busy, async || {
-        root.read_character_build_state(authority, character).await
-    })
-    .await?;
-    let final_progression = retry_provision_holder(root, deadline, progression_busy, async || {
-        root.read_character_progression(authority, character).await
-    })
-    .await?;
-    let verified_revision = retry_provision_holder(root, deadline, authority_busy, async || {
+    let verification_revision = retry_holder(Some(root), deadline, authority_busy, async || {
         root.read_current_character(authority, character).await
     })
-    .await?
+    .await
+    .map_err(debug)?
+    .revision;
+    let final_build = retry_holder(Some(root), deadline, progression_busy, async || {
+        root.read_character_build_state(authority, character).await
+    })
+    .await
+    .map_err(debug)?;
+    let final_progression = retry_holder(Some(root), deadline, progression_busy, async || {
+        root.read_character_progression(authority, character).await
+    })
+    .await
+    .map_err(debug)?;
+    let verified_revision = retry_holder(Some(root), deadline, authority_busy, async || {
+        root.read_current_character(authority, character).await
+    })
+    .await
+    .map_err(debug)?
     .revision;
     if verification_revision != verified_revision
         || final_build != after

@@ -27,56 +27,64 @@ use tokio::io::AsyncRead;
 
 type MechanicLogoutReport = (Option<LogoutResult>, String, usize, bool);
 
-/// Indexed rows retain this entry point for mechanic assertions. Send one request.
-pub(super) async fn logout_retrying_busy(
-    client: &mut DevClientSession,
-) -> TestResult<MechanicLogoutReport> {
-    mechanic_logout_once(async || Ok(client.session_mut().logout().await?)).await
-}
-
 /// Assert the first logout, read the release once, and finish the TLS exchange.
 pub(super) async fn asserted_logout(
     client: &mut DevClientSession,
     url: &str,
 ) -> TestResult<MechanicLogoutReport> {
+    mechanic_logout_once(async || asserted_session_logout(client.session_mut(), url).await).await
+}
+
+/// Exercise the same release assertion over a live recorded session transport.
+pub(super) async fn asserted_session_logout<S: oteryn_dev_client::native_session::SessionStream>(
+    client: &mut oteryn_dev_client::native_session::Session<S>,
+    url: &str,
+) -> TestResult<LogoutOutcome> {
     use sqlx::Connection;
     let mut database = sqlx::PgConnection::connect(url).await?;
     let session = client.join_snapshot().game_session_id;
-    mechanic_logout_once(async || {
-        let outcome = client.session_mut().logout().await?;
-        let duplicates = client.session_mut().take_duplicate_outcomes();
-        if !duplicates.is_empty() {
-            return Err(format!("duplicate outcomes through logout: {duplicates:?}").into());
-        }
-        if outcome.status != CommandStatus::Accepted || outcome.result != Some(LogoutResult::Accepted) {
-            return Err(format!("asserted logout refused: {outcome:?}").into());
-        }
-        let released: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions
+    let outcome = client.logout().await?;
+    let duplicates = client.take_duplicate_outcomes();
+    if !duplicates.is_empty() {
+        return Err(format!("duplicate outcomes through logout: {duplicates:?}").into());
+    }
+    if outcome.status != CommandStatus::Accepted || outcome.result != Some(LogoutResult::Accepted) {
+        return Err(format!("asserted logout refused: {outcome:?}").into());
+    }
+    let released: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions
              WHERE game_session_id=encode($1,'hex')::uuid AND session_state=3
                AND current_transport_ref IS NULL)",
-        )
-        .bind(session.as_bytes().as_slice())
-        .fetch_one(&mut database)
-        .await?;
-        if !released {
-            return Err(format!("release absent at Accepted logout: session={session:?} {outcome:?}").into());
-        }
-        client.session_mut().drain_through_logout(outcome).await?;
-        super::evidence(&format!("ASSERTED_LOGOUT session={session:?} command_id={} server_sequence={} tls=close_notify release=observed", outcome.command_id, outcome.result_server_sequence));
-        if let Some(path) = std::env::var_os("NODE_BOOT_ASSERTED_LOGOUT_LOG").filter(|path| !path.is_empty()) {
-            use tokio::io::AsyncBufReadExt;
-            let mut lines = tokio::io::BufReader::new(tokio::fs::File::open(path).await?).lines();
-            let session = super::uuid_text(session.as_bytes());
-            while let Some(line) = lines.next_line().await? {
-                if let Some(trace) = logout_recovery_trace(&line, &session) {
-                    super::evidence(&format!("ASSERTED_LOGOUT_RECOVERY event=logout_fence_recovered session={session} trace={trace}"));
-                    break;
-                }
+    )
+    .bind(session.as_bytes().as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    if !released {
+        return Err(
+            format!("release absent at Accepted logout: session={session:?} {outcome:?}").into(),
+        );
+    }
+    client.drain_through_logout(outcome).await?;
+    super::evidence(&format!(
+        "ASSERTED_LOGOUT session={session:?} command_id={} server_sequence={} tls=close_notify release=observed",
+        outcome.command_id, outcome.result_server_sequence
+    ));
+    if let Some(path) =
+        std::env::var_os("NODE_BOOT_ASSERTED_LOGOUT_LOG").filter(|path| !path.is_empty())
+    {
+        use tokio::io::AsyncBufReadExt;
+        let mut lines = tokio::io::BufReader::new(tokio::fs::File::open(path).await?).lines();
+        let session = super::uuid_text(session.as_bytes());
+        while let Some(line) = lines.next_line().await? {
+            if let Some(trace) = logout_recovery_trace(&line, &session) {
+                super::evidence(&format!(
+                    "ASSERTED_LOGOUT_RECOVERY event=logout_fence_recovered session={session} trace={trace}"
+                ));
+                break;
             }
         }
-        Ok(outcome)
-    }).await
+    }
+    Ok(outcome)
 }
 
 fn logout_recovery_trace<'a>(line: &'a str, session: &str) -> Option<&'a str> {

@@ -11,11 +11,22 @@ macro_rules! authority_methods {
             _command: $crate::gameplay_transport::connection::UseCommand,
             _intent: oteryn_protocol_oteryn::world_object::UseIntent,
             _source: Option<$crate::gameplay_transport::item_view::ItemKey>,
-            _definition: Option<std::num::NonZeroU32>,
         ) -> impl std::future::Future<
             Output = Result<Option<$crate::gameplay_transport::connection::UseOutcome>, ()>,
         > {
             async { Ok(None) }
+        }
+
+        /// Classifies cancellation after the route deadline. Without owner
+        /// evidence, retain the command for receipt recovery.
+        fn drome_use_after_timeout(
+            &self,
+            _actor: $crate::foundation::ExactActorRef,
+            _command: $crate::gameplay_transport::connection::UseCommand,
+        ) -> impl std::future::Future<
+            Output = Result<Option<$crate::gameplay_transport::connection::UseOutcome>, ()>,
+        > {
+            async { Err(()) }
         }
     };
 }
@@ -29,10 +40,23 @@ macro_rules! composed_methods {
             command: $crate::gameplay_transport::connection::UseCommand,
             intent: oteryn_protocol_oteryn::world_object::UseIntent,
             source: Option<$crate::gameplay_transport::item_view::ItemKey>,
-            definition: Option<std::num::NonZeroU32>,
         ) -> Result<Option<$crate::gameplay_transport::connection::UseOutcome>, ()> {
-            self.dispatch_drome_use(actor, command, intent, source, definition)
+            if let Some(outcome) = self
+                .use_kooldown_aid_impl(actor, command, &intent, source)
+                .await?
+            {
+                return Ok(Some(outcome));
+            }
+            self.use_drome_cube_impl(actor, command, intent, source)
                 .await
+        }
+
+        async fn drome_use_after_timeout(
+            &self,
+            actor: $crate::foundation::ExactActorRef,
+            command: $crate::gameplay_transport::connection::UseCommand,
+        ) -> Result<Option<$crate::gameplay_transport::connection::UseOutcome>, ()> {
+            self.drome_preflight_unavailable(actor, command).await
         }
     };
 }

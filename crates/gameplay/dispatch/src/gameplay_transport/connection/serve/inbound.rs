@@ -141,32 +141,17 @@ where
             }
             match decode_wire_envelope(&frame)
                 .and_then(|envelope| envelope.liveness_ack(session.generation))
-                .and_then(|ack| session.liveness.ack(ack.probe_id))
-            {
+                .and_then(|ack| {
+                    session
+                        .liveness
+                        .ack_applied(authority, &session.admitted, ack)
+                }) {
                 Ok(()) => return Ok(None),
                 Err(error) => return Err(close(stream, session.admitted, error).await),
             }
         }
         Next::Frame(Ok(frame)) => (frame, false, tokio::time::Instant::now()),
-        Next::Frame(Err(error)) => {
-            let (stage, received, expected) = session.frames.read_progress();
-            let refusal = error
-                .get_ref()
-                .and_then(|cause| cause.downcast_ref::<FoundationProtocolError>())
-                .copied();
-            crate::gameplay_transport::transport_diagnostic(&format!(
-                "inbound_frame_read_failed kind={:?} stage={stage} received={received} expected={expected} reason_code={}",
-                error.kind(),
-                refusal.map_or(0, FoundationProtocolError::code),
-            ));
-            if let Some(refusal) = refusal {
-                return Err(tokio::time::timeout(
-                    session.policy.interval,
-                    close(stream, session.admitted, refusal),
-                )
-                .await
-                .unwrap_or(ServeEnd::Disconnected));
-            }
+        Next::Frame(Err(_)) => {
             return Err(ServeEnd::Disconnected);
         }
         Next::Probe => {

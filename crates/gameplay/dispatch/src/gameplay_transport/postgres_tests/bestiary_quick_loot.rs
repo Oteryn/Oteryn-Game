@@ -200,8 +200,6 @@ fn scenario() -> TestResult {
             let bytes = loot::encode_quick_loot_request(&loot::QuickLootRequest {
                 action,
                 corpse: None,
-                selected_item: None,
-                review_filters: false,
                 category: None,
                 recipient: None,
                 recipient_id: None,

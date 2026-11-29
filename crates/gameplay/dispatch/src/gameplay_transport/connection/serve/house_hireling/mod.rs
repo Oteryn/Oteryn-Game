@@ -204,8 +204,6 @@ impl State {
                     &self.visibility,
                 )
                 .await
-                .inspect_err(|path| routing::log_unresolved_use(command, path))
-                .ok()
             }
             hireling::COMMAND_TYPE_HIRELING => {
                 routing::hireling::route(authority, admitted, command).await
@@ -621,6 +619,13 @@ impl State {
                 .await
         {
             self.npc(stream, authority, admitted, &update).await?;
+        }
+        if self
+            .items
+            .as_ref()
+            .is_some_and(|view| view.inventory_refresh_pending)
+        {
+            self.refresh_inventory(stream, authority, admitted).await?;
         }
         self.spatial(stream, authority, admitted, true).await?;
         let Some(view) = self.visibility.as_ref() else {

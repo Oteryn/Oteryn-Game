@@ -132,7 +132,7 @@ def replay_targets():
                 )
     targets["p11"] = [(
         "oteryn-game-server",
-        "e2e_p11_original_frame_replay",
+        registered["P11.client"],
         {"p11-frames.bin", "p11-commands.bin", "p11-provenance.json",
          "p11-envelopes.json", "p11-malformed-frames.bin"},
     )]
@@ -170,9 +170,15 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log, *
             return "capture-missing"
         env["OTERYN_P11_LIVE_PROVENANCE"] = anchors[0]
         command.extend(["--features", "qualification-clock,qualification-unprivileged"])
+    test_filter = [test, "--", "--nocapture"]
+    if row == "P11":
+        test_filter = [
+            f"qualification::client_world::client_row_p11::{test}",
+            "--", "--nocapture", "--ignored", "--exact",
+        ]
     try:
         result = subprocess.run(
-            [*command, "--lib", test, "--", "--nocapture", *(["--ignored"] if row == "P11" else [])],
+            [*command, "--lib", *test_filter],
             cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
     except OSError:

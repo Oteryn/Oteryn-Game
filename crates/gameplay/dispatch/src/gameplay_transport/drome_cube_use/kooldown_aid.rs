@@ -13,14 +13,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         test_faults::lose_next_ack();
     }
 
-    pub(in super::super) async fn use_kooldown_aid_impl(
+    pub(in crate::gameplay_transport) async fn use_kooldown_aid_impl(
         &self,
         actor: ExactActorRef,
         command: UseCommand,
         intent: &UseIntent,
         source: Option<ItemKey>,
-        deadline: tokio::time::Instant,
-    ) -> Result<Option<UseOutcome>, ProbeFailure> {
+    ) -> Result<Option<UseOutcome>, ()> {
         if intent.use_with.is_some()
             || intent.use_with_map_item.is_some()
             || intent.use_with_position.is_some()
@@ -35,23 +34,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(None);
         };
         if fence.game_session_id != command.game_session_id {
-            return Err(ProbeFailure::Fence("kooldown_session_fence"));
+            return Ok(Some(outcome(UseDisposition::Rejected)));
         }
         let command_ref = CommandRef::new(
             command.game_session_id,
-            CommandId::new(command.command_id)
-                .map_err(|_| ProbeFailure::Refused("kooldown_command_id"))?,
+            CommandId::new(command.command_id).map_err(|_| ())?,
         );
-        let binding: [u8; 32] = Sha256::digest(
-            encode_item_use_intent(intent).map_err(|_| ProbeFailure::Refused("kooldown_intent"))?,
-        )
-        .into();
-        let _permit = tokio::time::timeout_at(deadline, self.spell_lane_permit())
-            .await
-            .ok()
-            .flatten()
-            .ok_or(ProbeFailure::Refused("kooldown_permit"))?;
-        let budget = AdmissionRetryBudget::for_command(self.root);
+        let binding: [u8; 32] =
+            Sha256::digest(encode_item_use_intent(intent).map_err(|_| ())?).into();
+        let Some(_permit) = self.spell_lane_permit().await else {
+            return self.drome_preflight_unavailable(actor, command).await;
+        };
         let pending = {
             let runtime = self.runtime.lock().await;
             let mut states = self.states.spell_states.lock().await;
@@ -60,16 +53,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .gate(&runtime, actor, command.game_session_id)
                 .and_then(|gate| gate.cube_pending.clone())
         };
-        if probe_read(deadline, &budget, "kooldown_receipt", async || {
+        let retry = AdmissionRetryBudget::for_command(self.root);
+        match retry_cube_read(&retry, "kooldown_aid_receipt", || async {
             self.root
                 .read_kooldown_aid_receipt(self.character, fence, command_ref, binding)
                 .await
         })
-        .await?
+        .await
         {
-            self.finish_kooldown_aid(actor, command, binding, UseDisposition::Committed)
-                .await?;
-            return Ok(Some(outcome(UseDisposition::Committed)));
+            Ok(true) => {
+                self.finish_kooldown_aid(actor, command, binding, UseDisposition::Committed)
+                    .await?;
+                return Ok(Some(outcome(UseDisposition::Committed)));
+            }
+            Ok(false) => {}
+            Err(ItemUseError::Unavailable(_)) => {
+                return self.drome_preflight_unavailable(actor, command).await;
+            }
+            Err(_) => return Ok(Some(outcome(UseDisposition::Rejected))),
         }
         if let Some(pending) = pending.as_ref()
             && pending.request.kind == ItemUseKind::Concoction
@@ -78,16 +79,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if pending.binding() != Some(binding) {
                 return Ok(Some(outcome(UseDisposition::Rejected)));
             }
-            self.check_cube_actor(actor, command.game_session_id)
-                .await?;
+            if !self.cube_actor_live(actor, command.game_session_id).await {
+                return Err(());
+            }
             return self
                 .commit_kooldown_attempt(actor, command, pending.request.clone(), binding)
                 .await
-                .map(|result| Some(outcome(result)))
-                .map_err(|()| ProbeFailure::UnresolvedWrite);
-        }
-        if matches!(intent.target, UseTarget::Item(_)) && source.is_none() {
-            return Ok(None);
+                .map(|result| Some(outcome(result)));
         }
         let native = match self
             .active_generation
@@ -119,12 +117,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             _ => None,
         };
-        let inventory = probe_read(deadline, &budget, "kooldown_inventory", async || {
+        let inventory = match retry_item_use_holder(&retry, async || {
             self.root
                 .read_item_use_inventory(self.character, self.holder, fence)
                 .await
         })
-        .await?;
+        .await
+        {
+            Ok(inventory) => inventory,
+            Err(ItemUseError::Unavailable(_)) => {
+                return self.drome_preflight_unavailable(actor, command).await;
+            }
+            Err(_) => return Ok(Some(outcome(UseDisposition::Rejected))),
+        };
         let Some(bag) = inventory.backpack.as_ref() else {
             return Ok(None);
         };
@@ -147,8 +152,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if pending.is_some() {
             return Ok(Some(outcome(UseDisposition::Exhausted)));
         }
-        self.check_cube_actor(actor, command.game_session_id)
-            .await?;
+        if !self.cube_actor_live(actor, command.game_session_id).await {
+            return Ok(Some(outcome(UseDisposition::Rejected)));
+        }
         let reserved = {
             let runtime = self.runtime.lock().await;
             let mut states = self.states.spell_states.lock().await;
@@ -195,12 +201,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             content_revision: inventory.content_revision.clone(),
             ruleset_revision: inventory.ruleset_revision.clone(),
             sim_revision: crate::interaction_chest_use::entry_chest::SIM_REVISION.into(),
-            transaction_id: crate::operator_files::uuid_v7()
-                .map_err(|_| ProbeFailure::Refused("kooldown_prepare"))?,
-            event_id: crate::operator_files::uuid_v7()
-                .map_err(|_| ProbeFailure::Refused("kooldown_prepare"))?,
-            occurred_at_unix_ms: super::super::super::unix_ms()
-                .map_err(|()| ProbeFailure::Refused("kooldown_prepare"))?,
+            transaction_id: crate::operator_files::uuid_v7().map_err(|_| ())?,
+            event_id: crate::operator_files::uuid_v7().map_err(|_| ())?,
+            occurred_at_unix_ms: super::super::super::unix_ms()?,
             server_build_id: SERVER_BUILD_ID.into(),
             source_item_instance_id: source_id,
             source_definition: entry.item.definition.clone(),
@@ -224,7 +227,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.commit_kooldown_attempt(actor, command, request, binding)
             .await
             .map(|result| Some(outcome(result)))
-            .map_err(|()| ProbeFailure::UnresolvedWrite)
     }
 
     async fn commit_kooldown_attempt(
@@ -278,8 +280,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         };
         self.finish_kooldown_aid(actor, command, binding, disposition)
-            .await
-            .map_err(|_| ())?;
+            .await?;
         Ok(disposition)
     }
 
@@ -291,7 +292,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         binding: [u8; 32],
         disposition: UseDisposition,
-    ) -> Result<(), ProbeFailure> {
+    ) -> Result<(), ()> {
         {
             let runtime = self.runtime.lock().await;
             let mut states = self.states.spell_states.lock().await;
@@ -312,40 +313,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.finish_cube(actor, command, disposition).await;
             return Ok(());
         }
-        let fence = command
-            .item_fence
-            .ok_or(ProbeFailure::Fence("kooldown_replay_fence"))?;
+        let fence = command.item_fence.ok_or(())?;
         // Re-prove the current item fence even when the receipt's source is consumed.
         // Fresh-admission reconciliation also requires admission-origin receipts;
         // it is not the item-only continuation contract.
-        let budget = AdmissionRetryBudget::for_command(self.root);
-        match tokio::time::timeout(
-            PROBE_TIMEOUT,
-            crate::gameplay_transport::item_ref_admission::retry_use_read(&budget, async || {
-                self.root
-                    .read_item_use_inventory(self.character, self.holder, fence)
-                    .await
-            }),
-        )
-        .await
-        {
-            Ok(Ok(_)) => {}
-            Ok(Err(ItemUseError::AuthorityRejected)) => {
-                return Err(ProbeFailure::Fence("kooldown_replay_fence"));
-            }
-            Ok(Err(_)) | Err(_) => return Err(ProbeFailure::Refused("kooldown_replay_inventory")),
-        }
+        self.root
+            .read_item_use_inventory(self.character, self.holder, fence)
+            .await
+            .map_err(|_| ())?;
         let runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
-        let applied = self
-            .apply_kooldown_aid(
-                &runtime,
-                &mut states,
-                actor,
-                command.game_session_id,
-                command.command_id,
-            )
-            .map_err(|()| ProbeFailure::Refused("kooldown_replay_actor_state"))?;
+        let applied = self.apply_kooldown_aid(
+            &runtime,
+            &mut states,
+            actor,
+            command.game_session_id,
+            command.command_id,
+        )?;
         drop(states);
         drop(runtime);
         if applied {

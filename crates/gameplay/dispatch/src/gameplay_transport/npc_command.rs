@@ -34,112 +34,6 @@ use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 
 pub use oteryn_gameplay_npc::npc_command::{NpcContinuity, NpcTalkOutcome, NpcUpdate};
 
-fn npc_holder_busy(error: &crate::durability::DurabilityError) -> bool {
-    matches!(
-        error,
-        crate::durability::DurabilityError::RootUnavailable
-            | crate::durability::DurabilityError::RootPassDeadlineExceeded
-    )
-}
-
-pub(super) fn busy_disposition(
-    command: super::connection::UseCommand,
-    stage: &'static str,
-) -> NpcIntentDisposition {
-    super::operator_event(&format!(
-        "event=npc_command_busy command_id={} stage={stage}",
-        command.command_id
-    ));
-    // The existing wire disposition is retryable for all NPC_SERVICE_V1 clients.
-    NpcIntentDisposition::RateLimited
-}
-
-pub(super) async fn probe_npc_receipt(
-    admission: &super::ComposedFreshAdmission<'_, '_, '_>,
-    command: super::connection::UseCommand,
-    family: crate::durability::NpcTalkReceipt,
-    stage: &'static str,
-) -> Result<bool, NpcIntentDisposition> {
-    let (Some(fence), Ok(id)) = (
-        command.item_fence,
-        crate::foundation::CommandId::new(command.command_id),
-    ) else {
-        return Ok(false);
-    };
-    let reference = crate::foundation::CommandRef::new(command.game_session_id, id);
-    let budget = super::AdmissionRetryBudget::for_command(admission.root);
-    match budget
-        .retry_command_guard(async || {
-            admission
-                .root
-                .npc_talk_receipt_exists(family, fence.character_id, reference, budget.deadline)
-                .await
-        })
-        .await
-    {
-        Ok(exists) => Ok(exists),
-        Err(error) if npc_holder_busy(&error) => Err(busy_disposition(command, stage)),
-        Err(_) => Err(NpcIntentDisposition::Rejected),
-    }
-}
-
-#[cfg(test)]
-tokio::task_local! {
-    pub(super) static NPC_FENCE_WAIT: std::sync::Arc<tokio::sync::Notify>;
-}
-
-async fn npc_gameplay_fence(
-    admission: &super::ComposedFreshAdmission<'_, '_, '_>,
-    command: super::connection::UseCommand,
-    stage: &'static str,
-    budget: &super::AdmissionRetryBudget<'_>,
-) -> Result<
-    crate::durability::character_progression::CurrentCharacterGameplayFence,
-    NpcIntentDisposition,
-> {
-    match budget
-        .retry_command_guard(async || {
-            let result = admission
-                .current_quest_fence_durable(command.game_session_id)
-                .await;
-            #[cfg(test)]
-            if result.as_ref().is_err_and(npc_holder_busy) {
-                let _ = NPC_FENCE_WAIT.try_with(|wait| wait.notify_one());
-            }
-            result
-        })
-        .await
-    {
-        Ok(Some(fence)) => Ok(fence),
-        Err(error) if npc_holder_busy(&error) => Err(busy_disposition(command, stage)),
-        _ => Err(NpcIntentDisposition::Rejected),
-    }
-}
-
-async fn retry_npc_checkout<T>(
-    budget: &super::AdmissionRetryBudget<'_>,
-    mut write: impl AsyncFnMut() -> Result<
-        T,
-        crate::durability::character_progression::CharacterProgressionError,
-    >,
-) -> Result<T, crate::durability::character_progression::CharacterProgressionError> {
-    use crate::durability::{DurabilityError, character_progression::CharacterProgressionError};
-    loop {
-        let result = write().await;
-        if !matches!(
-            result,
-            Err(CharacterProgressionError::Unavailable(
-                DurabilityError::RootUnavailable
-            ))
-        ) || !budget
-            .retries_unavailable(super::AdmissionRefusal::Unavailable)
-            .await
-        {
-            return result;
-        }
-    }
-}
-
 /// The instants of the talk intents of the last second of one session.
 type RecentIntents = VecDeque<u64>;
 mod bank_robbery;
@@ -162,6 +56,7 @@ mod hero_of_bounac;
 pub(super) mod hireling_services;
 mod hive_shared;
 mod isle_of_evil;
+pub(super) mod jimmy;
 mod liquid_black;
 mod magic_effects;
 mod marriage;
@@ -176,7 +71,7 @@ pub(super) mod reward_callbacks;
 pub use reward_callbacks::validate_quest_reward_offers;
 mod reward_facts;
 mod seasonal;
-mod service_context;
+pub(super) mod service_context;
 mod session_transfer;
 mod stag_beaks;
 mod threatened_dreams;
@@ -244,6 +139,7 @@ pub struct PendingBank {
 /// an await and is taken after the runtime lock.
 #[derive(Default)]
 pub struct NpcConversations {
+    jimmy_assassins: Mutex<Vec<ExactActorRef>>,
     sessions: Mutex<HashMap<GameSessionId, SessionNpc>>,
     #[cfg(test)]
     fixture_callback_rows:
@@ -335,6 +231,16 @@ impl NpcConversations {
             state.vocation = None;
         }
     }
+    pub(super) fn quest_dialogue_pending(&self, session: GameSessionId) -> Option<bool> {
+        Some(
+            self.sessions
+                .lock()
+                .ok()?
+                .get(&session)
+                .is_some_and(|state| state.quest_dialogue.has_pending_value()),
+        )
+    }
+
     pub fn cancel_bank(&self, session: GameSessionId) {
         if let Ok(mut sessions) = self.sessions.lock()
             && let Some(state) = sessions.get_mut(&session)
@@ -969,10 +875,7 @@ pub(super) async fn npc_bank_talk(
     };
     let stag_beaks = match stag_beaks::preview(admission, actor, command, &intent).await {
         Ok(proof) => proof,
-        Err(error) if npc_holder_busy(&error) => {
-            return NpcTalkOutcome::only(busy_disposition(command, "stag_beak_preview"));
-        }
-        Err(_) => return rejected(),
+        Err(()) => return unknown(),
     };
     let source_appearance = catalogue::appearance(admission, actor, command, &intent).await;
     let source_inventory = catalogue::inventory(admission, actor, command, &intent).await;
@@ -1146,10 +1049,61 @@ pub(super) async fn npc_bank_talk(
     }
     // Eligible reward callbacks own their exact keyword before dedicated NPC
     // dialogue; ineligible stages remain with that dialogue's native owner.
-    let needs_inventory =
-        reward_callbacks::needs_facts(admission, actor, command, &intent, &runtime);
     let context =
         conversations.current_npc(&admission.states.chat, &runtime, actor, session, &intent);
+    if let Some((_, _, npc)) = &context
+        && npc == "oteryn:npc.a_sweaty_cyclops"
+        && reward_callbacks::Offer::cyclops_service_message(&intent.text)
+        && admission
+            .states
+            .chat
+            .npc_talk()
+            .and_then(|book| book.get(npc))
+            .is_some_and(|entry| {
+                entry.matches_greeting(&intent.text)
+                    || entry.dialogue_keyword_preempts_trade(npc, &intent.text)
+            })
+    {
+        return ordinary;
+    }
+    let needs_inventory =
+        reward_callbacks::needs_facts(admission, actor, command, &intent, &runtime);
+    if context
+        .as_ref()
+        .is_some_and(|context| context.2 == "oteryn:npc.jimmy")
+        && admission
+            .states
+            .chat
+            .npc_talk()
+            .and_then(|book| book.get("oteryn:npc.jimmy"))
+            .is_some_and(|entry| entry.matches_greeting(&intent.text))
+    {
+        drop(runtime);
+        let states;
+        (runtime, states) = super::lock_runtime_and_spell_states(
+            &admission.runtime,
+            &admission.states.spell_states,
+        )
+        .await;
+        if states.is_dead(actor)
+            || conversations.current_npc(&admission.states.chat, &runtime, actor, session, &intent)
+                != context
+        {
+            return NpcTalkOutcome::only(NpcIntentDisposition::Rejected);
+        }
+        if let Some(remaining) = admission
+            .states
+            .quest_sessions
+            .lock()
+            .ok()
+            .and_then(|sessions| jimmy::remaining(sessions.get(&session)?.copy.as_ref()?.tracks()))
+        {
+            return match jimmy::greet(admission, &mut runtime, remaining) {
+                Ok(line) => NpcConversations::bank_reply(&intent, line.into()),
+                Err(disposition) => NpcTalkOutcome::only(disposition),
+            };
+        }
+    }
     let alternate_opening = context
         .as_ref()
         .zip(admission.quest_catalogue.as_deref())
@@ -1479,7 +1433,11 @@ pub(super) async fn npc_bank_talk(
         else {
             return rejected();
         };
-        match admission.read_use_backpack(fence).await {
+        match admission
+            .root
+            .read_character_backpack(admission.character, fence.character_id)
+            .await
+        {
             Ok(Some(current)) => match super::item_ref_admission::generation_item_facts(
                 native,
                 &current.backpack.definition,
@@ -1493,8 +1451,8 @@ pub(super) async fn npc_bank_talk(
                 Err(_) => return rejected(),
             },
             Ok(None) => None,
-            Err(error) if npc_holder_busy(&error) => {
-                return NpcTalkOutcome::only(busy_disposition(command, "bank_backpack"));
+            Err(crate::durability::item_transfer::ItemTransferError::Unavailable(_)) => {
+                return unknown();
             }
             Err(_) => return rejected(),
         }
@@ -1532,9 +1490,7 @@ pub(super) async fn npc_bank_talk(
     };
     let preview = match preview_result {
         Ok(preview) => preview,
-        Err(BankError::Unavailable(error)) if npc_holder_busy(&error) => {
-            return NpcTalkOutcome::only(busy_disposition(command, "bank_preview"));
-        }
+        Err(BankError::Unavailable(_)) => return unknown(),
         Err(BankError::Suspended) => return reply(bank_robbery::clue(&npc_key).into()),
         Err(_) => return rejected(),
     };

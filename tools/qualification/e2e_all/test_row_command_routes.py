@@ -75,14 +75,15 @@ class RowCommandRoutes(unittest.TestCase):
         self.assertIn('Ok(Ok(Outcome::ResetNotScheduled)) => "FAIL"', full)
         self.assertIn("!proves_reset(initial_epoch, prior.ending_epoch, admitted_epoch)", full)
 
-    def test_p11_capture_does_not_present_local_refusal_as_a_wire_status(self):
+    def test_p11_replays_original_frames_and_distinguishes_local_and_wire_refusals(self):
         capture = (PHASES / "client_row_p11.rs").read_text()
-        replay = (ROOT / "crates/session/src/tests/e2e_p11.rs").read_text()
-        self.assertNotIn("refused_status=Rejected", capture)
-        self.assertIn("malformed_query=local-codec-refusal", capture)
-        self.assertIn("malformed_wire_submission=false", capture)
-        self.assertIn('value(e, "malformed_query")', replay)
-        self.assertIn('value(e, "malformed_wire_submission")', replay)
+        registration = (Path(__file__).parent / "capture_replays.txt").read_text()
+        self.assertIn("P11.client e2e_p11_original_frame_replay", registration)
+        self.assertIn("decode_account_achievements_query(&[0x08])", capture)
+        self.assertIn("malformed_wire=Rejected", capture)
+        self.assertIn("replay_production_path(", capture)
+        self.assertIn('"p11-commands.bin"', capture)
+
 
 
 if __name__ == "__main__":

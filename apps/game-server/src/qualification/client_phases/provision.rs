@@ -30,6 +30,7 @@ pub(in crate::qualification) async fn provision_profile(
     let vocation = match profile {
         "explorer" => "knight",
         "c16c-sorcerer" => "sorcerer",
+        crate::node::serve::W11_BOSS_PROFILE => "knight",
         _ => profile,
     };
     let (max_health, max_mana, _) = oteryn_gameplay_characters::vitals::maxima(
@@ -61,7 +62,7 @@ pub(in crate::qualification) async fn provision_profile(
         return Err("node-boot fenced build provisioning failed".into());
     }
     let (result, logout, attempts, busy_timed_out) =
-        client_world::fixture_logout_retrying_busy(&mut client).await?;
+        client_world::logout_retrying_busy(&mut client).await?;
     if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("fixture setup logout refused: {logout}; attempts={attempts}; busy_timed_out={busy_timed_out}").into());
     }

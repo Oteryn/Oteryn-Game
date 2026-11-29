@@ -409,7 +409,6 @@ pub(super) async fn qualify_first_transform(
                         action: QuickLootAction::Click, corpse: Some(item), category: None,
                         recipient: None, recipient_id: None, fallback_to_main: false,
                         filter_mode: None, filter_definition_ref: None,
-                        selected_item: None, review_filters: false,
                     }),
                     selected_corpse: Some(item),
                 },

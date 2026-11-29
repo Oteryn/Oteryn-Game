@@ -15,9 +15,7 @@
 //!    than turning a source inspection into a verdict.
 use super::*;
 use oteryn_dev_client::{DevClientSession, SessionEvent};
-use oteryn_protocol_oteryn::{
-    npc_service as wire, trade_details::CAPABILITY_TRADE_DETAILS_V1, world_object::UseDisposition,
-};
+use oteryn_protocol_oteryn::world_object::UseDisposition;
 use std::collections::{BTreeMap, BTreeSet};
 
 const REQUIRED: &[&str] = &[
@@ -30,10 +28,6 @@ const REQUIRED: &[&str] = &[
     "cask-keg-refill",
     "special-food",
 ];
-
-// Tibia Fandom, Health Potion: npcprice = 50. The row buys two from a regular seller.
-const HEALTH_POTION_PRICE: u64 = 50;
-const POTION_PURCHASE_QUANTITY: u32 = 2;
 
 struct Row {
     passed: BTreeSet<&'static str>,
@@ -108,17 +102,8 @@ async fn wait_quantities(client: &mut DevClientSession, expected: &[(std::num::N
 }
 
 pub(super) async fn acquire(client: &mut DevClientSession, world: &BundleWorld, id: u32, amount: u32) -> TestResult<u64> {
-    acquire_from(client, world, id, amount, None).await
-}
-
-pub(super) async fn acquire_from(
-    client: &mut DevClientSession,
-    world: &BundleWorld,
-    id: u32,
-    amount: u32,
-    expected: Option<(&str, u32)>,
-) -> TestResult<u64> {
     use oteryn_dev_client::client_runtime::npc_shop as runtime;
+    use oteryn_protocol_oteryn::npc_service as wire;
     let index = provisioning::item_index()?;
     let reference = provisioning::item_reference(&index, id)?;
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -132,74 +117,24 @@ pub(super) async fn acquire_from(
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let here = tile(client.world_spatial().actor_position)?;
-    let (npc, path) = metadata.npcs.npcs.iter().filter(|npc| sellers.contains(&npc.key) && expected.is_none_or(|(name, _)| npc.key == format!("oteryn:npc.{}", name.to_ascii_lowercase()))).filter_map(|npc| {
+    let (npc, path) = metadata.npcs.npcs.iter().filter(|npc| sellers.contains(&npc.key)).filter_map(|npc| {
         route(world, here, |at| npc.placements.iter().any(|p| p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3)).map(|path| (npc, path))
     }).min_by_key(|(_, path)| path.len()).ok_or_else(|| format!("no walk route to seller for item {id}; sellers={sellers:?}"))?;
-    if expected.is_some() {
-        for direction in path {
-            let before = tile(client.world_spatial().actor_position)?;
-            let landing = destination(world, before, direction).ok_or("missing merchant route landing")?;
-            let reply = client.step(direction).await?;
-            if reply.disposition != StepDisposition::Moved || tile(client.world_spatial().actor_position)? != landing {
-                return Err(format!("P11 merchant step refused or moved unexpectedly: {reply:?}").into());
-            }
-            if reply.step_wait_ms != 0 {
-                client.service_liveness(Duration::from_millis(u64::from(reply.step_wait_ms))).await?;
-            }
-        }
-    } else {
-        walk(client, world, &path).await?;
-    }
-    let actor = if let Some((name, _)) = expected {
-        let entities = client.world_entities().ok_or("missing NPC entities")?;
-        let mut named = entities.iter().filter(|entry| {
-            entry.kind == oteryn_dev_client::EntityKind::Npc
-                && entry.display_name.as_ref().and_then(|display| display.as_str().ok()) == Some(name)
-        });
-        let actor = named.next().ok_or("named merchant is absent")?.entity;
-        if named.next().is_some() {
-            return Err(format!("multiple NPCs named {name}").into());
-        }
-        super::harness_support::exact_visible_actor(entities.iter(), actor, name)?;
-        actor
-    } else {
-        client.world_entities().and_then(|entities| entities.iter().find(|entity| entity.kind == oteryn_dev_client::EntityKind::Npc && npc.placements.iter().any(|p| entity.position.x == i32::from(p.x) && entity.position.y == i32::from(p.y) && entity.position.floor == -i16::from(p.floor)))).map(|entry| entry.entity).ok_or("seller not visible after walk")?
-    };
+    walk(client, world, &path).await?;
+    let actor = client.world_entities().and_then(|entities| entities.iter().find(|entity| entity.kind == oteryn_dev_client::EntityKind::Npc && npc.placements.iter().any(|p| entity.position.x == i32::from(p.x) && entity.position.y == i32::from(p.y) && entity.position.floor == -i16::from(p.floor)))).map(|entry| entry.entity).ok_or("seller not visible after walk")?;
     for text in ["hi", "trade"] {
         let reply = runtime::talk(client.session_mut(), &wire::NpcTalkIntent { npc_actor: actor, text: text.into() }).await?;
         if reply != wire::NpcIntentDisposition::Ok { return Err(format!("NPC {text} reply={reply:?}").into()); }
     }
     let delta = client.session_mut().read_gated_delta(wire::STATE_DOMAIN_NPC_TRADE_WINDOW, 1).await?;
-    let window = decode_trade_window(&delta.payload, client.session_mut().selected_capabilities())?;
+    let window = wire::decode_npc_trade_window(&delta.payload).map_err(|error| format!("trade window decode: {error:?}"))?;
     let (offer_index, offer) = window.offers.iter().enumerate().find(|(_, offer)| offer.side == wire::NpcTradeSide::Buy && offer.item_definition_ref == reference.get()).ok_or("live seller omitted requested offer")?;
-    if let Some((_, price)) = expected {
-        if offer.unit_price != price || offer.count != 1 {
-            return Err(format!("unexpected NPC offer item={id} price={} count={}", offer.unit_price, offer.count).into());
-        }
-    }
-    let wallet = |client: &DevClientSession| -> TestResult<u64> {
-        let quantities = quantities(client)?;
-        [(3031, 1), (3035, 100), (3043, 10_000)].into_iter().try_fold(0, |sum, (coin, value)| {
-            let definition = provisioning::item_reference(&index, coin)?;
-            Ok(sum + quantities.get(&definition.get()).copied().unwrap_or(0) * value)
-        })
-    };
-    let gold_before = expected.map(|_| wallet(client)).transpose()?;
     let before = quantity(client, reference)?;
     client.take_events();
     let reply = runtime::buy(client.session_mut(), &wire::NpcTradeIntent { npc_actor: actor, catalogue_revision: window.open.ok_or("trade window closed")?.1, offer_index: u32::try_from(offer_index)?, side: offer.side, quantity: amount, expected_unit_price: offer.unit_price }).await?;
     if reply != wire::NpcIntentDisposition::Ok { return Err(format!("buy item={id} reply={reply:?} price={} quantity={amount}", offer.unit_price).into()); }
-    let quantity_after = before + u64::from(offer.count) * u64::from(amount);
-    let sequence = wait_quantity(client, reference, quantity_after).await?;
-    if let (Some((seller, price)), Some(gold_before)) = (expected, gold_before) {
-        let debit = u64::from(price) * u64::from(amount);
-        let gold_after = wallet(client)?;
-        if gold_before.checked_sub(debit) != Some(gold_after) {
-            return Err(format!("unexpected NPC debit item={id} gold={gold_before}->{gold_after} expected={debit}").into());
-        }
-        evidence(&format!("P11_PURCHASE npc={seller} actor={actor:?} item={id} quantity={amount} debit={debit} sequence={sequence}"));
-    }
-    Ok(sequence)
+    let expected = before + u64::from(offer.count) * u64::from(amount);
+    wait_quantity(client, reference, expected).await
 }
 
 async fn use_one(client: &mut DevClientSession, reference: std::num::NonZeroU32) -> TestResult<(UseDisposition, u64)> {
@@ -227,16 +162,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let missing = provisioning::item_reference(&index, 268)?;
     let mut client = connect_world(clients, 0xb4).await?;
     let purchase_meat = acquire(&mut client, world, 3577, 2).await?;
-    full_e2ef7::earn_gold(
-        &mut client,
-        world,
-        HEALTH_POTION_PRICE * u64::from(POTION_PURCHASE_QUANTITY),
-    ).await?;
-    let potion_before = quantity(&client, potion)?;
-    let purchase_potion = acquire(&mut client, world, 266, POTION_PURCHASE_QUANTITY).await?;
-    if quantity(&client, potion)? != potion_before + u64::from(POTION_PURCHASE_QUANTITY) {
-        return Err("buy item=266 did not credit exactly two health potions".into());
-    }
+    let purchase_potion = acquire(&mut client, world, 266, 2).await?;
     row.pass("npc-purchase", format!("meat_sequence={purchase_meat} potion_sequence={purchase_potion}"));
     let (food_reply, _) = use_one(&mut client, meat).await?;
     if food_reply != UseDisposition::Committed { return Err(format!("food USE reply={food_reply:?}").into()); }
@@ -316,55 +242,9 @@ async fn refill_keg(
 fn quantities_match(expected: &[(std::num::NonZeroU32, u64)], count: impl Fn(std::num::NonZeroU32) -> u64) -> bool {
     expected.iter().all(|&(id, units)| count(id) == units)
 }
-fn decode_trade_window(payload: &[u8], selected: &[u32]) -> TestResult<wire::NpcTradeWindow> {
-    wire::decode_npc_trade_window_for(payload, selected.contains(&CAPABILITY_TRADE_DETAILS_V1))
-        .map_err(|error| format!("trade window decode: {error:?}").into())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn trade_window_uses_negotiated_quote_details() -> TestResult {
-        let base = wire::NpcTradeWindow {
-            open: Some((
-                oteryn_protocol_oteryn::world_spatial_entities::EntityRef {
-                    identity: [1; 16],
-                    generation: 1,
-                },
-                9,
-            )),
-            offers: vec![wire::NpcOffer {
-                item_definition_ref: 42,
-                side: wire::NpcTradeSide::Buy,
-                count: 1,
-                unit_price: 950,
-            }],
-            details: Vec::new(),
-        };
-        let payload = wire::encode_npc_trade_window(&base).map_err(|error| format!("{error:?}"))?;
-        assert_eq!(decode_trade_window(&payload, &[])?, base);
-
-        let detailed = wire::NpcTradeWindow {
-            details: vec![oteryn_protocol_oteryn::trade_details::NpcQuoteDetails {
-                name: "Two Handed Sword".into(),
-                maximum_quantity: 4,
-            }],
-            ..base
-        };
-        let payload = wire::encode_npc_trade_window_for(&detailed, true)
-            .map_err(|error| format!("{error:?}"))?;
-        assert_eq!(
-            wire::decode_npc_trade_window(&payload),
-            Err(wire::NpcServiceWireError::Malformed)
-        );
-        assert_eq!(
-            decode_trade_window(&payload, &[CAPABILITY_TRADE_DETAILS_V1])?,
-            detailed
-        );
-        Ok(())
-    }
-
     #[test]
     fn review_second_refill_requires_both_legs_in_one_observation() -> TestResult {
         let flask = std::num::NonZeroU32::new(285).ok_or("flask id")?;

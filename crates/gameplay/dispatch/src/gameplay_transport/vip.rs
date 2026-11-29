@@ -92,23 +92,24 @@ pub(super) async fn execute(
         request.operation,
         Operation::Add | Operation::GroupAdd | Operation::GroupRename
     );
-    let budget = super::AdmissionRetryBudget::for_command(owner.root);
-    let prepared = match budget
-        .retry_async_holder(
-            async || {
-                owner
-                    .root
-                    .prepare_vip(owner.character, owner.holder, fence, command, request.clone())
-                    .await
-            },
-            super::root_holder_busy,
-        )
+    let prepared = match owner
+        .root
+        .prepare_vip(owner.character, owner.holder, fence, command, request)
         .await
     {
         Ok(prepared) => prepared,
         // A busy root issued no semantic pass; no new VIP write has started.
         Err(crate::durability::DurabilityError::RootUnavailable) => {
-            return wire::encode_result(9, 0, 0, 0, "").ok();
+            let detail = if admitted
+                .continuity
+                .selected_capabilities
+                .contains(wire::CAPABILITY_VIP_UNAVAILABLE_DETAIL_V1)
+            {
+                r#"{"reason":"holder_unavailable"}"#
+            } else {
+                ""
+            };
+            return wire::encode_result(9, 0, 0, 0, detail).ok();
         }
         Err(_) => return None,
     };

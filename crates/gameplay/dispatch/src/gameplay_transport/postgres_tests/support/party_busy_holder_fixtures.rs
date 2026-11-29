@@ -1,6 +1,5 @@
 // MP01 fixture: named visibility and party invites when the shared holder is busy.
 use crate::bestiary_postgres_harness::{Harness, TestResult, debug};
-use crate::durability::DurabilityRoot;
 use crate::gameplay_transport::{
     ComposedFreshAdmission,
     connection::{AdmissionRefusal, AdmittedSession, FreshAdmissionAuthority},
@@ -36,24 +35,6 @@ pub(super) async fn check(
         "the next projection must publish the already-admitted peer's name"
     );
 
-    // A periodic map cache miss must yield the spell lane on a checkout miss.
-    // The party command needs that lane before it can take its durability turn.
-    let held = owner.root.try_issue_semantic_pass()?;
-    let scope = owner.spell_lane.runtime_scope();
-    let projection = DurabilityRoot::with_background_holder(async {
-        let _permit = owner.spell_lane_permit().await.ok_or("map spell lane")?;
-        let observed = crate::gameplay_transport::loop_move::projection_read(
-            owner.root,
-            async || owner.root.read_item_loop_ground_for_scope(scope).await,
-            crate::gameplay_transport::root_holder_busy,
-        )
-        .await;
-        assert!(observed.is_none());
-        TestResult::Ok(())
-    });
-    tokio::time::timeout(crate::gameplay_transport::COMMAND_HOLDER_WINDOW, projection).await??;
-    held.run(|_, _| Box::pin(async { Ok(()) })).await?;
-
     let mut view = SessionPartyView::default();
     let payload = encode_party_intent(PartyIntent::Invite(targets[1])).map_err(debug)?;
     let held = owner.root.try_issue_semantic_pass()?;
@@ -85,51 +66,14 @@ pub(super) async fn check(
         &[
             super::party_membership_fixtures::Step::Query,
             super::party_membership_fixtures::Step::Accept,
-            super::party_membership_fixtures::Step::Query,
         ],
     )
     .await?;
     assert_eq!(result[0].invitations.len(), 1);
     assert_eq!(result[1].disposition, PartyDisposition::Ok);
-    assert_eq!(result[2].members.len(), 2);
     let members: i64 = sqlx::query_scalar("SELECT count(*) FROM game_party_members")
         .fetch_one(&h.pool)
         .await?;
     assert_eq!(members, 2);
-    Ok(())
-}
-
-pub(super) async fn check_join(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &mut [AdmittedSession],
-    targets: &[EntityRef],
-) -> TestResult {
-    use super::party_membership_fixtures::{Step, roundtrip};
-    use crate::gameplay_transport::capabilities::{
-        BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
-    };
-    use crate::gameplay_transport::entity_names::INTERRUPT_JOIN_VISIBILITY;
-    use oteryn_protocol_oteryn::entity_names::CAPABILITY_WORLD_SPATIAL_ENTITIES_V2;
-
-    let invited = roundtrip(owner, &mut admitted[0], &[Step::Invite(targets[1])]).await?;
-    assert_eq!(invited[0].disposition, PartyDisposition::Ok);
-    // The invitee is already staged in the Channel. Its next connection must get
-    // the named snapshot and enter the existing invite/query/accept stream.
-    admitted[1].continuity.selected_capabilities = SelectedCapabilities::select(
-        BUNDLE_WORLD_OFFERED_CAPABILITIES,
-        &[6, 42, CAPABILITY_WORLD_SPATIAL_ENTITIES_V2],
-    )
-    .ok_or("party join visibility capabilities")?;
-    let result = INTERRUPT_JOIN_VISIBILITY
-        .scope(std::cell::Cell::new(true), async {
-            let result = roundtrip(owner, &mut admitted[1], &[Step::Query, Step::Accept]).await?;
-            assert!(!INTERRUPT_JOIN_VISIBILITY.with(std::cell::Cell::get));
-            Ok::<_, Box<dyn std::error::Error>>(result)
-        })
-        .await?;
-    assert_eq!(result[0].invitations.len(), 1);
-    assert_eq!(result[1].disposition, PartyDisposition::Ok);
-    assert_eq!(result[1].members.len(), 2);
-    eprintln!("P11 staged party member joined and accepted after a transient visibility miss");
     Ok(())
 }

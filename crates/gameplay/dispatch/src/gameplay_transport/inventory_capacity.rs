@@ -60,10 +60,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await
             .ok()??;
-        #[cfg(feature = "qualification-cast-evidence")]
+        #[cfg(feature = "qualification-clock")]
         super::operator_event(&format!(
             "event=qualification_capacity_committed session={} capacity={capacity} carried={carried}",
-            admitted.game_session_id.as_bytes().iter().map(|byte| format!("{byte:02x}")).collect::<String>(),
+            admitted
+                .game_session_id
+                .as_bytes()
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>(),
         ));
         InventoryCapacity::from_carried(capacity, carried)
     }

@@ -20,7 +20,6 @@ use crate::map::facts::BundleFacts;
 use crate::map::overlay::ChannelOverlay;
 use crate::map::overlay::TilePos;
 use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
-use oteryn_protocol_oteryn::world_map::MAP_TARGET_BYTES;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 
 fn outcome(disposition: UseDisposition) -> UseOutcome {
@@ -35,26 +34,10 @@ fn outcome(disposition: UseDisposition) -> UseOutcome {
     }
 }
 
-/// Check ownership without checking the revision. A stale door target still
-/// belongs to the door handler, which returns its own stale-state result.
-pub(super) fn owns_target(
-    overlay: &ChannelOverlay,
-    facts: &BundleFacts,
-    target: &WorldObjectTarget,
-) -> bool {
-    let Ok(placement) = <&[u8; MAP_TARGET_BYTES]>::try_from(target.placement.as_slice()) else {
-        return false;
-    };
-    let (digest, key) = placement.split_at(32);
-    digest == overlay.base().digest()
-        && key
-            .try_into()
-            .ok()
-            .is_some_and(|key| facts.doors().contains(u64::from_be_bytes(key)))
-}
-
 /// `WORLDINT0-RL-02`: the per-actor `world_action` cooldown.
 pub(super) const WORLD_ACTION_COOLDOWN: std::time::Duration = std::time::Duration::from_millis(200);
+/// The per-actor cooldown for a fresh World USE-WITH action.
+pub(super) const WORLD_USE_WITH_COOLDOWN: std::time::Duration = std::time::Duration::from_secs(1);
 /// `WORLDINT0-RL-08`: world interactions admitted per Channel per owner turn.
 const WORLD_ACTIONS_PER_TURN: u32 = 512;
 /// Crystal 201189f config.lua.dist:469 and game.cpp:11325-11396: 500 - 10 ms.
@@ -67,6 +50,7 @@ const WHEEL_EX_ACTION_COOLDOWN: std::time::Duration = std::time::Duration::from_
 #[derive(Debug, Default)]
 pub struct WorldActionGate {
     started: Vec<(ExactActorRef, std::time::Duration)>,
+    use_with_started: Vec<(ExactActorRef, std::time::Duration)>,
     /// One shared ExAction clock for a session's fresh Wheel and Atelier mutations.
     /// Kept separate from the existing 200 ms world-action and jewelry clocks.
     wheel_mutations: Vec<(crate::foundation::GameSessionId, std::time::Duration)>,
@@ -143,6 +127,24 @@ impl WorldActionGate {
     /// elapsed wall time (FND-03 defines no fixed quantum).
     pub fn begin_turn(&mut self) {
         self.admitted = 0;
+    }
+
+    /// Admits a fresh World USE-WITH using its one-second actor clock and the shared turn cap.
+    pub(super) fn admit_use_with(
+        &mut self,
+        actor: ExactActorRef,
+        now: std::time::Duration,
+    ) -> bool {
+        self.use_with_started
+            .retain(|(_, at)| now.saturating_sub(*at) < WORLD_USE_WITH_COOLDOWN);
+        if self.use_with_started.iter().any(|(who, _)| *who == actor)
+            || self.admitted >= WORLD_ACTIONS_PER_TURN
+        {
+            return false;
+        }
+        self.admitted += 1;
+        self.use_with_started.push((actor, now));
+        true
     }
 
     /// Admits one `USE` of `actor` at owner-clock time `now`, or refuses it.
@@ -367,34 +369,30 @@ pub(super) fn use_key_observed(
     actor: TilePos,
     key_action: u16,
     target: &WorldObjectTarget,
+    admit: impl FnOnce() -> bool,
 ) -> (UseOutcome, Option<KeyDoorOpening>) {
-    let source = MapViewSource {
+    let mut opening = None;
+    let result = use_resolved_door(
         overlay,
         facts,
         content_generation,
-        reset_epoch: 0,
-    };
-    let resolved = match resolve_map_target(&source, target, |_| None::<()>) {
-        Ok(resolved) => resolved,
-        Err(MapTargetRefusal::StateRevisionMismatch) => {
-            return (outcome(UseDisposition::StaleState), None);
-        }
-        Err(MapTargetRefusal::Use(disposition)) => return (outcome(disposition), None),
-    };
-    if !reachable(actor, resolved.pos) {
-        return (outcome(UseDisposition::TooFar), None);
-    }
-    let (used, opening) = facts.doors().use_key_observed(
-        resolved.placement_key,
-        target.expected_revision,
-        key_action,
+        actor,
+        target,
+        |key, _| {
+            if !admit() {
+                return outcome(UseDisposition::Exhausted);
+            }
+            let (used, observed) =
+                facts
+                    .doors()
+                    .use_key_observed(key, target.expected_revision, key_action);
+            opening = observed;
+            match used {
+                Some(DoorUse::Locked) => outcome(UseDisposition::KeyMismatch),
+                _ => door_result(used),
+            }
+        },
     );
-    let result = match used {
-        Some(DoorUse::Toggled { .. }) => outcome(UseDisposition::Committed),
-        Some(DoorUse::Locked) => outcome(UseDisposition::KeyMismatch),
-        Some(DoorUse::Stale) => outcome(UseDisposition::StaleState),
-        _ => outcome(UseDisposition::NothingToUse),
-    };
     (result, opening)
 }
 
@@ -474,6 +472,10 @@ mod tests {
                 actor,
                 3520,
                 &target,
+                || {
+                    assert_eq!(expected, UseDisposition::KeyMismatch);
+                    true
+                },
             );
             assert_eq!(outcome.disposition, expected);
             assert!(
@@ -515,6 +517,17 @@ mod tests {
             let refused = run(&world, actor, &[], &t);
             assert_eq!(refused.disposition, UseDisposition::TooFar, "{actor:?}");
             assert_eq!(refused.refusal_detail, detail, "{actor:?}");
+            let (key_refused, _) = use_key_observed(
+                world.overlay(),
+                world.facts(),
+                GENERATION,
+                actor,
+                3520,
+                &t,
+                || false,
+            );
+            assert_eq!(key_refused.disposition, UseDisposition::TooFar);
+            assert_eq!(key_refused.refusal_detail, detail);
         }
         assert!(!world.enterable(DOOR_AT));
         assert_eq!(run(&world, at(7), &[], &t).refusal_detail, None);

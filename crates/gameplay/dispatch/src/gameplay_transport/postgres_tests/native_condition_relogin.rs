@@ -1,10 +1,8 @@
 use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
 use super::*;
 use crate::durability::item_use::ItemUseError;
-use crate::gameplay_transport::TerminalRelease;
 use crate::gameplay_transport::connection::{
-    ConnectionIdentifiers, FirstEntryOutcome, FreshAdmissionAuthority, GraceExpiryResult,
-    LogoutReply,
+    ConnectionIdentifiers, FirstEntryOutcome, LogoutReply,
 };
 use crate::gameplay_transport::paced_movement::underwater_drown::{
     DROWN_DEFINITION_KEY, DROWN_SOURCE, drown_definition,
@@ -15,7 +13,6 @@ use oteryn_gameplay_entities::{ActorConditionTransition, ConditionSource};
 use oteryn_gameplay_foundation::foundation::condition::{
     ApplicationFacts, ConditionDefinition, ConditionSourceKind, TickFacts, TickKind,
 };
-use oteryn_protocol_oteryn::logout::LogoutResult;
 use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
 use std::time::Duration;
 
@@ -23,14 +20,13 @@ use std::time::Duration;
 const REGENERATION: ConflictKey = ConflictKey::Recovery;
 const DURATION_US: u64 = 60_000_000;
 const FIRST_TICK_US: u64 = 2_000_000;
-const PVE_OFFLINE_MS: u32 = 15_000;
 
 #[test]
 fn native_finite_condition_postgres_relogin_preserves_remaining_ticks() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    on_thread(admin, Case::Condition)
+    on_thread(admin, false)
 }
 
 #[test]
@@ -38,61 +34,10 @@ fn native_condition_postgres_terminal_save_excludes_environment_and_stale_lease(
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    on_thread(admin, Case::Environment)
+    on_thread(admin, true)
 }
 
-#[test]
-fn native_condition_relogin_retries_its_busy_read_in_place_postgres() -> TestResult {
-    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
-        return Ok(());
-    };
-    super::kill_reward_e2e_fixtures::scenario_thread::run("relog-conditions-holder", move || {
-        let runtime = crate::bestiary_postgres_harness::runtime()?;
-        runtime.block_on(async {
-            let h = Harness::create_with_admission_seed(admin, "relog_conditions_holder", true, false).await?;
-            let result = scenario(&h, Case::HeldCondition).await;
-            let cleanup = h.cleanup().await;
-            result?;
-            cleanup
-        })
-    })
-}
-
-#[test]
-fn pve_logout_block_survives_fresh_admission_until_original_deadline_postgres() -> TestResult {
-    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
-        return Ok(());
-    };
-    on_thread(admin, Case::PveLogout)
-}
-
-#[test]
-fn g05_single_cleanup_logout_retries_late_condition_holder_postgres() -> TestResult {
-    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
-        return Ok(());
-    };
-    on_thread(admin, Case::G05Cleanup)
-}
-
-#[test]
-fn c20c_first_logout_retries_late_monk_fence_checkout_postgres() -> TestResult {
-    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
-        return Ok(());
-    };
-    on_thread(admin, Case::C20cFirstLogout)
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Case {
-    Condition,
-    HeldCondition,
-    Environment,
-    PveLogout,
-    G05Cleanup,
-    C20cFirstLogout,
-}
-
-fn on_thread(admin: String, case: Case) -> TestResult {
+fn on_thread(admin: String, with_environment: bool) -> TestResult {
     std::thread::Builder::new()
         .stack_size(256 << 20)
         .spawn(move || {
@@ -105,7 +50,7 @@ fn on_thread(admin: String, case: Case) -> TestResult {
                     false,
                 ))?;
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    rt.block_on(scenario(&h, case))
+                    rt.block_on(scenario(&h, with_environment))
                 }));
                 let cleanup = rt.block_on(h.cleanup());
                 match result {
@@ -134,9 +79,7 @@ impl ConnectionIdentifiers for FreshIds {
     }
 }
 
-async fn scenario(h: &Harness, case: Case) -> TestResult {
-    let with_environment = case == Case::Environment;
-    let contend_conditions = case == Case::HeldCondition;
+async fn scenario(h: &Harness, with_environment: bool) -> TestResult {
     let recovery = RecoverySource::start(h).await?;
     prepare_owned_session(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
@@ -187,43 +130,13 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
             .ok_or("fixture spell state")?;
     }
     let applied_at = install_conditions(&owner, &deps, with_environment).await?;
-    if case == Case::PveLogout {
-        let runtime = owner.runtime.lock().await;
-        owner.states.attack.lock().await.record_hit_taken(
-            &runtime,
-            deps.actor,
-            session,
-            owner.owner_now(),
-        );
-    }
     owner.clock_origin -= Duration::from_millis(750);
     let _clock = owner.freeze_owner_clock_for_test();
     let elapsed_at_save = owner.owner_now().get() - applied_at;
-    let original_retry = if case == Case::PveLogout {
-        let LogoutReply::Result(LogoutResult::InFight { retry_after_ms }) =
-            owner.logout_session(admitted).await
-        else {
-            return Err("the PvE hit must refuse logout".into());
-        };
-        // A force-disconnect retires the old actor while its deadline is live.
-        let transport = admitted.controller.ok_or("original transport")?.transport;
-        assert_eq!(
-            owner
-                .release_terminal(admitted, TerminalRelease::StaffKick(transport))
-                .await,
-            GraceExpiryResult::Released
-        );
-        Some(retry_after_ms)
-    } else if case == Case::C20cFirstLogout {
-        logout_with_late_contention(h, &owner, admitted, case).await?;
-        return Ok(());
-    } else {
-        assert_eq!(
-            owner.logout_session(admitted).await,
-            LogoutReply::Result(LogoutResult::Accepted)
-        );
-        None
-    };
+    assert_eq!(
+        owner.logout_session(admitted).await,
+        LogoutReply::Result(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
+    );
     let saved = h
         .root
         .read_character_conditions(&authority, old_fence.character_id)
@@ -249,19 +162,6 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     let ends_in = rows[0]["ends_at"].as_u64().ok_or("remaining duration")?;
     assert_eq!(ends_in, DURATION_US - elapsed_at_save);
 
-    if original_retry.is_some() {
-        // Age the durable checkpoint without sleeping or changing actor clocks.
-        let aged = sqlx::query(
-            "UPDATE game_character_condition_snapshots SET saved_at = saved_at - $2 * interval '1 millisecond' \
-             WHERE character_id = encode($1,'hex')::uuid",
-        )
-        .bind(old_fence.character_id.as_bytes().as_slice())
-        .bind(i64::from(PVE_OFFLINE_MS))
-        .execute(&h.pool)
-        .await?;
-        assert_eq!(aged.rows_affected(), 1);
-    }
-
     let fresh_deps = Dependencies::new()?;
     let mut fresh_owner = fresh_deps.owner(h, &authority);
     fresh_owner.evidence = &recovery.evidence;
@@ -278,31 +178,14 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     )
     .map_err(debug)?;
     let (mut server, _client) = tokio::io::duplex(1 << 20);
-    let admit = crate::gameplay_transport::connection::admit_frame(
+    let fresh = crate::gameplay_transport::connection::admit_frame(
         &mut server,
         &frame,
         &fresh_owner,
         &FreshIds,
-    );
-    let fresh = if contend_conditions {
-        use crate::gameplay_transport::composed_admission::RELOG_CONDITIONS_BARRIER;
-        let barrier = std::sync::Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
-        let hold = async {
-            barrier.0.notified().await;
-            let held = h.root.try_issue_semantic_pass()?;
-            barrier.1.notify_one();
-            tokio::time::sleep(Duration::from_millis(200)).await;
-            held.run(|_, _| Box::pin(async { Ok(()) })).await
-        };
-        let (admitted, held) = tokio::time::timeout(Duration::from_secs(15), async {
-            tokio::join!(RELOG_CONDITIONS_BARRIER.scope(barrier.clone(), admit), hold)
-        }).await?;
-        held?;
-        // A full first-entry retry would hit the barrier a second time and time out.
-        admitted.map_err(debug)?
-    } else {
-        admit.await.map_err(debug)?
-    };
+    )
+    .await
+    .map_err(debug)?;
     assert_ne!(fresh.game_session_id, session);
     assert!(
         matches!(
@@ -314,54 +197,6 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     );
     let fresh_fence = fresh.item_fence.ok_or("fresh lease fence")?;
     assert!(fresh_fence.character_lease_generation > saved.lease_generation);
-    if case == Case::G05Cleanup {
-        logout_with_late_contention(h, &fresh_owner, fresh, case).await?;
-        return Ok(());
-    }
-    if let Some(original_retry) = original_retry {
-        let actor = fresh.runtime_actor.ok_or("fresh actor")?;
-        assert!(
-            fresh_owner
-                .observe_combat_state(actor, fresh.game_session_id)
-                .await
-                .ok_or("combat snapshot")?
-                .in_fight,
-            "the first combat snapshot on a fresh transport must show the retained PvE block"
-        );
-        let LogoutReply::Result(LogoutResult::InFight { retry_after_ms }) =
-            fresh_owner.logout_session(fresh).await
-        else {
-            return Err(
-                "the original PvE deadline must refuse logout after fresh admission".into(),
-            );
-        };
-        assert!(
-            retry_after_ms > 0 && retry_after_ms <= original_retry - PVE_OFFLINE_MS,
-            "the restored block must subtract the time spent offline"
-        );
-        let attack = fresh_owner.states.attack.lock().await;
-        let deadline = attack
-            .in_fight_until(actor, fresh.game_session_id, fresh_owner.owner_now())
-            .ok_or("restored PvE deadline")?;
-        drop(attack);
-        fresh_owner
-            .states
-            .test_owner_time
-            .store(deadline.get(), std::sync::atomic::Ordering::Relaxed);
-        assert_eq!(
-            fresh_owner.logout_session(fresh).await,
-            LogoutReply::Result(LogoutResult::InFight { retry_after_ms: 1 })
-        );
-        fresh_owner
-            .states
-            .test_owner_time
-            .store(deadline.get() + 1, std::sync::atomic::Ordering::Relaxed);
-        assert_eq!(
-            fresh_owner.logout_session(fresh).await,
-            LogoutReply::Result(LogoutResult::Accepted)
-        );
-        return Ok(());
-    }
     let restored = {
         let runtime = fresh_deps.runtime.lock().await;
         let states = fresh_owner.states.spell_states.lock().await;
@@ -401,72 +236,6 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         assert_eq!(current.lease_generation, saved.lease_generation);
         assert_eq!(current.conditions, saved.conditions);
     }
-    Ok(())
-}
-
-async fn logout_with_late_contention(
-    h: &Harness,
-    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
-    admitted: AdmittedSession,
-    case: Case,
-) -> TestResult {
-    use crate::durability::ROOT_RECOVERY_WINDOW;
-    use crate::gameplay_transport::logout::LOGOUT_CHECKOUT_BARRIER;
-    use crate::gameplay_transport::{RECONCILE_ATTEMPTS, RECONCILE_BACKOFF};
-    use std::cell::Cell;
-    use std::future::{Future, poll_fn};
-    use std::sync::Arc;
-    use std::task::Poll;
-    use tokio::sync::Notify;
-
-    let cleanup = case == Case::G05Cleanup;
-    let stage = if cleanup {
-        "condition_holder"
-    } else {
-        "wheel_monk"
-    };
-    let barrier = Arc::new((Notify::new(), Notify::new()));
-    let reply = tokio::time::timeout(ROOT_RECOVERY_WINDOW * 3, async {
-        let mut logout = std::pin::pin!(LOGOUT_CHECKOUT_BARRIER.scope(
-            (Cell::new(Some(stage)), barrier.clone()),
-            owner.logout_command(admitted, 1),
-        ));
-        tokio::select! {
-            () = barrier.0.notified() => {}
-            reply = &mut logout => return Err(format!("logout ended before {stage}: {reply:?}").into()),
-        }
-        h.root.await_ready().await?;
-        // Age the release without ageing a running SQL pass. The stage itself
-        // has not had a chance to attempt its checkout yet.
-        tokio::time::pause();
-        tokio::time::advance(ROOT_RECOVERY_WINDOW).await;
-        let condition_holder = if cleanup { Some(owner.states.attack.lock().await) } else { None };
-        let durable_holder = if cleanup { None } else { Some(h.root.try_issue_semantic_pass()?) };
-        barrier.1.notify_one();
-        let checks = if cleanup { 1 } else { RECONCILE_ATTEMPTS };
-        for _ in 0..checks {
-            assert!(poll_fn(|cx| Poll::Ready(logout.as_mut().poll(cx))).await.is_pending());
-            tokio::time::advance(RECONCILE_BACKOFF + Duration::from_millis(1)).await;
-        }
-        tokio::time::resume();
-        drop(condition_holder);
-        if let Some(held) = durable_holder {
-            held.run(|_, _| Box::pin(async { Ok(()) })).await?;
-        }
-        TestResult::Ok(logout.await)
-    }).await??;
-    assert_eq!(
-        reply,
-        LogoutReply::Result(LogoutResult::Accepted),
-        "one logout must release after {stage} contention clears"
-    );
-    assert_eq!(
-        FreshAdmissionStore::from_root(h.root.clone())
-            .current_session(admitted.game_session_id)
-            .await?
-            .session_state(),
-        crate::foundation::GameSessionState::Terminal
-    );
     Ok(())
 }
 

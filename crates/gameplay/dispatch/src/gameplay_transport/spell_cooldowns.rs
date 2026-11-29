@@ -5,15 +5,10 @@ use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use crate::spell::{Cooldowns, SpellBook, cast::PlayerSpellState};
 use oteryn_protocol_oteryn::presentation as wire;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 type Key = (wire::ActorCooldownKind, u32);
-
-#[cfg(test)]
-tokio::task_local! {
-    pub(super) static TEST_PUBLICATION_DELAY_US: Arc<std::sync::atomic::AtomicU64>;
-}
 pub type Vitals = (u64, ActorVitals);
 pub type JoinVitals = (Option<Vitals>, Option<CooldownFeed>);
 
@@ -29,7 +24,6 @@ pub struct CooldownFeed {
 #[derive(Debug, Default)]
 pub(super) struct CommittedCooldowns {
     pub(super) deadlines: Option<BTreeMap<Key, u64>>,
-    pub(super) started: BTreeSet<Key>,
     pub(super) rescued: Option<Vitals>,
 }
 
@@ -320,15 +314,6 @@ impl ChannelSpellStates {
                     changes.insert(*key, 0);
                 }
             } else {
-                pending
-                    .started
-                    .extend(after.iter().filter_map(|(key, deadline)| {
-                        before
-                            .get(key)
-                            .is_none_or(|old| old < deadline)
-                            .then_some(*key)
-                    }));
-                pending.started.retain(|key| after.contains_key(key));
                 pending.deadlines = Some(after);
             }
         }
@@ -342,10 +327,9 @@ pub(super) fn payload(
     deadlines: &BTreeMap<Key, u64>,
     now_us: u64,
     complete: bool,
-    started: Option<&BTreeSet<Key>>,
 ) -> Result<Vec<u8>, wire::PresentationWireError> {
-    // A legacy delta includes a cooldown started by the commit even if it elapsed
-    // before encoding. Its original absolute deadline leaves zero remaining time.
+    // The existing codec subtracts server_now_ms. A zero base lets deltas send
+    // remaining time directly; complete views retain absolute expiries.
     let server_now_ms = if complete {
         (now_us / 1000).min(wire::MAX_CLOCK_MS)
     } else {
@@ -354,10 +338,7 @@ pub(super) fn payload(
     let entries = deadlines
         .iter()
         .filter_map(|(&(kind, id), &deadline)| {
-            if complete
-                && deadline <= now_us
-                && !started.is_some_and(|keys| keys.contains(&(kind, id)))
-            {
+            if complete && deadline <= now_us {
                 return None;
             }
             Some(wire::ActorCooldown {

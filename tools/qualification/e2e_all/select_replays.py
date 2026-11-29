@@ -48,6 +48,7 @@ def select(log, captures, ignored, listing):
 
 
 def verify_passes(logs):
+    logs = list(logs)
     registered = registrations()
     expected = expected_writers(registered)
     passed = {
@@ -55,6 +56,13 @@ def verify_passes(logs):
         for log in logs if log.is_file()
         for name in re.findall(r"(?m)^test (\S+) \.\.\. ok$", log.read_text())
     }
+    # P11 is replayed inside node boot against its original capture and live provenance.
+    p11_verdict = (
+        r"(?m)^SEAM_EVIDENCE e2e_all scenario=P11\.client status=PASS "
+        r"seconds=\S+ evidence=replay:e2e_p11_original_frame_replay$"
+    )
+    if sum(len(re.findall(p11_verdict, log.read_text())) for log in logs if log.is_file()) == 1:
+        passed.add("P11.client")
     if missing := expected - passed:
         raise SystemExit("\n".join(f"{row}: no passing capture replay" for row in sorted(missing)))
 

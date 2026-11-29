@@ -37,17 +37,10 @@ use oteryn_protocol_oteryn::{
 
 use std::time::Duration;
 
+pub(super) const UNSAVED_PARTY_CASE: u8 = 18;
+
 pub(super) fn scenario(case: u8) -> TestResult {
     scenario_in_world(case, None)
-}
-
-pub(super) fn scenario_with_admin(admin: String, case: u8) -> TestResult {
-    super::kill_reward_e2e_fixtures::scenario_thread::run("parameter-spell", move || {
-        tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()?
-            .block_on(Box::pin(scenario_inner(admin, case, None)))
-    })
 }
 
 pub(super) fn scenario_in_world(case: u8, world_type: Option<i16>) -> TestResult {
@@ -63,17 +56,6 @@ pub(super) fn scenario_in_world(case: u8, world_type: Option<i16>) -> TestResult
         .join()
         .map_err(|_| "parameter spell thread panicked")?
         .map_err(Into::into)
-}
-
-const LOGOUT_WITH_COOLDOWN: u8 = 254;
-
-pub(super) fn logout_with_cooldown(admin: String) -> TestResult {
-    super::kill_reward_e2e_fixtures::scenario_thread::run("spell-cooldown-logout", move || {
-        tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()?
-            .block_on(scenario_inner(admin, LOGOUT_WITH_COOLDOWN, None))
-    })
 }
 
 async fn scenario_inner(admin: String, case: u8, world_type: Option<i16>) -> TestResult {
@@ -96,11 +78,8 @@ async fn scenario_inner(admin: String, case: u8, world_type: Option<i16>) -> Tes
         None
     };
     h.seed_pvp_target().await?;
-    let starts_in_protection_zone = matches!(
-        case,
-        PROTECTION_ZONE_CASE | COOLDOWN_CASE | COOLDOWN_WITHOUT_PRESENTATION_CASE
-    );
-    let has_observer = !matches!(case, 1 | 5 | 6 | LOGOUT_WITH_COOLDOWN) && !starts_in_protection_zone;
+    let cooldown_cast_replay_case = matches!(case, COOLDOWN_CASE | COOLDOWN_WITHOUT_PRESENTATION_CASE);
+    let has_observer = !matches!(case, 1 | 5 | 6) && !cooldown_cast_replay_case;
     if has_observer {
         observer::admit(&h).await?;
     }
@@ -133,7 +112,7 @@ async fn scenario_inner(admin: String, case: u8, world_type: Option<i16>) -> Tes
         pin.identity().client_artifact_digest(),
         room.frame_binding().digest(),
         room.map_revision_digest(),
-        if starts_in_protection_zone {
+        if cooldown_cast_replay_case {
             (12, 14, -7) // Walkable, ground-only protection-zone tile in the pinned Thalom map.
         } else {
             (2, 11, -7)
@@ -157,13 +136,7 @@ async fn scenario_inner(admin: String, case: u8, world_type: Option<i16>) -> Tes
     owner.admit_progression_session(&mut admitted).await;
     let progression = owner.progression_binding(session).ok_or("progression")?;
     let formula = native.training_formula().ok_or("training")?;
-    let vocation = if case == PROTECTION_ZONE_CASE {
-        "sorcerer"
-    } else {
-        "druid"
-    };
-    let build = convert_vocation(formula, &DurableBuildState::default(), vocation).map_err(debug)?;
-    let cast_vocation = crate::spell::Vocation::from_key(vocation).ok_or("caster vocation")?;
+    let druid = convert_vocation(formula, &DurableBuildState::default(), "druid").map_err(debug)?;
     h.root
         .commit_character_build(
             &authority,
@@ -173,7 +146,7 @@ async fn scenario_inner(admin: String, case: u8, world_type: Option<i16>) -> Tes
                 occurrence: BuildOccurrence::from_bytes(id(90)).map_err(debug)?,
                 cause: BuildCause::VocationChoice,
                 before: DurableBuildState::default(),
-                after: build.clone(),
+                after: druid.clone(),
                 pruned_stance: None,
             },
             formula,
@@ -258,7 +231,6 @@ async fn scenario_inner(admin: String, case: u8, world_type: Option<i16>) -> Tes
                     actor,
                     session,
                     crate::spell::cast::CharacterCastFacts {
-                        vocation: cast_vocation,
                         level: 20,
                         ..crate::gameplay_transport::actor_spell::tests::FACTS
                     },
@@ -267,11 +239,11 @@ async fn scenario_inner(admin: String, case: u8, world_type: Option<i16>) -> Tes
                 )
                 .is_some()
         );
-        assert!(states.load_owned_build(&runtime, actor, session, &build));
+        assert!(states.load_owned_build(&runtime, actor, session, &druid));
         states
             .get_mut(&runtime, actor, session)
             .ok_or("caster")?
-            .enable_owned_training(&build, formula)
+            .enable_owned_training(&druid, formula)
             .map_err(debug)?;
     }
     let target_session = GameSessionId::decode(&id(110)).map_err(debug)?;
@@ -397,31 +369,27 @@ async fn scenario_inner(admin: String, case: u8, world_type: Option<i16>) -> Tes
         drop(seal);
         return h.cleanup().await;
     }
-    if starts_in_protection_zone {
-        let result = if case == PROTECTION_ZONE_CASE {
-            cooldown_cast_replay::check_protection_zone(&owner, admitted, native.spell_book()).await
-        } else {
-            cooldown_cast_replay::check(&owner, admitted, native.spell_book(), case == COOLDOWN_CASE)
-                .await
-        };
-        drop(owner);
-        drop(authority);
-        drop(seal);
-        return result.and(h.cleanup().await);
-    }
-    if (101..=LATE_COOLDOWN_PUBLICATION_CASE).contains(&case) {
-        let result = cooldowns::exercise(&owner, admitted, native.spell_book(), case).await;
-        drop(owner);
-        drop(authority);
-        drop(seal);
-        return result.and(h.cleanup().await);
-    }
-    if case == LOGOUT_WITH_COOLDOWN {
-        cast_and_logout(&owner, &h, admitted).await?;
+    if cooldown_cast_replay_case {
+        cooldown_cast_replay::check(&owner, admitted, native.spell_book(), case == COOLDOWN_CASE).await?;
         drop(owner);
         drop(authority);
         drop(seal);
         return h.cleanup().await;
+    }
+    if (101..=108).contains(&case) {
+        cooldowns::exercise(&owner, admitted, native.spell_book(), case).await?;
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        return h.cleanup().await;
+    }
+    if case == UNSAVED_PARTY_CASE {
+        let result = exiva_settings::unsaved_party(&h, &owner, admitted).await;
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        h.cleanup().await?;
+        return result;
     }
     if case >= 7 {
         return exiva_settings::exercise(
@@ -729,104 +697,6 @@ async fn allow_location(
     Ok(())
 }
 
-async fn cast_and_logout(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    harness: &Harness,
-    admitted: AdmittedSession,
-) -> TestResult {
-    use super::autowalk_fixtures::{read, send};
-    use crate::durability::fresh_admission::FreshAdmissionStore;
-    use crate::foundation::GameSessionState;
-    use crate::gameplay_transport::composed_admission::{
-        CONDITION_RELEASE_PROBE, HolderCheckoutProbe,
-    };
-    use crate::gameplay_transport::connection::ConnectionEnd;
-    use oteryn_protocol_oteryn::logout::{
-        COMMAND_TYPE_LOGOUT_INTENT, LogoutResult, decode_logout_result,
-    };
-    use std::{cell::Cell, sync::Arc};
-
-    let actor = admitted.runtime_actor.ok_or("caster")?;
-    let session = admitted.game_session_id;
-    let (index, spell) = (1..=owner.spells.source_len())
-        .filter_map(|i| u32::try_from(i).ok().and_then(std::num::NonZeroU32::new))
-        .filter_map(|i| owner.spells.indexed(i).map(|spell| (i, spell)))
-        .find(|(_, spell)| spell.name == "Light Healing")
-        .ok_or("Light Healing")?;
-    let cast = actor_spell::encode_spell_cast_intent(&actor_spell::SpellCastIntent {
-        spell: index,
-        target: actor_spell::SpellTarget::None,
-        aim_at_target: false,
-    });
-
-    let probe = Arc::new(HolderCheckoutProbe::default());
-    let (mut server, mut client) = tokio::io::duplex(1 << 20);
-    let drive = async {
-        loop {
-            let frame = read(&mut client).await?;
-            if decode_wire_envelope(&frame)?.message_type() == MessageType::SnapshotCommit {
-                break;
-            }
-        }
-        let command_id = admitted.continuity.next_command_id;
-        send(
-            &mut client,
-            command_id,
-            actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
-            &cast,
-        )
-        .await?;
-        let (status, payload) = super::autowalk_fixtures::command_reply(&mut client, command_id).await?;
-        assert_eq!(status, CommandStatus::Accepted);
-        assert_eq!(
-            actor_spell::decode_spell_cast_result(&payload).map_err(debug)?,
-            actor_spell::SpellCastDisposition::Cast,
-        );
-        {
-            let runtime = owner.runtime.lock().await;
-            let states = owner.states.spell_states.lock().await;
-            let state = states.get(&runtime, actor, session).ok_or("live caster")?;
-            let ready = state
-                .cooldowns
-                .spell_ready_at(&spell.key)
-                .ok_or("cooldown")?;
-            assert!(
-                ready.get() > owner.owner_now().get(),
-                "cooldown must be active"
-            );
-        }
-        let command_id = command_id + 1;
-        send(&mut client, command_id, COMMAND_TYPE_LOGOUT_INTENT, &[]).await?;
-        probe.contend(&harness.root).await?;
-        let (_, payload) = super::autowalk_fixtures::command_reply(&mut client, command_id).await?;
-        client.shutdown().await?;
-        assert_eq!(
-            decode_logout_result(&payload).map_err(debug)?,
-            LogoutResult::Accepted
-        );
-        Ok::<_, Box<dyn std::error::Error>>(())
-    };
-    let (end, result) = tokio::time::timeout(
-        Duration::from_secs(30),
-        join_two(
-            CONDITION_RELEASE_PROBE.scope(
-                Cell::new(Some(Arc::clone(&probe))),
-                serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
-            ),
-            drive,
-        ),
-    )
-    .await?;
-    result?;
-    assert!(matches!(end, ConnectionEnd::AdmittedThenLoggedOut(_)));
-    let store = FreshAdmissionStore::from_root(harness.root.clone());
-    assert_eq!(
-        store.current_session(session).await?.session_state(),
-        GameSessionState::Terminal
-    );
-    Ok(())
-}
-
 type WireResults = (Vec<(CommandStatus, Vec<u8>)>, Vec<chat::ChatLine>);
 
 pub(super) async fn exchange(
@@ -933,7 +803,5 @@ mod cooldown_cast_replay;
 #[path = "parameter_spell/cooldowns.rs"]
 mod cooldowns;
 
-pub(super) const LATE_COOLDOWN_PUBLICATION_CASE: u8 = 109;
-pub(super) const PROTECTION_ZONE_CASE: u8 = 252;
 pub(super) const COOLDOWN_WITHOUT_PRESENTATION_CASE: u8 = 253;
 pub(super) const COOLDOWN_CASE: u8 = 254;

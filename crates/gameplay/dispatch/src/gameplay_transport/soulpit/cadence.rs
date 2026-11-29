@@ -1,15 +1,10 @@
 //! Soulpit uses the existing world owner, independently of connected player loops.
-use super::super::{
-    ComposedFreshAdmission,
-    world_respawns::{log_respawn_owner_exit, stopping_first},
-};
-use super::handoff_owner::{READ_RETRY_MICROS, SoulpitOwnerPassFailure, SoulpitWake};
+use super::super::{ComposedFreshAdmission, world_respawns::stopping_first};
+use super::handoff_owner::{READ_RETRY_MICROS, SoulpitWake};
 use crate::monster_owner_cycle::respawn_job::RespawnExit;
 use oteryn_foundation::CancellationToken;
 use std::time::Duration;
 use tokio::time::Instant;
-
-const OWNER_PASS_RETRY_WINDOW: Duration = Duration::from_millis(500);
 
 async fn wait_for_discovery_retry<F: Future<Output = ()>>(
     deadline: Instant,
@@ -58,81 +53,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> RespawnExit {
         // Crystal's global encounter tick is independent of addEvent's exact deadlines.
         let mut global_due = self.owner_now().get().saturating_add(1_000_000);
-        let mut global_tick = false;
-        let mut retry_deadline = None;
         loop {
             let now = self.owner_now().get();
-            if now >= global_due {
-                global_tick = true;
+            let global_tick = now >= global_due;
+            if global_tick {
                 global_due = now.saturating_add(1_000_000);
             }
             let wake = if let Some(owner) = self.states.boss_activity_handoff.get() {
                 match stopping_first(owner.drive_soulpit(self, now, global_tick), shutdown).await {
                     None => return RespawnExit::Shutdown,
                     Some(Ok(wake)) => wake,
-                    Some(Err(mut failure)) => {
-                        let discovery_busy = failure.step == "active_soulpits" && failure.holder_busy();
-                        if discovery_busy {
-                            log_owner_pass_failure(&failure);
-                        }
-                        let instant = Instant::now();
-                        let deadline =
-                            *retry_deadline.get_or_insert(instant + OWNER_PASS_RETRY_WINDOW);
-                        if stopping_first(failure.observe_assignment(self), shutdown)
-                            .await
-                            .is_none()
-                        {
-                            return RespawnExit::Shutdown;
-                        }
-                        let retry_at = Instant::now() + Duration::from_micros(READ_RETRY_MICROS);
-                        if failure.transient() && retry_at < deadline {
-                            // Retry the same global tick. Never cancel in-flight durable work
-                            // at the retry deadline, since a commit could already be dispatched.
-                            let now = self.owner_now().get();
-                            let wake = if failure.holder_busy() {
-                                SoulpitWake::DiscoveryBusy {
-                                    room_due: None,
-                                    refused_at: now,
-                                }
-                            } else {
-                                SoulpitWake::Scheduled(Some(now.saturating_add(READ_RETRY_MICROS)))
-                            };
-                            let wait = wait_for_wake(
-                                wake,
-                                now.saturating_add(READ_RETRY_MICROS),
-                                now,
-                                || self.root.background_holder_ready(),
-                                || self.root.holder_return_notification(),
-                            );
-                            if stopping_first(wait, shutdown).await.is_none() {
-                                return RespawnExit::Shutdown;
-                            }
-                            if Instant::now() < deadline {
-                                continue;
-                            }
-                        }
-                        if discovery_busy {
-                            // Discovery could not check out the holder. Resume the cursor
-                            // on the next cadence without retiring the checked local fence.
-                            retry_deadline = None;
-                            let remaining = global_due.saturating_sub(self.owner_now().get());
-                            let wait = Duration::from_micros(remaining.max(READ_RETRY_MICROS));
-                            if stopping_first(tokio::time::sleep(wait), shutdown).await.is_none() {
-                                return RespawnExit::Shutdown;
-                            }
-                            continue;
-                        }
-                        log_owner_pass_failure(&failure);
-                        return self.retire_soulpit_owner("owner_pass_failed").await;
+                    Some(Err(())) => {
+                        self.runtime.lock().await.retire_owner_cycle();
+                        return RespawnExit::StaleOwner;
                     }
                 }
             } else {
                 SoulpitWake::Scheduled(None)
             };
-            retry_deadline = None;
-            global_tick = false;
             if wake.scheduled_due().is_some_and(|due| due <= now) {
-                return self.retire_soulpit_owner("deadline_not_advancing").await;
+                self.runtime.lock().await.retire_owner_cycle();
+                return RespawnExit::StaleOwner;
             }
             // Crystal 201189f data/scripts/globalevents/encounters.lua:12. The activity
             // owner also wakes exactly for the separate four-second spawn and ten-minute
@@ -149,39 +90,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
     }
-
-    async fn retire_soulpit_owner(&self, cause: &str) -> RespawnExit {
-        let mut runtime = self.runtime.lock().await;
-        let binding = runtime.binding();
-        runtime.retire_owner_cycle();
-        drop(runtime);
-        log_respawn_owner_exit(
-            "soulpits",
-            RespawnExit::StaleOwner,
-            binding.runtime_scope(),
-            Some(binding),
-            None,
-            Some(cause),
-        );
-        RespawnExit::StaleOwner
-    }
-}
-
-fn log_owner_pass_failure(failure: &SoulpitOwnerPassFailure) {
-    let actual_generation = failure
-        .actual_generation
-        .map_or_else(|| "unknown".into(), |value| value.to_string());
-    let actual_node = failure.actual_node.map_or_else(
-        || "unknown".into(),
-        |value| sqlx::types::Uuid::from_bytes(*value.as_bytes()).to_string(),
-    );
-    super::super::operator_event(&format!(
-        "event=soulpit_owner_pass_failed step={} transient={} expected_generation={} actual_generation={actual_generation} actual_node={actual_node} error={}",
-        failure.step,
-        failure.transient(),
-        failure.expected_generation,
-        failure.error_token(),
-    ));
 }
 
 #[cfg(test)]

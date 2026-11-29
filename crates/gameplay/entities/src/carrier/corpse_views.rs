@@ -25,10 +25,10 @@ pub struct VisibleRuntimeCorpse {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct CorpseItemBinding {
-    actor: ExactActorRef,
+    pub(super) actor: ExactActorRef,
     // Original MINT binding stays immutable when the displayed Item transforms.
     minted_item: RuntimeCorpseItem,
-    item: RuntimeCorpseItem,
+    pub(super) item: RuntimeCorpseItem,
     relocated: Option<(MovementLocalPosition, u64)>,
 }
 
@@ -266,61 +266,6 @@ impl ChannelRuntimeV1 {
     /// Whether `actor`'s committed death is still projected and retained in this generation.
     pub fn retains_corpse_projection(&self, actor: ExactActorRef) -> bool {
         self.carrier.retains_corpse_projection(actor)
-    }
-
-    /// Retained death position for observer publication after the live slot is removed.
-    pub fn projected_death_actor(&self, actor: ExactActorRef) -> Option<VisibleRuntimeActor> {
-        let projection = self
-            .carrier
-            .corpse_projections
-            .iter()
-            .find(|projection| projection.occurrence.actor == actor)?;
-        (projection.position.context == self.pinned_position_context()).then(|| {
-            VisibleRuntimeActor {
-                actor,
-                generation: actor.actor_local_generation(),
-                position: projection.position(),
-                revision: projection.position_revision(),
-            }
-        })
-    }
-
-    pub fn pending_source_corpse_actor(&self) -> Option<ExactActorRef> {
-        self.carrier
-            .source_corpse_projection_pin
-            .as_ref()
-            .map(|seal| seal.actor())
-    }
-
-    /// Death evidence for an opaque placement reference, including lethal slots whose
-    /// corpses have not been bound to a durable item yet.
-    pub fn knows_creature_death(&self, identity: [u8; 16], generation: u64) -> bool {
-        let matches = |actor: ExactActorRef| {
-            actor.actor_local_generation() == generation && actor.placement_identity() == identity
-        };
-        self.carrier
-            .corpse_projections
-            .iter()
-            .any(|corpse| matches(corpse.occurrence.actor))
-            || self.carrier.occupied.iter().any(|index| {
-                let Some(Slot::CreatureOccupied {
-                    health,
-                    position: Some(position),
-                    ..
-                }) = usize::try_from(*index)
-                    .ok()
-                    .and_then(|index| self.carrier.slots.get(index))
-                else {
-                    return false;
-                };
-                *health <= 0
-                    && matches(ExactActorRef(ActorRef::from_scoped_owner_parts(
-                        self.carrier.runtime_scope,
-                        self.carrier.scope_generation,
-                        position.actor_local_id,
-                        position.actor_local_generation,
-                    )))
-            })
     }
 
     /// MAP-ITEM-REF-1 Part B: every bound corpse of this generation under the pinned Movement

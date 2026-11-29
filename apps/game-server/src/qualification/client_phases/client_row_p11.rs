@@ -51,10 +51,13 @@ impl<S: tokio::io::AsyncWrite + Unpin> tokio::io::AsyncWrite for Recording<'_, S
         match Pin::new(&mut self.stream).poll_write(cx, buffer) {
             Poll::Ready(Ok(written)) => {
                 if let Some(commands) = self.commands {
-                    let mut commands = commands.lock()
+                    let mut commands = commands
+                        .lock()
                         .map_err(|_| io::Error::other("P11 command capture lock poisoned"))?;
                     if commands.len() + written > MAX_CAPTURE_BYTES {
-                        return Poll::Ready(Err(io::Error::other("P11 command capture exceeded byte limit")));
+                        return Poll::Ready(Err(io::Error::other(
+                            "P11 command capture exceeded byte limit",
+                        )));
                     }
                     commands.extend_from_slice(&buffer[..written]);
                 }
@@ -95,7 +98,10 @@ async fn observe<S: SessionStream>(
         ..Default::default()
     };
     let session = *client.join_snapshot().game_session_id.as_bytes();
-    let inventory = client.inventory().ok_or("P11 relog inventory missing")?.clone();
+    let inventory = client
+        .inventory()
+        .ok_or("P11 relog inventory missing")?
+        .clone();
     let containers = client.container_views().cloned();
     let corpse = client.open_container().cloned();
     let first = client.next_command_id();
@@ -109,7 +115,8 @@ async fn observe<S: SessionStream>(
     };
     let expected_text = format!(
         "Account achievements — Ctrl+Shift+A\r\n5 points — 1 earned — Page 1\r\nAnnihilator — Grade 2 — 5 points\r\n{}\r\nEarned: {} (server Unix ms)\r\n\r\n",
-        full_row_p11::DESCRIPTION, row.earned_at,
+        full_row_p11::DESCRIPTION,
+        row.earned_at,
     );
     if first_page != 0
         || panel.pending.is_some()
@@ -171,17 +178,15 @@ async fn observe<S: SessionStream>(
     if paginated <= reread || pagination.checked_add(1) != Some(client.next_command_id()) {
         return Err("achievement pagination did not advance continuity".into());
     }
-    let outcome = client.logout().await?;
-    if outcome.status != CommandStatus::Accepted
-        || outcome.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-        || !client.take_duplicate_outcomes().is_empty()
-    {
-        return Err(format!("P11 achievement reader logout failed: {outcome:?}").into());
-    }
     if let Some(scope) = live_scope {
-        full_row_p11::assert_released_now(scope, &session).await?;
+        super::harness_support::asserted_session_logout(client, scope.url).await?;
+    } else {
+        let outcome = client.logout().await?;
+        if !client.take_duplicate_outcomes().is_empty() {
+            return Err("P11 captured achievement logout included duplicate outcomes".into());
+        }
+        client.drain_through_logout(outcome).await?;
     }
-    client.drain_through_logout(outcome).await?;
     for event in client.take_events() {
         full_row_p11::check_unexpected_notice(&event)?;
         let unchanged = match event {
@@ -345,28 +350,41 @@ fn e2e_p11_original_frame_replay() -> TestResult {
                 deadline: Duration::from_secs(20),
             };
             let replay = super::harness_support::replay_production_path(
-                &transcript, &commands, admission.clone(),
+                &transcript,
+                &commands,
+                admission.clone(),
                 async |session| observe(session, None).await,
-            ).await?;
+            )
+            .await?;
             if command_envelopes(&transcript, replay.session)? != envelopes
-                || provenance(&transcript, &commands, &replay, &character, &envelopes, &malformed)? != expected
+                || provenance(
+                    &transcript,
+                    &commands,
+                    &replay,
+                    &character,
+                    &envelopes,
+                    &malformed,
+                )? != expected
             {
                 return Err(
                     "P11 replay did not match live session, commands, sequences or full page"
                         .into(),
                 );
             }
-            let negative_stream = || tokio::io::join(Cursor::new(malformed.as_slice()), tokio::io::sink());
+            let negative_stream =
+                || tokio::io::join(Cursor::new(malformed.as_slice()), tokio::io::sink());
             let mut refusal = Session::admit(negative_stream(), admission.clone()).await?;
-            use oteryn_dev_client::client_runtime::account_achievements::Response;
             use oteryn_dev_client::SessionError;
+            use oteryn_dev_client::client_runtime::account_achievements::Response;
             let empty = Response::Page(wire::AccountAchievementsResult::default());
             if refusal.join_snapshot().game_session_id.as_bytes() == &replay.session
                 || refusal.account_achievements(0).await? != empty
                 || refusal.account_achievements(0).await? != Response::Refused
                 || refusal.account_achievements(0).await? != empty
             {
-                return Err("P11 original server refusal did not preserve typed page access".into());
+                return Err(
+                    "P11 original server refusal did not preserve typed page access".into(),
+                );
             }
 
             // Ask for page 1 while the original server reply still names page 0.
@@ -388,27 +406,23 @@ fn e2e_p11_original_frame_replay() -> TestResult {
 
 async fn fresh_token(clients: &SeamClients<'_>, index: usize) -> TestResult<String> {
     wait_character_released(clients, index).await?;
-    let token = if requires_platform_grant(&clients.accounts[index]) {
-        platform_row_grant(clients, index).await?
-    } else {
-        let generation = platform_generation(clients.descriptor, &clients.accounts[index]).await?;
-        let (nonce, attempt) = fresh_grant_material(0x2f)?;
-        sign_grant(
-            &Grant {
-                signing: clients.signing,
-                key_id: clients.key_id,
-                account_id: &clients.accounts[index],
-                character_id: clients.characters[index],
-                world_id: clients.world,
-                channel_id: clients.channel,
-                security_generation: generation,
-                scope_generation: clients.scope_generation,
-                nonce,
-                attempt,
-            },
-            now_seconds()?,
-        )
-    };
+    let generation = platform_generation(clients.descriptor, &clients.accounts[index]).await?;
+    let (nonce, attempt) = fresh_grant_material(0x2f)?;
+    let token = sign_grant(
+        &Grant {
+            signing: clients.signing,
+            key_id: clients.key_id,
+            account_id: &clients.accounts[index],
+            character_id: clients.characters[index],
+            world_id: clients.world,
+            channel_id: clients.channel,
+            security_generation: generation,
+            scope_generation: clients.scope_generation,
+            nonce,
+            attempt,
+        },
+        now_seconds()?,
+    );
     Ok(token)
 }
 
@@ -436,18 +450,20 @@ fn p11_rejects_a_premature_notice_in_the_raw_wire_probe() -> TestResult {
     use oteryn_protocol_oteryn::{achievement_notices, encode_state_delta};
     let ordinary = encode_state_delta(1, 1, 1, 0, 1, 1, &[8, 1])?;
     let premature = encode_state_delta(
-        1, 1, achievement_notices::STATE_DOMAIN_ACCOUNT_ACHIEVEMENT_NOTICES,
-        0, 1, achievement_notices::DELTA_TYPE_ACHIEVEMENT_EARNED_V1, &[8, 1],
+        1,
+        1,
+        achievement_notices::STATE_DOMAIN_ACCOUNT_ACHIEVEMENT_NOTICES,
+        0,
+        1,
+        achievement_notices::DELTA_TYPE_ACHIEVEMENT_EARNED_V1,
+        &[8, 1],
     )?;
     reject_earned_wire(decode_wire_envelope(&ordinary)?.payload())?;
     assert!(reject_earned_wire(decode_wire_envelope(&premature)?.payload()).is_err());
     Ok(())
 }
 
-pub(super) async fn malformed_live(
-    clients: &SeamClients<'_>,
-    index: usize,
-) -> TestResult<Vec<u8>> {
+pub(super) async fn malformed_live(clients: &SeamClients<'_>, index: usize) -> TestResult<Vec<u8>> {
     use oteryn_protocol_oteryn::{
         MessageType, decode_command_result, decode_server_accepted, logout,
     };
@@ -461,7 +477,11 @@ pub(super) async fn malformed_live(
         )
         .await?;
     let bytes = Mutex::new(Vec::new());
-    let mut stream = Recording { stream, bytes: &bytes, commands: None };
+    let mut stream = Recording {
+        stream,
+        bytes: &bytes,
+        commands: None,
+    };
     stream
         .write_all(&framed(&bootstrap_supporting(
             1,
@@ -584,7 +604,9 @@ pub(super) async fn malformed_live(
         return Err(format!("P11 malformed test changed the pre-grant page: {pages:?}").into());
     }
     drop(stream);
-    bytes.into_inner().map_err(|_| "P11 malformed capture lock poisoned".into())
+    bytes
+        .into_inner()
+        .map_err(|_| "P11 malformed capture lock poisoned".into())
 }
 
 async fn journey(clients: &SeamClients<'_>, core: &SeamClients<'_>) -> TestResult<String> {
@@ -625,8 +647,13 @@ pub(super) async fn capture_relog(
         admission,
     )
     .await?;
-    if full_row_p11::inventory_count(client.inventory(), proof.reward) != Some(1) {
-        return Err("P11 relog inventory did not contain exactly one Demon Armor".into());
+    let inventory = client
+        .inventory()
+        .ok_or("P11 missing fresh capture inventory")?;
+    if full_row_p11::durable_inventory_view(inventory) != proof.inventory
+        || full_row_p11::inventory_count(Some(inventory), proof.reward) != Some(1)
+    {
+        return Err("P11 relog inventory differs from the exact committed carried items".into());
     }
     let live = observe(&mut client, Some(clients)).await?;
     if live.session == proof.session || live.page != proof.page {
@@ -640,12 +667,21 @@ pub(super) async fn capture_relog(
     let transcript = bytes
         .into_inner()
         .map_err(|_| "P11 capture lock poisoned")?;
-    let commands = commands.into_inner().map_err(|_| "P11 command capture lock poisoned")?;
+    let commands = commands
+        .into_inner()
+        .map_err(|_| "P11 command capture lock poisoned")?;
     let mut sent = commands.as_slice();
     // Never export the admission bootstrap, which contains a live one-use grant.
     oteryn_dev_client::native_session::read_frame(&mut sent).await?;
     let envelopes = command_envelopes(&transcript, live.session)?;
-    let metadata = provenance(&transcript, sent, &live, &clients.characters[index], &envelopes, &malformed)?;
+    let metadata = provenance(
+        &transcript,
+        sent,
+        &live,
+        &clients.characters[index],
+        &envelopes,
+        &malformed,
+    )?;
     let envelopes_json = serde_json::to_vec(&envelopes)?;
     use std::io::Write;
     for (name, data) in [

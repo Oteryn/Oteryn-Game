@@ -9,24 +9,6 @@ pub use world_projection::WorldSpawnProjection;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SpawnSourceId(pub u16);
 
-pub(super) fn log_spawn_event(
-    event: &str,
-    actor: ExactActorRef,
-    source: SpawnSourceId,
-    ordinal: usize,
-    owner_time_ms: u64,
-) {
-    use std::io::Write as _;
-
-    let identity = u128::from_be_bytes(actor.placement_identity());
-    let _ = writeln!(
-        std::io::stderr().lock(),
-        "event={event} creature_id={identity:032x} spawn_id={}:{} owner_time_ms={owner_time_ms}",
-        source.0,
-        ordinal,
-    );
-}
-
 /// §4.3/§4.8: one spawn source's content-declared definition. Code never invents these
 /// values; a missing one is a content-validation failure at a higher layer, not here.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -893,22 +875,15 @@ impl ChannelRuntimeV1 {
         let definition = &self.spawn_realization(point)?.definition;
         let ordinal = usize::from(point.ordinal);
         let mut timing = definition.timing(ordinal)?;
+        use oteryn_gameplay_foundation::scheduled_events;
+        let mut rate = scheduled_events::current_rates().spawn;
         if self.daily_boost.as_ref().is_some_and(|choice| {
             choice.creature == definition.points[ordinal].creature_target_identity
         }) {
-            // Canary spawn_monster.cpp:26,381-389 @47dfd51f: boost rate 2,
-            // with the same one-second minimum after applying rates.
-            timing.respawn_delay_micros =
-                oteryn_gameplay_foundation::scheduled_events::scale_respawn_delay_micros(
-                    timing.respawn_delay_micros,
-                    200,
-                );
+            rate = rate.saturating_add(100);
         }
         timing.respawn_delay_micros =
-            oteryn_gameplay_foundation::scheduled_events::scale_respawn_delay_micros(
-                timing.respawn_delay_micros,
-                oteryn_gameplay_foundation::scheduled_events::current_rates().spawn,
-            );
+            scheduled_events::scale_respawn_delay_micros(timing.respawn_delay_micros, rate);
         Ok(timing)
     }
     pub(super) fn spawn_cell(

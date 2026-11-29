@@ -795,8 +795,6 @@ fn gathering_scenario(
             let request = |action, recipient, category| QuickLootRequest {
                 action,
                 corpse: None,
-                selected_item: None,
-                review_filters: false,
                 category,
                 recipient: Some(QuickLootRecipient::Container),
                 recipient_id: Some(id(recipient)),

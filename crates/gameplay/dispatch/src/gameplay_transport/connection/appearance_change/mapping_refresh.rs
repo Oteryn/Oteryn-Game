@@ -2,7 +2,7 @@
 use super::*;
 use crate::gameplay_transport::appearance_change::observation::Observation;
 use crate::gameplay_transport::appearance_change::observation::ObservationError::{
-    self, Unavailable,
+    self, HolderBusy, Unavailable,
 };
 use oteryn_protocol_oteryn::world_spatial_entities::WorldSpatialEntitiesDelta;
 
@@ -57,35 +57,21 @@ impl SessionAppearance {
         candidate.select_hirelings(channel);
         let visible = staged_view.appearance_actors(self.forge);
         let mut player_refs = candidate.players(&visible);
-        // A pending death is a retained wire entity. Its live slot may already
-        // be gone, so keep the previously published Forge appearance with it.
-        let pending: std::collections::BTreeSet<_> = channel
-            .entities
-            .iter()
-            .filter(|entry| entry.kind == VisibleKind::PendingDeath)
-            .map(|entry| WireEntityRef {
-                identity: entry.identity,
-                generation: entry.generation,
-            })
-            .collect();
-        let (retained, read_refs): (Vec<_>, Vec<_>) = player_refs
-            .iter()
-            .copied()
-            .partition(|entity| pending.contains(entity) && self.bindings.contains_key(entity));
         let observation = authority
             .appearance_observation_projected_result(
                 actor,
                 admitted.game_session_id,
                 candidate.empty_outfit,
-                read_refs.clone(),
+                player_refs.clone(),
             )
             .await;
-        let mut observation = match observation {
-            Err(_) if moved || view.has_actor_movement(&update) => {
-                // Publish committed movement with known bindings and bind entrants later.
+        let observation = match observation {
+            Err(HolderBusy) if moved => {
+                // The movement already committed. Publish the new position using the
+                // exact incarnations the client knows. A later refresh will bind entrants.
                 let mut bindings = Vec::new();
                 let mut skipped = Vec::new();
-                for entity in &read_refs {
+                for entity in &player_refs {
                     if let Some(binding) = self.bindings.get(entity) {
                         bindings.push(binding.clone());
                     } else {
@@ -98,15 +84,8 @@ impl SessionAppearance {
                     skipped,
                 }
             }
-            // An advisory read failure leaves established dictionary and spatial cursors intact.
-            Err(_) => return Ok((sequence, revision)),
-            Ok(value) => value,
+            other => other?,
         };
-        observation.bindings.extend(
-            retained
-                .iter()
-                .filter_map(|entity| self.bindings.get(entity).cloned()),
-        );
         player_refs.retain(|entity| !observation.skipped.contains(entity));
         if !observation.skipped.is_empty() {
             let mut channel = channel.clone();

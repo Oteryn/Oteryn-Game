@@ -95,21 +95,6 @@ class RuntimeEvidenceTests(unittest.TestCase):
         )
         self.assertNotIn("secret", result.stdout)
 
-    def test_logout_retry_reports_prerequisite_and_elapsed_ms(self):
-        monitor = function('start_runtime_diagnostics').split("<<'PY_RUNTIME_DIAGNOSTICS' &\n", 1)[1]
-        prefix = monitor.split("print(f'NODE_BOOT_RUNTIME_MONITOR", 1)[0]
-        lines = [
-            'oteryn-game-server event=logout_release_retry stage=conditions ms=75 session=secret',
-            'oteryn-game-server event=logout_busy stage=release_retry_lifted ms=900',
-            'oteryn-game-server event=logout_release_retry stage=secret ms=secret',
-        ]
-        script = prefix + '\n' + '\n'.join(f'report({line!r})' for line in lines)
-        result = subprocess.run([sys.executable, '-c', script, 'unused', 'test', '1', '0'],
-                                capture_output=True, text=True, check=True)
-        self.assertIn('event=logout_release_retry failure_stage=conditions ms=75 observed_ms=', result.stdout)
-        self.assertIn('event=logout_busy failure_stage=release_retry_lifted ms=900 observed_ms=', result.stdout)
-        self.assertNotIn('secret', result.stdout)
-
     def test_loss_blockers_keep_closed_stages_without_sensitive_fields(self):
         monitor = function("start_runtime_diagnostics").split(
             "<<'PY_RUNTIME_DIAGNOSTICS' &\n", 1
@@ -501,7 +486,6 @@ class RuntimeEvidenceTests(unittest.TestCase):
                     "pg_observability_dump",
                     "interrupted",
                     "cleanup",
-                    "row_capture_directory",
                     "stage",
                 ]
             )
@@ -717,14 +701,67 @@ class KnownFailRowsTests(unittest.TestCase):
         known = SOURCE.with_name("known_fail_rows.txt").read_text()
         self.assertEqual(self.rows(log, "FAIL", known), ("W19a.client,W19a.full", ""))
 
-    def test_client_live_pass_does_not_satisfy_stage_pass(self):
-        raw = "SEAM_EVIDENCE e2e_all scenario=W19a.client status=PASS seconds=1"
-        replay = (
-            "SEAM_EVIDENCE e2e_all scenario=W19a.client status=PASS "
-            "seconds=0.000 evidence=replay:e2e_w19a"
+    def test_w19a_shards_require_the_expected_live_verdict(self):
+        helpers = "\n".join(
+            re.search(rf"(?m)^{name}\(\).*$", TEXT).group(0)
+            for name in ("stage_rows", "known_rows")
         )
-        self.assertEqual(self.rows(raw, "PASS", ""), ("", ""))
-        self.assertEqual(self.rows(replay, "PASS", ""), ("W19a.client", ""))
+        script = "\n".join(
+            (
+                "set -Eeuo pipefail",
+                "WORK=$1; VARS=/dev/null; GAME_SOURCE=$2",
+                "OTERYN_E2E_ROW_BATCH=$3; NODE_BOOT_E2E_ONLY=rows",
+                "NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0",
+                "declare -A STATUS=(); ORDER=()",
+                "evidence() { :; }; start_runtime_diagnostics() { :; }",
+                "stop_runtime_diagnostics() { :; }; pg_observability_dump() { :; }",
+                helpers,
+                function("node_boot_row_selection"),
+                function("w19a_rows"),
+                function("stage"),
+                "stage seam_stages -- printf '%s\\n' \"$4\"",
+                'echo "verdict=${STATUS[seam_stages]}"',
+            )
+        )
+        full = "e2e_all scenario=W19a.full status=PASS"
+        client = "e2e_all scenario=W19a.client status=CAPTURED"
+        cases = (
+            ("12:1", full, "PASS"),
+            ("12:1", client, "FAIL(rows)"),
+            ("216:1", client, "PASS"),
+            ("216:1", full, "FAIL(rows)"),
+            ("+12:1", "", "FAIL(rows)"),
+            ("+12:+1", full, "PASS"),
+            ("0:18446744073709551615", "", "FAIL(rows)"),
+            ("0:18446744073709551615", full, "FAIL(rows)"),
+            ("0:18446744073709551615", full + "\n" + client, "PASS"),
+            ("18446744073709551628:1", "", "PASS"),
+            ("0:18446744073709551616", "", "PASS"),
+            ("all", full + "\n" + client, "PASS"),
+            ("all", full, "FAIL(rows)"),
+            ("13:1", "", "PASS"),
+        )
+        with tempfile.TemporaryDirectory() as work:
+            for batch, log, verdict in cases:
+                with self.subTest(batch=batch, log=log):
+                    result = subprocess.run(
+                        [
+                            "bash",
+                            "-c",
+                            script,
+                            "w19a",
+                            work,
+                            Path(__file__).resolve().parents[3],
+                            batch,
+                            log,
+                        ],
+                        capture_output=True,
+                        text=True,
+                        check=True,
+                    )
+                    self.assertEqual(
+                        result.stdout.splitlines()[-1], f"verdict={verdict}"
+                    )
 
     def test_seed_list_has_one_reason_per_row(self):
         listed = SOURCE.with_name("known_fail_rows.txt").read_text().splitlines()
@@ -742,7 +779,6 @@ class ChristmasFixtureTests(unittest.TestCase):
         script = r"""
 set -Eeuo pipefail
 GAME_SOURCE=$PWD; NODE_BOOT_LIBTEST=$1
-WORK=$PWD; node_log=$WORK/node.log
 export OTERYN_E2E_ROW_BATCH=$2
 NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0; NODE_BOOT_LIFECYCLE=native_reference
 BASE=/x; MAP_REVISION=m; WP5_PKI=/x; ADMIN_URL=u; WORLD_ID=w; CHANNEL_ID=c; WP5_PORT=1
@@ -750,9 +786,6 @@ ACCOUNT_ID=a; SECOND_ACCOUNT_ID=b; FRESH_KEY_ID=f; FRESH_SEED_HEX=s
 RECOVERY_KEY_ID=r; RECOVERY_SEED_HEX=t
 PACKET_ACCOUNT_ID=p; SECOND_PACKET_ACCOUNT_ID=q; LIGHT_ACCOUNT_ID=l
 W10_ACCOUNT_ID=w10; C16C_ACCOUNT_ID=c16c; G17_ACCOUNT=g17; G01_ACCOUNT=g01
-for fixture in EXIVA_ACCOUNT_ID F5_C17A_ACCOUNT F5_C17C_ACCOUNT F5_C13_ACCOUNT     F5_C18A_ACCOUNT F5_C17D_ACCOUNT C11_UNASSIGNED_ACCOUNT C11_KNIGHT_ACCOUNT     C12_MONK_ACCOUNT S13_ACCOUNT W19A_ACCOUNT C05_TARGET_ACCOUNT S13_PEER_ACCOUNT     C06_CASTER_ACCOUNT C06_PEER_ACCOUNT W18_ACCOUNT C01_ACCOUNT; do
-  printf -v "$fixture" "%s" "$fixture"
-done
 EXTRA_WORLD_ACCOUNTS=(e); NODE_GAMEPLAY_ENV=(); NODE_CLOCK_FEATURES=(); NODE_SPAWN_FEATURES=()
 declare -A STATUS=()
 sleep() { :; }

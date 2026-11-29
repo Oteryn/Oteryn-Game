@@ -114,12 +114,6 @@ impl ItemLoopContent for NativeItemWeights<'_> {
             revision_ref: revision.into(),
         })
     }
-    fn loop_definition_ref(&self, key: &str) -> Option<u32> {
-        let index = self.0.item_index()?;
-        index
-            .definition_ref("Item", key, index.revision(key)?)
-            .map(NonZeroU32::get)
-    }
     fn is_quiver(&self, definition: &TypedDefinitionRef) -> bool {
         definition.family == "Item"
             && matches!(
@@ -615,7 +609,6 @@ struct CacheState {
     epoch: u64,
     current: Option<Arc<LoopGroundOverlay>>,
     cask_collision: Option<CaskCollisionPin>,
-    movement_ground: Option<HashSet<[u8; 10]>>,
     pending_origins: std::collections::BTreeMap<u64, CommandRef>,
 }
 
@@ -668,28 +661,6 @@ impl LoopGroundCache {
         if let Ok(mut state) = self.state.lock() {
             state.epoch = state.epoch.wrapping_add(1);
             state.current = None;
-            state.movement_ground = None;
-        }
-    }
-
-    /// A Ground-creating spell transaction can invalidate a negative census.
-    /// Call after obtaining the SQL holder and before applying the item operations.
-    pub(super) fn spell_ground_write(
-        &self,
-        operations: &[crate::durability::spell_items_abi::SpellItemOperation],
-    ) {
-        use crate::durability::spell_items_abi::SpellItemOperation;
-        if operations.iter().any(|operation| {
-            matches!(
-                operation,
-                SpellItemOperation::MintGround { .. }
-                    | SpellItemOperation::MintInventory {
-                        allow_ground_overflow: true,
-                        ..
-                    }
-            )
-        }) {
-            self.invalidate();
         }
     }
 
@@ -722,35 +693,6 @@ impl LoopGroundCache {
                 )
                 && current.overlay.runtime_scope() == runtime.binding().runtime_scope()
                 && current.overlay.base().digest() == base.digest()
-        })
-    }
-
-    /// This is independent of the visual Ground overlay, which can omit unknown items.
-    /// Read it only while holding the Channel turn that excludes Ground writers.
-    pub(super) fn proves_clear_movement_ground(
-        &self,
-        runtime: &crate::foundation::ChannelRuntimeV1,
-        base: &WorldBase,
-        reset_epoch: u64,
-        destination: crate::foundation::MovementLocalPosition,
-    ) -> bool {
-        self.state.lock().is_ok_and(|state| {
-            let pin = CaskCollisionPin {
-                scope: runtime.binding().runtime_scope(),
-                generation: runtime.binding().scope_generation().get(),
-                bundle: base.digest(),
-                reset_epoch,
-                cache_epoch: state.epoch,
-            };
-            let mut address = [0; 10];
-            address[..4].copy_from_slice(&destination.x.to_be_bytes());
-            address[4..8].copy_from_slice(&destination.y.to_be_bytes());
-            address[8..].copy_from_slice(&destination.floor.to_be_bytes());
-            state.cask_collision.as_ref() == Some(&pin)
-                && state
-                    .movement_ground
-                    .as_ref()
-                    .is_some_and(|cells| !cells.contains(&address))
         })
     }
 
@@ -800,31 +742,25 @@ impl LoopGroundCache {
 /// A view may overlap the same connection's inventory refresh on the bounded
 /// durability holder. Retry only that temporary resource refusal, within one
 /// deadline; stored-state and authority errors still close the view.
-pub(super) async fn projection_read<T, E>(
-    root: &super::DurabilityRoot,
-    mut read: impl AsyncFnMut() -> Result<T, E>,
-    busy: impl Fn(&E) -> bool,
-) -> Option<T> {
-    // The map's background observer borrows the spell lane. Waiting for the
-    // holder here can block a foreground owner which needs that lane and has
-    // precedence at checkout. Yield the lane on a miss and observe next tick.
-    if super::DurabilityRoot::in_background_holder_scope() {
-        return read().await.ok();
-    }
-    let budget =
-        super::AdmissionRetryBudget::for_holder_window(root, std::time::Duration::from_secs(10));
-    projection_read_with_budget(&budget, read, busy).await
-}
-
-async fn projection_read_with_budget<T, E>(
-    budget: &super::AdmissionRetryBudget<'_>,
-    read: impl AsyncFnMut() -> Result<T, E>,
-    busy: impl Fn(&E) -> bool,
-) -> Option<T> {
-    tokio::time::timeout_at(budget.deadline, budget.retry_async_holder(read, busy))
-        .await
-        .ok()?
-        .ok()
+async fn projection_read<T, E, F, Fut>(mut read: F, busy: impl Fn(&E) -> bool) -> Option<T>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T, E>>,
+{
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            match read().await {
+                Ok(value) => return Some(value),
+                Err(error) if busy(&error) => {
+                    tokio::time::sleep(std::time::Duration::from_millis(5)).await
+                }
+                Err(_) => return None,
+            }
+        }
+    })
+    .await
+    .ok()
+    .flatten()
 }
 
 /// Movement shares the runtime's static collision index with Ground USE-WITH.
@@ -842,8 +778,15 @@ pub(super) async fn reconcile_cask_collision(
             runtime.binding().scope_generation().get(),
         )
     };
+    let crate::foundation::RuntimeScopeRefV1::Channel {
+        world_id,
+        channel_id,
+    } = scope
+    else {
+        return Some(());
+    };
     let cache = &admission.states.loop_ground;
-    let (pin, casks_current, ground_current) = {
+    let pin = {
         let state = cache.state.lock().ok()?;
         let pin = CaskCollisionPin {
             scope,
@@ -852,49 +795,31 @@ pub(super) async fn reconcile_cask_collision(
             reset_epoch: admission.reset_epoch,
             cache_epoch: state.epoch,
         };
-        let casks_current = state.cask_collision.as_ref() == Some(&pin);
-        let ground_current = casks_current && state.movement_ground.is_some();
-        (pin, casks_current, ground_current)
+        if state.cask_collision.as_ref() == Some(&pin) {
+            return Some(());
+        }
+        pin
     };
-    if ground_current {
-        return Some(());
-    }
-    let retired = if !casks_current
-        && let crate::foundation::RuntimeScopeRefV1::Channel {
-            world_id,
-            channel_id,
-        } = scope
-    {
-        projection_read(
-            admission.root,
-            async || {
-                admission
-                    .root
-                    .read_retired_map_cask_placements(
-                        world_id,
-                        channel_id,
-                        pin.bundle,
-                        pin.reset_epoch,
-                        base.entry_count(),
-                    )
-                    .await
-            },
-            |error| {
-                matches!(
-                    error,
-                    crate::durability::map_item_mint::MapItemMintError::Unavailable(
-                        crate::durability::DurabilityError::RootUnavailable
-                    )
+    let retired = projection_read(
+        || {
+            admission.root.read_retired_map_cask_placements(
+                world_id,
+                channel_id,
+                pin.bundle,
+                pin.reset_epoch,
+                base.entry_count(),
+            )
+        },
+        |error| {
+            matches!(
+                error,
+                crate::durability::map_item_mint::MapItemMintError::Unavailable(
+                    crate::durability::DurabilityError::RootUnavailable
                 )
-            },
-        )
-        .await?
-    } else {
-        Vec::new()
-    };
-    // A failed census leaves this namespace unknown for movement. Existing cask
-    // reconciliation can still succeed using its independently proven read.
-    let ground = admission.root.read_movement_ground_cells(scope).await.ok();
+            )
+        },
+    )
+    .await?;
     let runtime = admission.runtime.lock().await;
     if runtime.owner_fence().is_err()
         || runtime.binding().runtime_scope() != scope
@@ -908,9 +833,6 @@ pub(super) async fn reconcile_cask_collision(
     let mut state = cache.state.lock().ok()?;
     if state.epoch == pin.cache_epoch {
         state.cask_collision = Some(pin);
-        if !casks_current || ground.is_some() {
-            state.movement_ground = ground;
-        }
     }
     Some(())
 }
@@ -943,8 +865,7 @@ pub async fn loop_ground(
     }
     let index = index?;
     let items = projection_read(
-        admission.root,
-        async || {
+        || async {
             if synchronize_sculpture {
                 admission
                     .root
@@ -954,7 +875,7 @@ pub async fn loop_ground(
                 admission.root.read_item_loop_ground_for_scope(scope).await
             }
         },
-        super::root_holder_busy,
+        |error| matches!(error, crate::durability::DurabilityError::RootUnavailable),
     )
     .await?;
     let taken = if let crate::foundation::RuntimeScopeRefV1::Channel {
@@ -963,18 +884,14 @@ pub async fn loop_ground(
     } = scope
     {
         projection_read(
-            admission.root,
-            async || {
-                admission
-                    .root
-                    .read_map_item_mint_placement_states(
-                        world_id,
-                        channel_id,
-                        base.digest(),
-                        admission.reset_epoch,
-                        base.entry_count(),
-                    )
-                    .await
+            || {
+                admission.root.read_map_item_mint_placement_states(
+                    world_id,
+                    channel_id,
+                    base.digest(),
+                    admission.reset_epoch,
+                    base.entry_count(),
+                )
             },
             |error| {
                 matches!(
@@ -1829,48 +1746,8 @@ pub(super) async fn observe_container_with_house_capacity(
             fence,
             target,
             house_capacity_v2,
-            None,
         ))
         .await
-        .ok()
-        .flatten()
-}
-
-#[cfg(test)]
-tokio::task_local! {
-    pub(super) static CONTAINER_USE_CHECKOUT_PROBE:
-        std::cell::Cell<Option<std::sync::Arc<super::composed_admission::HolderCheckoutProbe>>>;
-}
-
-pub(super) async fn observe_container_for_use(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
-    actor: ExactActorRef,
-    fence: Option<CurrentCharacterItemFence>,
-    target: ItemKey,
-    house_capacity_v2: bool,
-) -> Result<Option<ContainerObservation>, crate::durability::DurabilityError> {
-    let budget = super::AdmissionRetryBudget::for_command(admission.root);
-    let observation = observe_container_with_house_capacity_inner(
-        admission,
-        actor,
-        fence,
-        target,
-        house_capacity_v2,
-        Some(&budget),
-    )
-    .await?;
-    // These owners return Gone on confirmed disappearance. A missing observation
-    // on the foreground path cannot establish that the current handle went stale.
-    if observation.is_none()
-        && fence.is_some()
-        && matches!(
-            target,
-            ItemKey::Instance(_) | ItemKey::MapBase { .. } | ItemKey::BrowseField { .. }
-        )
-    {
-        return Err(crate::durability::DurabilityError::Unavailable);
-    }
-    Ok(observation)
 }
 
 async fn observe_container_with_house_capacity_inner(
@@ -1879,10 +1756,7 @@ async fn observe_container_with_house_capacity_inner(
     fence: Option<CurrentCharacterItemFence>,
     target: ItemKey,
     house_capacity_v2: bool,
-    budget: Option<&super::AdmissionRetryBudget<'_>>,
-) -> Result<Option<ContainerObservation>, crate::durability::DurabilityError> {
-    use crate::durability::DurabilityError;
-
+) -> Option<ContainerObservation> {
     let named_house = if let Some(current) = fence.filter(|current| {
         matches!(
             current.runtime_scope,
@@ -1899,119 +1773,48 @@ async fn observe_container_with_house_capacity_inner(
         false
     };
     if named_house {
-        return Ok(
-            house_container::observe(admission, actor, fence, target, house_capacity_v2).await,
-        );
+        return house_container::observe(admission, actor, fence, target, house_capacity_v2).await;
     }
     if matches!(target, ItemKey::BrowseField { .. }) {
-        return Ok(super::browse_field::observe(admission, actor, fence, target).await);
+        return super::browse_field::observe(admission, actor, fence, target).await;
     }
     if matches!(target, ItemKey::MapBase { .. }) {
-        return Ok(map_sources::observe(admission, actor, fence, target, house_capacity_v2).await);
+        return map_sources::observe(admission, actor, fence, target).await;
     }
-    let (ItemKey::Instance(container), Some(fence)) = (target, fence) else {
-        return Ok(None);
+    let ItemKey::Instance(container) = target else {
+        return None;
     };
-    let carried_present = if let Some(budget) = budget {
-        budget
-            .retry_command_guard(async || {
-                admission
-                    .root
-                    .item_loop_carried_present(fence.character_id, container, budget.deadline)
-                    .await
-            })
-            .await?
-    } else {
-        true
-    };
+    let fence = fence?;
     // Retain the Channel lane across current position and durable custody reads.
     // The resulting view is historical data, never permission for a later write.
-    let permit = if let Some(budget) = budget {
-        tokio::time::timeout_at(budget.deadline, admission.spell_lane_permit())
-            .await
-            .map_err(|_| DurabilityError::RootPassDeadlineExceeded)?
-    } else {
-        admission.spell_lane_permit().await
-    };
-    let _permit = permit.ok_or(DurabilityError::RootUnavailable)?;
-    if !admission
+    let _permit = admission.spell_lane_permit().await?;
+    if admission
         .runtime
         .lock()
         .await
         .player_control_facts(actor, fence.game_session_id)
-        .is_ok_and(|facts| budget.is_none() || facts.control_loss.is_none())
+        .is_err()
     {
-        return Ok(Some(ContainerObservation::Gone));
+        return Some(ContainerObservation::Gone);
     }
-    let Some(index) = pinned_index(
+    let index = pinned_index(
         &*admission.runtime.lock().await,
         admission.active_generation,
-    ) else {
-        return Ok(None);
-    };
-    let Some(native) = admission
-        .active_generation
-        .and_then(|generation| generation.native_gameplay())
-    else {
-        return Ok(None);
-    };
-    let carried = if !carried_present {
-        None
-    } else if let Some(budget) = budget {
-        #[cfg(test)]
-        let probe = CONTAINER_USE_CHECKOUT_PROBE
-            .try_with(std::cell::Cell::take)
-            .ok()
-            .flatten();
-        #[cfg(test)]
-        if let Some(probe) = &probe {
-            probe.pause().await;
-        }
-        budget
-            .retry_command_guard(async || {
-                let result = admission
-                    .root
-                    .read_current_item_loop_container(
-                        admission.character,
-                        admission.holder,
-                        fence,
-                        container,
-                        budget.deadline,
-                    )
-                    .await;
-                #[cfg(test)]
-                if matches!(result, Err(DurabilityError::RootUnavailable))
-                    && let Some(probe) = &probe
-                {
-                    probe.blocked();
-                }
-                result
-            })
-            .await?
-    } else {
-        admission
-            .root
-            .read_item_loop_container(admission.character, fence.character_id, container)
-            .await?
-    };
-    Ok(project_container_view(admission, actor, fence, container, index, native, carried).await)
-}
-
-async fn project_container_view(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
-    actor: ExactActorRef,
-    fence: CurrentCharacterItemFence,
-    container: [u8; 16],
-    index: &ItemDefinitionIndex,
-    native: &crate::content::native_gameplay::NativeGameplayState,
-    carried: Option<crate::durability::item_loop_move::LoopContainer>,
-) -> Option<ContainerObservation> {
+    )?;
+    let native = admission.active_generation?.native_gameplay()?;
+    let carried = admission
+        .root
+        .read_item_loop_container(admission.character, fence.character_id, container)
+        .await
+        .ok()?;
     let is_carried = carried.is_some();
     let mut browse_parent = None;
     let (read, reachable) = if let Some(read) = carried {
         (read, true)
     } else {
-        // External Ground reach needs a fresh-session proof before resolving the map.
+        // Carried views use the Character owner's custody read, including for
+        // sessions admitted without a fresh-admission receipt. Only the new
+        // Ground path needs the fresh-session proof for external reach.
         let current = super::FreshAdmissionStore::from_root(admission.root.clone())
             .current_session_at(fence.game_session_id)
             .await
@@ -2139,7 +1942,6 @@ async fn project_container_view(
         })
         .collect::<Option<Vec<_>>>()?;
     Some(ContainerObservation::Container {
-        carried: is_carried,
         parent: read.parent.map(ItemKey::Instance).or(browse_parent),
         capacity,
         entries,
@@ -2321,49 +2123,37 @@ mod tests {
     #[test]
     fn projection_retries_only_temporary_holder_refusal() -> Result<(), Box<dyn std::error::Error>>
     {
-        use crate::durability::DurabilityError;
-
-        let mut session_bytes = [1; 16];
-        session_bytes[6] = 0x70;
-        session_bytes[8] = 0x80;
-        let session = crate::foundation::GameSessionId::decode(&session_bytes)
-            .map_err(|error| format!("{error:?}"))?;
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
-            .start_paused(true)
             .build()?
             .block_on(async {
-                let budget = super::super::AdmissionRetryBudget::new(&session);
                 let attempts = std::cell::Cell::new(0);
-                let result = projection_read_with_budget(
-                    &budget,
-                    async || {
-                        attempts.set(attempts.get() + 1);
-                        if attempts.get() < 3 {
-                            Err(DurabilityError::RootUnavailable)
-                        } else {
-                            Ok(42)
-                        }
+                let result = projection_read(
+                    || {
+                        let attempt = attempts.get() + 1;
+                        attempts.set(attempt);
+                        std::future::ready(if attempt < 3 { Err(true) } else { Ok(42) })
                     },
-                    super::super::root_holder_busy,
+                    |temporary| *temporary,
                 )
                 .await;
                 assert_eq!(result, Some(42));
                 assert_eq!(attempts.get(), 3);
-
-                let budget = super::super::AdmissionRetryBudget::new(&session);
-                attempts.set(0);
-                let result = projection_read_with_budget(
-                    &budget,
-                    async || {
+                let attempts = std::cell::Cell::new(0);
+                let result = projection_read(
+                    || {
                         attempts.set(attempts.get() + 1);
-                        Err::<u8, _>(DurabilityError::CommitRejected)
+                        std::future::ready(Err::<u8, _>(false))
                     },
-                    super::super::root_holder_busy,
+                    |temporary| *temporary,
                 )
                 .await;
                 assert_eq!(result, None);
-                assert_eq!(attempts.get(), 1);
+                assert_eq!(
+                    attempts.get(),
+                    1,
+                    "an authority or stored-state refusal is never retried as resource contention"
+                );
             });
         Ok(())
     }

@@ -39,15 +39,12 @@ impl FreshAdmissionStore {
                         Some(deadline) => {
                             super::db::begin_observation_transaction(holder, deadline).await?
                         }
-                        None => {
-                            sqlx::Connection::begin_with(
-                                &mut **holder,
-                                "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
-                            )
-                            .await?
-                        }
+                        None => sqlx::Connection::begin_with(
+                            &mut **holder,
+                            "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
+                        )
+                        .await?,
                     };
-                    super::db::bound_periodic_lock_wait(&mut tx).await?;
                     let current = match store.reconcile_locked(&mut tx, &original).await? {
                         FreshReconciliation::Committed(snapshot) => Some(snapshot.current_session),
                         FreshReconciliation::Absent | FreshReconciliation::Conflict => None,
@@ -81,9 +78,7 @@ impl FreshAdmissionStore {
         if receipt.operation() != original {
             return Ok(FreshReconciliation::Conflict);
         }
-        let snapshot = self
-            .read_reconciled_session(tx, receipt, current_id)
-            .await?;
+        let snapshot = self.read_reconciled_session(tx, receipt, current_id).await?;
         Ok(FreshReconciliation::Committed(Box::new(snapshot)))
     }
 
