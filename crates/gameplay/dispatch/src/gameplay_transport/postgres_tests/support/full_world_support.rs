@@ -69,25 +69,6 @@ pub(super) use std::sync::Arc;
 
 pub(super) use std::time::Duration;
 
-#[allow(
-    dead_code,
-    reason = "shared mTLS fixture serves other Premium test cases"
-)]
-#[path = "../../../../../social/src/premium/test_producer.rs"]
-pub(super) mod premium_test_producer;
-
-// Exercise the exact helper used by the node's root-only qualification socket.
-#[allow(
-    dead_code,
-    reason = "this mount uses the served-policy provisioning entry point"
-)]
-#[allow(
-    unexpected_cfgs,
-    reason = "the shared Game Server module owns the qualification-spawn feature"
-)]
-#[path = "../../../../../../../apps/game-server/src/qualification_spell_character.rs"]
-pub(super) mod provision;
-
 pub(super) const GOLD: &str = "oteryn:item.tibia.i3031";
 
 pub(super) const BACKPACK: &str = "oteryn:item.tibia.i2854";
@@ -379,6 +360,9 @@ macro_rules! world_scenario {
     ($tag:literal, |$h:ident, $request:ident, $seal:ident, $authority:ident, $world_id:ident, $native:ident, $world:ident, $cells:ident, $room:ident, $pin:ident, $deps:ident, $actor:ident, $session:ident, $owner:ident, $fence:ident, $admitted:ident| $body:block) => {{
         use $crate::gameplay_transport::monk_save::postgres_tests::full_world_support::*;
         run(async |admin| {
+        use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
+        // These scenarios assert ordinary combat awards independently of the live calendar.
+        let _event_clock = test_clock::set(Schedule::default(), 0);
         reset();
         let $h = Harness::create_with_admission_seed(admin, $tag, false, false).await?;
         let version: String = sqlx::query_scalar("SHOW server_version").fetch_one(&$h.pool).await?;

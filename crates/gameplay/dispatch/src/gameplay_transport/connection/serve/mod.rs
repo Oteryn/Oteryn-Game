@@ -34,6 +34,7 @@ mod spell_catalog;
 mod spell_repair;
 mod target_move;
 use command::CommandOutcome;
+mod cooldowns;
 mod effects;
 mod native_cues;
 mod outbound;
@@ -75,6 +76,7 @@ async fn observed<T>(phase: &'static str, work: impl std::future::Future<Output 
 // Fields drop in the reverse order of the original connection locals. In particular,
 // release the pacing claim before dropping the session command stream (which locks ingress).
 struct ServeState {
+    cooldowns: Option<cooldowns::CooldownFeed>,
     cast_chat_revision: u64,
     spell_catalog: Option<spell_catalog::SessionCatalog>,
     integrity: integrity::Integrity,
@@ -240,34 +242,11 @@ async fn close<S: AsyncWrite + Unpin>(
     ServeEnd::Closed(error)
 }
 
-async fn refuse_pending_join<S: AsyncWrite + Unpin>(
-    stream: &mut S,
-    admitted: AdmittedSession,
-) -> ConnectionEnd {
-    send_join_unavailable(stream, 0).await;
-    ServeEnd::Closed(FoundationProtocolError::SessionJoinUnavailable).finish(admitted)
-}
-
-#[cfg(test)]
-async fn serve_admitted_actor<S, A>(
-    stream: &mut S,
-    admitted: AdmittedSession,
-    authority: &A,
-    policy: LivenessPolicy,
-) -> ConnectionEnd
-where
-    S: AsyncRead + AsyncWrite + Unpin,
-    A: FreshAdmissionAuthority,
-{
-    serve_admitted_actor_for_join(stream, admitted, authority, policy, &mut None).await
-}
-
-pub(super) async fn serve_admitted_actor_for_join<S, A>(
+pub(super) async fn serve_admitted_actor<S, A>(
     stream: &mut S,
     mut admitted: AdmittedSession,
     authority: &A,
     policy: LivenessPolicy,
-    acceptance: &mut Option<Vec<u8>>,
 ) -> ConnectionEnd
 where
     S: AsyncRead + AsyncWrite + Unpin,
@@ -290,51 +269,18 @@ where
         match authority.resolve_native_scope(admitted).await {
             Ok(Some(next)) => scoped_authority = Some(next),
             Ok(None) => {}
-            Err(()) if acceptance.is_some() => return refuse_pending_join(stream, admitted).await,
             Err(()) => return ServeEnd::Disconnected.finish(admitted),
         }
         let authority = scoped_authority.as_ref().unwrap_or(root_authority);
         // Resolve the admitted scope before checking its actor, including a
         // reconnect whose actor already belongs to an activity Instance.
         if !Box::pin(authority.staff_refresh(admitted)).await {
-            if acceptance.is_some() {
-                return refuse_pending_join(stream, admitted).await;
-            }
             return ServeEnd::Disconnected.finish(admitted);
         }
         if !authority.remember_activity_connection(admitted) {
-            if acceptance.is_some() {
-                return refuse_pending_join(stream, admitted).await;
-            }
             return ServeEnd::Disconnected.finish(admitted);
         }
-        if acceptance.is_some() && admitted.first_entry == FirstEntryOutcome::AwaitingSpellRepair {
-            if !observed(
-                "pending_join_spell_repair",
-                authority.repair_pending_spells(admitted),
-            )
-            .await
-            {
-                return refuse_pending_join(stream, admitted).await;
-            }
-            admitted.first_entry = FirstEntryOutcome::Reconciled;
-        }
-        // All gameplay commands share this entry boundary, including those
-        // whose Premium check reads the account projection directly.
-        if matches!(
-            admitted.first_entry,
-            FirstEntryOutcome::Positioned | FirstEntryOutcome::Reconciled
-        ) {
-            observed(
-                "premium_admission",
-                authority.await_admitted_premium(admitted),
-            )
-            .await;
-        }
         if !authority.prepare_quest_callback_resume(&mut admitted).await {
-            if acceptance.is_some() {
-                return refuse_pending_join(stream, admitted).await;
-            }
             return ServeEnd::Disconnected.finish(admitted);
         }
         if admitted.item_fence.is_some_and(|fence| {
@@ -366,11 +312,6 @@ where
         let repaired_io = if admitted.first_entry == FirstEntryOutcome::AwaitingSpellRepair
             && admitted.runtime_actor.is_some()
         {
-            observed(
-                "premium_admission",
-                authority.await_admitted_premium(admitted),
-            )
-            .await;
             match spell_repair::wait(stream, &mut admitted, authority, policy).await {
                 Ok(io) => Some(io),
                 Err(end) => return end.finish(admitted),
@@ -383,32 +324,23 @@ where
             FirstEntryOutcome::Positioned | FirstEntryOutcome::Reconciled
         );
         let Some(actor) = admitted.runtime_actor.filter(|_| playable) else {
-            if acceptance.is_some() {
-                return refuse_pending_join(stream, admitted).await;
-            }
             record_join_progress("held_unplayable", admitted.first_entry);
             return hold_refused(stream, admitted, policy).await;
         };
         record_join_progress("baseline", admitted.first_entry);
         let Some(baseline) = authority.observe(actor).await else {
-            if acceptance.is_some() {
-                return refuse_pending_join(stream, admitted).await;
-            }
             record_join_progress("held_no_baseline", admitted.first_entry);
             return hold_refused(stream, admitted, policy).await;
         };
         // Keep the join snapshot and its temporary session state out of the
         // connection coroutine, which also carries the live command path.
-        let mut session = match Box::pin(setup::prepare_for_join(
+        let mut session = match Box::pin(setup::prepare(
             stream,
             &mut admitted,
             authority,
             policy,
-            setup::JoinProjection {
-                actor,
-                baseline,
-                acceptance,
-            },
+            actor,
+            baseline,
             integrity,
         ))
         .await
@@ -444,7 +376,7 @@ where
                 return ServeEnd::Disconnected.finish(session.admitted);
             }
         }
-        // Seed capacity after the snapshot and any mandatory activity acknowledgement.
+        // Publish the committed capacity directly after the admission snapshot.
         if let Err(end) = inventory_capacity::refresh(stream, authority, &mut session).await {
             authority.player_trade_disconnected(session.admitted.game_session_id);
             return end.finish(authority.current_activity_connection(session.admitted));
@@ -599,15 +531,8 @@ where
                     integrity = std::mem::take(&mut session.integrity);
                     break;
                 }
-                let error = match &end {
-                    ServeEnd::Closed(error) => format!("{error:?}"),
-                    ServeEnd::ControlLost(path) => format!("ControlLost({path})"),
-                    ServeEnd::Disconnected => "Disconnected".to_owned(),
-                    ServeEnd::LoggedOut => "LoggedOut".to_owned(),
-                    ServeEnd::Transferred(_) => "Transferred".to_owned(),
-                };
                 operator_event(&format!(
-                    "event=serve_command_end error={error} next_command_id={}",
+                    "event=serve_command_end next_command_id={}",
                     session.admitted.continuity.next_command_id,
                 ));
                 authority.player_trade_disconnected(session.admitted.game_session_id);

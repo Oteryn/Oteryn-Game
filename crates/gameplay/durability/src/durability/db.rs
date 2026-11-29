@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::sync::{Mutex, Notify};
+use tokio::time::Instant as TokioInstant;
 
 mod foreground;
 mod holder_queue;
@@ -133,7 +134,6 @@ const HOLDER_WAIT_STALE: Duration = ROOT_RECOVERY_WINDOW;
 /// One call site's refused checkouts since its last successful one (LOGDBG-C).
 struct PendingWait {
     waiter: Site,
-    waiting_task: holder_queue::OwnerKey,
     first: Instant,
     last: Instant,
     attempts: u64,
@@ -149,19 +149,12 @@ fn note_wait_refused(
     owner: Option<Site>,
     now: Instant,
 ) {
-    // A reserved idle holder or a pool returning/reconnecting a connection can
-    // refuse checkout without a live semantic pass. That is not pass contention.
-    let Some(owner) = owner else {
-        return;
-    };
-    let waiting_task = holder_queue::current_owner();
     let index = waits
         .iter()
         .position(|wait| std::ptr::eq(wait.waiter, waiter))
         .unwrap_or_else(|| {
             waits.push(PendingWait {
                 waiter,
-                waiting_task,
                 first: now,
                 last: now,
                 attempts: 0,
@@ -170,17 +163,14 @@ fn note_wait_refused(
             waits.len() - 1
         });
     if let Some(wait) = waits.get_mut(index) {
-        if wait.waiting_task != waiting_task
-            || now.duration_since(wait.last) > HOLDER_WAIT_STALE
-        {
-            wait.waiting_task = waiting_task;
+        if now.duration_since(wait.last) > HOLDER_WAIT_STALE {
             wait.first = now;
             wait.attempts = 0;
             wait.owners.clear();
         }
         wait.last = now;
         wait.attempts += 1;
-        tally(&mut wait.owners, Some(owner));
+        tally(&mut wait.owners, owner);
     }
 }
 
@@ -189,9 +179,6 @@ fn finish_wait(waits: &mut Vec<PendingWait>, waiter: Site, now: Instant) -> Opti
     let index = waits
         .iter()
         .position(|wait| std::ptr::eq(wait.waiter, waiter))?;
-    if waits[index].waiting_task != holder_queue::current_owner() {
-        return None;
-    }
     let wait = waits.swap_remove(index);
     (now.duration_since(wait.last) <= HOLDER_WAIT_STALE
         && now.duration_since(wait.first) >= HOLDER_WAIT_REPORT)
@@ -1318,8 +1305,6 @@ pub struct DurabilityRoot {
     holder_queue: Arc<StdMutex<HolderQueue>>,
     /// Which semantic pass has the holder checked out (NBDIAG-4).
     holder_owner: Arc<StdMutex<HolderOwner>>,
-    #[cfg(any(test, feature = "test-support"))]
-    premium_checkout_probe: Arc<StdMutex<Option<Arc<Notify>>>>,
     /// The deadline of the next semantic pass in milliseconds, shared by every clone:
     /// `DB_PASS_DEADLINE` except while a [`BootPassDeadline`] guard lives.
     pass_deadline_millis: Arc<AtomicU64>,
@@ -1485,8 +1470,6 @@ impl DurabilityRoot {
             runtime,
             ready_demand: Arc::new(AtomicBool::new(true)),
             holder_owner: Arc::new(StdMutex::new(None)),
-            #[cfg(any(test, feature = "test-support"))]
-            premium_checkout_probe: Arc::new(StdMutex::new(None)),
             holder_returned: Arc::new(Notify::new()),
             maintenance: Arc::new(Mutex::new(())),
             holder_priority: Arc::default(),
@@ -1561,8 +1544,6 @@ impl DurabilityRoot {
             },
             ready_demand: Arc::new(AtomicBool::new(true)),
             holder_owner: Arc::new(StdMutex::new(None)),
-            #[cfg(any(test, feature = "test-support"))]
-            premium_checkout_probe: Arc::new(StdMutex::new(None)),
             holder_returned: Arc::new(Notify::new()),
             maintenance: Arc::new(Mutex::new(())),
             holder_priority: Arc::default(),
@@ -1685,38 +1666,6 @@ impl DurabilityRoot {
             return None;
         }
         HolderWaiter::enqueue(&self.holder_queue, &self.holder_returned)
-    }
-
-    /// Observe the next refused Premium checkout on this test root.
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn probe_premium_checkout_for_test(&self) -> Arc<Notify> {
-        let probe = Arc::new(Notify::new());
-        if let Ok(mut slot) = self.premium_checkout_probe.lock() {
-            *slot = Some(Arc::clone(&probe));
-        }
-        probe
-    }
-
-    pub(super) fn premium_checkout_attempt(&self, attempt: u32, waited: Duration, ready: bool) {
-        #[cfg(any(test, feature = "test-support"))]
-        if !ready
-            && let Ok(mut slot) = self.premium_checkout_probe.lock()
-            && let Some(probe) = slot.take()
-        {
-            probe.notify_one();
-        }
-        let owner = self.holder_owner.lock().ok().and_then(|owner| *owner);
-        let owner = owner.map_or_else(|| "none".to_owned(), |(caller, ..)| caller.to_string());
-        let line = oteryn_error_codes::Line::new(
-            oteryn_error_codes::Level::Debug,
-            "durability",
-            "premium_checkout_attempt",
-        )
-        .field("attempt", oteryn_error_codes::FieldValue::U64(u64::from(attempt)))
-        .field("checkout_owner", oteryn_error_codes::FieldValue::Owned(owner))
-        .field("waited_ms", millis(waited))
-        .field("ready", oteryn_error_codes::FieldValue::Token(if ready { "true" } else { "false" }));
-        oteryn_error_codes::emit(DIAGNOSTIC_PROCESS, &line);
     }
 
     /// Waits for the retry of a step that found the holder busy, for an owner holding a
@@ -1991,7 +1940,7 @@ impl DurabilityRoot {
         Ok(IssuedSemanticPass {
             root: self.clone(),
             holder,
-            deadline: issued + self.pass_deadline(),
+            deadline: TokioInstant::now() + self.pass_deadline(),
             owner: PassOwner::checked_out(&self.holder_owner, caller, issued),
         })
     }
@@ -2010,14 +1959,6 @@ impl DurabilityRoot {
             .ok_or(DurabilityError::RootUnavailable)
     }
 
-    /// Diagnostic call site and elapsed time for a competing checked-out semantic pass.
-    pub fn checked_out_semantic_pass(&self) -> Option<(&'static std::panic::Location<'static>, Duration)> {
-        self.holder_owner
-            .lock()
-            .ok()
-            .and_then(|owner| owner.map(|(caller, issued, _)| (caller, issued.elapsed())))
-    }
-
     #[track_caller]
     pub fn try_issue_semantic_pass(&self) -> Result<IssuedSemanticPass, DurabilityError> {
         let caller = std::panic::Location::caller();
@@ -2028,7 +1969,7 @@ impl DurabilityRoot {
         Ok(IssuedSemanticPass {
             root: self.clone(),
             holder,
-            deadline: issued + self.pass_deadline(),
+            deadline: TokioInstant::now() + self.pass_deadline(),
             owner: PassOwner::checked_out(&self.holder_owner, caller, issued),
         })
     }
@@ -2039,10 +1980,11 @@ impl DurabilityRoot {
     #[track_caller]
     pub fn try_issue_semantic_pass_by(
         &self,
-        deadline: Instant,
+        deadline: TokioInstant,
     ) -> Result<IssuedSemanticPass, DurabilityError> {
         let caller = std::panic::Location::caller();
-        let now = Instant::now();
+        let issued = Instant::now();
+        let now = TokioInstant::now();
         if deadline <= now {
             return Err(DurabilityError::RootPassDeadlineExceeded);
         }
@@ -2053,13 +1995,13 @@ impl DurabilityRoot {
             root: self.clone(),
             holder,
             deadline: bounded_pass_deadline(now, self.pass_deadline(), deadline),
-            owner: PassOwner::checked_out(&self.holder_owner, caller, now),
+            owner: PassOwner::checked_out(&self.holder_owner, caller, issued),
         })
     }
 }
 
 /// The earlier of the ordinary pass deadline from `now` and an outer `budget`.
-fn bounded_pass_deadline(now: Instant, pass: Duration, budget: Instant) -> Instant {
+fn bounded_pass_deadline(now: TokioInstant, pass: Duration, budget: TokioInstant) -> TokioInstant {
     (now + pass).min(budget)
 }
 
@@ -2079,7 +2021,7 @@ where
 pub struct IssuedSemanticPass {
     root: DurabilityRoot,
     holder: PoolConnection<Postgres>,
-    deadline: Instant,
+    deadline: TokioInstant,
     /// When the holder was checked out, and by which call site (NBDIAG-3, NBDIAG-4).
     owner: PassOwner,
 }
@@ -2090,7 +2032,7 @@ impl IssuedSemanticPass {
         T: Send,
         F: for<'a> FnOnce(
                 &'a mut PoolConnection<Postgres>,
-                Instant,
+                TokioInstant,
             )
                 -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 'a>>
             + Send,
@@ -2116,15 +2058,14 @@ impl IssuedSemanticPass {
         C: Send,
         F: for<'a> FnOnce(
                 &'a mut PoolConnection<Postgres>,
-                Instant,
+                TokioInstant,
                 &'a mut C,
             )
                 -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 'a>>
             + Send,
     {
-        let remaining = self.deadline.saturating_duration_since(Instant::now());
-        let result = match tokio::time::timeout(
-            remaining,
+        let result = match tokio::time::timeout_at(
+            self.deadline,
             operation(&mut self.holder, self.deadline, context),
         )
         .await
@@ -2157,11 +2098,10 @@ impl IssuedSemanticPass {
             return result;
         }
 
-        match self
-            .holder
-            .return_to_pool_observed_until(self.deadline)
-            .await
-        {
+        // SQLx takes a system-clock deadline, so transfer only the remaining budget.
+        let release_deadline = Instant::now()
+            + self.deadline.saturating_duration_since(TokioInstant::now());
+        match self.holder.return_to_pool_observed_until(release_deadline).await {
             PoolConnectionReturnDisposition::ReturnedToIdle => {
                 self.root.holder_returned.notify_waiters();
                 result
@@ -2187,33 +2127,15 @@ impl IssuedSemanticPass {
 
 pub async fn begin_semantic_transaction<'a>(
     holder: &'a mut PoolConnection<Postgres>,
-    deadline: Instant,
+    deadline: TokioInstant,
 ) -> Result<Transaction<'a, Postgres>, DurabilityError> {
     begin_transaction(holder, deadline, None).await
-}
-
-/// Scheduled owners can defer on a contended PostgreSQL lock and free the holder
-/// for admission. The same transaction keeps its ordinary budget on a player turn.
-pub(super) async fn begin_background_sensitive_transaction<'a>(
-    holder: &'a mut PoolConnection<Postgres>,
-    deadline: Instant,
-) -> Result<Transaction<'a, Postgres>, DurabilityError> {
-    let begin = begin_semantic_transaction(holder, deadline);
-    if is_background_holder() {
-        PERIODIC_LOCK_BUDGET.scope((), begin).await
-    } else {
-        begin.await
-    }
-}
-
-pub(super) fn is_background_holder() -> bool {
-    holder_queue::is_background()
 }
 
 /// Advisory observations use one consistent snapshot and cannot acquire mutation locks.
 pub(super) async fn begin_observation_transaction<'a>(
     holder: &'a mut PoolConnection<Postgres>,
-    deadline: Instant,
+    deadline: TokioInstant,
 ) -> Result<Transaction<'a, Postgres>, DurabilityError> {
     begin_transaction(
         holder,
@@ -2226,7 +2148,7 @@ pub(super) async fn begin_observation_transaction<'a>(
 /// Repeatable observation that can call a native access function taking row locks.
 pub(super) async fn begin_locking_observation_transaction<'a>(
     holder: &'a mut PoolConnection<Postgres>,
-    deadline: Instant,
+    deadline: TokioInstant,
 ) -> Result<Transaction<'a, Postgres>, DurabilityError> {
     let mut tx = begin_transaction(
         holder,
@@ -2251,7 +2173,7 @@ pub(super) async fn bound_periodic_lock_wait(
 
 async fn begin_transaction<'a>(
     holder: &'a mut PoolConnection<Postgres>,
-    deadline: Instant,
+    deadline: TokioInstant,
     begin_sql: Option<&'static str>,
 ) -> Result<Transaction<'a, Postgres>, DurabilityError> {
     let mut span = oteryn_error_codes::Span::start(
@@ -2265,12 +2187,12 @@ async fn begin_transaction<'a>(
     span.field("attempts", 1_u64);
     let started = Instant::now();
     let result = async {
-        let remaining = deadline.saturating_duration_since(Instant::now());
+        let remaining = deadline.saturating_duration_since(TokioInstant::now());
         if remaining.is_zero() {
             return Err(DurabilityError::RootPassDeadlineExceeded);
         }
 
-        let mut transaction = tokio::time::timeout(remaining, async {
+        let mut transaction = tokio::time::timeout_at(deadline, async {
             if let Some(sql) = begin_sql {
                 sqlx::Connection::begin_with(&mut **holder, sql).await
             } else {
@@ -2280,7 +2202,7 @@ async fn begin_transaction<'a>(
             .await
             .map_err(|_| DurabilityError::RootPassDeadlineExceeded)??;
 
-        let remaining = deadline.saturating_duration_since(Instant::now());
+        let remaining = deadline.saturating_duration_since(TokioInstant::now());
         if remaining.is_zero() {
             return Err(DurabilityError::RootPassDeadlineExceeded);
         }
@@ -2292,8 +2214,8 @@ async fn begin_transaction<'a>(
         } else {
             &timeout_value
         };
-        tokio::time::timeout(
-            remaining,
+        tokio::time::timeout_at(
+            deadline,
             sqlx::query(
                 "SELECT set_config('transaction_timeout', $1, true), \
                  set_config('statement_timeout', $1, true), \
@@ -2323,15 +2245,15 @@ async fn begin_transaction<'a>(
 /// read as its first statements, bounded by the same deadline settings.
 pub async fn begin_type2_transaction<'a>(
     holder: &'a mut PoolConnection<Postgres>,
-    deadline: Instant,
+    deadline: TokioInstant,
 ) -> Result<Type2Transaction<'a>, DurabilityError> {
     let transaction = begin_semantic_transaction(holder, deadline).await?;
-    let remaining = deadline.saturating_duration_since(Instant::now());
+    let remaining = deadline.saturating_duration_since(TokioInstant::now());
     if remaining.is_zero() {
         return Err(DurabilityError::RootPassDeadlineExceeded);
     }
     Ok(
-        tokio::time::timeout(remaining, Type2Transaction::open(transaction))
+        tokio::time::timeout_at(deadline, Type2Transaction::open(transaction))
             .await
             .map_err(|_| DurabilityError::RootPassDeadlineExceeded)??,
     )
@@ -2339,16 +2261,16 @@ pub async fn begin_type2_transaction<'a>(
 
 pub async fn commit_semantic_transaction(
     transaction: Transaction<'_, Postgres>,
-    deadline: Instant,
+    deadline: TokioInstant,
 ) -> Result<(), DurabilityError> {
-    commit_semantic_transaction_by(deadline, || transaction.commit()).await
+    commit_semantic_transaction_by(deadline, || commit_transaction(transaction)).await
 }
 
-/// Finish a read that did not mutate durable state. A lost COMMIT acknowledgement
-/// can be retried because the transaction only observed state.
+/// Finish a pass that did not mutate durable state. This also permits reads that
+/// take locks and therefore cannot use a PostgreSQL READ ONLY transaction.
 pub(super) async fn commit_semantic_read(
     transaction: Transaction<'_, Postgres>,
-    deadline: Instant,
+    deadline: TokioInstant,
 ) -> Result<(), DurabilityError> {
     match commit_semantic_transaction(transaction, deadline).await {
         Err(DurabilityError::CommitOutcomeUnknown | DurabilityError::CommitTransactionTimeout) => {
@@ -2358,20 +2280,48 @@ pub(super) async fn commit_semantic_read(
     }
 }
 
+#[cfg(any(test, feature = "test-support"))]
+tokio::task_local! {
+    static STALL_COMMIT_RESPONSE: std::cell::Cell<bool>;
+}
+
+/// Withhold a successful COMMIT response until the pass deadline cancels it.
+/// The flag reports whether the operation reached the injected stall.
+#[cfg(any(test, feature = "test-support"))]
+pub async fn with_stalled_commit_response<F: Future>(operation: F) -> (F::Output, bool) {
+    STALL_COMMIT_RESPONSE
+        .scope(std::cell::Cell::new(false), async {
+            let result = operation.await;
+            (result, STALL_COMMIT_RESPONSE.with(std::cell::Cell::get))
+        })
+        .await
+}
+
+async fn commit_transaction(transaction: Transaction<'_, Postgres>) -> Result<(), sqlx::Error> {
+    transaction.commit().await?;
+    #[cfg(any(test, feature = "test-support"))]
+    if STALL_COMMIT_RESPONSE.try_with(|reached| reached.set(true)).is_ok() {
+        std::future::pending::<()>().await;
+    }
+    Ok(())
+}
+
 async fn commit_semantic_transaction_by<F, Fut>(
-    deadline: Instant,
+    deadline: TokioInstant,
     commit: F,
 ) -> Result<(), DurabilityError>
 where
     F: FnOnce() -> Fut,
     Fut: Future<Output = Result<(), sqlx::Error>>,
 {
-    let remaining = deadline.saturating_duration_since(Instant::now());
+    let remaining = deadline.saturating_duration_since(TokioInstant::now());
     if remaining.is_zero() {
         return Err(DurabilityError::RootPassDeadlineExceeded);
     }
 
-    match tokio::time::timeout(remaining, commit()).await {
+    // The outer pass polls its operation before its timer. Using the same
+    // absolute deadline lets the COMMIT classify its own timeout first.
+    match tokio::time::timeout_at(deadline, commit()).await {
         Ok(Ok(())) => Ok(()),
         Ok(Err(error)) => Err(DurabilityError::from_commit_error(error)),
         Err(_) => Err(DurabilityError::CommitOutcomeUnknown),

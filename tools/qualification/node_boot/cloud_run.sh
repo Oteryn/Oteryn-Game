@@ -158,7 +158,13 @@ for group in "$@"; do
   log="$work_dir/$index-$group.log"
   started=$SECONDS
   status=0
-  NODE_BOOT_UNPRIVILEGED=1 NODE_BOOT_E2E_ONLY="$group" \
+  capture_output=""
+  if [[ "$group" == rows && -n ${OTERYN_E2E_ROW_BATCH:-} ]] &&
+    ! python3 tools/qualification/node_boot/client_replay.py --require-i07-world; then
+    capture_output=$(mktemp -d "$work_dir/$index-i07.XXXXXX") || blocked capture_directory_unavailable
+    printf 'I07 captures and replay logs are in %s\n' "$capture_output" >&2
+  fi
+  NODE_BOOT_UNPRIVILEGED=1 NODE_BOOT_E2E_ONLY="$group" NODE_BOOT_CAPTURE_OUTPUT="$capture_output" \
     bash tools/qualification/node_boot/run.sh > "$log" 2>&1 &
   child_pid=$!
   wait "$child_pid" || status=$?

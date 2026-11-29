@@ -89,11 +89,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
-    ) -> Result<bool, crate::durability::DurabilityError> {
+    ) -> bool {
         let store = FreshAdmissionStore::from_root(self.root.clone());
-        let (current, _) = store.current_session_at(session).await?;
+        let Ok((current, _)) = store.current_session_at(session).await else {
+            return false;
+        };
         let Some(fence) = item_fence_of(current) else {
-            return Ok(false);
+            return false;
         };
         let saved = {
             let runtime = self.runtime.lock().await;
@@ -116,17 +118,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             };
             if !valid {
-                return Ok(true);
+                return true;
             }
             let Ok(states) = self.states.spell_states.try_lock() else {
-                return Ok(false);
+                return false;
             };
             let Some((_, _, state)) = states
                 .actors
                 .iter()
                 .find(|(a, s, _)| *a == actor && *s == session)
             else {
-                return Ok(true);
+                return true;
             };
             let now = self.owner_now().get();
             let native = if states.is_dead(actor) {
@@ -143,7 +145,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                 };
                 let Ok(native) = native else {
-                    return Ok(false);
+                    return false;
                 };
                 Some(native)
             };
@@ -159,7 +161,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .unwrap_or(live)
                 .persistent_snapshot_with_native(native, now)
             else {
-                return Ok(false);
+                return false;
             };
             CharacterConditionSnapshot {
                 lease_generation: fence.character_lease_generation,
@@ -180,9 +182,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await
         {
-            Ok(()) | Err(ItemUseError::AuthorityRejected) => Ok(true),
-            Err(ItemUseError::Unavailable(error)) => Err(error),
-            Err(_) => Ok(false),
+            Ok(()) | Err(ItemUseError::AuthorityRejected) => true,
+            Err(_) => false,
         }
     }
 }

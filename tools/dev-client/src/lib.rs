@@ -238,13 +238,29 @@ pub async fn connect_and_join(request: JoinRequest<'_>) -> Result<JoinSnapshot, 
 /// `connect_and_join`'s full join, but keeps the admitted connection: see
 /// `oteryn_session::Session` for the sequence, revision and liveness discipline it carries.
 pub async fn connect_session(request: JoinRequest<'_>) -> Result<DevClientSession, DevClientError> {
-    connect_session_with_capture(request, None).await
+    connect_session_with_capabilities(request, CLIENT_SUPPORTED_CAPABILITIES).await
+}
+
+/// Admit a session with an explicit supported set for qualification.
+pub async fn connect_session_with_capabilities(
+    request: JoinRequest<'_>,
+    supported_capabilities: &[u32],
+) -> Result<DevClientSession, DevClientError> {
+    connect_session_with_options(request, supported_capabilities, None).await
 }
 
 /// Capture server frames from admission onward and client frames after admission.
 /// The bootstrap, which contains the admission grant, is never retained.
 pub async fn connect_session_with_capture(
     request: JoinRequest<'_>,
+    capture: Option<&WireCapture>,
+) -> Result<DevClientSession, DevClientError> {
+    connect_session_with_options(request, CLIENT_SUPPORTED_CAPABILITIES, capture).await
+}
+
+async fn connect_session_with_options(
+    request: JoinRequest<'_>,
+    supported_capabilities: &[u32],
     capture: Option<&WireCapture>,
 ) -> Result<DevClientSession, DevClientError> {
     let started = Instant::now();
@@ -264,7 +280,7 @@ pub async fn connect_session_with_capture(
             character_id: request.character_id,
             admission_material: request.admission_material,
             client_build_id: request.client_build_id,
-            supported_capabilities: CLIENT_SUPPORTED_CAPABILITIES,
+            supported_capabilities,
             deadline: request.deadline,
         },
     )

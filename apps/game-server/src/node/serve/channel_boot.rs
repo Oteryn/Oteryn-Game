@@ -85,6 +85,7 @@ pub(super) async fn prepare_channel(
             .world_change_snapshot(material.world, reset_epoch)
             .await
             .map_err(|_| BootError::Readiness("world change snapshot"))?;
+        daily.lumberjack = occurrence.lumberjack;
         daily.fury_gates = occurrence.fury_gates;
         daily.grimvale_full_moon = occurrence.grimvale_full_moon;
         daily.their_masters_voice = occurrence.their_masters_voice;
@@ -166,22 +167,25 @@ pub(super) async fn prepare_channel(
     // The generation is the operator assignment just resolved above, not config.
     // D1442 registers WORLD_SPATIAL_FIELDS=30 behind a closed offer gate; D1083 keeps
     // WORLD_INTERACTION's gate closed, so only offered floor members bind (fail closed).
-    let required_capabilities =
-        crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities::for_channel_boot(
-            &config.readiness.required_gameplay_capabilities,
-            scope,
-            generation,
-            &config.readiness.world_policy_revision,
-            crate::gameplay_transport::world_required_capabilities::with_native_map_presentation_offer(
-             crate::gameplay_transport::with_store_offer(
-                crate::gameplay_transport::world_required_capabilities::offered_for_scope(
-                    bundle.is_some(), active_content.active(),
-                ),
-                true, // The node's required Platform descriptor composes its Store client.
-             ),
-             active_content.active(), combat_room.as_ref(), &channel_pin,
-            ),
-        ).map_err(|_| BootError::Readiness("required gameplay capabilities"))?;
+    use crate::gameplay_transport::world_required_capabilities::{
+        BoundRequiredCapabilities, offered_for_scope, with_cyclopedia_offer,
+        with_native_map_presentation_offer,
+    };
+    let active = active_content.active();
+    let offers = crate::gameplay_transport::with_store_offer(
+        offered_for_scope(bundle.is_some(), active),
+        true, // The node's required Platform descriptor composes its Store client.
+    );
+    let offers =
+        with_native_map_presentation_offer(offers, active, combat_room.as_ref(), &channel_pin);
+    let required_capabilities = BoundRequiredCapabilities::for_channel_boot(
+        &config.readiness.required_gameplay_capabilities,
+        scope,
+        generation,
+        &config.readiness.world_policy_revision,
+        with_cyclopedia_offer(offers, active, &movement_cells),
+    )
+    .map_err(|_| BootError::Readiness("required gameplay capabilities"))?;
     let spells = match gameplay {
         Some(native) => native.spell_book().clone(),
         None => crate::spell::cast::v1_spell_book()
@@ -459,6 +463,7 @@ pub(super) fn bootstrap_world_changes() -> oteryn_gameplay_world_change::daily::
         stampede: false,
         fire_from_the_earth: false,
         world_counters: false,
+        lumberjack: false,
         counter_stages: [0; 8],
         counter_generations: [0; 8],
         counter_quest_occurrences: [0; 8],

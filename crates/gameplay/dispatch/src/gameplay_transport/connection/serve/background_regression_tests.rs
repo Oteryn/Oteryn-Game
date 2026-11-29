@@ -8,11 +8,11 @@ use std::num::NonZeroU32;
 #[derive(Default)]
 struct MoveOwner {
     moved: Cell<bool>,
+    purchases: Cell<u8>,
+    inventory_busy: Cell<bool>,
     refused: Cell<bool>,
     reads: Cell<usize>,
     background_operations: Cell<usize>,
-    quick_loot_commands: Cell<usize>,
-    trade_revision: Cell<Option<u64>>,
 }
 
 fn item(tag: u8) -> ViewItem {
@@ -48,15 +48,34 @@ impl FreshAdmissionAuthority for MoveOwner {
         _: ExactActorRef,
         _: GameSessionId,
     ) -> Option<InventoryItems> {
+        if self.inventory_busy.get() {
+            return None;
+        }
+        let mut entries = vec![item(2)];
+        if self.moved.get() {
+            entries.push(item(3));
+        }
+        entries.extend((0..self.purchases.get()).map(|index| item(index + 4)));
         Some(InventoryItems {
             main_backpack: Some(item(1)),
-            entries: if self.moved.get() {
-                vec![item(2), item(3)]
-            } else {
-                vec![item(2)]
-            },
+            entries,
             equipment: Vec::new(),
         })
+    }
+
+    async fn npc_trade_with_delivery(
+        &self,
+        _: ExactActorRef,
+        _: UseCommand,
+        intent: oteryn_protocol_oteryn::npc_service::NpcTradeIntent,
+        _: bool,
+    ) -> NpcTradeStep {
+        assert_eq!(
+            intent.side,
+            oteryn_protocol_oteryn::npc_service::NpcTradeSide::Buy
+        );
+        self.purchases.set(self.purchases.get() + 1);
+        NpcTradeStep::Traded
     }
 
     async fn observe_character_equipment(
@@ -87,34 +106,6 @@ impl FreshAdmissionAuthority for MoveOwner {
                 vec![item(3)]
             },
         })
-    }
-
-    async fn quick_loot_wire(
-        &self,
-        _: AdmittedSession,
-        _: UseCommand,
-        _: oteryn_protocol_oteryn::quick_loot::QuickLootRequest,
-    ) -> Option<(CommandStatus, Vec<u8>)> {
-        use oteryn_protocol_oteryn::quick_loot::{QuickLootRefusal, encode_quick_loot_refusal};
-        self.quick_loot_commands
-            .set(self.quick_loot_commands.get() + 1);
-        Some((
-            CommandStatus::Rejected,
-            encode_quick_loot_refusal(QuickLootRefusal::Stale),
-        ))
-    }
-
-    async fn player_trade_open(&self, _: AdmittedSession) -> Option<()> {
-        Some(())
-    }
-
-    async fn player_trade_observation(
-        &self,
-        _: GameSessionId,
-    ) -> Option<(u64, oteryn_protocol_oteryn::player_trade::State, bool)> {
-        self.trade_revision
-            .get()
-            .map(|revision| (revision, Default::default(), false))
     }
 
     async fn move_loop_item(
@@ -328,9 +319,14 @@ fn committed_mail_and_trade_results_invalidate_capacity() -> TestResult {
 }
 
 #[test]
-fn stale_quick_loot_finishes_before_unrelated_trade_observation() -> TestResult {
-    use crate::gameplay_transport::capabilities::OfferedCapability;
-    use oteryn_protocol_oteryn::{player_trade, quick_loot};
+fn committed_npc_purchases_keep_command_attribution_through_inventory_read_retry() -> TestResult {
+    use crate::gameplay_transport::tcp_tls::read_frame;
+    use oteryn_protocol_oteryn::{
+        decode_command_result, decode_state_delta, npc_service as wire,
+        world_spatial_entities::EntityRef,
+    };
+    use std::time::Duration;
+
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(|| {
@@ -338,61 +334,84 @@ fn stale_quick_loot_finishes_before_unrelated_trade_observation() -> TestResult 
                 .enable_all()
                 .build()?
                 .block_on(async {
-                    let authority = MoveOwner::default();
-                    authority.trade_revision.set(Some(1));
-                    let (mut stream, _client) = tokio::io::duplex(1 << 20);
-                    let mut admitted = admitted(false)?;
-                    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-                        &[
-                            OfferedCapability {
-                                id: player_trade::CAPABILITY_PLAYER_TRADE_V1,
-                                requires: &[],
-                            },
-                            OfferedCapability {
-                                id: quick_loot::CAPABILITY_QUICK_LOOT_V1,
-                                requires: &[],
-                            },
-                        ],
-                        &[
-                            player_trade::CAPABILITY_PLAYER_TRADE_V1,
-                            quick_loot::CAPABILITY_QUICK_LOOT_V1,
-                        ],
-                    )
-                    .ok_or("select loot and trade capabilities")?;
-                    let actor = admitted.runtime_actor.ok_or("actor")?;
-                    let mut session = setup::prepare(
-                        &mut stream,
-                        &mut admitted,
-                        &authority,
-                        IDLE_LIVENESS,
-                        actor,
-                        observation(),
-                        integrity::Integrity::default(),
-                    )
-                    .await
-                    .map_err(|_| "setup")?;
-                    assert_eq!(session.admitted.continuity.player_trade_revision, 1);
-                    authority.trade_revision.set(Some(0));
-                    for id in 1..=2 {
-                        let frame =
-                            command_frame(id, quick_loot::COMMAND_TYPE_QUICK_LOOT, &[8, 2])?;
-                        let input = receive(
-                            &mut stream,
-                            &authority,
-                            &mut session,
-                            Next::Held(frame, false, tokio::time::Instant::now()),
-                        )
-                        .await
-                        .map_err(|_| "receive loot")?
-                        .ok_or("loot input")?;
-                        command::execute(&mut stream, &authority, &mut session, input)
-                            .await
-                            .map_err(|_| "stale loot ended the session")?;
+                    for caps in [
+                        &[3, 4, 6][..],
+                        &[3, 4, 6, wire::CAPABILITY_NPC_PURCHASE_ATTRIBUTION_V1],
+                    ] {
+                        let selected = caps.contains(&wire::CAPABILITY_NPC_PURCHASE_ATTRIBUTION_V1);
+                        let authority = MoveOwner::default();
+                        let (mut stream, mut client) = tokio::io::duplex(1 << 20);
+                        let mut admitted = admitted(false)?;
+                        admitted.continuity.selected_capabilities =
+                            SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, caps)
+                                .ok_or("select NPC purchase capabilities")?;
+                        assert_eq!(admitted.continuity.selected_capabilities.contains(
+                            wire::CAPABILITY_NPC_PURCHASE_ATTRIBUTION_V1
+                        ), selected);
+                        let actor = admitted.runtime_actor.ok_or("actor")?;
+                        let mut session = setup::prepare(
+                            &mut stream, &mut admitted, &authority, IDLE_LIVENESS,
+                            actor, observation(), integrity::Integrity::default(),
+                        ).await.map_err(|_| "setup")?;
+                        let payload = wire::encode_npc_trade_intent(&wire::NpcTradeIntent {
+                            npc_actor: EntityRef { identity: [1; oteryn_protocol_oteryn::world_spatial_entities::ENTITY_IDENTITY_BYTES], generation: 1 },
+                            catalogue_revision: 1,
+                            offer_index: 0,
+                            side: wire::NpcTradeSide::Buy,
+                            quantity: 1,
+                            expected_unit_price: 10,
+                        }).map_err(|error| format!("{error:?}"))?;
+                        let mut ids = Vec::new();
+                        authority.inventory_busy.set(true);
+                        for id in 1..=2 {
+                            let frame = command_frame(id, wire::COMMAND_TYPE_NPC_TRADE_INTENT, &payload)?;
+                            let input = receive(
+                                &mut stream, &authority, &mut session,
+                                Next::Held(frame, false, tokio::time::Instant::now()),
+                            ).await.map_err(|_| "receive NPC purchase")?.ok_or("purchase input")?;
+                            assert!(
+                                command::execute(&mut stream, &authority, &mut session, input).await.is_ok(),
+                                "committed NPC purchase must answer OK when the inventory read fails",
+                            );
+                            loop {
+                                let bytes = tokio::time::timeout(Duration::from_secs(2), read_frame(&mut client)).await??;
+                                let envelope = decode_wire_envelope(&bytes)?;
+                                if envelope.message_type() == MessageType::CommandResult {
+                                    let result = decode_command_result(envelope.payload())?;
+                                    assert_eq!((result.command_id, result.status), (id, CommandStatus::Accepted));
+                                    assert_eq!(
+                                        wire::decode_npc_intent_result(result.payload),
+                                        Ok(wire::NpcIntentDisposition::Ok),
+                                    );
+                                    break;
+                                }
+                                assert_ne!(envelope.message_type(), MessageType::StateDelta);
+                            }
+                            ids.push(id);
+                        }
+                        assert_eq!(authority.purchases.get(), 2);
+                        assert!(session.item_view.as_ref().ok_or("item view")?.inventory_refresh_pending);
+                        authority.inventory_busy.set(false);
+                        receive(&mut stream, &authority, &mut session, Next::Visibility)
+                            .await.map_err(|_| "inventory retry tick")?;
+                        let bytes = tokio::time::timeout(Duration::from_secs(2), read_frame(&mut client)).await??;
+                        let envelope = decode_wire_envelope(&bytes)?;
+                        assert_eq!(envelope.message_type(), MessageType::StateDelta);
+                        let delta = decode_state_delta(envelope.payload())?;
+                        assert_eq!(delta.domain_id, oteryn_protocol_oteryn::item_view::STATE_DOMAIN_CHARACTER_INVENTORY);
+                        let attributed = delta.npc_purchase_attribution.map(|field| field.command_ids().collect::<Vec<_>>());
+                        assert_eq!(attributed, selected.then_some(ids));
+                        if !selected {
+                            assert_eq!(bytes, encode_state_delta(
+                                envelope.connection_generation(), envelope.server_sequence(),
+                                delta.domain_id, delta.base_revision, delta.new_revision, delta.delta_type, delta.payload,
+                            )?);
+                        }
+                        assert!(!session.item_view.as_ref().ok_or("item view")?.inventory_refresh_pending);
                     }
-                    assert_eq!(authority.quick_loot_commands.get(), 2);
                     Ok(())
                 })
         })?
         .join()
-        .map_err(|_| "loot refusal test thread panicked")?
+        .map_err(|_| "NPC purchase retry test thread panicked")?
 }

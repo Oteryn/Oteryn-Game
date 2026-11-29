@@ -55,13 +55,14 @@ pub(super) async fn assert_corpse_source(
     let (world, channel) =
         scope_of(fence).map_err(|_| LoopError::Refused(LoopMoveRefusal::Rejected))?;
     let allowed: bool = sqlx::query_scalar("SELECT EXISTS (
-        SELECT 1 FROM game_item_corpse_container_entries e
-        JOIN game_item_ground_locations g ON g.item_instance_id=e.parent_item_instance_id
+        SELECT 1 FROM game_item_ground_locations g
         JOIN game_item_instances i ON i.item_instance_id=g.item_instance_id
         JOIN game_item_mint_receipts r ON r.item_instance_id=i.item_instance_id
-        WHERE e.item_instance_id=encode($1,'hex')::uuid AND e.parent_item_instance_id=encode($2,'hex')::uuid
+        WHERE g.item_instance_id=encode($2,'hex')::uuid
+          AND g.item_instance_id=(SELECT corpse FROM game_corpse_loot_origin(encode($1,'hex')::uuid,encode($3,'hex')::uuid))
+          AND NOT EXISTS (SELECT 1 FROM game_item_nested_entries WHERE parent_item_instance_id=encode($1,'hex')::uuid)
           AND g.world_id=encode($3,'hex')::uuid AND g.channel_id=encode($4,'hex')::uuid
-          AND g.runtime_scope_ownership_generation=$5::text::numeric AND g.spatial_position=$6
+          AND (g.runtime_scope_ownership_generation=$5::text::numeric OR game_dragged_rat_ground_current(i.item_instance_id,g.world_id,g.channel_id,$5::text::numeric,g.stack_ordinal)) AND g.spatial_position=$6
           AND i.lifecycle=1 AND r.loot_purpose_key='CORPSE_MATERIALIZATION' AND r.draw_ordinal=0
           AND (floor(extract(epoch FROM clock_timestamp())*1000)::bigint >= r.materialized_at + 10000
             OR r.corpse_top_damage_character_id=encode($7,'hex')::uuid
@@ -163,7 +164,7 @@ impl QuickLootCommitRefusal {
             Self::Move(Move::NoBackpack) => Wire::NoBackpack,
             Self::Move(Move::NoRoom) => Wire::NoRoom,
             Self::Move(Move::Blocked) => Wire::Blocked,
-            Self::Move(Move::NotSupported) => Wire::NotSupported,
+            Self::Move(Move::NotSupported | Move::NotPickupable) => Wire::NotSupported,
             Self::Move(Move::Overweight) => Wire::Overweight,
             Self::Move(Move::WeightUnknown) => Wire::WeightUnknown,
             Self::Move(Move::Rejected) | Self::ConflictingReceipt => Wire::Rejected,
@@ -420,7 +421,7 @@ impl DurabilityRoot {
                         .bind(fence.character_id.as_bytes().as_slice())
                         .fetch_all(&mut *tx).await?
                 } else {
-                    sqlx::query("SELECT i.item_instance_id::text,g.spatial_position,(floor(extract(epoch FROM clock_timestamp())*1000)::bigint >= r.materialized_at + 10000 OR r.corpse_top_damage_character_id=encode($7,'hex')::uuid OR EXISTS(SELECT 1 FROM game_party_members a JOIN game_party_members b USING(party_id) WHERE a.character_id=r.corpse_top_damage_character_id AND b.character_id=encode($7,'hex')::uuid)) AS loot_allowed FROM game_item_ground_locations g JOIN game_item_instances i USING(item_instance_id) JOIN game_item_mint_receipts r USING(item_instance_id) WHERE g.world_id=encode($1,'hex')::uuid AND g.channel_id=encode($2,'hex')::uuid AND g.spatial_position=ANY($3) AND g.runtime_scope_ownership_generation=$4::text::numeric AND i.lifecycle=1 AND r.loot_purpose_key='CORPSE_MATERIALIZATION' AND r.draw_ordinal=0 AND ($5::bytea IS NULL OR i.item_instance_id=encode($5,'hex')::uuid) ORDER BY i.item_instance_id LIMIT $6 FOR UPDATE OF i")
+                    sqlx::query("SELECT i.item_instance_id::text,g.spatial_position,(floor(extract(epoch FROM clock_timestamp())*1000)::bigint >= r.materialized_at + 10000 OR r.corpse_top_damage_character_id=encode($7,'hex')::uuid OR EXISTS(SELECT 1 FROM game_party_members a JOIN game_party_members b USING(party_id) WHERE a.character_id=r.corpse_top_damage_character_id AND b.character_id=encode($7,'hex')::uuid)) AS loot_allowed FROM game_item_ground_locations g JOIN game_item_instances i USING(item_instance_id) JOIN game_item_mint_receipts r USING(item_instance_id) WHERE g.world_id=encode($1,'hex')::uuid AND g.channel_id=encode($2,'hex')::uuid AND g.spatial_position=ANY($3) AND (g.runtime_scope_ownership_generation=$4::text::numeric OR game_dragged_rat_ground_current(i.item_instance_id,g.world_id,g.channel_id,$4::text::numeric,g.stack_ordinal)) AND i.lifecycle=1 AND r.loot_purpose_key='CORPSE_MATERIALIZATION' AND r.draw_ordinal=0 AND ($5::bytea IS NULL OR i.item_instance_id=encode($5,'hex')::uuid) ORDER BY i.item_instance_id LIMIT $6 FOR UPDATE OF i")
                         .bind(world.as_slice()).bind(channel.as_bytes().as_slice()).bind(cells).bind(fence.scope_ownership_generation.get().to_string())
                         .bind(selected_corpse.as_ref().map(<[u8;16]>::as_slice)).bind(MAX_NEARBY_CORPSES as i64).bind(fence.character_id.as_bytes().as_slice()).fetch_all(&mut *tx).await?
                 };
@@ -431,10 +432,8 @@ impl DurabilityRoot {
                 for corpse in corpses {
                     let corpse_id=uuid_text(corpse.try_get("item_instance_id")?)?;
                     let corpse_cell: [u8;10]=corpse.try_get::<Vec<u8>,_>("spatial_position")?.try_into().map_err(|_| DurabilityError::InvalidStoredState)?;
-                    let entries=sqlx::query("SELECT i.item_instance_id::text,i.definition_family,i.definition_production_key,i.definition_revision_ref FROM game_item_corpse_container_entries e JOIN game_item_instances i USING(item_instance_id) WHERE e.parent_item_instance_id=encode($1,'hex')::uuid AND i.lifecycle=1 AND ($3::bytea IS NULL OR e.item_instance_id=encode($3,'hex')::uuid) ORDER BY e.placement_ordinal LIMIT $2 FOR UPDATE OF i")
-                        .bind(corpse_id.as_slice()).bind((MAX_TRANSFERS_PER_COMMAND-result.items.len()) as i64)
-                        .bind(selected_entry.as_ref().map(<[u8;16]>::as_slice)).fetch_all(&mut *tx).await?;
-                    let entries: Vec<_> = entries.into_iter().map(|entry| Ok((uuid_text(entry.try_get("item_instance_id")?)?, definition_of(&entry)?))).collect::<LoopResult<_>>()?;
+                    let remaining = MAX_TRANSFERS_PER_COMMAND - result.items.len();
+                    let entries = corpse_entries(&mut tx, corpse_id, remaining, selected_entry).await?;
                     let policy_settings = LootSettings { category_targets: settings.category_targets.clone(), unassigned_target: settings.unassigned_target, fallback_to_main: settings.fallback_to_main };
                     let corpse = Corpse { key: corpse_id, distance: 0, age_millis: 0, top_damage_or_party: corpse.try_get("loot_allowed")?, items: entries.iter().map(|(item,definition)| LootItem { key: *item, category: preferred_category(content, definition, |category| settings.category_targets.contains_key(&category)), is_coin: is_loot_coin(definition), allowed_by_filter: if settings.accept_only {settings.accepted_items.contains(&definition.production_key)} else {!settings.skipped_items.contains(&definition.production_key)} }).collect() };
                     let mode = if request.action == QuickLootAction::Click { ManualLootMode::Click } else { ManualLootMode::AllNearby };
@@ -496,7 +495,7 @@ const LOOT_ALL_NEARBY: &str = "
             JOIN game_item_instances i USING (item_instance_id)
             JOIN game_item_mint_receipts r USING (item_instance_id)
             WHERE g.world_id=encode($1,'hex')::uuid AND g.channel_id=encode($2,'hex')::uuid
-              AND g.spatial_position=cell.position AND g.runtime_scope_ownership_generation=$4::text::numeric
+              AND g.spatial_position=cell.position AND (g.runtime_scope_ownership_generation=$4::text::numeric OR game_dragged_rat_ground_current(i.item_instance_id,g.world_id,g.channel_id,$4::text::numeric,g.stack_ordinal))
               AND i.lifecycle=1 AND r.loot_purpose_key='CORPSE_MATERIALIZATION' AND r.draw_ordinal=0
               AND EXISTS (
                   SELECT 1 FROM game_item_corpse_container_entries e
@@ -533,7 +532,7 @@ const LOOT_ALL_ON_TILE: &str = "
         JOIN game_item_instances i USING (item_instance_id)
         JOIN game_item_mint_receipts r USING (item_instance_id)
         WHERE g.world_id=encode($1,'hex')::uuid AND g.channel_id=encode($2,'hex')::uuid
-          AND g.spatial_position=ANY($3) AND g.runtime_scope_ownership_generation=$4::text::numeric
+          AND g.spatial_position=ANY($3) AND (g.runtime_scope_ownership_generation=$4::text::numeric OR game_dragged_rat_ground_current(i.item_instance_id,g.world_id,g.channel_id,$4::text::numeric,g.stack_ordinal))
           AND i.lifecycle=1 AND r.loot_purpose_key='CORPSE_MATERIALIZATION' AND r.draw_ordinal=0
     ), source AS MATERIALIZED (
         SELECT item_instance_id, state_revision, spatial_position FROM reachable
@@ -571,6 +570,35 @@ fn filter_references<C: ItemLoopContent>(
     let mut refs: Vec<_> = keys.iter().filter_map(|key| content.loop_definition_ref(key)).collect();
     refs.sort_unstable();
     refs
+}
+
+// Use the kill-loot custody layout and its eight-level bound. Process each bag's
+// contents before the bag while preserving ascending placement order among siblings.
+async fn corpse_entries(
+    tx: &mut Transaction<'_, Postgres>,
+    corpse: [u8; 16],
+    remaining: usize,
+    selected: Option<[u8; 16]>,
+) -> LoopResult<Vec<([u8; 16], TypedDefinitionRef)>> {
+    let rows = sqlx::query(
+        "SELECT i.item_instance_id::text, i.definition_family, i.definition_production_key, i.definition_revision_ref
+           FROM game_corpse_loot_postorder(encode($1,'hex')::uuid,CASE WHEN $3::bytea IS NULL THEN $2 ELSE 32767 END) loot
+           JOIN game_item_instances i ON i.item_instance_id=loot.item AND i.lifecycle=1
+          ORDER BY loot.visit_ordinal FOR UPDATE OF i",
+    )
+    .bind(corpse.as_slice())
+    .bind(i32::try_from(remaining).map_err(|_| DurabilityError::InvalidStoredState)?)
+    .bind(selected.as_ref().map(<[u8; 16]>::as_slice))
+    .fetch_all(&mut **tx)
+    .await?;
+    rows.into_iter()
+        .map(|row| {
+            Ok((
+                uuid_text(row.try_get("item_instance_id")?)?,
+                definition_of(&row)?,
+            ))
+        })
+        .collect()
 }
 
 fn assignment(request: QuickLootRequest) -> LoopResult<Recipient<[u8; 16]>> {
@@ -630,7 +658,7 @@ fn destination_row((category, target): (Option<LootCategory>, Recipient<[u8; 16]
     QuickLootDestination { category, recipient, recipient_id }
 }
 
-pub(super) fn preferred_category<C: ItemLoopContent>(
+pub(in super::super) fn preferred_category<C: ItemLoopContent>(
     content: &C,
     definition: &TypedDefinitionRef,
     assigned: impl FnOnce(LootCategory) -> bool,

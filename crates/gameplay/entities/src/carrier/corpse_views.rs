@@ -25,10 +25,11 @@ pub struct VisibleRuntimeCorpse {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct CorpseItemBinding {
-    actor: ExactActorRef,
+    pub(super) actor: ExactActorRef,
     // Original MINT binding stays immutable when the displayed Item transforms.
     minted_item: RuntimeCorpseItem,
-    item: RuntimeCorpseItem,
+    pub(super) item: RuntimeCorpseItem,
+    relocated: Option<(MovementLocalPosition, u64)>,
 }
 
 impl ChannelActorCarrier {
@@ -81,6 +82,7 @@ impl ChannelActorCarrier {
             actor,
             minted_item: item.clone(),
             item,
+            relocated: None,
         });
         Ok(())
     }
@@ -89,19 +91,24 @@ impl ChannelActorCarrier {
         &self,
         context: Option<PreProductionPositionContext>,
     ) -> Vec<VisibleRuntimeCorpse> {
-        // Bindings are appended when the committed corpse Item becomes visible.
-        // Death projections can precede settlement, so their order can differ.
-        self.corpse_item_bindings
+        self.corpse_projections
             .iter()
-            .filter_map(|binding| {
-                let projection = self.corpse_projections.iter().find(|projection| {
-                    projection.occurrence.actor == binding.actor
-                        && context.is_none_or(|context| projection.position.context == context)
-                })?;
+            .filter(|projection| {
+                context.is_none_or(|context| projection.position.context == context)
+            })
+            .filter_map(|projection| {
+                let actor = projection.occurrence.actor;
+                let binding = self
+                    .corpse_item_bindings
+                    .iter()
+                    .find(|binding| binding.actor == actor)?;
+                let (position, revision) = binding
+                    .relocated
+                    .unwrap_or_else(|| (projection.position(), projection.position_revision()));
                 Some(VisibleRuntimeCorpse {
-                    identity: binding.actor.corpse_identity(),
-                    position: projection.position(),
-                    revision: projection.position_revision(),
+                    identity: actor.corpse_identity(),
+                    position,
+                    revision,
                     item: binding.item.clone(),
                 })
             })
@@ -262,7 +269,7 @@ impl ChannelRuntimeV1 {
     }
 
     /// MAP-ITEM-REF-1 Part B: every bound corpse of this generation under the pinned Movement
-    /// context, in Item publication order. A corpse without a binding, or whose projection is gone, is
+    /// context, in projection order. A corpse without a binding, or whose projection is gone, is
     /// left out. Read-only.
     pub fn visible_corpses(&self) -> Vec<VisibleRuntimeCorpse> {
         self.carrier
@@ -289,6 +296,34 @@ impl ChannelRuntimeV1 {
             binding.item.family = family.to_owned();
             binding.item.production_key = production_key.to_owned();
             binding.item.revision_ref = revision_ref.to_owned();
+        }
+        Ok(())
+    }
+
+    /// Publish a committed Ground move without mutating the sealed death position.
+    pub fn relocate_bound_corpse(
+        &mut self,
+        item: [u8; 16],
+        position: MovementLocalPosition,
+    ) -> Result<(), CarrierError> {
+        self.owner_fence()?;
+        if let Some(binding) = self
+            .carrier
+            .corpse_item_bindings
+            .iter_mut()
+            .find(|binding| binding.item.item_instance_id == item)
+            && let Some(projection) = self
+                .carrier
+                .corpse_projections
+                .iter()
+                .find(|projection| projection.occurrence.actor == binding.actor)
+        {
+            let (previous, revision) = binding
+                .relocated
+                .unwrap_or_else(|| (projection.position(), projection.position_revision()));
+            if previous != position {
+                binding.relocated = Some((position, revision.saturating_add(1)));
+            }
         }
         Ok(())
     }

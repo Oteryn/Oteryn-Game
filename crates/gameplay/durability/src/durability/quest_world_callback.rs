@@ -4,14 +4,17 @@ pub(super) mod carrot;
 pub(crate) mod character_requirements;
 mod completed_quests;
 pub(super) mod completion;
+mod definition_target;
 mod ground_read;
 pub(crate) mod ground_stack;
 #[path = "quest_world_callback_npc_input.rs"]
 mod npc_input;
+pub mod paid_projection;
 mod selected_tool;
 mod tool_reads;
 mod vampire_coffin;
 pub use selected_tool::QuestWorldToolContext;
+pub(crate) use selected_tool::SelectedQuestTool;
 
 /// Test-only entry for the lifted PostgreSQL harness; the opaque transaction
 /// authority and all production Ground locks are checked by the same participant.
@@ -33,8 +36,13 @@ use super::{
     DurabilityError, character_progression::CurrentCharacterGameplayFence,
     spell_owner_commit::SpellLanePermit,
 };
+use crate::durability::db::commit_semantic_read;
 use oteryn_gameplay_quests::quest::npc_rules::legacy_defaults;
-use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Position, VampireCoffinKind};
+use oteryn_gameplay_quests::quest::{
+    carried_step::recipe,
+    native_rules::NativeRule,
+    world_callbacks::{Callback, ItemOnTarget, Position, VampireCoffinKind},
+};
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
 
@@ -94,9 +102,7 @@ impl super::DurabilityRoot {
     ) -> Result<bool, super::character_progression::CharacterProgressionError> {
         use super::character_authority::assert_recovery_fence;
         use super::character_progression::{CharacterProgressionError, assert_item_only_fence};
-        use super::db::{
-            begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
-        };
+        use super::db::{begin_semantic_transaction, lock_admission_relations};
         let callback = oteryn_gameplay_quests::quest::world_callbacks::load_for(&catalogue)
             .map_err(|_| CharacterProgressionError::InvalidInput)?
             .into_iter()
@@ -140,8 +146,7 @@ impl super::DurabilityRoot {
                      FROM game_character_quest_states WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2",
                 ).bind(fence.character_id.as_bytes().as_slice()).bind(&callback.quest)
                     .fetch_optional(&mut *tx).await?;
-                let mut historical_defaults = None;
-                if let Some(pin) = pin {
+                let defaults = if let Some(pin) = pin {
                     let pin = super::quest_state::QuestStateRecord {
                         pinned_content_revision: pin.try_get("pinned_content_revision")?,
                         definition_hash: pin.try_get::<Vec<u8>, _>("definition_hash")?.try_into()
@@ -151,26 +156,63 @@ impl super::DurabilityRoot {
                     if !read_only_pin_allows(&pin, &catalogue, &callback.quest)? {
                         return Ok(Err(CharacterProgressionError::ProgressionContextMismatch));
                     }
-                    historical_defaults = legacy_defaults(
+                    legacy_defaults(
                         &catalogue, &callback.quest, &pin.definition_hash,
-                    );
+                    )
+                } else {
+                    None
+                };
+                use oteryn_gameplay_quests::quest::world_callbacks::phase;
+                if let Some(required) = phase::sea_ear_route(&callback) {
+                    let carried: bool = sqlx::query_scalar(
+                        "SELECT EXISTS(SELECT 1 FROM game_quest_callback_carried(
+                            encode($1,'hex')::uuid,encode($2,'hex')::uuid) c
+                         JOIN game_item_instances i ON i.item_instance_id=c.item
+                         WHERE i.lifecycle=1 AND i.definition_family='Item'
+                           AND i.definition_production_key=$3)",
+                    ).bind(fence.character_id.as_bytes().as_slice())
+                        .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
+                        .bind(phase::SEA_EAR_ITEM).fetch_one(&mut *tx).await?;
+                    if carried != required {
+                        return Ok(Ok(false));
+                    }
+                }
+                use oteryn_gameplay_quests::quest::venore_predecessor;
+                let mut legacy = std::collections::BTreeMap::new();
+                if callback.quest == venore_predecessor::QUEST {
+                    let stage: Option<i64> = sqlx::query_scalar(
+                        "SELECT value FROM game_character_quest_tracks
+                         WHERE character_id=encode($1,'hex')::uuid AND track_key=$2 AND quest_key=$3",
+                    ).bind(fence.character_id.as_bytes().as_slice()).bind(venore_predecessor::STAGE)
+                        .bind(&callback.quest).fetch_optional(&mut *tx).await?;
+                    if let Some(stage) = stage {
+                        legacy.insert(venore_predecessor::STAGE.to_owned(), stage);
+                    }
                 }
                 for storage in &callback.storage {
+                    if storage.track == phase::SEA_EAR_TRACK && phase::sea_ear_route(&callback).is_some() {
+                        continue; // This route reads live custody instead of the issuance flag.
+                    }
                     let Some(track) = catalogue.track(&storage.track).filter(|track| track.quest == callback.quest) else {
                         return Ok(Err(CharacterProgressionError::InvalidInput));
                     };
                     let value: Option<i64> = sqlx::query_scalar(
                         "SELECT value FROM game_character_quest_tracks \
-                         WHERE character_id=encode($1,'hex')::uuid AND track_key=$2 AND quest_key=$3",
+                         WHERE character_id=encode($1,'hex')::uuid \
+                         AND ((track_key=$2 AND quest_key=$3) OR track_key=$4) \
+                         ORDER BY (track_key=$2) DESC LIMIT 1",
                     ).bind(fence.character_id.as_bytes().as_slice()).bind(&storage.track)
-                        .bind(&callback.quest).fetch_optional(&mut *tx).await?;
-                    let value = value.or_else(|| historical_defaults?.get(&storage.track).copied())
+                        .bind(&callback.quest)
+                        .bind(oteryn_gameplay_quests::quest::world_callbacks::phase::legacy_read_track(storage))
+                        .fetch_optional(&mut *tx).await?;
+                    let value = value.or_else(|| defaults?.get(&storage.track).copied())
+                        .or_else(|| venore_predecessor::inherited_value(&storage.track, &legacy))
                         .unwrap_or(track.initial);
                     if !(storage.minimum..=storage.maximum).contains(&value) {
                         return Ok(Ok(false));
                     }
                 }
-                commit_semantic_transaction(tx, deadline).await?;
+                commit_semantic_read(tx, deadline).await?;
                 Ok(Ok(true))
             })
         }).await?
@@ -200,6 +242,24 @@ fn read_only_pin_allows(
         || legacy_defaults(catalogue, quest, &stored.definition_hash).is_some()
         || (quest == "oteryn:quest.children_of_the_revolution_quest"
             && stored.definition_hash == CHILDREN_MAIN_ERA_HASH))
+}
+
+/// Keep the source occurrence live across session release whenever its writer
+/// can debit a physical input. Conditional recipes reserve the same release
+/// window until the exact branch of their receipt is known.
+pub fn may_debit(callback: &Callback) -> bool {
+    recipe(&callback.key).is_some()
+        || !callback.offerings.is_empty()
+        || !callback.effects.carried_inputs.is_empty()
+        || callback.item_on_target.as_ref().is_some_and(|input| {
+            spends_source(input)
+                || !input.ingredients.is_empty()
+                || matches!(callback.native_rule, Some(NativeRule::IceSealPaint { .. }))
+        })
+}
+
+fn spends_source(input: &ItemOnTarget) -> bool {
+    input.count > 0 && !input.reusable
 }
 
 struct Input {
@@ -313,6 +373,7 @@ pub(super) async fn consume_reward_inputs(
     request: &super::quest_state::QuestTransitionRequest,
     callback: &oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback,
     carried_use: Option<&super::reward_claim_mint::QuestCarriedUse>,
+    selected_fish: Option<[u8; 16]>,
 ) -> Result<bool, DurabilityError> {
     match request.cause {
         super::quest_state::QuestCause::Command(_) if callback.world_claim.is_none() => {}
@@ -326,10 +387,24 @@ pub(super) async fn consume_reward_inputs(
         .map(|i| i.item.as_str())
         .collect();
     keys.extend(callback.inventory.iter().map(|rule| rule.item.as_str()));
+    let fish_id = if callback.consumes_fish_stack() {
+        let Some(selected) = selected_fish else {
+            return Ok(false);
+        };
+        Some(sqlx::types::Uuid::from_bytes(selected))
+    } else {
+        None
+    };
     keys.sort_unstable();
     keys.dedup();
-    let rows=sqlx::query("SELECT i.item_instance_id::text AS item,to_jsonb(i) AS before_item,c.location,c.kind,i.quantity,i.definition_production_key FROM game_quest_callback_carried(encode($1,'hex')::uuid,encode($2,'hex')::uuid) c JOIN game_item_instances i ON i.item_instance_id=c.item WHERE i.lifecycle=1 AND i.definition_family='Item' AND i.definition_production_key=ANY($3::text[]) ORDER BY i.item_instance_id LIMIT 501 FOR UPDATE OF i")
-        .bind(fence.character_id.as_bytes().as_slice()).bind(fence.runtime_scope.world_id().as_bytes().as_slice()).bind(&keys).fetch_all(&mut **tx).await?;
+    let rows=sqlx::query("SELECT i.item_instance_id::text AS item,to_jsonb(i) AS before_item,c.location,c.kind,i.quantity,i.definition_production_key FROM game_quest_callback_carried(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$4::uuid) c JOIN game_item_instances i ON i.item_instance_id=c.item WHERE i.lifecycle=1 AND i.definition_family='Item' AND i.definition_production_key=ANY($3::text[])
+        AND (i.definition_production_key<>'oteryn:item.tibia.i4837'
+             OR EXISTS(SELECT 1 FROM game_spell_item_temporal_schedules p
+                WHERE p.item_instance_id=i.item_instance_id
+                  AND p.definition_production_key=i.definition_production_key
+                  AND p.expires_at_unix_ms>floor(extract(epoch FROM statement_timestamp())*1000)::bigint))
+        ORDER BY i.item_instance_id LIMIT 501 FOR UPDATE OF i")
+        .bind(fence.character_id.as_bytes().as_slice()).bind(fence.runtime_scope.world_id().as_bytes().as_slice()).bind(&keys).bind(fish_id).fetch_all(&mut **tx).await?;
     if let Some(use_) = carried_use {
         let selected = sqlx::types::Uuid::from_bytes(use_.source).to_string();
         if !rows.iter().any(|row| {
@@ -507,6 +582,18 @@ pub(super) async fn consume(
     {
         return Ok(false);
     }
+    if oteryn_gameplay_quests::quest::hive_access::checkpoint_stage(&callback.key).is_some()
+        && !super::world_event::changes::callbacks::hive_gate_permitted(
+            tx,
+            world_id,
+            context.reset_epoch,
+            fence.character_id,
+            &callback.key,
+        )
+        .await?
+    {
+        return Ok(false);
+    }
     // M03: promotion is a permanent Character purchase, not a client vocation
     // name or copied quest storage. The outer writer holds the Character root.
     if callback.admission.as_ref().is_some_and(|a| a.promotion)
@@ -647,6 +734,12 @@ pub(super) async fn consume(
         tx, permit, fence, request, callback, changes, context, command, world_id, channel_id,
     )
     .await?;
+    if consumed
+        && may_debit(callback)
+        && !paid_projection::write_arrivals(tx, fence, callback, context).await?
+    {
+        return Ok(false);
+    }
     if consumed && coffin == Some(VampireCoffinKind::Weakened) {
         return vampire_coffin::record_encounter(tx, fence.character_id).await;
     }
@@ -771,6 +864,9 @@ async fn consume_inputs(
             return Ok(false);
         }
         lock_location(tx, &input).await?;
+        if !definition_target::require(tx, permit, fence, callback, context).await? {
+            return Ok(false);
+        }
         if callback.key == oteryn_gameplay_quests::quest::rotten_blood::SACRIFICE {
             // Crystal actions_sacrifice.lua:15-18: stage one needs a real
             // carried tear but consumes none. All other stages use the same
@@ -829,7 +925,7 @@ async fn consume_inputs(
                 ice_islands_seals::consumes_paint(seal, changes)
                     .map_err(|_| DurabilityError::InvalidStoredState)?
             }
-            _ => !required.reusable,
+            _ => spends_source(required),
         };
         if consume {
             inputs.push(input);
@@ -896,14 +992,14 @@ async fn consume_inputs(
         let row = sqlx::query(
             "SELECT i.item_instance_id::text AS item,to_jsonb(i) AS before_item, \
              to_jsonb(g) AS before_ground,i.quantity FROM game_item_ground_locations g \
-             JOIN game_item_instances i USING(item_instance_id) \
+             JOIN game_item_instances i USING(item_instance_id,world_id) \
              WHERE g.world_id=encode($1,'hex')::uuid AND g.channel_id=encode($2,'hex')::uuid \
              AND g.spatial_position=$3 AND g.map_revision=$4 AND g.content_revision=$5 \
              AND g.native_room_placement_context=$6 \
              AND g.runtime_scope_ownership_generation=$7::text::numeric \
              AND i.lifecycle=1 AND i.definition_family='Item' AND i.definition_production_key=$8 \
              AND i.quantity >= $9 AND game_item_loop_drop_ref(g.corpse_ref) \
-             ORDER BY i.item_instance_id LIMIT 1 FOR UPDATE OF i,g",
+             ORDER BY i.item_instance_id LIMIT 1 FOR UPDATE OF i",
         )
         .bind(world_id.as_bytes().as_slice())
         .bind(channel_id.as_bytes().as_slice())
@@ -921,10 +1017,22 @@ async fn consume_inputs(
         if inputs.iter().any(|input| input.item == item) {
             return Ok(false);
         }
+        // Ground's runtime grant permits deleting custody. The item lock
+        // serializes moves, and this fresh read checks the selected snapshot.
+        let location: serde_json::Value = row.try_get("before_ground")?;
+        let current: Option<serde_json::Value> = sqlx::query_scalar(
+            "SELECT to_jsonb(g) FROM game_item_ground_locations g WHERE item_instance_id=$1::uuid",
+        )
+        .bind(&item)
+        .fetch_optional(&mut **tx)
+        .await?;
+        if current.as_ref() != Some(&location) {
+            return Ok(false);
+        }
         inputs.push(Input {
             item,
             before: row.try_get("before_item")?,
-            location: row.try_get("before_ground")?,
+            location,
             kind: "ground".into(),
             quantity: row.try_get("quantity")?,
             count: if callback.effects.party_transfer.is_some() {
@@ -1053,9 +1161,12 @@ fn location_queries(kind: &str) -> Result<(&'static str, &'static str), Durabili
              WHERE item_instance_id=$1::uuid FOR UPDATE",
             "SELECT * FROM game_quest_callback_remove_backpack($1::uuid)",
         )),
+        // Equipment moves take the item and Character root locks. The
+        // runtime role can read and replace slots but has no slot UPDATE grant.
         "equipment" => Ok((
             "SELECT to_jsonb(l) FROM game_character_equipment_slots l \
-             WHERE item_instance_id=$1::uuid FOR UPDATE",
+             JOIN game_item_instances i USING(item_instance_id) \
+             WHERE item_instance_id=$1::uuid FOR UPDATE OF i",
             "DELETE FROM game_character_equipment_slots WHERE item_instance_id=$1::uuid",
         )),
         _ => Err(DurabilityError::InvalidStoredState),
@@ -1149,6 +1260,12 @@ pub(super) async fn consume_npc_inputs(
         return Ok(false);
     };
     use oteryn_gameplay_quests::quest::npc_rules::NpcRuleEffect;
+    // Kevin takes the complete carried count of both bone definitions. The
+    // locked inventory query below still caps the number of consumed instances.
+    let all_postman_bones = plan
+        .selected_rule_keys
+        .first()
+        .is_some_and(|key| key == "oteryn:quest-npc/postman/kevin/bones_complete");
     let mut remaining = std::collections::BTreeMap::<(String, Option<u16>), i64>::new();
     for effect in &plan.effects {
         if let NpcRuleEffect::TakeItem {
@@ -1162,7 +1279,7 @@ pub(super) async fn consume_npc_inputs(
             *total = total
                 .checked_add(i64::from(*count))
                 .ok_or(DurabilityError::InvalidStoredState)?;
-            if *total > 100 {
+            if *total > 100 && !all_postman_bones {
                 return Ok(false);
             }
         }
@@ -1377,6 +1494,37 @@ mod read_only_pin_tests {
         stored.definition_hash[0] ^= 1;
         assert!(
             !read_only_pin_allows(&stored, &catalogue, quest)
+                .map_err(|error| format!("{error:?}"))?
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn dreamer_callback_admits_a_saved_merge_base_definition() -> Result<(), String> {
+        let quest = "oteryn:quest.dreamer_s_challenge_quest";
+        let loaded =
+            oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-current")
+                .map_err(|error| format!("{error:?}"))?;
+        let mut saved = super::super::quest_state::QuestStateRecord {
+            pinned_content_revision: "content-previous".into(),
+            // Captured by the production loader at d48146720.
+            definition_hash: [
+                150, 187, 115, 173, 106, 90, 14, 49, 151, 7, 72, 74, 242, 100, 217, 214, 172, 72,
+                179, 215, 181, 171, 221, 118, 126, 124, 218, 225, 21, 220, 141, 140,
+            ],
+            completed: false,
+        };
+        assert_ne!(
+            loaded.catalogue().definition_hash(quest),
+            Some(saved.definition_hash)
+        );
+        assert!(
+            read_only_pin_allows(&saved, loaded.catalogue(), quest)
+                .map_err(|error| format!("{error:?}"))?
+        );
+        saved.definition_hash[0] ^= 1;
+        assert!(
+            !read_only_pin_allows(&saved, loaded.catalogue(), quest)
                 .map_err(|error| format!("{error:?}"))?
         );
         Ok(())

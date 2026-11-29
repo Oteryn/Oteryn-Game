@@ -475,7 +475,14 @@ impl SpellPremiumCoordinator {
                 delivered: true,
             });
         }
-        let empty = self.empty_latch(now);
+        let empty = match (&self.delivery.activation, now) {
+            (None, _) => EmptyLatch::NotActivated,
+            (Some(_), None) => EmptyLatch::NotCurrent,
+            (Some(activation), Some(now)) if now.upper_us() < activation.switch_over_us => {
+                EmptyLatch::NotActivated
+            }
+            (Some(_), Some(now)) => EmptyLatch::Latch { now },
+        };
         let Some(root) = &self.latch else {
             return Ok(Settled::Decided {
                 bypass,
@@ -484,7 +491,7 @@ impl SpellPremiumCoordinator {
         };
         if !matches!(empty, EmptyLatch::NotActivated) {
             let read = root.read_premium_activation::<B::Output>().await;
-            let delivered = self.after_read(&empty, read, None).await.unwrap_or(false);
+            let delivered = self.after_read(&empty, read).await;
             return Ok(Settled::Decided { bypass, delivered });
         }
         // The read takes the bypass only if the table is empty.
@@ -508,76 +515,38 @@ impl SpellPremiumCoordinator {
             (Ok(_), None) => Err(DurabilityError::InvalidStoredState),
         }
     }
-    fn empty_latch(&self, now: Option<TrustedNow>) -> EmptyLatch {
-        match (&self.delivery.activation, now) {
-            (None, _) => EmptyLatch::NotActivated,
-            (Some(_), None) => EmptyLatch::NotCurrent,
-            (Some(activation), Some(now)) if now.upper_us() < activation.switch_over_us => {
-                EmptyLatch::NotActivated
-            }
-            (Some(_), Some(now)) => EmptyLatch::Latch { now },
-        }
-    }
-
-    /// Read the gate after a bounded retry of a busy holder during cold activation.
-    pub(super) async fn ready_premium_gate(
-        &self,
-        account: [u8; 16],
-    ) -> Result<PremiumGate, DurabilityError> {
-        let now = self.read_now();
-        if self.delivery.held.get().is_none() {
-            let (Some(root), Some(_)) = (&self.latch, &self.delivery.activation) else {
-                return Ok(PremiumGate::CLOSED);
-            };
-            let budget = AdmissionRetryBudget::for_command(root);
-            let read =
-                premium_binding_checkout(Some(&budget), || root.read_premium_activation::<()>())
-                    .await?;
-            if !self
-                .after_read(&self.empty_latch(now), Ok(read), Some(&budget))
-                .await?
-            {
-                return Ok(PremiumGate::CLOSED);
-            }
-        }
-        Ok(self.delivered_status(account, self.read_now()).gate())
-    }
-
     /// The gate after a read that ran no bypass: a found row is held (step 1); an empty table is
     /// latched or stays undelivered (steps 4 and 6); a failure is undelivered.
     async fn after_read<T>(
         &self,
         empty: &EmptyLatch,
         read: Result<PremiumActivationRead<T>, DurabilityError>,
-        budget: Option<&AdmissionRetryBudget<'_>>,
-    ) -> Result<bool, DurabilityError> {
+    ) -> bool {
         match (read, empty, &self.delivery.activation, &self.latch) {
             (Ok(PremiumActivationRead::Latched(latch)), _, _, _) => {
                 self.delivery.hold(latch);
-                Ok(true)
+                true
             }
             (
                 Ok(PremiumActivationRead::Empty),
                 EmptyLatch::Latch { now: at },
                 Some(activation),
                 Some(root),
-            ) => match premium_binding_checkout(budget, || {
-                root.latch_premium_activation(
+            ) => match root
+                .latch_premium_activation(
                     &activation.activation_id,
                     activation.switch_over_us,
                     at.upper_us(),
                 )
-            })
-            .await
+                .await
             {
                 Ok(latch) => {
                     self.delivery.hold(latch);
-                    Ok(true)
+                    true
                 }
-                Err(error) => Err(error),
+                Err(_) => false,
             },
-            (Err(error), _, _, _) => Err(error),
-            _ => Ok(false),
+            _ => false,
         }
     }
     fn delivered_status(
@@ -801,6 +770,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         access: &impl CurrentSpellAccessOwner,
         budget: Option<&AdmissionRetryBudget<'_>>,
+        generation: Option<u64>,
     ) -> Result<bool, AccessFactsError> {
         let current = self
             .current_premium_binding(actor, session, budget)
@@ -822,6 +792,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             budget
                 .check_deadline()
                 .map_err(AccessFactsError::Durability)?;
+        }
+        if generation.is_some_and(|generation| {
+            generation != current.fence.connection_generation.get()
+                || !states.current_cooldown_transport(actor, session, generation)
+        }) {
+            return Err(AccessFactsError::Unavailable(
+                "Premium transition transport changed",
+            ));
         }
         if states.has_pending_spell_commit(actor, session) {
             return Ok(false);
@@ -895,12 +873,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         budget: Option<&'a AdmissionRetryBudget<'_>>,
     ) -> Pin<Box<dyn Future<Output = Arc<RegisteredSpellAccessOwner>> + Send + 'a>> {
+        self.refresh_and_apply_spell_access_for_transport(actor, session, budget, None)
+    }
+
+    pub(super) fn refresh_and_apply_spell_access_for_transport<'a>(
+        &'a self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        budget: Option<&'a AdmissionRetryBudget<'_>>,
+        generation: Option<u64>,
+    ) -> Pin<Box<dyn Future<Output = Arc<RegisteredSpellAccessOwner>> + Send + 'a>> {
         Box::pin(async move {
             let view = self
                 .refresh_spell_access_with_budget(actor, session, budget)
                 .await;
             if self
-                .apply_refreshed_spell_access(actor, session, &view, budget)
+                .apply_refreshed_spell_access(actor, session, &view, budget, generation)
                 .await
                 .is_err()
             {

@@ -19,8 +19,7 @@ use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 
 use crate::gameplay_transport::connection::{
-    AdmittedSession, ConnectionEnd, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS,
-    serve_admitted,
+    AdmittedSession, ConnectionEnd, FirstEntryOutcome, IDLE_LIVENESS, serve_admitted,
 };
 
 use oteryn_gameplay_items::forge::{EXALTED_CORE_KEY, FORGE_SLIVER_KEY};
@@ -35,14 +34,11 @@ use serde_json::Value;
 #[derive(Debug, Clone, Copy)]
 pub(in super::super) enum Case {
     Preview,
-    PreviewBusyHolder,
     Conversions,
     CurrentDust,
     DustLimit,
-    DustProgression(u16),
     DustCap,
     Refusals,
-    BusyHolder,
     Fences,
     Concurrent,
     NoRoom,
@@ -109,8 +105,7 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
                 .current_session_at(deps.admitted.game_session_id)
                 .await?
                 .0;
-        let preview = matches!(case, Case::Preview | Case::PreviewBusyHolder | Case::Items(Operation::Transfer));
-        if preview {
+        if matches!(case, Case::Preview) {
             deps.runtime
                 .lock()
                 .await
@@ -129,10 +124,12 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
             .bind(generation.identity().server_artifact_digest().as_slice()).bind(generation.identity().client_artifact_digest().as_slice()).bind(frame_digest.as_slice()).execute(&h.pool).await?;
         item_look_fixtures::seed_main_backpack(&h, &[]).await?;
         let (dust, limit) = match case {
-            Case::Preview | Case::PreviewBusyHolder => (300, 300),
-            Case::Items(_) | Case::Integrity | Case::CoreRefusal | Case::MixedFee => (1000, 1000),
-            Case::Refusals | Case::BusyHolder => (59, 100),
-            Case::DustProgression(limit) => (i64::from(limit), limit),
+            Case::Preview
+            | Case::Items(_)
+            | Case::Integrity
+            | Case::CoreRefusal
+            | Case::MixedFee => (1000, 1000),
+            Case::Refusals => (59, 100),
             Case::DustCap => {
                 let max = crate::domain::forge_dust::DustLimit::from_upgrade_count(
                     crate::domain::forge_dust::DUST_LIMIT_UPGRADES_MAX,
@@ -149,14 +146,10 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
         admitted.item_fence = Some(fence);
         admitted.continuity.selected_capabilities = SelectedCapabilities::select(
             crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
-            if matches!(case, Case::PreviewBusyHolder) {
-                &[4, 6, 12, 14, oteryn_protocol_oteryn::boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1, 152]
-            } else {
-                &[4, 6, 12, 14, 152]
-            },
+            &[4, 6, 12, 14, 152],
         )
         .ok_or("forge capabilities")?;
-        if preview {
+        if matches!(case, Case::Preview) {
             assert!(
                 admitted.continuity.selected_capabilities.contains(152),
                 "Preview fixture must negotiate152"
@@ -177,12 +170,10 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
                 "Preview fixture requires its active pinned item index"
             );
         }
-        if preview
-            || matches!(
-                case,
-                Case::RevisionChanged | Case::DustStageChanged | Case::LegacyBudget
-            )
-        {
+        if matches!(
+            case,
+            Case::Preview | Case::RevisionChanged | Case::DustStageChanged | Case::LegacyBudget
+        ) {
             let gameplay = owner
                 .current_quest_fence(admitted.game_session_id)
                 .await
@@ -199,39 +190,13 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
             Case::Preview => {
                 super::super::forge_preview_fixtures::exercise(&h, &owner, &mut admitted).await?
             }
-            Case::PreviewBusyHolder => {
-                super::super::forge_preview_fixtures::browse_busy_holder(&h, &owner, admitted).await?;
-            }
             Case::CurrentDust => {
                 super::super::nx8_forge_projection_fixtures::exercise(&h, &owner, &mut admitted).await?
             }
             Case::Conversions => super::conversions(&h, &owner, &mut admitted).await?,
             Case::DustLimit => super::dust_limit(&h, &owner, &mut admitted).await?,
-            Case::DustProgression(limit) => {
-                super::dust_progression(&h, &owner, &mut admitted, limit).await?
-            }
             Case::DustCap => super::dust_cap(&h, &owner, &mut admitted).await?,
             Case::Refusals => super::refusals(&h, &owner, &mut admitted).await?,
-            Case::BusyHolder => {
-                let holder = h.root.issue_ready_semantic_pass().await?;
-                let (held, reply) = tokio::join!(
-                    holder.run(|_, _| Box::pin(async {
-                        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-                        Ok(())
-                    })),
-                    owner.item_forge(
-                        admitted,
-                        admitted.continuity.next_command_id,
-                        request(Operation::DustToSlivers, 120),
-                        None,
-                    ),
-                );
-                held?;
-                let reply: Value = serde_json::from_slice(&reply.ok_or("missing Forge reply")?)?;
-                assert_eq!(reply["reason"], "INSUFFICIENT_DUST");
-                assert_eq!(reply["applied"], false);
-                assert_eq!(balances(&h).await?, (59, 100, 0, 0));
-            }
             Case::Fences => super::fences(&h, &owner, &mut admitted).await?,
             Case::Concurrent => super::concurrent(&h, &owner, &mut admitted).await?,
             Case::NoRoom => super::no_room(&h, &owner, &mut admitted).await?,

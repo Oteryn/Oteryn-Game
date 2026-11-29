@@ -1,6 +1,9 @@
 //! Current owner observations. Visibility supplies the exact player identities to read.
 use super::*;
 use crate::domain::carrier_values::CarrierError;
+use crate::gameplay_transport::paced_movement::special_movement::{
+    SWIMMING_LOOK_TYPE, swimming_selection,
+};
 use oteryn_gameplay_foundation::foundation::condition::TemporaryDisplayedAppearance;
 #[path = "observation/house.rs"]
 mod house;
@@ -65,22 +68,28 @@ pub(in crate::gameplay_transport) async fn observe_result(
         operator_event("event=appearance_observation_failed class=fence");
         ObservationError::Unavailable
     })?;
+    {
+        // Monster profiles hold both guards while using the durable holder. Wait
+        // for that existing owner before starting the command's one-second retry
+        // window; the foreground demand prevents a new profile from overtaking us.
+        let _runtime = admission.runtime.lock().await;
+        let _states = admission.states.spell_states.lock().await;
+    }
     let retry = AdmissionRetryBudget::for_command(admission.root);
     retry
-        .retry_logged_holder("appearances", async || {
+        .retry_durability("appearance_observation", async || {
             let mut failure = None;
-            let observation = tokio::time::timeout_at(retry.deadline, observe_once(
+            let observation = observe_once(
                 admission,
                 observer,
                 session,
                 empty_outfit,
                 &entities,
                 &mut failure,
-            ))
-            .await
-            .map_err(|_| crate::durability::DurabilityError::RootPassDeadlineExceeded)?;
+            )
+            .await;
             // All runtime/spell guards belong to observe_once and have dropped
-            // before the retry can wait for the holder. Its durable reads
+            // before retry_durability can wait for the holder. Its durable reads
             // acquire with try_issue_root/try_issue_semantic_pass, never a wait.
             match failure {
                 Some(ReadFailure::Durable(error)) => Err(error),
@@ -88,11 +97,8 @@ pub(in crate::gameplay_transport) async fn observe_result(
                 Some(ReadFailure::RespawnPending) => Ok(Err(ObservationError::RespawnPending)),
                 None => Ok(observation.ok_or(ObservationError::Unavailable)),
             }
-        }, |error| matches!(error, crate::durability::DurabilityError::RootUnavailable))
-        .await
-        .inspect_err(|error| {
-            operator_event(&format!("event=appearance_observation_failed class=storage reason={}", super::super::fresh_evidence::durability_cause(error)));
         })
+        .await
         .map_err(|error| match error {
             crate::durability::DurabilityError::RootUnavailable => ObservationError::HolderBusy,
             _ => ObservationError::Unavailable,
@@ -158,9 +164,7 @@ async fn observation_fence(
     use crate::durability::character_authority::CharacterAuthorityError;
     match admission.root.observe_current_gameplay_fence(admission.character, session, reconnectable).await {
         Ok(fence) => Ok(fence),
-        Err(CharacterAuthorityError::Unavailable(error)) => Err(
-            crate::gameplay_transport::periodic_read_contention("appearance_fence", error)
-        ),
+        Err(CharacterAuthorityError::Unavailable(error)) => Err(error),
         Err(_) => Ok(None),
     }
 }
@@ -277,12 +281,23 @@ async fn observe_once(
                     note_none(admission.active_generation, "content")?.native_gameplay(),
                     "content",
                 )?;
-                let source_id =
-                    note_none(creature.state.object_look_type, "content reason=object_look_missing")?;
+                let item = &note_none(
+                    native.item_policy_for_source_id(note_none(
+                        creature.state.object_look_type,
+                        "content",
+                    )?),
+                    "content",
+                )?
+                .record()
+                .production_definition;
                 wire::Look::Item {
                     definition_ref: note_none(
-                        native.object_look_item_ref(source_id),
-                        "content reason=object_look_item_ref",
+                        note_none(native.item_index(), "content")?.definition_ref(
+                            "Item",
+                            &item.production_key,
+                            &item.revision_ref,
+                        ),
+                        "content",
                     )?
                     .get(),
                 }
@@ -468,18 +483,21 @@ fn temporary(
     Some(match value {
         None => None,
         Some(TemporaryDisplayedAppearance::Outfit(selection)) => {
-            let registry = generation.native_gameplay()?.spell_appearances()?;
-            let member = registry.for_selection(look_type?, selection)?;
-            if member.source_digest() != content.source_digest()
-                || selection
-                    .colours
-                    .iter()
-                    .any(|c| *c >= content.palette_size())
-            {
+            let look_type = look_type?;
+            if selection.colours.iter().any(|c| *c >= content.palette_size()) {
                 return None;
             }
+            // Committed movement owns this built-in outfit. Other temporary selections
+            // still require membership in the pinned spell appearance registry.
+            if look_type != SWIMMING_LOOK_TYPE || *selection != swimming_selection() {
+                let registry = generation.native_gameplay()?.spell_appearances()?;
+                let member = registry.for_selection(look_type, selection)?;
+                if member.source_digest() != content.source_digest() {
+                    return None;
+                }
+            }
             Some(wire::Look::Outfit {
-                look_type: member.look_type(),
+                look_type,
                 colours: selection.colours,
                 addons: selection.addons,
             })

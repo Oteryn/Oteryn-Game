@@ -14,6 +14,22 @@ use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 
 use std::collections::BTreeMap;
 
+pub(super) async fn use_with_commit_probe<T>(
+    use_object: impl Future<Output = TestResult<T>>,
+    pause: &(tokio::sync::Notify, tokio::sync::Notify),
+    inspect: impl FnOnce(),
+) -> TestResult<T> {
+    let observer = async {
+        tokio::time::timeout(std::time::Duration::from_secs(5), pause.0.notified()).await?;
+        inspect();
+        pause.1.notify_one();
+        Ok(())
+    };
+    // A missed arrival deadline cancels the USE that would otherwise wait for release.
+    let (used, ()) = tokio::try_join!(use_object, observer)?;
+    Ok(used)
+}
+
 pub(super) fn callback(name: &str) -> TestResult<Callback> {
     // The Stampede entry is an authored binding of the content catalogue.
     if name == "m01b/asura-palace/s1/entry" || name == super::m01c_stampede_entry_fixtures::CALLBACK {
@@ -84,11 +100,14 @@ pub(super) async fn input_item(
     carried: bool,
 ) -> TestResult {
     use crate::durability::{
+        DurabilityError,
         item_loop_move::{LoopDestination, LoopGround, LoopMoveRequest},
         item_mint::{
             GroundPlacement, ItemMintCause, ItemMintOutcome, ItemMintRequest, TypedDefinitionRef,
         },
-        item_transfer::{ItemTransferDestination, ItemTransferOutcome, ItemTransferRequest},
+        item_transfer::{
+            ItemTransferDestination, ItemTransferError, ItemTransferOutcome, ItemTransferRequest,
+        },
     };
     use crate::gameplay_transport::item_ref_admission::{NativeItemWeights, generation_item_facts};
     let native = owner
@@ -205,18 +224,34 @@ pub(super) async fn input_item(
         )
         .await
         .map_err(|error| format!("input item n={n} at line {}: {error:?}", line!()))?;
-    let transfer_outcome = owner
-        .root
-        .commit_item_transfer(
+    let weights = NativeItemWeights(native);
+    let commit = async |transfer: &mut _| {
+        owner.root.commit_item_transfer(
             &permit,
             owner.character,
             owner.holder,
             fence,
-            &mut transfer,
-            &NativeItemWeights(native),
+            transfer,
+            &weights,
         )
         .await
-        .map_err(|error| format!("input item n={n} at line {}: {error:?}", line!()))?;
+    };
+    let transfer_outcome = match commit(&mut transfer).await {
+        Err(ItemTransferError::Unavailable(DurabilityError::CommitOutcomeUnknown)) => {
+            owner.root.await_ready().await?;
+            match owner
+                .root
+                .read_item_transfer_receipt(owner.character, fence.character_id, command(0)?)
+                .await
+            {
+                Ok(Some(receipt)) => Ok(ItemTransferOutcome::AlreadyCommitted(receipt)),
+                Ok(None) => commit(&mut transfer).await,
+                Err(error) => Err(error),
+            }
+        }
+        outcome => outcome,
+    }
+    .map_err(|error| format!("input item n={n} at line {}: {error:?}", line!()))?;
     if carried {
         return Ok(());
     }

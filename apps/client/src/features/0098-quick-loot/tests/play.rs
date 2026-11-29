@@ -612,6 +612,11 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
     #[serde(deny_unknown_fields)]
     struct Expected {
         final_session: String,
+        armor_inventory: (u64, Vec<(u32, i64)>),
+        food_inventory: (u64, Vec<(u32, i64)>),
+        relog_inventory: Vec<(u32, i64)>,
+        maximum_capacity: u32,
+        loot_capacity: std::collections::BTreeMap<usize, (u64, u32)>,
         skip: u32,
         gold: u32,
         listed: [u8; 16],
@@ -654,7 +659,7 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
     let directory = std::path::PathBuf::from(
         std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("I07 replay requires a fresh capture")?,
     );
-    let expected: Expected =
+    let mut expected: Expected =
         serde_json::from_slice(&std::fs::read(directory.join("i07-expected.txt"))?)?;
     let route = |category, recipient, id, fallback| Action::Destination {
         category,
@@ -777,7 +782,18 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
             .feedback,
         Some("Item moved")
     );
+    let selected_capacity = expected.loot_capacity.remove(&13)
+        .ok_or("I07 selected click has no capacity publication")?;
+    assert!(selected_capacity.0 > moved.server_sequence);
+    let menu_link = menu::corpse_menu_link(&menu_app)?;
+    if selected_capacity.0 < after_click.server_sequence {
+        require_replayed_capacity(&mut corpse_wire, &menu_outbox, menu_link, selected_capacity, expected.maximum_capacity)?;
+    }
     corpse_wire.advance_to(after_click.server_sequence, &menu_outbox)?;
+    if selected_capacity.0 >= after_click.server_sequence {
+        require_replayed_capacity(&mut corpse_wire, &menu_outbox, menu_link, selected_capacity, expected.maximum_capacity)?;
+    }
+
     menu_app.update();
     assert!(!menu::corpse_menu_link(&menu_app)?.quick_loot_corpse_item(
         container,
@@ -1185,6 +1201,13 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
                     && empty_panel.skipped.is_empty(),
                 "I07 fresh admission retained prior loot settings"
             );
+            let native_relog = corpse_wire::CapturedSession::open(&directory, "relog")?;
+            native_relog.require_session(&restore.game_session_id)?;
+            let (native_panel, _) =
+                native_relog.restore_on_admission(restore.command_id, restore.server_sequence)?;
+            relog_wire.restore(restore.command_id, restore.server_sequence, &outbox)?;
+            assert_eq!(ui::link(&app)?.quick_loot_panel().destinations, native_panel.destinations);
+            assert_eq!(ui::link(&app)?.quick_loot_panel().filter_mode, native_panel.filter_mode);
             ui::open(&mut app)?;
             let inbox = replay_inbox(
                 &mut app,
@@ -1194,10 +1217,9 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
                 &mut relog_wire,
                 &outbox,
             )?;
-            assert!(inbox.0 < restore.command_id && inbox.1 < restore.server_sequence);
-            previous = (restore.command_id, restore.server_sequence);
-            relog_wire.restore(restore.command_id, restore.server_sequence, &outbox)?;
-            let panel = ui::link(&app)?.quick_loot_panel();
+            assert!(restore.command_id < inbox.0 && restore.server_sequence < inbox.1);
+            previous = inbox;
+            let panel = native_panel;
             assert_eq!(panel.filter_mode, Some(accept));
             assert_eq!(panel.skipped, [expected.skip].into_iter().collect());
             assert_eq!(
@@ -1404,6 +1426,13 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
         let panel = link.discovery_panel().loot;
         assert_eq!(panel.pending, None);
         if matches!(key, 19 | 20 | 27) {
+            use oteryn_session::quick_loot::{QuickLootRefusal, decode_quick_loot_refusal};
+            let expected_refusal = if key == 19 {
+                QuickLootRefusal::NotSupported
+            } else {
+                QuickLootRefusal::Stale
+            };
+            assert_eq!(decode_quick_loot_refusal(&response.payload), Ok(expected_refusal));
             assert_eq!(panel.destinations, before_panel.destinations);
             assert_eq!(
                 panel.filter_mode, before_panel.filter_mode,
@@ -1432,6 +1461,31 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
             expected_items.sort_unstable();
         }
         assert_eq!(actual, expected_items, "I07 probe {key}");
+        let capacity = expected.loot_capacity.remove(&key);
+        assert_eq!(capacity.is_some(), expected_items.iter().any(|(_, accepted)| *accepted));
+        if let Some((sequence, _)) = capacity {
+            assert!(sequence > reply.server_sequence, "I07 probe {key} capacity");
+        }
+        let inventory = match key {
+            12 => Some(&expected.armor_inventory),
+            18 => Some(&expected.food_inventory),
+            _ => None,
+        };
+        if let (Some(publication), Some((inventory_sequence, _))) = (capacity, inventory)
+            && publication.0 < *inventory_sequence
+        {
+            require_replayed_capacity(tape, &outbox, link, publication, expected.maximum_capacity)?;
+        }
+        if let Some((sequence, entries)) = inventory {
+            assert!(*sequence > reply.server_sequence, "I07 probe {key} inventory");
+            tape.advance_to(*sequence, &outbox)?;
+            require_captured_inventory_order(link.inventory_panel().inventory.as_ref(), entries)?;
+        }
+        if let Some(publication) = capacity
+            && inventory.is_none_or(|(inventory_sequence, _)| publication.0 >= *inventory_sequence)
+        {
+            require_replayed_capacity(tape, &outbox, link, publication, expected.maximum_capacity)?;
+        }
         let after = notices(link);
         assert_eq!(
             after.matches("[Loot]").count(),
@@ -1457,6 +1511,7 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
         }
     }
     assert_ne!(sessions[0], sessions[1]);
+    assert!(expected.loot_capacity.is_empty(), "I07 unconsumed loot capacity publications");
     let restored: Reply =
         serde_json::from_slice(&std::fs::read(directory.join("i07-restore.json"))?)?;
     assert_eq!(restored.game_session_id, expected.final_session);
@@ -1468,7 +1523,9 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
     require_empty_loot_queue(&mut commands, 28)?;
     let readback = corpse_wire::CapturedSession::open(&directory, "readback")?;
     readback.require_session(&restored.game_session_id)?;
-    let panel = readback.restore_on_admission(restored.command_id, restored.server_sequence)?;
+    require_captured_inventory_order(readback.inventory(), &expected.relog_inventory)?;
+    let (panel, backpack) = readback.restore_on_admission(restored.command_id, restored.server_sequence)?;
+    require_captured_inventory_order(backpack.as_ref(), &expected.relog_inventory)?;
     assert_eq!(panel.filter_mode, Some(skip));
     assert_eq!(panel.skipped, [expected.skip].into_iter().collect());
     assert_eq!(
@@ -1485,10 +1542,37 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
         ));
     }
     assert_eq!(panel.destinations, routes);
+    app.update();
+    require_empty_loot_queue(&mut commands, 28)?;
     println!(
         "I07_NATIVE_REPLAY session={} relog={} final={}",
         sessions[0], sessions[1], expected.final_session
     );
+    Ok(())
+}
+
+fn require_replayed_capacity(
+    tape: &mut corpse_wire::CapturedSession,
+    outbox: &crate::play::Outbox,
+    link: &crate::play::PlayLink,
+    (sequence, free): (u64, u32),
+    capacity: u32,
+) -> Result<(), Box<dyn std::error::Error>> {
+    tape.advance_to(sequence, outbox)?;
+    let presented = link.inventory_panel().capacity.ok_or("I07 capacity omitted from inventory panel")?;
+    assert_eq!((presented.capacity, presented.free), (capacity, free), "I07 capacity at sequence {sequence}");
+    Ok(())
+}
+
+fn require_captured_inventory_order(
+    inventory: Option<&oteryn_session::CharacterInventory>,
+    expected: &[(u32, i64)],
+) -> Result<(), Box<dyn std::error::Error>> {
+    let inventory = inventory.ok_or("I07 captured backpack inventory is missing")?;
+    let actual: Vec<_> = inventory.entries.iter().map(|entry| {
+        (entry.item_definition_ref.get(), i64::from(entry.count.get()))
+    }).collect();
+    assert_eq!(actual, expected, "I07 captured backpack display order");
     Ok(())
 }
 

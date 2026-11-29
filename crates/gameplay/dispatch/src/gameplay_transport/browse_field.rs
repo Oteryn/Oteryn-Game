@@ -62,12 +62,7 @@ pub(super) async fn observe(
 }
 
 async fn current(admission: &ComposedFreshAdmission<'_, '_, '_>, fence: CurrentCharacterItemFence) -> Option<bool> {
-    let store = super::FreshAdmissionStore::from_root(admission.root.clone());
-    let (session, _) = super::loop_move::projection_read(
-        admission.root,
-        async || store.current_session_at(fence.game_session_id).await,
-        super::root_holder_busy,
-    )
-    .await?;
+    let session = super::FreshAdmissionStore::from_root(admission.root.clone())
+        .current_session_at(fence.game_session_id).await.ok()?.0;
     Some(session.session_state() == super::GameSessionState::Active && super::item_fence_of(session) == Some(fence))
 }

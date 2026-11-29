@@ -20,8 +20,7 @@ pub fn result_notice(result: &QuickLootResult) -> String {
 }
 
 #[test]
-fn i07_repeat_notice_uses_committed_corpse_count()
--> Result<(), Box<dyn std::error::Error>> {
+fn i07_repeat_notice_uses_committed_corpse_count() -> Result<(), Box<dyn std::error::Error>> {
     use super::{
         Action, Panel, QuickLootItemResult, apply_result, encode_quick_loot_result, request,
     };

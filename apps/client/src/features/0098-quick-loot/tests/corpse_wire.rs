@@ -6,11 +6,11 @@ use std::collections::{BTreeMap, VecDeque};
 use std::io;
 use std::path::Path;
 use std::sync::{
-    Arc,
+    Arc, Mutex,
     atomic::{AtomicUsize, Ordering},
 };
 use std::time::Duration;
-use tokio::io::{AsyncRead, Join, ReadBuf};
+use tokio::io::{AsyncRead, AsyncWrite, Join, ReadBuf};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -39,6 +39,35 @@ impl AsyncRead for Tape {
     }
 }
 
+#[derive(Clone, Default)]
+struct ReplayWrites(Arc<Mutex<Vec<u8>>>);
+
+impl AsyncWrite for ReplayWrites {
+    fn poll_write(
+        self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+        data: &[u8],
+    ) -> std::task::Poll<io::Result<usize>> {
+        let mut bytes = self.0.lock().map_err(|_| io::Error::other("replay writes poisoned"))?;
+        bytes.extend_from_slice(data);
+        std::task::Poll::Ready(Ok(data.len()))
+    }
+
+    fn poll_flush(
+        self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<io::Result<()>> {
+        std::task::Poll::Ready(Ok(()))
+    }
+
+    fn poll_shutdown(
+        self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<io::Result<()>> {
+        std::task::Poll::Ready(Ok(()))
+    }
+}
+
 struct RecordedCommand {
     id: u64,
     kind: u32,
@@ -47,7 +76,8 @@ struct RecordedCommand {
 }
 
 pub(super) struct CapturedSession {
-    session: Session<Join<Tape, Vec<u8>>>,
+    session: Session<Join<Tape, ReplayWrites>>,
+    writes: ReplayWrites,
     limit: Arc<AtomicUsize>,
     offsets: BTreeMap<u64, usize>,
     commands: VecDeque<RecordedCommand>,
@@ -119,13 +149,14 @@ impl CapturedSession {
             ))
         })?;
         let limit = Arc::new(AtomicUsize::new(snapshot_end));
+        let writes = ReplayWrites::default();
         let transport = tokio::io::join(
             Tape {
                 bytes: server,
                 offset: 0,
                 limit: limit.clone(),
             },
-            Vec::new(),
+            writes.clone(),
         );
         let session = runtime.block_on(Session::admit(
             transport,
@@ -141,6 +172,7 @@ impl CapturedSession {
         ))?;
         Ok(Self {
             session,
+            writes,
             limit,
             offsets,
             commands,
@@ -215,10 +247,13 @@ impl CapturedSession {
     }
 
     pub(super) fn restore_on_admission(
-        mut self,
+        self,
         command_id: u64,
         sequence: u64,
-    ) -> Result<oteryn_client_ui::quick_loot::Panel> {
+    ) -> Result<(
+        oteryn_client_ui::quick_loot::Panel,
+        Option<oteryn_session::CharacterInventory>,
+    )> {
         use crate::play::session_loop::Stepper;
         let (link, commands, outbox) = crate::play::play_channel();
         let first = if self.session.daily_reward_selected() {
@@ -228,9 +263,17 @@ impl CapturedSession {
         } else {
             command_id
         };
-        self.setup_before(first, &outbox)?;
+        if self.session.next_command_id() != first {
+            return Err("I07 native admission capture has commands before restore setup".into());
+        }
+        let expected = self
+            .commands
+            .iter()
+            .find(|command| command.id == command_id && command.reply_sequence == sequence)
+            .ok_or("I07 native admission capture lacks the bound restore command")?;
         self.set_limit(sequence)?;
         let session = self.session;
+        let writes = self.writes;
         let actor = session.world_spatial().actor_position;
         let mut view = crate::play::PlayView::new(
             oteryn_renderer::TileCoord::new(actor.x, actor.y),
@@ -255,10 +298,29 @@ impl CapturedSession {
             })
             .await;
             task.abort();
-            match panel {
-                Ok(result) => Ok(result?),
-                Err(_) => Err("I07 shipped admission did not restore the captured settings".into()),
+            let panel = panel
+                .map_err(|_| "I07 shipped admission did not restore the captured settings")??;
+            let bytes = writes.0.lock().map_err(|_| "I07 replay writes poisoned")?.clone();
+            let mut remaining = bytes.as_slice();
+            let mut seen = false;
+            while !remaining.is_empty() {
+                let frame = oteryn_session::read_frame(&mut remaining).await?;
+                let envelope = decode_wire_envelope(&frame)?;
+                if envelope.message_type() != MessageType::ClientCommand {
+                    continue;
+                }
+                let command = envelope.client_command(envelope.connection_generation())?;
+                if command.command_type == expected.kind {
+                    if seen || command.command_id != expected.id || command.payload != expected.payload {
+                        return Err("I07 native admission emitted an extra or mismatched restore request".into());
+                    }
+                    seen = true;
+                }
             }
+            if !seen {
+                return Err("I07 native admission did not emit the captured restore request".into());
+            }
+            Ok((panel, link.inventory_panel().inventory))
         })
     }
 

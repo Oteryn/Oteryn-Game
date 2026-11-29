@@ -626,6 +626,7 @@ fn first_capacity_frame(
                 .map_err(|error| format!("I07 capacity audit delta decode: {error:?}"))?;
         if let Some(DeltaSidecar::InventoryCapacity(capacity)) = sidecar {
             let mut pending: Option<CapacityChange> = None;
+            let mut last_command_change = None;
             while let Some(&&(after, cause, weight)) = remaining.peek() {
                 if after >= delta.server_sequence {
                     break;
@@ -642,9 +643,20 @@ fn first_capacity_frame(
                     )?,
                 };
                 if let Some(pending) = &mut pending {
+                    if matches!(cause, CapacityCause::Command(_))
+                        && last_command_change.is_some()
+                    {
+                        return Err(format!(
+                            "I07 capacity at {} skipped command publication after {:?}",
+                            delta.server_sequence, last_command_change
+                        ).into());
+                    }
                     pending.coalesce(next)?;
                 } else {
                     pending = Some(next);
+                }
+                if let CapacityCause::Command(id) = cause {
+                    last_command_change = Some((id, after));
                 }
             }
             assertions.observe_delta(oteryn_protocol_oteryn::StateDeltaView {
@@ -653,6 +665,7 @@ fn first_capacity_frame(
                 new_revision: delta.new_revision,
                 delta_type: delta.delta_type,
                 payload: &delta.payload,
+                npc_purchase_attribution: None,
             }, delta.server_sequence, &mut pending)?;
             if pending.is_some() || previous_free.replace(capacity.free) == Some(capacity.free) {
                 return Err(format!(
@@ -706,9 +719,13 @@ fn require_capacity_after(
     audit: &CapacityAudit,
     command: u64,
     reply: u64,
-) -> TestResult {
-    let observed = first_capacity_frame(client, audit)?.map(|(_, sequence, _)| sequence);
-    require_capacity_coverage(command, reply, observed)
+) -> TestResult<(u64, u32)> {
+    let observed = first_capacity_frame(client, audit)?;
+    require_capacity_coverage(command, reply, observed.map(|(_, sequence, _)| sequence))?;
+    let (_, sequence, _) = observed.ok_or("I07 capacity publication missing")?;
+    let carried = audit.initial_weight + audit.changes.iter().map(|change| change.2).sum::<i64>();
+    let free = u32::try_from(i64::from(audit.maximum).saturating_sub(carried).max(0))?;
+    Ok((sequence, free))
 }
 
 fn require_capacity_coverage(command: u64, reply: u64, observed: Option<u64>) -> TestResult {
@@ -867,6 +884,7 @@ struct Capture<'a> {
     gameplay_deadline: tokio::sync::watch::Receiver<tokio::time::Instant>,
     previous: (u64, u64),
     capacity: CapacityAudit,
+    loot_capacity_publications: std::collections::BTreeMap<usize, (u64, u32)>,
 }
 
 impl Capture<'_> {
@@ -1104,13 +1122,20 @@ impl Capture<'_> {
             weight,
         )?;
         if weight != 0 {
-            quick_loot_reply_barrier(client).await?;
-            require_capacity_after(
+            if key == 28 {
+                await_final_capacity(client, &self.capacity).await?;
+            } else {
+                quick_loot_reply_barrier(client).await?;
+            }
+            let publication = require_capacity_after(
                 client,
                 &self.capacity,
                 reply.command_id,
                 reply.server_sequence,
             )?;
+            if self.loot_capacity_publications.insert(key, publication).is_some() {
+                return Err(format!("I07 duplicate capacity evidence for probe {key}").into());
+            }
         }
         if self.full
             && matches!(
@@ -1147,6 +1172,19 @@ async fn capture_journey(clients: &SeamClients<'_>) -> TestResult {
     let directory = std::env::var_os("E2E_ALL_CAPTURE_DIR")
         .ok_or("I07 requires a fresh E2E_ALL_CAPTURE_DIR")?;
     journey(clients, Path::new(&directory), false).await
+}
+
+pub(super) fn replay_envelope(
+    session: oteryn_protocol_oteryn::GameSessionId,
+    response: &oteryn_dev_client::client_runtime::server_mechanic::ServerMechanicResponse,
+) -> serde_json::Result<Vec<u8>> {
+    serde_json::to_vec(&serde_json::json!({
+        "command_id": response.command_id,
+        "game_session_id": uuid_text(session.as_bytes()),
+        "payload": response.payload,
+        "server_sequence": response.server_sequence,
+        "status": response.status as u32,
+    }))
 }
 
 async fn capture_inbox(
@@ -1194,11 +1232,25 @@ async fn capture_inbox(
     Ok((inbox_reply.command_id, inbox_reply.server_sequence))
 }
 
-async fn capture_restore(
+async fn capture_admission_restore(
     client: &mut oteryn_dev_client::DevClientSession,
     directory: &Path,
     tag: &str,
 ) -> TestResult<(u64, u64)> {
+    use oteryn_protocol_oteryn::daily_reward::{CAPABILITY_DAILY_REWARD_V2, returner};
+    if client
+        .selected_capabilities()
+        .contains(&CAPABILITY_DAILY_REWARD_V2)
+    {
+        // The shipped session starts with the Returner query when negotiated.
+        let reply = client
+            .session_mut()
+            .gated_command(CAPABILITY_DAILY_REWARD_V2, returner::QUERY, &[])
+            .await?;
+        if reply.status != CommandStatus::Accepted {
+            return Err(format!("I07 {tag} Returner query refused: {reply:?}").into());
+        }
+    }
     let session = client.join_snapshot().game_session_id;
     let restore_request = encode_quick_loot_request(
         &oteryn_protocol_oteryn::quick_loot::quick_loot_filter_review_request(),
@@ -1707,6 +1759,7 @@ async fn run_journey(
         gameplay_deadline: budget.deadline.subscribe(),
         previous: inbox_identity,
         capacity: loot_capacity,
+        loot_capacity_publications: Default::default(),
     };
     let route = |category, recipient, recipient_id, fallback_to_main| QuickLootRequest {
         category,
@@ -2060,8 +2113,8 @@ async fn run_journey(
         &expected_backpack,
     )
     .await?;
-    capture_inbox(&mut fresh, capture_dir, "relog-inbox", fulfilment).await?;
-    capture.previous = capture_restore(&mut fresh, capture_dir, "relog-restore").await?;
+    capture_admission_restore(&mut fresh, capture_dir, "relog-restore").await?;
+    capture.previous = capture_inbox(&mut fresh, capture_dir, "relog-inbox", fulfilment).await?;
     require_no_logout_custody(fresh.take_events())?;
     let before_armor = fresh
         .inventory()
@@ -2077,7 +2130,7 @@ async fn run_journey(
         .await?;
     expected_backpack.push(bag_armor);
     let armor_contents = expected_inventory_contents(&index, &expected_backpack)?;
-    assert_probe_12_inventory(
+    let armor_inventory_sequence = assert_probe_12_inventory(
         fresh.take_events(),
         capture.previous.1,
         &before_armor,
@@ -2333,6 +2386,7 @@ async fn run_journey(
         .inventory()
         .ok_or("I07 pre-transfer inventory missing")?
         .clone();
+    require_no_logout_custody(fresh.take_events())?;
     let before_food_transfer = fresh.session_mut().last_server_sequence();
     capture
         .loot_all(&mut fresh, 18, true, &east_outcomes(true))
@@ -2382,15 +2436,27 @@ async fn run_journey(
         &expected_pouch,
     )
     .await?;
+    let merged_definition = provisioning::item_reference(
+        &index,
+        other.key.strip_prefix("oteryn:item.tibia.i").ok_or("I07 food item key")?.parse()?,
+    )?;
+    let mut expected_retained = previous_inventory.entries.clone();
+    let retained_stack = expected_retained.iter_mut()
+        .find(|entry| entry.item_definition_ref == merged_definition)
+        .ok_or("I07 starter food missing from the live backpack")?;
+    retained_stack.count = retained_stack.count.get()
+        .checked_add(u32::try_from(other.quantity)?)
+        .and_then(std::num::NonZeroU32::new)
+        .ok_or("I07 food quantity overflow")?;
     let ordered_contents = expected_inventory_contents(&index, &expected_backpack)?;
     let view_deadline = tokio::time::Instant::now() + Duration::from_secs(2);
-    loop {
-        let mut seen = false;
+    let food_inventory_sequence = loop {
+        let mut seen = None;
         for event in fresh.take_events() {
-            if let oteryn_dev_client::SessionEvent::Inventory(delta) = event
+            if let oteryn_dev_client::SessionEvent::Inventory(delta) = &event
                 && delta.server_sequence > before_food_transfer
             {
-                if seen || delta.server_sequence <= capture.previous.1 {
+                if seen.is_some() || delta.server_sequence <= capture.previous.1 {
                     return Err(format!(
                         "I07 probe 18 unexpected inventory publication: {delta:?}"
                     )
@@ -2399,14 +2465,17 @@ async fn run_journey(
                 require_ordered_inventory(&delta.value, &ordered_contents)?;
                 if delta.value.main_backpack != previous_inventory.main_backpack
                     || delta.value.equipment != previous_inventory.equipment
+                    || delta.value.entries.get(2..) != Some(expected_retained.as_slice())
                 {
-                    return Err("I07 probe 18 changed the backpack identity or equipment".into());
+                    return Err("I07 probe 18 changed backpack identity, equipment, or retained entries".into());
                 }
-                seen = true;
+                seen = Some(delta.server_sequence);
+            } else if logout_custody_event(&event) {
+                return Err(format!("I07 probe 18 unexpected custody publication: {event:?}").into());
             }
         }
-        if seen {
-            break;
+        if let Some(sequence) = seen {
+            break sequence;
         }
         let remaining = view_deadline.saturating_duration_since(tokio::time::Instant::now());
         if remaining.is_zero() {
@@ -2415,7 +2484,7 @@ async fn run_journey(
         fresh
             .service_liveness(remaining.min(Duration::from_millis(50)))
             .await?;
-    }
+    };
     evidence("I07_STACK_CUSTODY top_food_slot_precedes_bottom_food=true");
     evidence(if full {
         "I07_LOOT_CUSTODY food=pouch_refused_then_main_moved"
@@ -2854,18 +2923,7 @@ async fn run_journey(
         return Err("I07 cap merge donors were not all retired and empty".into());
     }
     evidence("I07_MERGE_DONOR lifecycle=retired quantity=0 after_relog=true donors=food,gold");
-    use oteryn_protocol_oteryn::daily_reward::{CAPABILITY_DAILY_REWARD_V2, returner};
-    if readback
-        .selected_capabilities()
-        .contains(&CAPABILITY_DAILY_REWARD_V2)
-    {
-        // The shipped session starts with the Returner query when negotiated.
-        readback
-            .session_mut()
-            .gated_command(CAPABILITY_DAILY_REWARD_V2, returner::QUERY, &[])
-            .await?;
-    }
-    capture_restore(&mut readback, capture_dir, "restore").await?;
+    capture_admission_restore(&mut readback, capture_dir, "restore").await?;
     let inventory = readback
         .inventory()
         .ok_or("I07 fresh client inventory snapshot absent")?;
@@ -2921,6 +2979,11 @@ async fn run_journey(
                 "primary_use_sequence": primary_use_sequence,
                 "nearby_extra_coins": boundary.iter().filter(|(_, _, inside)| *inside).map(|(_, item, _)| &item.item).collect::<Vec<_>>(),
                 "nearby_followup_items": captured_nearby_outcomes,
+                "armor_inventory": (armor_inventory_sequence, &armor_contents),
+                "food_inventory": (food_inventory_sequence, expected_inventory_contents(&index, &expected_backpack)?),
+                "relog_inventory": ordered_contents,
+                "maximum_capacity": maximum_capacity,
+                "loot_capacity": capture.loot_capacity_publications,
                 "cap_coins": cap_items.iter().flat_map(|(_, items)| items.iter().map(|item| &item.item)).collect::<Vec<_>>(),
                 "opened": opened_capture, "after_click": clicked_capture,
                 "coin": coin.item, "diagonal_coin": diagonal_coin.item, "top_food": top_food.item, "bottom_food": bottom_food.item, "armor": armor.item, "filtered": filtered.item, "spare": spare.item, "other": other.item,
@@ -3637,12 +3700,12 @@ fn assert_probe_12_inventory(
     reply_sequence: u64,
     before: &oteryn_dev_client::CharacterInventory,
     contents: &[(u32, i64)],
-) -> TestResult {
-    let mut seen = false;
+) -> TestResult<u64> {
+    let mut seen = None;
     for event in events {
         match event {
             oteryn_dev_client::SessionEvent::Inventory(delta)
-                if !seen && delta.server_sequence > reply_sequence =>
+                if seen.is_none() && delta.server_sequence > reply_sequence =>
             {
                 require_ordered_inventory(&delta.value, contents)?;
                 if delta.value.main_backpack != before.main_backpack
@@ -3651,7 +3714,7 @@ fn assert_probe_12_inventory(
                 {
                     return Err("I07 probe 12 changed other backpack custody".into());
                 }
-                seen = true;
+                seen = Some(delta.server_sequence);
             }
             _ if logout_custody_event(&event) => {
                 return Err(
@@ -3661,10 +3724,7 @@ fn assert_probe_12_inventory(
             _ => {}
         }
     }
-    if !seen {
-        return Err("I07 probe 12 omitted its live armor inventory publication".into());
-    }
-    Ok(())
+    seen.ok_or_else(|| "I07 probe 12 omitted its live armor inventory publication".into())
 }
 
 #[test]

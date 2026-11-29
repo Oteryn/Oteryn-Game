@@ -24,16 +24,9 @@ impl From<ServeEnd> for JoinFailure {
     }
 }
 
-pub(super) struct JoinProjection<'a> {
-    pub(super) actor: ExactActorRef,
-    pub(super) baseline: WorldSpatialObservation,
-    pub(super) acceptance: &'a mut Option<Vec<u8>>,
-}
-
 /// A join that could not be prepared reports `SESSION_JOIN_UNAVAILABLE` before the same end;
 /// a failed snapshot write has no transport left to report on, and a session that already
 /// joined ends as before (FND-02 §13.3: unresolved pending work only disconnects).
-#[cfg(test)]
 pub(super) async fn prepare<S, A>(
     stream: &mut S,
     admitted: &mut AdmittedSession,
@@ -47,43 +40,13 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
-    prepare_for_join(
-        stream,
-        admitted,
-        authority,
-        policy,
-        JoinProjection {
-            actor,
-            baseline,
-            acceptance: &mut None,
-        },
-        integrity,
+    let generation = admitted.continuity.connection_generation;
+    match join(
+        stream, admitted, authority, policy, actor, baseline, integrity,
     )
     .await
-}
-
-pub(super) async fn prepare_for_join<S, A>(
-    stream: &mut S,
-    admitted: &mut AdmittedSession,
-    authority: &A,
-    policy: LivenessPolicy,
-    projection: JoinProjection<'_>,
-    integrity: integrity::Integrity,
-) -> Result<ServeState, ServeEnd>
-where
-    S: AsyncRead + AsyncWrite + Unpin,
-    A: FreshAdmissionAuthority,
-{
-    let pending = projection.acceptance.is_some();
-    let generation = admitted.continuity.connection_generation;
-    match join(stream, admitted, authority, policy, projection, integrity).await {
+    {
         Ok(state) => Ok(state),
-        Err(JoinFailure::Unprepared(_)) if pending => {
-            send_join_unavailable(stream, 0).await;
-            Err(ServeEnd::Closed(
-                FoundationProtocolError::SessionJoinUnavailable,
-            ))
-        }
         Err(JoinFailure::Unprepared(end)) => {
             send_join_unavailable(stream, generation).await;
             Err(end)
@@ -98,18 +61,14 @@ async fn join<S, A>(
     admitted: &mut AdmittedSession,
     authority: &A,
     policy: LivenessPolicy,
-    projection: JoinProjection<'_>,
+    actor: ExactActorRef,
+    baseline: WorldSpatialObservation,
     integrity: integrity::Integrity,
 ) -> Result<ServeState, JoinFailure>
 where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
-    let JoinProjection {
-        actor,
-        baseline,
-        acceptance,
-    } = projection;
     let generation = admitted.continuity.connection_generation;
     let revision = admitted.continuity.spatial_revision;
     // VIS-3: domain 1 goes first; with capability 6 it is composed after the item view below, so
@@ -245,6 +204,12 @@ where
         payloads.push(message.map_err(|()| ServeEnd::Disconnected)?);
     }
     native_cues::snapshot_observations(authority, actor, admitted, &mut payloads).await?;
+    cooldowns::snapshot(
+        authority,
+        admitted,
+        initial.cooldowns.as_mut(),
+        &mut payloads,
+    )?;
     let mut domains = payloads
         .iter()
         .map(|domain| DomainSnapshot {
@@ -274,11 +239,6 @@ where
         return Err(ServeEnd::Disconnected.into());
     };
     record_join_progress("snapshot_write", admitted.first_entry);
-    if let Some(frame) = acceptance.take()
-        && write_frame(stream, &frame).await.is_err()
-    {
-        return Err(JoinFailure::Transport);
-    }
     for frame in &snapshot {
         if write_frame(stream, frame).await.is_err() {
             return Err(JoinFailure::Transport);
@@ -305,6 +265,11 @@ where
     if let Some((revision, state)) = &sessions.combat_sent {
         admitted.continuity.combat.snapshot_sent(*revision, *state);
     }
+    if sessions.npc_active {
+        recovered_npc_reply(stream, authority, admitted)
+            .await
+            .map_err(JoinFailure::Delivered)?;
+    }
     live(
         authority,
         admitted,
@@ -322,6 +287,31 @@ where
     )
     .await
     .map_err(JoinFailure::Delivered)
+}
+
+/// A reconnect closes focus in the snapshot. Deliver the committed command's
+/// dialogue as a following delta, retaining it if the write is interrupted.
+pub(super) async fn recovered_npc_reply<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
+    stream: &mut S,
+    authority: &A,
+    admitted: &mut AdmittedSession,
+) -> Result<(), ServeEnd> {
+    while let Some((command, reply)) = authority.recovered_npc_reply(admitted.game_session_id) {
+        let (sequence, frame, revision) = npc_conversation_delta(
+            admitted.continuity.connection_generation,
+            admitted.continuity.server_sequence,
+            admitted.continuity.npc.conversation_revision,
+            &reply,
+        )
+        .ok_or(ServeEnd::Disconnected)?;
+        write_frame(stream, &frame)
+            .await
+            .map_err(|_| ServeEnd::Disconnected)?;
+        admitted.continuity.server_sequence = sequence;
+        admitted.continuity.npc.conversation_revision = revision;
+        authority.npc_reply_sent(admitted.game_session_id, command, sequence);
+    }
+    Ok(())
 }
 
 /// Logs the failed join phase with the code the client is sent.
@@ -350,6 +340,7 @@ async fn live<A: FreshAdmissionAuthority>(
         world,
     } = setup;
     let snapshot::InitialSnapshot {
+        cooldowns,
         spell_catalog,
         overlay_served,
         notices_selected,
@@ -461,9 +452,8 @@ async fn live<A: FreshAdmissionAuthority>(
         refresh.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         refresh
     });
-    // VIS-3: only a session with capability 6 looks for entities that changed without its own
-    // step.
-    let visibility_refresh = visibility.is_some().then(|| {
+    // Follow changes made outside this connection to its entity or item views.
+    let visibility_refresh = (visibility.is_some() || item_view.is_some()).then(|| {
         let mut refresh = tokio::time::interval_at(
             tokio::time::Instant::now() + VISIBILITY_REFRESH,
             VISIBILITY_REFRESH,
@@ -526,6 +516,7 @@ async fn live<A: FreshAdmissionAuthority>(
         .unwrap_or(0);
     record_join_progress("live_ready", admitted.first_entry);
     Ok(ServeState {
+        cooldowns,
         input_after_refresh: false,
         next_periodic_refresh: 0,
         activity_ack: None,

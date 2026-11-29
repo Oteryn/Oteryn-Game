@@ -20,7 +20,7 @@ impl DurabilityRoot {
                 self.request_ready();
                 DurabilityError::RootUnavailable
             })??;
-        pass.deadline = pass.deadline.min(deadline.into_std());
+        pass.deadline = pass.deadline.min(deadline);
         Ok(pass)
     }
 

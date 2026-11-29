@@ -28,6 +28,7 @@
 //! the pass's work, so the budget is shared by every holder of the cause and
 //! survives restarts; the fourth unit is rejected before the pass's work.
 
+use crate::durability::db::commit_semantic_read;
 use super::character_authority::{
     ReconciledCharacterAuthority, SERVER_BUILD_ID, assert_recovery_fence,
 };
@@ -78,6 +79,11 @@ pub const CORPSE_MATERIALIZATION_PURPOSE_KEY: &str = "CORPSE_MATERIALIZATION";
 /// at the corpse's own MINT commit under the per-scope `oteryn:corpse-cap:`
 /// advisory lock -- never re-decided here.
 pub(super) const COMBAT01_CORPSES_PER_SCOPE_MAX: i64 = 64;
+// Terminal Koshei remains stop taking corpse slots at the committed transform.
+// Reserve space for every Koshei corpse the former combined cap allowed. Count
+// its whole chain at mint so a later permanent transform needs no new slot.
+pub(super) const KOSHEI_REMAINS_HEADROOM: i64 = 128;
+const KOSHEI_CORPSE_KEY: &str = "oteryn:item.tibia.i7535";
 
 /// Equality on the full tagged cause tuple, parameters `$1..$10`; never a hash.
 macro_rules! cause_key {
@@ -1141,6 +1147,7 @@ impl DurabilityRoot {
                 boss,
                 None,
                 None,
+                None,
             )
             .await?;
         outcomes.pop().ok_or(ItemMintError::InvalidInput)
@@ -1163,6 +1170,7 @@ impl DurabilityRoot {
         boss: Option<(String, u64, oteryn_gameplay_content::content::BossPolicy)>,
         tutorial_corruptor: Option<super::tutorial_corruptor::TutorialCorruptorClaim>,
         bank_robbery: Option<[u8; 16]>,
+        achievement: Option<(crate::foundation::CreatureDeathOccurrenceKey, super::account_achievement::BossDeathAchievementWork)>,
     ) -> Result<Vec<ItemMintOutcome>> {
         self.commit_kill_loot_mints_inner(
             permit,
@@ -1174,6 +1182,7 @@ impl DurabilityRoot {
             boss,
             tutorial_corruptor,
             bank_robbery,
+            achievement,
             None,
         )
         .await
@@ -1196,6 +1205,7 @@ impl DurabilityRoot {
                 node,
                 candidate,
                 &mut [],
+                None,
                 None,
                 None,
                 None,
@@ -1227,6 +1237,7 @@ impl DurabilityRoot {
             None,
             None,
             None,
+            None,
             Some(source),
         )
         .await
@@ -1247,6 +1258,7 @@ impl DurabilityRoot {
         boss: Option<(String, u64, oteryn_gameplay_content::content::BossPolicy)>,
         tutorial_corruptor: Option<super::tutorial_corruptor::TutorialCorruptorClaim>,
         bank_robbery: Option<[u8; 16]>,
+        achievement: Option<(crate::foundation::CreatureDeathOccurrenceKey, super::account_achievement::BossDeathAchievementWork)>,
         source: Option<source_death::SourceCorpseMintProof<'_>>,
     ) -> Result<Vec<ItemMintOutcome>> {
         if candidate.request.cause.purpose_key != CORPSE_MATERIALIZATION_PURPOSE_KEY {
@@ -1344,6 +1356,16 @@ impl DurabilityRoot {
                 return Err(ItemMintError::InvalidInput);
             }
         }
+        if let Some((death, _)) = &achievement {
+            let cause = candidate.request.cause.death;
+            if death.runtime_scope() != cause.runtime_scope
+                || death.scope_ownership_generation() != cause.scope_ownership_generation
+                || death.actor_local_id() != cause.actor_local_id
+                || death.actor_local_generation() != cause.actor_local_generation
+            {
+                return Err(ItemMintError::InvalidInput);
+            }
+        }
         let frozen = FrozenMint::of(candidate);
         let node = node.clone();
         let mut context = permit;
@@ -1393,6 +1415,14 @@ impl DurabilityRoot {
                             }
                             outcomes.push(ItemMintOutcome::AlreadyCommitted(decode_receipt(&row)?));
                         }
+                        if let Some((death, work)) = achievement {
+                            // A retained corpse may predate the achievement roster.
+                            // Replaying loot is historical; creating work needs the live fence.
+                            if !fence_is_live(&mut tx, &frozen.request.cause.death, &node).await? {
+                                return Ok(Err(ItemMintError::AuthorityRejected));
+                            }
+                            work.retain(&mut tx, death).await?;
+                        }
                         tx.commit(deadline).await?;
                         return Ok(Ok(outcomes));
                     }
@@ -1432,9 +1462,12 @@ impl DurabilityRoot {
                     // D3 §4.2: the per-scope corpse-cap advisory lock, taken
                     // before fence_is_live and before this MINT's own insert
                     // -- never a freeze-time-only count.
-                    let live_corpses =
+                    let (live_corpses, koshei_corpses) =
                         corpse_cap_recount(&mut tx, &frozen.request.cause.death).await?;
-                    if live_corpses >= COMBAT01_CORPSES_PER_SCOPE_MAX {
+                    if live_corpses >= COMBAT01_CORPSES_PER_SCOPE_MAX
+                        || (frozen.request.cause.loot_table.production_key == KOSHEI_CORPSE_KEY
+                            && koshei_corpses >= KOSHEI_REMAINS_HEADROOM)
+                    {
                         return Ok(Err(ItemMintError::CapacityExceeded));
                     }
 
@@ -1585,6 +1618,9 @@ impl DurabilityRoot {
                         super::tutorial_corruptor::consume_in_transaction(&mut tx, &node, claim)
                             .await?;
                     }
+                    if let Some((death, work)) = achievement {
+                        work.retain(&mut tx, death).await?;
+                    }
                     let committed = CommittedItemMint {
                         transaction_id: frozen.transaction_id,
                         event_id: frozen.event_id,
@@ -1729,7 +1765,7 @@ impl DurabilityRoot {
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     lock_cause(&mut tx, &cause).await?;
                     let Some(row) = load_receipt(&mut tx, &cause).await? else {
-                        commit_semantic_transaction(tx, deadline).await?;
+                        commit_semantic_read(tx, deadline).await?;
                         return Ok(Ok(None));
                     };
                     let stored: Vec<u8> = row.try_get("intent_binding")?;
@@ -1737,7 +1773,7 @@ impl DurabilityRoot {
                         return Ok(Err(ItemMintError::ConflictingCause));
                     }
                     let committed = decode_receipt(&row)?;
-                    commit_semantic_transaction(tx, deadline).await?;
+                    commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(Some(committed)))
                 })
             })
@@ -1775,7 +1811,7 @@ impl DurabilityRoot {
                     .fetch_optional(&mut *tx)
                     .await?;
                     let item = row.as_ref().map(decode_instance).transpose()?;
-                    commit_semantic_transaction(tx, deadline).await?;
+                    commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(item))
                 })
             })
@@ -2271,7 +2307,7 @@ async fn fence_is_live(
 async fn corpse_cap_recount(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     death: &CreatureDeathKey,
-) -> std::result::Result<i64, DurabilityError> {
+) -> std::result::Result<(i64, i64), DurabilityError> {
     sqlx::query(
         "SELECT pg_advisory_xact_lock(hashtextextended(\
          'oteryn:corpse-cap:' || encode($1,'hex'), 0))",
@@ -2279,8 +2315,10 @@ async fn corpse_cap_recount(
     .bind(assignment_scope_key(death.runtime_scope).as_slice())
     .execute(&mut **tx)
     .await?;
-    let count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM game_item_ground_locations g \
+    let counts = sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE NOT (r.loot_table_production_key=$5
+           AND i.definition_production_key='oteryn:item.tibia.i7540')),
+           count(*) FILTER (WHERE r.loot_table_production_key=$5) FROM game_item_ground_locations g \
            JOIN game_item_mint_receipts r ON r.item_instance_id = g.item_instance_id \
            JOIN game_item_instances i ON i.item_instance_id = g.item_instance_id \
           WHERE g.world_id = encode($1,'hex')::uuid AND g.channel_id IS NOT DISTINCT FROM encode($2,'hex')::uuid \
@@ -2291,9 +2329,10 @@ async fn corpse_cap_recount(
     .bind(death.channel_bytes())
     .bind(CORPSE_MATERIALIZATION_PURPOSE_KEY)
     .bind(death.instance_bytes())
+    .bind(KOSHEI_CORPSE_KEY)
     .fetch_one(&mut **tx)
     .await?;
-    Ok(count)
+    Ok(counts)
 }
 
 async fn insert_mint(

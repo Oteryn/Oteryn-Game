@@ -16,6 +16,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Option<CurrentCharacterItemFence>,
         Option<last_position::AdmissionPosition>,
     ) {
+        #[cfg(test)]
+        if let Ok(barrier) = FRESH_ENTRY_BARRIER.try_with(std::sync::Arc::clone) {
+            barrier.resolving.notify_one();
+            barrier.writer_locked.notified().await;
+        }
         let phase = EntryPhase::default();
         enter_with_retry(budget, &phase, async || {
             self.initialize_first_entry_traced(
@@ -80,18 +85,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         stage("resolve_session");
         phase.set("resolve_session");
         let store = FreshAdmissionStore::from_root(self.root.clone());
-        let current = match budget
-            .retry_logged_holder(
-                "first_entry_session",
-                async || store.observe_committed_admission(request.operation()).await,
-                |error| matches!(error, crate::durability::DurabilityError::RootUnavailable),
-            )
-            .await
-        {
-            Ok(FreshReconciliation::Committed(snapshot)) => snapshot.current_session,
-            Ok(_) => return (FirstEntryOutcome::RefusedStaleAuthority, None, None),
+        let current = match store.observe_committed_admission(request.operation()).await {
+            Ok(Some(current)) => current,
+            Ok(None) => return (FirstEntryOutcome::RefusedStaleAuthority, None, None),
             Err(_) => return (FirstEntryOutcome::RefusedUnavailable, None, None),
         };
+        #[cfg(test)]
+        if let Ok(barrier) = FRESH_ENTRY_BARRIER.try_with(std::sync::Arc::clone) {
+            barrier.finished_resolving.notify_one();
+            barrier.writer_released.notified().await;
+            // Keep the release signal available if first entry retries later.
+            barrier.writer_released.notify_one();
+        }
         phase.set("reserve_precondition");
         match self.reserve_precondition().await {
             Ok(()) => {}
@@ -108,28 +113,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Err(_) => return (FirstEntryOutcome::RefusedUnavailable, None, None),
             };
         phase.set("conditions");
-        #[cfg(test)]
-        if let Ok(barrier) = RELOG_CONDITIONS_BARRIER.try_with(std::sync::Arc::clone) {
-            barrier.0.notify_one();
-            barrier.1.notified().await;
-        }
-        let saved_conditions = match budget
-            .retry_logged_holder(
-                "first_entry_conditions",
-                async || {
-                    self.root
-                        .read_character_conditions(self.character, character_id)
-                        .await
-                },
-                |error| {
-                    matches!(
-                        error,
-                        crate::durability::item_use::ItemUseError::Unavailable(
-                            crate::durability::DurabilityError::RootUnavailable
-                        )
-                    )
-                },
-            )
+        let saved_conditions = match self
+            .root
+            .read_character_conditions(self.character, character_id)
             .await
         {
             Ok(saved) => saved,
@@ -295,16 +281,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return (FirstEntryOutcome::RefusedStaleAuthority, None, None);
         }
         phase.set("revalidate_session");
-        let current = match budget
-            .retry_logged_holder(
-                "first_entry_session",
-                async || store.observe_committed_admission(request.operation()).await,
-                |error| matches!(error, crate::durability::DurabilityError::RootUnavailable),
-            )
-            .await
-        {
-            Ok(FreshReconciliation::Committed(snapshot)) => snapshot.current_session,
-            Ok(_) => return (FirstEntryOutcome::RefusedStaleAuthority, None, None),
+        let current = match store.observe_committed_admission(request.operation()).await {
+            Ok(Some(current)) => current,
+            Ok(None) => return (FirstEntryOutcome::RefusedStaleAuthority, None, None),
             Err(_) => return (FirstEntryOutcome::RefusedUnavailable, None, None),
         };
         if current.commit().character_id().as_bytes() != character_id.as_bytes() {

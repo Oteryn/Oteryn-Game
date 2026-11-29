@@ -17,11 +17,14 @@ use super::item_view::{
     inventory_from_backpack,
 };
 use super::world_spatial::{ActorPosition, ChannelEntity, VisibleKind};
-use super::{FreshAdmissionStore, GameSessionId, GameSessionState};
+use super::{
+    AdmissionRefusal, AdmissionRetryBudget, FreshAdmissionStore, GameSessionId, GameSessionState,
+};
 use crate::combat_pickup::GroundPickupError;
 use crate::content::ActiveGeneration;
 use crate::content::item_ref::ItemDefinitionIndex;
 use crate::content::native_gameplay::NativeGameplayState;
+use crate::durability::DurabilityError;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::{
     ItemStackClass, ItemTransferDestination, ItemTransferError, ItemTransferOutcome,
@@ -180,79 +183,50 @@ pub(super) async fn observe_item_target(
     let ItemKey::Entity(identity) = target else {
         return None;
     };
-    let actor_scope_generation = actor.scope_generation().get();
-    let (position, corpse, index, scope_generation) = {
+    let (position, corpse, index) = {
         let mut runtime = admission.runtime.lock().await;
-        let scope_generation = runtime.binding().scope_generation().get();
-        let Some(index) = pinned_index(&runtime, admission.active_generation) else {
-            log_corpse_observation_stale(
-                "content_pin",
-                actor_scope_generation,
-                scope_generation,
-                None,
-            );
-            return None;
-        };
-        let Ok(position) = runtime.borrow_movement_position().read(actor) else {
-            log_corpse_observation_stale(
-                "actor_position",
-                actor_scope_generation,
-                scope_generation,
-                None,
-            );
-            return None;
-        };
-        (
-            position.position(),
-            runtime.bound_corpse(identity),
-            index,
-            scope_generation,
-        )
+        let index = pinned_index(&runtime, admission.active_generation)?;
+        let position = runtime
+            .borrow_movement_position()
+            .read(actor)
+            .ok()?
+            .position();
+        (position, runtime.bound_corpse(identity), index)
     };
     let actor_position = ActorPosition {
         x: position.x,
         y: position.y,
         floor: position.floor,
     };
-    let log = |stage: &str| {
-        log_corpse_observation_stale(
-            stage,
-            actor_scope_generation,
-            scope_generation,
-            corpse.as_ref().map(|corpse| corpse.revision),
-        );
-    };
-    let gone = || {
-        Some(ItemTargetObservation {
+    let Some(corpse) = corpse else {
+        return Some(ItemTargetObservation {
             actor: actor_position,
             target: UseItemTarget::Gone,
-        })
+        });
     };
-    let Some(corpse) = &corpse else {
-        log("runtime_binding");
-        return gone();
-    };
-    let checkout_deadline = tokio::time::Instant::now() + super::COMMAND_HOLDER_WINDOW;
-    let entries = match admission
-        .root
-        .read_corpse_contents_for_use(
-            admission.character,
-            corpse.item.item_instance_id,
-            checkout_deadline,
-        )
-        .await
-    {
-        Ok(Some(entries)) => entries,
-        Ok(None) => {
-            log("durable_corpse_gone");
-            return gone();
-        }
-        Err(error) => {
-            super::operator_event(&format!("event=corpse_use_read_refused reason={error:?}"));
-            return None;
+    let retry = AdmissionRetryBudget::for_command(admission.root);
+    let entries = loop {
+        match admission
+            .root
+            .read_corpse_contents(admission.character, corpse.item.item_instance_id)
+            .await
+        {
+            Ok(entries) => break entries,
+            Err(ItemTransferError::Unavailable(
+                DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded,
+            )) if retry
+                .retries_unavailable(AdmissionRefusal::Unavailable)
+                .await => {}
+            Err(_) => return None,
         }
     };
-    let Some(contents) = entries
+    let Some(entries) = entries else {
+        return Some(ItemTargetObservation {
+            actor: actor_position,
+            target: UseItemTarget::Gone,
+        });
+    };
+    let contents = entries
         .iter()
         .map(|entry| {
             Some(ViewItem {
@@ -263,11 +237,7 @@ pub(super) async fn observe_item_target(
                 sub_type: 0,
             })
         })
-        .collect::<Option<Vec<_>>>()
-    else {
-        log("contents_definition");
-        return None;
-    };
+        .collect::<Option<Vec<_>>>()?;
     Some(ItemTargetObservation {
         actor: actor_position,
         target: UseItemTarget::Corpse {
@@ -279,19 +249,6 @@ pub(super) async fn observe_item_target(
             contents,
         },
     })
-}
-
-fn log_corpse_observation_stale(
-    stage: &str,
-    actor_scope_generation: u64,
-    scope_generation: u64,
-    corpse_revision: Option<u64>,
-) {
-    let corpse_revision =
-        corpse_revision.map_or_else(|| "none".to_owned(), |revision| revision.to_string());
-    super::operator_event(&format!(
-        "event=corpse_use_observation_stale stage={stage} actor_scope_generation={actor_scope_generation} scope_generation={scope_generation} corpse_revision={corpse_revision}"
-    ));
 }
 
 /// D1211: resolve every locked carried definition from this exact admitted native generation.

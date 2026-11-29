@@ -14,7 +14,6 @@ use oteryn_protocol_oteryn::{forge_preview as wire, item_forge::Operation};
 pub enum Outcome {
     Payload(Vec<u8>),
     Rejected,
-    Busy,
     Unavailable,
 }
 fn operation(selection: wire::Selection) -> Option<ForgeOperation> {
@@ -105,24 +104,19 @@ pub(super) async fn read(
             })
         }
     };
-    let budget = super::AdmissionRetryBudget::for_holder_window(
-        owner.root,
-        super::AdmissionRetryBudget::holder_wait_window(),
-    );
-    let snapshot = match budget.retry_logged_holder(
-        "forge_preview",
-        async || owner.root.read_forge_preview(
+    let snapshot = match owner
+        .root
+        .read_forge_preview(
             owner.character,
             owner.holder,
             fence,
             CommandRef::new(admitted.game_session_id, command),
             native,
             selection,
-        ).await,
-        |error| matches!(error, ForgeDustLimitError::Unavailable(crate::durability::DurabilityError::RootUnavailable)),
-    ).await {
+        )
+        .await
+    {
         Ok(value) => value,
-        Err(ForgeDustLimitError::Unavailable(crate::durability::DurabilityError::RootUnavailable)) => return Outcome::Busy,
         Err(ForgeDustLimitError::Unavailable(_)) => return Outcome::Unavailable,
         Err(_) => return Outcome::Rejected,
     };
@@ -189,10 +183,6 @@ pub(super) async fn read(
     .encode()
     .map_or(Outcome::Unavailable, Outcome::Payload)
 }
-pub(super) fn refused_reply(nonce: u64) -> Option<Vec<u8>> {
-    wire::Reply { nonce, payload: wire::Payload::Refused }.encode()
-}
-
 // Raising the limit has never required a backpack. Reuse command668's current balance owner,
 // and explicitly omit unrelated inventory counts rather than fabricating zero balances.
 async fn limit_review(
@@ -386,7 +376,7 @@ mod resource_tests {
             (100, 0, 3)
         );
         let limit = resource_quote(before, Operation::DustLimit).ok_or("limit")?;
-        assert_eq!((limit.after_dust, limit.after_limit), (75, 101));
+        assert_eq!((limit.after_dust, limit.after_limit), (75, 120));
         assert!(
             resource_quote(
                 wire::Resources { dust: 0, ..before },
@@ -407,8 +397,8 @@ mod resource_tests {
         assert!(
             resource_quote(
                 wire::Resources {
-                    dust: 325,
-                    dust_limit: 325,
+                    dust: 4600,
+                    dust_limit: 4600,
                     ..before
                 },
                 Operation::DustLimit
