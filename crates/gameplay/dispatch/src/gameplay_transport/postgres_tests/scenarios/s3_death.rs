@@ -250,6 +250,19 @@ fn scenario() -> TestResult {
             98_800 - receipt.experience_lost.get()
         );
         assert_eq!(receipt.experience_lost.get(), 15_824);
+        assert!(receipt.level_after < receipt.level_before);
+        {
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            let state = states
+                .get(&runtime, actor, session)
+                .ok_or("respawned actor")?;
+            assert_eq!(
+                state.character_facts().level,
+                receipt.level_after,
+                "the Channel respawn installs the committed level"
+            );
+        }
         assert!(
             receipt.build_loss.is_none(),
             "current rule preserves trained skills on death"

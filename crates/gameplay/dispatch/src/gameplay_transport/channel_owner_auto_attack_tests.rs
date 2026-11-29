@@ -253,7 +253,7 @@ impl Owner {
 }
 
 #[test]
-fn diamond_arrow_waits_for_level_150_before_taking_a_swing() {
+fn diamond_arrow_takes_a_scripted_swing_below_and_at_level_150() {
     use super::super::actor_spell::{ChannelSpellStates, tests::FACTS};
     use crate::durability::character_equipment::EquipmentSnapshot;
     use crate::durability::item_mint::TypedDefinitionRef;
@@ -289,10 +289,6 @@ fn diamond_arrow_waits_for_level_150_before_taking_a_swing() {
         items: vec![item(5, 3350), item(10, 35901)],
     };
     let loadout = ranged::loadout(content, &equipment, &[]).flatten().unwrap();
-    assert_eq!(
-        loadout.scripted_arrow(),
-        Some(ranged::ScriptedArrow::Diamond)
-    );
     let entry = owner
         .attack
         .entry(&owner.runtime, owner.player, owner.session)
@@ -305,7 +301,8 @@ fn diamond_arrow_waits_for_level_150_before_taking_a_swing() {
         read_at: at(T0),
     });
     let constants = AttackConstants::checked_in().unwrap();
-    for (level, can_swing) in [(149, false), (150, true)] {
+    for (level, intervals_elapsed) in [(149, 0), (150, 1)] {
+        let now = at(T0 + u64::from(intervals_elapsed) * constants.attack_interval_micros());
         let mut states = ChannelSpellStates::default();
         states
             .initialize(
@@ -318,7 +315,7 @@ fn diamond_arrow_waits_for_level_150_before_taking_a_swing() {
                     ..FACTS
                 },
                 (0, 0),
-                at(T0),
+                now,
             )
             .unwrap();
         let selected = drain::select_swing(
@@ -327,15 +324,17 @@ fn diamond_arrow_waits_for_level_150_before_taking_a_swing() {
             &states,
             &owner.room,
             digest,
-            at(T0),
+            now,
             constants,
         );
         assert_eq!(
-            selected.is_some(),
-            can_swing,
-            "Diamond Arrow swing at level {level}"
+            selected
+                .and_then(|swing| swing.weapon.ranged)
+                .and_then(|loadout| loadout.scripted_arrow()),
+            Some(ranged::ScriptedArrow::Diamond),
+            "Diamond Arrow scripted swing at level {level}"
         );
-        assert_eq!(entry.next_ordinal, u16::from(can_swing));
+        assert_eq!(entry.next_ordinal, intervals_elapsed + 1);
         assert_eq!(entry.target_ref, Some(owner.rat));
     }
 }

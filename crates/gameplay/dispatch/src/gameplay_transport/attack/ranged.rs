@@ -11,9 +11,6 @@ use oteryn_gameplay_combat_rules::attack::ranged::{
 use oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence;
 use oteryn_gameplay_progression::hit_training::HitBlock;
 
-// TibiaWiki Diamond Arrow (revision 415270) lists this wielding requirement.
-const DIAMOND_ARROW_MIN_LEVEL: u32 = 150;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ScriptedArrow {
     Poison,
@@ -526,17 +523,7 @@ impl RangedLoadout {
             _ => 0,
         }
     }
-    pub(super) fn ready(
-        &self,
-        distance: u32,
-        sight: bool,
-        mana: u32,
-        level: u32,
-    ) -> Result<(), ShotRefusal> {
-        if level < DIAMOND_ARROW_MIN_LEVEL && self.scripted_arrow() == Some(ScriptedArrow::Diamond)
-        {
-            return Err(ShotRefusal::LevelTooLow);
-        }
+    pub(super) fn ready(&self, distance: u32, sight: bool, mana: u32) -> Result<(), ShotRefusal> {
         shot_gate(
             self.range,
             distance,
@@ -653,7 +640,6 @@ pub(super) enum ShotRefusal {
     NotVisible,
     NoAmmunition,
     NotEnoughMana,
-    LevelTooLow,
 }
 
 fn shot_gate(

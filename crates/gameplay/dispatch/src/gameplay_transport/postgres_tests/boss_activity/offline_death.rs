@@ -11,6 +11,7 @@ use crate::durability::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence, ExperienceAwardRequest,
     ExperienceCommitOutcome, ExperienceRewardOccurrence,
 };
+use crate::durability::character_death::PlayerDeathOccurrence;
 use crate::durability::character_revision_sequencer::CharacterRevisionSequencer;
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::{
@@ -190,7 +191,7 @@ pub(super) async fn assert_offline_death(
         0
     );
     let release_session = if deadline {
-        let returned = due_return(h, origin, instance, admitted).await?;
+        let returned = due_return(h, origin, instance, admitted, death).await?;
         assert_refusals_preserve_offline_return(h, origin, returned).await?;
         returned
     } else {
@@ -218,6 +219,11 @@ pub(super) async fn train_and_kill(
         .read_character_build_state(owner.character, fence.character_id)
         .await
         .map_err(debug)?;
+    let progression = h
+        .root
+        .read_character_progression(owner.character, fence.character_id)
+        .await?
+        .ok_or("pre-death progression")?;
     let formula = owner
         .active_generation
         .and_then(|active| active.native_gameplay())
@@ -237,6 +243,7 @@ pub(super) async fn train_and_kill(
         let state = states
             .get_mut(&runtime, actor, admitted.game_session_id)
             .ok_or("offline live state")?;
+        state.facts.level = progression.level;
         state
             .enable_owned_training(&build, formula)
             .map_err(debug)?;
@@ -437,6 +444,7 @@ async fn due_return(
     origin: &ComposedFreshAdmission<'_, '_, '_>,
     instance: &ComposedFreshAdmission<'_, '_, '_>,
     source: AdmittedSession,
+    death: [u8; 16],
 ) -> TestResult<GameSessionId> {
     let (deadline, now): (i64, i64) = sqlx::query_as(
         "SELECT deadline,floor(extract(epoch FROM clock_timestamp())*1000)::bigint FROM game_boss_room_activities",
@@ -480,6 +488,28 @@ async fn due_return(
     assert!(current.current_transport().is_none());
     let next = origin.activity_runtimes.current_connection(source);
     assert_eq!(next.game_session_id, destination);
+    let receipt = h
+        .root
+        .reconcile_character_death(
+            origin.character,
+            PlayerDeathOccurrence::from_bytes(death).map_err(debug)?,
+        )
+        .await?
+        .ok_or("activity death receipt")?;
+    assert!(receipt.level_after < receipt.level_before);
+    {
+        let runtime = origin.runtime.lock().await;
+        let states = origin.states.spell_states.lock().await;
+        let actor = next.runtime_actor.ok_or("returned actor")?;
+        let state = states
+            .get(&runtime, actor, destination)
+            .ok_or("returned state")?;
+        assert_eq!(
+            state.character_facts().level,
+            receipt.level_after,
+            "the activity death return installs the committed level"
+        );
+    }
     let returned_fence = next.item_fence.ok_or("returned equipment fence")?;
     assert!(
         crate::gameplay_transport::equipment_move::read_current_equipment(origin, destination)

@@ -1,4 +1,5 @@
 use super::*;
+use crate::durability::character_death::CommittedCharacterDeath;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// DEATH-2 (first player death decision §4.3-§4.5): settle one runtime death and respawn the
@@ -50,15 +51,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // Channel successor crosses the activity barrier with full snapshots.
             return None;
         }
-        // DEATH-ML-LOSS-1 (CP D1433, #2193 Codex P1 4304911165): the committed death's
-        // post-loss build, carried from the settle to the respawn step that rebases the live
-        // actor onto it, so the next training save submits the lowered durable build.
-        let lowered = std::sync::OnceLock::new();
+        // Carry the committed level and any post-loss build through the fenced placement.
+        let receipt = std::sync::OnceLock::new();
         respawn_in_order(
             async {
-                let (settled, after) = self.settle_death(actor, session, death, false).await;
-                if let Some(after) = after {
-                    let _ = lowered.set(after);
+                let (settled, committed) = self.settle_death(actor, session, death, false).await;
+                if let Some(committed) = committed {
+                    let _ = receipt.set(committed);
                 }
                 settled
             },
@@ -67,12 +66,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let now = self.owner_now();
                 let runtime = self.runtime.lock().await;
                 let mut states = self.states.spell_states.lock().await;
-                if let Some(after) = lowered.get() {
-                    // A replayed death rebases again onto the same receipt; an actor this step
-                    // cannot reach stays dead for the next cadence.
-                    states
-                        .get_mut(&runtime, actor, session)?
-                        .rebase_after_death(after);
+                let committed = receipt.get()?;
+                if states.player_death(&runtime, actor, session)?.occurrence != death.occurrence {
+                    return None;
+                }
+                let state = states.get_mut(&runtime, actor, session)?;
+                state.facts.level = committed.level_after;
+                if let Some(build) = &committed.build_loss {
+                    state.rebase_after_death(&build.after);
                 }
                 states.respawn(&runtime, actor, session, death.occurrence, now)
             },
@@ -85,8 +86,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// recorded for the placement.
     ///
     /// DEATH-ML-LOSS-1 (A13 §4.6, CP D1433): before a new death the actor's pending training is
-    /// force-saved ([`Self::flush_training_before_death`]), and a committed death that lowered the
-    /// build returns its post-loss build for the respawn's rebase. `releasing` marks the actor-end
+    /// force-saved ([`Self::flush_training_before_death`]), and the receipt carries the committed
+    /// level and any post-loss build for the respawn. `releasing` marks the actor-end
     /// release, which settles a session whose training writes are fenced out once the fence left
     /// no training in memory (Codex P1 4307011952).
     pub(in crate::gameplay_transport) async fn settle_death(
@@ -95,17 +96,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         death: actor_spell::PlayerDeath,
         releasing: bool,
-    ) -> (
-        SessionDeath,
-        Option<crate::durability::character_build::DurableBuildState>,
-    ) {
+    ) -> (SessionDeath, Option<CommittedCharacterDeath>) {
         if self.states.player_trades.transitioning(session) {
             return (SessionDeath::Retry, None);
         }
         self.states.player_trades.cancel(session);
         self.states.newhaven_travel.death(session);
-        let mut lowered = None;
-        let lowered_slot = &mut lowered;
+        let mut receipt = None;
+        let receipt_slot = &mut receipt;
         let settled =
             settle_session_death(&self.states.progression_sessions, session, |progression| {
                 Box::pin(async move {
@@ -115,8 +113,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     {
                         return DeathCommit::Unavailable;
                     }
-                    let (commit, after) = self.commit_death(session, &progression, death).await;
-                    *lowered_slot = after;
+                    let (commit, committed) = self.commit_death(session, &progression, death).await;
+                    *receipt_slot = committed;
                     commit
                 })
             })
@@ -131,12 +129,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 crate::foundation::RuntimeScopeRefV1::Channel { .. }
             )
         {
-            let Ok(Some(committed)) = self
-                .root
-                .reconcile_character_death(self.character, death.occurrence)
-                .await
-            else {
-                return (SessionDeath::Retry, lowered);
+            let Some(committed) = &receipt else {
+                return (SessionDeath::Retry, None);
             };
             let equipment_changed = committed
                 .items
@@ -146,10 +140,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 // Drops and the AoL burn changed durable equipment. A respawn must
                 // not retain protections or a swing weapon from the pre-death slots.
                 let Some(_permit) = self.spell_lane_permit().await else {
-                    return (SessionDeath::Retry, lowered);
+                    return (SessionDeath::Retry, receipt);
                 };
                 let Ok(effects) = self.read_admission_effects(session).await else {
-                    return (SessionDeath::Retry, lowered);
+                    return (SessionDeath::Retry, receipt);
                 };
                 self.states
                     .attack
@@ -162,11 +156,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await
                     .is_none()
                 {
-                    return (SessionDeath::Retry, lowered);
+                    return (SessionDeath::Retry, receipt);
                 }
             }
         }
-        (settled, lowered)
+        (settled, receipt)
     }
 
     /// DEATH-RESTART-SAFETY-1 (#2004 Codex P1 4248558737): resolve the session's current fences
@@ -386,10 +380,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return false;
         }
+        let Some(state) = states.get_mut(&runtime, actor, admitted.game_session_id) else {
+            return false;
+        };
+        state.facts.level = committed.level_after;
         if let Some(build) = committed.build_loss {
-            let Some(state) = states.get_mut(&runtime, actor, admitted.game_session_id) else {
-                return false;
-            };
             state.rebase_after_death(&build.after);
         }
         // No await follows the atomic native respawn. The caller immediately
@@ -430,15 +425,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Some(death) if *settled != Some(death) => {
                 // A subsequent release call keeps the fence but not `settled`. Resolve
                 // its receipt before death-flush prechecks that may now be fenced out.
-                let (outcome, lowered) = match self
+                let (outcome, receipt) = match self
                     .root
                     .reconcile_character_death(self.character, death.occurrence)
                     .await
                 {
-                    Ok(Some(committed)) => (
-                        SessionDeath::Durable,
-                        committed.build_loss.map(|loss| loss.after),
-                    ),
+                    Ok(Some(committed)) => (SessionDeath::Durable, Some(committed)),
                     Ok(None) => self.settle_death(actor, session, death, true).await,
                     Err(error) => {
                         operator_event(&format!("player_death_reconcile_failed reason={error}"));
@@ -451,11 +443,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         // from the death's post-loss build, as a respawn would rebase it, so the
                         // release's own training save and a resumed epoch never submit the
                         // pre-death build.
-                        if let Some(after) = lowered {
+                        if let Some(build) = receipt.and_then(|committed| committed.build_loss) {
                             let runtime = self.runtime.lock().await;
                             let mut states = self.states.spell_states.lock().await;
                             if let Some(state) = states.get_mut(&runtime, actor, session) {
-                                state.rebase_after_death(&after);
+                                state.rebase_after_death(&build.after);
                             }
                         }
                         *settled = Some(death);
