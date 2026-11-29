@@ -31,6 +31,7 @@ const WAND: u32 = 3074;
 const ROD: u32 = 3066;
 const WAND_MANA: u32 = 2;
 const ROD_MANA: u32 = 1;
+const PURCHASE_APPROACH_STEPS: usize = 8;
 
 // These packet callers use the local signer in world::connect_character.
 // Gameplay checks can still run, but no packet can attest to the Platform issuer.
@@ -305,15 +306,17 @@ pub(super) async fn approach_rat(
     walk_ranged_route(client, world, &path).await
 }
 
-async fn buy(
-    client: &mut DevClientSession,
+struct PurchaseApproach<'a> {
+    seller: &'a oteryn_world_bundle::npc::Npc,
+    path: Vec<StepDirection>,
+}
+
+fn purchase_approach<'a>(
     world: &BundleWorld,
-    npcs: &oteryn_world_bundle::npc::Table,
+    npcs: &'a oteryn_world_bundle::npc::Table,
+    here: TilePos,
     id: u32,
-    quantity: u32,
-) -> TestResult<u64> {
-    use oteryn_dev_client::client_runtime::npc_shop;
-    let key = reference(id)?;
+) -> TestResult<PurchaseApproach<'a>> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let catalog: serde_json::Value = serde_json::from_slice(&std::fs::read(
         root.join("content/services/trade/trade-00000-00323.json"),
@@ -336,7 +339,6 @@ async fn buy(
                 })?
         })
         .collect();
-    let here = tile(client.world_spatial().actor_position)?;
     let (seller, path) = npcs
         .npcs
         .iter()
@@ -358,6 +360,28 @@ async fn buy(
         })
         .min_by_key(|(_, p)| p.len())
         .ok_or_else(|| format!("reachable-seller-absent:item={id}"))?;
+    Ok(PurchaseApproach { seller, path })
+}
+
+async fn buy(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    npcs: &oteryn_world_bundle::npc::Table,
+    id: u32,
+    quantity: u32,
+    prepared: Option<PurchaseApproach<'_>>,
+) -> TestResult<u64> {
+    use oteryn_dev_client::client_runtime::npc_shop;
+    let key = reference(id)?;
+    let PurchaseApproach { seller, path } = match prepared {
+        Some(approach) => approach,
+        None => purchase_approach(
+            world,
+            npcs,
+            tile(client.world_spatial().actor_position)?,
+            id,
+        )?,
+    };
     walk_ranged_route(client, world, &path).await?;
     let player = client.world_spatial().actor_position;
     let actor = client
@@ -750,17 +774,66 @@ pub(super) async fn stop(client: &mut DevClientSession) -> TestResult {
     }
 }
 
-async fn prepare_ranged_character(
+// Initial fixture placement only. The suffix keeps the original destination and
+// the row still walks its final approach before greeting the same merchant.
+async fn place_purchase_fixture(
+    clients: &SeamClients<'_>,
+    before: TilePos,
+    at: TilePos,
+    approach: &PurchaseApproach<'_>,
+) -> TestResult {
+    wait_character_released(clients, 0).await?;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let updated = sqlx::query(
+        "UPDATE game_character_last_positions
+         SET tile_x=$1, tile_y=$2, tile_floor=$3, write_sequence=write_sequence+1
+         WHERE character_id=encode($4,'hex')::uuid AND world_id=encode($5,'hex')::uuid
+           AND tile_x=$6 AND tile_y=$7 AND tile_floor=$8",
+    )
+    .bind(i32::from(at.x))
+    .bind(i32::from(at.y))
+    .bind(-i16::from(at.floor))
+    .bind(clients.characters[0].as_slice())
+    .bind(clients.world.as_slice())
+    .bind(i32::from(before.x))
+    .bind(i32::from(before.y))
+    .bind(-i16::from(before.floor))
+    .execute(&mut db)
+    .await?;
+    if updated.rows_affected() != 1 {
+        return Err("C02 purchase fixture needs the exact released position".into());
+    }
+    evidence(&format!(
+        "FIXTURE_PLACEMENT row=C02.full purpose=initial-purchase seller={} from={before:?} tile={at:?} remaining_steps={}",
+        approach.seller.key,
+        approach.path.len(),
+    ));
+    Ok(())
+}
+
+async fn prepare_ranged_character<'a>(
     clients: &SeamClients<'_>,
     profile: &'static str,
     vocation: &str,
     platinum: u32,
     tag: u8,
-) -> TestResult<DevClientSession> {
+    first_purchase: (&BundleWorld, &'a oteryn_world_bundle::npc::Table, u32),
+) -> TestResult<(DevClientSession, PurchaseApproach<'a>)> {
     if !requires_platform_grant(&clients.accounts[0]) {
         return Err(PLATFORM_ADMISSION_GAP.into());
     }
     let mut client = connect_character(clients, tag, 0).await?;
+    let (world, npcs, id) = first_purchase;
+    let origin = tile(client.world_spatial().actor_position)?;
+    let mut approach = purchase_approach(world, npcs, origin, id)?;
+    let prefix_steps = approach.path.len().saturating_sub(PURCHASE_APPROACH_STEPS);
+    let fixture_tile = approach
+        .path
+        .drain(..prefix_steps)
+        .try_fold(origin, |at, direction| {
+            destination(world, at, direction)
+                .ok_or("C02 merchant route prefix has no compiled landing")
+        })?;
     let old_session = client.join_snapshot().game_session_id;
     request_fixture_control(
         uuid_text(old_session.as_bytes()),
@@ -771,11 +844,15 @@ async fn prepare_ranged_character(
     character_prep::grant_item(&client, 3035, platinum).await?;
     logout(&mut client).await?;
     drop(client);
+    if fixture_tile != origin {
+        place_purchase_fixture(clients, origin, fixture_tile, &approach).await?;
+    }
     let mut fresh = connect_character(clients, tag, 0).await?;
     let stats = general_stats(&mut fresh).await?;
     let vitals = fresh.actor_vitals().ok_or("seeded ranged vitals absent")?;
     let experience = crate::qualification_spell_character::source_experience(8)?;
     if fresh.join_snapshot().game_session_id == old_session
+        || tile(fresh.world_spatial().actor_position)? != fixture_tile
         || stats.last().copied()
             != oteryn_protocol_oteryn::cyclopedia_character::vocation_id(vocation)
         || stats.get(1..9) != Some(experience.to_le_bytes().as_slice())
@@ -791,7 +868,7 @@ async fn prepare_ranged_character(
     evidence(&format!(
         "C02_PREPARED vocation={vocation} level=8 xp={experience} max_health=185 max_mana=90 platinum={platinum}"
     ));
-    Ok(fresh)
+    Ok((fresh, approach))
 }
 
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
@@ -816,14 +893,29 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     )
     .await?;
     let sorcerer_clients = sorcerer.clients(clients);
-    let mut client =
-        prepare_ranged_character(&sorcerer_clients, "c02-sorcerer", "sorcerer", 10, 0xc2).await?;
+    let (mut client, bow_approach) = prepare_ranged_character(
+        &sorcerer_clients,
+        "c02-sorcerer",
+        "sorcerer",
+        10,
+        0xc2,
+        (world, &metadata.npcs, BOW),
+    )
+    .await?;
+    let mut bow_approach = Some(bow_approach);
     let mut purchase_sequences = Vec::new();
     for (id, n) in [(BOW, 1), (ARROW, 10), (WAND, 1)] {
         purchase_sequences.push(
-            buy(&mut client, world, &metadata.npcs, id, n)
-                .await
-                .map_err(|error| format!("purchase-item-{id}: {error}"))?,
+            buy(
+                &mut client,
+                world,
+                &metadata.npcs,
+                id,
+                n,
+                bow_approach.take(),
+            )
+            .await
+            .map_err(|error| format!("purchase-item-{id}: {error}"))?,
         );
     }
     row.pass(1, purchase_sequences);
@@ -917,10 +1009,25 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     )
     .await?;
     let druid_clients = druid.clients(clients);
-    let mut client =
-        prepare_ranged_character(&druid_clients, "c02-druid", "druid", 5, 0xc4).await?;
+    let (mut client, rod_approach) = prepare_ranged_character(
+        &druid_clients,
+        "c02-druid",
+        "druid",
+        5,
+        0xc4,
+        (world, &metadata.npcs, ROD),
+    )
+    .await?;
     require_eligible_druid(&mut client).await?;
-    buy(&mut client, world, &metadata.npcs, ROD, 1).await?;
+    buy(
+        &mut client,
+        world,
+        &metadata.npcs,
+        ROD,
+        1,
+        Some(rod_approach),
+    )
+    .await?;
     equip(&mut client, rod, EquipmentSlot::RightHand)
         .await
         .map_err(|error| {

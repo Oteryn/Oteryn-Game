@@ -1,7 +1,7 @@
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
-use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use super::fixture::{Harness, debug, id, run};
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 
 use super::{TestResult, prepare_current_session};
 
@@ -145,6 +145,7 @@ pub(super) fn analyser_scenario() -> TestResult {
         (None, None, None),
         true,
         None,
+        false,
     )
 }
 
@@ -159,6 +160,7 @@ pub(super) fn dwarf_letter_scenario(creature: &str) -> TestResult {
         (None, None, None),
         false,
         Some(creature),
+        false,
     )
 }
 
@@ -197,7 +199,16 @@ fn scenario_with_rat_decay(drag: bool, successor: bool) -> TestResult {
 
 pub(super) fn scenario_with_blocked_bounty_read() -> TestResult {
     scenario_with_creature_observed(
-        None, false, None, false, false, false, (None, None, None), false, true,
+        None,
+        false,
+        None,
+        false,
+        false,
+        false,
+        (None, None, None),
+        false,
+        None,
+        true,
     )
 }
 
@@ -219,7 +230,11 @@ fn scenario_with_creature_observed(
 ) -> TestResult {
     let rat_bundle = matches!(decay_check, Some(CorpseDecayCheck::RatTransform { .. }));
     let in_fixture_frame = |position: MovementLocalPosition| MovementLocalPosition {
-        floor: if rat_bundle { -position.floor } else { position.floor },
+        floor: if rat_bundle {
+            -position.floor
+        } else {
+            position.floor
+        },
         ..position
     };
     let open_player = in_fixture_frame(OPEN_PLAYER);
@@ -264,7 +279,8 @@ fn scenario_with_creature_observed(
             let map = crate::map::spell_tiles::tests::movement_arena::world();
             entry_room
                 .bundle_view(
-                    map.movement_cells(entry_room.movement_cells()).map_err(debug)?,
+                    map.movement_cells(entry_room.movement_cells())
+                        .map_err(debug)?,
                     map.frame_binding_digest(world),
                     map.map_revision_digest(),
                     crate::content::NativeEntryStart {
@@ -1186,7 +1202,15 @@ fn scenario_with_creature_observed(
         // ARCH-PROGRESSION-SOURCE-0 §1.5: the session's progression binding, formed by the
         // production admission step from the Character root's stored revisions.
         owner.admit_progression_session(&mut admitted).await;
-        if letter_creature.is_some() || matches!(decay_check, Some(CorpseDecayCheck::RatTransform { successor: true, .. })) {
+        if letter_creature.is_some()
+            || matches!(
+                decay_check,
+                Some(CorpseDecayCheck::RatTransform {
+                    successor: true,
+                    ..
+                })
+            )
+        {
             super::item_look_fixtures::seed_main_backpack(&harness, &[]).await?;
         }
         if analyser {
@@ -1236,7 +1260,11 @@ fn scenario_with_creature_observed(
             let mut dead = false;
             for _ in 0..30 {
                 assert!(owner.tick_combat(actor, session).await.is_some());
-                let health = owner.runtime.lock().await.live_creature_health(target_actor);
+                let health = owner
+                    .runtime
+                    .lock()
+                    .await
+                    .live_creature_health(target_actor);
                 damaged |= health.is_some_and(|hp| Some(hp) < initial_health);
                 dead = health.is_none();
                 if dead {
@@ -1245,7 +1273,10 @@ fn scenario_with_creature_observed(
                 owner.clock_origin = owner.clock_origin.checked_sub(PASS).ok_or("clock origin")?;
             }
             blocker.rollback().await?;
-            assert!(damaged, "accepted attack dealt no damage during 90 seconds of owner time");
+            assert!(
+                damaged,
+                "accepted attack dealt no damage during 90 seconds of owner time"
+            );
             assert!(dead, "target remained alive after 90 seconds of owner time");
             // Settlement also uses this table. Recover any holder retired by its
             // own timeout before testing that the queued death mints a corpse.
@@ -1387,7 +1418,9 @@ fn scenario_with_creature_observed(
             if let Some(creature) = letter_creature {
                 let runtime = owner.runtime.lock().await;
                 if runtime.visible_entities().creatures.is_empty() {
-                    return Err(format!("{creature}: lethal auto-attack queued no Letter reward").into());
+                    return Err(
+                        format!("{creature}: lethal auto-attack queued no Letter reward").into(),
+                    );
                 }
             }
             swings += 1;
@@ -1473,7 +1506,11 @@ fn scenario_with_creature_observed(
                 &mut table,
                 event_rates.loot,
             );
-            super::scheduled_event_rates_fixtures::expected(&mut table, &row.loot_table, event_rates.loot);
+            super::scheduled_event_rates_fixtures::expected(
+                &mut table,
+                &row.loot_table,
+                event_rates.loot,
+            );
             let raised = table != row.loot_table;
             assert!(
                 raised,
@@ -1780,15 +1817,18 @@ fn scenario_with_creature_observed(
         };
         let decay = match decay_check.filter(|_| !settle_radiant) {
             Some(CorpseDecayCheck::RatTransform { drag, successor }) => {
-                let (current, _) = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
-                    harness.root.clone(),
-                )
-                .current_session_at(session)
-                .await?;
+                let (current, _) =
+                    crate::durability::fresh_admission::FreshAdmissionStore::from_root(
+                        harness.root.clone(),
+                    )
+                    .current_session_at(session)
+                    .await?;
                 let item_fence = crate::gameplay_transport::item_fence_of(current)
                     .ok_or("Rat floor move item fence")?;
                 super::corpse_decay_fixtures::qualify_first_transform(
-                    &mut owner, &harness, actor,
+                    &mut owner,
+                    &harness,
+                    actor,
                     crate::gameplay_transport::connection::UseCommand {
                         game_session_id: session,
                         command_id: 1000,
@@ -1796,7 +1836,8 @@ fn scenario_with_creature_observed(
                     },
                     if drag { Some(open_player) } else { None },
                     successor,
-                ).await
+                )
+                .await
             }
             Some(CorpseDecayCheck::Retirement(reconcile)) => {
                 super::corpse_decay_fixtures::qualify(&mut owner, &harness, children, reconcile)
