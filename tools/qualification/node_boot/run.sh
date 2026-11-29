@@ -222,6 +222,10 @@ if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 ]]; then
   ancestor="$work_parent"
   while :; do
     owner="$(stat -c %u -- "$ancestor")" || blocked unprivileged_work_ancestor_not_owned
+    if [[ "$ancestor" == / && "$owner" == 65534 && ! -w / ]] &&
+      awk -v uid="$EUID" '$1 == uid && $2 == 0 && $3 == 1 { mapped = 1 } END { exit !mapped }' /proc/self/uid_map; then
+      break
+    fi
     [[ "$owner" == 0 || "$owner" == "$EUID" ]] || blocked unprivileged_work_ancestor_not_owned
     [[ "$ancestor" != / ]] || break
     ancestor="${ancestor%/*}"
