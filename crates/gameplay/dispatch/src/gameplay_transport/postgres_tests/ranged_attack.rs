@@ -2,6 +2,7 @@
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 use super::fixture::{Harness, debug, id, run};
 use super::{TestResult, prepare_current_session};
+use crate::gameplay_transport::attack::ranged::{ShotPausePoint, pause_shot_for};
 use crate::content::{ProjectV2RangedElement, ProjectV2RangedWeapon};
 use crate::foundation::{
     ChannelId, ChannelRuntimeV1, GameSessionId, MovementLocalPosition, NodeId, WorldId,
@@ -192,12 +193,51 @@ fn due_ranged_shot_leaves_positions_available_during_session_read() -> TestResul
     })
 }
 
+#[test]
+fn due_ranged_shot_lands_after_target_clear_and_stance_change() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("ranged-accepted-shot", || {
+        ranged_scenario(
+            3350, 1, true, 100, false, false, None, (3447, false),
+            Some(AmmunitionCheck::AcceptedShot),
+        )
+    })
+}
+
+#[test]
+fn due_ranged_shot_preserves_live_soul_window_for_bow_and_wand() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("ranged-live-caster", || {
+        for (weapon, ammo) in [(3350, true), (25760, false)] {
+            ranged_scenario(
+                weapon, 3, ammo, 100, false, false, None, (3447, false),
+                Some(AmmunitionCheck::LiveCaster),
+            )?;
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn due_ranged_shot_leaves_positions_available_when_reacquiring_spell_state() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("ranged-reacquisition", || {
+        for point in [ShotPausePoint::Prepared, ShotPausePoint::Committed] {
+            ranged_scenario(
+                3350, 3, true, 100, false, false, None, (3447, false),
+                Some(AmmunitionCheck::BusyReturningShot(point)),
+            )?;
+        }
+        Ok(())
+    })
+}
+
 #[derive(Clone, Copy)]
 enum AmmunitionCheck {
     Spend(u32, Option<u8>),
     LevelUp,
     BusySpellState,
     BusyShotRead,
+    AcceptedShot,
+    LiveCaster,
+    BusyReturningShot(ShotPausePoint),
 }
 
 #[test]
@@ -243,7 +283,7 @@ fn ranged_scenario(
     let scripted = matches!(projectile, 3448 | 3449 | 35901);
     let level = match ammunition_check {
         Some(AmmunitionCheck::Spend(level, _)) => level,
-        Some(AmmunitionCheck::LevelUp | AmmunitionCheck::BusySpellState | AmmunitionCheck::BusyShotRead) => 149,
+        Some(_) => 149,
         None if scripted => 150,
         None => crate::gameplay_transport::actor_spell::tests::FACTS.level,
     };
@@ -640,6 +680,9 @@ fn ranged_scenario(
             let mut states = owner.states.spell_states.lock().await;
             let state = states.get_mut(&runtime, actor, session).ok_or("player")?;
             state.restore_saved_vitals(1000, mana);
+            if matches!(ammunition_check, Some(AmmunitionCheck::LiveCaster)) {
+                state.apply_owner_promotion_transition(true, true, Some(u64::MAX)).map_err(debug)?;
+            }
             let build = crate::durability::character_build::DurableBuildState::new(
                 vocation,
                 (0, 0),
@@ -805,9 +848,7 @@ fn ranged_scenario(
                 AmmunitionCheck::BusyShotRead => {
                     let (entered, reading) = tokio::sync::oneshot::channel();
                     let (resume, paused) = tokio::sync::oneshot::channel();
-                    crate::gameplay_transport::attack::ranged::pause_shot_read_for(
-                        session, entered, paused,
-                    );
+                    pause_shot_for(ShotPausePoint::Read, session, entered, paused);
                     owner.refresh_attack_weapon_at(actor, session, now).await;
                     let observe = async {
                         tokio::time::timeout(PASS, reading).await??;
@@ -838,6 +879,95 @@ fn ranged_scenario(
                         "a shot staged at the old level cannot consume a projectile"
                     );
                     Some(71)
+                }
+                AmmunitionCheck::AcceptedShot
+                | AmmunitionCheck::LiveCaster
+                | AmmunitionCheck::BusyReturningShot(_) => {
+                    use crate::spell::soul_window::SoulWindowChange;
+                    use oteryn_protocol_oteryn::attack::{FightModes, FightMode};
+                    use std::task::Poll;
+
+                    let point = match check {
+                        AmmunitionCheck::AcceptedShot => ShotPausePoint::Committed,
+                        AmmunitionCheck::LiveCaster => ShotPausePoint::Read,
+                        AmmunitionCheck::BusyReturningShot(point) => point,
+                        _ => return Err("unexpected shot check".into()),
+                    };
+                    let (entered, arrived) = tokio::sync::oneshot::channel();
+                    let (resume, paused) = tokio::sync::oneshot::channel();
+                    pause_shot_for(point, session, entered, paused);
+                    owner.refresh_attack_weapon_at(actor, session, now).await;
+                    let mut shot = Box::pin(owner.drain_auto_attacks_at(now));
+                    let target = runtime.lock().await.visible_entities().creatures[0].actor;
+                    let initial = runtime.lock().await.companion_snapshot(target).map_err(debug)?.health;
+                    tokio::select! {
+                        result = tokio::time::timeout(PASS, arrived) => result??,
+                        () = &mut shot => return Err("shot completed before pause".into()),
+                    }
+                    match check {
+                        AmmunitionCheck::AcceptedShot => {
+                            use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+                            use oteryn_protocol_oteryn::world_spatial::StepDirection;
+
+                            assert!(owner.turn_actor(actor, session, StepDirection::East).await);
+                            assert_eq!(
+                                owner.set_fight_modes(actor, session, FightModes {
+                                    fight_mode: FightMode::Defensive,
+                                    ..FightModes::DEFAULT
+                                }).await,
+                                AttackIntentDisposition::Ok
+                            );
+                            assert_eq!(
+                                owner.select_attack_target(actor, session, 2, None).await,
+                                AttackIntentDisposition::Ok
+                            );
+                            resume.send(()).map_err(|_| "shot ended")?;
+                            shot.as_mut().await;
+                            assert!(
+                                runtime.lock().await.companion_snapshot_including_dead(target).map_err(debug)?.health < initial,
+                                "the paid shot still lands after later combat intent"
+                            );
+                        }
+                        AmmunitionCheck::LiveCaster => {
+                            let window = {
+                                let runtime = runtime.lock().await;
+                                let mut states = owner.states.spell_states.lock().await;
+                                let state = states.get_mut(&runtime, actor, session).ok_or("caster")?;
+                                state.change_soul_window(SoulWindowChange::Open { seconds: 240, promoted: false }, now.get());
+                                state.soul_window().ok_or("soul window did not open")?
+                            };
+                            resume.send(()).map_err(|_| "shot ended")?;
+                            shot.as_mut().await;
+                            let runtime = runtime.lock().await;
+                            let states = owner.states.spell_states.lock().await;
+                            let caster = states.get(&runtime, actor, session).ok_or("caster")?;
+                            assert_eq!(caster.soul_window(), Some(window));
+                            if !ammo {
+                                assert!(caster.vitals().mana < mana, "the wand still pays mana");
+                            }
+                        }
+                        AmmunitionCheck::BusyReturningShot(_) => {
+                            let states = owner.states.spell_states.lock().await;
+                            resume.send(()).map_err(|_| "shot ended")?;
+                            std::future::poll_fn(|cx| {
+                                assert!(shot.as_mut().poll(cx).is_pending());
+                                let mut position = std::pin::pin!(owner.observe_actor_position(actor));
+                                assert!(matches!(position.as_mut().poll(cx), Poll::Ready(Some(_))));
+                                Poll::Ready(())
+                            }).await;
+                            drop(states);
+                            shot.as_mut().await;
+                        }
+                        _ => return Err("unexpected shot check".into()),
+                    }
+                    drop(shot);
+                    if ammo {
+                        assert_eq!(ammunition_quantity(&harness, 71).await?, i64::from(initial_ammo - 1));
+                    }
+                    drop(owner);
+                    drop(authority);
+                    drop(seal);
+                    return harness.cleanup().await;
                 }
                 AmmunitionCheck::BusySpellState => {
                     use std::task::Poll;

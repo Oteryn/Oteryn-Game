@@ -34,6 +34,9 @@ pub(super) mod player_block;
 pub(in crate::gameplay_transport) mod ranged;
 mod shared_experience;
 pub(super) mod skill_training;
+#[cfg(test)]
+#[path = "attack/sql_observation_test.rs"]
+pub(super) mod sql_observation_test;
 
 use crate::foundation::encode_state_delta;
 #[cfg(test)]

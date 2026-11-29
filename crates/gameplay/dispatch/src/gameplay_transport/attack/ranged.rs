@@ -756,7 +756,8 @@ pub(in crate::gameplay_transport) struct PendingShot {
     pub(super) fence: CurrentCharacterItemFence,
     pub(super) reservation: Option<std::sync::Arc<()>>,
     before: PlayerSpellState,
-    paid: PlayerSpellState,
+    mana: u32,
+    at: u64,
     request: SpellItemTransactionRequest,
     impact: ShotImpact,
 }
@@ -771,6 +772,8 @@ struct ShotReadPause {
 #[cfg(test)]
 thread_local! {
     static PAUSE_SHOT_READ: std::cell::RefCell<Option<ShotReadPause>> = const { std::cell::RefCell::new(None) };
+    static PAUSE_SHOT_PREPARED: std::cell::RefCell<Option<ShotReadPause>> = const { std::cell::RefCell::new(None) };
+    static PAUSE_SHOT_COMMITTED: std::cell::RefCell<Option<ShotReadPause>> = const { std::cell::RefCell::new(None) };
     static LOSE_SHOT_ACK: std::cell::Cell<Option<GameSessionId>> = const { std::cell::Cell::new(None) };
 }
 
@@ -780,12 +783,46 @@ pub(in crate::gameplay_transport) fn lose_shot_ack_for(session: GameSessionId) {
 }
 
 #[cfg(test)]
-pub(in crate::gameplay_transport) fn pause_shot_read_for(
+#[derive(Clone, Copy)]
+pub(in crate::gameplay_transport) enum ShotPausePoint {
+    Read,
+    Prepared,
+    Committed,
+}
+
+#[cfg(test)]
+async fn pause_shot_at(
+    slot: &'static std::thread::LocalKey<std::cell::RefCell<Option<ShotReadPause>>>,
+    session: GameSessionId,
+) {
+    if let Some(ShotReadPause {
+        entered, resume, ..
+    }) = slot.with(|pause| {
+        let mut pause = pause.borrow_mut();
+        if pause.as_ref().is_some_and(|pause| pause.session == session) {
+            pause.take()
+        } else {
+            None
+        }
+    }) {
+        let _ = entered.send(());
+        let _ = resume.await;
+    }
+}
+
+#[cfg(test)]
+pub(in crate::gameplay_transport) fn pause_shot_for(
+    point: ShotPausePoint,
     session: GameSessionId,
     entered: tokio::sync::oneshot::Sender<()>,
     resume: tokio::sync::oneshot::Receiver<()>,
 ) {
-    PAUSE_SHOT_READ.with(|pause| {
+    let slot = match point {
+        ShotPausePoint::Read => &PAUSE_SHOT_READ,
+        ShotPausePoint::Prepared => &PAUSE_SHOT_PREPARED,
+        ShotPausePoint::Committed => &PAUSE_SHOT_COMMITTED,
+    };
+    slot.with(|pause| {
         *pause.borrow_mut() = Some(ShotReadPause {
             session,
             entered,
@@ -795,12 +832,31 @@ pub(in crate::gameplay_transport) fn pause_shot_read_for(
 }
 
 impl PendingShot {
+    pub(super) fn area_includes(&self, actor: ExactActorRef) -> bool {
+        matches!(&self.impact, ShotImpact::Area(targets) if targets.contains(&actor))
+    }
+
     pub(super) fn open_window(self, permit: &mut SpellLanePermit) -> SpellCommitWindow<'_, Self> {
         permit.open_commit_window(self, park)
     }
 
     pub(super) fn has_item_cost(&self) -> bool {
         !self.request.operations.is_empty()
+    }
+
+    // Only the shot cost is installed. The live successor keeps soul windows,
+    // training checkpoints, and other state owned independently of this shot.
+    pub(super) fn payment_successor(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+    ) -> Option<PlayerSpellState> {
+        if !self.caster_current(runtime, states) {
+            return None;
+        }
+        let current = states.get(runtime, self.actor, self.session)?;
+        let paid = current.after_weapon_shot(self.mana, self.at)?;
+        (cost_binding(current, &paid) == self.request.cost).then_some(paid)
     }
 
     fn caster_current(&self, runtime: &ChannelRuntimeV1, states: &ChannelSpellStates) -> bool {
@@ -852,24 +908,12 @@ impl StagedShot {
         fence: CurrentCharacterItemFence,
     ) -> bool {
         self.map.current_for(room, runtime, objects)
+            && fence.game_session_id == entry.session
+            && self.impact_current(runtime, states, room, entry.actor, selected.target, fence)
             && entry
                 .weapon
                 .as_ref()
                 .is_some_and(|weapon| weapon.matches_level(self.before.character_facts().level))
-            && fence.game_session_id == entry.session
-            && states.current_cooldown_transport(
-                entry.actor,
-                entry.session,
-                fence.connection_generation.get(),
-            )
-            && runtime.binding().runtime_scope() == fence.runtime_scope
-            && runtime.binding().scope_generation() == fence.scope_ownership_generation
-            && runtime
-                .bound_attacker_lease(entry.actor, selected.swing.lineage.game_session_id())
-                .is_ok_and(|lease| {
-                    lease.character_id().as_bytes() == fence.character_id.as_bytes()
-                        && lease.generation() == fence.character_lease_generation
-                })
             && states
                 .get(runtime, entry.actor, entry.session)
                 .is_some_and(|state| {
@@ -877,8 +921,6 @@ impl StagedShot {
                         && state.vitals() == self.before.vitals()
                         && state.character_facts().level == self.before.character_facts().level
                 })
-            && runtime.read_actor_position(entry.actor) == Ok(self.from)
-            && runtime.read_actor_position(selected.target) == Ok(self.to)
             && self.area.is_none_or(|(arrow, _)| {
                 self.candidates
                     == area_candidates(
@@ -890,6 +932,65 @@ impl StagedShot {
                         selected.swing.at,
                     )
             })
+    }
+
+    pub(super) fn impact_current(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+        room: &QualifiedNativeEntryRoom,
+        actor: ExactActorRef,
+        target: ExactActorRef,
+        fence: CurrentCharacterItemFence,
+    ) -> bool {
+        let same_tile = |actor, expected: MovementPositionSnapshot| {
+            runtime.read_actor_position(actor).is_ok_and(|current| {
+                current.context() == expected.context()
+                    && current.position() == expected.position()
+                    && current.last_translation_revision() == expected.last_translation_revision()
+            })
+        };
+        runtime.owner_fence().is_ok()
+            && runtime.content_pin().server_artifact_digest()
+                == room.movement_cells().scope().generation_digest
+            && states.current_cooldown_transport(
+                actor,
+                fence.game_session_id,
+                fence.connection_generation.get(),
+            )
+            && runtime.binding().runtime_scope() == fence.runtime_scope
+            && runtime.binding().scope_generation() == fence.scope_ownership_generation
+            && runtime
+                .bound_attacker_lease(actor, fence.game_session_id)
+                .is_ok_and(|lease| {
+                    lease.character_id().as_bytes() == fence.character_id.as_bytes()
+                        && lease.generation() == fence.character_lease_generation
+                })
+            && same_tile(actor, self.from)
+            && same_tile(target, self.to)
+            && (runtime.contains_live_creature(target)
+                || runtime
+                    .present_player_lease(target)
+                    .is_ok_and(|(session, _)| {
+                        !states.is_dead(target)
+                            && states
+                                .get(runtime, target, session)
+                                .is_some_and(|state| state.vitals().health > 0)
+                    }))
+    }
+
+    pub(super) fn area_targets(&self) -> impl Iterator<Item = ExactActorRef> + '_ {
+        self.candidates.iter().map(|(actor, _)| *actor)
+    }
+
+    pub(super) fn retain_area_targets(&self, runtime: &ChannelRuntimeV1, impact: &mut ShotImpact) {
+        if let ShotImpact::Area(targets) = impact {
+            targets.retain(|actor| {
+                runtime
+                    .read_actor_position(*actor)
+                    .is_ok_and(|current| self.candidates.contains(&(*actor, current.position())))
+            });
+        }
     }
 
     async fn tile(
@@ -969,6 +1070,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await
             .is_ok();
+        #[cfg(test)]
+        if committed {
+            pause_shot_at(&PAUSE_SHOT_COMMITTED, session).await;
+        }
         #[cfg(test)]
         if committed
             && LOSE_SHOT_ACK.with(|fault| {
@@ -1092,19 +1197,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<PendingShot> {
         let ranged = selected.weapon.ranged.as_ref()?;
         #[cfg(test)]
-        if let Some(ShotReadPause {
-            entered, resume, ..
-        }) = PAUSE_SHOT_READ.with(|pause| {
-            let mut pause = pause.borrow_mut();
-            if pause.as_ref().is_some_and(|pause| pause.session == session) {
-                pause.take()
-            } else {
-                None
-            }
-        }) {
-            let _ = entered.send(());
-            let _ = resume.await;
-        }
+        pause_shot_at(&PAUSE_SHOT_READ, session).await;
         let current =
             crate::durability::fresh_admission::FreshAdmissionStore::from_root(self.root.clone())
                 .current_session_at(session)
@@ -1304,6 +1397,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             })
             .await
             .ok()?;
+        #[cfg(test)]
+        pause_shot_at(&PAUSE_SHOT_PREPARED, session).await;
         Some(PendingShot {
             actor,
             session,
@@ -1325,7 +1420,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 direct_companion: None,
             },
             before: staged.before.clone(),
-            paid: staged.paid.clone(),
+            mana: ranged.mana(),
+            at: selected.swing.at.get(),
             reservation: None,
             impact,
         })
@@ -1341,12 +1437,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .analyser
                 .supplies(attempt.actor, attempt.session, &attempt.request.operations);
         }
-        if !attempt.caster_current(runtime, states) {
-            return None;
-        }
+        let paid = attempt.payment_successor(runtime, states)?;
         drop(attempt.reservation.take());
         states
-            .commit(runtime, attempt.actor, attempt.session, attempt.paid)
+            .commit(runtime, attempt.actor, attempt.session, paid)
             .then_some(attempt.impact)
     }
 
@@ -1359,8 +1453,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut window = permit.open_commit_window(attempt, park);
         let a = window.attempt().clone();
         {
-            let runtime = self.runtime.lock().await;
-            let states = self.states.spell_states.lock().await;
+            let (runtime, states, _, _) = self.lock_attack_owners().await;
             if !a.caster_current(&runtime, &states) {
                 window.park();
                 return;
@@ -1441,9 +1534,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return;
         }
         drop(a);
-        let runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
-        let mut attack = self.states.attack.lock().await;
+        let (runtime, mut states, _, mut attack) = self.lock_attack_owners().await;
         let attempt = window.install();
         // Reconciliation installs the payment only. The original swing is never replayed.
         let actor = attempt.actor;

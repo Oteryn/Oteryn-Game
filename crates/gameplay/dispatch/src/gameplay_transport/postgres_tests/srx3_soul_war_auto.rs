@@ -124,6 +124,8 @@ fn srx3_mirror_actual_auto_attack_publishes_current_character_vocation_postgres(
             owner
                 .refresh_attack_weapon(player, admitted.game_session_id)
                 .await;
+            use crate::gameplay_transport::attack::sql_observation_test::{CombatSql, arm, assert_checked};
+            arm(player, &[CombatSql::SoulWar]);
             for _ in 0..16 {
                 owner.clock_origin = owner
                     .clock_origin
@@ -137,6 +139,7 @@ fn srx3_mirror_actual_auto_attack_publishes_current_character_vocation_postgres(
                     break;
                 }
             }
+            assert_checked();
             {
                 let runtime = owner.runtime.lock().await;
                 assert!(

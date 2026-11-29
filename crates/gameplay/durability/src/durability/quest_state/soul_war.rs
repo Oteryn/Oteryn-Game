@@ -19,7 +19,10 @@ use sha2::{Digest, Sha256};
 
 mod current;
 mod entry_clock;
-pub use current::{CurrentSoulWarTaintFacts, read_current_soul_war_taints_in_transaction};
+pub use current::{
+    CurrentSoulWarTaintFacts, SoulWarTaintRead, read_current_soul_war_taints_in_transaction,
+    read_observed_soul_war_taints_in_transaction,
+};
 pub use entry_clock::{
     CurrentSoulWarEntryClock, read_current_entry_clock_for_observation_in_transaction,
     read_current_entry_clock_in_transaction,

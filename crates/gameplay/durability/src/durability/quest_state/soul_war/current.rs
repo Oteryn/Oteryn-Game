@@ -1,5 +1,9 @@
 //! Bounded DATA snapshot for actual source combat callbacks, inside their existing scope read.
 use super::{DurabilityError, DurabilityRoot, SoulWarState};
+use crate::durability::admission_journal::party_target_binding::{
+    CurrentVisibleActorObservation, current_visible_character_for_source_read_in_transaction,
+    observe_current_visible_actor_for_source_read,
+};
 use crate::durability::spell_item_transaction::{SpellItemScopeAuthority, check_scope_transaction};
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use sqlx::{Postgres, Row, Transaction};
@@ -17,9 +21,54 @@ pub struct CurrentSoulWarTaintFacts {
     pub first_taint_at: Option<i64>,
 }
 
+/// Exact live actor data captured under the physical owner before the taint query.
+pub struct SoulWarTaintRead(Vec<(ExactActorRef, GameSessionId, CurrentVisibleActorObservation)>);
+
+impl SoulWarTaintRead {
+    pub fn new(
+        runtime: &ChannelRuntimeV1,
+        actors: &[(ExactActorRef, GameSessionId)],
+    ) -> Result<Self, DurabilityError> {
+        let current = runtime
+            .positioned_melee_census()
+            .map_err(|_| DurabilityError::Unavailable)?;
+        let owned_count = current.len();
+        let current = current
+            .into_iter()
+            .map(|(actor, _, session)| (actor.placement_identity(), (actor, session)))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        let mut identities = std::collections::BTreeSet::new();
+        if current.len() != owned_count
+            || actors.len() > current.len()
+            || actors.iter().any(|(actor, session)| {
+                !identities.insert(actor.placement_identity())
+                    || current.get(&actor.placement_identity()) != Some(&(*actor, Some(*session)))
+            })
+        {
+            return Err(DurabilityError::Unavailable);
+        }
+        actors
+            .iter()
+            .map(|&(actor, session)| {
+                let observed =
+                    observe_current_visible_actor_for_source_read(runtime, actor, session)
+                        .ok_or(DurabilityError::Unavailable)?;
+                Ok((actor, session, observed))
+            })
+            .collect::<Result<Vec<_>, _>>()
+            .map(Self)
+    }
+
+    pub fn current_for(&self, runtime: &ChannelRuntimeV1) -> bool {
+        runtime.owner_fence().is_ok()
+            && self
+                .0
+                .iter()
+                .all(|(_, _, observed)| observed.matches(runtime))
+    }
+}
+
 /// Read the exact current source census through bounded 64-actor work pages.
-/// The enclosing scope transaction and one database clock sample span every
-/// page; paging never clips a physically owned player from the result.
 pub async fn read_current_soul_war_taints_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
     root: &DurabilityRoot,
@@ -29,28 +78,25 @@ pub async fn read_current_soul_war_taints_in_transaction(
 ) -> Result<Vec<CurrentSoulWarTaintFacts>, DurabilityError> {
     if scope.runtime_scope() != runtime.binding().runtime_scope()
         || scope.generation() != runtime.binding().scope_generation().get()
-        || runtime.owner_fence().is_err()
     {
         return Err(DurabilityError::Unavailable);
     }
-    let current = runtime
-        .positioned_melee_census()
-        .map_err(|_| DurabilityError::Unavailable)?;
-    let owned_count = current.len();
-    let current = current
-        .into_iter()
-        .map(|(actor, _, session)| (actor.placement_identity(), (actor, session)))
-        .collect::<std::collections::BTreeMap<_, _>>();
-    let mut identities = std::collections::BTreeSet::new();
-    if current.len() != owned_count
-        || actors.len() > current.len()
-        || actors.iter().any(|(actor, session)| {
-            !identities.insert(actor.placement_identity())
-                || current.get(&actor.placement_identity()) != Some(&(*actor, Some(*session)))
-        })
-    {
+    let read = SoulWarTaintRead::new(runtime, actors)?;
+    let facts = read_observed_soul_war_taints_in_transaction(tx, root, scope, &read).await?;
+    if !read.current_for(runtime) {
         return Err(DurabilityError::Unavailable);
     }
+    Ok(facts)
+}
+
+/// The enclosing scope transaction and one database clock sample span all pages.
+pub async fn read_observed_soul_war_taints_in_transaction(
+    tx: &mut Transaction<'_, Postgres>,
+    root: &DurabilityRoot,
+    scope: &SpellItemScopeAuthority,
+    read: &SoulWarTaintRead,
+) -> Result<Vec<CurrentSoulWarTaintFacts>, DurabilityError> {
+    let actors = &read.0;
     check_scope_transaction(tx, scope)
         .await
         .map_err(|_| DurabilityError::Unavailable)?;
@@ -64,7 +110,7 @@ pub async fn read_current_soul_war_taints_in_transaction(
     let mut facts = Vec::with_capacity(actors.len());
     let mut characters = std::collections::BTreeSet::new();
     for page in actors.chunks(64) {
-        let rows = read_work_page(tx, root, scope, runtime, page, observed).await?;
+        let rows = read_work_page(tx, root, scope, page, observed).await?;
         if rows.iter().any(|row| !characters.insert(row.character)) {
             return Err(DurabilityError::Unavailable);
         }
@@ -73,9 +119,6 @@ pub async fn read_current_soul_war_taints_in_transaction(
     check_scope_transaction(tx, scope)
         .await
         .map_err(|_| DurabilityError::Unavailable)?;
-    runtime
-        .owner_fence()
-        .map_err(|_| DurabilityError::Unavailable)?;
     Ok(facts)
 }
 
@@ -83,41 +126,16 @@ async fn read_work_page(
     tx: &mut Transaction<'_, Postgres>,
     root: &DurabilityRoot,
     scope: &SpellItemScopeAuthority,
-    runtime: &ChannelRuntimeV1,
-    actors: &[(ExactActorRef, GameSessionId)],
+    actors: &[(ExactActorRef, GameSessionId, CurrentVisibleActorObservation)],
     observed_at_seconds: i64,
 ) -> Result<Vec<CurrentSoulWarTaintFacts>, DurabilityError> {
     let refuse = || DurabilityError::Unavailable;
-    if actors.len() > 64
-        || scope.runtime_scope() != runtime.binding().runtime_scope()
-        || scope.generation() != runtime.binding().scope_generation().get()
-        || runtime.owner_fence().is_err()
-    {
-        return Err(refuse());
-    }
-    check_scope_transaction(tx, scope)
-        .await
-        .map_err(|_| refuse())?;
     let mut characters = Vec::with_capacity(actors.len());
-    for (index, &(actor, session)) in actors.iter().enumerate() {
-        if actors[..index].iter().any(|(before, _)| *before == actor) {
-            return Err(refuse());
-        }
-        // The canonical admission journal independently joins the actual physical
-        // actor/session to its live Character lease and current scope membership.
-        use crate::durability::admission_journal::party_target_binding::{
-            current_visible_character_for_source_read_in_transaction,
-            observe_current_visible_actor_for_source_read,
-        };
-        let observed = observe_current_visible_actor_for_source_read(runtime, actor, session)
-            .ok_or_else(refuse)?;
+    for (_, _, observed) in actors {
         let character =
-            current_visible_character_for_source_read_in_transaction(tx, root, scope, &observed)
+            current_visible_character_for_source_read_in_transaction(tx, root, scope, observed)
                 .await?
                 .ok_or_else(refuse)?;
-        if !observed.matches(runtime) {
-            return Err(refuse());
-        }
         if characters.contains(&character) {
             return Err(refuse());
         }
@@ -177,6 +195,5 @@ async fn read_work_page(
     check_scope_transaction(tx, scope)
         .await
         .map_err(|_| refuse())?;
-    runtime.owner_fence().map_err(|_| refuse())?;
     Ok(facts)
 }

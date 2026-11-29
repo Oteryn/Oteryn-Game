@@ -3,6 +3,8 @@
 use super::player_block::PlayerBiteVitals;
 use super::shared_experience::aggressive_monster;
 use super::skill_training::{TrainingDue, swing_block, swing_family, train_hit};
+#[cfg(test)]
+use super::sql_observation_test::{CombatSql, check as check_sql_observer};
 use super::*;
 use super::{charm_combat, equipped_offence};
 use crate::ability::creature_bite::CreatureBiteVitals;
@@ -15,6 +17,7 @@ use crate::foundation::owner_timer::SemanticTimeMicros as OwnerTime;
 use crate::gameplay_transport::actor_spell::ChannelSpellStates;
 use crate::gameplay_transport::connection::AdmissionRefusal;
 use crate::gameplay_transport::kill_reward::KillSettlementQueue;
+use crate::gameplay_transport::pvp_live::PvpLegality;
 use crate::gameplay_transport::task_board::bounty_talisman;
 use crate::spell::cast::{CharacterCastFacts, SwingSkills};
 use crate::spell::combat_execution::actor_atom;
@@ -32,6 +35,7 @@ use oteryn_gameplay_progression::charm_effects::{
     CharmAttackerFacts, CharmEffectOutcome, CharmHitSource, CharmHookEvent,
 };
 use oteryn_gameplay_progression::hit_training::HitBlock;
+use oteryn_protocol_oteryn::pvp_expert::ExpertFightModes;
 use sha2::Digest;
 
 #[derive(Debug, Clone)]
@@ -128,6 +132,13 @@ fn observe_native_attack_health(
     }
 }
 
+type AttackOwners<'a> = (
+    tokio::sync::MutexGuard<'a, ChannelRuntimeV1>,
+    tokio::sync::MutexGuard<'a, ChannelSpellStates>,
+    tokio::sync::MutexGuard<'a, LocalObjectRuntime>,
+    tokio::sync::MutexGuard<'a, ChannelAttackStates>,
+);
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// One owner pass over every held target: at most one swing per attacker (`DEADLINE_STATE`
     /// catch-up), never a backlog.
@@ -141,6 +152,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         now: SemanticTimeMicros,
     ) {
         self.drain_auto_attacks_at_time(Some(now)).await;
+    }
+
+    // Keep the established owner order for the synchronous section. If a
+    // downstream lock is busy, wait for it with every earlier guard released.
+    pub(in crate::gameplay_transport) async fn lock_attack_owners(&self) -> AttackOwners<'_> {
+        loop {
+            let runtime = self.runtime.lock().await;
+            let Ok(states) = self.states.spell_states.try_lock() else {
+                drop(runtime);
+                drop(self.states.spell_states.lock().await);
+                continue;
+            };
+            let Ok(objects) = self.door.try_lock() else {
+                drop(states);
+                drop(runtime);
+                drop(self.door.lock().await);
+                continue;
+            };
+            let Ok(attack) = self.states.attack.try_lock() else {
+                drop(objects);
+                drop(states);
+                drop(runtime);
+                drop(self.states.attack.lock().await);
+                continue;
+            };
+            return (runtime, states, objects, attack);
+        }
     }
 
     async fn drain_auto_attacks_at_time(&self, now: Option<SemanticTimeMicros>) {
@@ -159,8 +197,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // A genuine Cloak hit has a synchronous source Item callback. Prepare
         // its existing map owner before retaining the physical lane for the hit.
         let cloak_target = {
-            let runtime = self.runtime.lock().await;
-            let attack = self.states.attack.lock().await;
+            let (runtime, _, _, attack) = self.lock_attack_owners().await;
             attack
                 .entries
                 .iter()
@@ -214,9 +251,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         drop(retry);
         let now = now.unwrap_or_else(|| self.owner_now());
         let needs_health_names = {
-            let runtime = self.runtime.lock().await;
-            let states = self.states.spell_states.lock().await;
-            let attack = self.states.attack.lock().await;
+            let (runtime, states, _, attack) = self.lock_attack_owners().await;
             let digest = runtime.content_pin().server_artifact_digest();
             let mut required = false;
             for entry in &attack.entries {
@@ -237,7 +272,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
-        let mut runtime = self.runtime.lock().await;
+        let (mut runtime, mut states, mut objects, mut attack) = self.lock_attack_owners().await;
         let health_names_data =
             health_names.and_then(|read| self.seal_native_health_names(&runtime, read).ok());
         let digest = runtime.content_pin().server_artifact_digest();
@@ -247,29 +282,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return;
         }
-        let mut states = self.states.spell_states.lock().await;
-        let mut objects = self.door.lock().await;
-        let mut attack = self.states.attack.lock().await;
         attack.prune(&runtime);
         let root = GameplayDecisionRoot::from_bytes(digest);
         let mut trained = TrainingDue::new();
         if !attack.pending_pvp.is_empty() {
+            drop(attack);
+            drop(objects);
+            drop(states);
+            drop(runtime);
             self.drain_pvp_impacts(
                 &mut pvp_permit,
-                &mut runtime,
-                &mut states,
-                &mut attack,
                 room,
-                &objects,
                 content,
                 (&root, &digest, constants, now),
                 &mut trained,
             )
             .await;
-            drop(attack);
-            drop(objects);
-            drop(states);
-            drop(runtime);
             drop(pvp_permit);
             self.save_trained_levels(trained).await;
             return;
@@ -303,47 +331,89 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             })
             .collect();
         let mut unavailable_source_players = std::collections::BTreeSet::new();
-        if !source_players.is_empty() {
+        if !source_players.is_empty()
+            && crate::gameplay_transport::soul_war_callbacks::qualifies_source(&runtime, content)
+        {
+            use crate::durability::quest_state::soul_war::{
+                SoulWarTaintRead, read_observed_soul_war_taints_in_transaction,
+            };
+            use crate::durability::spell_item_transaction::{
+                assert_spell_item_scope_in_transaction, begin_spell_owner_transaction,
+                check_scope_transaction,
+            };
             let Some(active) = self.active_generation else {
                 return;
             };
-            let read = if let Ok(pass) = self.root.try_issue_semantic_pass() {
-                let mut context = (
-                    self,
-                    &mut *runtime,
-                    &*states,
-                    &pvp_permit,
-                    active,
-                    room,
-                    &source_players,
-                );
-                pass.run_with_context(&mut context,move |holder,deadline,context| Box::pin(async move {
-                use crate::durability::spell_item_transaction::{begin_spell_owner_transaction,assert_spell_item_scope_in_transaction,check_scope_transaction};
-                let (owner,runtime,states,permit,active,room,sources)=context;
-                let mut tx=begin_spell_owner_transaction(holder,deadline).await?;
-                let authority=assert_spell_item_scope_in_transaction(&mut tx,permit,owner.root,owner.character,owner.holder,
-                    runtime.binding().runtime_scope(),runtime.binding().scope_generation().get()).await
-                    .map_err(|_|crate::durability::DurabilityError::Unavailable)?;
-                crate::gameplay_transport::soul_war_callbacks::player_source::publish_auto_sources(
-                    &mut tx,owner.root,&authority,active,room,runtime,states,sources,now.get()).await?;
-                check_scope_transaction(&mut tx,&authority).await.map_err(|_|crate::durability::DurabilityError::Unavailable)?;
-                tx.rollback().await?;
-                Ok(())
-            })).await
+            let actors: Vec<_> = source_players.iter().map(|&(a, s, _)| (a, s)).collect();
+            let read = SoulWarTaintRead::new(&runtime, &actors);
+            let binding = runtime.binding();
+            drop(attack);
+            drop(objects);
+            drop(states);
+            drop(runtime);
+            let facts = if let (Ok(read), Ok(pass)) = (&read, self.root.try_issue_semantic_pass()) {
+                let mut context = (self, &pvp_permit, read);
+                pass.run_with_context(&mut context, move |holder, deadline, context| {
+                    Box::pin(async move {
+                        let (owner, permit, read) = context;
+                        let mut tx = begin_spell_owner_transaction(holder, deadline).await?;
+                        let authority = assert_spell_item_scope_in_transaction(
+                            &mut tx,
+                            permit,
+                            owner.root,
+                            owner.character,
+                            owner.holder,
+                            binding.runtime_scope(),
+                            binding.scope_generation().get(),
+                        )
+                        .await
+                        .map_err(|_| DurabilityError::Unavailable)?;
+                        #[cfg(test)]
+                        check_sql_observer(owner, CombatSql::SoulWar).await;
+                        let facts = read_observed_soul_war_taints_in_transaction(
+                            &mut tx, owner.root, &authority, read,
+                        )
+                        .await?;
+                        check_scope_transaction(&mut tx, &authority)
+                            .await
+                            .map_err(|_| DurabilityError::Unavailable)?;
+                        tx.rollback().await?;
+                        Ok(facts)
+                    })
+                })
+                .await
             } else {
-                Err(crate::durability::DurabilityError::Unavailable)
+                Err(DurabilityError::Unavailable)
             };
-            if read.is_err() {
-                // An unavailable source enrichment refuses its own affected
-                // attackers. It cannot suppress unrelated ordinary combat.
-                unavailable_source_players.extend(
-                    source_players
-                        .iter()
-                        .map(|(actor, _, _)| actor.placement_identity()),
-                );
-            }
+            (runtime, states, objects, attack) = self.lock_attack_owners().await;
             if runtime.owner_fence().is_err() {
                 return;
+            }
+            // Each source must still own the sampled lineage before publishing its data.
+            unavailable_source_players.extend(
+                source_players
+                    .iter()
+                    .map(|(actor, _, _)| actor.placement_identity()),
+            );
+            if let (Ok(read), Ok(facts)) = (read, facts)
+                && read.current_for(&runtime)
+            {
+                for fact in facts {
+                    let Some(&(_, _, lineage)) =
+                        source_players.iter().find(|&&(actor, session, _)| {
+                            actor == fact.actor && session == fact.session
+                        })
+                    else {
+                        continue;
+                    };
+                    if attack.index(fact.actor, fact.session).is_some_and(|index| {
+                        attack.entries[index].state.held_target_lineage().is_some_and(|(_, current)| current == lineage)
+                    }) && crate::gameplay_transport::soul_war_callbacks::player_source::publish_auto_source(
+                        active, room, &mut runtime, &states, fact, lineage, now.get(),
+                    ).is_ok() {
+                        unavailable_source_players.remove(&fact.actor.placement_identity());
+                    }
+                }
             }
         }
         attack.kills.bind_kill_notices(&self.states.server_messages);
@@ -474,72 +544,110 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 selected.skills.shielding =
                     selected.skills.shielding.saturating_add(bonuses.shielding);
             }
-            let pvp_black = if !runtime.contains_live_creature(selected.target) {
-                let legality = self
-                    .pvp_target_legal(
-                        &pvp_permit,
-                        &runtime,
-                        &states,
-                        room,
-                        &objects,
-                        entry.actor,
-                        selected.target,
-                        selected.swing.lineage,
-                        oteryn_protocol_oteryn::pvp_expert::ExpertFightModes {
-                            modes: entry.modes,
-                            expert: entry.expert_mode,
-                        },
-                    )
-                    .await;
-                match legality {
-                    Ok(Some(black)) => Some(black),
-                    Err(DurabilityError::RootUnavailable) => {
-                        entry.state = state_before;
-                        entry.next_ordinal = ordinal_before;
-                        continue;
-                    }
-                    _ => {
-                        entry.clear_target();
-                        continue;
-                    }
-                }
+            let is_ranged = selected.weapon.ranged.is_some();
+            let primary_pvp = !runtime.contains_live_creature(selected.target);
+            let modes = ExpertFightModes {
+                modes: entry.modes,
+                expert: entry.expert_mode,
+            };
+            let staged = if is_ranged {
+                Self::stage_ranged_shot(
+                    &runtime, &states, &objects, room, content, entry, &selected,
+                )
             } else {
                 None
             };
-            let impact = if selected.weapon.ranged.is_some() {
-                let staged = Self::stage_ranged_shot(
-                    &runtime, &states, &objects, room, content, entry, &selected,
-                );
+            let mut targets = if let Some(staged) = &staged {
+                staged.area_targets().collect::<Vec<_>>()
+            } else if !is_ranged
+                && equipped_offence::attacker_offence(&states, &runtime, actor, session).cleave > 0
+            {
+                equipped_offence::cleave_targets(entry, &selected, &runtime, room, now)
+            } else {
+                Vec::new()
+            };
+            targets.retain(|target| {
+                *target != selected.target && !runtime.contains_live_creature(*target)
+            });
+            if primary_pvp {
+                targets.insert(0, selected.target);
+            }
+            let mut pvp_legal = Vec::new();
+            let mut impact = ranged::ShotImpact::Ordinary;
+            if is_ranged || !targets.is_empty() {
                 let state_after = std::mem::replace(&mut entry.state, state_before.clone());
                 let ordinal_after = std::mem::replace(&mut entry.next_ordinal, ordinal_before);
-                let Some(staged) = staged else {
+                if is_ranged && staged.is_none() {
                     continue;
-                };
+                }
                 let epoch = entry.weapon_epoch;
                 let weapon = entry.weapon.clone();
-                let modes = (entry.modes, entry.expert_mode);
+                let reads: Vec<_> = targets
+                    .into_iter()
+                    .map(|target| {
+                        (
+                            target,
+                            PvpLegality::new(
+                                &runtime, &states, room, &objects, actor, session, target, None,
+                            ),
+                        )
+                    })
+                    .collect();
                 drop(attack);
                 drop(objects);
                 drop(states);
                 drop(runtime);
-                let prepared = self
-                    .prepare_ranged_shot(
-                        &pvp_permit,
-                        room,
-                        content,
-                        actor,
-                        session,
-                        &selected,
-                        &staged,
-                    )
-                    .await;
-                runtime = self.runtime.lock().await;
-                states = self.states.spell_states.lock().await;
-                objects = self.door.lock().await;
-                attack = self.states.attack.lock().await;
-                let Some(mut attempt) = prepared else {
-                    continue;
-                };
+                let mut prepared = None;
+                if let Some(staged) = &staged {
+                    prepared = self
+                        .prepare_ranged_shot(
+                            &pvp_permit,
+                            room,
+                            content,
+                            actor,
+                            session,
+                            &selected,
+                            staged,
+                        )
+                        .await;
+                }
+                let mut legality = Vec::new();
+                if !is_ranged || prepared.is_some() {
+                    for (target, read) in &reads {
+                        if is_ranged
+                            && *target != selected.target
+                            && !prepared
+                                .as_ref()
+                                .is_some_and(|shot| shot.area_includes(*target))
+                        {
+                            continue;
+                        }
+                        let result = if let Some(read) = read {
+                            #[cfg(test)]
+                            check_sql_observer(
+                                self,
+                                if *target == selected.target {
+                                    CombatSql::PrimaryPvp
+                                } else {
+                                    CombatSql::SplashPvp
+                                },
+                            )
+                            .await;
+                            self.read_pvp_target_legal(
+                                &pvp_permit,
+                                room,
+                                read,
+                                selected.swing.lineage,
+                                modes,
+                            )
+                            .await
+                        } else {
+                            Ok(None)
+                        };
+                        legality.push((*target, read.as_ref(), result));
+                    }
+                }
+                (runtime, states, objects, attack) = self.lock_attack_owners().await;
                 let Some(index) = attack.index(actor, session) else {
                     continue;
                 };
@@ -548,16 +656,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     || entry.next_ordinal != ordinal_before
                     || entry.weapon_epoch != epoch
                     || entry.weapon != weapon
-                    || (entry.modes, entry.expert_mode) != modes
-                    || !staged.current_for(
-                        &runtime,
-                        &states,
-                        &objects,
-                        room,
-                        entry,
-                        &selected,
-                        attempt.fence,
-                    )
+                    || entry.modes.secure != modes.modes.secure
+                    || entry.expert_mode != modes.expert
                     || select_swing(
                         &mut entry.clone(),
                         &runtime,
@@ -571,83 +671,113 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 {
                     continue;
                 }
+                if let Some(staged) = &staged
+                    && !prepared.as_ref().is_some_and(|shot| {
+                        staged.current_for(
+                            &runtime, &states, &objects, room, entry, &selected, shot.fence,
+                        )
+                    })
+                {
+                    continue;
+                }
+                for (target, read, result) in legality {
+                    if read.is_some_and(|read| !read.current_for(&runtime, &states, room, &objects))
+                    {
+                        continue;
+                    }
+                    match result {
+                        Ok(Some(black)) => {
+                            pvp_legal.push((target, black));
+                        }
+                        Err(DurabilityError::RootUnavailable) => {}
+                        _ if target == selected.target => entry.clear_target(),
+                        _ => {}
+                    }
+                }
+                if primary_pvp
+                    && !pvp_legal
+                        .iter()
+                        .any(|(target, _)| *target == selected.target)
+                {
+                    continue;
+                }
+                if prepared
+                    .as_ref()
+                    .is_some_and(|attempt| attempt.payment_successor(&runtime, &states).is_none())
+                {
+                    continue;
+                }
                 entry.state = state_after.clone();
                 entry.next_ordinal = ordinal_after;
-                if attempt.has_item_cost() {
-                    // Keep the caster's pending cost visible until the receipt is installed
-                    // or the lane releases it, including an unknown commit or cancellation.
-                    let hold = Arc::new(());
-                    states.pending_ranged = Some((actor, session, Arc::downgrade(&hold)));
-                    attempt.reservation = Some(hold);
-                    drop(attack);
-                    drop(objects);
-                    drop(states);
-                    drop(runtime);
-                    let mut window = attempt.open_window(&mut pvp_permit);
-                    let acknowledged = self.commit_ranged_shot(&mut window).await;
-                    let unresolved = !acknowledged && window.commit_called();
-                    let committed = if acknowledged {
-                        Some(window)
-                    } else {
-                        if unresolved {
-                            window.park();
+                if let (Some(mut attempt), Some(staged)) = (prepared, staged) {
+                    impact = if attempt.has_item_cost() {
+                        // Keep the caster's pending cost visible until the receipt is installed
+                        // or the lane releases it, including an unknown commit or cancellation.
+                        let hold = Arc::new(());
+                        states.pending_ranged = Some((actor, session, Arc::downgrade(&hold)));
+                        attempt.reservation = Some(hold);
+                        drop(attack);
+                        drop(objects);
+                        drop(states);
+                        drop(runtime);
+                        let mut window = attempt.open_window(&mut pvp_permit);
+                        let acknowledged = self.commit_ranged_shot(&mut window).await;
+                        let unresolved = !acknowledged && window.commit_called();
+                        let committed = if acknowledged {
+                            Some(window)
                         } else {
-                            window.release();
-                        }
-                        None
-                    };
-                    runtime = self.runtime.lock().await;
-                    states = self.states.spell_states.lock().await;
-                    objects = self.door.lock().await;
-                    attack = self.states.attack.lock().await;
-                    let Some(window) = committed else {
-                        if unresolved {
-                            break;
-                        }
-                        if let Some(index) = attack.index(actor, session) {
-                            let entry = &mut attack.entries[index];
-                            if entry.state == state_after && entry.next_ordinal == ordinal_after {
-                                entry.state = state_before;
-                                entry.next_ordinal = ordinal_before;
+                            if unresolved {
+                                window.park();
+                            } else {
+                                window.release();
                             }
-                        }
-                        continue;
+                            None
+                        };
+                        (runtime, states, objects, attack) = self.lock_attack_owners().await;
+                        let Some(window) = committed else {
+                            if unresolved {
+                                break;
+                            }
+                            if let Some(index) = attack.index(actor, session) {
+                                let entry = &mut attack.entries[index];
+                                if entry.state == state_after && entry.next_ordinal == ordinal_after
+                                {
+                                    entry.state = state_before;
+                                    entry.next_ordinal = ordinal_before;
+                                }
+                            }
+                            continue;
+                        };
+                        // The debit commits the accepted shot. A later target clear or
+                        // legacy stance change only affects future swings.
+                        let current = staged.impact_current(
+                            &runtime,
+                            &states,
+                            room,
+                            actor,
+                            selected.target,
+                            window.attempt().fence,
+                        );
+                        let attempt = window.install();
+                        let impact = Self::install_ranged_payment(&runtime, &mut states, attempt);
+                        attack.forget_weapon(actor, session);
+                        let Some(mut impact) = impact.filter(|_| current) else {
+                            continue;
+                        };
+                        staged.retain_area_targets(&runtime, &mut impact);
+                        impact
+                    } else {
+                        let Some(impact) =
+                            Self::install_ranged_payment(&runtime, &mut states, attempt)
+                        else {
+                            entry.state = state_before;
+                            entry.next_ordinal = ordinal_before;
+                            continue;
+                        };
+                        impact
                     };
-                    let current = attack.index(actor, session).is_some_and(|index| {
-                        let entry = &attack.entries[index];
-                        entry.state == state_after
-                            && entry.next_ordinal == ordinal_after
-                            && entry.weapon_epoch == epoch
-                            && (entry.modes, entry.expert_mode) == modes
-                            && staged.current_for(
-                                &runtime,
-                                &states,
-                                &objects,
-                                room,
-                                entry,
-                                &selected,
-                                window.attempt().fence,
-                            )
-                    });
-                    let attempt = window.install();
-                    let impact = Self::install_ranged_payment(&runtime, &mut states, attempt);
-                    attack.forget_weapon(actor, session);
-                    let Some(impact) = impact.filter(|_| current) else {
-                        continue;
-                    };
-                    impact
-                } else {
-                    let Some(impact) = Self::install_ranged_payment(&runtime, &mut states, attempt)
-                    else {
-                        entry.state = state_before;
-                        entry.next_ordinal = ordinal_before;
-                        continue;
-                    };
-                    impact
                 }
-            } else {
-                ranged::ShotImpact::Ordinary
-            };
+            }
             let Some(index) = attack.index(actor, session) else {
                 continue;
             };
@@ -968,28 +1098,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     continue;
                 };
                 if !runtime.contains_live_creature(target) {
-                    let black = if extension {
-                        self.pvp_target_legal(
-                            &pvp_permit,
-                            &runtime,
-                            &states,
-                            room,
-                            &objects,
-                            entry.actor,
-                            target,
-                            swing.lineage,
-                            oteryn_protocol_oteryn::pvp_expert::ExpertFightModes {
-                                modes: entry.modes,
-                                expert: entry.expert_mode,
-                            },
-                        )
-                        .await
-                        .ok()
-                        .flatten()
-                    } else {
-                        pvp_black
-                    };
-                    let Some(black) = black else {
+                    let Some(&(_, black)) = pvp_legal.iter().find(|(actor, _)| *actor == target)
+                    else {
                         continue;
                     };
                     let Some(components) =
@@ -1003,10 +1113,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     pending_pvp.push_back(PvpSwing {
                         actor: entry.actor,
                         session: entry.session,
-                        modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes {
-                            modes: entry.modes,
-                            expert: entry.expert_mode,
-                        },
+                        modes,
                         extension,
                         train,
                         target,
@@ -1847,22 +1954,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 break;
             }
         }
+        drop(attack);
+        drop(objects);
+        drop(states);
+        drop(runtime);
         self.drain_pvp_impacts(
             &mut pvp_permit,
-            &mut runtime,
-            &mut states,
-            &mut attack,
             room,
-            &objects,
             content,
             (&root, &digest, constants, now),
             &mut trained,
         )
         .await;
-        drop(attack);
-        drop(objects);
-        drop(states);
-        drop(runtime);
         // No later Item command can overtake the normal hit's source callback.
         let _ = self.drain_cloak_blood_with_permit(&pvp_permit).await;
         drop(pvp_permit);
@@ -1919,15 +2022,10 @@ fn battle_instinct_for_actor(
 
 /// SKILL-TRAIN-1: the swing at a creature trains the swing's skill by how its block met it.
 impl ComposedFreshAdmission<'_, '_, '_> {
-    #[allow(clippy::too_many_arguments)]
     async fn drain_pvp_impacts(
         &self,
         permit: &mut SpellLanePermit,
-        runtime: &mut ChannelRuntimeV1,
-        states: &mut ChannelSpellStates,
-        attack: &mut ChannelAttackStates,
         room: &QualifiedNativeEntryRoom,
-        objects: &LocalObjectRuntime,
         content: &NativeGameplayState,
         facts: (
             &GameplayDecisionRoot,
@@ -1938,14 +2036,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         trained: &mut TrainingDue,
     ) {
         while !permit.has_unresolved() {
-            let Some(hit) = attack.pending_pvp.pop_front() else {
+            let hit = self.states.attack.lock().await.pending_pvp.pop_front();
+            let Some(hit) = hit else {
                 break;
             };
-            self.land_pvp_swing(
-                permit, runtime, states, attack, room, objects, content, facts, hit, trained,
-            )
-            .await;
+            self.land_pvp_swing(permit, room, content, facts, hit, trained)
+                .await;
         }
+        let (_, states, _, attack) = self.lock_attack_owners().await;
         if !attack.pending_pvp.is_empty() {
             states.owner_wake.notify_one();
         }
@@ -1959,11 +2057,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     async fn land_pvp_swing(
         &self,
         permit: &mut SpellLanePermit,
-        runtime: &mut ChannelRuntimeV1,
-        states: &mut ChannelSpellStates,
-        attack: &mut ChannelAttackStates,
         room: &QualifiedNativeEntryRoom,
-        objects: &LocalObjectRuntime,
         content: &NativeGameplayState,
         (root, digest, constants, now): (
             &GameplayDecisionRoot,
@@ -1977,33 +2071,59 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if hit.weapon.content_digest != *digest {
             return;
         }
-        let Some(target_session) = states
-            .actors
-            .iter()
-            .find(|(actor, _, _)| *actor == hit.target)
-            .map(|(_, session, _)| *session)
+        let (runtime, states, _, mut attack) = self.lock_attack_owners().await;
+        let Some((target_session, target_lease)) = runtime
+            .present_player_lease(hit.target)
+            .ok()
+            .filter(|(session, _)| states.get(&runtime, hit.target, *session).is_some())
         else {
             if !hit.extension {
                 attack.clear_target_of(hit.actor, hit.session);
             }
             return;
         };
-        let ranged_damage = if let Some(ranged) = &hit.weapon.ranged {
-            self.ranged_player_damage(
-                permit,
-                runtime,
-                content,
-                target_session,
-                ranged,
-                &hit,
-                constants,
-                root,
-                states.target_armor(runtime, hit.target, target_session),
-            )
-            .await
+        drop(attack);
+        drop(states);
+        drop(runtime);
+
+        let equipment = if hit.weapon.ranged.is_some() {
+            let Some(equipment) = self
+                .read_ranged_player_equipment(permit, content, target_session, &hit)
+                .await
+            else {
+                return;
+            };
+            Some(equipment)
         } else {
             None
         };
+        let fence = self.current_quest_fence_durable(hit.session).await;
+        let (runtime, states, objects, attack) = self.lock_attack_owners().await;
+        if runtime.present_player_lease(hit.target).ok() != Some((target_session, target_lease)) {
+            return;
+        }
+        let ranged_damage = equipment.and_then(|(fence, protections)| {
+            if !states.current_cooldown_transport(
+                hit.target,
+                target_session,
+                fence.connection_generation.get(),
+            ) || target_lease.character_id().as_bytes() != fence.character_id.as_bytes()
+                || target_lease.generation() != fence.character_lease_generation
+                || runtime.binding().runtime_scope() != fence.runtime_scope
+                || runtime.binding().scope_generation() != fence.scope_ownership_generation
+            {
+                return None;
+            }
+            ranged_player_damage(
+                &hit,
+                constants,
+                root,
+                states.target_armor(&runtime, hit.target, target_session),
+                protections,
+            )
+        });
+        let (runtime_guard, mut states_guard, mut attack_guard) = (runtime, states, attack);
+        let (runtime, states, attack) = (&*runtime_guard, &mut *states_guard, &mut *attack_guard);
         let mut vitals = PlayerBiteVitals {
             quest_sessions: Some(&self.states.quest_sessions),
             charm: None,
@@ -2234,13 +2354,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }],
             deferred: None,
         };
-        match self
+        let fence = match fence {
+            Ok(Some(fence)) => fence,
+            Err(DurabilityError::RootUnavailable) => return,
+            _ => {
+                if !hit.extension {
+                    attack.clear_target_of(hit.actor, hit.session);
+                }
+                return;
+            }
+        };
+        drop(attack_guard);
+        let result = self
             .pvp_swing(
                 permit,
-                runtime,
-                states,
+                runtime_guard,
+                states_guard,
                 room,
                 objects,
+                fence,
                 batch,
                 hit.ordinal,
                 hit.modes,
@@ -2248,13 +2380,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 damage,
                 poison,
             )
-            .await
-        {
+            .await;
+        let (runtime, mut states, _, mut attack) = self.lock_attack_owners().await;
+        match result {
             Ok(true) => {
                 if !hit.extension {
-                    publish_hit_sound(states, runtime, content, hit.actor, &hit.weapon);
+                    publish_hit_sound(&mut states, &runtime, content, hit.actor, &hit.weapon);
                 }
-                train_pvp_swing(states, runtime, content, &hit, magnitude, now, trained);
+                train_pvp_swing(
+                    &mut states,
+                    &runtime,
+                    content,
+                    &hit,
+                    magnitude,
+                    now,
+                    trained,
+                );
             }
             Err(DurabilityError::RootUnavailable) => {}
             _ if !hit.extension => {
@@ -2731,30 +2872,30 @@ fn pvp_swing_components(
     Some((scale(physical)?, scale(secondary)?, element))
 }
 
+type RangedProtections = std::collections::BTreeMap<
+    crate::content::ReferenceResistanceKind,
+    crate::content::ReferenceRationalPercent,
+>;
+
 struct RangedPlayerDamage {
     components: crate::spell::cast::WheelAttackComponents,
-    protections: std::collections::BTreeMap<
-        crate::content::ReferenceResistanceKind,
-        crate::content::ReferenceRationalPercent,
-    >,
+    protections: RangedProtections,
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    #[allow(clippy::too_many_arguments)]
-    async fn ranged_player_damage(
+    async fn read_ranged_player_equipment(
         &self,
         permit: &SpellLanePermit,
-        runtime: &ChannelRuntimeV1,
         content: &NativeGameplayState,
         session: GameSessionId,
-        ranged: &ranged::RangedLoadout,
         hit: &PvpSwing,
-        constants: &AttackConstants,
-        root: &GameplayDecisionRoot,
-        armor: u32,
-    ) -> Option<RangedPlayerDamage> {
-        use crate::content::ProjectV2RangedElement as Element;
+    ) -> Option<(
+        crate::durability::item_transfer::CurrentCharacterItemFence,
+        RangedProtections,
+    )> {
         use crate::durability::character_equipment as equipment;
+        #[cfg(test)]
+        check_sql_observer(self, CombatSql::TargetSession).await;
         let current =
             crate::durability::fresh_admission::FreshAdmissionStore::from_root(self.root.clone())
                 .current_session_at(session)
@@ -2769,54 +2910,67 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let (owner, _permit, content) = context;
             let mut tx = crate::durability::spell_item_transaction::begin_spell_owner_transaction(holder, deadline).await?;
             let authority = equipment::assert_equipment_authority_in_transaction(&mut tx, owner.root, owner.character, owner.holder, &fence, command, content.source_digest()).await.map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+            #[cfg(test)]
+            check_sql_observer(owner, CombatSql::TargetEquipment).await;
             let equipment = equipment::read_equipment_in_transaction(&mut tx, &authority).await.map_err(|_| crate::durability::DurabilityError::Unavailable)?;
             crate::gameplay_transport::equipment_move::equipment_effects_owner::equipment_effects(&equipment, content).ok_or(crate::durability::DurabilityError::Unavailable)
         })).await.ok()?;
-        let (physical, elemental, element) = hit.components;
-        let physical = if physical > 0 {
-            oteryn_gameplay_combat_rules::resolution::swing_mitigated(
-                root,
-                constants,
-                hit.actor.placement_identity(),
-                (
-                    *hit.lineage.game_session_id().as_bytes(),
-                    hit.lineage.command_id().get(),
-                ),
-                hit.ordinal,
-                physical,
-                None,
-                armor,
-            )?
-        } else {
-            0
-        };
-        runtime.player_control_facts(hit.target, session).ok()?;
-        let element = match element {
-            Element::Physical => crate::player_lethal::PlayerHitKind::Physical,
-            Element::Death => crate::player_lethal::PlayerHitKind::Death,
-            Element::Earth => crate::player_lethal::PlayerHitKind::Earth,
-            Element::Energy => crate::player_lethal::PlayerHitKind::Energy,
-            Element::Fire => crate::player_lethal::PlayerHitKind::Fire,
-            Element::Ice => crate::player_lethal::PlayerHitKind::Ice,
-        };
-        let physical = u32::try_from(physical).ok()?;
-        let elemental = u32::try_from(elemental).ok()?;
-        let components = if matches!(ranged.damage, ranged::RangedDamage::Magic { .. }) {
-            crate::spell::cast::WheelAttackComponents {
-                primary: (elemental, element),
-                secondary: (0, element),
-            }
-        } else {
-            crate::spell::cast::WheelAttackComponents {
-                primary: (physical, crate::player_lethal::PlayerHitKind::Physical),
-                secondary: (elemental, element),
-            }
-        };
-        Some(RangedPlayerDamage {
-            components,
-            protections: effects.protections,
-        })
+        Some((fence, effects.protections))
     }
+}
+
+fn ranged_player_damage(
+    hit: &PvpSwing,
+    constants: &AttackConstants,
+    root: &GameplayDecisionRoot,
+    armor: u32,
+    protections: RangedProtections,
+) -> Option<RangedPlayerDamage> {
+    use crate::content::ProjectV2RangedElement as Element;
+    let ranged = hit.weapon.ranged.as_ref()?;
+    let (physical, elemental, element) = hit.components;
+    let physical = if physical > 0 {
+        oteryn_gameplay_combat_rules::resolution::swing_mitigated(
+            root,
+            constants,
+            hit.actor.placement_identity(),
+            (
+                *hit.lineage.game_session_id().as_bytes(),
+                hit.lineage.command_id().get(),
+            ),
+            hit.ordinal,
+            physical,
+            None,
+            armor,
+        )?
+    } else {
+        0
+    };
+    let element = match element {
+        Element::Physical => crate::player_lethal::PlayerHitKind::Physical,
+        Element::Death => crate::player_lethal::PlayerHitKind::Death,
+        Element::Earth => crate::player_lethal::PlayerHitKind::Earth,
+        Element::Energy => crate::player_lethal::PlayerHitKind::Energy,
+        Element::Fire => crate::player_lethal::PlayerHitKind::Fire,
+        Element::Ice => crate::player_lethal::PlayerHitKind::Ice,
+    };
+    let physical = u32::try_from(physical).ok()?;
+    let elemental = u32::try_from(elemental).ok()?;
+    let components = if matches!(ranged.damage, ranged::RangedDamage::Magic { .. }) {
+        crate::spell::cast::WheelAttackComponents {
+            primary: (elemental, element),
+            secondary: (0, element),
+        }
+    } else {
+        crate::spell::cast::WheelAttackComponents {
+            primary: (physical, crate::player_lethal::PlayerHitKind::Physical),
+            secondary: (elemental, element),
+        }
+    };
+    Some(RangedPlayerDamage {
+        components,
+        protections,
+    })
 }
 
 /// Canary weapons.cpp:23-33, player.cpp:11959-12053 (99902524): weapon

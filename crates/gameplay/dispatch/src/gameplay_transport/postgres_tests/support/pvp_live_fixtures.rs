@@ -238,6 +238,8 @@ async fn paid_splash(
         sqlx::query_scalar::<_, i64>("SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid")
             .bind(id(seed).as_slice()).fetch_one(&h.pool).await
     };
+    use crate::gameplay_transport::attack::sql_observation_test::{CombatSql, arm, assert_checked};
+    arm(second_shooter, &[CombatSql::SplashPvp, CombatSql::TargetSession, CombatSql::TargetEquipment, CombatSql::PvpCommit]);
     let before = health(owner, victim).await?;
     let now = owner.owner_now();
     crate::gameplay_transport::attack::ranged::lose_shot_ack_for(second_session);
@@ -246,6 +248,7 @@ async fn paid_splash(
     assert_eq!(health(owner, victim).await?, before, "the later payment fenced the pending splash");
     assert!(owner.spell_lane.acquire().await.is_err(), "later shot is parked");
     owner.drain_auto_attacks_at(now).await;
+    assert_checked();
     let after = health(owner, victim).await?;
     assert!(after < before, "the earlier paid splash reached its player target");
     owner.drain_auto_attacks_at(now).await;

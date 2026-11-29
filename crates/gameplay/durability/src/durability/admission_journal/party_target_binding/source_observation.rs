@@ -15,6 +15,10 @@ pub struct CurrentPartyActorObservation {
     map: [u8; 32],
 }
 impl CurrentPartyActorObservation {
+    pub(in crate::durability) fn lease(&self) -> u64 {
+        self.lease
+    }
+
     pub fn runtime_scope(&self) -> RuntimeScopeRefV1 {
         self.scope
     }
@@ -106,8 +110,28 @@ pub async fn current_colocated_party_character_for_observation_in_transaction(
     check_scope_transaction(tx, authority)
         .await
         .map_err(|_| DurabilityError::Unavailable)?;
-    if authority.runtime_scope() != observed.scope || authority.generation() != observed.generation
-    {
+    let result = read_current_party_actor(
+        tx,
+        root,
+        authority.runtime_scope(),
+        authority.generation(),
+        observed,
+    )
+    .await?;
+    check_scope_transaction(tx, authority)
+        .await
+        .map_err(|_| DurabilityError::Unavailable)?;
+    Ok(result)
+}
+
+pub(in crate::durability) async fn read_current_party_actor(
+    tx: &mut Transaction<'_, Postgres>,
+    root: &DurabilityRoot,
+    scope: RuntimeScopeRefV1,
+    generation: u64,
+    observed: &CurrentPartyActorObservation,
+) -> Result<Option<[u8; 16]>, DurabilityError> {
+    if scope != observed.scope || generation != observed.generation {
         return Ok(None);
     }
     let Some(row) = load_session_for_update(tx, observed.session.as_bytes()).await? else {
@@ -127,8 +151,5 @@ pub async fn current_colocated_party_character_for_observation_in_transaction(
     {
         return Ok(None);
     }
-    check_scope_transaction(tx, authority)
-        .await
-        .map_err(|_| DurabilityError::Unavailable)?;
     Ok(Some(observed.character))
 }

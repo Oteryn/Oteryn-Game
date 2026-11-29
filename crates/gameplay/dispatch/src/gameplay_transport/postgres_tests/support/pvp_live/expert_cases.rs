@@ -365,11 +365,14 @@ pub(super) async fn drive(
         let target_session = GameSessionId::decode(&id(110)).map_err(debug)?;
         set(client, 1, modes(ExpertMode::RedFist)).await?;
         delta(client, modes(ExpertMode::RedFist)).await?;
+        use crate::gameplay_transport::attack::sql_observation_test::{CombatSql, arm, assert_checked};
+        arm(victim, &[CombatSql::PrimaryPvp]);
         let before = health(owner, victim).await?;
         melee_fault(
             client, owner, 2, &attack::encode_attack_target_intent(Some(&entity)).map_err(debug)?,
             crate::gameplay_transport::pvp_live::faults::Point::AfterCommit,
         ).await?;
+        assert_checked();
         target(client, 3, None, Accepted).await?;
         let after = health(owner, victim).await?;
         assert!(after > 0 && after < before, "surviving player was hit");

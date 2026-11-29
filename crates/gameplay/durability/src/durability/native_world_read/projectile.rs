@@ -69,6 +69,20 @@ impl PreparedProjectileMap {
         SpellGroundTarget::for_native_tile_read_at_pin(room, &self.pin, position)
     }
 
+    pub async fn read_combat_tile(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        authority: &SpellItemAuthority,
+        room: &crate::content::QualifiedNativeEntryRoom,
+        position: MovementLocalPosition,
+    ) -> Result<crate::content::QualifiedSpellTile, NativeWorldReadError<Infallible>> {
+        let tile = self
+            .initialized_tile(tx, authority, room, position)
+            .await?
+            .ok_or(NativeWorldReadError::MissingTileMetadata)?;
+        Ok(tile)
+    }
+
     pub async fn read_tile(
         &self,
         tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
@@ -79,6 +93,25 @@ impl PreparedProjectileMap {
         Option<(crate::content::QualifiedSpellTile, DurableTileItems)>,
         NativeWorldReadError<Infallible>,
     > {
+        let Some(tile) = self.initialized_tile(tx, authority, room, position).await? else {
+            return Ok(None);
+        };
+        let target = self
+            .target(room, position)
+            .map_err(NativeWorldReadError::GroundAddress)?;
+        let items = read_spell_tile_in_transaction(tx, authority, &target)
+            .await
+            .map_err(NativeWorldReadError::Items)?;
+        Ok(Some((tile, items)))
+    }
+
+    async fn initialized_tile(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        authority: &SpellItemAuthority,
+        room: &crate::content::QualifiedNativeEntryRoom,
+        position: MovementLocalPosition,
+    ) -> Result<Option<crate::content::QualifiedSpellTile>, NativeWorldReadError<Infallible>> {
         check_transaction(tx, authority)
             .await
             .map_err(NativeWorldReadError::Items)?;
@@ -96,12 +129,6 @@ impl PreparedProjectileMap {
         if self.entry_blockers.contains(&cell(position)) {
             return Err(NativeWorldReadError::MissingDynamicProjectileFlags);
         }
-        let target = self
-            .target(room, position)
-            .map_err(NativeWorldReadError::GroundAddress)?;
-        let items = read_spell_tile_in_transaction(tx, authority, &target)
-            .await
-            .map_err(NativeWorldReadError::Items)?;
-        Ok(Some((tile.into_owned(), items)))
+        Ok(Some(tile.into_owned()))
     }
 }
