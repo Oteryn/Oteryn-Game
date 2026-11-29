@@ -278,7 +278,7 @@ impl PlayView {
                 .abs_diff(tile.x)
                 .max(self.own().y.abs_diff(tile.y))
                 <= 3
-                && link.npc_dialogue_submit(npc, "hi");
+                && self.greet_npc(link, npc);
         }
         if self.attack_toggle_click(tile, link) {
             return true;
