@@ -1,4 +1,6 @@
 //! Drives the production native Rotate interaction against the already admitted TLS session.
+mod frame;
+
 use super::*;
 use crate::play::{GroundItem, PlayView};
 use oteryn_client_runtime::world_interaction::{Action, Command};
@@ -107,6 +109,7 @@ pub async fn rotate_live_chair<S: SessionStream + Send>(
     app.insert_resource(skins);
     super::super::game_ui::install_qualification_projection(&mut app);
     super::super::scene::install_qualification(&mut app);
+    frame::install(&mut app)?;
     let (session, observed, trace) = TRACE
         .scope(RefCell::new(Trace::default()), async move {
             let (session, observed) = tokio::join!(
@@ -253,6 +256,8 @@ async fn observe_rotation(
     let mut clicked = false;
     let mut original_menu = None;
     let mut original_ready_at = None;
+    let mut before_frame = frame::Capture::default();
+    let mut rotated_frame = frame::Capture::default();
     loop {
         let ui_started = Instant::now();
         app.update();
@@ -300,11 +305,16 @@ async fn observe_rotation(
                 false
             }
         };
-        if rotated.is_some_and(|index| {
-            super::super::scene::qualification_quad_is_projected(app.world_mut(), index)
-        }) && visible_terminal_feedback(&mut app)
+        let mut rendered = None;
+        if let Some(index) = rotated
+            && super::super::scene::qualification_quad_is_projected(app.world_mut(), index)
+            && visible_terminal_feedback(&mut app)
         {
-            let displayed_at = Instant::now();
+            rendered =
+                rotated_frame.observe(&mut app, index, &textures.rotated, &textures.original)?;
+        }
+        if let Some(displayed_at) = rendered {
+            println!("I09_GPU_ASSERTION composited-chair=2359 camera=shipped-world");
             require_display_window(
                 feedback_at.ok_or("I09 feedback timestamp missing")?,
                 displayed_at,
@@ -328,10 +338,11 @@ async fn observe_rotation(
                 return Err("I09 original chair never reached the shipped projection".into());
             }
         }
-        if ready_to_click
-            && original.is_some_and(|index| {
-                super::super::scene::qualification_quad_is_projected(app.world_mut(), index)
-            })
+        if let Some(index) = original
+            && super::super::scene::qualification_quad_is_projected(app.world_mut(), index)
+            && before_frame
+                .observe(&mut app, index, &textures.original, &textures.rotated)?
+                .is_some()
         {
             crate::bevy_shell::input::hits::qualification_right_click(&mut app, tile)?;
             let owner = app.world().non_send::<HostOwner>();
@@ -735,7 +746,12 @@ fn click_rotate(app: &mut App) -> Result {
         .query_filtered::<Entity, With<PrimaryWindow>>()
         .single(app.world())?;
     let location = Location {
-        target: RenderTarget::default()
+        target: app
+            .world()
+            .get_resource::<frame::TargetImage>()
+            .map_or_else(RenderTarget::default, |image| {
+                RenderTarget::Image(image.0.clone().into())
+            })
             .normalize(Some(window))
             .ok_or("I09 window target")?,
         position,

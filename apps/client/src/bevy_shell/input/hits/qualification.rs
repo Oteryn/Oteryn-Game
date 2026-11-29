@@ -80,7 +80,7 @@ pub(super) fn fixture_for_view(
             bevy::input::InputPlugin,
             bevy::input_focus::InputFocusPlugin,
             bevy::transform::TransformPlugin,
-            bevy::image::ImagePlugin::default(),
+            bevy::image::ImagePlugin::default_nearest(),
             bevy::image::TextureAtlasPlugin,
             bevy::mesh::MeshPlugin,
             bevy::camera::CameraPlugin,
@@ -277,21 +277,28 @@ pub(in crate::bevy_shell) fn qualification_right_click(
         .ok_or("active play")?
         .view;
     let [x, y] = view.scene().view().tile_to_screen(tile);
+    let (width, height) = view.scene().view().viewport_px();
     let world = app.world().resource::<GameRegions>().world;
     let window = app
         .world_mut()
         .query_filtered::<Entity, With<PrimaryWindow>>()
         .single(app.world())?;
-    let click = Vec2::new(x + 1., y + 1.);
+    let viewport = *app.world().resource::<WorldViewport>();
+    let click = viewport.origin.as_vec2()
+        + viewport.scene_offset(UVec2::new(width, height))
+        + Vec2::new(x + 1., y + 1.);
     use bevy::picking::pointer::{PointerAction, PointerInput};
-    let target = bevy::window::WindowRef::Entity(window)
-        .normalize(None)
-        .ok_or("I09 pick window")?;
+    let target = app
+        .world_mut()
+        .query_filtered::<&bevy::camera::RenderTarget, With<IsDefaultUiCamera>>()
+        .single(app.world())?
+        .normalize(Some(window))
+        .ok_or("I09 pick target")?;
     app.update();
     app.world_mut().write_message(PointerInput::new(
         PointerId::Mouse,
         Location {
-            target: bevy::camera::NormalizedRenderTarget::Window(target),
+            target,
             position: click,
         },
         PointerAction::Move { delta: Vec2::ZERO },

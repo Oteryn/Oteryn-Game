@@ -1,0 +1,319 @@
+//! Observe the composited Bevy frame from the same app that handles Rotate.
+use super::*;
+use crate::bevy_shell::game_ui::viewport::{self, WorldCamera, WorldViewport};
+use bevy::{
+    camera::{ClearColorConfig, RenderTarget, visibility::RenderLayers},
+    render::{
+        RenderPlugin,
+        render_resource::{TextureFormat, TextureUsages},
+        view::{
+            Tonemapping,
+            screenshot::{Screenshot, ScreenshotCaptured},
+        },
+    },
+};
+use std::sync::{Arc, Mutex};
+
+#[derive(Resource)]
+pub(super) struct TargetImage(pub Handle<Image>);
+
+pub(super) fn install(app: &mut App) -> Result {
+    app.add_plugins((
+        RenderPlugin {
+            synchronous_pipeline_compilation: true,
+            ..default()
+        },
+        bevy::core_pipeline::CorePipelinePlugin,
+        bevy::sprite::SpritePlugin,
+        bevy::sprite_render::SpriteRenderPlugin,
+        bevy::ui_render::UiRenderPlugin,
+    ));
+    let started = Instant::now();
+    while app.plugins_state() == bevy::app::PluginsState::Adding {
+        if started.elapsed() >= Duration::from_secs(45) {
+            return Err("I09 renderer initialization timed out".into());
+        }
+        bevy::tasks::tick_global_task_pools_on_main_thread();
+        std::thread::yield_now();
+    }
+    app.finish();
+    app.cleanup();
+    let world = app.world_mut();
+    let mut windows = world.query_filtered::<&Window, With<bevy::window::PrimaryWindow>>();
+    let window = windows.single(world)?;
+    let mut image = Image::new_target_texture(
+        window.physical_width(),
+        window.physical_height(),
+        TextureFormat::Rgba8UnormSrgb,
+        None,
+    );
+    image.texture_descriptor.usage |= TextureUsages::COPY_SRC;
+    let target = world.resource_mut::<Assets<Image>>().add(image);
+    let mut ui = world.query_filtered::<Entity, With<bevy::ui::IsDefaultUiCamera>>();
+    let ui = ui.single(world)?;
+    world.entity_mut(ui).insert((
+        Camera {
+            order: 1,
+            clear_color: ClearColorConfig::None,
+            ..default()
+        },
+        RenderTarget::Image(target.clone().into()),
+        Tonemapping::None,
+    ));
+    app.insert_resource(TargetImage(target))
+        .init_resource::<WorldViewport>()
+        .add_systems(Startup, (viewport::setup, bind_world_target).chain())
+        .add_systems(
+            PostUpdate,
+            viewport::project.after(bevy::ui::UiSystems::PostLayout),
+        );
+    *app.world_mut().resource_mut::<WorldViewport>() = WorldViewport::default();
+    Ok(())
+}
+
+fn bind_world_target(
+    mut commands: Commands,
+    target: Res<TargetImage>,
+    cameras: Query<Entity, With<WorldCamera>>,
+) {
+    for camera in &cameras {
+        commands.entity(camera).insert((
+            RenderTarget::Image(target.0.clone().into()),
+            Tonemapping::None,
+        ));
+    }
+}
+
+fn active_world_camera(world: &mut World) -> bool {
+    let viewport = *world.resource::<WorldViewport>();
+    let target = world.resource::<TargetImage>().0.clone();
+    let mut cameras =
+        world.query_filtered::<(&Camera, &RenderTarget, &RenderLayers), With<WorldCamera>>();
+    cameras
+        .single(world)
+        .is_ok_and(|(camera, render_target, layers)| {
+            camera.is_active
+                && matches!(render_target, RenderTarget::Image(image) if image.handle == target && image.scale_factor == 1.)
+                && layers.intersects(&RenderLayers::layer(1))
+                && camera.viewport.as_ref().is_some_and(|v| {
+                    v.physical_position == viewport.origin
+                        && v.physical_size == viewport.size
+                        && v.physical_size.min_element() > 0
+                })
+        })
+}
+
+type Pixel = (UVec2, [u8; 3]);
+
+#[derive(Default)]
+pub(super) struct Capture {
+    pending: Option<Arc<Mutex<Option<Option<Instant>>>>>,
+}
+
+impl Capture {
+    pub(super) fn observe(
+        &mut self,
+        app: &mut App,
+        index: usize,
+        expected: &ChairTexture,
+        alternate: &ChairTexture,
+    ) -> Result<Option<Instant>> {
+        let world = app.world_mut();
+        if !active_world_camera(world) {
+            self.pending = None;
+            return Ok(None);
+        }
+        if let Some(pending) = &self.pending {
+            let result = pending.lock().map_err(|_| "I09 screenshot mutex")?.take();
+            if let Some(at) = result {
+                self.pending = None;
+                return Ok(at);
+            }
+            return Ok(None);
+        }
+        let samples = chair_samples(world, index, expected, alternate)?;
+        let target = world.resource::<TargetImage>().0.clone();
+        let result = Arc::new(Mutex::new(None));
+        let output = Arc::clone(&result);
+        world
+            .spawn(Screenshot::image(target))
+            .observe(move |event: On<ScreenshotCaptured>| {
+                let at = Instant::now();
+                let matches = event.image.clone().try_into_dynamic().is_ok_and(|image| {
+                    let rgba = image.to_rgba8();
+                    let read = |point: UVec2| rgba.get_pixel_checked(point.x, point.y).map(|p| p.0);
+                    let matches = matches_samples(&samples, read);
+                    if !matches && let Some(&(point, expected)) = samples.iter()
+                        .find(|&&(point, expected)| !matches_pixel(expected, read(point)))
+                    {
+                        eprintln!("I09 frame sample mismatch at {point:?}: expected {expected:?}, got {:?}", read(point));
+                    }
+                    matches
+                });
+                if let Ok(mut result) = output.lock() {
+                    // A mismatch resets this capture so the next frame is observed.
+                    *result = Some(matches.then_some(at));
+                }
+            });
+        self.pending = Some(result);
+        Ok(None)
+    }
+}
+
+fn matches_samples(samples: &[Pixel], read: impl Fn(UVec2) -> Option<[u8; 4]>) -> bool {
+    samples.len() >= 8
+        && samples
+            .iter()
+            .all(|&(point, expected)| matches_pixel(expected, read(point)))
+}
+
+fn matches_pixel(expected: [u8; 3], actual: Option<[u8; 4]>) -> bool {
+    actual.is_some_and(|actual| {
+        actual[3] == 255
+            && actual[..3]
+                .iter()
+                .zip(expected)
+                .all(|(a, b)| a.abs_diff(b) <= 7)
+    })
+}
+
+fn chair_samples(
+    world: &World,
+    index: usize,
+    chair: &ChairTexture,
+    alternate: &ChairTexture,
+) -> Result<Vec<Pixel>> {
+    use oteryn_renderer::lighting::QuadLayer;
+    let owner = world.non_send::<HostOwner>();
+    let play = owner.play.as_ref().ok_or("I09 screenshot play missing")?;
+    let scene = play.view.scene();
+    let quad = scene
+        .sprites()
+        .instances()
+        .get(index)
+        .ok_or("I09 screenshot chair quad missing")?;
+    let atlas = scene.atlas();
+    let cell = atlas.cell_px() as usize;
+    let viewport = *world.resource::<WorldViewport>();
+    let (w, h) = scene.view().viewport_px();
+    let origin = viewport.origin.as_vec2() + viewport.scene_offset(UVec2::new(w, h));
+    let scroll = play
+        .view
+        .camera_offset(std::time::Instant::now())
+        .map_or(Vec2::ZERO, Vec2::from);
+    let local = Vec2::from(quad.position);
+    let size = Vec2::from(quad.size);
+    let lighting = &scene.sprites().lighting;
+    let mut samples = Vec::new();
+    for y in 0..cell {
+        for x in 0..cell {
+            let offset = (y * cell + x) * 4;
+            let Some(&[r, g, b, 255]) = chair
+                .pixels
+                .get(offset..offset + 4)
+                .and_then(|p| <&[u8; 4]>::try_from(p).ok())
+            else {
+                continue;
+            };
+            let other_x = x as i32 + chair.offset[0] - alternate.offset[0];
+            let other_y = y as i32 + chair.offset[1] - alternate.offset[1];
+            let other = (0..cell as i32).contains(&other_x)
+                && (0..cell as i32).contains(&other_y)
+                && alternate.pixels[((other_y as usize * cell + other_x as usize) * 4)..][..4]
+                    == [r, g, b, 255];
+            if other {
+                continue;
+            }
+            let fraction = Vec2::new(x as f32 + 0.5, y as f32 + 0.5) / cell as f32;
+            let point = (origin + local + scroll + size * fraction).floor();
+            let clip_min = viewport.origin.as_vec2();
+            let clip_max = (viewport.origin + viewport.size).as_vec2();
+            if !point.cmpge(clip_min).all() || !point.cmplt(clip_max).all() {
+                continue;
+            }
+            let uv = Vec2::new(quad.uv[0], quad.uv[1])
+                + fraction * Vec2::new(quad.uv[2] - quad.uv[0], quad.uv[3] - quad.uv[1]);
+            let atlas_x = (uv.x * atlas.width() as f32).floor() as usize;
+            let atlas_y = (uv.y * atlas.height() as f32).floor() as usize;
+            let at = (atlas_y * atlas.width() as usize + atlas_x) * 4;
+            let tint = if lighting.sources.is_empty() {
+                lighting.quad_tint(quad, index, QuadLayer::Overlay)
+            } else {
+                lighting.quad_tint_at(
+                    quad,
+                    index,
+                    QuadLayer::Overlay,
+                    (local + size * fraction).into(),
+                )
+            };
+            let mut expected = [0_u8; 3];
+            for channel in 0..3 {
+                let color = Srgba::gray(f32::from(atlas.rgba()[at + channel]) / 255.);
+                let linear = LinearRgba::from(color).red * tint[channel];
+                expected[channel] = Srgba::from(LinearRgba::gray(linear)).to_u8_array()[0];
+            }
+            if expected.iter().copied().max().unwrap_or_default() >= 24 {
+                samples.push((point.as_uvec2(), expected));
+            }
+        }
+    }
+    if samples.len() < 8 {
+        return Err(
+            "I09 no distinguishing opaque chair samples inside the shipped camera viewport".into(),
+        );
+    }
+    Ok(samples)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn i09_inactive_shipped_camera_cannot_supply_frame_evidence() {
+        let mut world = World::new();
+        let size = UVec2::new(640, 480);
+        world.insert_resource(WorldViewport {
+            origin: UVec2::ZERO,
+            size,
+        });
+        let target = Handle::<Image>::default();
+        world.insert_resource(TargetImage(target.clone()));
+        let camera = world
+            .spawn((
+                WorldCamera,
+                Camera {
+                    viewport: Some(bevy::camera::Viewport {
+                        physical_size: size,
+                        ..default()
+                    }),
+                    ..default()
+                },
+                RenderTarget::Image(target.into()),
+                RenderLayers::layer(1),
+            ))
+            .id();
+        assert!(active_world_camera(&mut world));
+        if let Some(mut camera) = world.get_mut::<Camera>(camera) {
+            camera.is_active = false;
+        }
+        assert!(!active_world_camera(&mut world));
+    }
+
+    #[test]
+    fn i09_missing_or_old_chair_pixels_cannot_supply_frame_evidence() {
+        let samples = (1..=8)
+            .map(|x| (UVec2::new(x, 2), [120, 75, 40]))
+            .collect::<Vec<_>>();
+        assert!(matches_samples(&samples, |_| Some([120, 75, 40, 255])));
+        assert!(!matches_samples(&samples, |_| None));
+        assert!(!matches_samples(&samples, |_| Some([0, 0, 0, 255])));
+        assert!(!matches_samples(&samples, |point| {
+            Some(if point.x == 4 {
+                [45, 50, 63, 255]
+            } else {
+                [120, 75, 40, 255]
+            })
+        }));
+    }
+}

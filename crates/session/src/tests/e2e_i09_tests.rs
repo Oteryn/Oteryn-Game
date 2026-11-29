@@ -614,7 +614,6 @@ async fn replay_original(root: &Path) -> Result<(), BoxError> {
     }
     let mut relog_sequence = relogged.last_server_sequence();
     let first_cleanup = relogged.next_command_id();
-    let mut cleanup_attempt = 0_u64;
     let mut cleanup_accepted = false;
     for frame in &relog_frames[relog_joined..] {
         frame.validate(Direction::ServerToClient, true)?;
@@ -648,21 +647,8 @@ async fn replay_original(root: &Path) -> Result<(), BoxError> {
                 _ => {}
             },
             MessageType::CommandResult => {
-                use oteryn_protocol_oteryn::logout::{LogoutResult, decode_logout_result};
-                let result = decode_command_result(frame.payload())?;
-                if Some(result.command_id) != first_cleanup.checked_add(cleanup_attempt)
-                    || cleanup_attempt >= 4
-                {
-                    return Err("I09 relog cleanup command ID or retry bound violated".into());
-                }
-                cleanup_attempt += 1;
-                match (result.status, decode_logout_result(result.payload)) {
-                    (CommandStatus::Accepted, Ok(LogoutResult::Accepted)) => {
-                        cleanup_accepted = true
-                    }
-                    (CommandStatus::Rejected, Ok(LogoutResult::Busy)) if cleanup_attempt < 4 => {}
-                    _ => return Err("I09 unexpected typed relog cleanup result".into()),
-                }
+                assert_logout_receipt(first_cleanup, decode_command_result(frame.payload())?)?;
+                cleanup_accepted = true;
             }
             _ => return Err("I09 unexpected relog cleanup frame type".into()),
         }
@@ -887,6 +873,26 @@ fn assert_malformed_map_is_atomic<S: SessionStream>(
         assert_eq!(session.gated_revisions, revisions);
         assert!(session.take_events().is_empty());
     }
+    Ok(())
+}
+
+#[test]
+fn furniture_rotation_rejects_busy_on_the_first_logout_receipt() -> Result<(), BoxError> {
+    use oteryn_protocol_oteryn::{CommandResultView, logout};
+    let busy = logout::encode_logout_result(logout::LogoutResult::Busy)
+        .map_err(|error| format!("{error:?}"))?;
+    assert!(
+        assert_logout_receipt(
+            1,
+            CommandResultView {
+                command_id: 1,
+                status: CommandStatus::Rejected,
+                error_code: 0,
+                payload: &busy,
+            }
+        )
+        .is_err()
+    );
     Ok(())
 }
 
