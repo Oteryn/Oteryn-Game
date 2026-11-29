@@ -373,6 +373,14 @@ pub(super) fn scenario(case: Case) -> TestResult {
             drop(seal);
             return harness.cleanup().await;
         }
+        let expiry = if case == Case::LiveTrumpet {
+            Some((
+                reference("oteryn:item.tibia.i6573").ok_or("played trumpet definition")?,
+                reference(key).ok_or("trumpet definition")?,
+            ))
+        } else {
+            None
+        };
         let (mut end, result, actual, wire_cues) =
             super::super::rust_lottery_fixtures::exchange_with_visuals(
                 &owner,
@@ -380,8 +388,23 @@ pub(super) fn scenario(case: Case) -> TestResult {
                 command_id,
                 &payload,
                 reference(key),
+                expiry,
             )
             .await?;
+        if case == Case::LiveTrumpet {
+            assert_eq!(result, UseDisposition::Committed);
+            let receipts: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM game_spell_item_temporal_receipts WHERE custody_kind=2",
+            )
+            .fetch_one(&harness.pool)
+            .await?;
+            assert_eq!(receipts, 1);
+            eprintln!("W19 POSTGRES_CASE_COMPLETED novelty_items case={case:?}");
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         let current: (i64, i16) = sqlx::query_as("SELECT quantity,lifecycle FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid").bind(source.as_slice()).fetch_one(&harness.pool).await?;
         if case.refused() {
             if case == Case::VoodooWithoutTarget {
@@ -630,6 +653,15 @@ pub(super) fn scenario(case: Case) -> TestResult {
             );
         }
         if case.trumpet() {
+            let progress: Option<i64> = sqlx::query_scalar(
+                "SELECT progress FROM game_character_achievement_progress \
+                 WHERE character_id = encode($1,'hex')::uuid \
+                   AND achievement_key = 'oteryn:achievement/party_animal'",
+            )
+            .bind(fence.character_id.as_bytes().as_slice())
+            .fetch_optional(&harness.pool)
+            .await?;
+            assert_eq!(progress, Some(1), "trumpet use counts once across replay");
             let (duration, delta): (i64, i64) = sqlx::query_as("SELECT p.duration_millis,p.expires_at_unix_ms-r.occurred_at FROM game_spell_item_temporal_schedules p JOIN game_item_consume_transform_records r ON r.transaction_id=p.source_transaction_id").fetch_one(&harness.pool).await?;
             assert_eq!((duration, delta), (4000, 4000));
             tokio::time::timeout(std::time::Duration::from_secs(10), async {

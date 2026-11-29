@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
 
 mod feroxa_trap;
+mod party_animal;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -258,9 +259,10 @@ pub fn select(
         achievement: rule.achievement.clone(),
         achievement_progress: rule
             .achievement_progress
-            .iter()
-            .chain(rule.secondary_achievement_progress.iter())
-            .cloned()
+            .clone()
+            .or_else(|| party_animal::trumpet_progress(item_id))
+            .into_iter()
+            .chain(rule.secondary_achievement_progress.iter().cloned())
             .collect(),
         timed_output: None,
     };

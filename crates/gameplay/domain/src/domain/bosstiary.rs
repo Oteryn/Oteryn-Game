@@ -122,7 +122,8 @@ pub fn loot_bonus_percent(points: u32, mastered: bool) -> u16 {
     let base = if points <= 250 {
         25 + points / 10
     } else if points < 1250 {
-        37 + points / 20
+        // Invert Crystal's points-required rule (io_bosstiary.cpp:241-244).
+        50 + (points - 250) / 20
     } else {
         100 + (((8 * u64::from((points - 1250) / 5) + 81) as f64).sqrt() - 9.0) as u32 / 2
     };
