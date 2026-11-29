@@ -11,7 +11,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     trace.report(result.as_ref().err().map(|error| error.as_ref()));
     match result {
         Ok(()) => evidence(
-            "e2e_all scenario=C17b.client status=PASS evidence=live-cast-and-visibility-captured",
+            "e2e_all scenario=C17b.client status=CAPTURED evidence=live-cast-and-visibility-captured",
         ),
         Err(error) => {
             evidence(&format!(
@@ -186,20 +186,33 @@ async fn journey(clients: &SeamClients<'_>, caster_capture: &oteryn_session::tes
     evidence(&format!("C17B_CLIENT_SUPPORT spell={light} sequence={} disposition={:?}", group.result_server_sequence, group.disposition));
     let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
     let support = support_group_ordinal()?;
-    loop {
+    let expiry_ms = loop {
         events.extend(caster.take_events());
         verify_no_rat_hit(&events, rat, cast.result_server_sequence)?;
-        if let Some(projection) = events.drain(..).find_map(|event| match event {
-            SessionEvent::ActorCooldowns(delta) if delta.server_sequence > cast.result_server_sequence => Some(delta.value),
+        if let Some(projection) = events.iter().find_map(|event| match event {
+            SessionEvent::ActorCooldowns(delta) if delta.server_sequence > cast.result_server_sequence => Some(&delta.value),
             _ => None,
         }) {
-            verify_cooldown_projection(&projection, spell.get(), support, cast_sent.elapsed())?;
-            break;
+            break verify_cooldown_projection(projection, spell.get(), support, cast_sent.elapsed())?;
         }
         if tokio::time::Instant::now() >= deadline {
             return Err("C17b missing Invisible spell cooldown projection".into());
         }
         caster.service_liveness(Duration::from_millis(25)).await?;
+    };
+    let mut expired = false;
+    let expiry_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while !expired {
+        expired = verify_cooldown_expiry(&events, cast.result_server_sequence, spell.get(), support, expiry_ms)?;
+        if expired {
+            break;
+        }
+        if tokio::time::Instant::now() >= expiry_deadline {
+            return Err("C17b no cooldown expiry publication before the next command".into());
+        }
+        caster.service_liveness(Duration::from_millis(25)).await?;
+        events.extend(caster.take_events());
+        verify_no_rat_hit(&events, rat, cast.result_server_sequence)?;
     }
     use tokio::time::Instant;
     let initial_sent = Instant::now();
@@ -269,47 +282,44 @@ async fn journey(clients: &SeamClients<'_>, caster_capture: &oteryn_session::tes
         "cast_command": cast.command_id, "cast_sequence": cast.result_server_sequence,
         "observer_sequence": observer_sequence, "identity": caster_ref.identity,
         "generation": caster_ref.generation, "observer_character": clients.characters[0],
-        "received": received, "commands": commands, "cast_frame": frames[0],
+        "received": received, "commands": commands,
     });
-    for (name, value) in [
-        (
-            "c17b-cast.json",
-            envelope(
-                &caster_session,
-                Some(reply.command_id),
-                frame.server_sequence(),
-                Some(reply.status as u32),
-                reply.payload,
-            ),
-        ),
-        ("c17b-expected.json", metadata),
+    use sha2::{Digest as _, Sha256};
+    for (name, bytes) in [
+        ("c17b-cast.bin", frames[0].as_slice()),
+        ("c17b-expected.json", &serde_json::to_vec(&metadata)?),
     ] {
         use std::io::Write as _;
         let mut output = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(root.join(name))?;
-        output.write_all(&serde_json::to_vec(&value)?)?;
+        output.write_all(bytes)?;
+        let digest = Sha256::digest(bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        evidence(&format!("C17B_CAPTURE run={run} file={name} sha256={digest}"));
     }
     verdict::Harness::global().progress("c17b-capture-written");
     let (durable_vitals, logout_sent, logout_received, logout_sequence) =
         capture.observe(full_e2ef5::with_observer_liveness(&mut observer, caster_capture.observe(async {
             let vitals = caster.actor_vitals().ok_or("C17b logout vitals absent")?;
-            let durable = (vitals.mana, vitals.soul);
-            if durable != (paid.value.mana, paid.value.soul) {
-                return Err(format!("C17b pre-logout mana/Soul differed from paid cast: expected={:?} actual={durable:?}", (paid.value.mana, paid.value.soul)).into());
+            let durable = *vitals;
+            if durable != paid.value {
+                return Err(format!("C17b pre-logout mana/Soul differed from paid cast: expected={:?} actual={durable:?}", paid.value).into());
             }
             let logout_sent = Instant::now();
-            let result = caster.session_mut().logout().await?;
+            harness_support::asserted_logout(&mut caster, clients.url).await?;
             let logout_received = Instant::now();
             verify_no_rat_hit(&caster.take_events(), rat, cast.result_server_sequence)?;
-            require_mechanic_acceptance(result.status, "C17b first logout")?;
-            if result.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-                || result.result_server_sequence <= before_sequence {
-                return Err(format!("C17b first logout invalid after condition sequence {before_sequence}: {result:?}").into());
+            let sequence = caster.last_server_sequence();
+            if sequence <= before_sequence {
+                return Err(format!("C17b first logout did not advance condition sequence {before_sequence}").into());
             }
-            Ok((durable, logout_sent, logout_received, result.result_server_sequence))
+            Ok((durable, logout_sent, logout_received, sequence))
         }))).await?;
+    let committed_timer = full_row_c17b::persisted_invisibility(&caster_clients, position, durable_vitals).await?;
     capture.observe(full_row_c17b::wait_visible(&mut observer, caster_ref, false)).await?;
     verdict::Harness::global().progress("c17b-logout-observed");
     // Keep the character definitely offline long enough to distinguish a
@@ -327,7 +337,7 @@ async fn journey(clients: &SeamClients<'_>, caster_capture: &oteryn_session::tes
     let admission_sequence = caster.last_server_sequence();
     let relog_session = uuid_text(caster.join_snapshot().game_session_id.as_bytes());
     let admission_position = caster.world_spatial().actor_position;
-    let admission_vitals = caster.actor_vitals().map(|vitals| (vitals.mana, vitals.soul));
+    let admission_vitals = caster.actor_vitals().copied();
     let fresh_ref = own(&caster)?;
     evidence(&format!("C17B_CLIENT_ADMISSION old_session={caster_session} new_session={relog_session} old_entity={caster_ref:?} new_entity={fresh_ref:?} expected_position={position:?} actual_position={admission_position:?} expected_mana_soul={durable_vitals:?} actual_mana_soul={admission_vitals:?} sequence={admission_sequence}"));
     let after_sent = Instant::now();
@@ -339,6 +349,11 @@ async fn journey(clients: &SeamClients<'_>, caster_capture: &oteryn_session::tes
     let remaining = remaining.ok_or("C17b Invisible missing after relog")?;
     evidence(&format!("C17B_CLIENT_CONDITION before_sequence={before_sequence} logout_sequence={logout_sequence} admission_sequence={admission_sequence} after_sequence={after_sequence} before_ms={before} after_ms={remaining} online_min_us={} online_max_us={} offline_min_us={}", online_min.as_micros(), online_max.as_micros(), offline_min.as_micros()));
     verify_condition_pause(before, remaining, online_min, online_max, offline_min)?;
+    if full_row_c17b::persisted_invisibility(&caster_clients, position, durable_vitals).await? != committed_timer
+        || !(remaining..=before).contains(&committed_timer)
+    {
+        return Err("C17b client Invisible timer disagrees with committed readback".into());
+    }
     if caster_session == relog_session || fresh_ref == caster_ref
         || admission_position != position || admission_vitals != Some(durable_vitals)
         || after_sequence <= admission_sequence {
@@ -349,18 +364,9 @@ async fn journey(clients: &SeamClients<'_>, caster_capture: &oteryn_session::tes
         "C17B_CLIENT_RELOG fresh_session=true paid_mana={} invisible_before_ms={initial} remaining_ms={remaining}",
         paid.value.mana
     ));
+    harness_support::asserted_logout(&mut caster, clients.url).await?;
+    harness_support::asserted_logout(&mut observer, clients.url).await?;
     Ok(())
-}
-
-fn envelope(
-    session: &str,
-    command: Option<u64>,
-    sequence: u64,
-    status: Option<u32>,
-    payload: &[u8],
-) -> serde_json::Value {
-    serde_json::json!({"command_id": command, "game_session_id": session,
-        "payload": payload, "server_sequence": sequence, "status": status})
 }
 
 fn verify_no_rat_hit(events: &[SessionEvent], rat: oteryn_dev_client::EntityRef, after: u64) -> TestResult {
@@ -411,7 +417,7 @@ fn verify_cooldown_projection(
     spell: u32,
     support: u32,
     elapsed: std::time::Duration,
-) -> TestResult {
+) -> TestResult<u64> {
     use oteryn_protocol_oteryn::presentation::ActorCooldownKind;
     let expiry = |kind, id| projection.entries.iter()
         .find(|entry| entry.kind == kind && entry.id == id)
@@ -424,7 +430,42 @@ fn verify_cooldown_projection(
     }
     let remaining = spell_expiry.checked_sub(projection.server_now_ms)
         .ok_or("C17b expired cooldown projection")?;
-    verify_timer("spell and Support cooldown", remaining, 2_000, 1_500, elapsed)
+    verify_timer("spell and Support cooldown", remaining, 2_000, 1_500, elapsed)?;
+    Ok(spell_expiry)
+}
+
+fn verify_cooldown_expiry(
+    events: &[SessionEvent],
+    cast_sequence: u64,
+    spell: u32,
+    support: u32,
+    expiry_ms: u64,
+) -> TestResult<bool> {
+    use oteryn_protocol_oteryn::presentation::ActorCooldownKind;
+    let mut expired = false;
+    for event in events {
+        let SessionEvent::ActorCooldowns(delta) = event else { continue };
+        if delta.server_sequence <= cast_sequence {
+            continue;
+        }
+        let retained = delta.value.entries.iter().filter(|entry| {
+            matches!(entry.kind, ActorCooldownKind::Spell) && entry.id == spell
+                || matches!(entry.kind, ActorCooldownKind::Group) && entry.id == support
+        }).collect::<Vec<_>>();
+        // Protocol truncates server_now_ms and rounds the deadline up.
+        if delta.value.server_now_ms >= expiry_ms {
+            if !retained.is_empty() {
+                return Err(format!("C17b cooldown retained after deadline: {delta:?}").into());
+            }
+            expired = true;
+        } else if expired
+            || retained.len() != 2
+            || retained.iter().any(|entry| entry.expires_at_ms != expiry_ms)
+        {
+            return Err(format!("C17b cooldown removed or changed before deadline: {delta:?}").into());
+        }
+    }
+    Ok(expired)
 }
 
 fn verify_timer(label: &str, remaining: u64, duration: u64, floor: u64, elapsed: std::time::Duration) -> TestResult {
@@ -440,7 +481,9 @@ fn verify_cast_cost(
     before: oteryn_protocol_oteryn::actor_spell::ActorVitals,
     after: oteryn_protocol_oteryn::actor_spell::ActorVitals,
 ) -> TestResult {
-    if before.mana.checked_sub(440) != Some(after.mana) || before.soul != after.soul {
+    if before.mana.checked_sub(440) != Some(after.mana)
+        || (oteryn_protocol_oteryn::actor_spell::ActorVitals { mana: before.mana, ..after }) != before
+    {
         return Err(format!("C17b incorrect cast cost mana={}->{} soul={}->{}", before.mana, after.mana, before.soul, after.soul).into());
     }
     Ok(())

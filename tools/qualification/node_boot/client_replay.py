@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Gate node boot's selected client rows on their fresh Rust replays."""
 
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -135,13 +136,31 @@ def replay_cause(row, package, test, names, captures, server, log):
              if path.is_file() and path.stat().st_size}
     if not files or not names <= files:
         return "capture-missing"
+    if row == "C17b" and server != [("e2e_capture", "CAPTURED")]:
+        return "server-failed"
     if not package or not server:
         return "replay-not-run"
 
+    selector = test
+    options = ["--nocapture"]
+    if row == "C17b":
+        selector = f"tests::e2e_c17b::{test}"
+        options.extend(["--exact", "--ignored"])
+        marker = re.compile(r"^SEAM_EVIDENCE C17B_CAPTURE run=(\S+) file=(\S+) sha256=([0-9a-f]{64})$", re.MULTILINE)
+        marked = marker.findall(log.read_text(errors="replace"))
+        if len(marked) != len(names) or {(run, name) for run, name, _ in marked} != {
+            (captures.name, name) for name in names
+        }:
+            return "capture-missing"
+        for _, name, digest in marked:
+            path = captures / name
+            if path.is_symlink() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+                return "capture-missing"
+        print(f"NODE_BOOT_REPLAY scenario=C17b.client captures={captures} log={log.with_name(f'{log.stem}-{row}.replay.log')}")
     try:
         result = subprocess.run(
             [os.environ.get("CARGO", "cargo"), "test", "--locked", "-p", package,
-             "--lib", test, "--", "--nocapture"],
+             "--lib", selector, "--", *options],
             cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
     except OSError:
@@ -180,7 +199,7 @@ def main(log, batch, validate=False):
     rows = sorted(scenario for scenario in selected if scenario.endswith(".client"))
     if not rows:
         return 0
-    captures = Path(os.environ["E2E_ALL_CAPTURE_DIR"])
+    captures = Path(os.environ.get("E2E_ALL_CAPTURE_DIR") or "/dev/null")
     targets = replay_targets()
     failed = False
     for scenario in rows:

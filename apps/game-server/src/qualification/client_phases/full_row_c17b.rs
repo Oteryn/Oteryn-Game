@@ -162,14 +162,6 @@ pub(super) async fn wait_visible(
     }
 }
 
-async fn logout(client: &mut DevClientSession) -> TestResult {
-    let (result, detail, _, _) = logout_once(client).await?;
-    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("step=logout observed={detail} need=accepted-logout").into());
-    }
-    Ok(())
-}
-
 pub(super) async fn invisibility_remaining(
     client: &mut DevClientSession,
 ) -> TestResult<Option<i64>> {
@@ -219,6 +211,41 @@ pub(super) async fn wait_rat_combat_end(caster: &mut DevClientSession) -> TestRe
     }
 }
 
+pub(super) async fn persisted_invisibility(
+    clients: &SeamClients<'_>,
+    position: ActorPosition,
+    vitals: oteryn_protocol_oteryn::actor_spell::ActorVitals,
+) -> TestResult<i64> {
+    use sqlx::Connection;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let (x, y, floor, health, mana, soul, snapshot): (i32, i32, i16, i32, i32, i32, serde_json::Value) =
+        sqlx::query_as(
+            "SELECT p.tile_x, p.tile_y, p.tile_floor, p.health, p.mana, p.rest[1], c.snapshot
+             FROM game_character_last_positions p JOIN game_character_condition_snapshots c USING (character_id)
+             WHERE p.character_id=encode($1,'hex')::uuid",
+        )
+        .bind(clients.characters[0].as_slice())
+        .fetch_one(&mut db)
+        .await?;
+    if (x, y, floor) != (position.x, position.y, position.floor)
+        || (u32::try_from(health)?, u32::try_from(mana)?, u32::try_from(soul)?)
+            != (vitals.health, vitals.mana, vitals.soul)
+    {
+        return Err(format!(
+            "C17b durable position or resources differ: position={x},{y},{floor} health={health} mana={mana} soul={soul}; expected {position:?} {vitals:?}"
+        ).into());
+    }
+    let entries = snapshot["conditions"].as_array().ok_or("C17b invalid persisted conditions")?;
+    let [entry] = entries.as_slice() else {
+        return Err(format!("C17b expected exactly one persisted condition, got {}", entries.len()).into());
+    };
+    if snapshot["schema"] != 1 || entry["definition"]["values"]["Invisible"]["duration_ms"] != 200_000 {
+        return Err(format!("C17b wrong persisted condition: {entry}").into());
+    }
+    entry["ends_at"].as_i64().filter(|value| (1..=200_000).contains(value))
+        .ok_or_else(|| "C17b invalid persisted Invisible time".into())
+}
+
 pub(super) async fn seeded_caster(
     clients: &SeamClients<'_>,
     row: &str,
@@ -250,7 +277,7 @@ async fn prepare_caster(
     if let Some((id, count)) = weapon {
         character_prep::grant_item(&initial, id, count).await?;
     }
-    logout(&mut initial).await?;
+    harness_support::asserted_logout(&mut initial, clients.url).await?;
     drop(initial);
     let mut caster = connect_character(clients, tag, 0).await?;
     if caster.join_snapshot().game_session_id == previous {
@@ -426,6 +453,12 @@ impl<'a> Staging<'a> {
                             outcome.command_id
                         ));
                     }
+                }
+                if outcome.disposition == StepDisposition::Blocked {
+                    harness_support::route_occupant(
+                        actual == from,
+                        occupants.iter().map(|(entity, _)| *entity),
+                    )?;
                 }
                 return Err(format!(
                     "C17b first STEP {direction:?} from={from:?} expected={expected:?} actual={actual:?}: {outcome:?}"
@@ -923,7 +956,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     require_mechanic_acceptance(cast.status, "C17b.full Invisibility")?;
     if cast.disposition != SpellCastDisposition::Cast
         || cast.actor_vitals_delta.as_ref().is_none_or(|d| {
-            d.server_sequence == 0 || before.mana.checked_sub(cost) != Some(d.value.mana) || before.soul != d.value.soul
+            d.server_sequence <= cast.result_server_sequence
+                || before.mana.checked_sub(cost) != Some(d.value.mana)
+                || (oteryn_protocol_oteryn::actor_spell::ActorVitals { mana: before.mana, ..d.value }) != before
         })
     {
         return Err(format!("step=cast-and-cost observed=status:{:?}/disposition:{:?}/vitals:{:?} need=Cast-and-exact-mana-and-soul", cast.status, cast.disposition, cast.actor_vitals_delta).into());
@@ -1045,13 +1080,14 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     require_continuous_visibility(&mut observer, caster_ref)?;
     let position = caster.world_spatial().actor_position;
     let vitals = caster.actor_vitals().ok_or("C17b pre-logout vitals missing")?;
-    let durable_vitals = (vitals.mana, vitals.soul);
-    if durable_vitals != (paid.value.mana, paid.value.soul) {
-        return Err(format!("C17b pre-logout resources disagree with paid cast: mana={} soul={}", durable_vitals.0, durable_vitals.1).into());
+    let durable_vitals = *vitals;
+    if durable_vitals != paid.value {
+        return Err(format!("C17b pre-logout resources disagree with paid cast: mana={} soul={}", durable_vitals.mana, durable_vitals.soul).into());
     }
     let logout_sent = Instant::now();
-    full_e2ef5::with_observer_liveness(&mut observer, logout(&mut caster)).await?;
+    full_e2ef5::with_observer_liveness(&mut observer, harness_support::asserted_logout(&mut caster, clients.url)).await?;
     let logout_received = Instant::now();
+    let committed_timer = persisted_invisibility(&caster_clients, position, durable_vitals).await?;
     wait_visible(&mut observer, caster_ref, false).await?;
     full_e2ef5::with_observer_liveness(&mut observer, async {
         tokio::time::sleep(Duration::from_secs(20)).await;
@@ -1068,7 +1104,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         return Err("C17b fresh admission reused the original session".into());
     }
     let admitted_position = caster.world_spatial().actor_position;
-    let admitted_vitals = caster.actor_vitals().map(|v| (v.mana, v.soul));
+    let admitted_vitals = caster.actor_vitals().copied();
     evidence(&format!("C17B_FULL_ADMISSION expected_position={position:?} actual_position={admitted_position:?} expected_mana_soul={durable_vitals:?} actual_mana_soul={admitted_vitals:?} sequence={}", caster.last_server_sequence()));
     if admitted_position != position || admitted_vitals != Some(durable_vitals) {
         return Err("C17b fresh admission persisted fields differed; see C17B_FULL_ADMISSION".into());
@@ -1083,6 +1119,11 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     ).await?;
     let post_received = Instant::now();
     let post_login = post_login.ok_or("C17b missing post-login Invisible timer")?;
+    if persisted_invisibility(&caster_clients, position, durable_vitals).await? != committed_timer
+        || !(post_login..=pre_logout).contains(&committed_timer)
+    {
+        return Err("C17b committed Invisible timer disagrees with logout or fresh admission".into());
+    }
     let online_min = (logout_sent - pre_received) + (post_sent - login_received);
     let online_max = (logout_received - pre_sent) + (post_received - login_sent);
     let offline_min = login_sent - logout_received;
@@ -1094,9 +1135,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let enter_sequence = wait_visible(&mut observer, fresh_ref, true).await?;
     row.pass("fresh-admission-condition", enter_sequence)?;
     provisioning::with_peer_liveness(&mut observer, staging.return_to_town(&mut caster)).await?;
-    logout(&mut caster).await?;
+    harness_support::asserted_logout(&mut caster, clients.url).await?;
     staging.return_to_town(&mut observer).await?;
-    logout(&mut observer).await
+    harness_support::asserted_logout(&mut observer, clients.url).await?;
+    Ok(())
 }
 
 #[cfg(test)]

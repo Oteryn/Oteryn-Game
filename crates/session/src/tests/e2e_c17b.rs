@@ -16,54 +16,24 @@ fn replay_live(directory: &std::path::Path, stale_revision: bool) -> Result<(), 
     use serde_json::Value;
     let expected: Value =
         serde_json::from_slice(&std::fs::read(directory.join("c17b-expected.json"))?)?;
-    let cast: Value = serde_json::from_slice(&std::fs::read(directory.join("c17b-cast.json"))?)?;
     assert_eq!(
         expected["run"].as_str(),
         directory.file_name().and_then(|name| name.to_str())
     );
-    let keys = cast.as_object().ok_or("invalid C17b cast envelope")?;
-    assert_eq!(keys.len(), 5);
-    for key in [
-        "command_id",
-        "game_session_id",
-        "payload",
-        "server_sequence",
-        "status",
-    ] {
-        assert!(keys.contains_key(key));
-    }
-    assert_eq!(cast["game_session_id"], expected["caster"]);
-    assert_ne!(cast["game_session_id"], expected["observer"]);
-    assert_eq!(cast["command_id"], expected["cast_command"]);
-    assert_eq!(cast["server_sequence"], expected["cast_sequence"]);
-    assert!(cast["command_id"].as_u64().is_some_and(|id| id > 0));
-    assert!(
-        cast["server_sequence"]
-            .as_u64()
-            .is_some_and(|sequence| sequence > 0)
-    );
-    assert_eq!(
-        cast["status"].as_u64(),
-        Some(CommandStatus::Accepted as u64)
-    );
-    let cast_payload: Vec<u8> = serde_json::from_value(cast["payload"].clone())?;
-    assert_eq!(
-        actor_spell::decode_spell_cast_result(&cast_payload)
-            .map_err(|error| format!("{error:?}"))?,
-        SpellCastDisposition::Cast
-    );
-    let cast_frame: Vec<u8> = serde_json::from_value(expected["cast_frame"].clone())?;
+    assert_ne!(expected["caster"], expected["observer"]);
+    let cast_frame = std::fs::read(directory.join("c17b-cast.bin"))?;
     let cast_frame = decode_wire_envelope(&cast_frame)?;
     cast_frame.validate(Direction::ServerToClient, true)?;
     assert_eq!(cast_frame.message_type(), MessageType::CommandResult);
     let reply = decode_command_result(cast_frame.payload())?;
     assert_eq!(reply.status, CommandStatus::Accepted);
-    assert_eq!(Some(reply.command_id), cast["command_id"].as_u64());
+    assert_eq!(Some(reply.command_id), expected["cast_command"].as_u64());
+    assert_eq!(Some(cast_frame.server_sequence()), expected["cast_sequence"].as_u64());
     assert_eq!(
-        Some(cast_frame.server_sequence()),
-        cast["server_sequence"].as_u64()
+        actor_spell::decode_spell_cast_result(reply.payload)
+            .map_err(|error| format!("{error:?}"))?,
+        SpellCastDisposition::Cast
     );
-    assert_eq!(reply.payload, cast_payload);
     let received: Vec<Vec<u8>> = serde_json::from_value(expected["received"].clone())?;
     let commands: Vec<Vec<u8>> = serde_json::from_value(expected["commands"].clone())?;
     let character: [u8; 16] = serde_json::from_value(expected["observer_character"].clone())?;
@@ -240,14 +210,18 @@ fn replay_live(directory: &std::path::Path, stale_revision: bool) -> Result<(), 
     })?
 }
 
+#[ignore = "requires a fresh C17b client capture"]
 #[test]
 fn e2e_c17b_invisibility_keeps_player_visible_and_rejects_duplicate_frame() -> Result<(), BoxError>
 {
-    if let Some(directory) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-        let directory = std::path::Path::new(&directory);
-        replay_live(directory, false)?;
-        return replay_live(directory, true);
-    }
+    let directory = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("missing C17b live capture directory")?;
+    let directory = std::path::Path::new(&directory);
+    replay_live(directory, false)?;
+    replay_live(directory, true)
+}
+
+#[test]
+fn duplicate_visibility_frame_fails_closed() -> Result<(), BoxError> {
     block_on(async {
         let target = actor(EntityKind::Player, 9, 3, at(1, 0));
         let snapshot = WorldSpatialEntitiesSnapshot {
