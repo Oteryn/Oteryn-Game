@@ -160,6 +160,11 @@ pub(super) async fn cast(
             text: format!("exiva \"{target}\""),
         })
         .await?;
+    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+    evidence(&format!(
+        "C05_CAST_RESULT session={session} command={} type=13 sequence={} status={:?} disposition={:?}",
+        reply.command_id, reply.result_server_sequence, reply.status, reply.disposition
+    ));
     if expected != reply.status {
         return Err(format!("C05 unexpected cast status: {reply:?}").into());
     }
@@ -172,6 +177,10 @@ pub(super) async fn cast(
             check_cast_collateral(&event)?;
             match event {
                 SessionEvent::ChatLine(delta) => {
+                    evidence(&format!(
+                        "C05_CAST_CHAT_FRAME session={session} command={} sequence={} line={:?}",
+                        reply.command_id, delta.server_sequence, delta.value
+                    ));
                     if let ChatLine::Private { speaker_name, text } = delta.value
                         && speaker_name == "Game"
                     {
@@ -203,7 +212,6 @@ pub(super) async fn cast(
     if reply.status == CommandStatus::Accepted && !debit.observed {
         return Err("C05 accepted cast emitted no 20-mana debit".into());
     }
-    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     let log = std::fs::read_to_string(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
     if expected == CommandStatus::Accepted {
         verify_commit(
@@ -422,6 +430,10 @@ async fn logout_checked(
         );
     }
     client.session_mut().require_clean_logout_end().await?;
+    evidence(&format!(
+        "C05_LOGOUT_CLOSED session={session} command={} sequence={} release=committed tls=close_notify trailing_frames=0",
+        reply.command_id, reply.result_server_sequence
+    ));
     Ok(())
 }
 
