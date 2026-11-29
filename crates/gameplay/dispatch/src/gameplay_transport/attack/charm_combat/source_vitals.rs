@@ -3,8 +3,8 @@ use super::*;
 use crate::foundation::owner_timer::SemanticTimeMicros;
 use crate::gameplay_transport::prey::PreyActivity;
 use crate::player_lethal::*;
-use oteryn_gameplay_progression::prey::difficulty::PreyActivityKind;
 use oteryn_gameplay_combat_rules::elite_bounty;
+use oteryn_gameplay_progression::prey::difficulty::PreyActivityKind;
 
 pub(in crate::gameplay_transport) struct CharmSourceVitals<'a> {
     pub states: &'a mut ChannelSpellStates,
