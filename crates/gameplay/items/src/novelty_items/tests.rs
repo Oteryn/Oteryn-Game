@@ -111,6 +111,66 @@ fn trumpet_keeps_four_second_decay_and_hat_requires_the_head_slot() {
 }
 
 #[test]
+fn trumpet_use_plans_share_the_hat_achievement()
+-> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    use oteryn_gameplay_content::content::{
+        native_gameplay::test_support::activated_with_loot_tables, native_gameplay_test_world_id,
+    };
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            let (controller, _) =
+                activated_with_loot_tables(native_gameplay_test_world_id()?, None);
+            let native = controller
+                .active()
+                .and_then(|active| active.native_gameplay())
+                .ok_or("native gameplay")?;
+            let definition = |id| {
+                let record = native.item_policy_for_source_id(id)?.record();
+                Some(TypedDefinitionRef {
+                    family: record.production_definition.family.clone(),
+                    production_key: record.production_definition.production_key.clone(),
+                    revision_ref: record.production_definition.revision_ref.clone(),
+                })
+            };
+            let hat = plan(native, &definition(6578).ok_or("hat")?, [1; 16], 1, [2; 16])
+                .ok_or("hat use")?;
+            let trumpet = definition(6572).ok_or("trumpet")?;
+            let carried = plan(native, &trumpet, [1; 16], 1, [2; 16]).ok_or("carried use")?;
+            let ground = plan_ground(
+                native,
+                &trumpet,
+                [1; 16],
+                1,
+                [2; 16],
+                GroundEffect {
+                    x: 6,
+                    y: 0,
+                    floor: 7,
+                },
+                false,
+            )
+            .ok_or("ground use")?;
+            let hat: NoveltyEffects = serde_json::from_value(hat.effects)?;
+            assert_eq!(
+                hat.achievement_progress,
+                [AchievementProgress {
+                    key: "oteryn:achievement/party_animal".into(),
+                    target: 200,
+                }]
+            );
+            for use_plan in [carried, ground] {
+                let effects: NoveltyEffects = serde_json::from_value(use_plan.effects)?;
+                assert_eq!(effects.achievement_progress, hat.achievement_progress);
+            }
+            Ok(())
+        })?
+        .join()
+        .map_err(|_| "trumpet use planner thread panicked")?
+}
+
+#[test]
 fn explosive_present_and_carried_rocket_have_distinct_source_effects() {
     let present = select(rule(906), 906, |_, _| panic!("certain source effect")).unwrap();
     assert!(present.consume_source);
