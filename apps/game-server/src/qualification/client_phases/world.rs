@@ -157,6 +157,7 @@ include!("client_row_w15b_mount.rs");
 include!("client_row_w15d_mount.rs");
 include!("client_row_w16_mount.rs");
 include!("client_row_w17_mount.rs");
+mod harness_support;
 include!("client_row_w19a_mount.rs");
 include!("client_row_w20a_mount.rs");
 include!("client_row_w20b_mount.rs");
