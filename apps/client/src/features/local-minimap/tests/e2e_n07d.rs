@@ -209,11 +209,45 @@ async fn check_reply(
             assert_eq!(result.status, CommandStatus::Accepted);
             if let Some(capabilities) = step_profile {
                 require_moved_step(result.payload, capabilities)?;
+            } else {
+                use oteryn_protocol_oteryn::logout::{LogoutResult, decode_logout_result};
+                assert_eq!(
+                    decode_logout_result(result.payload).map_err(|error| format!("{error:?}"))?,
+                    LogoutResult::Accepted,
+                );
+                assert!(frames.is_empty(), "N07d trailing frames after logout receipt");
             }
             return receipt.check(session, command, frame.server_sequence());
         }
+        if step_profile.is_none() {
+            return Err("N07d unexpected frame before logout receipt".into());
+        }
     }
     Err("N07d recorded reply sequence missing".into())
+}
+
+#[cfg(bevy_shell)]
+#[tokio::test]
+async fn n07d_logout_receipt_rejects_an_earlier_result() -> Result<(), Error> {
+    let game_session_id = "01a224c6-5bc4-7edf-834d-fdd8a50be3c5";
+    let session = id(game_session_id)?;
+    let mut receipt = Envelope {
+        command_id: 2,
+        game_session_id: game_session_id.into(),
+        payload: vec![0, 0, 0, 16, 8, 8, 16, 1, 24, 4, 34, 8, 8, 2, 16, 1, 42, 2, 8, 1],
+        server_sequence: 4,
+        status: CommandStatus::Accepted as u32,
+    };
+    check_reply(&receipt, &session, 2, None).await?;
+    let mut earlier = receipt.payload.clone();
+    // The fixture uses a one-byte server_sequence varint.
+    earlier[9] = 3;
+    receipt.payload.splice(..0, earlier);
+    let Err(error) = check_reply(&receipt, &session, 2, None).await else {
+        return Err("N07d accepted an extra result before logout".into());
+    };
+    assert_eq!(error.to_string(), "N07d unexpected frame before logout receipt");
+    Ok(())
 }
 
 #[cfg(bevy_shell)]
@@ -405,6 +439,7 @@ async fn verify(
     );
     wait_for_saved_marks(host, &cache_path, std::slice::from_ref(&marker)).await?;
     let step_capabilities = session.selected_capabilities().to_vec();
+    check_reply(&logout, &first_id, step.command_id + 1, None).await?;
     let worker = tokio::spawn(crate::play::run_session(session, commands, outbox));
     host.drag_minimap([4, 0])?;
     let zoom = 1;
@@ -492,12 +527,11 @@ async fn verify(
         tokio::time::Instant::from_std(cache.saved_at + cache.retry_delay)
     };
     assert_remembered_cells(&super::lock(&view.minimap), &union);
-    check_reply(&logout, &first_id, step.command_id + 1, None).await?;
     let pre_logout_feedback = super::lock(&retained_cache).feedback.clone();
     host.logout()?;
     tokio::time::timeout_at(periodic_deadline, async {
         while !host.logged_out() {
-            host.poll();
+            host.poll_owner();
             assert_eq!(
                 super::lock(&retained_cache).feedback,
                 pre_logout_feedback,
@@ -506,12 +540,13 @@ async fn verify(
             tokio::task::yield_now().await;
         }
     })
-    .await?;
+    .await
+    .map_err(|_| "N07d logout response missed the existing periodic-save deadline")?;
     worker.await?;
     first_peer.await??;
     tokio::time::timeout_at(periodic_deadline, async {
         while host.has_retired_saves() {
-            host.poll();
+            host.poll_owner();
             assert_eq!(
                 super::lock(&retained_cache).feedback,
                 pre_logout_feedback,
@@ -520,7 +555,8 @@ async fn verify(
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
     })
-    .await?;
+    .await
+    .map_err(|_| "N07d retired save missed the existing periodic-save deadline")?;
     assert_ne!(
         std::fs::read(&cache_path)?,
         before_logout,
@@ -546,10 +582,10 @@ async fn verify(
     let second_peer = tokio::spawn(async move {
         read_frame(&mut peer).await?;
         peer.write_all(&second_wire).await?;
-        Ok::<_, Error>(())
+        Ok::<_, Error>(peer)
     });
     let (relogged, reopened) = admit(client, &second, &second_id, world_text, character).await?;
-    second_peer.await??;
+    let _second_peer = second_peer.await??;
     let relogged_map = relogged
         .world_map_snapshot()
         .ok_or("N07d missing relogged map")?;
@@ -561,7 +597,9 @@ async fn verify(
     assert_eq!(map_ground(&relogged_map), moved_ground);
     // Production join restores cells outside the new viewport. Applying the new
     // snapshot alone cannot create them, so they discriminate restoration from rebuild.
-    host.admit(reopened, crate::play::play_channel().0);
+    let (link, commands, outbox) = crate::play::play_channel();
+    let relog_worker = tokio::spawn(crate::play::run_session(relogged, commands, outbox));
+    host.admit(reopened, link);
     let pixels = host.minimap_pixels()?;
     assert_projected_ground(host.view()?, &relogged_map, None, &moved_ground, &pixels, &appearances)?;
     {
@@ -603,6 +641,7 @@ async fn verify(
         host.view()?.minimap_camera(),
         (destination.x, destination.y, destination.floor, zoom, true)
     );
+    relog_worker.abort();
     Ok(())
 }
 

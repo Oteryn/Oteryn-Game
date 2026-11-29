@@ -588,7 +588,10 @@ impl N07dHost {
         bevy_tasks::IoTaskPool::get_or_init(|| {
             bevy_tasks::TaskPoolBuilder::new().num_threads(1).build()
         });
-        let owner = HostOwner::new(None).map_err(|error| error.to_string())?;
+        let mut owner = HostOwner::new(None).map_err(|error| error.to_string())?;
+        // N07d supplies admission through recorded sessions. The native picker requires
+        // Platform configuration and its completion could replace the recorded admission.
+        owner.entry = None;
         super::game_ui::minimap::replay::app(owner, render).map(Self)
     }
 
@@ -612,11 +615,15 @@ impl N07dHost {
     }
 
     pub(crate) fn poll(&mut self) {
+        self.poll_owner();
+        self.0.update();
+    }
+
+    pub(crate) fn poll_owner(&mut self) {
         self.0
             .world_mut()
             .non_send_mut::<HostOwner>()
             .poll([800, 600]);
-        self.0.update();
     }
 
     pub(crate) fn step_east(&self) -> Result<(), String> {
