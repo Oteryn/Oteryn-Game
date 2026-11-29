@@ -355,7 +355,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             break (request, reservation);
         };
-        let actor = self.commit_runtime_player(reservation).await?;
+        let (actor, protection_started_us) = self.commit_runtime_player(reservation).await?;
+        #[cfg(feature = "qualification-cast-evidence")]
+        {
+            let session =
+                super::super::format_connection_trace(*attempt.game_session_id.as_bytes());
+            let expiry_us = protection_started_us
+                + oteryn_gameplay_entities::carrier::runtime_actor_reentry::FRESH_LOGIN_PROTECTION_MICROS;
+            super::super::operator_event(&format!(
+                "event=fresh_login_protection session={session} start_us={protection_started_us} expiry_us={expiry_us}"
+            ));
+        }
+        #[cfg(not(feature = "qualification-cast-evidence"))]
+        let _ = protection_started_us;
         // Q16: a recorded House is restored through a genuine native admission
         // handoff before any Channel first-entry participant can replace its cell.
         // Unknown completion stays fail-closed and recovers through that receipt.
@@ -657,12 +669,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn commit_runtime_player(
         &self,
         reservation: PlayerActorReservation,
-    ) -> Result<ExactActorRef, AdmissionRefusal> {
+    ) -> Result<(ExactActorRef, u64), AdmissionRefusal> {
         let now = self.owner_now().get();
         self.runtime
             .lock()
             .await
             .commit_fresh_session_at(reservation, now)
+            .map(|actor| (actor, now))
             .map_err(|_| AdmissionRefusal::Unavailable)
     }
 

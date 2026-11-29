@@ -18,6 +18,7 @@
 //!    expiry. This re-check proves that logout did not durably retain or extend the reconnect
 //!    epoch; only the separately owned fresh-admission window applies.
 use super::*;
+use client_row_s15b::{take_checked_events, walk_s15b};
 use oteryn_dev_client::{DevClientSession, EntityRef, SessionEvent};
 use oteryn_protocol_oteryn::attack::{AttackIntentDisposition, ChaseMode, FightMode, FightModes};
 
@@ -94,6 +95,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     )?;
     let mut client = connect_world(clients, 0x8b).await?;
     stow_equipment(&mut client).await?;
+    // Establish the baseline after the deliberate setup moves.
+    client.take_events();
     let mut durability = tokio::time::timeout(
         Duration::from_secs(3),
         sqlx::PgConnection::connect(clients.url),
@@ -148,7 +151,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         "step=4 reentry expiry",
     )
     .await?;
-    require_owner_reentry_evidence(&client, monster)?;
+    require_owner_protection_evidence(&client, monster, "reentry_protection", 4_000_000, false)?;
     evidence("S15B_CHECK step=3 reentry-refusal-and-monster-suppression PASS");
 
     player_commands(&mut client, monster, AttackIntentDisposition::Ok).await?;
@@ -214,11 +217,24 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         "step=5 fresh-login expiry",
     )
     .await?;
+    require_owner_protection_evidence(
+        &fresh,
+        monster,
+        "fresh_login_protection",
+        oteryn_gameplay_entities::carrier::runtime_actor_reentry::FRESH_LOGIN_PROTECTION_MICROS,
+        true,
+    )?;
     evidence("S15B_CHECK step=5 fresh-admission-window-not-reentry-epoch PASS");
     retreat_and_logout(&mut fresh, world).await
 }
 
-fn require_owner_reentry_evidence(client: &DevClientSession, rat: EntityRef) -> TestResult {
+fn require_owner_protection_evidence(
+    client: &DevClientSession,
+    rat: EntityRef,
+    protection_event: &str,
+    duration_us: u64,
+    expiry_inclusive: bool,
+) -> TestResult {
     let log = std::fs::read_to_string(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     let attacker = uuid_text(&rat.identity);
@@ -232,18 +248,18 @@ fn require_owner_reentry_evidence(client: &DevClientSession, rat: EntityRef) -> 
         log.lines()
             .filter(|line| field(line, "session") == Some(session.as_str()))
     };
-    let mut windows = lines().filter(|line| field(line, "event") == Some("reentry_protection"));
+    let mut windows = lines().filter(|line| field(line, "event") == Some(protection_event));
     let window = windows
         .next()
-        .ok_or("step=3 missing owner reentry interval")?;
+        .ok_or_else(|| format!("missing owner interval for {protection_event}"))?;
     let number = |line: &str, key| -> TestResult<u64> { Ok(field(line, key).ok_or(key)?.parse()?) };
     let start = number(window, "start_us")?;
     let expiry = number(window, "expiry_us")?;
     if windows.next().is_some()
         || field(window, "trace").is_none()
-        || expiry.checked_sub(start) != Some(4_000_000)
+        || expiry.checked_sub(start) != Some(duration_us)
     {
-        return Err(format!("step=3 invalid owner reentry interval: {window}").into());
+        return Err(format!("invalid {protection_event} interval: {window}").into());
     }
     let mut after_expiry = false;
     for hit in lines().filter(|line| {
@@ -252,8 +268,8 @@ fn require_owner_reentry_evidence(client: &DevClientSession, rat: EntityRef) -> 
             && field(line, "generation") == Some(generation.as_str())
     }) {
         let owner_us = number(hit, "owner_us")?;
-        if (start..expiry).contains(&owner_us) {
-            return Err(format!("step=3 Rat damaged protected player: {hit}").into());
+        if (start..expiry).contains(&owner_us) || (expiry_inclusive && owner_us == expiry) {
+            return Err(format!("{protection_event} Rat damaged protected player: {hit}").into());
         }
         if let Some(elapsed) = owner_us.checked_sub(expiry)
             && u128::from(elapsed) <= EXPIRY_OBSERVATION.as_micros()
@@ -263,11 +279,9 @@ fn require_owner_reentry_evidence(client: &DevClientSession, rat: EntityRef) -> 
         }
     }
     if !after_expiry {
-        return Err(
-            format!("step=4 no owner-timestamped Rat damage after expiry: {window}").into(),
-        );
+        return Err(format!("no owner-timestamped Rat damage after expiry: {window}").into());
     }
-    evidence(&format!("S15B_OWNER_REENTRY {window}"));
+    evidence(&format!("S15B_OWNER_PROTECTION {window}"));
     Ok(())
 }
 
@@ -313,7 +327,7 @@ async fn approach_rat(
         unprotected(world, at)
     })
     .ok_or("step=setup need=walkable-unprotected-tile")?;
-    walk(client, world, &path).await?;
+    walk_s15b(client, world, &path).await?;
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     let spawn = request_spawn(session, "oteryn:creature.rat".into())
         .await
@@ -359,7 +373,7 @@ async fn approach_exact_rat(
         let Some(direction) = path.first() else {
             return Ok((here, target));
         };
-        walk(client, world, &[*direction]).await?;
+        walk_s15b(client, world, &[*direction]).await?;
     }
     Err("S15b rat moved away from every cardinal approach".into())
 }
@@ -375,9 +389,8 @@ async fn require_expiry_damage(
     client
         .service_liveness(latest_expiry.saturating_duration_since(tokio::time::Instant::now()))
         .await?;
-    client.take_events();
-    // A consumed or retried STEP can land the resumed actor away from the original
-    // melee tile. Recheck the exact live Rat within the same damage deadline.
+    take_checked_events(client)?;
+    // Recheck adjacency to the same live Rat within the damage deadline.
     let (actor, target) = tokio::time::timeout_at(deadline, approach_exact_rat(client, world, rat))
         .await
         .map_err(|_| format!("{step} need=cardinal-rat-approach-before-damage-deadline"))??;
@@ -423,8 +436,9 @@ async fn walk_during_fresh_protection(
             tile(client.world_spatial().actor_position)?,
             direction,
         );
-        let outcome = client.step_retrying(direction).await?;
+        let outcome = client.step(direction).await?;
         if outcome.disposition != StepDisposition::Moved
+            || outcome.world_spatial_delta.is_none()
             || Some(tile(client.world_spatial().actor_position)?) != expected
         {
             return Err(format!(
@@ -433,12 +447,16 @@ async fn walk_during_fresh_protection(
             .into());
         }
         let lost_health = health(client)? < before;
-        let saw_damage = client
-            .take_events()
+        let saw_damage = take_checked_events(client)?
             .iter()
             .any(|event| incoming_damage(event, None) > 0);
         if lost_health || saw_damage {
             return Err("step=5 fresh-login observed=damage-during-route-to-rat".into());
+        }
+        if outcome.step_wait_ms != 0 {
+            client
+                .service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms)))
+                .await?;
         }
     }
     Ok(())
@@ -453,7 +471,7 @@ async fn retreat_and_logout(client: &mut DevClientSession, world: &BundleWorld) 
             .is_some_and(|tile| tile.protection_zone())
     })
     .ok_or("step=logout-lock need=walkable-protection-zone-to-break-rat-aggro")?;
-    walk(client, world, &refuge).await?;
+    walk_s15b(client, world, &refuge).await?;
     logout_after_combat(client).await
 }
 
@@ -578,8 +596,7 @@ async fn require_quiet(
     let deadline = tokio::time::Instant::now() + duration;
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
     loop {
-        if client
-            .take_events()
+        if take_checked_events(client)?
             .iter()
             .any(|event| incoming_damage(event, Some(monster)) > 0)
             || health(client)? < before
@@ -608,8 +625,7 @@ async fn require_damage(
 ) -> TestResult {
     // Movement or liveness before this observation can already have applied
     // damage to the client HP and left its corresponding facts in the queue.
-    let prior_damage = client
-        .take_events()
+    let prior_damage = take_checked_events(client)?
         .iter()
         .map(|event| incoming_damage(event, Some(monster)))
         .sum::<u64>();
@@ -622,8 +638,7 @@ async fn require_damage(
     let mut attributed_damage = 0;
     while tokio::time::Instant::now() < deadline {
         client.service_liveness(Duration::from_millis(25)).await?;
-        attributed_damage += client
-            .take_events()
+        attributed_damage += take_checked_events(client)?
             .iter()
             .map(|event| incoming_damage(event, Some(monster)))
             .sum::<u64>();
@@ -658,6 +673,7 @@ async fn logout_after_combat(client: &mut DevClientSession) -> TestResult {
             format!("step=logout observed={reply:?} need=Accepted after combat expiry").into(),
         );
     }
+    take_checked_events(client)?;
     client
         .session_mut()
         .expect_logout_transport_end(Duration::from_secs(3))

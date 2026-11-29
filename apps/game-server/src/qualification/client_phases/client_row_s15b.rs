@@ -2,13 +2,13 @@
 //! walks out of town protection, attacks a Rat placed by the qualification spawn fixture,
 //! and sends the native LOGOUT while in
 //! fight; the server refuses it (`InFight`), and logout on a protection tile
-//! is accepted. The capture preserves both original server response envelopes.
+//! is accepted. The capture preserves the full admission-to-logout wire exchange.
 use super::*;
 use oteryn_dev_client::EntityKind;
 use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
 use oteryn_protocol_oteryn::logout::LogoutResult;
 
-async fn walk_s15b(
+pub(super) async fn walk_s15b(
     client: &mut oteryn_dev_client::DevClientSession,
     world: &BundleWorld,
     path: &[StepDirection],
@@ -27,7 +27,7 @@ async fn walk_s15b(
             .into());
         }
         verdict::Harness::global().progress("walk");
-        check_collateral(client)?;
+        take_checked_events(client)?;
         if outcome.step_wait_ms != 0 {
             client
                 .service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms)))
@@ -177,7 +177,7 @@ async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<St
         return Err("step=logout-refusal expected a logout-enabled tile outside protection".into());
     }
     let refusal_combat = client.session_mut().combat_state().copied();
-    let (refused, refusal_frame) = client.session_mut().logout_with_frame().await?;
+    let refused = client.session_mut().logout().await?;
     let Some(LogoutResult::InFight { retry_after_ms }) = refused.result else {
         return Err(format!("step=logout-refusal observed {refused:?}, expected InFight").into());
     };
@@ -225,11 +225,11 @@ async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<St
             "step=logout-in-protection-zone expected active combat with target cleared".into(),
         );
     }
-    let (accepted, acceptance_frame) = client.session_mut().logout_with_frame().await?;
+    let accepted = client.session_mut().logout().await?;
     if accepted.result != Some(LogoutResult::Accepted) {
         return Err(format!("step=logout-in-protection-zone observed {accepted:?}").into());
     }
-    check_collateral(&mut client)?;
+    take_checked_events(&mut client)?;
     if client.inventory() != Some(&inventory) {
         return Err("step=logout changed inventory".into());
     }
@@ -247,6 +247,9 @@ async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<St
         "S15B_CLIENT_CHECK protection-zone=accepted-in-fight release=terminal-without-control-loss command_id={} server_sequence={}",
         accepted.command_id, accepted.result_server_sequence
     ));
+    let transcript = oteryn_dev_client::native_session::take_qualification_transcript()
+        .filter(|bytes| !bytes.is_empty())
+        .ok_or("missing S15b live transcript")?;
     drop(client);
     let mut fresh = connect_character(clients, 0x65, 1).await?;
     if fresh.join_snapshot().game_session_id == session_id
@@ -269,7 +272,7 @@ async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<St
     if cleanup.result != Some(LogoutResult::Accepted) {
         return Err(format!("step=relog-cleanup observed {cleanup:?}").into());
     }
-    check_collateral(&mut fresh)?;
+    take_checked_events(&mut fresh)?;
     fresh
         .session_mut()
         .expect_logout_transport_end(Duration::from_secs(3))
@@ -285,8 +288,7 @@ async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<St
     );
     use std::io::Write as _;
     for (name, bytes) in [
-        ("s15b-refused.bin", refusal_frame.as_slice()),
-        ("s15b-accepted.bin", acceptance_frame.as_slice()),
+        ("s15b-wire.bin", transcript.as_slice()),
         ("s15b-expected.txt", manifest.as_bytes()),
     ] {
         std::fs::OpenOptions::new()
@@ -372,9 +374,12 @@ fn same_inventory(
                 .map(|entry| (entry.slot, contents(&entry.item))))
 }
 
-fn check_collateral(client: &mut oteryn_dev_client::DevClientSession) -> TestResult {
+pub(super) fn take_checked_events(
+    client: &mut oteryn_dev_client::DevClientSession,
+) -> TestResult<Vec<oteryn_dev_client::SessionEvent>> {
     use oteryn_dev_client::SessionEvent;
-    for event in client.take_events() {
+    let events = client.take_events();
+    for event in &events {
         if matches!(
             event,
             SessionEvent::Inventory(_)
@@ -383,12 +388,10 @@ fn check_collateral(client: &mut oteryn_dev_client::DevClientSession) -> TestRes
                 | SessionEvent::OpenContainer(_)
                 | SessionEvent::AchievementEarned(_)
         ) {
-            return Err(
-                format!("unexpected collateral change during S15b.client: {event:?}").into(),
-            );
+            return Err(format!("unexpected collateral change during S15b: {event:?}").into());
         }
     }
-    Ok(())
+    Ok(events)
 }
 
 pub(super) fn require_exact_logout_lock(session_id: &[u8; 16], retry_after_ms: u32) -> TestResult {
@@ -457,7 +460,10 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     match verdict::indexed_timeout(
         Duration::from_secs(240),
         verdict::observe(oteryn_dev_client::native_session::trace_client_frames(
-            journey(clients, Path::new(&capture_dir)),
+            oteryn_dev_client::native_session::capture_qualification_transcript(journey(
+                clients,
+                Path::new(&capture_dir),
+            )),
         )),
     )
     .await

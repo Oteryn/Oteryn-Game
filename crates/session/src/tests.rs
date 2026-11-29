@@ -100,8 +100,6 @@ mod e2e_s13a;
 #[path = "tests/e2e_s13b.rs"]
 mod e2e_s13b;
 #[cfg(test)]
-#[path = "tests/e2e_s15b.rs"]
-mod e2e_s15b;
 #[cfg(test)]
 #[path = "tests/e2e_s16a.rs"]
 mod e2e_s16a;

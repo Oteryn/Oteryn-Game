@@ -89,12 +89,48 @@ where
 
 tokio::task_local! {
     static CLIENT_FRAME_TRACE: ();
+    static QUALIFICATION_TRANSCRIPT: std::cell::RefCell<Option<Vec<u8>>>;
 }
 
 /// Enable outbound frame metadata for the calling qualification task. Frame bodies and
 /// admission credentials are never emitted.
 pub async fn trace_client_frames<T>(future: impl std::future::Future<Output = T>) -> T {
     CLIENT_FRAME_TRACE.scope((), future).await
+}
+
+/// Record a disposable qualification exchange on the calling task. The bootstrap records
+/// only the character identity. All server frames and supported post-admission frames stay raw.
+pub async fn capture_qualification_transcript<T>(
+    future: impl std::future::Future<Output = T>,
+) -> T {
+    QUALIFICATION_TRANSCRIPT
+        .scope(std::cell::RefCell::new(Some(Vec::new())), future)
+        .await
+}
+
+pub fn take_qualification_transcript() -> Option<Vec<u8>> {
+    QUALIFICATION_TRANSCRIPT
+        .try_with(|capture| capture.borrow_mut().take())
+        .ok()
+        .flatten()
+}
+
+fn capture_qualification_frame(direction: u8, body: &[u8]) -> Result<(), SessionError> {
+    QUALIFICATION_TRANSCRIPT
+        .try_with(|capture| {
+            let mut capture = capture.borrow_mut();
+            let Some(bytes) = capture.as_mut() else {
+                return Ok(());
+            };
+            if bytes.len() + 5 + body.len() > 64 * 1024 * 1024 {
+                return Err(FoundationProtocolError::FrameTooLarge.into());
+            }
+            bytes.push(direction);
+            bytes.extend_from_slice(&(body.len() as u32).to_be_bytes());
+            bytes.extend_from_slice(body);
+            Ok(())
+        })
+        .unwrap_or(Ok(()))
 }
 
 /// Writes one length-prefixed frame. Generic over the stream type (client or server side of any
@@ -109,6 +145,32 @@ pub async fn write_frame<S: AsyncWrite + Unpin>(
     stream.write_all(&length.to_prefix()).await?;
     stream.write_all(body).await?;
     stream.flush().await?;
+    if QUALIFICATION_TRANSCRIPT
+        .try_with(|capture| capture.borrow().is_some())
+        .unwrap_or(false)
+    {
+        let envelope = decode_wire_envelope(body)?;
+        match envelope.message_type() {
+            MessageType::ClientBootstrap => capture_qualification_frame(
+                b'B',
+                envelope.client_bootstrap()?.character_id.as_bytes(),
+            )?,
+            MessageType::LivenessAck => capture_qualification_frame(b'C', body)?,
+            MessageType::ClientCommand => {
+                let command = envelope.client_command(envelope.connection_generation())?;
+                if !matches!(
+                    command.command_type,
+                    oteryn_protocol_oteryn::world_spatial::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
+                        | oteryn_protocol_oteryn::attack::COMMAND_TYPE_ATTACK_TARGET_INTENT
+                        | oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT
+                ) {
+                    return Err(FoundationProtocolError::MalformedFrame.into());
+                }
+                capture_qualification_frame(b'C', body)?;
+            }
+            _ => return Err(FoundationProtocolError::MalformedFrame.into()),
+        }
+    }
     if CLIENT_FRAME_TRACE.try_with(|()| ()).is_ok()
         && let Ok(envelope) = decode_wire_envelope(body)
     {
@@ -149,6 +211,7 @@ pub(super) async fn read_frame_body<S: AsyncRead + Unpin>(
     let length = FrameLength::from_prefix(&prefix)?;
     let mut body = vec![0_u8; length.get() as usize];
     stream.read_exact(&mut body).await?;
+    capture_qualification_frame(b'S', &body)?;
     Ok(body)
 }
 

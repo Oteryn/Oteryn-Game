@@ -451,7 +451,10 @@ pub mod property_services;
 pub use entities::WorldEntities;
 pub use error::SessionError;
 use framing::*;
-pub use framing::{read_frame, trace_client_frames, write_frame};
+pub use framing::{
+    capture_qualification_transcript, read_frame, take_qualification_transcript,
+    trace_client_frames, write_frame,
+};
 pub use outcomes::*;
 
 /// Optional server-executed Gem modifier presentation.

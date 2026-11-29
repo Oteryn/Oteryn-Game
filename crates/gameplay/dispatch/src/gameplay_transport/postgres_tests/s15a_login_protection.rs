@@ -39,11 +39,12 @@ fn scenario() -> TestResult {
             .reserve_fresh_session(session)
             .map_err(debug)?;
         let before = owner.owner_now().get();
-        let actor = owner
+        let (actor, started_us) = owner
             .commit_runtime_player(reservation)
             .await
             .map_err(debug)?;
         let after = owner.owner_now().get();
+        assert!((before..=after).contains(&started_us));
         let runtime = owner.runtime.lock().await;
         let attack = owner.states.attack.lock().await;
         let at = SemanticTimeMicros::from_micros;

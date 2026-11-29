@@ -16,6 +16,28 @@ pub use super::stepper::Stepper;
 mod scope_transition;
 use scope_transition::{initialize, publish_scope_transition, query_initial_returner, reset_modal};
 
+async fn handle_logout<T: Stepper>(
+    session: &mut T,
+    outbox: &Outbox,
+    held: &mut Vec<oteryn_session::WorldSpatialEntity>,
+) -> Result<bool, oteryn_session::SessionError> {
+    match session.logout().await? {
+        Some(LogoutResult::Accepted) => {
+            outbox.logged_out();
+            Ok(true)
+        }
+        refused => {
+            outbox.logout_refused(refused);
+            publish(session, outbox, held);
+            Ok(false)
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "e2e_s15b.rs"]
+mod e2e_s15b;
+
 /// Initializes the live map, sends commands and services session liveness.
 pub async fn run_session<T: Stepper>(
     session: T,
@@ -421,17 +443,9 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                     Err(error) => error,
                 }
             }
-            Ok(PlayCommand::Logout) => match session.logout().await {
-                Ok(Some(LogoutResult::Accepted)) => {
-                    // The server ended the session and closes the transport.
-                    outbox.logged_out();
-                    return;
-                }
-                Ok(refused) => {
-                    outbox.logout_refused(refused);
-                    publish(&mut session, &outbox, &mut held);
-                    continue;
-                }
+            Ok(PlayCommand::Logout) => match handle_logout(&mut session, &outbox, &mut held).await {
+                Ok(true) => return,
+                Ok(false) => continue,
                 Err(error) => error,
             },
             Ok(PlayCommand::TaskBoard(command)) => match session.task_board(&command).await {
