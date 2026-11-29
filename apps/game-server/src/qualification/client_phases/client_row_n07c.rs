@@ -413,12 +413,7 @@ async fn retreat_for_logout(
     let path = route_avoiding(
         world,
         from,
-        |at| {
-            world
-                .base()
-                .tile(at.x, at.y, at.floor)
-                .is_some_and(|tile| tile.protection_zone())
-        },
+        |at| is_logout_rest_tile(world, at),
         |at| !occupied.contains(&at),
     )
     .ok_or("Rat retreat has no reachable protection zone")?;
