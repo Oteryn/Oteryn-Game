@@ -15,6 +15,11 @@ use sqlx::Connection;
 pub(super) const ROW_INDEX: usize = 278;
 pub(super) const CLIENT_ROW_INDEX: usize = 306;
 const EXPECTED_BADGES: [u8; 1] = [9];
+const DEATH_OBSERVATION_LIMIT: Duration = Duration::from_secs(45);
+const COMBAT_CLEAR_LIMIT: Duration = Duration::from_secs(60);
+// The journey also performs eight fenced admissions and durable readback.
+// Keep its infrastructure budget separate from the two encounter deadlines.
+const JOURNEY_LIMIT: Duration = Duration::from_secs(180);
 // The fresh Knight has not departed the tutorial. The pinned Newhaven area
 // records the temple islet as its additional component (area.island.newhaven).
 const TUTORIAL_TEMPLE: TilePos = TilePos {
@@ -457,7 +462,7 @@ async fn lose_eligibility(clients: &SeamClients<'_>, client: &mut DevClientSessi
     evidence(&format!(
         "FIXTURE_PLACEMENT row=P12b eligibility-loss creature=dragon attacker={dragon:?} position={encounter:?}"
     ));
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(45);
+    let deadline = tokio::time::Instant::now() + DEATH_OBSERVATION_LIMIT;
     let mut damaged_by_dragon = false;
     let mut seen_dragon = false;
     loop {
@@ -538,7 +543,8 @@ async fn lose_eligibility(clients: &SeamClients<'_>, client: &mut DevClientSessi
         "P12b death-receipt id={id} committed_at={committed_at} position={encounter:?} respawn={TUTORIAL_TEMPLE:?}"
     ));
     expect_account_levels(clients, &[1, 499]).await?;
-    let combat_deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+    verdict::Harness::global().progress("badge-death-committed");
+    let combat_deadline = tokio::time::Instant::now() + COMBAT_CLEAR_LIMIT;
     while !client
         .session_mut()
         .combat_state()
@@ -550,6 +556,11 @@ async fn lose_eligibility(clients: &SeamClients<'_>, client: &mut DevClientSessi
         client.service_liveness(Duration::from_millis(100)).await?;
         inspect_events(clients, client).await?;
     }
+    evidence(&format!(
+        "P12b combat-cleared sequence={}",
+        client.last_server_sequence()
+    ));
+    verdict::Harness::global().progress("badge-combat-cleared");
     Ok(())
 }
 
@@ -826,9 +837,7 @@ type Verdict = (&'static str, String);
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>, full: bool) {
     let started = std::time::Instant::now();
-    let result =
-        verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients)))
-            .await;
+    let result = verdict::indexed_timeout(JOURNEY_LIMIT, verdict::observe(journey(clients))).await;
     let (status, detail) = match result {
         Ok(Ok((status, detail))) => (status, token(&detail)),
         Ok(Err(error)) => ("FAIL", token(&error.to_string())),
