@@ -5,7 +5,7 @@ use crate::combat_input::{CombatCommand, CombatReport, run_combat};
 use crate::spell::SpellFeedback;
 use oteryn_client_runtime::{
     raw_feature::{FeatureCommand, GatedCommandResult},
-    timed_item::CAPABILITY_TIMED_ITEM_V1,
+    timed_item::{CAPABILITY_TIMED_ITEM_REFUSAL_REVISION_V1, CAPABILITY_TIMED_ITEM_V1},
 };
 use oteryn_session::{
     LogoutResult, Session, SessionError, SessionEvent, SessionStream, StepDirection, StepOutcome,
@@ -64,6 +64,7 @@ pub(super) async fn exchange_feature<T: Stepper>(
     if command.capability == CAPABILITY_TIMED_ITEM_V1
         && let Ok(reply) = &result
         && !publish(session, outbox, held)
+        && session.feature_selected(CAPABILITY_TIMED_ITEM_REFUSAL_REVISION_V1)
         && let Some(retry) = outbox.timed_repair_retry(&command, reply)
     {
         result = session.feature(&retry).await;

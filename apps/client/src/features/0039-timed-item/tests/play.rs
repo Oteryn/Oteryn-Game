@@ -394,7 +394,11 @@ fn repair_from_aldo(expired_revision: u64, two_pairs: bool) -> Result<(), Error>
                             character_id: CharacterId::decode(&repair_wire::id(5))?,
                             admission_material: b"aldo-repair",
                             client_build_id: "repair-play-test",
-                            supported_capabilities: repair_wire::CAPS,
+                            supported_capabilities: if expired_revision != 0 {
+                                oteryn_session::CLIENT_SUPPORTED_CAPABILITIES
+                            } else {
+                                repair_wire::CAPS
+                            },
                             deadline: Duration::from_secs(3),
                         },
                     )

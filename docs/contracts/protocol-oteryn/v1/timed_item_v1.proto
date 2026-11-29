@@ -15,6 +15,8 @@ message TimedItemIntentV1 {
 }
 message TimedItemResultV1 {
   uint32 disposition = 1; // 1 OK, 2 REJECTED, 3 STALE, 4 INSUFFICIENT_FUNDS
+  // Refusals use zero. If capability 673 is selected, REJECTED and STALE may
+  // carry the current revision. All other refusal fields keep the V1 constraints.
   uint64 timed_revision = 2;
   optional uint32 charges = 3;
   optional uint64 remaining_ms = 4;

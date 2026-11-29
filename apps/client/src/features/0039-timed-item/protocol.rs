@@ -48,7 +48,7 @@ pub(in crate::play) fn apply(
     panel.pending = false;
 
     // Timed refusals carry a typed result even when the envelope status is Rejected.
-    let state = match wire::decode_timed_item_result(&result.payload) {
+    let state = match wire::decode_timed_item_result_with_refusal_revision(&result.payload) {
         Ok(state) => state,
         Err(_) => {
             panel.feedback = if accepted(result) {
@@ -89,7 +89,7 @@ impl Outbox {
         if intent.action != wire::TimedAction::Repair {
             return None;
         }
-        let state = wire::decode_timed_item_result(&result.payload).ok()?;
+        let state = wire::decode_timed_item_result_with_refusal_revision(&result.payload).ok()?;
         if state.disposition != wire::TimedDisposition::Stale
             || state.revision == 0
             || state.revision == intent.expected_revision

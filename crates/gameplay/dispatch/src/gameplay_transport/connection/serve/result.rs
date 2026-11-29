@@ -294,14 +294,13 @@ pub(super) fn encode(
         Dispatch::CharacterInfo(
             crate::gameplay_transport::character_info::CharacterInfoReply::Payload(payload),
         ) => (CommandStatus::Accepted, std::mem::take(payload)),
-        Dispatch::Timed(payload, _) => (
-            if crate::gameplay_transport::timed_item_wire::accepted(payload) {
-                CommandStatus::Accepted
-            } else {
-                CommandStatus::Rejected
-            },
+        Dispatch::Timed(payload, _) => crate::gameplay_transport::timed_item_wire::reply(
             std::mem::take(payload),
-        ),
+            session.selected_capabilities.contains(
+                oteryn_protocol_oteryn::timed_item::CAPABILITY_TIMED_ITEM_REFUSAL_REVISION_V1,
+            ),
+        )
+        .ok_or(ServeEnd::Disconnected)?,
         Dispatch::Guild(payload) | Dispatch::Highscores(HighscoresReply::Result(payload)) => {
             (CommandStatus::Accepted, std::mem::take(payload))
         }

@@ -14,7 +14,8 @@ use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
 use crate::foundation::{GameSessionId, RuntimeScopeRefV1};
 use oteryn_protocol_oteryn::timed_item::{
-    TimedDisposition, TimedItemResult, decode_timed_item_result, encode_timed_item_result,
+    TimedDisposition, TimedItemResult, decode_timed_item_result_with_refusal_revision,
+    encode_timed_item_result_with_refusal_revision,
 };
 use sqlx::{PgConnection, Row};
 
@@ -61,7 +62,7 @@ pub(super) async fn receipt(
         if row.try_get::<Vec<u8>, _>("request_binding")? != binding {
             return Err(TimedWriteError::ConflictingWrite);
         }
-        decode_timed_item_result(&row.try_get::<Vec<u8>, _>("result")?)
+        decode_timed_item_result_with_refusal_revision(&row.try_get::<Vec<u8>, _>("result")?)
             .map_err(|_| DurabilityError::InvalidStoredState.into())
     })
     .transpose()
@@ -286,7 +287,8 @@ impl DurabilityRoot {
                 tx.commit(deadline).await?;
                 return Ok(Ok(result));
             }
-            let bytes = encode_timed_item_result(result).map_err(|_| DurabilityError::InvalidStoredState)?;
+            let bytes = encode_timed_item_result_with_refusal_revision(result)
+                .map_err(|_| DurabilityError::InvalidStoredState)?;
             sqlx::query("INSERT INTO game_item_timed_commands(transaction_id,session_id,character_id,item_instance_id,request_binding,result) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5,$6)")
                 .bind(request.transaction_id.as_slice()).bind(fence.game_session_id.as_bytes().as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(request.item.as_slice()).bind(request.binding.as_slice()).bind(bytes).execute(&mut **tx).await?;
             tx.commit(deadline).await?;

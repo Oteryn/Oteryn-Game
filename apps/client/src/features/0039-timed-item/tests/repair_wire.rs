@@ -61,8 +61,24 @@ pub(super) fn newest_boots() -> Result<ItemHandle, Error> {
     ItemHandle::new(8).ok_or_else(|| "newest worn boots handle".into())
 }
 
-async fn join(server: &mut tokio::io::DuplexStream, two_pairs: bool) -> Result<(), Error> {
-    let _bootstrap = read_frame(server).await?;
+async fn join(
+    server: &mut tokio::io::DuplexStream,
+    two_pairs: bool,
+    with_refusal_revision: bool,
+) -> Result<(), Error> {
+    let frame = read_frame(server).await?;
+    let mut selected = CAPS.to_vec();
+    if with_refusal_revision {
+        let envelope = wire::decode_wire_envelope(&frame)?;
+        let bootstrap = envelope.client_bootstrap()?;
+        assert!(
+            bootstrap
+                .supported_capabilities
+                .contains(&timed::CAPABILITY_TIMED_ITEM_REFUSAL_REVISION_V1),
+            "the shipped client must advertise revision-bearing refusals"
+        );
+        selected.push(timed::CAPABILITY_TIMED_ITEM_REFUSAL_REVISION_V1);
+    }
     write_frame(
         server,
         &wire::encode_server_accepted(&wire::ServerAcceptedValue {
@@ -73,7 +89,7 @@ async fn join(server: &mut tokio::io::DuplexStream, two_pairs: bool) -> Result<(
             current_server_sequence: 0,
             next_command_id: 1,
             schema_revision: 1,
-            selected_capabilities: CAPS,
+            selected_capabilities: &selected,
         })?,
     )
     .await?;
@@ -179,7 +195,7 @@ pub(super) async fn peer(
     expired_revision: u64,
     two_pairs: bool,
 ) -> Result<(), Error> {
-    join(&mut server, two_pairs).await?;
+    join(&mut server, two_pairs, expired_revision != 0).await?;
     let frame = read_frame(&mut server).await?;
     let envelope = wire::decode_wire_envelope(&frame)?;
     let command = envelope.client_command(1)?;

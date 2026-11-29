@@ -89,16 +89,19 @@ pub const ITEM_VIEW_OFFERED_CAPABILITIES: &[OfferedCapability] =
     &offers::<{ capability_tables::ITEM_VIEW_OFFERS_V1.len() }>(
         capability_tables::ITEM_VIEW_OFFERS_V1,
     );
-const BUNDLE_WORLD_UNTIMED_LEN: usize = BUNDLE_WORLD_OFFERED_CAPABILITIES.len() - 1;
-/// [`BUNDLE_WORLD_OFFERED_CAPABILITIES`] without capability 39, filtered at compile time so the
-/// bundle offer keeps one source and stays ascending. Fails to compile unless 39 is offered
-/// exactly once.
+const BUNDLE_WORLD_UNTIMED_LEN: usize = BUNDLE_WORLD_OFFERED_CAPABILITIES.len() - 2;
+/// [`BUNDLE_WORLD_OFFERED_CAPABILITIES`] without the timed-item capabilities, filtered at compile
+/// time so the bundle offer keeps one source and stays ascending.
 const BUNDLE_WORLD_UNTIMED_ARRAY: [OfferedCapability; BUNDLE_WORLD_UNTIMED_LEN] = {
     let all = BUNDLE_WORLD_OFFERED_CAPABILITIES;
     let mut out = [all[0]; BUNDLE_WORLD_UNTIMED_LEN];
     let (mut from, mut to) = (0, 0);
     while from < all.len() {
-        if all[from].id != oteryn_protocol_oteryn::timed_item::CAPABILITY_TIMED_ITEM_V1 {
+        if !matches!(
+            all[from].id,
+            oteryn_protocol_oteryn::timed_item::CAPABILITY_TIMED_ITEM_REFUSAL_REVISION_V1
+                | oteryn_protocol_oteryn::timed_item::CAPABILITY_TIMED_ITEM_V1
+        ) {
             out[to] = all[from];
             to += 1;
         }
