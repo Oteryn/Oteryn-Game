@@ -12,7 +12,7 @@
 use super::full_row_c01::admission_error;
 use super::*;
 use oteryn_dev_client::{DevClientSession, SessionEvent};
-use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellTarget};
+use oteryn_protocol_oteryn::actor_spell::SpellCastDisposition;
 use std::num::NonZeroU32;
 
 struct Row {
@@ -304,6 +304,22 @@ fn antidote(client: &mut DevClientSession) -> TestResult<(NonZeroU32, u32)> {
     ))
 }
 
+pub(super) async fn cast_c08_cure(
+    client: &mut DevClientSession,
+    spell: NonZeroU32,
+) -> TestResult<oteryn_dev_client::native_session::CastOutcome> {
+    use oteryn_dev_client::client_runtime::spell::{SpellFeedback, cast_selected};
+
+    let mut feedback = SpellFeedback::default();
+    let cast = cast_selected(client.session_mut(), &mut feedback, spell, false).await?;
+    if cast.status != CommandStatus::Accepted || cast.disposition != SpellCastDisposition::Cast
+        || feedback.text() != Some("Spell cast")
+    {
+        return Err(format!("C08 Cure Poison cast refused: {cast:?}, feedback={:?}", feedback.text()).into());
+    }
+    Ok(cast)
+}
+
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
@@ -361,7 +377,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         .ok_or("step dispel: vitals absent")?
         .mana;
     client.take_events();
-    let cast = client.cast_spell(spell, SpellTarget::None, false).await?;
+    let cast = cast_c08_cure(&mut client, spell).await?;
     let clean_until = tokio::time::Instant::now() + Duration::from_secs(15);
     let Some(committed) = cast.actor_vitals_delta.as_ref().filter(|delta| {
         cast.status == CommandStatus::Accepted

@@ -1,14 +1,12 @@
 //! Qualify poison and its cure using a live journey and the original inbound Server frames.
 use super::full_row_c08::{
-    poison_observation, poison_status, poison_tick_fact, poison_tick_sequence, report_condition_receipt, require_isolated_poison_site, travel_to_poison_spider, wait_for_c08_logout, walk_c08, walk_to_dispel_site,
+    cast_c08_cure, poison_observation, poison_status, poison_tick_fact, poison_tick_sequence, report_condition_receipt, require_isolated_poison_site, travel_to_poison_spider, wait_for_c08_logout, walk_c08, walk_to_dispel_site,
 };
 use super::*;
 use oteryn_dev_client::{DevClientSession, SessionEvent};
 use oteryn_dev_client::native_session::{test_support::capture_inbound};
 use oteryn_protocol_oteryn::GameSessionId;
-use oteryn_protocol_oteryn::actor_spell::{
-    ActorVitals, SpellCastDisposition, SpellTarget,
-};
+use oteryn_protocol_oteryn::actor_spell::ActorVitals;
 use oteryn_protocol_oteryn::actor_spell_catalog as catalogue;
 use oteryn_protocol_oteryn::{analyser::{AnalyserDamageSource, AnalyserFact, AttributedFact}, damage_element::DamageElement};
 
@@ -209,14 +207,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Replay> {
     let pre_cast = *client.actor_vitals().ok_or("C08 pre-cast vitals absent")?;
     let pre_cast_sequence = client.last_server_sequence();
     client.take_events();
-    let cast = client.cast_spell(
+    let cast = cast_c08_cure(
+        &mut client,
         std::num::NonZeroU32::new(entry.cast_index).ok_or("C08 zero cast index")?,
-        SpellTarget::None,
-        false,
     ).await?;
-    if cast.disposition != SpellCastDisposition::Cast || cast.status != CommandStatus::Accepted {
-        return Err(format!("C08 exana pox refused: {cast:?}").into());
-    }
     let dispel = cast.actor_vitals_delta.ok_or("C08 cure vitals delta absent")?;
     let dispel_sequence = dispel.server_sequence;
     let dispelled = dispel.value;
