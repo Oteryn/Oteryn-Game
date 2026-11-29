@@ -4,7 +4,7 @@ use super::full_row_c08::{
 };
 use super::*;
 use oteryn_dev_client::{DevClientSession, SessionEvent};
-use oteryn_dev_client::native_session::{test_support::capture_inbound};
+use oteryn_dev_client::native_session::{test_support::{capture_inbound, capture_outbound}};
 use oteryn_protocol_oteryn::GameSessionId;
 use oteryn_protocol_oteryn::actor_spell::ActorVitals;
 use oteryn_protocol_oteryn::actor_spell_catalog as catalogue;
@@ -18,6 +18,8 @@ struct Replay {
     session: GameSessionId,
     checkpoints: [(u64, ActorVitals); 5],
     observed: String,
+    cast_after_sequence: u64,
+    cast_wire: Vec<u8>,
 }
 
 /// The next health decrease must match the attributed hit or condition tick.
@@ -116,7 +118,24 @@ fn verify_tick_receipts(client: &DevClientSession, spiders: [oteryn_dev_client::
             ticks.push(tick);
         }
     }
-    verify_tick_series(&ticks, amounts)
+    verify_tick_series(&ticks, amounts)?;
+    let session = client.join_snapshot().game_session_id;
+    let first_due = ticks[0].0;
+    use harness_support::{DamageKey, DamageValue, ServerDamageEvidence};
+    let records: Vec<_> = ticks.into_iter().map(|(due_us, amount)| ServerDamageEvidence {
+        key: DamageKey::ConditionTick { session, due_us },
+        value: DamageValue::Hit(u64::from(amount)),
+    }).collect();
+    for (index, amount) in amounts.iter().enumerate() {
+        let due_us = (index as u64).checked_mul(POISON_INTERVAL_US)
+            .and_then(|offset| first_due.checked_add(offset)).ok_or("C08 poison deadline overflow")?;
+        harness_support::server_damage_oracle(
+            DamageKey::ConditionTick { session, due_us },
+            DamageValue::Hit(u64::from(*amount)),
+            &records,
+        )?;
+    }
+    Ok(())
 }
 
 fn read_tick_receipt(line: &str, session: &str, source: &str) -> TestResult<Option<(u64, u32)>> {
@@ -214,6 +233,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Replay> {
     )?;
     let (account, mut client) =
         character_prep::connect_c08(clients, 0x30, "Poison Replay Caster").await?;
+    c08_wait_first_capacity(&mut client).await?;
     let starting_position = client.world_spatial().actor_position;
     let original_items = c08_item_observation(&mut client)?;
     let durable_items = c08_durable_items(&account.clients(clients)).await?;
@@ -273,18 +293,24 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Replay> {
     let pre_cast = *client.actor_vitals().ok_or("C08 pre-cast vitals absent")?;
     let pre_cast_sequence = client.last_server_sequence();
     client.take_events();
-    let cast = cast_c08_cure(
+    let cast_after_sequence = client.last_server_sequence();
+    let (cast, cast_wire) = capture_outbound(cast_c08_cure(
         &mut client,
         std::num::NonZeroU32::new(entry.cast_index).ok_or("C08 zero cast index")?,
-    ).await?;
+    )).await;
+    let cast = cast?;
     let dispel = cast.actor_vitals_delta.ok_or("C08 cure vitals delta absent")?;
     let dispel_sequence = dispel.server_sequence;
     let dispelled = dispel.value;
+    let cast_events = client.take_events();
     let (pre_cast_sequence, pre_cast) = precast_vitals(
         (pre_cast_sequence, pre_cast),
         cast.result_server_sequence,
-        &client.take_events(),
+        &cast_events,
     )?;
+    if damage_after(cast_events, cast.result_server_sequence) {
+        return Err("C08 took damage between the accepted cure and its vitals publication".into());
+    }
     verify_cure_vitals(pre_cast, dispelled, entry.mana)?;
     let (clear_sequence, clear) = poison_observation(&mut client).await?;
     if clear_sequence <= dispel_sequence || dispel_sequence <= cast.result_server_sequence {
@@ -324,6 +350,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Replay> {
     harness_support::asserted_logout(&mut client).await?;
     drop(client);
     let dedicated = account.clients(clients);
+    let saved_conditions = super::full_row_c08::c08_saved_conditions(&dedicated).await?;
+    if super::full_row_c08::c08_saved_poison(&saved_conditions)?.is_some() {
+        return Err("C08 committed logout retained the cured poison".into());
+    }
     let mut fresh = connect_character(&dedicated, 0x31, 0).await?;
     c08_wait_first_capacity(&mut fresh).await?;
     if fresh.join_snapshot().game_session_id == session
@@ -340,6 +370,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Replay> {
     Ok(Replay {
         account,
         session,
+        cast_after_sequence,
+        cast_wire,
         checkpoints: [
             (before_sequence, before),
             (direct_sequence, direct),
@@ -367,10 +399,25 @@ async fn qualify(clients: &SeamClients<'_>) -> TestResult<String> {
     let checkpoints = replay.checkpoints.iter().map(|(sequence, vitals)| {
         Ok((*sequence, oteryn_protocol_oteryn::actor_spell::encode_actor_vitals(vitals).map_err(|error| format!("encode C08 vitals: {error:?}"))?))
     }).collect::<TestResult<Vec<_>>>()?;
-    let metadata = (dedicated.characters[0], replay.session.as_bytes(), checkpoints);
-    let metadata_file = std::fs::OpenOptions::new().write(true).create_new(true)
+    let metadata = (
+        dedicated.characters[0],
+        replay.session.as_bytes(),
+        checkpoints,
+        replay.cast_after_sequence,
+        replay.cast_wire,
+    );
+    let mut metadata_file = std::fs::OpenOptions::new().write(true).create_new(true)
         .open(Path::new(&directory).join("c08-checkpoints.json"))?;
-    serde_json::to_writer(metadata_file, &metadata)?;
+    let metadata = serde_json::to_vec(&metadata)?;
+    std::io::Write::write_all(&mut metadata_file, &metadata)?;
+    use sha2::{Digest, Sha256};
+    let digest = |bytes: &[u8]| -> String {
+        Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
+    };
+    evidence(&format!(
+        "C08_CAPTURE_SHA256 inbound={} checkpoints={}",
+        digest(&frames), digest(&metadata),
+    ));
     Ok(format!("{} relog=verified", replay.observed))
 }
 

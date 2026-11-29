@@ -2,6 +2,7 @@
 """Gate node boot's selected client rows on their fresh Rust replays."""
 
 import argparse
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -67,9 +68,10 @@ def read_verdicts(log):
     for line in log.read_text(errors="replace").splitlines():
         if match := SERVER_ROW.match(line):
             kind, scenario, status = match.groups()
-            if kind == "e2e_capture" and (not scenario.endswith(".client") or status != "CAPTURED"):
+            requires_replay = scenario.endswith(".client") or scenario == "C08.full"
+            if kind == "e2e_capture" and (not requires_replay or status != "CAPTURED"):
                 continue
-            if status == "CAPTURED" and not scenario.endswith(".client"):
+            if status == "CAPTURED" and not requires_replay:
                 continue
             verdicts.setdefault(scenario, []).append((kind, status))
     return verdicts
@@ -125,6 +127,24 @@ def replay_targets():
     return targets
 
 
+def c08_capture_intact(log, captures):
+    digests = re.findall(
+        r"^SEAM_EVIDENCE C08_CAPTURE_SHA256 inbound=([0-9a-f]{64}) checkpoints=([0-9a-f]{64})$",
+        log.read_text(errors="replace"),
+        re.MULTILINE,
+    )
+    if len(digests) != 1:
+        return False
+    try:
+        actual = tuple(
+            hashlib.sha256((captures / name).read_bytes()).hexdigest()
+            for name in ("c08-inbound.bin", "c08-checkpoints.json")
+        )
+    except OSError:
+        return False
+    return actual == digests[0]
+
+
 def replay_cause(row, package, test, names, captures, started_ns, server, log):
     # Some replays construct filenames from a prefix. Those replays check the
     # individual reads themselves, but still need at least one row-owned file.
@@ -141,6 +161,8 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
         return "capture-missing"
     if not package or not server:
         return "replay-not-run"
+    if row == "C08" and not c08_capture_intact(log, captures):
+        return "capture-modified"
 
     try:
         cargo_filter = [test, "--", "--nocapture"]
@@ -154,6 +176,8 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
     except OSError:
         return "replay-not-run"
     log.with_name(f"{log.stem}-{row}.replay.log").write_text(result.stdout)
+    if row == "C08" and not c08_capture_intact(log, captures):
+        return "capture-modified"
     if result.returncode:
         if re.search(r"^test result: FAILED\.", result.stdout, re.MULTILINE) and (
             "kind: NotFound" in result.stdout or "No such file or directory (os error 2)" in result.stdout
@@ -206,6 +230,12 @@ def main(log, batch, validate=False, started=None):
         print(f"SEAM_EVIDENCE e2e_all scenario={scenario} status={verdict} "
               f"seconds=0.000 evidence=replay:{test}{detail}")
         failed |= cause is not None
+        if scenario == "C08.client" and "C08.full" in selected:
+            if server_rows.get("C08.full") == [("e2e_capture", "CAPTURED")]:
+                print(f"SEAM_EVIDENCE e2e_all scenario=C08.full status={verdict} "
+                      f"seconds=0.000 evidence=replay:{test}{detail}")
+            elif server_rows.get("C08.full") != [("e2e_all", "FAIL")]:
+                failed |= batch_failure("missing-full-capture", "C08.full")
     return int(failed)
 
 

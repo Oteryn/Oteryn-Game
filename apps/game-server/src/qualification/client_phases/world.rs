@@ -1809,14 +1809,17 @@ pub(super) async fn journeys(
             if e2e_row_selected(84) {
                 verdict::indexed("C08.full", async {
                     full_row_c08::run_packet(clients).await;
-                    release_row_characters(clients).await;
-                    // The full selector also requires the registered native replay.
-                    if !e2e_row_selected(C08_CLIENT_ROW_INDEX) {
-                        client_row_c08::run_packet(clients).await;
-                        release_row_characters(clients).await;
-                    }
+                    release_row_characters(clients).await
                 })
                 .await;
+                // The full selector also requires the registered native replay.
+                if !e2e_row_selected(C08_CLIENT_ROW_INDEX) {
+                    verdict::indexed("C08.client", async {
+                        client_row_c08::run_packet(clients).await;
+                        release_row_characters(clients).await
+                    })
+                    .await;
+                }
             }
             if e2e_row_selected(85) {
                 full_e2ef19::run_packet(clients).await;
@@ -3992,6 +3995,13 @@ async fn c08_wait_first_capacity(client: &mut oteryn_dev_client::DevClientSessio
                 decode_world_spatial_entities_delta_with_sidecar(&delta.payload, fields)
                     .map_err(|error| format!("C08 spatial sidecar decode: {error:?}"))?;
             if matches!(sidecar, Some(DeltaSidecar::InventoryCapacity(_))) {
+                if delta.server_sequence != 1 {
+                    return Err(format!(
+                        "C08 first capacity had sequence {}, expected 1",
+                        delta.server_sequence
+                    )
+                    .into());
+                }
                 return Ok(());
             }
         }

@@ -38,9 +38,10 @@ impl Row {
             }
         }
         evidence(&format!(
-            "e2e_all scenario=C08.full status={} seconds={:.3}",
+            "e2e_{} scenario=C08.full status={} seconds={:.3}",
+            if result.is_ok() && self.step == 6 { "capture" } else { "all" },
             if result.is_ok() && self.step == 6 {
-                "PASS"
+                "CAPTURED"
             } else {
                 "FAIL"
             },
@@ -294,10 +295,33 @@ async fn wait_poison_tick(client: &mut DevClientSession, stage: &str, spider: ot
         }
         if let Some(sequence) = poison_tick_sequence(events, after) {
             let receipts = c08_timing_receipts(client, "qualification_poison_tick")?;
-            if !receipts.iter().skip(prior).any(|line| line.split_whitespace().any(|field| field == source)) {
-                return Err(format!("C08 periodic poison was not credited to the expected spider {spider:?}").into());
+            let [receipt] = &receipts[prior..] else {
+                return Err(format!("C08 expected one owner poison receipt: {:?}", &receipts[prior..]).into());
+            };
+            if !receipt.split_whitespace().any(|field| field == source) {
+                return Err(format!("C08 periodic poison was not credited to the expected spider {spider:?}: {receipt}").into());
             }
-            evidence(&format!("C08_POISON_TICK stage={stage} session={:?} condition_server_sequence={after} tick_server_sequence={sequence}", client.join_snapshot().game_session_id));
+            let mut amounts = observed.iter().filter_map(|fact| {
+                if poison_tick_fact(fact)
+                    && let AnalyserFact::DamageInput { value, .. } = fact.fact
+                {
+                    return Some(value.get());
+                }
+                None
+            });
+            let amount = amounts.next().ok_or("C08 periodic poison lacked a wire amount")?;
+            if amounts.next().is_some() {
+                return Err("C08 observed ambiguous poison damage before its owner receipt".into());
+            }
+            use harness_support::{DamageKey, DamageValue, ServerDamageEvidence};
+            let session = client.join_snapshot().game_session_id;
+            let key = DamageKey::ConditionTick { session, due_us: timing_field(receipt, "due_us")? };
+            harness_support::server_damage_oracle(
+                key,
+                DamageValue::Hit(u64::from(amount)),
+                &[ServerDamageEvidence { key, value: DamageValue::Hit(timing_field(receipt, "amount")?) }],
+            )?;
+            evidence(&format!("C08_POISON_TICK stage={stage} session={session:?} condition_server_sequence={after} tick_server_sequence={sequence} {receipt}"));
             return Ok((after, sequence));
         }
         if tokio::time::Instant::now() >= until {
@@ -438,6 +462,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let (account, mut client) = character_prep::connect_c08(clients, 0xc8, "Poison Cure Caster")
         .await
         .map_err(|error| admission_error("initial-admission", error))?;
+    c08_wait_first_capacity(&mut client).await?;
     let dedicated = account.clients(clients);
     let original_items = c08_item_observation(&mut client)?;
     let durable_items = c08_durable_items(&account.clients(clients)).await?;
@@ -455,6 +480,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let position_before_refusal = client.world_spatial().actor_position;
     let session_before_refusal = client.join_snapshot().game_session_id;
     let initial_refusal = client.session_mut().logout().await?;
+    evidence(&format!("C08_COMBAT_LOGOUT_REPLY {initial_refusal:?}"));
     let Some(oteryn_protocol_oteryn::logout::LogoutResult::InFight { retry_after_ms }) = initial_refusal.result else {
         return Err(format!("C08 combat logout did not return InFight: {initial_refusal:?}").into());
     };
@@ -494,9 +520,13 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }) else {
         return Err(format!("step=dispel observed=no-correlated-cast-receipt reply={cast:?}").into());
     };
+    let cast_events = client.take_events();
     let (_, before) = super::client_row_c08::precast_vitals(
-        (before_sequence, before), cast.result_server_sequence, &client.take_events(),
+        (before_sequence, before), cast.result_server_sequence, &cast_events,
     )?;
+    if damage_after(cast_events, cast.result_server_sequence) {
+        return Err("C08 took damage between the accepted cure and its vitals publication".into());
+    }
     super::client_row_c08::verify_cure_vitals(before, committed.value, mana_cost)?;
     let mana = before.mana;
     let mana_after = committed.value.mana;
@@ -575,15 +605,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     ));
     harness_support::asserted_logout(&mut client).await?;
     drop(client);
-    use sqlx::Connection;
-    let mut database = sqlx::PgConnection::connect(dedicated.url).await?;
-    let snapshot: serde_json::Value = sqlx::query_scalar(
-        "SELECT snapshot FROM game_character_condition_snapshots WHERE character_id=encode($1,'hex')::uuid",
-    ).bind(dedicated.characters[0].as_slice()).fetch_one(&mut database).await?;
-    let saved_schedule = snapshot["conditions"].as_array()
-        .and_then(|entries| entries.iter().find(|entry|
-            entry["definition"]["values"].to_string().contains("\"Poison\"")))
-        .ok_or("C08 durable poison schedule absent")?;
+    let snapshot = c08_saved_conditions(&dedicated).await?;
+    let saved_schedule = c08_saved_poison(&snapshot)?.ok_or("C08 durable poison schedule absent")?;
     let mut client = connect_character(&dedicated, 0xc9, 0)
         .await
         .map_err(|error| admission_error("fresh-admission", error))?;
@@ -595,6 +618,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     let restored_health = client.actor_vitals().ok_or("C08 restored vitals absent")?.health;
     let admission_sequence = client.last_server_sequence();
+    c08_wait_first_capacity(&mut client).await?;
     let receipts = c08_timing_receipts(&client, "qualification_poison_restore")?;
     let [receipt] = receipts.as_slice() else {
         return Err("C08 missing unique owner receipt of restored poison schedule".into());
@@ -625,10 +649,28 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         return Err("C08 fresh admission changed durable inventory".into());
     }
     wait_for_c08_logout(&mut client, None).await?;
-    c08_wait_first_capacity(&mut client).await?;
     harness_support::asserted_logout(&mut client).await?;
     row.pass((second, tick, saved_position, saved_remaining, restored));
     Ok(())
+}
+
+pub(super) async fn c08_saved_conditions(clients: &SeamClients<'_>) -> TestResult<serde_json::Value> {
+    use sqlx::Connection;
+    let mut connection = sqlx::PgConnection::connect(clients.url).await?;
+    Ok(sqlx::query_scalar(
+        "SELECT snapshot FROM game_character_condition_snapshots WHERE character_id=encode($1,'hex')::uuid",
+    ).bind(clients.characters[0].as_slice()).fetch_one(&mut connection).await?)
+}
+
+pub(super) fn c08_saved_poison(snapshot: &serde_json::Value) -> TestResult<Option<&serde_json::Value>> {
+    let entries = snapshot["conditions"].as_array().ok_or("C08 durable conditions list missing")?;
+    let mut poison = entries.iter().filter(|entry|
+        entry["definition"]["values"]["DamageSchedule"]["element"].as_str() == Some("Poison"));
+    let first = poison.next();
+    if poison.next().is_some() {
+        return Err("C08 durable condition store contains duplicate poison schedules".into());
+    }
+    Ok(first)
 }
 
 fn verify_restored_schedule(saved: &serde_json::Value, receipt: &str) -> TestResult {
@@ -855,6 +897,18 @@ async fn walk_c08_route(
         let expected = destination(world, from, direction).ok_or("C08 route landing absent")?;
         let outcome = client.step(direction).await?;
         let actual = tile(client.world_spatial().actor_position)?;
+        if outcome.disposition != oteryn_protocol_oteryn::world_spatial::StepDisposition::Moved
+            || outcome.status != CommandStatus::Accepted
+        {
+            evidence(&format!("C08_STEP_REFUSAL {outcome:?} planned={expected:?} actual={actual:?}"));
+        }
+        if outcome.disposition == oteryn_protocol_oteryn::world_spatial::StepDisposition::Blocked {
+            let occupants = client.world_entities().into_iter().flat_map(|snapshot| snapshot.iter())
+                .filter(|entry| tile(entry.position).ok() == Some(expected))
+                .map(|entry| entry.entity);
+            let occupant = harness_support::route_occupant(actual == from, occupants)?;
+            return Err(format!("C08 exact route blocked by {occupant:?}: {outcome:?}").into());
+        }
         harness_support::route_step(&outcome, expected, actual)?;
         verdict::Harness::global().progress("walk");
         let events = client.take_events();
@@ -1198,6 +1252,8 @@ mod tests {
         };
         assert_eq!(poison_tick_sequence(vec![tick(9), tick(11)], 10), Some(11));
         assert_eq!(poison_tick_sequence(vec![tick(9), tick(10)], 10), None);
+        assert!(damage_after(vec![tick(9), tick(11)], 10));
+        assert!(!damage_after(vec![tick(9), tick(10)], 10));
     }
 
     #[test]

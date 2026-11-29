@@ -603,15 +603,15 @@ fn on_session_test_thread(test: fn() -> Result<(), String>) -> Result<(), String
 #[test]
 #[ignore = "requires the live C08 server capture"]
 fn e2e_c08_replays_live_poison_and_cure() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    use oteryn_session::test_support::{replay_vitals_with_events, wire};
+    use oteryn_session::test_support::{replay_vitals_with_cast, wire};
     use wire::actor_spell::decode_actor_vitals;
 
     let directory = std::path::PathBuf::from(
         std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("C08 requires a live capture directory")?,
     );
     let frames = std::fs::read(directory.join("c08-inbound.bin"))?;
-    type CheckpointFile = (Vec<u8>, Vec<u8>, Vec<(u64, Vec<u8>)>);
-    let (character, session, checkpoints): CheckpointFile =
+    type CheckpointFile = (Vec<u8>, Vec<u8>, Vec<(u64, Vec<u8>)>, u64, Vec<u8>);
+    let (character, session, checkpoints, cast_after_sequence, cast_wire): CheckpointFile =
         serde_json::from_slice(&std::fs::read(directory.join("c08-checkpoints.json"))?)?;
     let checkpoints = checkpoints
         .into_iter()
@@ -632,11 +632,12 @@ fn e2e_c08_replays_live_poison_and_cure() -> Result<(), Box<dyn std::error::Erro
     assert_eq!(cured.1.mana.checked_add(30), Some(pre_cast.1.mana));
 
     let (link, mut commands, outbox) = play_channel();
-    let mut hud = view().map_err(|_| "create C08 HUD")?;
+    let hud = std::cell::RefCell::new(view().map_err(|_| "create C08 HUD")?);
+    let mut held = Vec::new();
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
-        .block_on(replay_vitals_with_events(
+        .block_on(replay_vitals_with_cast(
             &frames,
             oteryn_session::Admission {
                 appearance_items: None,
@@ -649,21 +650,42 @@ fn e2e_c08_replays_live_poison_and_cure() -> Result<(), Box<dyn std::error::Erro
             },
             wire::GameSessionId::decode(&session)?,
             &checkpoints,
-            |sequence, vitals, events, catalog| {
-                    if sequence == pre_cast.0 {
-                        let entries = wire::actor_spell_catalog::decode_catalog(catalog.ok_or("C08 captured spell catalog absent")?)
-                            .map_err(|error| format!("decode C08 spell catalog: {error:?}"))?;
-                        let entry = entries.iter().find(|entry| entry.available && entry.words == "exana pox")
-                            .ok_or("C08 captured spell catalog does not offer Cure Poison")?;
-                        assert_eq!(entry.mana, 30);
-                        assert!(link.spell_bar_bind(&[entry.cast_index.to_string(), String::new(), String::new(), String::new()]));
-                        hud.cast(std::num::NonZeroU32::MIN);
-                        hud.tick(&link).map_err(|_| "tick C08 spell bar")?;
-                        assert!(matches!(commands.try_recv()?,
-                            PlayCommand::Combat(CombatCommand::Cast(index)) if index.get() == entry.cast_index));
-                    }
+            cast_after_sequence,
+            &cast_wire,
+            async |session, catalog| {
+                use crate::spell::{SpellFeedback, cast_selected};
+                let entries = wire::actor_spell_catalog::decode_catalog(catalog)
+                    .map_err(|error| format!("decode C08 spell catalog: {error:?}"))?;
+                let entry = entries
+                    .iter()
+                    .find(|entry| entry.available && entry.words == "exana pox")
+                    .ok_or("C08 captured spell catalog does not offer Cure Poison")?;
+                assert_eq!(entry.mana, 30);
+                assert!(link.spell_bar_bind(&[
+                    entry.cast_index.to_string(),
+                    String::new(),
+                    String::new(),
+                    String::new()
+                ]));
+                {
+                    let mut hud = hud.borrow_mut();
+                    hud.cast(std::num::NonZeroU32::MIN);
+                    hud.tick(&link).map_err(|_| "tick C08 spell bar")?;
+                }
+                let PlayCommand::Combat(CombatCommand::Cast(index)) = commands.try_recv()? else {
+                    return Err("C08 spell control emitted another command".into());
+                };
+                assert_eq!(index.get(), entry.cast_index);
+                let mut feedback = SpellFeedback::default();
+                let cast = cast_selected(session, &mut feedback, index, false).await?;
+                assert_eq!(cast.status, wire::CommandStatus::Accepted);
+                assert_eq!(feedback.text(), Some("Spell cast"));
+                Ok(())
+            },
+            |session, sequence, vitals, _, _| {
                 if [direct.0, periodic.0, cured.0].contains(&sequence) {
-                    outbox.push(events);
+                    super::session_stepper::publish(session, &outbox, &mut held);
+                    let mut hud = hud.borrow_mut();
                     hud.tick(&link).map_err(|_| "tick C08 HUD")?;
                     assert_eq!(hud.actor_vitals(), Some(&vitals), "sequence {sequence}");
                 }

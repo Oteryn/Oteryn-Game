@@ -23,8 +23,8 @@ mod test_support_capture;
 #[cfg(feature = "test-support")]
 pub mod test_support {
     pub use super::test_support_capture::{
-        capture_inbound, replay_vitals, replay_vitals_with_events, require_logout_eof,
-        without_inbound_capture,
+        capture_inbound, capture_outbound, replay_vitals, replay_vitals_with_cast,
+        replay_vitals_with_events, require_logout_eof, without_inbound_capture,
     };
     pub use oteryn_protocol_oteryn as wire;
 }

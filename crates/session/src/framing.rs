@@ -98,6 +98,8 @@ pub async fn write_frame<S: AsyncWrite + Unpin>(
     stream.write_all(&length.to_prefix()).await?;
     stream.write_all(body).await?;
     stream.flush().await?;
+    #[cfg(feature = "test-support")]
+    crate::test_support_capture::record_outbound(&length.to_prefix(), body)?;
     Ok(())
 }
 

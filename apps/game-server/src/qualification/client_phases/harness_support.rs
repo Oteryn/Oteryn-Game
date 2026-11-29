@@ -132,10 +132,12 @@ pub(in crate::qualification) async fn drain_through_logout(
                     if result.command_id != logout_command_id {
                         return Err(format!("late command reply for {}", result.command_id).into());
                     }
-                    if result.status != CommandStatus::Accepted
-                        || decode_logout_result(result.payload) != Ok(LogoutResult::Accepted)
-                    {
-                        return Err("logout was not accepted".into());
+                    let logout = decode_logout_result(result.payload);
+                    if result.status != CommandStatus::Accepted || logout != Ok(LogoutResult::Accepted) {
+                        return Err(format!(
+                            "logout was not accepted: command_id={} server_sequence={sequence} status={:?} error_code={} result={logout:?}",
+                            result.command_id, result.status, result.error_code,
+                        ).into());
                     }
                     frames.push(frame);
                     return Ok(frames);
@@ -211,6 +213,8 @@ pub(in crate::qualification) fn exact_visible_actor<'a>(
     Ok(entry)
 }
 
+#[cfg(test)]
+mod audit_inventory;
 #[cfg(test)]
 mod tests;
 
@@ -425,9 +429,11 @@ pub(in crate::qualification) fn server_damage_oracle(
     evidence: &[ServerDamageEvidence],
 ) -> TestResult<()> {
     match key {
-        DamageKey::Command { command_id, server_sequence, .. }
-            if command_id == 0 || server_sequence == 0 =>
-        {
+        DamageKey::Command {
+            command_id,
+            server_sequence,
+            ..
+        } if command_id == 0 || server_sequence == 0 => {
             return Err("damage evidence requires a nonzero command ID and sequence".into());
         }
         DamageKey::ConditionTick { due_us: 0, .. } => {

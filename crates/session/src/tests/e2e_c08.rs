@@ -230,6 +230,32 @@ fn c08_original_frames_require_matching_session_sequence_and_revisions() -> Resu
                 .as_deref(),
             Some("capture ended before fresh admission")
         );
+        let mut incomplete_relog = bytes.clone();
+        write_frame(
+            &mut incomplete_relog,
+            &encode_server_accepted(&ServerAcceptedValue {
+                game_session_id: GameSessionId::decode(&uuid_v7(9))?,
+                world_id: WorldId::decode(&uuid_v7(2))?,
+                channel_id: ChannelId::decode(&uuid_v7(3))?,
+                connection_generation: 1,
+                current_server_sequence: 0,
+                next_command_id: 7,
+                schema_revision: 1,
+                selected_capabilities: &[],
+            })?,
+        )
+        .await?;
+        assert!(
+            crate::test_support::replay_vitals_with_events(
+                &incomplete_relog,
+                admission()?,
+                session_id,
+                &checkpoints,
+                |_, _, _, _| Ok(()),
+            )
+            .await
+            .is_err()
+        );
         assert!(
             replay_vitals(
                 &bytes,

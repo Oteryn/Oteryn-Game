@@ -468,9 +468,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         entries
                             .iter()
                             .find(|entry| {
-                                entry["definition"]["values"]
-                                    .to_string()
-                                    .contains("\"Poison\"")
+                                entry["definition"]["values"]["DamageSchedule"]["element"].as_str()
+                                    == Some("Poison")
                             })
                             .cloned()
                     })

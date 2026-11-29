@@ -9,6 +9,7 @@ const MAX_CAPTURE_BYTES: usize = 64 * 1024 * 1024;
 
 tokio::task_local! {
     static INBOUND: Option<RefCell<Vec<u8>>>;
+    static OUTBOUND: RefCell<Vec<u8>>;
 }
 
 /// Record exactly the length prefixes and inbound frame bodies consumed by this future.
@@ -29,6 +30,33 @@ pub async fn capture_inbound<T>(future: impl Future<Output = T>) -> (T, Vec<u8>)
         }
     });
     (output, bytes)
+}
+
+/// Record only the original writes performed by this future. Scope this around
+/// the action under test so admission credentials cannot enter the capture.
+pub async fn capture_outbound<T>(future: impl Future<Output = T>) -> (T, Vec<u8>) {
+    OUTBOUND
+        .scope(RefCell::new(Vec::new()), async {
+            let output = future.await;
+            (output, OUTBOUND.with(RefCell::take))
+        })
+        .await
+}
+
+pub(crate) fn record_outbound(prefix: &[u8; 4], body: &[u8]) -> io::Result<()> {
+    OUTBOUND
+        .try_with(|bytes| {
+            let mut bytes = bytes.borrow_mut();
+            if bytes.len() + prefix.len() + body.len() > MAX_CAPTURE_BYTES {
+                return Err(io::Error::other(
+                    "qualification capture exceeded its byte limit",
+                ));
+            }
+            bytes.extend_from_slice(prefix);
+            bytes.extend_from_slice(body);
+            Ok(())
+        })
+        .unwrap_or(Ok(()))
 }
 
 /// Keep reads of an existing recording out of the surrounding live capture.
@@ -56,6 +84,9 @@ pub(crate) fn record(prefix: &[u8; 4], body: &[u8]) -> io::Result<()> {
 }
 
 /// Re-admit from the recorded join and replay the exact vitals envelopes in sequence.
+type ReplayError = Box<dyn std::error::Error + Send + Sync>;
+pub type CapturedVitalsSession<'a> = Session<tokio::io::Join<Cursor<&'a [u8]>, Vec<u8>>>;
+
 pub async fn replay_vitals(
     bytes: &[u8],
     admission: Admission<'_>,
@@ -68,7 +99,9 @@ pub async fn replay_vitals(
         game_session_id,
         checkpoints,
         false,
-        |_, _, _, _| Ok(()),
+        None,
+        async |_, _| Ok(()),
+        |_, _, _, _, _| Ok(()),
     )
     .await
 }
@@ -79,7 +112,7 @@ pub async fn replay_vitals_with_events(
     admission: Admission<'_>,
     game_session_id: GameSessionId,
     checkpoints: &[(u64, ActorVitals)],
-    observe: impl FnMut(
+    mut observe: impl FnMut(
         u64,
         ActorVitals,
         Vec<SessionEvent>,
@@ -92,6 +125,42 @@ pub async fn replay_vitals_with_events(
         game_session_id,
         checkpoints,
         true,
+        None,
+        async |_, _| Ok(()),
+        |_, seq, vitals, events, catalog| observe(seq, vitals, events, catalog),
+    )
+    .await
+}
+
+/// Replay a shipped UI action against its original reply and verify every byte
+/// it sends at the captured boundary.
+pub async fn replay_vitals_with_cast(
+    bytes: &[u8],
+    admission: Admission<'_>,
+    game_session_id: GameSessionId,
+    checkpoints: &[(u64, ActorVitals)],
+    cast_after_sequence: u64,
+    cast_wire: &[u8],
+    cast: impl AsyncFnOnce(&mut CapturedVitalsSession<'_>, &[u8]) -> Result<(), ReplayError>,
+    observe: impl FnMut(
+        &mut CapturedVitalsSession<'_>,
+        u64,
+        ActorVitals,
+        Vec<SessionEvent>,
+        Option<&[u8]>,
+    ) -> Result<(), ReplayError>,
+) -> Result<(), ReplayError> {
+    if cast_after_sequence == 0 || cast_wire.is_empty() {
+        return Err("C08 replay requires the captured cast and its exact boundary".into());
+    }
+    replay_vitals_inner(
+        bytes,
+        admission,
+        game_session_id,
+        checkpoints,
+        true,
+        Some((cast_after_sequence, cast_wire)),
+        cast,
         observe,
     )
     .await
@@ -103,13 +172,16 @@ async fn replay_vitals_inner(
     game_session_id: GameSessionId,
     checkpoints: &[(u64, ActorVitals)],
     require_relog: bool,
+    cast_capture: Option<(u64, &[u8])>,
+    cast: impl AsyncFnOnce(&mut CapturedVitalsSession<'_>, &[u8]) -> Result<(), ReplayError>,
     mut observe: impl FnMut(
+        &mut CapturedVitalsSession<'_>,
         u64,
         ActorVitals,
         Vec<SessionEvent>,
         Option<&[u8]>,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>,
-) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    ) -> Result<(), ReplayError>,
+) -> Result<(), ReplayError> {
     if bytes.len() > MAX_CAPTURE_BYTES {
         return Err("oversize capture".into());
     }
@@ -132,12 +204,44 @@ async fn replay_vitals_inner(
     let start = start.ok_or("capture missing the matching session admission")?;
     let _ = join_end.ok_or("capture missing the matching session snapshot")?;
     let recording = &bytes[start..];
-    let stream = tokio::io::join(Cursor::new(recording), tokio::io::sink());
+    let stream = tokio::io::join(Cursor::new(recording), Vec::new());
     let mut session = Session::admit(stream, admission).await?;
     let mut checkpoints = checkpoints.iter().peekable();
     session.take_events();
     let mut relog_start = None;
+    let mut cast = Some(cast);
+    let verify_spatial_state = cast_capture.is_some();
+    let mut cast_capture = cast_capture;
     while (session.stream.reader().position() as usize) < recording.len() {
+        if let Some((boundary, expected)) = cast_capture
+            && session.last_server_sequence() == boundary
+        {
+            let original_wire_start = session.stream.writer().len();
+            let catalog = session
+                .gated_snapshot(
+                    oteryn_protocol_oteryn::actor_spell_catalog::STATE_DOMAIN_ACTOR_SPELL_CATALOG,
+                )
+                .ok_or("C08 replay cast requires a captured spell catalog")?
+                .payload
+                .clone();
+            cast.take().ok_or("C08 replay attempted a second cast")?(&mut session, &catalog)
+                .await?;
+            if session.stream.writer().get(original_wire_start..) != Some(expected) {
+                return Err("C08 physical spell control emitted different command bytes".into());
+            }
+            cast_capture = None;
+            while let Some((sequence, expected)) = checkpoints.peek() {
+                if *sequence != session.last_server_sequence() {
+                    break;
+                }
+                if session.actor_vitals() != Some(expected) {
+                    return Err("C08 cast publication disagrees with captured vitals".into());
+                }
+                let events = session.take_events();
+                observe(&mut session, *sequence, *expected, events, None)?;
+                checkpoints.next();
+            }
+        }
         let offset = session.stream.reader().position() as usize;
         let body = read_frame(&mut session.stream).await?;
         let frame = decode_wire_envelope(&body)?;
@@ -157,10 +261,27 @@ async fn replay_vitals_inner(
                 session.replace_snapshot(frame.payload()).await?;
                 session.last_server_sequence()
             }
-            MessageType::CommandResult => session.next_sequence(&frame)?,
+            MessageType::CommandResult => {
+                let sequence = session.next_sequence(&frame)?;
+                if cast_capture.is_some() {
+                    let result = oteryn_protocol_oteryn::decode_command_result(frame.payload())?;
+                    if result.command_id != session.next_command_id() {
+                        return Err(
+                            "C08 replay command result is out of order before the cast".into()
+                        );
+                    }
+                    session.next_command_id = result
+                        .command_id
+                        .checked_add(1)
+                        .ok_or("C08 replay command ID overflow")?;
+                }
+                sequence
+            }
             MessageType::StateDelta => {
                 let sequence = session.next_sequence(&frame)?;
-                if decode_state_delta(frame.payload())?.domain_id == STATE_DOMAIN_ACTOR_VITALS {
+                if verify_spatial_state
+                    || decode_state_delta(frame.payload())?.domain_id == STATE_DOMAIN_ACTOR_VITALS
+                {
                     let event = session.apply_state_delta(sequence, frame.payload())?;
                     session.queue_event(event)?;
                 }
@@ -182,10 +303,19 @@ async fn replay_vitals_inner(
                 .gated_snapshot(
                     oteryn_protocol_oteryn::actor_spell_catalog::STATE_DOMAIN_ACTOR_SPELL_CATALOG,
                 )
-                .map(|snapshot| snapshot.payload.as_slice());
-            observe(sequence, *expected, events, spell_catalog)?;
+                .map(|snapshot| snapshot.payload.clone());
+            observe(
+                &mut session,
+                sequence,
+                *expected,
+                events,
+                spell_catalog.as_deref(),
+            )?;
             checkpoints.next();
         }
+    }
+    if cast_capture.is_some() {
+        return Err("C08 replay ended before driving the spell control".into());
     }
     if checkpoints.next().is_some() {
         return Err("capture ended before all vitals checkpoints".into());
@@ -193,7 +323,12 @@ async fn replay_vitals_inner(
     if require_relog {
         let offset = relog_start.ok_or("capture ended before fresh admission")?;
         let stream = tokio::io::join(Cursor::new(&recording[offset..]), tokio::io::sink());
-        Session::admit(stream, admission).await?;
+        let fresh = Session::admit(stream, admission).await?;
+        if verify_spatial_state
+            && fresh.world_spatial().actor_position != session.world_spatial().actor_position
+        {
+            return Err("C08 replay fresh snapshot changed the saved position".into());
+        }
     }
     Ok(())
 }
