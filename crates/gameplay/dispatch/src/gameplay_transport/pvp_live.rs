@@ -330,6 +330,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             crate::foundation::ConditionDefinition,
             oteryn_simulation_determinism::DecisionOccurrenceId,
         )>,
+        leech: Option<&super::item_spell_augments::leech_projection::Target>,
     ) -> Result<bool, DurabilityError> {
         let Some(effect) = batch.effects.first() else {
             return Ok(false);
@@ -368,6 +369,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Ok(false);
         };
+        if let Some(leech) = leech
+            && player
+                .stage_pvp_swing_leech(runtime, &physical, leech)
+                .is_err()
+        {
+            return Ok(false);
+        }
         if let Some((definition, occurrence)) = &condition {
             player.stage_pvp_hit_condition(
                 runtime.content_pin().server_artifact_digest(),

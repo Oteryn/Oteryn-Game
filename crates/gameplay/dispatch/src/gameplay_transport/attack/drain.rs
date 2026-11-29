@@ -14,6 +14,7 @@ use crate::foundation::CharacterId;
 use crate::foundation::owner_timer::SemanticTimeMicros as OwnerTime;
 use crate::gameplay_transport::actor_spell::ChannelSpellStates;
 use crate::gameplay_transport::connection::AdmissionRefusal;
+use crate::gameplay_transport::item_spell_augments::leech_projection::Target as LeechTarget;
 use crate::gameplay_transport::kill_reward::KillSettlementQueue;
 use crate::gameplay_transport::task_board::bounty_talisman;
 use crate::spell::cast::{CharacterCastFacts, SwingSkills};
@@ -59,6 +60,7 @@ pub(super) struct PvpSwing {
     // PvP halving and outgoing conditions have already shaped both components.
     pub(super) components: (i64, i64, crate::content::ProjectV2RangedElement),
     pub(super) black: bool,
+    pub(super) leech: Option<LeechTarget>,
     pub(super) revision: &'static str,
     pub(super) weapon: WeaponFacts,
     pub(super) attacker: CharacterId,
@@ -471,6 +473,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 selected.skills.shielding =
                     selected.skills.shielding.saturating_add(bonuses.shielding);
             }
+            let modes = oteryn_protocol_oteryn::pvp_expert::ExpertFightModes {
+                modes: entry.modes,
+                expert: entry.expert_mode,
+            };
             let pvp_black = if !runtime.contains_live_creature(selected.target) {
                 let legality = self
                     .pvp_target_legal(
@@ -482,10 +488,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         entry.actor,
                         selected.target,
                         selected.swing.lineage,
-                        oteryn_protocol_oteryn::pvp_expert::ExpertFightModes {
-                            modes: entry.modes,
-                            expert: entry.expert_mode,
-                        },
+                        modes,
                     )
                     .await;
                 match legality {
@@ -604,12 +607,36 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     targets
                 }
             };
-            // Count the creatures admitted to the blast before resolving individual hits.
+            // Qualify the entire blast before applying any hit's leech.
+            let mut area_player_skulls = Vec::new();
             let leech_targets = if has_area {
-                targets
-                    .iter()
-                    .filter(|target| runtime.contains_live_creature(**target))
-                    .count()
+                let mut qualified = 0;
+                for &target in &targets {
+                    let creature = runtime.contains_live_creature(target);
+                    let black = if creature {
+                        None
+                    } else if target == primary {
+                        pvp_black
+                    } else {
+                        self.pvp_target_legal(
+                            &pvp_permit,
+                            &runtime,
+                            &states,
+                            room,
+                            &objects,
+                            entry.actor,
+                            target,
+                            selected.swing.lineage,
+                            modes,
+                        )
+                        .await
+                        .ok()
+                        .flatten()
+                    };
+                    qualified += usize::from(creature || black.is_some());
+                    area_player_skulls.push(black);
+                }
+                qualified
             } else {
                 1
             };
@@ -846,7 +873,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     continue;
                 };
                 if !runtime.contains_live_creature(target) {
-                    let black = if extension {
+                    let black = if has_area {
+                        area_player_skulls[index]
+                    } else if extension {
                         self.pvp_target_legal(
                             &pvp_permit,
                             &runtime,
@@ -856,10 +885,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             entry.actor,
                             target,
                             swing.lineage,
-                            oteryn_protocol_oteryn::pvp_expert::ExpertFightModes {
-                                modes: entry.modes,
-                                expert: entry.expert_mode,
-                            },
+                            modes,
                         )
                         .await
                         .ok()
@@ -881,10 +907,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     pending_pvp.push_back(PvpSwing {
                         actor: entry.actor,
                         session: entry.session,
-                        modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes {
-                            modes: entry.modes,
-                            expert: entry.expert_mode,
-                        },
+                        modes,
                         extension,
                         train,
                         target,
@@ -892,6 +915,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         ordinal,
                         components,
                         black,
+                        leech: (has_area && (offence.life_leech != 0 || offence.mana_leech != 0))
+                            .then_some(LeechTarget {
+                                target,
+                                ordinal: 0,
+                                damage: None,
+                                rates: (
+                                    u32::from(offence.life_leech),
+                                    u32::from(offence.mana_leech),
+                                ),
+                                affected: leech_targets,
+                            }),
                         revision,
                         weapon: selected.weapon.clone(),
                         attacker: lease.character_id(),
@@ -1406,7 +1440,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     &outcomes,
                     extension && !has_area,
                 );
-                if !extension {
+                if !extension || has_area {
                     // Canary on_combat_taskboard.lua:24-27 adds the proc to the ordinary
                     // life skill. The owner uses the retained pre-Prey, pre-overkill basis.
                     offence.life_leech = offence.life_leech.saturating_add(talisman_life);
@@ -2129,6 +2163,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 hit.black,
                 damage,
                 poison,
+                hit.leech.as_ref(),
             )
             .await
         {

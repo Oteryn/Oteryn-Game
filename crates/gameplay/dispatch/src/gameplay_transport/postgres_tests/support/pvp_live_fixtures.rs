@@ -193,13 +193,20 @@ async fn paid_splash(
     (victim, _victim_session): (crate::foundation::ExactActorRef, GameSessionId),
     (second_shooter, second_session): (crate::foundation::ExactActorRef, GameSessionId),
     content: &crate::content::native_gameplay::NativeGameplayState,
+    mode: i16,
 ) -> TestResult {
+    use crate::gameplay_transport::pvp_live::faults::{Point, arm};
+    use oteryn_gameplay_combat_rules::resolution::equipped_offence::{
+        EquippedOffence, leech_amount_for_targets,
+    };
     use oteryn_protocol_oteryn::pvp_expert::{ExpertFightModes, ExpertMode};
 
+    let bounty = mode == 18;
+    let arrow = if mode == 17 { 35901 } else { 3449 };
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
     for (character, weapon, projectile, ammo) in
-        [(41, 70, 71, 3449), (SPLASH_SECOND_SHOOTER, 72, 73, 3447)]
+        [(41, 70, 71, arrow), (SPLASH_SECOND_SHOOTER, 72, 73, 3447)]
     {
         for (seed, item, count, slot) in [(weapon, 3350, 1, 6_i16), (projectile, ammo, 10, 10)] {
             sqlx::raw_sql(sqlx::AssertSqlSafe(
@@ -211,12 +218,18 @@ async fn paid_splash(
                 .bind(id(character).as_slice()).bind(id(42).as_slice()).bind(slot).bind(id(seed).as_slice()).execute(&mut *tx).await?;
         }
     }
+    if bounty {
+        seed_splash_bounty(&mut tx).await?;
+    }
     tx.commit().await?;
     assert_eq!(owner.expert_fight_modes(actor, session, 1, ExpertFightModes {
         modes: attack::FightModes { secure: false, ..attack::FightModes::DEFAULT },
         expert: ExpertMode::RedFist,
     }).await.map_err(debug)?, attack::AttackIntentDisposition::Ok);
-    let rat = {
+    const RAT_HEALTH: i64 = 10_000;
+    const START: u32 = 10;
+    let (life, mana) = if bounty { (0, 0) } else { (5_000, 4_000) };
+    let (rat, rat_actor, victim_ref) = {
         let mut runtime = owner.runtime.lock().await;
         runtime.install_companion_policies(content.policies().clone()).map_err(debug)?;
         let state = runtime.companion_policy("oteryn:creature.rat").map_err(debug)?;
@@ -226,17 +239,70 @@ async fn paid_splash(
         )]).map_err(debug)?;
         let visible = runtime.visible_entities();
         let rat = visible.creatures.first().ok_or("rat")?;
-        runtime.set_test_creature_health(rat.actor, 10_000).map_err(debug)?;
-        EntityRef { identity: rat.actor.placement_identity(), generation: rat.generation }
+        runtime
+            .set_test_creature_health(rat.actor, RAT_HEALTH)
+            .map_err(debug)?;
+        let player = visible
+            .players
+            .iter()
+            .find(|row| row.actor == victim)
+            .ok_or("victim")?;
+        let mut states = owner.states.spell_states.lock().await;
+        let shooter = states.get_mut(&runtime, actor, session).ok_or("shooter")?;
+        shooter.facts.level = 150;
+        shooter.restore_saved_vitals(START, START);
+        let mut offence = EquippedOffence {
+            life_leech: life,
+            mana_leech: mana,
+            ..EquippedOffence::default()
+        };
+        offence.perfect_shot.insert(1, 1);
+        shooter.install_equipped_offence(offence);
+        (
+            EntityRef {
+                identity: rat.actor.placement_identity(),
+                generation: rat.generation,
+            },
+            rat.actor,
+            EntityRef {
+                identity: victim.placement_identity(),
+                generation: player.generation,
+            },
+        )
     };
-    for (source, source_session) in [(actor, session), (second_shooter, second_session)] {
-        assert_eq!(owner.select_attack_target(source, source_session, 2, Some(rat)).await,
-            attack::AttackIntentDisposition::Ok);
+    let (command, bounty_rate) = if bounty {
+        splash_bounty_occurrence(owner, actor, session, rat_actor).await?
+    } else {
+        (2, 0)
+    };
+    for (source, source_session, command, target) in [
+        (
+            actor,
+            session,
+            command,
+            if bounty { victim_ref } else { rat },
+        ),
+        (second_shooter, second_session, 2, rat),
+    ] {
+        assert_eq!(
+            owner
+                .select_attack_target(source, source_session, command, Some(target))
+                .await,
+            attack::AttackIntentDisposition::Ok
+        );
         owner.refresh_attack_weapon(source, source_session).await;
     }
     let count = |seed| async move {
         sqlx::query_scalar::<_, i64>("SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid")
             .bind(id(seed).as_slice()).fetch_one(&h.pool).await
+    };
+    let shooter_vitals = || async {
+        let runtime = owner.runtime.lock().await;
+        let states = owner.states.spell_states.lock().await;
+        states
+            .get(&runtime, actor, session)
+            .map(|state| state.vitals())
+            .ok_or("vitals")
     };
     let before = health(owner, victim).await?;
     let now = owner.owner_now();
@@ -245,13 +311,155 @@ async fn paid_splash(
     assert_eq!((count(71).await?, count(73).await?), (9, 9), "both shots committed");
     assert_eq!(health(owner, victim).await?, before, "the later payment fenced the pending splash");
     assert!(owner.spell_lane.acquire().await.is_err(), "later shot is parked");
+    let rat_health = owner
+        .runtime
+        .lock()
+        .await
+        .companion_snapshot(rat_actor)
+        .map_err(debug)?
+        .health;
+    let rat_damage = u32::try_from(RAT_HEALTH - rat_health)?;
+    assert!(
+        rat_damage > 0 && rat_health > 0,
+        "one nonlethal creature hit"
+    );
+    let gain = |damage, life, mana| {
+        (
+            leech_amount_for_targets(damage, life, 2),
+            leech_amount_for_targets(damage, mana, 2),
+        )
+    };
+    let creature_gain = gain(rat_damage, life + bounty_rate, mana);
+    let after_creature = shooter_vitals().await?;
+    let mut ack = arm(Point::AfterCommit);
+    owner.drain_auto_attacks_at(now).await;
+    assert_eq!(ack.try_recv(), Ok(()));
+    let parked = shooter_vitals().await?;
+    assert_eq!(
+        (parked.health, parked.mana),
+        (after_creature.health, after_creature.mana)
+    );
+    assert_eq!(health(owner, victim).await?, before);
     owner.drain_auto_attacks_at(now).await;
     let after = health(owner, victim).await?;
-    assert!(after < before, "the earlier paid splash reached its player target");
+    assert!(
+        after < before,
+        "the earlier paid splash reached its player target"
+    );
+    let player_damage = before - after;
+    let after_player = shooter_vitals().await?;
+    assert_eq!(
+        (
+            after_player.health - after_creature.health,
+            after_player.mana - after_creature.mana
+        ),
+        gain(player_damage, life, mana),
+        "the fenced player hit contributes its own weighted leech"
+    );
+    assert_eq!(
+        (after_creature.health, after_creature.mana),
+        (START + creature_gain.0, START + creature_gain.1),
+        "the creature leech uses the legal player in the blast count and any bounty proc"
+    );
     owner.drain_auto_attacks_at(now).await;
     assert_eq!(health(owner, victim).await?, after, "the splash was installed exactly once");
+    let replay = shooter_vitals().await?;
+    assert_eq!(
+        (replay.health, replay.mana),
+        (after_player.health, after_player.mana)
+    );
     assert_eq!((count(71).await?, count(73).await?), (9, 9));
     Ok(())
+}
+
+async fn seed_splash_bounty(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>) -> TestResult {
+    use oteryn_gameplay_quests::quest::task_board::{
+        self,
+        full::{BountyBoard, BountyStatus, BountyTask, TaskBoardData},
+    };
+    // Equip the quiver in Shield, move the bow to the other hand, and keep
+    // Extra free for the talisman while the shot pays from the nested stack.
+    for (seed, key) in [(74, task_board::TALISMAN_ITEM), (75, "oteryn:item.tibia.i35562")] {
+        sqlx::raw_sql(sqlx::AssertSqlSafe(
+            crate::durability::item_fee_burn::test_support::item(seed, key, "definition-r1", 1),
+        ))
+        .execute(&mut **tx)
+        .await?;
+    }
+    sqlx::query("UPDATE game_character_equipment_slots SET slot=5 WHERE item_instance_id=encode($1,'hex')::uuid")
+        .bind(id(70).as_slice()).execute(&mut **tx).await?;
+    sqlx::query("UPDATE game_character_equipment_slots SET item_instance_id=encode($1,'hex')::uuid WHERE item_instance_id=encode($2,'hex')::uuid")
+        .bind(id(74).as_slice()).bind(id(71).as_slice()).execute(&mut **tx).await?;
+    sqlx::query("INSERT INTO game_character_equipment_slots(character_id,world_id,slot,item_instance_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,6,encode($3,'hex')::uuid,encode($3,'hex')::uuid)")
+        .bind(id(41).as_slice()).bind(id(42).as_slice()).bind(id(75).as_slice()).execute(&mut **tx).await?;
+    sqlx::query("INSERT INTO game_item_nested_entries(item_instance_id,world_id,parent_item_instance_id,placement_ordinal,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,1,encode($1,'hex')::uuid)")
+        .bind(id(71).as_slice()).bind(id(42).as_slice()).bind(id(75).as_slice()).execute(&mut **tx).await?;
+    let board = TaskBoardData {
+        bounty: BountyBoard {
+            state: BountyStatus::Active,
+            active: Some(BountyTask {
+                race: "oteryn:creature.rat".into(),
+                required: 25,
+                current: 0,
+                experience: 1850,
+                points: 25,
+                grade: 0,
+                difficulty: 0,
+                slot: 0,
+                elite: false,
+                dust: 0,
+            }),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    sqlx::query("INSERT INTO game_character_task_boards(character_id,world_id,body,committed_character_revision,cause_id,cause_ordinal) SELECT character_id,encode($2,'hex')::uuid,$3,character_revision,encode($1,'hex')::uuid,1 FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
+        .bind(id(41).as_slice()).bind(id(42).as_slice()).bind(serde_json::to_value(board)?).execute(&mut **tx).await?;
+    sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) SELECT character_id,$2,$3,$4,character_revision FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
+        .bind(id(41).as_slice()).bind(task_board::TALISMAN_LIFE_LEECH).bind(task_board::QUEST).bind(task_board::TALISMAN_MAX_LEVEL).execute(&mut **tx).await?;
+    Ok(())
+}
+
+async fn splash_bounty_occurrence(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    session: GameSessionId,
+    rat: crate::foundation::ExactActorRef,
+) -> TestResult<(u64, u16)> {
+    use crate::gameplay_transport::task_board::bounty_talisman::hit_bonuses;
+    use oteryn_simulation_determinism::GameplayDecisionRoot;
+    use sha2::{Digest, Sha256};
+    let permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
+    let talisman = owner
+        .bounty_talisman_for_session(session)
+        .await
+        .map_err(debug)?;
+    drop(permit);
+    let digest = owner
+        .runtime
+        .lock()
+        .await
+        .content_pin()
+        .server_artifact_digest();
+    let root = GameplayDecisionRoot::from_bytes(
+        Sha256::new()
+            .chain_update(digest)
+            .chain_update(rat.placement_identity())
+            .finalize()
+            .into(),
+    );
+    (2..1000)
+        .find_map(|command| {
+            let occurrence = oteryn_gameplay_combat_rules::resolution::swing_occurrence(
+                actor.placement_identity(),
+                (*session.as_bytes(), command),
+                0,
+                b"bounty-talisman",
+            );
+            let [_, life] = hit_bonuses(&talisman, "oteryn:creature.rat", &root, occurrence, 0)?;
+            (life > 0).then_some((command, life))
+        })
+        .ok_or_else(|| "no qualified bounty splash life proc".into())
 }
 
 async fn melee_fault(
@@ -325,7 +533,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
         prepare_current_session(&h).await?;
         h.seed_pvp_target().await?;
         observer::admit(&h).await?;
-        if mode == 16 {
+        if matches!(mode, 16..=18) {
             admit_splash_shooter(&h).await?;
         }
         let seal = h.recovery.seal_current().map_err(debug)?;
@@ -381,7 +589,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             room.map_revision_digest(),
             (2, if mode == 4 { 0 } else { 11 }, floor),
         );
-        let mut deps = if mode == 16 {
+        let mut deps = if matches!(mode, 16..=18) {
             // Two shooters, an unarmoured victim, a rat and spawn admission headroom.
             Dependencies::with_content_and_capacity(
                 cp.clone(),
@@ -568,14 +776,15 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 generation: p.generation,
             }
         };
-        if matches!(mode, 15 | 16) {
+        if matches!(mode, 15..=18) {
             wait_for_login_protection_to_expire(&h.pool, session).await?;
         }
-        if mode == 16 {
+        if matches!(mode, 16..=18) {
             let second_shooter =
                 observer::initialize_peer(&deps, &owner, SPLASH_SECOND_SHOOTER, SPLASH_SECOND_SESSION)
                     .await?;
-            let second_session = GameSessionId::decode(&id(SPLASH_SECOND_SESSION)).map_err(debug)?;
+            let second_session =
+                GameSessionId::decode(&id(SPLASH_SECOND_SESSION)).map_err(debug)?;
             paid_splash(
                 &h,
                 &owner,
@@ -583,6 +792,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 (target, target_session),
                 (second_shooter, second_session),
                 native,
+                mode,
             )
             .await?;
             drop(owner);
