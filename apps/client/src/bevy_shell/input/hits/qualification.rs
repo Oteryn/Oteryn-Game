@@ -38,6 +38,7 @@ pub(super) fn fixture_for_view(
     loot: bool,
     prepare: Prepare,
     picking: bool,
+    renderer: Option<fn(&mut App)>,
 ) -> Result<Fixture, Box<dyn std::error::Error>> {
     let mut owner = HostOwner::for_input_fixture()?;
     let (link, commands, outbox) = play_channel();
@@ -90,6 +91,9 @@ pub(super) fn fixture_for_view(
             bevy::ui_widgets::ButtonPlugin,
         ))
         .init_resource::<Assets<TextureAtlasLayout>>();
+    }
+    if let Some(install) = renderer {
+        install(&mut app);
     }
     modal::install(&mut app);
     crate::bevy_shell::game_ui::initialize_item_pointer_test_state(&mut app);
@@ -181,6 +185,7 @@ pub(super) fn mouse(app: &mut App, point: Vec2) {
 #[cfg(feature = "qualification-i09")]
 pub(in crate::bevy_shell) fn qualification_input(
     view: PlayView,
+    renderer: Option<fn(&mut App)>,
 ) -> Result<
     (
         App,
@@ -189,7 +194,7 @@ pub(in crate::bevy_shell) fn qualification_input(
     ),
     Box<dyn std::error::Error>,
 > {
-    let f = fixture_for_view(view, 1., false, false, |_, _, _| Ok(()), true)?;
+    let f = fixture_for_view(view, 1., false, false, |_, _, _| Ok(()), true, renderer)?;
     let Fixture {
         mut app,
         commands,
@@ -321,7 +326,7 @@ pub(in crate::bevy_shell) fn qualification_right_click(
 #[test]
 fn i09_inventory_overlay_preserves_the_world_pick() -> TestResult {
     let tile = oteryn_renderer::TileCoord::new(100, 100);
-    let (mut app, _, _) = qualification_input(PlayView::new(tile, 7, &[])?)?;
+    let (mut app, _, _) = qualification_input(PlayView::new(tile, 7, &[])?, None)?;
     let regions = app.world().resource::<GameRegions>();
     let inventory = regions.containers;
     app.world_mut().spawn((

@@ -98,7 +98,8 @@ pub async fn rotate_live_chair<S: SessionStream + Send>(
         .ok_or("I09 chair tile missing")?
         .items;
     let textures = ChairTextures::load(target, ordinal, stack)?;
-    let (mut app, commands, outbox) = crate::bevy_shell::input::hits::qualification_input(view)?;
+    let (mut app, commands, outbox) =
+        crate::bevy_shell::input::hits::qualification_input(view, Some(frame::add_plugins))?;
     super::install(&mut app);
     let ui_assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("installer/ui-assets");
     super::super::ui::install_font_fallback(&mut app, &ui_assets);

@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 #[derive(Resource)]
 pub(super) struct TargetImage(pub Handle<Image>);
 
-pub(super) fn install(app: &mut App) -> Result {
+pub(super) fn add_plugins(app: &mut App) {
     app.add_plugins((
         RenderPlugin {
             synchronous_pipeline_compilation: true,
@@ -28,6 +28,9 @@ pub(super) fn install(app: &mut App) -> Result {
         bevy::sprite_render::SpriteRenderPlugin,
         bevy::ui_render::UiRenderPlugin,
     ));
+}
+
+pub(super) fn install(app: &mut App) -> Result {
     let started = Instant::now();
     while app.plugins_state() == bevy::app::PluginsState::Adding {
         if started.elapsed() >= Duration::from_secs(45) {
@@ -268,6 +271,63 @@ fn chair_samples(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn i09_renderer_registers_before_fixture_entities_and_composites_pixels() -> Result {
+        if std::env::var_os("OTERYN_I09_GPU_TEST").is_none() {
+            return Ok(());
+        }
+        let view = PlayView::new(TileCoord::new(100, 100), 7, &[])?;
+        let (mut app, _, _) =
+            crate::bevy_shell::input::hits::qualification_input(view, Some(add_plugins))?;
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("installer/ui-assets");
+        crate::bevy_shell::ui::install_font_fallback(&mut app, &assets);
+        let skins = crate::bevy_shell::ui::load_skins(
+            app.world().resource::<AssetServer>(),
+            app.world()
+                .contains_resource::<crate::bevy_shell::BuiltInFont>(),
+        );
+        app.insert_resource(skins);
+        install(&mut app)?;
+        app.world_mut().spawn((
+            Sprite::from_color(Color::srgb_u8(144, 30, 55), Vec2::splat(40.)),
+            Transform::from_xyz(0., 0., 1.),
+            RenderLayers::layer(1),
+        ));
+        let target = app.world().resource::<TargetImage>().0.clone();
+        let done = Arc::new(Mutex::new(false));
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(5) {
+            app.update();
+            if *done.lock().map_err(|_| "fixture screenshot mutex")? {
+                return Ok(());
+            }
+            if !active_world_camera(app.world_mut()) {
+                continue;
+            }
+            let viewport = *app.world().resource::<WorldViewport>();
+            let center = viewport.origin + viewport.size / 2;
+            let output = Arc::clone(&done);
+            app.world_mut()
+                .spawn(Screenshot::image(target.clone()))
+                .observe(move |event: On<ScreenshotCaptured>| {
+                    if let Ok(image) = event.image.clone().try_into_dynamic()
+                        && matches_pixel(
+                            [144, 30, 55],
+                            image
+                                .to_rgba8()
+                                .get_pixel_checked(center.x, center.y)
+                                .map(|p| p.0),
+                        )
+                        && let Ok(mut output) = output.lock()
+                    {
+                        *output = true;
+                    }
+                });
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        Err("I09 fixture compositor never presented the expected pixel".into())
+    }
 
     #[test]
     fn i09_inactive_shipped_camera_cannot_supply_frame_evidence() {

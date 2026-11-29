@@ -20,7 +20,7 @@ fn fixture_with(
     prepare: Prepare,
 ) -> Result<Fixture, Box<dyn std::error::Error>> {
     let view = PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
-    fixture_for_view(view, dpi, cover, loot, prepare, false)
+    fixture_for_view(view, dpi, cover, loot, prepare, false, None)
 }
 
 #[test]
