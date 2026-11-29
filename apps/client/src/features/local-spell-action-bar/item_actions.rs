@@ -61,7 +61,7 @@ pub(super) fn use_item(
             selection: None,
         }
     } else if mode == ItemUseMode::CursorPosition {
-        let Some((target, selection)) = mailbox.bar_actions.cursor.clone() else {
+        let Some((target, selection)) = shortcut_cursor(mailbox, definition) else {
             mailbox.world_context.set_feedback(
                 "Cursor is outside the game window or battle list".into(),
                 std::time::Instant::now(),
@@ -103,16 +103,31 @@ pub(super) fn use_item(
     }
 }
 
+pub(in crate::play) fn shortcut_cursor(
+    mailbox: &Mailbox,
+    definition: NonZeroU32,
+) -> Option<(Target, Selection)> {
+    let (target, selection) = mailbox.bar_actions.cursor.clone()?;
+    let target = oteryn_client_ui::item_use::input::destination(
+        shortcut_rune(mailbox, definition),
+        Some(target),
+        selection.position,
+    );
+    Some((target, selection))
+}
+
 pub(in crate::play) fn shortcut_rune(mailbox: &Mailbox, definition: NonZeroU32) -> bool {
     let Some(source_id) = PreferenceStore::item_source_id(definition) else {
         return false;
     };
-    mailbox
-        .spell_catalog
-        .catalog
-        .entries()
-        .iter()
-        .any(|entry| entry.rune_item == Some(source_id))
+    const RUNE_ITEMS: &[u32] = include!(concat!(env!("OUT_DIR"), "/rune_items.rs"));
+    RUNE_ITEMS.binary_search(&source_id).is_ok()
+        || mailbox
+            .spell_catalog
+            .catalog
+            .entries()
+            .iter()
+            .any(|entry| entry.rune_item == Some(source_id))
 }
 
 pub(in crate::play) fn definition_fallback(

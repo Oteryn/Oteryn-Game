@@ -2,7 +2,7 @@
 use super::{CustomAction, ObjectTarget};
 use crate::combat_input::PlayCommand;
 use crate::play::feature_local_spell_action_bar::view::{
-    carried_items, definition_fallback, item_source, item_target, shortcut_rune,
+    carried_items, definition_fallback, item_source, item_target, shortcut_cursor, shortcut_rune,
 };
 use crate::play::{PlayLink, PlayView, mailbox::lock};
 use oteryn_client_runtime::world_interaction::{Action, Command, Selection, Target};
@@ -339,7 +339,8 @@ impl PlayLink {
                         .map(Target::Item)
                         .unwrap_or(Target::Definition(definition_id)),
                     ObjectTarget::CursorPosition => {
-                        let Some((target, cursor)) = mailbox.bar_actions.cursor.clone() else {
+                        let Some((target, cursor)) = shortcut_cursor(&mailbox, definition_id)
+                        else {
                             mailbox.custom_hotkey_feedback =
                                 Some("Cursor is outside the game window or battle list".into());
                             return false;

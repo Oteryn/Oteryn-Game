@@ -622,3 +622,58 @@ fn item_shortcuts_resolve_production_rune_definitions() -> Result<(), Box<dyn st
     }
     Ok(())
 }
+
+#[test]
+fn closed_field_rune_cursor_position_uses_tile_without_spell_catalog()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::play::{BarAction, CustomAction, ItemUseMode, ObjectTarget};
+    use oteryn_client_runtime::world_interaction::{Action, Selection, Target};
+    let play = view()?;
+    let definition: std::num::NonZeroU32 = 19153u32.try_into()?; // Fire field rune, source item 3188.
+    for custom in [false, true] {
+        let (link, mut commands, outbox) = play_channel();
+        outbox.targeting_initialize(true);
+        outbox.inventory_initialize(Some(Default::default()), false);
+        let position = oteryn_session::ActorPosition {
+            x: 101,
+            y: 200,
+            floor: 7,
+        };
+        let selection = Selection {
+            position,
+            binding: Some(([1; 32], [2; 32], 3)),
+        };
+        {
+            let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
+            mailbox.rune_use_selected = true;
+            mailbox.bar_actions.cursor = Some((Target::Item(77u64.try_into()?), selection.clone()));
+        }
+        if custom {
+            assert!(link.custom_hotkey_action(
+                &play,
+                &CustomAction::Object {
+                    definition: definition.get(),
+                    sub_type: 0,
+                    target: ObjectTarget::CursorPosition,
+                }
+            ));
+        } else {
+            assert!(link.assign_bar_action(
+                0,
+                BarAction::Use {
+                    definition,
+                    sub_type: None,
+                    mode: ItemUseMode::CursorPosition,
+                }
+            ));
+            link.cast_spell_slot(std::num::NonZeroU32::MIN);
+        }
+        assert!(
+            matches!(commands.try_recv()?, crate::combat_input::PlayCommand::WorldContext(command)
+            if command.action == Action::UseDefinitionOn(definition)
+                && command.target == Target::Position(position)
+                && command.selection == Some(selection))
+        );
+    }
+    Ok(())
+}
