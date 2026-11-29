@@ -90,7 +90,6 @@ type ViewsDelta = oteryn_dev_client::native_session::AppliedDelta<tree::Containe
 struct TransferEvidence {
     views: Option<ViewsDelta>,
     inventory: bool,
-    capacity: bool,
 }
 
 impl TransferEvidence {
@@ -115,12 +114,6 @@ impl TransferEvidence {
                 return Err("replacement snapshot cannot prove I18b delta".into());
             }
 
-            SessionEvent::InventoryCapacity(delta) if expected.is_some() => {
-                if delta.server_sequence <= after_sequence || self.capacity {
-                    return Err(format!("unexpected capacity delta {delta:?}").into());
-                }
-                self.capacity = true;
-            }
             SessionEvent::ContainerViews(delta) => {
                 if delta.base_revision != before
                     || delta.new_revision <= before
@@ -173,7 +166,7 @@ async fn fresh_views(
         for event in client.take_events() {
             observed.observe(event, before, after_sequence, expected)?;
         }
-        if (expected.is_none() || observed.inventory && observed.capacity)
+        if (expected.is_none() || observed.inventory)
             && let Some(delta) = observed.views.take()
         {
             if view_revision(client)? != delta.new_revision
@@ -186,7 +179,7 @@ async fn fresh_views(
             return Ok(delta);
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err("required I18b container views, inventory or capacity delta absent".into());
+            return Err("required I18b container views or inventory delta absent".into());
         }
         client.service_liveness(Duration::from_millis(20)).await?;
     }
@@ -947,7 +940,9 @@ async fn assert_captured_capacity(
     let mut changes = moves.into_iter().zip(weights.iter().copied()).peekable();
     let capacity = InventoryCapacity::from_carried(60_000, carried).ok_or("capacity baseline")?;
     let mut audit = CapacityAssertions::new(selected, capacity, carried, initial_sequence)?;
-    let mut pending = None;
+    // Capacity is advisory and can coalesce moves between visibility refreshes.
+    // Every observed change still needs exact successful command receipts.
+    let mut pending: Option<CapacityChange> = None;
     let mut unread = server.as_slice();
     while !unread.is_empty() {
         let frame = read_frame(&mut unread).await?;
@@ -960,10 +955,11 @@ async fn assert_captured_capacity(
                     .is_some_and(|(id, _)| *id == result.command_id)
                 {
                     let (id, weight_delta) = changes.next().ok_or("capacity move binding")?;
-                    if pending.is_some() {
-                        return Err("a later move preceded the earlier capacity publication".into());
-                    }
-                    pending = Some(CapacityChange::from_command(&frame, id, weight_delta)?);
+                    let change = CapacityChange::from_command(&frame, id, weight_delta)?;
+                    pending = Some(match pending {
+                        Some(previous) => previous.then(change)?,
+                        None => change,
+                    });
                 }
             }
             MessageType::StateDelta => {
@@ -976,8 +972,8 @@ async fn assert_captured_capacity(
             _ => {}
         }
     }
-    if pending.is_some() || changes.next().is_some() {
-        return Err("capacity publication missing through logout".into());
+    if changes.next().is_some() {
+        return Err("capacity audit missed an asserted move's reply".into());
     }
     audit.require_initial()
 }

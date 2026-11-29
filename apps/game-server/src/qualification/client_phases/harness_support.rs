@@ -240,6 +240,17 @@ impl CapacityChange {
         })
     }
 
+    pub(in crate::qualification) fn then(self, mut successor: Self) -> TestResult<Self> {
+        if successor.after_sequence <= self.after_sequence {
+            return Err("capacity effects must follow command receipt order".into());
+        }
+        successor.weight_delta = self
+            .weight_delta
+            .checked_add(successor.weight_delta)
+            .ok_or("capacity effect sum overflow")?;
+        Ok(successor)
+    }
+
     pub(in crate::qualification) fn from_fixture(
         name: &str,
         after_sequence: u64,
