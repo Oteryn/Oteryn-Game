@@ -41,14 +41,19 @@ pub(super) async fn scenario(h: &Harness, owner: &ComposedFreshAdmission<'_, '_,
     entitlement(h, id(41), 1002, true).await?;
     client.talk(npc, "hi").await?;
     client.talk(npc, "food").await?;
-    // Choose a real next command whose deterministic source draw opens the skill menu.
+    let gold_before = coins(h).await?;
+    let prompt = client.talk(npc, "surprise").await?;
+    assert!(prompt.lines.iter().any(|line| line.contains("yes or no")));
+    assert_eq!(coins(h).await?, gold_before);
+    assert_eq!(count(h, "SELECT count(*) FROM game_hireling_food_receipts").await?, 0);
+    // Choose a real confirmation command whose deterministic source draw opens the skill menu.
     // The client still sends no roll. Filler requests are valid, non-purchasing menu talks.
     for _ in 0..128 {
         if draw(owner,admitted.game_session_id,client.next_command,hireling)? == 5 { break; }
         client.talk(npc, "menu").await?;
     }
     assert_eq!(draw(owner,admitted.game_session_id,client.next_command,hireling)?, 5, "bounded deterministic surprise seed");
-    let menu = client.talk(npc, "surprise").await?;
+    let menu = client.talk(npc, "yes").await?;
     assert!(menu.lines.iter().any(|line| line.contains("distance skill")),
         "native surprise must open the skill menu: {:?}", menu.lines);
     let distance_command = client.next_command;
@@ -144,12 +149,13 @@ pub(super) async fn bank_only_scenario(h: &Harness, owner: &ComposedFreshAdmissi
     let mut client = Client::new(stream,admitted);
     let client_run = async {
     for text in ["hi","food"] { client.talk(npc, text).await?; }
+    client.talk(npc, "surprise").await?;
     for _ in 0..128 {
         if draw(owner,admitted.game_session_id,client.next_command,hireling)?==5 { break; }
         client.talk(npc, "menu").await?;
     }
     assert_eq!(draw(owner,admitted.game_session_id,client.next_command,hireling)?,5);
-    let menu = client.talk(npc, "surprise").await?;
+    let menu = client.talk(npc, "yes").await?;
     assert!(menu.lines.iter().any(|line|line.contains("distance skill")),
         "bank-only native surprise must open the skill menu: {:?}", menu.lines);
     let command = client.next_command;
