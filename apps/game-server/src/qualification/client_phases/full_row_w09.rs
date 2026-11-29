@@ -1091,11 +1091,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         king.entity
     };
     let before = carried_gold(&mut client).await?;
+    // Global Hail King transcript: https://www.tibiawiki.com.br/wiki/King_Tibianus
     talk_once(
         &mut client,
         king,
         "Hail King!",
-        "Greetings, Concoction Tester.",
+        "I greet thee, my loyal subject.",
     )
     .await?;
     talk_once(
