@@ -172,7 +172,7 @@ fn scenario_with_targeted_use_lost_ack(source: &'static str) -> TestResult {
 }
 
 fn lost_ack_variant(action: ImbuementAction) -> TestResult {
-    scenario_with_lost_ack_action(true, None, false, false, Some((action, ImbuementFault::LostAck)))
+    scenario_with_lost_ack_action(true, None, false, false, Some((action, ImbuementFault::LostAck)), None)
 }
 
 pub(super) fn scenario(
@@ -182,7 +182,11 @@ pub(super) fn scenario(
     catalogue: bool,
     lost_ack: bool,
 ) -> TestResult {
-    scenario_with_lost_ack_action(shrine, elapsed, details, catalogue, lost_ack.then_some((ImbuementAction::Apply { slot: 1, imbuement: 0 }, ImbuementFault::LostAck)))
+    scenario_with_lost_ack_action(shrine, elapsed, details, catalogue, lost_ack.then_some((ImbuementAction::Apply { slot: 1, imbuement: 0 }, ImbuementFault::LostAck)), None)
+}
+
+pub(super) fn world_object_use(shrine: bool, success_chance: bool) -> TestResult {
+    scenario_with_lost_ack_action(shrine, None, false, false, None, Some(success_chance))
 }
 
 fn scenario_with_lost_ack_action(
@@ -191,6 +195,7 @@ fn scenario_with_lost_ack_action(
     details: bool,
     catalogue: bool,
     lost_ack: Option<(ImbuementAction, ImbuementFault)>,
+    world_object_use: Option<bool>,
 ) -> TestResult {
     run(async move |admin| {
         let name = if details {
@@ -229,7 +234,11 @@ fn scenario_with_lost_ack_action(
         let index = native.item_index().ok_or("index")?;
         let coin = "oteryn:item.tibia.i3031";
         let bag = "oteryn:item.tibia.i2854";
-        let beside = if shrine { SHRINE } else { coin };
+        let beside = match (shrine, world_object_use) {
+            (true, Some(_)) => "oteryn:item.tibia.i25061",
+            (true, None) => SHRINE,
+            (false, _) => coin,
+        };
         let reference = |key: &str| index.definition_ref("Item", key, "definition-r1");
         let sword_ref = reference(SWORD).ok_or("sword")?;
         let etcher_ref = reference(ETCHER).ok_or("etcher")?;
@@ -254,7 +263,7 @@ fn scenario_with_lost_ack_action(
             |key| {
                 // The shrine has no native item policy in the fixture content: it is placed
                 // as fixed, solid scenery, as the served World places it.
-                if key == SHRINE {
+                if shrine && key == beside {
                     return Some(crate::map::facts::ItemDefinition {
                         reference: reference(key)?,
                         solid: Some(true),
@@ -411,6 +420,9 @@ fn scenario_with_lost_ack_action(
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(fence);
         let mut capabilities = vec![4, 6, 11, 12, 14, 15, 18, CAPABILITY_IMBUE_V1];
+        if world_object_use == Some(true) {
+            capabilities.push(CAPABILITY_IMBUEMENT_SUCCESS_CHANCE_V1);
+        }
         if catalogue {
             capabilities.push(CAPABILITY_IMBUEMENT_SCROLL_CATALOGUE_V1);
         }
@@ -424,7 +436,22 @@ fn scenario_with_lost_ack_action(
         admitted.continuity.selected_capabilities =
             SelectedCapabilities::select(owner.offered_capabilities(), &capabilities)
                 .ok_or("imbuement capability selectable")?;
-        if let Some((action, combined)) = lost_ack {
+        if let Some(success_chance) = world_object_use {
+            let pos = crate::map::overlay::TilePos {
+                x: 7,
+                y: 0,
+                floor: -7,
+            };
+            let key = crate::map::view::placement_key(pos, 1).ok_or("fixture placement")?;
+            let mut placement = map.base().digest().to_vec();
+            placement.extend_from_slice(&key.to_be_bytes());
+            let target = oteryn_protocol_oteryn::world_object::WorldObjectTarget {
+                placement,
+                expected_revision: 0,
+            };
+            assert_world_object_use(&owner, admitted, sword_ref, &target, shrine, success_chance)
+                .await?;
+        } else if let Some((action, combined)) = lost_ack {
             let target = if catalogue {
                 reference("oteryn:item.tibia.i51442").ok_or("blank scroll")?
             } else {
@@ -447,6 +474,56 @@ fn scenario_with_lost_ack_action(
         drop(seal);
         harness.cleanup().await
     })
+}
+
+async fn assert_world_object_use(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    sword_ref: NonZeroU32,
+    target: &oteryn_protocol_oteryn::world_object::WorldObjectTarget,
+    shrine: bool,
+    success_chance: bool,
+) -> TestResult {
+    use oteryn_protocol_oteryn::world_object as use_wire;
+    let (_, status, payload) = exchange_raw(
+        owner,
+        sword_ref,
+        admitted,
+        1,
+        use_wire::COMMAND_TYPE_USE_INTENT,
+        |_| use_wire::encode_use_intent(target).map_err(debug),
+    )
+    .await?;
+    assert_eq!(status, CommandStatus::Accepted);
+    if shrine {
+        let expected = ImbuementReply {
+            result: ImbuementResult::Ok,
+            window: Some(ImbuementWindow {
+                slot_count: 0,
+                applied: Vec::new(),
+                offers: Vec::new(),
+                clear_gold: u32::try_from(oteryn_gameplay_items::imbuement::IMBUEMENT_CLEAR_GOLD)?,
+            }),
+        };
+        let decoded = if success_chance {
+            decode_imbuement_reply_with_success(&payload)
+        } else {
+            decode_imbuement_reply(&payload).map(|reply| (reply, Vec::new()))
+        };
+        assert_eq!(
+            decoded,
+            Ok((expected, Vec::new())),
+            "world-object Use result: {:?}",
+            use_wire::decode_use_result(&payload),
+        );
+    } else {
+        assert_eq!(
+            use_wire::decode_use_result(&payload),
+            Ok(use_wire::UseDisposition::NothingToUse)
+        );
+    }
+    eprintln!("POSTGRES_CASE_COMPLETED world-object Use shrine={shrine} success_chance={success_chance}");
+    Ok(())
 }
 
 /// Without a shrine in reach the window still opens, but apply and clear are
