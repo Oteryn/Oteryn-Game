@@ -1990,10 +1990,6 @@ async fn nested_inventory(
         .enumerate()
         .map(|(index, item)| (vec![index], item.handle))
         .collect();
-    // Equipment slots sort separately from backpack entries.
-    pending.extend(inventory.equipment.iter().map(|item| {
-        (vec![usize::MAX, item.slot as usize], item.item.handle)
-    }));
     let mut opened = Vec::new();
     let mut snapshots = Vec::new();
     let mut inspected = std::collections::BTreeSet::new();
