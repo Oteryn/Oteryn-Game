@@ -7,7 +7,10 @@ use oteryn_protocol_oteryn::CommandStatus;
 use sha2::{Digest, Sha256};
 
 fn payload_digest(bytes: &[u8]) -> String {
-    Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 fn capture(name: &str, bytes: &[u8]) -> TestResult {
@@ -38,12 +41,18 @@ fn group_receipt_matches(actual: u64, expected: u64) -> bool {
 
 fn require_next_revision(step: &str, before: u64, after: u64) -> TestResult {
     if before.checked_add(1) != Some(after) {
-        return Err(format!("S04a {step} revision did not advance by one: {before} -> {after}").into());
+        return Err(
+            format!("S04a {step} revision did not advance by one: {before} -> {after}").into(),
+        );
     }
     Ok(())
 }
 
-fn group_add_view_matches(view: &serde_json::Value, before: &serde_json::Value, group: u64) -> bool {
+fn group_add_view_matches(
+    view: &serde_json::Value,
+    before: &serde_json::Value,
+    group: u64,
+) -> bool {
     view["next_entry"].as_u64() == Some(0)
         && view["entries"] == before["entries"]
         && view["groups"] == serde_json::json!([{"group": group, "name": "Raid Friends"}])
@@ -76,23 +85,32 @@ pub(super) async fn raw(
         .gated_command(wire::CAPABILITY_VIP_V1, kind, &payload)
         .await?;
     if reply.status != CommandStatus::Accepted {
-        evidence(&format!("VIP_REFUSAL command_id={} server_sequence={} status={:?}",
-            reply.command_id, reply.server_sequence, reply.status));
+        evidence(&format!(
+            "VIP_REFUSAL command_id={} server_sequence={} status={:?}",
+            reply.command_id, reply.server_sequence, reply.status
+        ));
         return Err(format!("VIP command status {:?}", reply.status).into());
     }
     let decoded =
         wire::decode_result(&reply.payload).map_err(|e| format!("VIP reply undecodable: {e:?}"))?;
     if decoded.code != 1 {
-        evidence(&format!("VIP_REFUSAL command_id={} server_sequence={} code={}",
-            reply.command_id, reply.server_sequence, decoded.code));
+        evidence(&format!(
+            "VIP_REFUSAL command_id={} server_sequence={} code={}",
+            reply.command_id, reply.server_sequence, decoded.code
+        ));
     }
     Ok((reply.payload, decoded, reply.server_sequence))
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
-    let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_Q_S04A_ACCOUNT").await?;
+    let dedicated =
+        character_prep::dedicated_character(clients, "NODE_BOOT_Q_S04A_ACCOUNT").await?;
     let (accounts, characters) = dedicated.replace_slot(clients, 0)?;
-    let clients = &SeamClients { accounts: &accounts, characters: &characters, ..*clients };
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
     let mut watcher = connect_character(clients, 0x4b, 0).await?;
     character_prep::grant_premium(&watcher).await?;
     evidence("FIXTURE row=S04a account=q_s04a input=premium");
@@ -100,15 +118,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let name = super::full_row_s04a::peer_name(&mut watcher, &mut target).await?;
     evidence("S04A_CLIENT_DIAG step=discover-target observed=served-player-name");
 
-    let (mut watcher, expected) = while_peer_live(
-        &mut target,
-        capture_and_relog(clients, watcher, &name),
-    )
-    .await?;
+    let (mut watcher, expected) =
+        while_peer_live(&mut target, capture_and_relog(clients, watcher, &name)).await?;
     while_peer_live(&mut target, async {
         harness_support::asserted_logout(&mut watcher, clients.url).await?;
         super::full_row_s04a::assert_no_collateral(&mut watcher)
-    }).await?;
+    })
+    .await?;
     harness_support::asserted_logout(&mut target, clients.url).await?;
     super::full_row_s04a::assert_no_collateral(&mut target)?;
     Ok(expected)
@@ -127,7 +143,10 @@ async fn while_peer_live<T>(
         result
     };
     let maintain = async {
-        while matches!(done.try_recv(), Err(tokio::sync::oneshot::error::TryRecvError::Empty)) {
+        while matches!(
+            done.try_recv(),
+            Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+        ) {
             peer.session_mut()
                 .service_liveness(Duration::from_millis(100))
                 .await
@@ -142,7 +161,6 @@ async fn while_peer_live<T>(
     Ok(result)
 }
 
-
 async fn capture_and_relog(
     clients: &SeamClients<'_>,
     mut watcher: DevClientSession,
@@ -151,13 +169,15 @@ async fn capture_and_relog(
     let query = request(wire::Operation::Query, 0, "");
     let (_, initial, _) = raw(&mut watcher, &query).await?;
     let initial_view: serde_json::Value = serde_json::from_str(&initial.view)?;
-    if initial.code != 1 || initial_view["entries"] != serde_json::json!([])
+    if initial.code != 1
+        || initial_view["entries"] != serde_json::json!([])
         || initial_view["groups"] != serde_json::json!([])
         || initial_view["next_entry"].as_u64() != Some(0)
     {
         return Err("S04a client fixture needs an empty VIP list".into());
     }
-    let (added_bytes, added, added_sequence) = raw(&mut watcher, &request(wire::Operation::Add, 0, name)).await?;
+    let (added_bytes, added, added_sequence) =
+        raw(&mut watcher, &request(wire::Operation::Add, 0, name)).await?;
     if added.code != 1 || added.number == 0 {
         return Err(format!("Add reply mismatch: {added:?}").into());
     }
@@ -167,7 +187,8 @@ async fn capture_and_relog(
     let (after_add_bytes, after_add, after_add_sequence) = raw(&mut watcher, &query).await?;
     let added_view: serde_json::Value = serde_json::from_str(&after_add.view)?;
     let new_entry = only_entry(&added_view)?;
-    if after_add.code != 1 || after_add.revision != added.revision
+    if after_add.code != 1
+        || after_add.revision != added.revision
         || new_entry["entry"].as_u64() != Some(entry)
         || new_entry["name"].as_str() != Some(name)
         || new_entry["description"].as_str() != Some("")
@@ -189,7 +210,8 @@ async fn capture_and_relog(
     require_next_revision("GroupAdd", after_add.revision, group.revision)?;
     let (after_group_bytes, after_group, after_group_sequence) = raw(&mut watcher, &query).await?;
     let group_view: serde_json::Value = serde_json::from_str(&after_group.view)?;
-    if after_group.code != 1 || after_group.revision != group.revision
+    if after_group.code != 1
+        || after_group.revision != group.revision
         || !group_add_view_matches(&group_view, &added_view, group.number)
     {
         return Err("S04a client GroupAdd did not create the expected group".into());
@@ -211,7 +233,8 @@ async fn capture_and_relog(
     let (after_edit_bytes, after_edit, after_edit_sequence) = raw(&mut watcher, &query).await?;
     let edit_view: serde_json::Value = serde_json::from_str(&after_edit.view)?;
     let edited_entry = only_entry(&edit_view)?;
-    if after_edit.code != 1 || after_edit.revision != edited.revision
+    if after_edit.code != 1
+        || after_edit.revision != edited.revision
         || edited_entry["entry"].as_u64() != Some(entry)
         || edited_entry["name"].as_str() != Some(name)
         || edited_entry["description"].as_str() != Some("node-boot friend")
@@ -227,11 +250,13 @@ async fn capture_and_relog(
         &request(wire::Operation::GroupRename, group.number, "Raid Team"),
     )
     .await?;
-    if edited.code != 1 || renamed.code != 1 || !group_receipt_matches(renamed.number, group.number) {
+    if edited.code != 1 || renamed.code != 1 || !group_receipt_matches(renamed.number, group.number)
+    {
         return Err(format!("Edit/GroupRename mismatch: {edited:?} {renamed:?}").into());
     }
     require_next_revision("GroupRename", after_edit.revision, renamed.revision)?;
-    let (listed_bytes, listed, listed_sequence) = raw(&mut watcher, &request(wire::Operation::Query, 0, "")).await?;
+    let (listed_bytes, listed, listed_sequence) =
+        raw(&mut watcher, &request(wire::Operation::Query, 0, "")).await?;
     let view: serde_json::Value = serde_json::from_str(&listed.view)?;
     let entry_ok = view["entries"].as_array().is_some_and(|entries| {
         entries.iter().any(|item| {
@@ -242,9 +267,13 @@ async fn capture_and_relog(
                 && item["notify"].as_bool() == Some(true)
         })
     });
-    if listed.code != 1 || listed.revision != renamed.revision || !entry_ok || !renamed_group_matches(&view, group.number)
+    if listed.code != 1
+        || listed.revision != renamed.revision
+        || !entry_ok
+        || !renamed_group_matches(&view, group.number)
         || view["next_entry"].as_u64() != Some(0)
-        || view["entries"] != edit_view["entries"] {
+        || view["entries"] != edit_view["entries"]
+    {
         return Err(format!("Query view mismatch: {view}").into());
     }
     capture("s04a-listed.bin", &listed_bytes)?;
@@ -305,18 +334,28 @@ async fn capture_and_relog(
     let mut watcher = connect_character(clients, 0x4d, 0).await?;
     let (_, persisted, _) = raw(&mut watcher, &query).await?;
     if watcher.join_snapshot().game_session_id == old_session
-        || persisted.code != 1 || persisted.revision != duplicate.revision
+        || persisted.code != 1
+        || persisted.revision != duplicate.revision
         || serde_json::from_str::<serde_json::Value>(&persisted.view)? != view
     {
         return Err("S04a client relog did not recover the exact edited list".into());
     }
     super::full_row_s04a::assert_no_collateral(&mut watcher)?;
-    super::full_row_s04a::assert_saved_vip(clients, entry, group.number, persisted.revision, 1).await?;
+    super::full_row_s04a::assert_saved_vip(
+        clients,
+        entry,
+        Some(group.number),
+        persisted.revision,
+        1,
+    )
+    .await?;
     Ok((watcher, expected.replace('\n', ";")))
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients))).await {
+    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients)))
+        .await
+    {
         Ok(Ok(expected)) => evidence(&format!(
             "e2e_all scenario=S04a.client status=CAPTURED evidence={expected}"
         )),
@@ -363,7 +402,11 @@ fn s04a_group_add_rejects_invalid_continuation_cursor() {
         "next_entry": 0
     });
     assert!(group_add_view_matches(&view, &before, 4));
-    for invalid_cursor in [serde_json::json!(1), serde_json::json!("0"), serde_json::Value::Null] {
+    for invalid_cursor in [
+        serde_json::json!(1),
+        serde_json::json!("0"),
+        serde_json::Value::Null,
+    ] {
         view["next_entry"] = invalid_cursor;
         assert!(!group_add_view_matches(&view, &before, 4));
     }

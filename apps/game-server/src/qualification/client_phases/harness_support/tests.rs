@@ -445,7 +445,7 @@ fn route_occupant_rejects_empty_tile_and_unexpected_motion() -> TestResult {
 #[test]
 fn s04a_rows_keep_shared_logout_assertions() {
     for (source, expected) in [
-        (include_str!("../full_row_s04a.rs"), 4),
+        (include_str!("../full_row_s04a.rs"), 5),
         (include_str!("../client_row_s04a.rs"), 3),
     ] {
         assert_eq!(source.matches("harness_support::asserted_logout(").count(), expected);
