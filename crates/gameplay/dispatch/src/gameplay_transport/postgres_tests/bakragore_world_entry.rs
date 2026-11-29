@@ -1,6 +1,6 @@
 use super::boss_activity_fixtures::{exchange, issue_content_and_reset_with_runtime_pin};
 use super::fixture::{Harness, debug, id, run};
-use super::srx3_activity_source_fixture::prepare_player;
+use super::srx3_activity_source_fixture::{SourceScene, prepare_player};
 use super::{TestResult, reset};
 use crate::content::bosses::activity_template::{PinnedActivitySourceRoom, captured_boss_levers};
 use crate::foundation::{MovementLocalPosition, RuntimeScopeRefV1};
@@ -15,10 +15,19 @@ use oteryn_protocol_oteryn::{
 
 #[test]
 fn bakragore_lever_commits_from_published_world_channel_postgres() -> TestResult {
+    bakragore_entry(false)
+}
+
+#[test]
+fn bakragore_lever_refuses_activation_issued_during_entry_postgres() -> TestResult {
+    bakragore_entry(true)
+}
+
+fn bakragore_entry(advance_activation: bool) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::kill_reward_e2e_fixtures::scenario_thread::run("bakragore-world-entry", || {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("bakragore-world-entry", move || {
         run(async |admin| {
             reset();
             let source = PinnedActivitySourceRoom::Bakragore;
@@ -30,31 +39,35 @@ fn bakragore_lever_commits_from_published_world_channel_postgres() -> TestResult
                 .find(|lever| lever.path.ends_with("/rotten_bakragore.lua"))
                 .and_then(|lever| lever.lever_positions.first().copied())
                 .ok_or("Bakragore staging tile")?;
-            let (scene, world, entry_pin) =
-                super::srx3_soul_war_world_fixture_fixtures::source_world_with_bundle(
-                    MovementLocalPosition {
-                        x,
-                        y,
-                        floor: i16::try_from(z)?,
-                    },
-                )?;
-            assert_ne!(
-                scene.pin.frame_binding_digest(),
-                entry_pin.frame_binding_digest()
-            );
+            let origin = MovementLocalPosition { x, y, floor: i16::try_from(z)? };
+            let (scene, entry_pin, map_revision) = if advance_activation {
+                // The pinned Channel uses the same frame for activation and reset.
+                let scene = SourceScene::new(source, origin)?;
+                let pin = scene.pin.clone();
+                (scene, pin, "activity-fixture".to_owned())
+            } else {
+                let (scene, world, entry_pin) =
+                    super::srx3_soul_war_world_fixture_fixtures::source_world_with_bundle(origin)?;
+                assert_ne!(scene.pin.frame_binding_digest(), entry_pin.frame_binding_digest());
+                (scene, entry_pin, world.map_revision().to_owned())
+            };
             let scope = super::fixture::fence(1)?.runtime_scope;
             let active = scene.controller.active().ok_or("active source generation")?;
-            let captured = active
-                .qualify_activity_source_room(&scene.room, source)
-                .map_err(debug)?;
-            let destination = crate::gameplay_transport::activity_runtime::source_bundle::qualify(
-                &captured,
-                source,
-                active,
-                scope.world_id(),
-                scope.channel_id().ok_or("World Channel")?,
-            )
-            .map_err(|_| "pinned Bakragore destination")?;
+            let destination = if advance_activation {
+                scene.room.clone()
+            } else {
+                let captured = active
+                    .qualify_activity_source_room(&scene.room, source)
+                    .map_err(debug)?;
+                crate::gameplay_transport::activity_runtime::source_bundle::qualify(
+                    &captured,
+                    source,
+                    active,
+                    scope.world_id(),
+                    scope.channel_id().ok_or("World Channel")?,
+                )
+                .map_err(|_| "pinned Bakragore destination")?
+            };
             let deps = scene.dependencies()?;
             let h =
                 Harness::create_with_admission_seed(admin, "bakragore_world_entry", false, false)
@@ -65,7 +78,7 @@ fn bakragore_lever_commits_from_published_world_channel_postgres() -> TestResult
                 &h,
                 &entry_pin,
                 &scene.pin,
-                world.map_revision(),
+                &map_revision,
             )
             .await?;
             let seal = h.recovery.seal_current().map_err(debug)?;
@@ -73,7 +86,7 @@ fn bakragore_lever_commits_from_published_world_channel_postgres() -> TestResult
             let mut owner = deps.owner(&h, &authority);
             owner.evidence = &evidence.evidence;
             owner.active_generation = Some(active);
-            owner.rooms = SeamRooms::new(None, Some(&scene.room));
+            owner.rooms = SeamRooms::new(advance_activation.then_some(&scene.room), Some(&scene.room));
             let mut admitted = deps.admitted;
             admitted.continuity.selected_capabilities = SelectedCapabilities::select(
                 BUNDLE_WORLD_OFFERED_CAPABILITIES,
@@ -115,7 +128,7 @@ fn bakragore_lever_commits_from_published_world_channel_postgres() -> TestResult
             owner.revision_sequencer = sequencer;
             owner.evidence = &evidence.evidence;
             owner.active_generation = Some(active);
-            owner.rooms = SeamRooms::new(None, Some(&scene.room));
+            owner.rooms = SeamRooms::new(advance_activation.then_some(&scene.room), Some(&scene.room));
             owner
                 .activity_runtimes
                 .register_source_room(source, &destination)
@@ -129,6 +142,29 @@ fn bakragore_lever_commits_from_published_world_channel_postgres() -> TestResult
                 .remember(admitted)
                 .map_err(|_| "remember World connection")?;
             let instance = super::activity_runtime_fixtures::allocate_ready_instance(&h, 213).await?;
+            if advance_activation {
+                // Block the participant write after lever validation and before origin capture.
+                let mut operator = h.pool.begin().await?;
+                sqlx::query("LOCK TABLE game_activity_handoff_participants IN SHARE MODE")
+                    .execute(&mut *operator).await?;
+                let (_, (_, reply, barrier)) = tokio::try_join!(
+                    issue_successor_during_entry(&h, scope, operator),
+                    exchange(&owner, &mut admitted, boss, false),
+                )?;
+                assert_eq!(
+                    reply,
+                    wire::BossActivityReply::Refused(wire::BossActivityRefusal::ContentChanged),
+                );
+                assert!(barrier.is_none());
+                let wrote_entry: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM game_activity_handoff_groups WHERE activity_key='oteryn:boss.bakragore')",
+                ).fetch_one(&h.pool).await?;
+                assert!(!wrote_entry);
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return h.cleanup().await;
+            }
             let (_, reply, barrier) = exchange(&owner, &mut admitted, boss, true).await?;
             let wire::BossActivityReply::Accepted { handoff, .. } = reply else {
                 return Err(format!("Bakragore lever reply: {reply:?}").into());
@@ -158,4 +194,35 @@ fn bakragore_lever_commits_from_published_world_channel_postgres() -> TestResult
             h.cleanup().await
         })
     })
+}
+
+async fn issue_successor_during_entry(
+    h: &Harness,
+    scope: RuntimeScopeRefV1,
+    mut operator: sqlx::Transaction<'_, sqlx::Postgres>,
+) -> TestResult {
+    let RuntimeScopeRefV1::Channel { world_id, channel_id } = scope else {
+        return Err("Bakragore source Channel".into());
+    };
+    let blocker: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *operator).await?;
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            let waiting: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid)))",
+            ).bind(blocker).fetch_one(&h.pool).await?;
+            if waiting {
+                break Ok::<_, sqlx::Error>(());
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    }).await??;
+    let issued = sqlx::query(
+        "SELECT game_content_record_activation(world_id,channel_id,2,1,server_artifact_digest,client_artifact_digest,frame_binding_digest)
+         FROM game_content_activations WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid AND activation_sequence=1",
+    ).bind(world_id.as_bytes().as_slice()).bind(channel_id.as_bytes().as_slice())
+        .execute(&mut *operator).await?;
+    assert_eq!(issued.rows_affected(), 1);
+    operator.commit().await?;
+    Ok(())
 }

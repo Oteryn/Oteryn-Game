@@ -308,6 +308,7 @@ pub(super) async fn enter(h: &fixture::Harness, scope: RuntimeScopeRefV1) -> Tes
         handoff_id: id(87),
         command_id: 1,
         initiating_character_id: subject.character_id,
+        source_activation_sequence: None,
         activity_key: "oteryn:activity.owner_fixture".into(),
         template_revision: "fixture-template-1".into(),
         content_revision: "content-1".into(),

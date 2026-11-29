@@ -279,17 +279,27 @@ impl DurabilityRoot {
 pub(in crate::durability) async fn record_entry_origin(
     tx: &mut super::super::item_mint_audit::Type2Transaction<'_>,
     request: &super::super::activity_handoff::ActivityEnterRequest,
-) -> StoredResult<()> {
+    source: RuntimeScopeRefV1,
+) -> StoredResult<bool> {
     if request.activity_key != "oteryn:boss.bakragore" {
-        return Ok(());
+        return Ok(true);
     }
-    // The deferred origin guard proves the participant's placement frame at commit.
-    let written=sqlx::query("INSERT INTO game_rotten_bak_phase_origins(handoff_id,world_id,source_channel_id,source_generation,reset_epoch,activation_sequence,server_digest,client_digest,frame_digest,map_digest) SELECT g.handoff_id,m.world_id,m.origin_channel_id,m.source_ownership_generation,coalesce((SELECT reset_epoch FROM game_world_reset_active WHERE world_id=m.world_id),0),a.activation_sequence,a.server_artifact_digest,a.client_artifact_digest,a.frame_binding_digest,m.map_revision_digest FROM game_activity_handoff_groups g JOIN game_activity_runtime_entries e USING(handoff_id) JOIN game_activity_handoff_participants m ON m.handoff_id=g.handoff_id AND m.character_id=e.initiating_character_id JOIN LATERAL(SELECT * FROM game_content_activations a WHERE a.world_id=m.world_id AND a.channel_id=m.origin_channel_id ORDER BY activation_sequence DESC LIMIT 1)a ON true WHERE g.handoff_id=encode($1,'hex')::uuid AND g.state=1 AND a.server_artifact_digest=m.server_artifact_digest")
-      .bind(request.handoff_id.as_slice()).execute(&mut ***tx).await?;
-    if written.rows_affected() != 1 {
+    let RuntimeScopeRefV1::Channel { world_id, channel_id } = source else {
         return Err(DurabilityError::InvalidStoredState);
-    }
-    Ok(())
+    };
+    let Some(activation) = request.source_activation_sequence else {
+        return Ok(false);
+    };
+    // Serialize with content issuance before taking the INSERT snapshot.
+    sqlx::query("SELECT pg_advisory_xact_lock_shared(hashtextextended('oteryn:content-activation:' || encode($1::bytea,'hex')::uuid::text || ':' || encode($2::bytea,'hex')::uuid::text,0))")
+        .bind(world_id.as_bytes().as_slice())
+        .bind(channel_id.as_bytes().as_slice())
+        .execute(&mut ***tx)
+        .await?;
+    // The deferred origin guard proves the participant's placement frame at commit.
+    let written=sqlx::query("INSERT INTO game_rotten_bak_phase_origins(handoff_id,world_id,source_channel_id,source_generation,reset_epoch,activation_sequence,server_digest,client_digest,frame_digest,map_digest) SELECT g.handoff_id,m.world_id,m.origin_channel_id,m.source_ownership_generation,coalesce((SELECT reset_epoch FROM game_world_reset_active WHERE world_id=m.world_id),0),a.activation_sequence,a.server_artifact_digest,a.client_artifact_digest,a.frame_binding_digest,m.map_revision_digest FROM game_activity_handoff_groups g JOIN game_activity_runtime_entries e USING(handoff_id) JOIN game_activity_handoff_participants m ON m.handoff_id=g.handoff_id AND m.character_id=e.initiating_character_id JOIN LATERAL(SELECT * FROM game_content_activations a WHERE a.world_id=m.world_id AND a.channel_id=m.origin_channel_id ORDER BY activation_sequence DESC LIMIT 1)a ON true WHERE g.handoff_id=encode($1,'hex')::uuid AND g.state=1 AND a.server_artifact_digest=m.server_artifact_digest AND a.activation_sequence=$2::text::numeric(20,0)")
+      .bind(request.handoff_id.as_slice()).bind(activation.to_string()).execute(&mut ***tx).await?;
+    Ok(written.rows_affected() == 1)
 }
 
 /// Current DATA from one real committed handoff, not an essence/taint grant.
