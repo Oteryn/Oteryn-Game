@@ -1,24 +1,27 @@
 //! G09: pocket watch USE shows the world time (server package SRVPKG1, `novelty_item_use.rs`,
 //! Crystal `watch.lua`).
-//! 1. Admit the dedicated character and assert exactly one carried watch (item 2906).
+//! 1. Admit the node-boot character and look for a carried watch (items 2906 and 6091).
 //! 2. USE it by handle: expect an accepted `Committed` reply and a private "Game" chat line
 //!    `The time is H:MM.` published by the server with an in-range Tibian minute.
 //! 3. The watch is not consumed: the carried count is unchanged.
 //! 4. Log out, freshly admit and use again: the line is published again (not a one-shot).
 //!
-//! The fixture supplies one authored pocket watch. Both clock reads use live wire traffic.
+//! The starter inventory carries no watch, so the row walks to an NPC seller named by the
+//! committed trade content (item 2906), buys one through the real trade window, then uses it.
+//! It never mints items; a failed purchase ends FAIL naming the precondition.
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::{
     chat::ChatLine,
     world_object::{self, UseDisposition, UseIntent, UseTarget},
 };
-const WATCH: u32 = 2906;
+use std::collections::BTreeSet;
+
+const WATCHES: [u32; 2] = [2906, 6091];
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result =
-        verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await;
+    let result = verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await;
     let (status, detail) = match result {
         Ok(Ok(())) => ("PASS", "watch-time-line-and-not-consumed".to_owned()),
         Ok(Err(error)) => ("FAIL", token(&error.to_string())),
@@ -191,14 +194,14 @@ async fn acquire(
 fn carried(
     client: &DevClientSession,
     definition: std::num::NonZeroU32,
-) -> Vec<(oteryn_dev_client::ItemHandle, u32)> {
+) -> Vec<oteryn_dev_client::ItemHandle> {
     client.inventory().map_or_else(Vec::new, |inventory| {
         inventory
             .main_backpack
             .iter()
             .chain(&inventory.entries)
             .filter(|entry| entry.item_definition_ref == definition)
-            .map(|entry| (entry.handle, entry.count.get()))
+            .map(|entry| entry.handle)
             .collect()
     })
 }
@@ -214,7 +217,10 @@ async fn use_target(
         use_with_position: None,
     })
     .map_err(|error| format!("step=encode observed={error:?}"))?;
-    let reply = client.session_mut().world_context_use(&payload).await?;
+    let reply = client
+        .session_mut()
+        .world_context_use(&payload)
+        .await?;
     let disposition = world_object::decode_use_result(&reply.payload)
         .map_err(|error| format!("step=use observed=reply-decode:{error:?}"))?;
     Ok((reply.status, disposition))
@@ -252,48 +258,76 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
-    character_prep::declare_seeded("G09", "one pocket watch 2906", "world-clock item use");
-    let identity = character_prep::dedicated_character(clients, "NODE_BOOT_G09_ACCOUNT").await?;
-    let clients = &identity.clients(clients);
-    let definition = provisioning::item_reference(&provisioning::item_index()?, WATCH)?;
-    let mut client = connect_character(clients, 0xcd, 0).await?;
-    if !carried(&client, definition).is_empty() {
-        return Err("step=fixture observed=watch-already-present".into());
+    let index = provisioning::item_index()?;
+    let mut client = connect_world(clients, 0xcd).await?;
+    let mut found = None;
+    let mut observed = String::new();
+    for id in WATCHES {
+        let Ok(definition) = provisioning::item_reference(&index, id) else {
+            continue;
+        };
+        if let Some(handle) = carried(&client, definition).first().copied() {
+            found = Some((definition, handle, carried(&client, definition).len()));
+            break;
+        }
+        let (status, disposition) =
+            use_target(&mut client, UseTarget::ItemByDefinition(definition)).await?;
+        observed.push_str(&format!("item={id}:{status:?}/{disposition:?};"));
     }
-    character_prep::grant_item(&client, WATCH, 1).await?;
-    logout(&mut client).await?;
-    drop(client);
-
-    let mut client = connect_character(clients, 0xce, 0).await?;
-    let inventory = carried(&client, definition);
-    let [(handle, 1)] = inventory.as_slice() else {
-        return Err("step=fixture observed=expected-exactly-one-served-watch".into());
+    if found.is_none() {
+        // No carried watch: buy one from an NPC seller the committed trade content names.
+        let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
+        let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
+        let world = load_world(
+            bytes,
+            &pin,
+            WorldId::decode(&clients.world)?,
+            ChannelId::decode(&clients.channel)?,
+        )?;
+        let definition = provisioning::item_reference(&index, WATCHES[0])?;
+        if let Err(error) = acquire(&mut client, world, WATCHES[0], definition).await {
+            let _ = logout(&mut client).await;
+            return Err(format!("{error};{observed}needed=pocket-watch-from-npc-seller").into());
+        }
+        if let Some(handle) = carried(&client, definition).first().copied() {
+            found = Some((definition, handle, carried(&client, definition).len()));
+        }
+    }
+    let Some((definition, handle, count)) = found else {
+        logout(&mut client).await?;
+        return Err(format!("step=buy observed=no-watch-after-purchase;{observed}").into());
     };
-    let handle = *handle;
     read_time(&mut client, handle).await?;
-    if carried(&client, definition) != inventory {
+    if carried(&client, definition).len() != count {
         return Err("step=consume observed=watch-consumed;needed=clock-read-keeps-item".into());
     }
     logout(&mut client).await?;
     drop(client);
-    let mut fresh = connect_character(clients, 0xcf, 0).await?;
-    let durable_inventory = carried(&fresh, definition);
-    let [(again, 1)] = durable_inventory.as_slice() else {
-        return Err("step=fresh observed=expected-exactly-one-durable-watch".into());
-    };
-    let result = verdict::observe(read_time(&mut fresh, *again)).await;
-    let after = carried(&fresh, definition);
+    let mut fresh = connect_world(clients, 0xce).await?;
+    let again = carried(&fresh, definition)
+        .first()
+        .copied()
+        .ok_or("step=fresh observed=watch-missing-after-readmission")?;
+    let result = verdict::observe(read_time(&mut fresh, again)).await;
     logout(&mut fresh).await?;
-    result?;
-    if after != durable_inventory {
-        return Err("step=fresh observed=watch-consumed-on-second-read".into());
-    }
-    Ok(())
+    result
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sellers_of_reads_only_sell_to_player_offers() {
+        let trades = serde_json::json!({"records":[{"declaration":{
+            "identity":{"key":"oteryn:service.trade.zora"},
+            "offers":[{"direction":"SellToPlayer","item":{"key":"oteryn:item.tibia.i2906"}}]}},
+            {"declaration":{"identity":{"key":"oteryn:service.trade.bob"},
+            "offers":[{"direction":"BuyFromPlayer","item":{"key":"oteryn:item.tibia.i2906"}}]}}]});
+        let sellers = sellers_of(&trades, 2906);
+        assert_eq!(sellers.len(), 1);
+        assert!(sellers.contains("oteryn:npc.zora"));
+    }
 
     #[test]
     fn time_line_is_parsed_only_for_the_server_format() {

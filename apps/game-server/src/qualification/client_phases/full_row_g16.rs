@@ -49,14 +49,19 @@ async fn send(
     capability: u32,
     command: u32,
     payload: &[u8],
-) -> TestResult<(CommandStatus, Vec<u8>)> {
+) -> TestResult<oteryn_dev_client::native_session::GatedCommandResult> {
     gate(client, capability)?;
     let reply = client
         .session_mut()
         .gated_command(capability, command, payload)
         .await?;
-    client.service_liveness(Duration::from_millis(50)).await?;
-    Ok((reply.status, reply.payload))
+    if reply.status != CommandStatus::Accepted {
+        evidence(&format!(
+            "G16_REFUSAL command_type={command} command_id={} server_sequence={} status={:?} payload={:?}",
+            reply.command_id, reply.server_sequence, reply.status, reply.payload
+        ));
+    }
+    Ok(reply)
 }
 
 async fn accepted(
@@ -65,14 +70,15 @@ async fn accepted(
     command: u32,
     payload: &[u8],
 ) -> TestResult<Vec<u8>> {
-    let (status, payload) = send(client, capability, command, payload).await?;
+    let reply = send(client, capability, command, payload).await?;
+    let status = reply.status;
     if status != CommandStatus::Accepted {
         return Err(format!(
             "step=command-{command} observed=status:{status:?} needed=accepted-reply"
         )
         .into());
     }
-    Ok(payload)
+    Ok(reply.payload)
 }
 
 const CAPABILITY: u32 = daily::CAPABILITY_DAILY_REWARD_V2;
@@ -98,26 +104,52 @@ async fn wall(client: &mut DevClientSession) -> TestResult<daily::DailyRewardWal
     decode_wall(&payload)
 }
 
-async fn replay_reply(client: &mut DevClientSession, kind: u32, name: &str) -> TestResult<Vec<u8>> {
-    use std::io::Write;
-    gate(client, CAPABILITY)?;
-    let reply = client
-        .session_mut()
-        .gated_command(CAPABILITY, kind, &[])
-        .await?;
-    if reply.status != CommandStatus::Accepted || reply.payload.is_empty() {
-        return Err(format!("step={name} command={kind} reply={reply:?}").into());
+struct ReplayCapture {
+    file: std::fs::File,
+    session_id: [u8; 16],
+}
+
+impl ReplayCapture {
+    fn start(client: &DevClientSession) -> TestResult<Self> {
+        use std::io::Write;
+
+        let dir = required("G16_CAPTURE_DIR")?;
+        let run_id = required("G16_CAPTURE_RUN")?;
+        let session_id = *client.join_snapshot().game_session_id.as_bytes();
+        let mut file = std::fs::File::create_new(Path::new(&dir).join("journey.bin"))?;
+        let run_id = run_id.as_bytes();
+        file.write_all(&u32::try_from(run_id.len())?.to_le_bytes())?;
+        file.write_all(run_id)?;
+        file.write_all(&session_id)?;
+        Ok(Self { file, session_id })
     }
-    if let Some(dir) = std::env::var_os("G16_CAPTURE_DIR") {
-        let path = std::path::PathBuf::from(dir).join(name);
-        let mut file = std::fs::File::create_new(path)?;
-        file.write_all(&reply.command_id.to_le_bytes())?;
-        file.write_all(&reply.server_sequence.to_le_bytes())?;
-        file.write_all(&(reply.status as u32).to_le_bytes())?;
-        file.write_all(&reply.payload)?;
-        file.sync_all()?;
+
+    async fn reply(&mut self, client: &mut DevClientSession, kind: u32) -> TestResult<Vec<u8>> {
+        use std::io::Write;
+
+        if client.join_snapshot().game_session_id.as_bytes() != &self.session_id {
+            return Err("G16 capture session changed".into());
+        }
+        let preceding_sequence = client.last_server_sequence();
+        let command_id = client.next_command_id();
+        let reply = send(client, CAPABILITY, kind, &[]).await?;
+        if reply.status != CommandStatus::Accepted
+            || reply.payload.is_empty()
+            || reply.command_id != command_id
+            || reply.server_sequence <= preceding_sequence
+        {
+            return Err(format!("step=replay command={kind} reply={reply:?}").into());
+        }
+        self.file.write_all(&kind.to_le_bytes())?;
+        self.file.write_all(&command_id.to_le_bytes())?;
+        self.file.write_all(&preceding_sequence.to_le_bytes())?;
+        self.file.write_all(&reply.server_sequence.to_le_bytes())?;
+        self.file.write_all(&(reply.status as u32).to_le_bytes())?;
+        self.file.write_all(&u32::try_from(reply.payload.len())?.to_le_bytes())?;
+        self.file.write_all(&reply.payload)?;
+        self.file.sync_all()?;
+        Ok(reply.payload)
     }
-    Ok(reply.payload)
 }
 
 type RewardLine = (String, i32, Option<i16>, bool);
@@ -294,21 +326,10 @@ async fn walk_once(
     for &direction in path {
         let from = tile(client.world_spatial().actor_position)?;
         let expected = destination(world, from, direction).ok_or("G16 invalid route step")?;
-        let reply = client.step(direction).await?;
-        let actual = tile(client.world_spatial().actor_position)?;
-        if reply.disposition != StepDisposition::Moved
-            || reply.world_spatial_delta.is_none()
-            || actual != expected
-        {
-            return Err(format!(
-                "step=walk command_id={} server_sequence={} observed={:?} from={from:?} expected={expected:?} actual={actual:?}",
-                reply.command_id, reply.result_server_sequence, reply.disposition
-            )
-            .into());
-        }
+        let step_wait_ms = harness_support::route_step(client, direction, expected).await?;
         verdict::Harness::global().progress("walk");
-        if reply.step_wait_ms > 0 {
-            tokio::time::sleep(Duration::from_millis(u64::from(reply.step_wait_ms))).await;
+        if step_wait_ms > 0 {
+            tokio::time::sleep(Duration::from_millis(u64::from(step_wait_ms))).await;
         }
     }
     Ok(())
@@ -349,10 +370,11 @@ async fn body(
     if opened.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed {
         return Err(format!("step=shrine observed={opened:?}").into());
     }
+    let mut capture = ReplayCapture::start(client)?;
     let ready = decode_wall(
-        &replay_reply(client, daily::COMMAND_TYPE_DAILY_REWARD_QUERY, "wall.bin").await?,
+        &capture.reply(client, daily::COMMAND_TYPE_DAILY_REWARD_QUERY).await?,
     )?;
-    let ready_table = replay_reply(client, details::COMMAND_TYPE, "details.bin").await?;
+    let ready_table = capture.reply(client, details::COMMAND_TYPE).await?;
     if details::Details::decode(&ready_table)? != table {
         return Err("step=shrine observed=catalogue-changed-before-claim".into());
     }
@@ -365,7 +387,7 @@ async fn body(
     {
         return Err("step=claim observed=preexisting-epoch-receipt".into());
     }
-    let reply = replay_reply(client, daily::COMMAND_TYPE_DAILY_REWARD_CLAIM, "claim.bin").await?;
+    let reply = capture.reply(client, daily::COMMAND_TYPE_DAILY_REWARD_CLAIM).await?;
     let result = claim_result(&reply)?;
     if result.disposition != 1 {
         return Err(format!("step=claim observed={result:?} needed=new-disposition").into());
@@ -476,6 +498,7 @@ async fn close_and_check(client: &mut DevClientSession, database: &str) -> TestR
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let fixture = character_prep::dedicated_character(clients, "NODE_BOOT_G16_ACCOUNT").await?;
     let clients = &fixture.clients(clients);
+    evidence("FIXTURE row=G16 account=dedicated character=Daily-Shrine-Player source=platform-bootstrap");
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(

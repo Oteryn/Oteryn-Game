@@ -433,32 +433,62 @@ fn e2e_g16_replays_live_shrine_claim() -> TestResult {
     let Some(dir) = std::env::var_os("G16_CAPTURE_DIR") else {
         return Err("G16 requires a live capture directory".into());
     };
-    let dir = std::path::PathBuf::from(dir);
-    let read = |name: &str| -> Result<GatedCommandResult, Box<dyn std::error::Error>> {
-        let bytes = std::fs::read(dir.join(name))?;
-        if bytes.len() <= 20 || u32::from_le_bytes(bytes[16..20].try_into()?) != 1 {
-            return Err(format!("missing accepted payload in {name}").into());
+    use std::io::Read;
+
+    fn read<const N: usize>(input: &mut &[u8]) -> std::io::Result<[u8; N]> {
+        let mut bytes = [0; N];
+        input.read_exact(&mut bytes)?;
+        Ok(bytes)
+    }
+
+    let bytes = std::fs::read(std::path::PathBuf::from(dir).join("journey.bin"))?;
+    let mut input = bytes.as_slice();
+    let run_id = std::env::var("G16_CAPTURE_RUN")?;
+    assert_eq!(
+        usize::try_from(u32::from_le_bytes(read(&mut input)?))?,
+        run_id.len()
+    );
+    assert!(input.starts_with(run_id.as_bytes()));
+    input = &input[run_id.len()..];
+    let session_id = read::<16>(&mut input)?;
+    assert_ne!(session_id, [0; 16]);
+    let mut previous_command = 0;
+    let mut previous_sequence = 0;
+    let mut result = |kind| -> Result<GatedCommandResult, Box<dyn std::error::Error>> {
+        assert_eq!(u32::from_le_bytes(read(&mut input)?), kind);
+        let command_id = u64::from_le_bytes(read(&mut input)?);
+        let preceding_sequence = u64::from_le_bytes(read(&mut input)?);
+        let server_sequence = u64::from_le_bytes(read(&mut input)?);
+        let status = u32::from_le_bytes(read(&mut input)?);
+        assert_eq!(status, CommandStatus::Accepted as u32);
+        let len = usize::try_from(u32::from_le_bytes(read(&mut input)?))?;
+        assert!(len > 0 && len <= input.len());
+        if previous_command != 0 {
+            let expected_offset = if kind == daily_reward::COMMAND_TYPE_DAILY_REWARD_CLAIM {
+                2 // The packet journey reads the pre-claim cosmetic balance.
+            } else {
+                1
+            };
+            assert_eq!(command_id - previous_command, expected_offset);
+        } else {
+            assert!(command_id > 0);
         }
+        assert!(preceding_sequence >= previous_sequence && server_sequence > preceding_sequence);
+        let (payload, remaining) = input.split_at(len);
+        input = remaining;
+        previous_command = command_id;
+        previous_sequence = server_sequence;
         Ok(GatedCommandResult {
-            command_id: u64::from_le_bytes(bytes[..8].try_into()?),
-            server_sequence: u64::from_le_bytes(bytes[8..16].try_into()?),
+            command_id,
+            server_sequence,
             status: CommandStatus::Accepted,
-            payload: bytes[20..].to_vec(),
+            payload: payload.to_vec(),
         })
     };
-    let wall = read("wall.bin")?;
-    let details = read("details.bin")?;
-    let claim = read("claim.bin")?;
-    assert!(
-        wall.command_id > 0
-            && wall.command_id < details.command_id
-            && details.command_id < claim.command_id
-    );
-    assert!(
-        wall.server_sequence > 0
-            && wall.server_sequence < details.server_sequence
-            && details.server_sequence < claim.server_sequence
-    );
+    let wall = result(daily_reward::COMMAND_TYPE_DAILY_REWARD_QUERY)?;
+    let details = result(daily_reward::details::COMMAND_TYPE)?;
+    let claim = result(daily_reward::COMMAND_TYPE_DAILY_REWARD_CLAIM)?;
+    assert!(input.is_empty());
 
     let (mut app, mut commands, outbox) = fixture()?;
     outbox.daily_reward_initialize(true);
@@ -487,6 +517,14 @@ fn e2e_g16_replays_live_shrine_claim() -> TestResult {
     let before = texts(&mut app);
     assert!(before.contains("2 Cosmetic Tokens") && before.contains("4 Cosmetic Tokens"));
     assert!(before.contains("Streak: 0"));
+    assert!(!before.contains("Bounty Reroll Token"));
+    assert_eq!(
+        app.world_mut()
+            .query::<&DayCell>()
+            .iter(app.world())
+            .count(),
+        7
+    );
     click(&mut app, Kind::Collect)?;
     assert!(matches!(
         commands.try_recv()?,

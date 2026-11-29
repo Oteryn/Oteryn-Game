@@ -197,6 +197,50 @@ pub(super) fn route_occupant(
         .ok_or_else(|| "Blocked route tile has no visible occupant".into())
 }
 
+/// Assert one planned movement without resending or substituting a landing.
+pub(super) async fn route_step(
+    client: &mut DevClientSession,
+    direction: super::StepDirection,
+    expected: super::TilePos,
+) -> TestResult<u32> {
+    let before = super::tile(client.world_spatial().actor_position)?;
+    let occupants = client
+        .world_entities()
+        .into_iter()
+        .flat_map(|entities| {
+            entities.iter().filter_map(|entity| {
+                (super::tile(entity.position).ok() == Some(expected)
+                    && &entity.entity.identity != entities.own_identity()
+                    && matches!(
+                        entity.kind,
+                        EntityKind::Creature | EntityKind::Npc | EntityKind::Player
+                    ))
+                .then_some(entity.entity)
+            })
+        })
+        .collect::<Vec<_>>();
+    let reply = client.step(direction).await?;
+    let actual = super::tile(client.world_spatial().actor_position)?;
+    if reply.disposition == super::StepDisposition::Moved
+        && reply.world_spatial_delta.is_some()
+        && actual == expected
+    {
+        return Ok(reply.step_wait_ms);
+    }
+    let detail = format!(
+        "route step direction={direction:?} command_id={} server_sequence={} disposition={:?} from={before:?} expected={expected:?} actual={actual:?}",
+        reply.command_id, reply.result_server_sequence, reply.disposition
+    );
+    if reply.disposition == super::StepDisposition::Blocked {
+        return Err(format!(
+            "{detail} occupant={:?}",
+            route_occupant(actual == before, occupants)
+        )
+        .into());
+    }
+    Err(detail.into())
+}
+
 /// A publication the row explicitly permits once in the logout tail.
 // Row migrations are separate from the shared harness lane.
 #[allow(dead_code)]
@@ -489,6 +533,7 @@ pub(in crate::qualification) fn exact_visible_actor<'a>(
 }
 
 #[cfg(test)]
+#[path = "harness_support/tests.rs"]
 mod tests;
 
 /// Correlation for one asserted hit in a live capture. EntityRef includes the incarnation.
