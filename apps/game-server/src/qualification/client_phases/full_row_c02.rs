@@ -118,6 +118,35 @@ fn inventory_count(inventory: &items::CharacterInventory, key: NonZeroU32) -> u6
         .map(|e| u64::from(e.count.get()))
         .sum()
 }
+pub(super) fn durable_inventory_matches(
+    expected: &items::CharacterInventory,
+    actual: &items::CharacterInventory,
+) -> bool {
+    let item = |entry: &items::ItemEntry| {
+        (
+            entry.item_definition_ref,
+            entry.count,
+            entry.sub_type,
+            entry.appearance_id,
+        )
+    };
+    let carried = |inventory: &items::CharacterInventory| {
+        let mut entries: Vec<_> = inventory.entries.iter().map(item).collect();
+        entries.sort_unstable();
+        entries
+    };
+    expected.main_backpack.as_ref().map(item) == actual.main_backpack.as_ref().map(item)
+        && carried(expected) == carried(actual)
+        && expected
+            .equipment
+            .iter()
+            .map(|entry| (entry.slot, item(&entry.item)))
+            .eq(actual
+                .equipment
+                .iter()
+                .map(|entry| (entry.slot, item(&entry.item))))
+}
+
 async fn wait_count(
     client: &mut DevClientSession,
     key: NonZeroU32,
@@ -813,13 +842,30 @@ pub(super) async fn stop(client: &mut DevClientSession) -> TestResult {
     }
 }
 
-// Initial fixture placement only. The suffix keeps the original destination and
-// the row still walks its final approach before greeting the same merchant.
+fn purchase_fixture_tile(
+    world: &BundleWorld,
+    origin: TilePos,
+    approach: &mut PurchaseApproach<'_>,
+) -> TestResult<TilePos> {
+    let prefix_steps = approach.path.len().saturating_sub(PURCHASE_APPROACH_STEPS);
+    approach
+        .path
+        .drain(..prefix_steps)
+        .try_fold(origin, |at, direction| {
+            destination(world, at, direction)
+                .ok_or_else(|| "C02 merchant route prefix has no compiled landing".into())
+        })
+}
+
+// The suffix keeps the original destination and the row still walks the final
+// approach before greeting the merchant.
 async fn place_purchase_fixture(
     clients: &SeamClients<'_>,
     before: TilePos,
     at: TilePos,
     approach: &PurchaseApproach<'_>,
+    row: &str,
+    purpose: &str,
 ) -> TestResult {
     wait_character_released(clients, 0).await?;
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
@@ -843,7 +889,7 @@ async fn place_purchase_fixture(
         return Err("C02 purchase fixture needs the exact released position".into());
     }
     evidence(&format!(
-        "FIXTURE_PLACEMENT row=C02.full purpose=initial-purchase seller={} from={before:?} tile={at:?} remaining_steps={}",
+        "FIXTURE_PLACEMENT row={row} purpose={purpose} seller={} from={before:?} tile={at:?} remaining_steps={}",
         approach.seller.key,
         approach.path.len(),
     ));
@@ -852,6 +898,7 @@ async fn place_purchase_fixture(
 
 pub(super) async fn prepare_ranged_character<'a>(
     clients: &SeamClients<'_>,
+    row: &str,
     profile: &'static str,
     vocation: &str,
     platinum: u32,
@@ -865,14 +912,7 @@ pub(super) async fn prepare_ranged_character<'a>(
     let (world, npcs, id) = first_purchase;
     let origin = tile(client.world_spatial().actor_position)?;
     let mut approach = purchase_approach(world, npcs, origin, id)?;
-    let prefix_steps = approach.path.len().saturating_sub(PURCHASE_APPROACH_STEPS);
-    let fixture_tile = approach
-        .path
-        .drain(..prefix_steps)
-        .try_fold(origin, |at, direction| {
-            destination(world, at, direction)
-                .ok_or("C02 merchant route prefix has no compiled landing")
-        })?;
+    let fixture_tile = purchase_fixture_tile(world, origin, &mut approach)?;
     let old_session = client.join_snapshot().game_session_id;
     request_fixture_control(
         uuid_text(old_session.as_bytes()),
@@ -884,7 +924,15 @@ pub(super) async fn prepare_ranged_character<'a>(
     logout(&mut client).await?;
     drop(client);
     if fixture_tile != origin {
-        place_purchase_fixture(clients, origin, fixture_tile, &approach).await?;
+        place_purchase_fixture(
+            clients,
+            origin,
+            fixture_tile,
+            &approach,
+            row,
+            "initial-purchase",
+        )
+        .await?;
     }
     let mut fresh = connect_character(clients, tag, 0).await?;
     let stats = general_stats(&mut fresh).await?;
@@ -910,6 +958,48 @@ pub(super) async fn prepare_ranged_character<'a>(
     Ok((fresh, approach))
 }
 
+async fn prepare_bow_purchase<'a>(
+    mut client: DevClientSession,
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    npcs: &'a oteryn_world_bundle::npc::Table,
+) -> TestResult<(DevClientSession, PurchaseApproach<'a>)> {
+    let origin = tile(client.world_spatial().actor_position)?;
+    let mut approach = purchase_approach(world, npcs, origin, BOW)?;
+    let fixture_tile = purchase_fixture_tile(world, origin, &mut approach)?;
+    if fixture_tile == origin {
+        return Ok((client, approach));
+    }
+    let old_session = client.join_snapshot().game_session_id;
+    let inventory = client
+        .inventory()
+        .ok_or("C02 wand inventory absent")?
+        .clone();
+    logout(&mut client).await?;
+    drop(client);
+    place_purchase_fixture(
+        clients,
+        origin,
+        fixture_tile,
+        &approach,
+        "C02.full",
+        "bow-purchase",
+    )
+    .await?;
+    let fresh = connect_character(clients, 0xc2, 0).await?;
+    if fresh.join_snapshot().game_session_id == old_session
+        || tile(fresh.world_spatial().actor_position)? != fixture_tile
+        || !fresh
+            .inventory()
+            .is_some_and(|actual| durable_inventory_matches(&inventory, actual))
+    {
+        return Err(
+            "C02 bow purchase placement did not preserve the fresh session inventory".into(),
+        );
+    }
+    Ok((fresh, approach))
+}
+
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
@@ -932,32 +1022,42 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     )
     .await?;
     let sorcerer_clients = sorcerer.clients(clients);
-    let (mut client, bow_approach) = prepare_ranged_character(
+    let (mut client, wand_approach) = prepare_ranged_character(
         &sorcerer_clients,
+        "C02.full",
         "c02-sorcerer",
         "sorcerer",
         10,
         0xc2,
-        (world, &metadata.npcs, BOW),
+        (world, &metadata.npcs, WAND),
     )
     .await?;
-    let mut bow_approach = Some(bow_approach);
-    let mut purchase_sequences = Vec::new();
-    for (id, n) in [(BOW, 1), (ARROW, 10), (WAND, 1)] {
-        purchase_sequences.push(
-            buy(
-                &mut client,
-                world,
-                &metadata.npcs,
-                id,
-                n,
-                bow_approach.take(),
-            )
-            .await
-            .map_err(|error| format!("purchase-item-{id}: {error}"))?,
-        );
-    }
-    row.pass(1, purchase_sequences);
+    let wand_purchase = buy(
+        &mut client,
+        world,
+        &metadata.npcs,
+        WAND,
+        1,
+        Some(wand_approach),
+    )
+    .await
+    .map_err(|error| format!("purchase-item-{WAND}: {error}"))?;
+    let (mut client, bow_approach) =
+        prepare_bow_purchase(client, &sorcerer_clients, world, &metadata.npcs).await?;
+    let bow_purchase = buy(
+        &mut client,
+        world,
+        &metadata.npcs,
+        BOW,
+        1,
+        Some(bow_approach),
+    )
+    .await
+    .map_err(|error| format!("purchase-item-{BOW}: {error}"))?;
+    let arrow_purchase = buy(&mut client, world, &metadata.npcs, ARROW, 10, None)
+        .await
+        .map_err(|error| format!("purchase-item-{ARROW}: {error}"))?;
+    row.pass(1, (wand_purchase, bow_purchase, arrow_purchase));
     let bow = reference(BOW)?;
     let arrow = reference(ARROW)?;
     let wand = reference(WAND)?;
@@ -1050,6 +1150,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let druid_clients = druid.clients(clients);
     let (mut client, rod_approach) = prepare_ranged_character(
         &druid_clients,
+        "C02.full",
         "c02-druid",
         "druid",
         5,

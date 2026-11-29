@@ -3,8 +3,8 @@
 
 use super::*;
 use full_row_c02::{
-    buy, clear_bow_offhand, count, equip, logout, prepare_ranged_character, reference,
-    retreat_from_combat, walk_ranged_route,
+    buy, clear_bow_offhand, count, durable_inventory_matches, equip, logout,
+    prepare_ranged_character, reference, retreat_from_combat, walk_ranged_route,
 };
 use oteryn_dev_client::{DevClientSession, EntityKind, SessionEvent};
 use oteryn_protocol_oteryn::{attack::AttackIntentDisposition, item_view};
@@ -207,35 +207,6 @@ fn c02_live_ammunition_replay() -> TestResult {
     Ok(())
 }
 
-fn durable_inventory_matches(
-    expected: &item_view::CharacterInventory,
-    actual: &item_view::CharacterInventory,
-) -> bool {
-    let item = |entry: &item_view::ItemEntry| {
-        (
-            entry.item_definition_ref,
-            entry.count,
-            entry.sub_type,
-            entry.appearance_id,
-        )
-    };
-    let carried = |inventory: &item_view::CharacterInventory| {
-        let mut entries: Vec<_> = inventory.entries.iter().map(item).collect();
-        entries.sort_unstable();
-        entries
-    };
-    expected.main_backpack.as_ref().map(item) == actual.main_backpack.as_ref().map(item)
-        && carried(expected) == carried(actual)
-        && expected
-            .equipment
-            .iter()
-            .map(|entry| (entry.slot, item(&entry.item)))
-            .eq(actual
-                .equipment
-                .iter()
-                .map(|entry| (entry.slot, item(&entry.item))))
-}
-
 async fn first_debit(
     client: &mut DevClientSession,
     arrow: NonZeroU32,
@@ -288,6 +259,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
 
     let (mut client, bow_approach) = prepare_ranged_character(
         &clients,
+        "C02.client",
         "c02-sorcerer",
         "sorcerer",
         10,
