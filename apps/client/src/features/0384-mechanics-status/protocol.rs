@@ -1,41 +1,96 @@
 //! Native admitted query flow for Character effects.
 use crate::combat_input::PlayCommand;
-use crate::play::{Outbox, PlayLink, mailbox::lock};
+use crate::play::{Outbox, PlayLink, feature_0115_mail::view::form::Form, mailbox::lock};
 use oteryn_client_runtime::raw_feature::FeatureCommand;
+use oteryn_client_ui::mechanics_status::{
+    CAPABILITY_MECHANICS_STATUS_V1, COMMAND_TYPE_MECHANICS_STATUS_QUERY, MechanicsStatusPanel,
+    open_key, panel_text, request,
+};
 use oteryn_input_actions::NormalizedInputEvent;
+use std::time::{Duration, Instant};
+use tokio::sync::mpsc::UnboundedSender;
+
 impl PlayLink {
     pub fn mechanics_status_request(&self) {
         let mut mailbox = lock(&self.mailbox);
-        if let Some(payload) =
-            oteryn_client_ui::mechanics_status::request(&mut mailbox.mechanics_status)
-            && self
-                .commands
-                .send(PlayCommand::Feature(FeatureCommand {
-                    capability: 384,
-                    kind: 669,
-                    payload,
-                }))
-                .is_err()
+        // The HUD and open form share the same cadence and pending request.
+        if mailbox.shared_frontend
+            && mailbox.mechanics_status.open
+            && !refresh_due(&mailbox.mechanics_status)
         {
-            mailbox.mechanics_status.pending = false;
-            mailbox.mechanics_status.error = Some(tr!("Session ended"));
+            return;
         }
+        enqueue(&mut mailbox.mechanics_status, &self.commands);
     }
+
     pub fn mechanics_status_input(&self, events: &[NormalizedInputEvent]) -> bool {
-        if !oteryn_client_ui::mechanics_status::open_key(events) {
+        if !open_key(events) {
             return false;
         }
-        self.mechanics_status_request();
-        lock(&self.mailbox).mechanics_status.open = true;
+        let mut mailbox = lock(&self.mailbox);
+        mailbox.mechanics_status.open = true;
+        enqueue(&mut mailbox.mechanics_status, &self.commands);
         true
     }
     #[cfg(any(test, bevy_shell))]
-    pub(crate) fn mechanics_status_panel(
-        &self,
-    ) -> oteryn_client_ui::mechanics_status::MechanicsStatusPanel {
+    pub(crate) fn mechanics_status_panel(&self) -> MechanicsStatusPanel {
         lock(&self.mailbox).mechanics_status.clone()
     }
 }
+fn enqueue(panel: &mut MechanicsStatusPanel, commands: &UnboundedSender<PlayCommand>) {
+    let Some(payload) = request(panel) else {
+        return;
+    };
+    panel.last_query = Some(Instant::now());
+    if commands
+        .send(PlayCommand::Feature(FeatureCommand {
+            capability: CAPABILITY_MECHANICS_STATUS_V1,
+            kind: COMMAND_TYPE_MECHANICS_STATUS_QUERY,
+            payload,
+        }))
+        .is_err()
+    {
+        panel.pending = false;
+        panel.error = Some(tr!("Session ended"));
+    }
+}
+
+pub(in crate::play) fn form(_link: &PlayLink) -> Form {
+    Form {
+        title: tr!("Character effects — Ctrl+Alt+Shift+U"),
+        labels: &[],
+        buttons: &["Refresh"],
+        snapshot: |mailbox| {
+            let panel = &mailbox.mechanics_status;
+            let open = panel.open && !mailbox.quest_shutdown;
+            let text = if open {
+                panel_text(panel)
+            } else {
+                String::new()
+            };
+            (open, panel.pending, Vec::new(), text)
+        },
+        set_open: |mailbox, open| mailbox.mechanics_status.open = open,
+        submit: |mailbox, commands, _, _| enqueue(&mut mailbox.mechanics_status, commands),
+    }
+}
+
+fn refresh_due(panel: &MechanicsStatusPanel) -> bool {
+    panel
+        .last_query
+        .is_none_or(|last| last.elapsed() >= Duration::from_secs(1))
+}
+
+pub(in crate::play) fn tick(
+    mailbox: &mut crate::play::mailbox::Mailbox,
+    commands: &UnboundedSender<PlayCommand>,
+) {
+    let panel = &mut mailbox.mechanics_status;
+    if refresh_due(panel) {
+        enqueue(panel, commands);
+    }
+}
+
 impl Outbox {
     pub(in crate::play) fn mechanics_status_initialize(&self, selected: bool) {
         lock(&self.0).mechanics_status.selected = selected;
