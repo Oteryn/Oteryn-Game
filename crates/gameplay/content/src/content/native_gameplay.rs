@@ -214,6 +214,8 @@ struct ProvisioningManifest {
     #[serde(default)]
     item_profile_updates: Option<FilePin>,
     #[serde(default)]
+    library_corpse_item_profiles: Option<FilePin>,
+    #[serde(default)]
     spell_appearances: Option<FilePin>,
     #[serde(default)]
     build_training: Option<TrainingFilePin>,
@@ -957,6 +959,10 @@ impl NativeGameplayInput {
             .item_keys
             .map(|pin| load(pin, MAX_PROFILES))
             .transpose()?;
+        let library_corpses = manifest
+            .library_corpse_item_profiles
+            .map(|pin| load(pin, MAX_PROFILES))
+            .transpose()?;
         let item_profiles = library_corpse_items::merge(
             starting_loadout_input::merge(
                 item_profile_updates::merge(
@@ -974,6 +980,7 @@ impl NativeGameplayInput {
                     .map(|pin| load(pin, MAX_PROFILES))
                     .transpose()?,
             )?,
+            library_corpses,
             item_keys
                 .as_ref()
                 .filter(|_| manifest.loot_tables.is_some()),
@@ -3833,6 +3840,49 @@ mod tests {
             serde_json::from_slice::<ItemProfilesDocument>(&pin.bytes)? == source,
             "compaction must round-trip every known and unknown fact"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn library_corpse_profiles_require_the_manifest_pin() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content");
+        let path = root.join("spells.manifest.json");
+        let mut manifest: Value = serde_json::from_slice(&std::fs::read(&path)?)?;
+        let pinned = NativeGameplayInput::from_manifest(&path)?;
+        let fields = manifest.as_object_mut().ok_or("manifest fields")?;
+        let supplement = fields.remove("library_corpse_item_profiles");
+        let scratch =
+            std::env::temp_dir().join(format!("oteryn-library-manifest-{}", std::process::id()));
+        std::fs::create_dir_all(&scratch)?;
+        // Resolve each original locator against the shipped manifest before copying it.
+        for value in fields.values_mut() {
+            if let Some(relative) = value["path"].as_str() {
+                value["path"] = root
+                    .join(relative)
+                    .canonicalize()?
+                    .to_string_lossy()
+                    .into_owned()
+                    .into();
+            }
+        }
+        let legacy_path = scratch.join("manifest.json");
+        std::fs::write(&legacy_path, serde_json::to_vec(&manifest)?)?;
+        let legacy = NativeGameplayInput::from_manifest(&legacy_path);
+        std::fs::remove_dir_all(scratch)?;
+        let legacy = legacy?;
+        let profiles = |input: NativeGameplayInput| -> Result<ItemProfilesDocument, Box<dyn std::error::Error>> {
+            Ok(serde_json::from_slice(&input.item_profiles.ok_or("Item provider")?.bytes)?)
+        };
+        let added = library_corpse_items::qualified_records()?;
+        let mut expected = profiles(legacy)?;
+        assert!(expected.records.iter().all(|row| !added.contains(row)));
+        assert!(
+            supplement.is_some(),
+            "the shipped manifest must pin the supplement"
+        );
+        expected.records.extend(added);
+        assert_eq!(profiles(pinned)?.records, expected.records);
         Ok(())
     }
 

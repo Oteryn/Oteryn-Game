@@ -135,6 +135,11 @@ impl NativeCallbacks {
         tiles: &[MovementLocalPosition],
         damage: u32,
         now: u64,
+        settle: impl FnOnce(
+            &mut ChannelRuntimeV1,
+            ExactActorRef,
+            crate::combat::CapturedRewardPrincipal,
+        ),
     ) -> Result<(), ()> {
         let mut owner = self.owner.try_lock().map_err(|_| ())?;
         let activity = owner
@@ -142,7 +147,7 @@ impl NativeCallbacks {
             .as_mut()
             .filter(|activity| activity.boss == issuer)
             .ok_or(())?;
-        activity.commit_beam(runtime, room, occurrence, tiles, damage, now)
+        activity.commit_beam(runtime, room, occurrence, tiles, damage, now, settle)
     }
 }
 
@@ -244,6 +249,10 @@ impl GhuloshActivity {
         };
     }
 
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the beam carries its physical occurrence and settlement owner"
+    )]
     fn commit_beam(
         &mut self,
         runtime: &mut ChannelRuntimeV1,
@@ -252,6 +261,11 @@ impl GhuloshActivity {
         tiles: &[MovementLocalPosition],
         damage: u32,
         now: u64,
+        settle: impl FnOnce(
+            &mut ChannelRuntimeV1,
+            ExactActorRef,
+            crate::combat::CapturedRewardPrincipal,
+        ),
     ) -> Result<(), ()> {
         let Ok(boss) = runtime.companion_snapshot(self.boss) else {
             return Ok(());
@@ -287,8 +301,8 @@ impl GhuloshActivity {
             let mut commit_binding = occurrence.as_bytes().to_vec();
             commit_binding.push(0);
             commit_binding.extend_from_slice(&binding);
-            let mut commit = runtime.borrow_exact_actor_commit_at_us(now);
-            commit
+            let result = runtime
+                .borrow_exact_actor_commit_at_us(now)
                 .commit_damage(
                     actor,
                     OwnerDamageCommand {
@@ -299,8 +313,28 @@ impl GhuloshActivity {
                     },
                 )
                 .map_err(|_| ())?;
+            if result.applied
+                && result.health_after == 0
+                && let Some(winner) = runtime
+                    .borrow_combat_death()
+                    .top_damage_contributor(actor)
+                    .map_err(|_| ())?
+                    .present()
+            {
+                settle(
+                    runtime,
+                    actor,
+                    crate::combat::CapturedRewardPrincipal {
+                        character: winner.character,
+                        lease_generation: winner.lease_generation,
+                        session: winner.session,
+                        actor: winner.actor,
+                    },
+                );
+            }
             if boss.health > 1 {
-                commit
+                runtime
+                    .borrow_exact_actor_commit_at_us(now)
                     .commit_damage(
                         self.boss,
                         OwnerDamageCommand {

@@ -274,6 +274,9 @@ pub(in crate::gameplay_transport) struct ProfilePassOwner {
     pending: Option<Arc<PendingProfilePass>>,
     #[cfg(test)]
     pause_after_physical: Option<(usize, Arc<tokio::sync::Notify>)>,
+    #[cfg(test)]
+    pub(in crate::gameplay_transport) ghulosh_map_read_pause:
+        Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>,
 }
 impl ProfilePassOwner {
     pub(in crate::gameplay_transport) fn has_pending(&self) -> bool {

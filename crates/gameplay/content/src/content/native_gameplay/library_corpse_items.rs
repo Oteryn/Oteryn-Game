@@ -6,8 +6,12 @@ const SOURCE: &[u8] =
 const ROOTS: &[&str] = &["6023", "12336", "26133", "28601", "36843"];
 
 pub(super) fn qualified_records() -> Result<Vec<ItemProfileRecord>, ContentError> {
+    decode(SOURCE)
+}
+
+fn decode(source: &[u8]) -> Result<Vec<ItemProfileRecord>, ContentError> {
     let capture: ItemProfilesDocument =
-        serde_json::from_slice(SOURCE).map_err(|_| invalid("library corpse source records"))?;
+        serde_json::from_slice(source).map_err(|_| invalid("library corpse source records"))?;
     if capture.schema != "OTERYN_NATIVE_ITEM_PROFILES/v1" {
         return Err(invalid("library corpse source schema"));
     }
@@ -16,15 +20,16 @@ pub(super) fn qualified_records() -> Result<Vec<ItemProfileRecord>, ContentError
 
 pub(super) fn merge(
     base: Option<PinnedGameplayBytes>,
+    supplement: Option<PinnedGameplayBytes>,
     item_keys: Option<&PinnedGameplayBytes>,
 ) -> Result<Option<PinnedGameplayBytes>, ContentError> {
-    let Some(item_keys) = item_keys else {
+    let Some(supplement) = supplement else {
         return Ok(base);
     };
-    let Some(base) = base else {
-        return Ok(None);
-    };
-    let records = qualified_records()?;
+    let item_keys =
+        item_keys.ok_or_else(|| invalid("library corpses require Item keys and loot"))?;
+    let base = base.ok_or_else(|| invalid("library corpses require the native Item provider"))?;
+    let records = decode(&supplement.bytes)?;
     let keys = super::super::item_ref::ItemDefinitionIndex::decode(&item_keys.bytes)?;
     // Provision only existing identities in an Item and loot generation. The
     // composed rows become part of the existing issued Item provider digest.
@@ -32,7 +37,7 @@ pub(super) fn merge(
         let definition = &row.production_definition;
         keys.revision(&definition.production_key) != Some(definition.revision_ref.as_str())
     }) {
-        return Ok(Some(base));
+        return Err(invalid("library corpse Item identity"));
     }
     let mut profiles: ItemProfilesDocument =
         serde_json::from_slice(&base.bytes).map_err(|_| invalid("library corpse provider"))?;

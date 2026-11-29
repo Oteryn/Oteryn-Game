@@ -632,6 +632,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     drop(runtime);
                     if source_action {
                         self.finish_prepared_source_death_action(&permit).await;
+                    } else {
+                        let _ = self
+                            .drain_detached_ghulosh_beam(&permit, room, content, now.get())
+                            .await;
                     }
                     return;
                 }

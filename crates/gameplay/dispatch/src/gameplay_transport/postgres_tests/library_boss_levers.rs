@@ -44,6 +44,19 @@ fn source_room(
     BossLeverCandidate,
     ChannelContentPin,
 )> {
+    source_room_with_beam_floor(creature, false)
+}
+
+fn source_room_with_beam_floor(
+    creature: &str,
+    beam_floor: bool,
+) -> TestResult<(
+    ContentActivationController,
+    QualifiedNativeEntryRoom,
+    QualifiedNativeEntryRoom,
+    BossLeverCandidate,
+    ChannelContentPin,
+)> {
     let world = fixture::fence(1)?.runtime_scope.world_id();
     let (controller, activation) =
         super::death_ml_loss_composed_fixtures::production_generation_with_pin(world, "content-1")?;
@@ -89,11 +102,10 @@ fn source_room(
         .chain(&candidate.entry_positions)
         .chain(candidate.boss_position.iter())
         .chain(candidate.exit_position.iter());
-    let bundle = super::source_world_crop::compile_regions(
+    let bundle = super::source_world_crop::compile_regions_with_items(
         as_tile([bounds.0[0], bounds.0[1], bounds.1[2]])?,
         as_tile([bounds.1[0], bounds.1[1], bounds.0[2]])?,
         as_tile(start)?,
-        native,
         |diagnostic| {
             required.clone().any(|&[x, y, z]| {
                 (
@@ -102,6 +114,29 @@ fn source_room(
                     -i32::from(diagnostic.floor),
                 ) == (x, y, z)
             })
+        },
+        |key| {
+            let mut definition = crate::map::boot::native_item_definition(Some(native), key)?;
+            // The deployed fallback treats Items without a native projectile flag as
+            // blockers. Give the beam fixture an admitted strip of bare library floor.
+            if beam_floor
+                && matches!(
+                    key,
+                    "oteryn:item.tibia.i28284"
+                        | "oteryn:item.tibia.i28285"
+                        | "oteryn:item.tibia.i28286"
+                        | "oteryn:item.tibia.i28287"
+                        | "oteryn:item.tibia.i28288"
+                        | "oteryn:item.tibia.i28289"
+                        | "oteryn:item.tibia.i11422"
+                        | "oteryn:item.tibia.i11423"
+                        | "oteryn:item.tibia.i11424"
+                        | "oteryn:item.tibia.i11425"
+                )
+            {
+                definition.blocks_projectile = false;
+            }
+            Some(definition)
         },
     )?;
     let cells = bundle
@@ -263,6 +298,7 @@ fn ghulosh_scenario(stages: usize) -> TestResult {
                 &[],
                 1200,
                 sequence,
+                |_, _, _| {},
             )
             .map_err(|_| "beam outside the helper's tile")?;
         assert_eq!(
@@ -282,6 +318,7 @@ fn ghulosh_scenario(stages: usize) -> TestResult {
                     &[helper_state.position],
                     1200,
                     sequence,
+                    |_, _, _| {},
                 )
                 .map_err(|_| "committed beam reflection")?;
             let after = runtime.companion_snapshot(boss).map_err(fixture::debug)?;
@@ -303,6 +340,7 @@ fn ghulosh_scenario(stages: usize) -> TestResult {
                     &[helper_state.position],
                     1200,
                     sequence,
+                    |_, _, _| {},
                 )
                 .map_err(|_| "replayed beam")?;
             assert_eq!(
@@ -403,7 +441,21 @@ fn brainstealer_lever_admits_party_and_spawns_boss() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run_async(brainstealer_scenario)
 }
 
+#[test]
+fn ghulosh_beam_lethal_settles_and_returns_the_book() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run_async(|admin| {
+        library_activity_scenario(admin, GHULOSH)
+    })
+}
+
 async fn brainstealer_scenario(admin: String) -> TestResult {
+    library_activity_scenario(admin, BRAINSTEALER).await
+}
+
+async fn library_activity_scenario(admin: String, creature: &str) -> TestResult {
     use crate::durability::activity_handoff::ActivityHandoffOwner;
     use crate::gameplay_transport::capabilities::{
         BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
@@ -412,11 +464,16 @@ async fn brainstealer_scenario(admin: String) -> TestResult {
     use oteryn_protocol_oteryn::boss_encounter::{self as wire, BossActivityReply};
 
     super::reset();
-    let h = fixture::Harness::create_with_admission_seed(admin, "brainstealer_lever", true, false)
-        .await?;
+    let slug = if creature == GHULOSH {
+        "ghulosh_beam"
+    } else {
+        "brainstealer_lever"
+    };
+    let h = fixture::Harness::create_with_admission_seed(admin, slug, true, false).await?;
     let evidence = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
     super::house_transfer_fixtures::prepare_owned_session(&h).await?;
-    let (controller, parent, room, candidate, activation) = source_room(BRAINSTEALER)?;
+    let (controller, parent, room, candidate, activation) =
+        source_room_with_beam_floor(creature, creature == GHULOSH)?;
     let active = controller.active().ok_or("active content")?;
     let template = controller
         .qualify_activity_template(&parent, &room, "content-1", &candidate)
@@ -457,7 +514,10 @@ async fn brainstealer_scenario(admin: String) -> TestResult {
     let mut leader = deps.admitted;
     leader.continuity.selected_capabilities = SelectedCapabilities::select(
         BUNDLE_WORLD_OFFERED_CAPABILITIES,
-        &[wire::CAPABILITY_BOSS_ENCOUNTER_V1],
+        &[
+            oteryn_protocol_oteryn::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
+            wire::CAPABILITY_BOSS_ENCOUNTER_V1,
+        ],
     )
     .ok_or("boss encounter capability")?;
     super::boss_activity_fixtures::issue_content_and_reset_with_runtime_pin(
@@ -467,15 +527,24 @@ async fn brainstealer_scenario(admin: String) -> TestResult {
         &map_revision,
     )
     .await?;
-    super::srx3_activity_source_fixture::prepare_player(
+    super::qengine_outfit_stories_fixtures::seed_production_progression_context(
         &h,
         &owner,
-        &mut leader,
-        template.minimum_level(),
+        leader.game_session_id,
     )
     .await?;
-    let peer =
-        super::m25_ahau_push_fixtures::prepare_peer_and_party(&h, &owner, &mut leader).await?;
+    // Keep the Ghulosh target alive while the native attack scheduler rolls for the beam.
+    let level = if creature == GHULOSH {
+        1999
+    } else {
+        template.minimum_level()
+    };
+    super::srx3_activity_source_fixture::prepare_player(&h, &owner, &mut leader, level).await?;
+    let peer = if creature == BRAINSTEALER {
+        Some(super::m25_ahau_push_fixtures::prepare_peer_and_party(&h, &owner, &mut leader).await?)
+    } else {
+        None
+    };
     owner
         .activity_runtimes
         .register_template(&template)
@@ -492,7 +561,7 @@ async fn brainstealer_scenario(admin: String) -> TestResult {
         "{reply:?}"
     );
     assert!(barrier.is_some());
-    let peer = owner.activity_runtimes.current_connection(peer);
+    let peer = peer.map(|peer| owner.activity_runtimes.current_connection(peer));
     let destination = owner
         .resolve_runtime_view(leader)
         .await
@@ -500,7 +569,7 @@ async fn brainstealer_scenario(admin: String) -> TestResult {
         .ok_or("resolved Instance owner")?;
     let runtime = destination.runtime.lock().await;
     assert_eq!(runtime.binding().runtime_scope(), instance);
-    for member in [leader, peer] {
+    for member in std::iter::once(leader).chain(peer) {
         assert_eq!(
             member
                 .item_fence
@@ -524,6 +593,10 @@ async fn brainstealer_scenario(admin: String) -> TestResult {
         );
     }
     let creatures = runtime.visible_entities().creatures;
+    if creature == GHULOSH {
+        drop(runtime);
+        return ghulosh_lethal_beam(&destination, leader).await;
+    }
     assert_eq!(creatures.len(), 1);
     let boss = runtime
         .companion_snapshot(creatures[0].actor)
@@ -538,5 +611,267 @@ async fn brainstealer_scenario(admin: String) -> TestResult {
             floor: i16::try_from(at.z)?
         }
     );
+    Ok(())
+}
+
+async fn ghulosh_lethal_beam(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    leader: crate::gameplay_transport::connection::AdmittedSession,
+) -> TestResult {
+    use crate::combat::CapturedRewardPrincipal;
+    use crate::foundation::{CommandId, CommandRef, ExactActorRef, OwnerDamageCommand};
+    use crate::gameplay_transport::kill_reward::{KillSink, record_creature_kill};
+    use oteryn_simulation_determinism::SemanticTimeMicros;
+    use std::time::Duration;
+
+    fn find(runtime: &ChannelRuntimeV1, definition: &str) -> Option<ExactActorRef> {
+        runtime
+            .visible_entities()
+            .creatures
+            .into_iter()
+            .find(|entry| {
+                runtime.matches_live_creature_identity(entry.actor, definition.as_bytes())
+            })
+            .map(|entry| entry.actor)
+    }
+
+    let native = owner
+        .active_generation
+        .and_then(|active| active.native_gameplay())
+        .ok_or("native gameplay")?;
+    let player = leader.runtime_actor.ok_or("admitted player")?;
+    let session = leader.game_session_id;
+    let started = owner.owner_now().get();
+
+    let (book, boss) = {
+        let mut runtime = owner.runtime.lock().await;
+        let book = find(&runtime, library::BOOK).ok_or("initial Book from lever")?;
+        let boss = find(&runtime, GHULOSH).ok_or("Ghulosh from lever")?;
+        let lease = runtime
+            .bound_attacker_lease(player, session)
+            .map_err(fixture::debug)?;
+        let hp = runtime
+            .companion_snapshot(book)
+            .map_err(fixture::debug)?
+            .health;
+        let result = runtime
+            .borrow_exact_actor_commit_at_us(started)
+            .commit_damage_for_bound_attacker(
+                book,
+                player,
+                CommandRef::new(session, CommandId::new(1001).map_err(fixture::debug)?),
+                0,
+                OwnerDamageCommand {
+                    target: library::BOOK.as_bytes(),
+                    occurrence: b"book-credit",
+                    binding: b"book-credit\0library-beam",
+                    damage: hp,
+                },
+            )
+            .map_err(fixture::debug)?;
+        assert_eq!(result.health_after, 0);
+        let attack = owner.states.attack.try_lock().map_err(fixture::debug)?;
+        record_creature_kill(
+            &mut runtime,
+            KillSink {
+                prey: None,
+                queue: attack.kills(),
+                rewards: native.reward_table(),
+                activity: &[],
+                charms: None,
+            },
+            book,
+            CapturedRewardPrincipal {
+                character: lease.character_id(),
+                lease_generation: lease.generation(),
+                session,
+                actor: player,
+            },
+            started / 1_000,
+            Some(SemanticTimeMicros::from_micros(started)),
+        );
+        (book, boss)
+    };
+    assert!(
+        owner.drive_head_source_death().await,
+        "the ordinary Book death leaves the queue"
+    );
+    let helper = {
+        let mut runtime = owner.runtime.lock().await;
+        let helper =
+            find(&runtime, library::CONCENTRATED_DEATH).ok_or("helper from queued Book death")?;
+        let hp = runtime
+            .companion_snapshot(helper)
+            .map_err(fixture::debug)?
+            .health;
+        let result = runtime
+            .borrow_exact_actor_commit_at_us(owner.owner_now().get())
+            .commit_damage_for_bound_attacker(
+                helper,
+                player,
+                CommandRef::new(session, CommandId::new(1002).map_err(fixture::debug)?),
+                0,
+                OwnerDamageCommand {
+                    target: library::CONCENTRATED_DEATH.as_bytes(),
+                    occurrence: b"helper-credit",
+                    binding: b"helper-credit\0library-beam",
+                    damage: hp - 1_200,
+                },
+            )
+            .map_err(fixture::debug)?;
+        assert_eq!(result.health_after, 1_200);
+        let hp = runtime
+            .companion_snapshot(boss)
+            .map_err(fixture::debug)?
+            .maximum_health;
+        runtime
+            .set_test_creature_health(boss, hp * 75 / 100)
+            .map_err(fixture::debug)?;
+        helper
+    };
+
+    let room = owner.rooms().gate_monster_ai().ok_or("combat room")?;
+    // Find a clear line inside the boss room, independent of the entry alcove.
+    let (boss_at, helper_at) = {
+        let mut runtime = owner.runtime.lock().await;
+        let center = runtime
+            .read_actor_position(boss)
+            .map_err(fixture::debug)?
+            .position();
+        let open = |at: MovementLocalPosition| {
+            room.movement_cells()
+                .spell_tiles()
+                .lookup(
+                    room.movement_cells().scope(),
+                    crate::content::LogicalCell {
+                        x: at.x,
+                        y: at.y,
+                        z: i32::from(at.floor),
+                    },
+                )
+                .is_ok_and(|cell| {
+                    let flags = cell.flags();
+                    !(flags.block_solid
+                        || flags.block_projectile
+                        || flags.floor_change
+                        || flags.protection_zone)
+                })
+        };
+        let (player_at, boss_at, helper_at) = (-4..=4)
+            .flat_map(|dx| {
+                (-4..=4).map(move |dy| MovementLocalPosition {
+                    x: center.x + dx,
+                    y: center.y + dy,
+                    ..center
+                })
+            })
+            .filter(|&at| open(at))
+            .find_map(|player_at| {
+                [(0, -1), (0, 1), (-1, 0), (1, 0)]
+                    .into_iter()
+                    .find_map(|(dx, dy)| {
+                        let at = |n| MovementLocalPosition {
+                            x: player_at.x + n * dx,
+                            y: player_at.y + n * dy,
+                            ..player_at
+                        };
+                        (-5..=3)
+                            .all(|n| open(at(n)))
+                            .then(|| (player_at, at(3), at(1)))
+                    })
+            })
+            .ok_or("walkable beam line inside the Ghulosh room")?;
+        let before = runtime
+            .read_actor_position(player)
+            .map_err(fixture::debug)?;
+        runtime
+            .relocate_arena_player(player, session, before, player_at)
+            .map_err(fixture::debug)?;
+        (boss_at, helper_at)
+    };
+    let started = owner.owner_now().get();
+    let entered = std::sync::Arc::new(tokio::sync::Notify::new());
+    let resume = std::sync::Arc::new(tokio::sync::Notify::new());
+    owner
+        .states
+        .spell_states
+        .lock()
+        .await
+        .native_profile_pass
+        .ghulosh_map_read_pause = Some((entered.clone(), resume.clone()));
+    let mut runtime_was_available = false;
+    let mut death_time = None;
+    for turn in 1..=120 {
+        {
+            let mut runtime = owner.runtime.lock().await;
+            for (actor, at) in [(boss, boss_at), (helper, helper_at)] {
+                let before = runtime.read_actor_position(actor).map_err(fixture::debug)?;
+                if before.position() != at {
+                    runtime
+                        .borrow_movement_position()
+                        .commit_creature_relocation(actor, before, at)
+                        .map_err(fixture::debug)?;
+                }
+            }
+        }
+        let now = SemanticTimeMicros::from_micros(started + turn * 1_000_000);
+        let finished = tokio::sync::Notify::new();
+        let drive = async {
+            owner.drain_monster_melee_at(now).await;
+            finished.notify_one();
+        };
+        let observe = async {
+            tokio::select! {
+                () = entered.notified() => {
+                    assert!(owner.runtime.try_lock().is_ok(), "beam Map DATA must leave the Instance runtime available");
+                    owner.states.spell_states.lock().await.native_profile_pass.ghulosh_map_read_pause = None;
+                    resume.notify_one();
+                    true
+                }
+                () = finished.notified() => false,
+            }
+        };
+        let ((), observed) = tokio::join!(drive, observe);
+        runtime_was_available |= observed;
+        let runtime = owner.runtime.lock().await;
+        if let Some(notice) = runtime
+            .next_source_creature_death()
+            .map_err(fixture::debug)?
+        {
+            assert_eq!(notice.actor(), helper);
+            death_time = notice.enqueued_at_us();
+            break;
+        }
+    }
+    let death_time = death_time.ok_or("scheduled Deathgaze beam killed credited helper")?;
+    let end = death_time + Duration::from_secs(12).as_micros() as u64;
+    for now in [
+        death_time,
+        death_time + 4_000_000,
+        death_time + 6_000_000,
+        death_time + 8_000_000,
+        death_time + 10_000_000,
+        end,
+    ] {
+        // A retained profile cursor may precede the queued death at the same deadline.
+        for _ in 0..4 {
+            owner
+                .drain_monster_melee_at(SemanticTimeMicros::from_micros(now))
+                .await;
+        }
+    }
+    let runtime = owner.runtime.lock().await;
+    assert!(
+        !runtime.has_pending_source_creature_deaths(),
+        "the credited beam death left the production queue"
+    );
+    let returned =
+        find(&runtime, library::BOOK).ok_or("Book returned through its scheduled owner")?;
+    assert_ne!(book, returned);
+    assert!(
+        runtime_was_available,
+        "the scheduled beam reached its detached map read"
+    );
+    eprintln!("POSTGRES_CASE_COMPLETED ghulosh_beam_lethal_settles_and_returns_the_book");
     Ok(())
 }
