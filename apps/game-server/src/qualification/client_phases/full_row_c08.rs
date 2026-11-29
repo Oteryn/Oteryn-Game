@@ -363,7 +363,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
 
     let (spell, mana_cost) = antidote(&mut client)?;
-    let dispel_site = walk_to_dispel_site(&mut client, world, &metadata.spawns).await?;
+    let dispel_site = walk_to_c08_isolated_site(&mut client, world, &metadata.spawns, "dispel").await?;
     let (active_sequence, remaining) = poison_observation(&mut client).await?;
     let active_ts = report_condition_receipt(&client, active_sequence)?;
     let remaining = remaining.ok_or(
@@ -453,17 +453,18 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     let aggressor = travel_to_poison_spider(&mut client, world, &metadata.spawns).await?;
     let second = poison(&mut client, aggressor, "second-exposure").await?;
-    let safe = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        is_logout_rest_tile(world, at)
-    })
-    .ok_or("step=poison-persistence observed=no-safe-retreat-route")?;
-    walk_c08(&mut client, world, &safe).await?;
+    // Keep the real condition live through the combat timer and logout by
+    // taking a short outdoor retreat, where the logout route is still legal.
+    let persistence_site = walk_to_c08_isolated_site(
+        &mut client, world, &metadata.spawns, "persistence-retreat",
+    ).await?;
     let old_session = client.join_snapshot().game_session_id;
     let saved_position = client.world_spatial().actor_position;
     if tile(saved_position)? == TOWN {
         return Err("C08 persistence logout position equals the default town entry".into());
     }
     wait_for_c08_logout(&mut client, Some(aggressor)).await?;
+    require_isolated_poison_site(&mut client, persistence_site, "persistence-retreat")?;
     let in_fight = client
         .session_mut()
         .combat_state()
@@ -732,10 +733,11 @@ pub(super) fn require_isolated_poison_site(
     Ok(())
 }
 
-pub(super) async fn walk_to_dispel_site(
+pub(super) async fn walk_to_c08_isolated_site(
     client: &mut DevClientSession,
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
+    stage: &str,
 ) -> TestResult<ActorPosition> {
     let basis = spatial_basis::current(client)?;
     let from = tile(client.world_spatial().actor_position)?;
@@ -748,7 +750,7 @@ pub(super) async fn walk_to_dispel_site(
         |at| {
             at.floor == from.floor && at.x < from.x
                 && world.base().tile(at.x, at.y, at.floor).is_some_and(|tile| {
-                    !tile.protection_zone() && tile.ground().is_some() && tile.ids().len() == 1
+                    !tile.protection_zone() && !tile.no_logout() && tile.ground().is_some() && tile.ids().len() == 1
                 })
                 && !occupied.iter().any(|actor| {
                     actor.floor == at.floor && actor.x.abs_diff(at.x).max(actor.y.abs_diff(at.y)) <= 12
@@ -768,11 +770,11 @@ pub(super) async fn walk_to_dispel_site(
         .ok_or("C08 planned dispel site missing")?;
     let site = basis.position(planned);
     evidence(&format!(
-        "C08_SITE stage=dispel site={site:?} steps={}",
+        "C08_SITE stage={stage} site={site:?} steps={}",
         path.len()
     ));
     walk_c08(client, world, &path).await?;
-    require_isolated_poison_site(client, site, "dispel")?;
+    require_isolated_poison_site(client, site, stage)?;
     Ok(site)
 }
 

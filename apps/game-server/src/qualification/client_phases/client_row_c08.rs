@@ -1,6 +1,6 @@
 //! Qualify poison and its cure using a live journey and the original inbound Server frames.
 use super::full_row_c08::{
-    c08_spider_at, cast_c08_cure, poison_observation, poison_status, poison_tick_fact, poison_tick_sequence, report_condition_receipt, require_isolated_poison_site, travel_to_poison_spider, wait_for_c08_logout, walk_c08, walk_to_dispel_site,
+    c08_spider_at, cast_c08_cure, poison_observation, poison_status, poison_tick_fact, poison_tick_sequence, report_condition_receipt, require_isolated_poison_site, travel_to_poison_spider, wait_for_c08_logout, walk_c08, walk_to_c08_isolated_site,
 };
 use super::*;
 use oteryn_dev_client::{DevClientSession, SessionEvent};
@@ -259,7 +259,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Replay> {
         .into_iter()
         .find(|entry| entry.words == "exana pox" && entry.available)
         .ok_or("C08 exana pox not served as available")?;
-    let site = walk_to_dispel_site(&mut client, world, &metadata.spawns).await?;
+    let site = walk_to_c08_isolated_site(&mut client, world, &metadata.spawns, "dispel").await?;
     let (active_sequence, remaining) = poison_observation(&mut client).await?;
     let active_ts = report_condition_receipt(&client, active_sequence)?;
     if !remaining.is_some_and(|remaining| remaining > 0) || entry.mana != CURE_MANA {
