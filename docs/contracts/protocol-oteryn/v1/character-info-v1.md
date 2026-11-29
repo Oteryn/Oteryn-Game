@@ -29,6 +29,11 @@ Permanent titles remain earned. Conditional titles are displayable only while th
 true. Rotation titles carry the next-rotation expiry. A read or look requalifies the selected title;
 the fenced durable owner clears a selection that is no longer qualified.
 
+Migration 3833 admits Cleansing Conqueror as durable title ID 96. Capability 97
+self, visible-character and look replies project the deployed catalogue through
+Big Boss (ID 95). They omit newer earned IDs and encode a newer selection as
+zero. Explicit unlock and select commands still use the durable catalogue.
+
 The stable Game title catalogue appends Pensive Wanderer as ID 5 (MONKQUEST3,
 owner decision 2026-10-30). IDs 1–4 retain their meanings. Honouring the Shrine of
 Eternity earns this permanent title in the same fenced quest transaction; the

@@ -274,7 +274,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(bytes) => bytes,
             Err(_) => return CharacterInfoReply::Rejected,
         };
-        let titles = match self
+        let mut titles = match self
             .root
             .read_and_requalify_character_titles(
                 self.character,
@@ -290,9 +290,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(titles) => titles,
             Err(_) => return CharacterInfoReply::Rejected,
         };
+        // Capability 97 peers can still have the catalogue that ends at Big Boss.
+        // Project both fields to that catalogue without changing durable ownership.
+        let v1_title = |title: &CharacterTitle| title.id() <= CharacterTitle::BigBoss.id();
+        titles.earned.retain(|(title, _)| v1_title(title));
         bytes.push(u8::try_from(titles.earned.len()).unwrap_or(u8::MAX));
         bytes.extend(titles.earned.into_iter().map(|(title, _)| title.id()));
-        bytes.push(titles.selected.map_or(0, CharacterTitle::id));
+        bytes.push(titles.selected.filter(v1_title).map_or(0, CharacterTitle::id));
         CharacterInfoReply::Payload(bytes)
     }
 }

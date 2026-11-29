@@ -74,36 +74,31 @@ pub fn result_text(operation: CharacterInfoOperation, bytes: &[u8]) -> Option<St
                 _ => 1,
             };
             let count = usize::from(bytes[69]);
-            if deaths > u16::from(limit)
-                || kills > u16::from(limit)
-                || count > TITLE_COUNT
-                || bytes.len() != 71 + count
-            {
+            if deaths > u16::from(limit) || kills > u16::from(limit) || bytes.len() != 71 + count {
                 return None;
             }
-            let mut titles = Vec::new();
-            for raw in &bytes[70..70 + count] {
-                let title = CharacterTitle::from_id(*raw)?;
-                if titles.contains(&title) {
+            // A newer server may have a larger catalogue. Validate the wire IDs
+            // before projecting the ones this client can display.
+            let mut seen = [false; 256];
+            let mut names = Vec::new();
+            for &id in &bytes[70..70 + count] {
+                if id == 0 || std::mem::replace(&mut seen[usize::from(id)], true) {
                     return None;
                 }
-                titles.push(title);
+                if let Some(title) = CharacterTitle::from_id(id) {
+                    names.push(title.name());
+                }
             }
             let selected = bytes[70 + count];
             let selected = if selected == 0 {
                 "None"
             } else {
-                let title = CharacterTitle::from_id(selected)?;
-                if !titles.contains(&title) {
+                if !seen[usize::from(selected)] {
                     return None;
                 }
-                title.name()
+                CharacterTitle::from_id(selected).map_or("Unknown title", CharacterTitle::name)
             };
-            let names = titles
-                .iter()
-                .map(|t| t.name())
-                .collect::<Vec<_>>()
-                .join(", ");
+            let names = names.join(", ");
             Some(format!(
                 "Level {} | Experience {}\r\nAchievements {} | Appearances {}\r\nInventory {} | Depot {} | Stash {} | Inbox {}\r\nPage deaths {deaths} | PvP kills {kills}\r\nTitles: {names}\r\nSelected: {selected}",
                 values[0],
@@ -164,6 +159,26 @@ mod tests {
         assert!(result_text(operation, &bytes).is_none());
         bytes[65..67].copy_from_slice(&0u16.to_le_bytes());
         bytes[1..9].copy_from_slice(&(-1i64).to_le_bytes());
+        assert!(result_text(operation, &bytes).is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn title_reply_validates_raw_ids_independently_of_the_catalogue()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let operation = CharacterInfoOperation::QuerySelf(PageRequest::new(0, 1).ok_or("page")?);
+        let mut bytes = vec![0; 69];
+        bytes.push(u8::MAX);
+        bytes.extend(1..=u8::MAX);
+        bytes.push(u8::MAX);
+        assert!(result_text(operation, &bytes).is_some());
+        bytes[70] = 0;
+        assert!(result_text(operation, &bytes).is_none());
+        bytes[70] = u8::MAX;
+        assert!(result_text(operation, &bytes).is_none());
+        bytes.truncate(70);
+        bytes[69] = 1;
+        bytes.extend([u8::MAX - 1, u8::MAX]);
         assert!(result_text(operation, &bytes).is_none());
         Ok(())
     }
