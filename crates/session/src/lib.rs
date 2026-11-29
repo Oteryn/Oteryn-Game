@@ -107,7 +107,6 @@ pub use oteryn_protocol_oteryn::presentation::{
 };
 mod recovery;
 mod replay_capture;
-pub use replay_capture::{ChatWireCapture, decode_captured_chat_line};
 use join::JoinAcceptance;
 pub use oteryn_protocol_oteryn::coin_market;
 pub use oteryn_protocol_oteryn::coin_transfer;
@@ -126,6 +125,8 @@ pub use oteryn_protocol_oteryn::market_details;
 pub use oteryn_protocol_oteryn::party;
 pub use oteryn_protocol_oteryn::quest_log;
 pub use oteryn_protocol_oteryn::world_clock;
+pub use presentation::decode_captured_cooldown;
+pub use replay_capture::{ChatWireCapture, decode_captured_chat_line};
 #[path = "features/0019-world-light/protocol.rs"]
 mod world_light;
 pub use oteryn_protocol_oteryn::world_weather;

@@ -387,11 +387,18 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
     {
         return Err("C05 missing or out-of-order cast wire capture".into());
     }
+    let (cooldown_sequence, cooldown) = cast_wire
+        .cooldowns
+        .iter()
+        .find(|(sequence, _)| *sequence > cast_wire.result_sequence)
+        .ok_or("C05 missing live cooldown delta for the replayed cast")?;
+    evidence(&format!("C05_REPLAY_COOLDOWN capture_sequence={cooldown_sequence}"));
     let cast_frames = [
         ("c05-cast-command.bin", cast_wire.command.as_slice()),
         ("c05-cast-result.bin", cast_wire.result.as_slice()),
         ("c05-cast-line.bin", line.as_slice()),
         ("c05-chat-rooms.bin", rooms.as_slice()),
+        ("c05-cast-cooldown.bin", cooldown.as_slice()),
     ];
     let cast_hashes = cast_frames
         .iter()
@@ -407,8 +414,8 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
         .collect::<Result<Vec<_>, _>>()?
         .join(",");
     let cast_sequences = format!(
-        "{}:{}:{}",
-        reply.command_id, reply.result_server_sequence, line_sequence
+        "{}:{}:{}:{}",
+        reply.command_id, reply.result_server_sequence, line_sequence, cooldown_sequence
     );
     stage.set("named-ui-replay");
     let output = tokio::task::spawn_blocking(move || {

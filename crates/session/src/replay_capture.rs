@@ -27,6 +27,7 @@ pub struct ChatWireCapture {
     pub result: Vec<u8>,
     pub result_sequence: u64,
     pub lines: Vec<(u64, Vec<u8>)>,
+    pub cooldowns: Vec<(u64, Vec<u8>)>,
 }
 
 /// Decode a captured chat line using the same selected-capability decoder as a live Session.

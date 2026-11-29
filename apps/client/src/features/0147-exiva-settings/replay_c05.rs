@@ -167,14 +167,15 @@ fn replay_cast(path: &std::path::Path) -> Result<(), Box<dyn std::error::Error>>
 
     let hashes = std::env::var("OTERYN_C05_CAST_HASHES")?;
     let hashes = hashes.split(',').collect::<Vec<_>>();
-    if hashes.len() != 4 {
-        return Err("C05 requires four cast digests".into());
+    if hashes.len() != 5 {
+        return Err("C05 requires five cast digests".into());
     }
     let frames = [
         "c05-cast-command.bin",
         "c05-cast-result.bin",
         "c05-cast-line.bin",
         "c05-chat-rooms.bin",
+        "c05-cast-cooldown.bin",
     ]
     .into_iter()
     .zip(hashes)
@@ -190,17 +191,23 @@ fn replay_cast(path: &std::path::Path) -> Result<(), Box<dyn std::error::Error>>
         Ok::<_, Box<dyn std::error::Error>>(bytes)
     })
     .collect::<Result<Vec<_>, _>>()?;
-    let [command, result, line, rooms] = frames.as_slice() else {
+    let [command, result, line, rooms, cooldown] = frames.as_slice() else {
         return Err("C05 missing captured cast".into());
     };
     let sequence = std::env::var("OTERYN_C05_CAST_SEQUENCES")?
         .split(':')
         .map(str::parse::<u64>)
         .collect::<Result<Vec<_>, _>>()?;
-    let [command_id, result_sequence, line_sequence] = sequence.as_slice() else {
+    let [
+        command_id,
+        result_sequence,
+        line_sequence,
+        cooldown_sequence,
+    ] = sequence.as_slice()
+    else {
         return Err("C05 invalid cast sequence metadata".into());
     };
-    assert!(line_sequence > result_sequence);
+    assert!(line_sequence > result_sequence && cooldown_sequence > result_sequence);
     let selected = std::env::var("OTERYN_C05_CAST_CAPABILITIES")?
         .split(',')
         .map(str::parse::<u32>)
@@ -274,7 +281,30 @@ fn replay_cast(path: &std::path::Path) -> Result<(), Box<dyn std::error::Error>>
         }
     );
     let rooms = wire::chat::decode_chat_rooms(rooms).map_err(|e| format!("{e:?}"))?;
+    let event = oteryn_session::decode_captured_cooldown(*cooldown_sequence, cooldown)?;
+    let oteryn_session::SessionEvent::ActorCooldowns(delta) = &event else {
+        return Err("C05 captured the wrong cooldown domain".into());
+    };
+    let expected_cooldowns = delta.value.clone();
+    use oteryn_session::ActorCooldownKind::{Group, Spell};
+    assert!(
+        expected_cooldowns
+            .entries
+            .iter()
+            .any(|entry| entry.kind == Group && entry.id == 3)
+    );
+    let spell_ids: Vec<_> = expected_cooldowns
+        .entries
+        .iter()
+        .filter(|entry| entry.kind == Spell)
+        .map(|entry| entry.id)
+        .collect();
+    let [spell_id] = spell_ids.as_slice() else {
+        return Err("C05 expected exactly one active spell cooldown".into());
+    };
+    let reader = outbox.clone();
     let peer = ReplayPeer {
+        cooldown: Some(event),
         chat: Some((live.payload.to_vec(), outcome, rooms, feedback)),
         ..Default::default()
     };
@@ -291,6 +321,21 @@ fn replay_cast(path: &std::path::Path) -> Result<(), Box<dyn std::error::Error>>
         .map_err(|_| "C05 chat driver panicked")?
         .map_err(|error| error.to_string())?;
     assert!(oteryn_client_ui::chat::panel_text(&link.chat_panel()).contains(&expected));
+    assert_eq!(
+        lock(&reader.0).spell_bar.bar.cooldowns.as_ref(),
+        Some(&expected_cooldowns),
+        "C05 live cooldown delta did not reach the action bar"
+    );
+    let icons = link.cooldown_bar_icons();
+    assert!(icons.iter().any(|icon| icon.group
+        && icon.id == 3
+        && icon.label == "Support"
+        && icon.remaining_ms > 0));
+    assert!(
+        icons
+            .iter()
+            .any(|icon| !icon.group && icon.id == *spell_id && icon.remaining_ms > 0)
+    );
     Ok(())
 }
 
@@ -304,6 +349,7 @@ struct ReplayPeer {
         oteryn_session::ChatLine,
     )>,
     published_chat: Option<(oteryn_session::ChatRoomSet, oteryn_session::ChatLine)>,
+    cooldown: Option<oteryn_session::SessionEvent>,
 }
 
 impl crate::play::Stepper for ReplayPeer {
@@ -357,7 +403,11 @@ impl crate::play::Stepper for ReplayPeer {
         Err(oteryn_session::SessionError::SessionUnusable)
     }
     fn drain(&mut self) -> Vec<oteryn_session::SessionEvent> {
-        vec![]
+        if self.published_chat.is_some() {
+            self.cooldown.take().into_iter().collect()
+        } else {
+            Vec::new()
+        }
     }
     async fn combat(
         &mut self,

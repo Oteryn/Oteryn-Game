@@ -136,16 +136,39 @@ pub(super) fn apply<S: SessionStream>(
             value,
         })
     } else {
-        SessionEvent::ActorCooldowns(AppliedDelta {
-            server_sequence: sequence,
-            base_revision: delta.base_revision,
-            new_revision: delta.new_revision,
-            value: decode_actor_cooldowns(delta.payload)
-                .map_err(|_| SessionError::SessionUnusable)?,
-        })
+        let event = cooldown_event(sequence, &delta)?;
+        if let Some(capture) = session.replay.chat_capture.as_mut()
+            && capture.cooldowns.len() < 32
+        {
+            capture.cooldowns.push((sequence, payload.to_vec()));
+        }
+        event
     };
     row.1 = delta.new_revision;
     Ok(event)
+}
+
+/// Decode an observed actor cooldown delta using the live presentation codec.
+pub fn decode_captured_cooldown(
+    sequence: u64,
+    payload: &[u8],
+) -> Result<SessionEvent, SessionError> {
+    cooldown_event(sequence, &decode_state_delta(payload)?)
+}
+
+fn cooldown_event(
+    sequence: u64,
+    delta: &oteryn_protocol_oteryn::StateDeltaView<'_>,
+) -> Result<SessionEvent, SessionError> {
+    if delta.domain_id != STATE_DOMAIN_ACTOR_COOLDOWNS || delta.delta_type != 1 {
+        return Err(SessionError::SessionUnusable);
+    }
+    Ok(SessionEvent::ActorCooldowns(AppliedDelta {
+        server_sequence: sequence,
+        base_revision: delta.base_revision,
+        new_revision: delta.new_revision,
+        value: decode_actor_cooldowns(delta.payload).map_err(|_| SessionError::SessionUnusable)?,
+    }))
 }
 
 pub(super) fn native_basis<S: SessionStream>(session: &Session<S>) -> bool {
