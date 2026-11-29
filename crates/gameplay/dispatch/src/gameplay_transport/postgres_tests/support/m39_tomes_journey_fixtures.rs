@@ -40,7 +40,8 @@ pub(super) async fn exercise(
         .fetch_one(&h.pool)
         .await?;
     println!("POSTGRES_PLAYER_JOURNEY m39a-tomes server_version={version}");
-    assert_eq!(owner.states.npc_conversations.fixture_quest_topic(admitted.game_session_id)?, 0);
+    // Crystal NpcHandler:setInteraction creates topic zero on greeting.
+    assert_eq!(owner.states.npc_conversations.fixture_optional_quest_topic(admitted.game_session_id)?, None);
     assert_eq!(stage(h, COUNTER).await?, None);
     assert_eq!(carried(h, 10217).await?, 0, "no seeded books");
     let shared_claim = name.ends_with("-legacy-first") || name.ends_with("-world-first");

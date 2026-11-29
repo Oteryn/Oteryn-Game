@@ -1779,6 +1779,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 false
             };
+            // Without a runtime combat lease, settlement must still belong to
+            // the same durable character fence after the database round trip.
+            let durable_fence_current = lease.is_some()
+                || self
+                    .current_quest_fence(session)
+                    .await
+                    .ok()
+                    .flatten()
+                    .is_some_and(|current| current.item_fence() == fence.item_fence());
             let kill_queue = self.states.attack.lock().await.kills().clone();
             (runtime_guard, states_guard) = self.callback_guards().await;
             runtime = &mut runtime_guard;
@@ -1798,6 +1807,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     session,
                     fence.connection_generation.get(),
                 )
+                || !durable_fence_current
                 || !turn(fence).lease_current(runtime)
                 || runtime.binding().runtime_scope() != fence.runtime_scope
                 || runtime.binding().scope_generation() != fence.scope_ownership_generation
