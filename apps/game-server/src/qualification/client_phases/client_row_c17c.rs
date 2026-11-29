@@ -220,7 +220,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         cast.admission_sequence,
         carried,
         &[cast.mapping_sequence],
-        Some(&cast),
+        VitalsAudit::Cast(&cast),
     )
     .await?;
     let remaining_us = assert_committed_cast(&scope, &cast).await?;
@@ -269,13 +269,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     let expiry_frames = expiry_frames.ok_or("C17c expiry transcript exceeded capture bound")?;
     let expiry_commands = expiry_commands.ok_or("C17c expiry commands exceeded capture bound")?;
-    audit_frames(
+    let final_mana = audit_frames(
         &expiry_frames,
         &expiry.capabilities,
         expiry.admission_sequence,
         carried,
         &expiry.mapping_sequences,
-        None,
+        VitalsAudit::Idle {
+            mana: cast.mana,
+            soul: cast.soul,
+        },
     )
     .await?;
 
@@ -286,9 +289,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             return Err("C17c expired relog reused a session".into());
         }
         let client = fresh.session_mut();
-        check_player(client, &cast, &citizen(cast.baseline_look_type))?;
+        check_player(client, final_mana, cast.soul, &citizen(cast.baseline_look_type))?;
         let (mana, snapshot) = committed_conditions(&scope).await?;
-        if mana != Some(i32::try_from(cast.mana)?)
+        if mana != Some(i32::try_from(final_mana)?)
             || snapshot["conditions"] != serde_json::json!([])
             || starter_look(&scope).await? != cast.baseline_look_type
             || committed_inventory(&scope).await? != custody
@@ -298,6 +301,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             )
             .into());
         }
+        evidence(&format!(
+            "C17C_EXPIRED_RELOG session={} mana={final_mana} soul={} outfit={} conditions=empty custody=exact",
+            uuid_text(session.as_bytes()), cast.soul, cast.baseline_look_type
+        ));
         let admission = client.last_server_sequence();
         let capabilities = client.selected_capabilities().to_vec();
         harness_support::asserted_logout(&mut fresh, scope.url).await?;
@@ -311,7 +318,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         admission,
         carried,
         &[],
-        None,
+        VitalsAudit::Idle {
+            mana: final_mana,
+            soul: cast.soul,
+        },
     )
     .await?;
 
@@ -386,7 +396,8 @@ fn visible_look<S: SessionStream>(
 
 fn check_player<S: SessionStream>(
     client: &Session<S>,
-    cast: &CastEvidence,
+    mana: u32,
+    soul: u32,
     look: &Look,
 ) -> TestResult<appearance::Binding> {
     let binding = own_binding(client)?;
@@ -404,7 +415,7 @@ fn check_player<S: SessionStream>(
         vitals.mana,
         vitals.max_mana,
         vitals.soul,
-    ) != (260, 260, cast.mana, 540, cast.soul)
+    ) != (260, 260, mana, 540, soul)
     {
         return Err(format!("C17c unexpected admission vitals: {vitals:?}").into());
     }
@@ -418,7 +429,7 @@ async fn observe_expiry<S: SessionStream>(
     expires_us: u64,
 ) -> TestResult<ExpiryEvidence> {
     let admission_sequence = client.last_server_sequence();
-    let initial = check_player(client, cast, &RAT)?;
+    let initial = check_player(client, cast.mana, cast.soul, &RAT)?;
     if initial.owner_time_us >= expires_us {
         return Err(
             format!("C17c rat appeared after its deadline: {initial:?}, due={expires_us}").into(),
@@ -793,6 +804,11 @@ fn carried_weight(custody: &Custody) -> TestResult<u64> {
         })
 }
 
+enum VitalsAudit<'a> {
+    Cast(&'a CastEvidence),
+    Idle { mana: u32, soul: u32 },
+}
+
 /// Inspect every original application frame, including those consumed inside logout.
 async fn audit_frames(
     mut frames: &[u8],
@@ -800,8 +816,8 @@ async fn audit_frames(
     admission: u64,
     carried: u64,
     mapping_sequences: &[u64],
-    cast: Option<&CastEvidence>,
-) -> TestResult {
+    phase: VitalsAudit<'_>,
+) -> TestResult<u32> {
     use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
     use oteryn_protocol_oteryn::{
         MessageType, actor_spell, container_tree, decode_state_delta, decode_wire_envelope,
@@ -815,6 +831,10 @@ async fn audit_frames(
         carried,
         admission + 1,
     )?;
+    let (cast, mut mana, soul) = match phase {
+        VitalsAudit::Cast(cast) => (Some(cast), cast.mana, cast.soul),
+        VitalsAudit::Idle { mana, soul } => (None, mana, soul),
+    };
     let mut snapshot_committed = false;
     let mut debit = None;
     let mut results = Vec::new();
@@ -843,25 +863,43 @@ async fn audit_frames(
                     actor_spell::STATE_DOMAIN_ACTOR_VITALS => {
                         let vitals = actor_spell::decode_actor_vitals(delta.payload)
                             .map_err(|error| format!("C17c invalid vitals: {error:?}"))?;
-                        if debit.replace(sequence).is_some()
-                            || !cast.is_some_and(|cast| {
-                                sequence == cast.result_sequence + 1
-                                    && (
-                                        vitals.health,
-                                        vitals.max_health,
-                                        vitals.mana,
-                                        vitals.max_mana,
-                                        vitals.soul,
-                                        vitals.harmony,
-                                        vitals.serene,
-                                    ) == (260, 260, cast.mana, 540, cast.soul, 0, false)
-                            })
+                        let expected_mana = if let Some(cast) = cast {
+                            if debit.replace(sequence).is_some()
+                                || sequence != cast.result_sequence + 1
+                            {
+                                return Err(
+                                    format!("C17c unexpected debit frame at {sequence}").into()
+                                );
+                            }
+                            mana
+                        } else {
+                            // An idle relog may regenerate while the three-minute timer runs.
+                            // Global's Sorcerer base credit is 2 mana per published pulse
+                            // (Tibia Fandom Calculator/Mana Per Second, rev 2025-03-26;
+                            // always-on regeneration in Tibia news 8541/8543).
+                            if mana >= 540 {
+                                return Err(format!(
+                                    "C17c duplicate full-mana vitals at {sequence}"
+                                )
+                                .into());
+                            }
+                            (mana + 2).min(540)
+                        };
+                        if (
+                            vitals.health,
+                            vitals.max_health,
+                            vitals.mana,
+                            vitals.max_mana,
+                            vitals.soul,
+                            vitals.harmony,
+                            vitals.serene,
+                        ) != (260, 260, expected_mana, 540, soul, 0, false)
                         {
                             return Err(format!(
-                                "C17c incorrect or duplicate debit at sequence {sequence}: {vitals:?}"
-                            )
-                            .into());
+                                "C17c incorrect vitals at {sequence}: expected mana={expected_mana} got {vitals:?}"
+                            ).into());
                         }
+                        mana = expected_mana;
                     }
                     item_view::STATE_DOMAIN_CHARACTER_INVENTORY
                     | item_view::STATE_DOMAIN_OPEN_CONTAINER
@@ -895,7 +933,7 @@ async fn audit_frames(
     {
         return Err(format!("C17c incorrect transcript: snapshot={snapshot_committed} debit={debit:?} results={results:?} mappings={mappings:?}").into());
     }
-    Ok(())
+    Ok(mana)
 }
 
 fn server_lines() -> TestResult<String> {
