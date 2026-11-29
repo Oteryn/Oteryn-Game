@@ -1,4 +1,33 @@
 #[test]
+fn step_refusal_preserves_the_full_wire_frame() -> Result<(), BoxError> {
+    block_on(async {
+        let (client, mut server) = tokio::io::duplex(64 * 1024);
+        let frame = encode_command_result(
+            1,
+            41,
+            7,
+            CommandStatus::Rejected,
+            &encode_step_result(StepDisposition::Rejected),
+        )?;
+        let sent = frame.clone();
+        let peer = tokio::spawn(async move {
+            join_peer(&mut server, &[13], &[], &[]).await?;
+            let command = read_frame(&mut server).await?;
+            assert_eq!(decode_wire_envelope(&command)?.client_command(1)?.command_id, 7);
+            write_frame(&mut server, &sent).await?;
+            Ok::<(), BoxError>(())
+        });
+        let mut session = Session::admit(client, admission()?).await?;
+        let (outcome, observed) = session.step_with_frame(StepDirection::East).await?;
+        assert_eq!(outcome.disposition, StepDisposition::Rejected);
+        assert_eq!((outcome.command_id, outcome.result_server_sequence), (7, 41));
+        assert_eq!(observed, frame);
+        peer.await??;
+        Ok(())
+    })?
+}
+
+#[test]
 fn a_too_early_step_is_retried_with_backoff_and_needs_capability_13() -> Result<(), BoxError> {
     block_on(async {
         let (client, mut server) = tokio::io::duplex(64 * 1024);

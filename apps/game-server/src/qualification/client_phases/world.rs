@@ -831,11 +831,47 @@ async fn walk_with_landing_budget(
     step_budget: Option<Duration>,
     detour_center: Option<TilePos>,
 ) -> TestResult {
+    walk_route(
+        client,
+        path,
+        landing,
+        step_budget,
+        detour_center,
+        WalkRefusals::FixtureRetry,
+    )
+    .await
+}
+
+enum WalkRefusals {
+    FixtureRetry,
+    SingleAttempt,
+}
+
+async fn walk_route(
+    client: &mut oteryn_dev_client::DevClientSession,
+    path: &[StepDirection],
+    landing: impl Fn(TilePos, StepDirection) -> Option<TilePos>,
+    step_budget: Option<Duration>,
+    detour_center: Option<TilePos>,
+    refusals: WalkRefusals,
+) -> TestResult {
     let mut path = VecDeque::from(path.to_vec());
     let mut blocked = std::collections::BTreeSet::new();
     while let Some(direction) = path.pop_front() {
         let before = client.world_spatial().actor_position;
         let movement = async {
+            if matches!(refusals, WalkRefusals::SingleAttempt) {
+                // STEP has no typed Busy outcome. Preserve the actual refusal
+                // envelope and let the existing landing/occupancy checks judge it.
+                let (outcome, frame) = client.session_mut().step_with_frame(direction).await?;
+                if outcome.disposition != StepDisposition::Moved {
+                    evidence(&format!(
+                        "G25_STEP_REFUSAL command_id={} server_sequence={} direction={direction:?} disposition={:?} frame={frame:02x?}",
+                        outcome.command_id, outcome.result_server_sequence, outcome.disposition,
+                    ));
+                }
+                return Ok(outcome);
+            }
             let mut outcome = client.step_retrying(direction).await?;
             for attempt in 1..=6 {
                 if outcome.disposition != StepDisposition::Rejected

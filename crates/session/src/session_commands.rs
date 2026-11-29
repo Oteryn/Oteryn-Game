@@ -40,6 +40,16 @@ impl<S: SessionStream> Session<S> {
     /// Sends the FND-02 `ClientCommand` type 1 `WORLD_ACTOR_STEP_INTENT` for `direction` and
     /// decodes its `CommandResult` and, when it `Moved`, the one `WORLD_SPATIAL` delta.
     pub async fn step(&mut self, direction: StepDirection) -> Result<StepOutcome, SessionError> {
+        self.step_with_frame(direction)
+            .await
+            .map(|(outcome, _)| outcome)
+    }
+
+    /// Executes one step and returns its validated, original command-result envelope bytes.
+    pub async fn step_with_frame(
+        &mut self,
+        direction: StepDirection,
+    ) -> Result<(StepOutcome, Vec<u8>), SessionError> {
         self.ensure_usable()?;
         if direction.is_diagonal()
             && !self.is_selected(world_spatial::CAPABILITY_DIAGONAL_MOVEMENT_V1)

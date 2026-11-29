@@ -84,7 +84,14 @@ impl CoinOwner {
         let node = self.node.clone();
         let fence = self.fence;
         let world = self.world;
-        self.root.try_issue_semantic_pass()?.run(move |holder,deadline|Box::pin(async move{
+        // An admitted command owns foreground work. Wait for its holder before
+        // starting the transaction so a busy background pass cannot drop its reply.
+        let pass = if fence.is_some() {
+            self.root.issue_ready_semantic_pass().await?
+        } else {
+            self.root.try_issue_semantic_pass()?
+        };
+        pass.run(move |holder,deadline|Box::pin(async move{
    let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;lock_admission_relations(&mut tx).await?;
    let identity=if let Some(fence)=fence {
     let account=assert_session_fence(&mut tx,&fence,&node).await?.map_err(|_|invalid())?;
