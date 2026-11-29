@@ -21,8 +21,16 @@ struct Replies {
 fn replies() -> Result<Replies, Error> {
     if let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
         let root = std::path::Path::new(&root).join("w12");
-        let read = |name| -> Result<GatedCommandResult, Error> {
-            let frame = std::fs::read(root.join(name))?;
+        use sha2::{Digest, Sha256};
+        let mut digest = Sha256::new();
+        let mut frame = |name| -> Result<Vec<u8>, Error> {
+            let bytes = std::fs::read(root.join(name))?;
+            digest.update((bytes.len() as u64).to_le_bytes());
+            digest.update(&bytes);
+            Ok(bytes)
+        };
+        let mut read = |name| -> Result<GatedCommandResult, Error> {
+            let frame = frame(name)?;
             let envelope = oteryn_protocol_oteryn::decode_wire_envelope(&frame)?;
             envelope.validate(oteryn_protocol_oteryn::Direction::ServerToClient, true)?;
             assert_eq!(
@@ -46,11 +54,26 @@ fn replies() -> Result<Replies, Error> {
             find: read("w12-find.bin")?,
             start: read("w12-start.bin")?,
             refused: read("w12-refused.bin")?,
-            notice: std::fs::read(root.join("w12-notice.bin"))?,
+            notice: frame("w12-notice.bin")?,
             expected: std::fs::read_to_string(root.join("w12-expected.txt"))?,
         };
         let binding = value(&replies.expected, "binding")?;
         assert_eq!(std::env::var("W12_CAPTURE_BINDING")?, binding);
+        let (_, description) = replies
+            .expected
+            .split_once('\n')
+            .ok_or("missing W12 capture description")?;
+        digest.update(description.as_bytes());
+        let proof: String = digest
+            .finalize()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        let proof = format!("sha256={proof}");
+        assert!(
+            binding.split_whitespace().any(|token| token == proof),
+            "W12 capture digest mismatch"
+        );
         for (field, sequence) in [
             ("sequence", replies.refused.server_sequence),
             ("relog_sequence", replies.relog.server_sequence),

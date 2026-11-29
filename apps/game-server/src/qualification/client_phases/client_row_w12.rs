@@ -931,12 +931,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     capture_reply(&mut fresh, &root, "w12-relog-speed.bin", &speed)?;
 
     logout_once(&mut fresh, clients).await?;
-    let binding = format!(
-        "session={session:?} sequence={} relog_session={fresh_session:?} relog_sequence={} relog_speed_sequence={}",
-        refused.server_sequence, after_reply.server_sequence, speed.server_sequence
-    );
     let expected = format!(
-        "binding={binding}\n{}{}{}{}{}{}",
+        "{}{}{}{}{}{}",
         describe("query", &query),
         std::fs::read_to_string(root.join("w12-progress.txt"))?,
         describe("complete", &complete),
@@ -944,7 +940,38 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         describe("start", &start),
         describe("relog", &after),
     );
-    capture(&root, "w12-expected.txt", expected.as_bytes())?;
+    use sha2::{Digest, Sha256};
+    let mut digest = Sha256::new();
+    for name in [
+        "w12-query.bin",
+        "w12-progress.bin",
+        "w12-complete.bin",
+        "w12-relog.bin",
+        "w12-relog-speed.bin",
+        "w12-find.bin",
+        "w12-start.bin",
+        "w12-refused.bin",
+        "w12-notice.bin",
+    ] {
+        let bytes = std::fs::read(root.join(name))?;
+        digest.update((bytes.len() as u64).to_le_bytes());
+        digest.update(&bytes);
+    }
+    digest.update(expected.as_bytes());
+    let proof: String = digest
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let binding = format!(
+        "session={session:?} sequence={} relog_session={fresh_session:?} relog_sequence={} relog_speed_sequence={} sha256={proof}",
+        refused.server_sequence, after_reply.server_sequence, speed.server_sequence
+    );
+    capture(
+        &root,
+        "w12-expected.txt",
+        format!("binding={binding}\n{expected}").as_bytes(),
+    )?;
     Ok(binding)
 }
 
