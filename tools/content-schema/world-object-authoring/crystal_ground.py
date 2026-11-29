@@ -6,7 +6,7 @@ import json
 import sys
 from pathlib import Path
 
-from summer_ground import APPEARANCES_SHA256, ROOT, ground_record, read_appearances
+from summer_ground import APPEARANCES_SHA256, ROOT, ground_records, read_appearances
 
 sys.path.insert(0, str(ROOT / "tools/content-schema/native-gameplay"))
 from build_crystal_item_collision import load_source
@@ -44,7 +44,7 @@ def regenerate(source, check):
         if shard != SHARD
         for record in json.loads(shard.read_bytes())["records"]
     }
-    records = []
+    retained = set()
     for row in index["palette"]:
         identifier = row["source_item_id"]
         if identifier in scoped:
@@ -61,12 +61,13 @@ def regenerate(source, check):
             or source_item["block_solid"] != ("unpass" in appearance.flags)
         ):
             continue
-        record = ground_record(ROOT, artifact, appearance, identifier)
-        row.update(key=record["identity"]["key"], provisional=False)
-        if record["identity"]["key"] not in existing:
-            records.append(record)
-    if len(records) != 493 or not any(r["provenance"]["source_item_id"] == 53066 for r in records):
-        raise ValueError(f"Crystal ground catalogue coverage changed: {len(records)}")
+        key = f"oteryn:terrain.tibia.i{identifier}"
+        row.update(key=key, provisional=False)
+        if key not in existing:
+            retained.add(identifier)
+    if len(retained) != 477 or 53066 not in retained:
+        raise ValueError(f"Crystal ground catalogue coverage changed: {len(retained)}")
+    records = ground_records(retained, ROOT, allow_blocked=True)
     for path, document in (
         (SHARD, {"family": "Terrain", "records": records}),
         (PLACEMENTS, index),
