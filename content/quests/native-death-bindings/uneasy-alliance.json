@@ -9,15 +9,6 @@
       "transition": "oteryn:quest-transition/uneasy-alliance/renegade-orc-death",
       "effects": [
         {
-          "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/questline",
-          "default": 0,
-          "from": {
-            "kind": "eq",
-            "value": 1
-          },
-          "add": 0
-        },
-        {
           "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/quest_door",
           "default": 0,
           "from": {
