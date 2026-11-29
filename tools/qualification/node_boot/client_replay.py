@@ -188,7 +188,7 @@ def replay_cause(row, package, test, names, captures, server, log):
             if not marker.is_file():
                 return "capture-stale"
             started = marker.stat().st_mtime_ns
-            if any((captures / name).stat().st_mtime_ns < started for name in files):
+            if any((captures / name).stat().st_mtime_ns <= started for name in files):
                 return "capture-stale"
             i07_session = read_i07_live_session(log, captures)
             if i07_session is None:

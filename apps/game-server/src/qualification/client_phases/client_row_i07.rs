@@ -1337,6 +1337,11 @@ async fn run_journey(
         .probe(&mut client, 11, armor_route(true), &[])
         .await?;
     require_routes(&mut database, character, &pouch, true, true, full, false).await?;
+    let quiver = if full {
+        Some(exercise_quiver(&mut client, &mut database, character, &backpack).await?)
+    } else {
+        None
+    };
     timing.enter("loot_logout");
     require_logout(&mut client).await?;
     drop(client);
@@ -1348,6 +1353,9 @@ async fn run_journey(
         || owned_containers(&mut database, character, &clients.world).await? != (pouch, backpack)
     {
         return Err("I07 relog changed the original Inbox pouch or equipped backpack custody, or reused a session".into());
+    }
+    if let Some((quiver, ammunition)) = &quiver {
+        require_quiver(&mut database, character, quiver, ammunition).await?;
     }
     require_filters(&mut database, character, true, &expected_filters).await?;
     require_routes(&mut database, character, &pouch, true, true, full, false).await?;
@@ -1732,11 +1740,6 @@ async fn run_journey(
     )
     .await?;
     evidence("I07_SELECTED_CLICK sibling=retained stale_handle=rejected");
-    let quiver = if full {
-        Some(exercise_quiver(&mut fresh, &mut database, character, &backpack).await?)
-    } else {
-        None
-    };
     capture
         .probe(
             &mut fresh,

@@ -604,7 +604,8 @@ fn scenario(case: Case) -> impl AsyncFnOnce(String) -> TestResult {
                 Case::ActorLootAllCap => {
                     let (outside, reachable) = corpses.split_last().ok_or("outside corpse")?;
                     let (west, east) = reachable.split_last().ok_or("west corpse")?;
-                    let mut east: Vec<_> = east.iter().collect();
+                    let first = (corpse_id, items);
+                    let mut east: Vec<_> = east.iter().chain([&first]).collect();
                     assert_eq!(east.len(), 31);
                     east.sort_unstable_by_key(|(id, _)| *id);
                     let mut expected: Vec<_> = east[..30]
