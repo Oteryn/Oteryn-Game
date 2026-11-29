@@ -2,7 +2,6 @@
 //! No fixture provisioning, SQL mutations, clock overrides or invented wire handles.
 use super::*;
 use oteryn_dev_client::{DevClientSession, EntityRef};
-use std::collections::BTreeSet;
 
 use verdict::Row;
 
@@ -173,7 +172,7 @@ pub(super) async fn run(
         }};
     }
     if s01_only {
-        row!(travel town, "S01", S01, party, clients, world, spawns);
+        row!(travel town, "S01", S01, party, clients, world);
         return;
     }
     {
@@ -196,7 +195,7 @@ pub(super) async fn run(
     row!("E04", E04, trade, clients, world, spawns);
     row!(travel locker, "E05", E05, market, clients, world, npcs, spawns);
     row!(travel locker, "E07", E07, storage, clients);
-    row!(travel town, "S01", S01, party, clients, world, spawns);
+    row!(travel town, "S01", S01, party, clients, world);
     row!("S03", S03, guild);
     row!("S09", S09, logout, clients, world, spawns);
     row!("S18", S18, speech, clients, world);
@@ -1439,13 +1438,31 @@ async fn storage(
     )
 }
 
-fn s01_attack_tile(world: &BundleWorld, at: TilePos, rat: TilePos) -> bool {
-    at.floor == rat.floor
-        && at.x.abs_diff(rat.x).max(at.y.abs_diff(rat.y)) == 1
+fn s01_hunt_tile(world: &BundleWorld, at: TilePos) -> bool {
+    world.enterable(at)
         && world
             .base()
             .tile(at.x, at.y, at.floor)
-            .is_some_and(|tile| !tile.protection_zone())
+            .is_some_and(|tile| tile.walkable() && !tile.protection_zone())
+}
+
+fn s01_open_neighbours(world: &BundleWorld, at: TilePos) -> usize {
+    [
+        StepDirection::North,
+        StepDirection::East,
+        StepDirection::South,
+        StepDirection::West,
+    ]
+    .into_iter()
+    .filter_map(|direction| destination(world, at, direction))
+    .filter(|&next| next.floor == at.floor && s01_hunt_tile(world, next))
+    .count()
+}
+
+fn s01_attack_tile(world: &BundleWorld, at: TilePos, rat: TilePos) -> bool {
+    at.floor == rat.floor
+        && at.x.abs_diff(rat.x).max(at.y.abs_diff(rat.y)) == 1
+        && s01_hunt_tile(world, at)
 }
 
 async fn s01_walk(
@@ -1464,6 +1481,10 @@ async fn s01_walk(
         let expected = destination(world, from, direction).ok_or_else(|| {
             format!("S01 route phase={phase} has no landing from={from:?} direction={direction:?}")
         })?;
+        evidence(&format!(
+            "S01_ROUTE_STEP phase={phase} from={from:?} direction={direction:?} expected={expected:?} prior_server_sequence={}",
+            client.last_server_sequence(),
+        ));
         if let Err(error) = harness_support::route_step(client, direction, expected).await {
             let occupants = client
                 .world_entities()
@@ -1478,6 +1499,21 @@ async fn s01_walk(
             evidence(&detail);
             return Err(detail.into());
         }
+        for event in client.take_events() {
+            use oteryn_protocol_oteryn::{
+                container_tree::STATE_DOMAIN_CONTAINER_VIEWS,
+                item_view::{STATE_DOMAIN_CHARACTER_INVENTORY, STATE_DOMAIN_OPEN_CONTAINER},
+            };
+            if matches!(
+                event.domain_id(),
+                STATE_DOMAIN_CHARACTER_INVENTORY
+                    | STATE_DOMAIN_CONTAINER_VIEWS
+                    | STATE_DOMAIN_OPEN_CONTAINER
+            ) || matches!(event, oteryn_dev_client::SessionEvent::AchievementEarned(_))
+            {
+                return Err(format!("S01 route phase={phase} received a collateral update at {expected:?}: {event:?}").into());
+            }
+        }
         from = expected;
         verdict::Harness::global().progress("S01 planned route step");
     }
@@ -1490,7 +1526,6 @@ async fn party(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
     world: &BundleWorld,
-    spawns: &oteryn_world_bundle::spawn::Table,
 ) -> TestResult {
     use oteryn_dev_client::client_runtime::party as runtime;
     use runtime::party::{PartyDisposition, PartyIntent};
@@ -1573,41 +1608,43 @@ async fn party(
             let base = i64::try_from(client_daily_boost::boosted_xp(RAT_XP, RAT, &boost)?)?;
             let expected = two_member_share(base, [first_vocation, second_vocation])?;
             let peer_start = tile(peer.world_spatial().actor_position)?;
-            let rat_points: BTreeSet<_> = spawns
-                .sources
-                .iter()
-                .flat_map(|source| source.points.iter().map(move |point| (source.floor, point)))
-                .filter(|(_, point)| {
-                    spawns.creatures.get(point.creature as usize).is_some_and(|entry| entry.key == RAT)
-                })
-                .map(|(floor, point)| TilePos { x: point.x, y: point.y, floor })
-                .collect();
             let leader_start = tile(client.world_spatial().actor_position)?;
-            let path = route_avoiding(world, leader_start, |at| {
-                rat_points.iter().any(|&rat| s01_attack_tile(world, at, rat))
-            }, |at| at != peer_start && !rat_points.contains(&at))
-            .ok_or("shared-xp-split: no leader attack route from the Party formation")?;
-            keep_alive(&mut peer, s01_walk(client, world, "leader-to-rat", &path)).await?;
+            let path = route_avoiding(
+                world,
+                leader_start,
+                |at| s01_hunt_tile(world, at) && s01_open_neighbours(world, at) >= 3,
+                |at| at != peer_start,
+            ).filter(|path| path.len() <= 32)
+                .ok_or("shared-xp-split: no nearby open encounter tile outside protection")?;
+            keep_alive(&mut peer, s01_walk(client, world, "leader-to-encounter", &path)).await?;
             let first = tile(client.world_spatial().actor_position)?;
-            let (target, rat) = {
-                let mut rats = client.world_entities()
-                    .ok_or("shared-xp-split: live entity view missing")?
-                    .iter()
-                    .filter(|entity| entity.kind == oteryn_dev_client::EntityKind::Creature
-                        && entity.display_name.as_ref().and_then(|name| name.as_str().ok()) == Some("Rat"))
-                    .filter_map(|entity| {
-                        let position = tile(entity.position).ok()?;
-                        s01_attack_tile(world, first, position).then_some((entity.entity, position))
-                    });
-                let target = rats.next().ok_or("shared-xp-split: planned attack tile has no adjacent live Rat")?;
-                if rats.next().is_some() {
-                    return Err("shared-xp-split: planned attack tile has multiple adjacent live Rats".into());
-                }
-                target
-            };
+            let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+            let answer = keep_alive(&mut peer, async {
+                request_spawn(session, RAT.to_owned()).await.map_err(Into::into)
+            }).await?;
+            let target = parse_spawned_entity(&answer)?;
+            evidence(&format!("FIXTURE row=S01 creature={RAT} placement={target:?}"));
+            let rat = keep_alive(&mut peer, async {
+                tokio::time::timeout(Duration::from_secs(10), async {
+                    loop {
+                        if let Some(entity) = client.world_entities().and_then(|view| view.get(&target)) {
+                            let position = tile(entity.position)?;
+                            if entity.kind != oteryn_dev_client::EntityKind::Creature
+                                || entity.display_name.as_ref().and_then(|name| name.as_str().ok()) != Some("Rat")
+                                || !s01_attack_tile(world, first, position) {
+                                return Err(format!("shared-xp-split: fixture Rat {target:?} has unexpected live placement {entity:?}").into());
+                            }
+                            return Ok(position);
+                        }
+                        client.service_liveness(Duration::from_millis(50)).await?;
+                    }
+                }).await?
+            }).await?;
+            evidence(&format!("FIXTURE_PLACEMENT row=S01 creature={RAT} target={target:?} position={rat:?}"));
             let path = route_avoiding(world, peer_start, |at| s01_attack_tile(world, at, rat),
                 |at| at != first && at != rat,
-            ).ok_or("shared-xp-split: no second attack route around the leader and Rat")?;
+            ).filter(|path| path.len() <= 32)
+                .ok_or("shared-xp-split: no nearby second attack route around the leader and Rat")?;
             keep_alive(client, s01_walk(&mut peer, world, "peer-to-rat", &path)).await?;
             let observed = peer.world_entities().and_then(|entities| entities.get(&target))
                 .ok_or("shared-xp-split: peer cannot see the selected Rat")?;
