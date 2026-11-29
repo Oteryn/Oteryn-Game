@@ -42,7 +42,7 @@ async fn capture_and_replay(
     }
 
     let capture_digests = files.iter()
-        .map(|(name, bytes)| format!("{name} {:x}", Sha256::digest(bytes)))
+        .map(|(name, bytes)| format!("{name} {:02x?}", Sha256::digest(bytes).as_slice()))
         .collect::<Vec<_>>()
         .join("\n");
     let replay = tokio::task::spawn_blocking({

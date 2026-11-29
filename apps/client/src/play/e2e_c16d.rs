@@ -52,7 +52,7 @@ async fn replay(directory: &Path) -> TestResult {
     let mut captured = |name: &str| -> TestResult<Vec<u8>> {
         let expected = digests.remove(name).ok_or("C16d unbound capture file")?;
         let bytes = std::fs::read(directory.join(name))?;
-        if format!("{:x}", Sha256::digest(&bytes)) != expected {
+        if format!("{:02x?}", Sha256::digest(&bytes).as_slice()) != expected {
             return Err(format!("C16d capture does not belong to this invocation: {name}").into());
         }
         Ok(bytes)
