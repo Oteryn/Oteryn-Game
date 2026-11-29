@@ -187,6 +187,8 @@ impl<S: SessionStream> Session<S> {
             first_command_id: accepted_fields.next_command_id,
             next_command_id: accepted_fields.next_command_id,
             last_server_sequence: begin.target_server_sequence,
+            #[cfg(feature = "test-support")]
+            qualification_frames: None,
             spatial_revision,
             overlay_revision,
             vitals_revision,

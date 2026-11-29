@@ -61,6 +61,28 @@ impl<S> Session<S> {
     }
 }
 
+#[cfg(feature = "test-support")]
+impl<S> Session<S> {
+    /// Records command envelopes and their sequenced replies until the caller takes the capture.
+    pub fn start_qualification_capture(&mut self) {
+        self.qualification_frames = Some(Vec::new());
+    }
+
+    pub fn take_qualification_capture(&mut self) -> Option<Vec<Vec<u8>>> {
+        self.qualification_frames.take()
+    }
+
+    pub(super) fn record_qualification_frame(&mut self, frame: &[u8]) -> Result<(), SessionError> {
+        if let Some(frames) = &mut self.qualification_frames {
+            if frames.len() == 32 {
+                return Err(SessionError::SessionUnusable);
+            }
+            frames.push(frame.to_vec());
+        }
+        Ok(())
+    }
+}
+
 pub(super) const C16C_FILES: [&str; 3] =
     ["c16c-snapshot.bin", "c16c-deltas.bin", "c16c-expected.txt"];
 pub(super) const P19_FILES: [&str; 3] = [

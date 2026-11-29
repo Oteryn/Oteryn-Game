@@ -376,6 +376,8 @@ pub struct Session<S> {
     activity_scope: Option<activity_scope::ActivityScopeSnapshot>,
     next_command_id: u64,
     last_server_sequence: u64,
+    #[cfg(feature = "test-support")]
+    qualification_frames: Option<Vec<Vec<u8>>>,
     spatial_revision: u64,
     overlay_revision: u64,
     vitals_revision: u64,

@@ -5094,6 +5094,7 @@ dependencies = [
  "oteryn-gameplay-world-change",
  "oteryn-ntp-clock",
  "oteryn-protocol-oteryn",
+ "oteryn-session",
  "oteryn-simulation-determinism",
  "oteryn-task-supervisor",
  "oteryn-world-bundle",

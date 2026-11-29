@@ -78,14 +78,6 @@ fn identity(target: &wire::Target) -> (Vec<u8>, u64) {
     }
 }
 
-async fn logout(client: &mut DevClientSession) -> TestResult {
-    let outcome = client.session_mut().logout().await?;
-    if outcome.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("step=logout observed={outcome:?}").into());
-    }
-    Ok(())
-}
-
 async fn prepare_chair(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
@@ -143,7 +135,6 @@ async fn prepare_chair(
     if chair_definition(clients, &key).await? != CHAIR_BEFORE {
         return Err("step=fixture-unpack observed=wrong-chair-or-tile".into());
     }
-    evidence("G07_CHECK step=fixture-input kit=2777 chair=2360 tile=32359,32253,7");
     Ok(key)
 }
 
@@ -284,7 +275,10 @@ async fn seed_approach(clients: &SeamClients<'_>) -> TestResult<TilePos> {
     Ok(approach)
 }
 
-async fn enter_house(client: &mut DevClientSession, clients: &SeamClients<'_>) -> TestResult {
+async fn enter_house(
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+) -> TestResult<Vec<Vec<u8>>> {
     use full_row_g01::HOUSE;
     use oteryn_dev_client::client_runtime::house_transfer as transfer;
     let world = full_e2ef7::qualification_world(clients)?;
@@ -293,12 +287,17 @@ async fn enter_house(client: &mut DevClientSession, clients: &SeamClients<'_>) -
         at == entrance
     })
     .ok_or("step=house-entry observed=no-route-to-authored-entrance")?;
-    walk(client, world, &path).await?;
+    for direction in path {
+        let from = tile(client.world_spatial().actor_position)?;
+        let expected = destination(world, from, direction).ok_or("G07 route landing")?;
+        harness_support::route_step(client, direction, expected).await?;
+    }
     let request = transfer::encode_house_transfer_intent(&transfer::HouseTransferIntent {
         exit: false,
         house: HOUSE.into(),
     })
     .map_err(|error| format!("G07 house entry encoding: {error:?}"))?;
+    client.session_mut().start_qualification_capture();
     let reply = client
         .session_mut()
         .gated_command(
@@ -309,8 +308,8 @@ async fn enter_house(client: &mut DevClientSession, clients: &SeamClients<'_>) -
         .await?;
     let ack = transfer::decode_house_transfer_ack(&reply.payload).map_err(|error| {
         format!(
-            "step=house-entry status={:?} decode={error:?}",
-            reply.status
+            "step=house-entry command_id={} sequence={} status={:?} decode={error:?}",
+            reply.command_id, reply.server_sequence, reply.status
         )
     })?;
     if reply.status != CommandStatus::Accepted
@@ -320,7 +319,10 @@ async fn enter_house(client: &mut DevClientSession, clients: &SeamClients<'_>) -
         return Err("step=house-entry observed=missing-authorized-house-scope".into());
     }
     evidence("G07_CHECK step=house-transfer status=PASS");
-    Ok(())
+    client
+        .session_mut()
+        .take_qualification_capture()
+        .ok_or_else(|| "missing live transfer capture".into())
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
@@ -332,6 +334,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_G07_ACCOUNT").await?;
     let clients = &dedicated.clients(clients);
     let approach = seed_approach(clients).await?;
+    evidence(&format!("FIXTURE_PLACEMENT row=G07 position={approach:?}"));
+    evidence("FIXTURE row=G07 level=20 ended_house_auction=prerequisite");
     let mut client = full_row_g01::prepare_owned_house_live(clients, 0xc9).await?;
     let actual = tile(client.world_spatial().actor_position)?;
     if actual != approach {
@@ -339,28 +343,37 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             format!("step=fixture-approach expected={approach:?} observed={actual:?}").into(),
         );
     }
-    evidence(&format!(
-        "G07_CHECK step=fixture-approach position={approach:?}"
-    ));
     assign_fixture_scope(clients).await?;
     if !client
         .selected_capabilities()
         .contains(&wire::CAPABILITY_HOUSE_FURNITURE_ROTATION_V1)
     {
         let selected = format!("{:?}", client.selected_capabilities());
-        logout(&mut client).await?;
+        harness_support::asserted_logout(&mut client, clients.url).await?;
         return Err(format!(
             "step=admit observed=capability-445-not-selected;selected={selected};needed=house-capability"
         )
         .into());
     }
     character_prep::grant_item(&client, CHAIR_KIT, 1).await?;
-    enter_house(&mut client, clients).await?;
+    evidence("FIXTURE row=G07 kit=2777 quantity=1");
+    let admission_frames = enter_house(&mut client, clients).await?;
     let key = prepare_chair(&mut client, clients).await?;
-    let before = first_entry_with(&mut client, &key).await?;
+    let session = client.join_snapshot().game_session_id;
+    let commands = client.session_mut().next_command_id();
+    let sequence = client.session_mut().last_server_sequence();
+    client.session_mut().start_qualification_capture();
+    let before_catalogue = catalogue(&mut client).await?;
+    let before = exact_chair(&before_catalogue, &key)?;
     if chair_definition(clients, &key).await? != CHAIR_BEFORE {
         return Err("step=before-rotate observed=wrong-chair-orientation".into());
     }
+    let inventory = client.inventory().cloned();
+    let container_domain = oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS;
+    let containers = client
+        .session_mut()
+        .gated_snapshot(container_domain)
+        .map(|value| value.payload.clone());
     let target = wire::Target::Item {
         item: key,
         expected_revision: before,
@@ -369,7 +382,33 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if applied != wire::Reply::Applied(wire::UseDisposition::Committed) {
         return Err(format!("step=rotate observed={applied:?};needed=committed").into());
     }
-    let after = first_entry_with(&mut client, &key).await?;
+    let after_catalogue = catalogue(&mut client).await?;
+    let after = exact_chair(&after_catalogue, &key)?;
+    let mut expected_catalogue = before_catalogue;
+    for entry in &mut expected_catalogue.entries {
+        if identity(&entry.target).0 == key {
+            entry.target = wire::Target::Item {
+                item: key,
+                expected_revision: after,
+            };
+        }
+    }
+    if client.inventory() != inventory.as_ref()
+        || client
+            .session_mut()
+            .gated_snapshot(container_domain)
+            .map(|value| value.payload.as_slice())
+            != containers.as_deref()
+    {
+        return Err("step=rotate observed=collateral-inventory-change".into());
+    }
+    if expected_catalogue != after_catalogue {
+        return Err("step=rotate observed=collateral-catalogue-change".into());
+    }
+    let frames = client
+        .session_mut()
+        .take_qualification_capture()
+        .ok_or("G07 capture missing")?;
     if before.checked_add(1) != Some(after) || chair_definition(clients, &key).await? != CHAIR_AFTER
     {
         return Err(format!(
@@ -377,37 +416,63 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
-    let session = client.join_snapshot().game_session_id;
-    logout(&mut client).await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     drop(client);
     let mut fresh = connect_character(clients, 0xca, 0).await?;
     if fresh.join_snapshot().game_session_id == session {
         return Err("step=fresh observed=reused-session".into());
     }
     enter_house(&mut fresh, clients).await?;
-    let durable = first_entry_with(&mut fresh, &key).await?;
-    if durable != after || chair_definition(clients, &key).await? != CHAIR_AFTER {
+    let durable_catalogue = catalogue(&mut fresh).await?;
+    let durable = exact_chair(&durable_catalogue, &key)?;
+    if durable_catalogue != after_catalogue
+        || durable != after
+        || chair_definition(clients, &key).await? != CHAIR_AFTER
+    {
         return Err("step=fresh observed=chair-or-revision-not-durable".into());
     }
-    logout(&mut fresh).await?;
+    harness_support::asserted_logout(&mut fresh, clients.url).await?;
+    let capture = serde_json::json!({
+        "run": required("G07_RUN_ID")?,
+        "session": session.as_bytes(),
+        "first_command": commands,
+        "first_sequence": sequence,
+        "admission_frames": admission_frames,
+        "frames": frames,
+    });
+    let path = required("G07_CAPTURE")?;
+    let output = std::fs::File::create_new(&path)?;
+    serde_json::to_writer(output, &capture)?;
+    evidence(&format!("G07_CAPTURE path={path}"));
     evidence("G07_CHECK step=rotation before=2360 after=2361 relog=2361 status=PASS");
     Ok(())
 }
 
-/// Revision of the target with identity `key` in the current page-0 catalogue.
-async fn first_entry_with(client: &mut DevClientSession, key: &[u8]) -> TestResult<u64> {
+async fn catalogue(client: &mut DevClientSession) -> TestResult<wire::Catalogue> {
     match exchange(client, &wire::Request::Query(0)).await? {
-        wire::Reply::Catalogue(catalogue) => catalogue
-            .entries
-            .iter()
-            .map(|entry| identity(&entry.target))
-            .find(|(candidate, _)| candidate == key)
-            .map(|(_, revision)| revision)
-            .ok_or_else(|| "step=query observed=rotated-target-not-listed".into()),
-        wire::Reply::Applied(disposition) => {
-            Err(format!("step=query observed=applied:{disposition:?}").into())
-        }
+        wire::Reply::Catalogue(catalogue) if catalogue.page == 0 => Ok(catalogue),
+        reply => Err(format!("step=query observed={reply:?}").into()),
     }
+}
+
+fn exact_chair(catalogue: &wire::Catalogue, key: &[u8; 16]) -> TestResult<u64> {
+    let mut matches = catalogue
+        .entries
+        .iter()
+        .filter_map(|entry| match entry.target {
+            wire::Target::Item {
+                item,
+                expected_revision,
+            } if &item == key => Some(expected_revision),
+            _ => None,
+        });
+    let revision = matches
+        .next()
+        .ok_or("step=query observed=rotated-target-not-listed")?;
+    if matches.next().is_some() {
+        return Err("step=query observed=duplicate-chair".into());
+    }
+    Ok(revision)
 }
 
 #[cfg(test)]

@@ -201,6 +201,8 @@ impl<S: SessionStream> Session<S> {
             command_type,
             payload,
         })?;
+        #[cfg(feature = "test-support")]
+        self.record_qualification_frame(&frame)?;
         bounded(
             self.deadline,
             "ClientCommand write",

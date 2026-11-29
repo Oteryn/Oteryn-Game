@@ -246,7 +246,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                         39 | 49 | 57 | 134 => outbox.properties_result(&command, &result),
                         97 if command.kind == 113 && command.payload == [5] => outbox.premium_game_result(&command,&result),
                         97 | 149 => outbox.properties_result(&command, &result),
-                        59 | 86 | 99 => outbox.properties_result(&command, &result),
+                        59 | 86 | 99 | 445 => outbox.properties_result(&command, &result),
                         76 | 103 | 146 | 152 | 447 => outbox.properties_result(&command, &result),
                         117 => outbox.boss_encounter_result(&result),
                         151 => outbox.daily_boost_result(&result),

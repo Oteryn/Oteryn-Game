@@ -39,6 +39,8 @@ impl<S: SessionStream> Session<S> {
             });
         }
         let server_sequence = self.next_sequence(&envelope)?;
+        #[cfg(feature = "test-support")]
+        self.record_qualification_frame(&frame)?;
         Ok((message_type, server_sequence, envelope.payload().to_vec()))
     }
 
