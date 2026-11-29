@@ -597,10 +597,11 @@ fn is_read_request(command: wire::ClientCommandView<'_>, selected: &[u32]) -> bo
             Ok(wire::container_tree::ContainerViewIntent::Open { .. }
                 | wire::container_tree::ContainerViewIntent::Up { .. })
         ),
-        wire::depot::COMMAND_TYPE_DEPOT_INTENT => {
-            wire::depot::decode_depot_request(payload, selected)
-                .is_ok_and(|request| request.intent.action == wire::depot::DepotAction::Browse)
-        }
+        wire::depot::COMMAND_TYPE_DEPOT_INTENT => wire::depot::decode_depot_intent_at(
+            payload,
+            selected.contains(&wire::item_view::CAPABILITY_CONTAINER_MANUAL_SORT_V1),
+        )
+        .is_ok_and(|(intent, _)| intent.action == wire::depot::DepotAction::Browse),
         wire::timed_item::COMMAND_TYPE_TIMED_ITEM_INTENT => {
             wire::timed_item::decode_timed_item_intent(payload)
                 .is_ok_and(|intent| intent.action == wire::timed_item::TimedAction::Inspect)
