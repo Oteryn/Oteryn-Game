@@ -1009,6 +1009,7 @@ class CloudRunSummaryTests(unittest.TestCase):
             (True, 0, 1, None, 'FAIL cause=replay-not-run', False),
             (True, 0, 1, 'FAIL', 'FAIL cause=capture-digest-missing', False),
             (True, 0, 1, 'CAPTURED', 'FAIL cause=capture-digest-mismatch', False),
+            (True, 0, 1, 'CAPTURED', 'FAIL cause=capture-digest-mismatch', True),
             (True, 0, 1, 'CAPTURED', 'PASS', True),
             (True, 0, 1, 'PASS', 'FAIL cause=capture-digest-missing', False),
         ]
@@ -1039,7 +1040,8 @@ class CloudRunSummaryTests(unittest.TestCase):
                         b''.join(hashlib.sha256(path.read_bytes()).digest() for path in names)
                     ).hexdigest()
                     claim = f' evidence=run=test;capture_sha256={digest}' if kind == 'e2e_capture' else ''
-                    if server == 'CAPTURED' and verdict == 'FAIL cause=capture-digest-mismatch':
+                    digest_mismatch = verdict == 'FAIL cause=capture-digest-mismatch'
+                    if digest_mismatch and not called:
                         (captures / 's18-listener-relog.wire').write_bytes(b'current header\nstale relog')
                         (captures / 's18-listener-relog.json').write_bytes(b'matching stale envelopes')
                     log.write_text(
@@ -1052,7 +1054,9 @@ class CloudRunSummaryTests(unittest.TestCase):
                         'printf "%s\\n" "$E2E_ALL_CAPTURE_DIR" "$*" >> "${0}.calls"\n'
                         'echo "test tests::e2e_s18::e2e_s18_say_and_whisper_echo_replay ... ok"\n'
                         f'echo "test result: ok. {count} passed; 0 failed; 0 ignored"\n'
-                        f'exit {exit_code}\n'
+                        + ('printf edited > "$E2E_ALL_CAPTURE_DIR/s18-speaker.wire"\n'
+                           if digest_mismatch and called else '')
+                        + f'exit {exit_code}\n'
                     )
                     cargo.chmod(0o700)
                     result = subprocess.run(

@@ -143,6 +143,16 @@ def replay_targets():
     return targets
 
 
+def capture_digest(captures, names):
+    digest = hashlib.sha256()
+    try:
+        for name in sorted(names):
+            digest.update(hashlib.sha256((captures / name).read_bytes()).digest())
+    except OSError:
+        return None
+    return digest.hexdigest()
+
+
 def replay_cause(row, package, test, names, captures, server, log):
     # Some replays construct filenames from a prefix. Those replays check the
     # individual reads themselves, but still need at least one row-owned file.
@@ -153,6 +163,7 @@ def replay_cause(row, package, test, names, captures, server, log):
     if not package or not server:
         return "replay-not-run"
 
+    expected_digest = None
     if row == "S18":
         claims = re.findall(
             r"^SEAM_EVIDENCE e2e_capture scenario=S18\.client status=CAPTURED "
@@ -161,10 +172,8 @@ def replay_cause(row, package, test, names, captures, server, log):
         )
         if len(claims) != 1:
             return "capture-digest-missing"
-        digest = hashlib.sha256()
-        for name in sorted(names):
-            digest.update(hashlib.sha256((captures / name).read_bytes()).digest())
-        if digest.hexdigest() != claims[0]:
+        expected_digest = claims[0]
+        if capture_digest(captures, names) != expected_digest:
             return "capture-digest-mismatch"
 
     features = []
@@ -180,6 +189,8 @@ def replay_cause(row, package, test, names, captures, server, log):
     except OSError:
         return "replay-not-run"
     log.with_name(f"{log.stem}-{row}.replay.log").write_text(result.stdout)
+    if expected_digest is not None and capture_digest(captures, names) != expected_digest:
+        return "capture-digest-mismatch"
     if result.returncode:
         if re.search(r"^test result: FAILED\.", result.stdout, re.MULTILINE) and (
             "kind: NotFound" in result.stdout or "No such file or directory (os error 2)" in result.stdout
