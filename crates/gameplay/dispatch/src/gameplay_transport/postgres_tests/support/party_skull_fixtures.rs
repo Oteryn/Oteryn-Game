@@ -221,6 +221,7 @@ pub(super) async fn check_situation_replacement(
     admitted: &mut AdmittedSession,
     h: &Harness,
     characters: &[[u8; 16]; 2],
+    attacker: EntityRef,
 ) -> TestResult {
     let original = admitted.continuity.selected_capabilities;
     admitted.continuity.selected_capabilities =
@@ -230,6 +231,7 @@ pub(super) async fn check_situation_replacement(
     assert_eq!(legacy.len(), 1);
     assert!(legacy[0].incoming);
     assert_eq!(legacy[0].situation_id, None);
+    assert_eq!(legacy[0].attacker_placement, None);
 
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(owner.offered_capabilities(), &[6, 42, 134, 616])
@@ -238,6 +240,7 @@ pub(super) async fn check_situation_replacement(
     assert_eq!(extended.len(), 3);
     assert!(extended.iter().all(|edge| edge.incoming));
     assert!(extended[0].situation_id.is_some());
+    assert!(extended.iter().all(|edge| edge.attacker_placement.is_none()));
     assert_eq!(extended[0].situation_id, extended[1].situation_id);
     assert_ne!(extended[1].situation_id, extended[2].situation_id);
     // The same attacker, deadline, placement and direction were reinserted.
@@ -252,6 +255,13 @@ pub(super) async fn check_situation_replacement(
         remaining_ms: extended[2].remaining_ms,
         ..extended[0]
     });
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
+        &[6, 10, 42, 134, 486, 616, CAPABILITY_PVP_SITUATION_ATTACKER_V1],
+    ).ok_or("attributed PvP selection")?;
+    let attributed = observe_pvp(owner, admitted, &[], &h.pool).await?;
+    assert_eq!(attributed[0].situation_id, extended[2].situation_id);
+    assert_eq!(attributed[0].attacker_placement, Some(attacker.identity));
     admitted.continuity.selected_capabilities = original;
     Ok(())
 }
