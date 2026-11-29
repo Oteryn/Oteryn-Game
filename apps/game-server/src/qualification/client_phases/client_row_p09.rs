@@ -77,6 +77,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if tile(client.world_spatial().actor_position)? != refusal_position {
         return Err("actor moved between refusal and shrine use".into());
     }
+    // The shipped play loop queries Returner once when capability 182 initializes.
+    // Capture its real read so replay can start the ordinary play loop unmodified.
+    daily_command(&mut client, wire::returner::QUERY).await?;
     use oteryn_dev_client::client_runtime::daily_reward::send_frame;
     let (shrine_use, ready) = send_frame(client.session_mut(), &DailyRewardCommand::Query).await?;
     require_shrine_commit(shrine_use.as_ref())?;
