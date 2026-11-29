@@ -1,11 +1,30 @@
 use super::*;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
+use std::cell::Cell;
 
 use crate::foundation::{CommandId, CommandRef, ExactActorRef, MovementLocalPosition};
 
 use crate::gameplay_transport::kill_reward::{DrainOutcome, KillSink};
 
 use oteryn_protocol_oteryn::world_spatial::{StepDirection, encode_step_intent};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in super::super) enum Part {
+    FirstRound = 1,
+    SecondRound,
+    ThirdRound,
+    Finale,
+}
+
+thread_local! {
+    static CAMPAIGN_PART: Cell<Option<Part>> = const { Cell::new(None) };
+}
+
+pub(in super::super) fn run_part(part: Part) -> TestResult {
+    // The existing Grizzly scenario constructs and polls the fixture on this thread.
+    CAMPAIGN_PART.set(Some(part));
+    super::scenario(5)
+}
 
 pub(super) async fn exercise(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
@@ -15,6 +34,7 @@ pub(super) async fn exercise(
     authority: &ReconciledCharacterAuthority<'_, '_>,
     journal: &QuestLogContent,
 ) -> TestResult {
+    let part = CAMPAIGN_PART.take().ok_or("hunting campaign part")?;
     {
         let native = owner
             .active_generation
@@ -30,19 +50,28 @@ pub(super) async fn exercise(
         .await
         .map_err(|()| "campaign fence")?
         .ok_or("campaign fence")?;
-    assert!(owner.track_restored(
+    if part == Part::FirstRound {
+        assert!(owner.track_restored(
+            admitted.game_session_id,
+            actor,
+            &crate::gameplay_transport::last_position::AdmissionPosition::FirstLogin,
+            fence
+        ));
+        assert!(
+            owner
+                .final_last_position(admitted.game_session_id, actor)
+                .await
+                .is_some(),
+            "boss visit cleanup needs the normal last-position owner"
+        );
+    } else if !owner.track_restored(
         admitted.game_session_id,
         actor,
         &crate::gameplay_transport::last_position::AdmissionPosition::FirstLogin,
-        fence
-    ));
-    assert!(
-        owner
-            .final_last_position(admitted.game_session_id, actor)
-            .await
-            .is_some(),
-        "boss visit cleanup needs the normal last-position owner"
-    );
+        fence,
+    ) {
+        return Err("boss visit restoration failed".into());
+    }
     let origin = owner
         .runtime
         .lock()
@@ -57,7 +86,9 @@ pub(super) async fn exercise(
     .into_iter()
     .find(|(race, _)| race.key() == "oteryn:creature.bane_of_light")
     .ok_or("Bane of Light Bestiary entry")?;
-    assert_eq!(race.kill_thresholds(), [2, 3, 5]);
+    if part == Part::FirstRound {
+        assert_eq!(race.kill_thresholds(), [2, 3, 5]);
+    }
     hunt_with_decay(
         owner,
         admitted,
@@ -68,92 +99,115 @@ pub(super) async fn exercise(
         HunterRefresh::OncePerHunt,
     )
     .await?;
-    let permit: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM game_account_achievements WHERE achievement_key='oteryn:achievement/hunting_permit'",
-    ).fetch_one(&h.pool).await?;
-    assert_eq!(permit, 1);
+    if part == Part::FirstRound {
+        let permit: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_account_achievements WHERE achievement_key='oteryn:achievement/hunting_permit'",
+        ).fetch_one(&h.pool).await?;
+        assert_eq!(permit, 1);
 
-    let initial_experience = experience(h).await?;
-    say(owner, admitted, npc, &mut command, &["hi", "campaign"]).await?;
-    assert_eq!(experience(h).await?, initial_experience);
-    assert_eq!(campaign_receipts(h).await?, 0);
+        let initial_experience = experience(h).await?;
+        say(owner, admitted, npc, &mut command, &["hi", "campaign"]).await?;
+        assert_eq!(experience(h).await?, initial_experience);
+        assert_eq!(campaign_receipts(h).await?, 0);
+    }
 
-    // The chosen next-rank milestone cannot bypass the source ten-point gate.
-    // Complete all three allowed low-level repetitions to earn twelve points.
-    for repetition in 0..3 {
+    let round = match part {
+        Part::FirstRound => 0,
+        Part::SecondRound => 1,
+        Part::ThirdRound => 2,
+        Part::Finale => 3,
+    };
+    for repetition in 0..=round.min(2) {
+        let verify = repetition == round;
         for (task, name, boss) in [(1, "crocodiles", 1), (4, "carniphilas", 3)] {
             say(owner, admitted, npc, &mut command, &["hi", name, "yes"]).await?;
-            assert_eq!(
-                value(owner, authority, quest::QUEST_STORAGE_BASE + task).await?,
-                1
-            );
             let source = quest::task(u8::try_from(task)?).ok_or("native task")?;
-            assert_eq!(source.required, if task == 1 { 300 } else { 150 });
-            let hunt_xp = experience(h).await?;
-            hunt_with_decay(
-                owner,
-                admitted,
-                source.creatures[0].key.as_str(),
-                u32::try_from(source.required)?,
-                command,
-                Some(h),
-                HunterRefresh::OncePerHunt,
-            )
-            .await?;
-            assert_eq!(
-                value(owner, authority, quest::KILL_COUNTER_BASE + task).await?,
-                source.required
-            );
-            if task == 1 {
-                assert!(experience(h).await? > hunt_xp);
-                if repetition == 0 {
-                    let count: i64 = sqlx::query_scalar("SELECT kill_count FROM game_character_bestiary_progress WHERE character_id=encode($1,'hex')::uuid AND race_key=$2")
-                        .bind(id(41).as_slice()).bind(&source.creatures[0].key).fetch_one(&h.pool).await?;
-                    assert_eq!(count, source.required);
+            if verify {
+                assert_eq!(
+                    value(owner, authority, quest::QUEST_STORAGE_BASE + task).await?,
+                    1
+                );
+                assert_eq!(source.required, if task == 1 { 300 } else { 150 });
+                let hunt_xp = experience(h).await?;
+                hunt_with_decay(
+                    owner,
+                    admitted,
+                    source.creatures[0].key.as_str(),
+                    u32::try_from(source.required)?,
+                    command,
+                    Some(h),
+                    HunterRefresh::OncePerHunt,
+                )
+                .await?;
+                assert_eq!(
+                    value(owner, authority, quest::KILL_COUNTER_BASE + task).await?,
+                    source.required
+                );
+                if task == 1 {
+                    assert!(experience(h).await? > hunt_xp);
+                    if repetition == 0 {
+                        let count: i64 = sqlx::query_scalar("SELECT kill_count FROM game_character_bestiary_progress WHERE character_id=encode($1,'hex')::uuid AND race_key=$2")
+                            .bind(id(41).as_slice()).bind(&source.creatures[0].key).fetch_one(&h.pool).await?;
+                        assert_eq!(count, source.required);
+                    }
                 }
+                journal_count(owner, admitted, journal, &source.name, source.required).await?;
+                let before_xp = experience(h).await?;
+                say(owner, admitted, npc, &mut command, &["hi", "tasks"]).await?;
+                assert_eq!(
+                    experience(h).await? - before_xp,
+                    source.experience.ok_or("task XP")?
+                );
+                assert_eq!(
+                    value(owner, authority, quest::REPEAT_STORAGE_BASE + task).await?,
+                    i64::from(repetition + 1)
+                );
+                eprintln!(
+                    "HUNTING_CAMPAIGN task={task} repetition={} kills={}",
+                    repetition + 1,
+                    source.required
+                );
+            } else {
+                seed_prior_hunt(h, owner, admitted, task, repetition).await?;
+                say(owner, admitted, npc, &mut command, &["hi", "tasks"]).await?;
             }
-            journal_count(owner, admitted, journal, &source.name, source.required).await?;
-            let before_xp = experience(h).await?;
-            say(owner, admitted, npc, &mut command, &["hi", "tasks"]).await?;
-            assert_eq!(
-                experience(h).await? - before_xp,
-                source.experience.ok_or("task XP")?
-            );
-            assert_eq!(
-                value(owner, authority, quest::REPEAT_STORAGE_BASE + task).await?,
-                i64::from(repetition + 1)
-            );
-            eprintln!(
-                "HUNTING_CAMPAIGN task={task} repetition={} kills={}",
-                repetition + 1,
-                source.required
-            );
             if repetition == 0 {
-                defeat_boss(owner, admitted, h, authority, boss, &mut command).await?;
+                defeat_boss(owner, admitted, h, authority, boss, &mut command, verify).await?;
                 teleport(owner, admitted, origin).await?;
                 say(owner, admitted, npc, &mut command, &["hi", "report"]).await?;
-                assert_eq!(
-                    value(owner, authority, quest::boss(boss).ok_or("boss")?.storage).await?,
-                    3
-                );
+                if verify {
+                    assert_eq!(
+                        value(owner, authority, quest::boss(boss).ok_or("boss")?.storage).await?,
+                        3
+                    );
+                }
             }
         }
     }
-    assert_eq!(value(owner, authority, quest::POINTS_STORAGE).await?, 12);
-    say(owner, admitted, npc, &mut command, &["hi", "promotion"]).await?;
-    assert_eq!(value(owner, authority, quest::PROMOTION_STORAGE).await?, 0);
-    // Rank alone cannot replace the missing immutable victory/report evidence.
-    // An incomplete ordered campaign answers with its objectives, without a grant.
-    let early_xp = experience(h).await?;
-    say(owner, admitted, npc, &mut command, &["hi", "campaign"]).await?;
-    assert_eq!(experience(h).await?, early_xp);
-    assert_eq!(campaign_receipts(h).await?, 0);
-    let early_phase: i64 = sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2")
-        .bind(id(41).as_slice()).bind(quest::campaign::PHASE).fetch_one(&h.pool).await?;
-    assert_eq!(
-        early_phase, 7,
-        "a premature claim cannot advance chosen progress"
-    );
+    match part {
+        Part::FirstRound | Part::SecondRound => return Ok(()),
+        Part::ThirdRound => {
+            // The chosen next-rank milestone cannot bypass the source ten-point gate.
+            assert_eq!(value(owner, authority, quest::POINTS_STORAGE).await?, 12);
+            say(owner, admitted, npc, &mut command, &["hi", "promotion"]).await?;
+            assert_eq!(value(owner, authority, quest::PROMOTION_STORAGE).await?, 0);
+            // Rank alone cannot replace the missing immutable victory/report evidence.
+            // An incomplete ordered campaign answers with its objectives, without a grant.
+            let early_xp = experience(h).await?;
+            say(owner, admitted, npc, &mut command, &["hi", "campaign"]).await?;
+            assert_eq!(experience(h).await?, early_xp);
+            assert_eq!(campaign_receipts(h).await?, 0);
+            let early_phase: i64 = sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2")
+                .bind(id(41).as_slice()).bind(quest::campaign::PHASE).fetch_one(&h.pool).await?;
+            assert_eq!(
+                early_phase, 7,
+                "a premature claim cannot advance chosen progress"
+            );
+            return Ok(());
+        }
+        // Replay the promotion to reach phase 7 and earn the Huntsman achievement.
+        Part::Finale => say(owner, admitted, npc, &mut command, &["hi", "promotion"]).await?,
+    }
 
     // Level 130 is an external eligibility condition. Establish it with the
     // actual XP owner, never by changing a stored level or bypassing the guard.
@@ -182,7 +236,7 @@ pub(super) async fn exercise(
     let before_xp = experience(h).await?;
     say(owner, admitted, npc, &mut command, &["hi", "tasks"]).await?;
     assert_eq!(experience(h).await? - before_xp, 30_000);
-    defeat_boss(owner, admitted, h, authority, 19, &mut command).await?;
+    defeat_boss(owner, admitted, h, authority, 19, &mut command, true).await?;
     teleport(owner, admitted, origin).await?;
     say(owner, admitted, npc, &mut command, &["hi", "report"]).await?;
     assert_eq!(
@@ -274,6 +328,39 @@ pub(super) async fn exercise(
         receipts, 1,
         "fresh-command replay cannot mint currency twice"
     );
+    Ok(())
+}
+
+async fn seed_prior_hunt(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    task: u32,
+    repetition: i32,
+) -> TestResult {
+    // Seed the post-hunt state: 300 Crocodiles or 150 Carniphilas. In the first
+    // round their last deaths advance the chosen campaign to phase 2 or 5 and
+    // reset COUNT to 0. Repeat hunts leave the chosen campaign unchanged.
+    // Real completions and boss reports leave repeat counts 1/2/3 for both tasks,
+    // 4/8/12 points and phase 6 (7 after promotion). Snapper and Deathbine reach
+    // storage 3 in round one; the next round makes their portals available again.
+    let (kills, phase, occurrence) = if task == 1 { (300, 2, 0) } else { (150, 5, 1) };
+    let mut tracks = vec![(quest::storage_track(quest::KILL_COUNTER_BASE + task), kills)];
+    if repetition == 0 {
+        tracks.push((quest::campaign::PHASE.into(), phase));
+        tracks.push((quest::campaign::COUNT.into(), 0));
+    }
+    super::super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h,
+        owner,
+        admitted,
+        &tracks,
+        200 + u8::try_from(repetition)? * 2 + occurrence,
+    )
+    .await?;
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
     Ok(())
 }
 
@@ -595,9 +682,12 @@ async fn defeat_boss(
     authority: &ReconciledCharacterAuthority<'_, '_>,
     id: u8,
     command: &mut u64,
+    verify: bool,
 ) -> TestResult {
     let boss = quest::boss(id).ok_or("boss")?;
-    assert_eq!(value(owner, authority, boss.storage).await?, 1);
+    if verify {
+        assert_eq!(value(owner, authority, boss.storage).await?, 1);
+    }
     teleport(
         owner,
         admitted,
@@ -617,7 +707,9 @@ async fn defeat_boss(
         encode_step_intent(StepDirection::East),
     )
     .await?;
-    assert_eq!(value(owner, authority, boss.storage).await?, 2);
+    if verify {
+        assert_eq!(value(owner, authority, boss.storage).await?, 2);
+    }
     let target = {
         let runtime = owner.runtime.lock().await;
         runtime
@@ -632,15 +724,30 @@ async fn defeat_boss(
             .ok_or("spawned native boss")?
             .actor
     };
-    let before_xp = experience(h).await?;
+    let snapper_xp = if verify && id == 1 {
+        Some(experience(h).await?)
+    } else {
+        None
+    };
     lethal(owner, admitted, target, &boss.creature_key, *command, 1).await?;
-    if id == 1 {
+    if let Some(before_xp) = snapper_xp {
         assert!(experience(h).await? > before_xp);
-        assert!(owner.runtime.lock().await.visible_corpses().into_iter().any(|corpse| corpse.identity == target.corpse_identity() && corpse.item.production_key == "oteryn:item.tibia.i6046"));
+        assert!(
+            owner
+                .runtime
+                .lock()
+                .await
+                .visible_corpses()
+                .into_iter()
+                .any(|corpse| corpse.identity == target.corpse_identity()
+                    && corpse.item.production_key == "oteryn:item.tibia.i6046")
+        );
     }
-    assert_eq!(value(owner, authority, boss.kill_storage).await?, 1);
-    let visits: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_grizzly_boss_entries WHERE character_id=encode($1,'hex')::uuid").bind(super::id(41).as_slice()).fetch_one(&h.pool).await?;
-    assert!(visits > 0);
+    if verify {
+        assert_eq!(value(owner, authority, boss.kill_storage).await?, 1);
+        let visits: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_grizzly_boss_entries WHERE character_id=encode($1,'hex')::uuid").bind(super::id(41).as_slice()).fetch_one(&h.pool).await?;
+        assert!(visits > 0);
+    }
     // Finish this boss's decay separately from later accelerated hunts. Its
     // authored deadline can arrive during a long run of the campaign.
     let corpse = owner.runtime.lock().await.bound_corpse(target.corpse_identity());
