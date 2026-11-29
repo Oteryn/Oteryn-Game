@@ -151,7 +151,12 @@ pub(super) async fn enter_primal(client: &mut DevClientSession, world: &BundleWo
     if path.is_empty() {
         return Err("Primal challenger must walk onto the lever tile".into());
     }
-    walk(client, world, &path).await?;
+    for direction in path {
+        let origin = tile(client.world_spatial().actor_position)?;
+        let landing =
+            destination(world, origin, direction).ok_or("invalid planned W10 lever step")?;
+        harness_support::route_step(client, direction, landing).await?;
+    }
     evidence(&format!(
         "W10_CHECK step=3 status=PASS activity=lever-tile position={:?}",
         client.world_spatial().actor_position

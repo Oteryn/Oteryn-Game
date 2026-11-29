@@ -197,6 +197,54 @@ pub(super) fn route_occupant(
         .ok_or_else(|| "Blocked route tile has no visible occupant".into())
 }
 
+/// Execute a single planned movement with its exact typed reply and position.
+pub(super) async fn route_step(
+    client: &mut DevClientSession,
+    direction: oteryn_protocol_oteryn::world_spatial::StepDirection,
+    expected: super::TilePos,
+) -> TestResult<()> {
+    use oteryn_protocol_oteryn::world_spatial::StepDisposition;
+    let before = client.world_spatial().actor_position;
+    let outcome = client.step(direction).await?;
+    if outcome.disposition == StepDisposition::Blocked {
+        let occupants = client.world_entities().into_iter().flat_map(|entities| {
+            entities.iter().filter_map(|entity| {
+                (entity.entity.identity != *entities.own_identity()
+                    && super::tile(entity.position).ok() == Some(expected))
+                .then_some(entity.entity)
+            })
+        });
+        let occupant = route_occupant(client.world_spatial().actor_position == before, occupants);
+        super::evidence(&format!(
+            "ROUTE_REFUSAL step={direction:?} tile={expected:?} occupant={occupant:?} outcome={outcome:?}"
+        ));
+        return Err(
+            format!("planned step blocked at {expected:?}: {occupant:?} {outcome:?}").into(),
+        );
+    }
+    if outcome.status != CommandStatus::Accepted
+        || outcome.disposition != StepDisposition::Moved
+        || outcome
+            .world_spatial_delta
+            .as_ref()
+            .map(|delta| super::tile(delta.value.actor_position))
+            .transpose()?
+            != Some(expected)
+        || super::tile(client.world_spatial().actor_position)? != expected
+    {
+        return Err(
+            format!("planned step from {before:?} to {expected:?} failed: {outcome:?}").into(),
+        );
+    }
+    super::verdict::Harness::global().progress("walk");
+    if outcome.step_wait_ms != 0 {
+        client
+            .service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms)))
+            .await?;
+    }
+    Ok(())
+}
+
 /// A publication the row explicitly permits once in the logout tail.
 // Row migrations are separate from the shared harness lane.
 #[allow(dead_code)]
