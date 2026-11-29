@@ -220,8 +220,10 @@ pub(super) async fn trade(
         return Err(Box::new(NpcTradeStep::rejected()));
     }
     let wall_now = unix_ms_now();
-    let schedule_now = crate::world_clock::now_utc_ms()
-        .and_then(|now| i64::try_from(now).ok())
+    let schedule_now = admission
+        .states
+        .npc_conversations
+        .schedule_now()
         .unwrap_or(0);
     let (offer, coins, yasir_position) = {
         let runtime = admission.runtime.lock().await;

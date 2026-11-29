@@ -144,6 +144,8 @@ pub struct NpcConversations {
         std::sync::OnceLock<Vec<oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback>>,
     #[cfg(test)]
     fixture_offer_rows: std::sync::OnceLock<Vec<reward_callbacks::Offer>>,
+    #[cfg(test)]
+    pub(super) test_rashid_utc_ms: std::sync::atomic::AtomicI64,
 }
 
 #[cfg(test)]
@@ -154,6 +156,19 @@ pub use oteryn_gameplay_npc::npc_command::{NpcTradeOffer, NpcTradeRefusal};
 use oteryn_gameplay_economy::npc_trade::NPC_TRADE_QUANTITY_MAX as MAX_TRADE_QUANTITY;
 
 impl NpcConversations {
+    pub(super) fn schedule_now(&self) -> Option<i64> {
+        #[cfg(test)]
+        {
+            let fixed = self
+                .test_rashid_utc_ms
+                .load(std::sync::atomic::Ordering::Relaxed);
+            if fixed != 0 {
+                return Some(fixed);
+            }
+        }
+        crate::world_clock::now_utc_ms().and_then(|now| i64::try_from(now).ok())
+    }
+
     #[allow(
         dead_code,
         reason = "D1220: A2 NPC caller must retrieve the retained confirmed choice; preserve this authored port until D1173 integration."
