@@ -153,6 +153,14 @@ struct PaletteFacts {
     facts: EntryFacts,
     solid: bool,
     door: PaletteDoor,
+    door_predicates: DoorPredicates,
+}
+
+/// Registry-derived properties of an appearance. The placement supplies its action.
+#[derive(Debug, Clone, Copy, Default)]
+struct DoorPredicates {
+    level: bool,
+    quest: bool,
 }
 
 /// The per-placement facts that differ from the palette entry's.
@@ -527,27 +535,15 @@ impl BundleFacts {
                         &mut item.attrs,
                     );
                 }
-                let door = self
-                    .palette
-                    .get(item.palette as usize)
-                    .map_or(PaletteDoor::No, |entry| entry.door);
-                let required_level = self.palette.get(item.palette as usize).and_then(|entry| {
-                    super::door_registry::level_door_of(
-                        super::door_registry::closed_of(u32::from(entry.facts.appearance_id))
-                            .unwrap_or(u32::from(entry.facts.appearance_id)),
-                    )
-                    .and(item.attrs.action)
-                    .filter(|action| *action > 0)
-                    .map(|action| u32::from(action).saturating_sub(1000))
-                });
-                let required_storage = self.palette.get(item.palette as usize).and_then(|entry| {
-                    super::door_registry::quest_door_of(
-                        super::door_registry::closed_of(u32::from(entry.facts.appearance_id))
-                            .unwrap_or(u32::from(entry.facts.appearance_id)),
-                    )
-                    .and(item.attrs.action)
-                    .filter(|action| *action > 0)
-                });
+                let palette = self.palette.get(item.palette as usize);
+                let door = palette.map_or(PaletteDoor::No, |entry| entry.door);
+                let DoorPredicates { level, quest } =
+                    palette.map_or_else(DoorPredicates::default, |entry| entry.door_predicates);
+                let action = item.attrs.action.filter(|action| *action > 0);
+                let required_level = action
+                    .filter(|_| level)
+                    .map(|action| u32::from(action).saturating_sub(1000));
+                let required_storage = action.filter(|_| quest);
                 // Preserve the source House and door numbers before ordinary Channel door
                 // classification deliberately seals House doors.
                 if tile.house != 0
@@ -573,19 +569,7 @@ impl BundleFacts {
                 let quest_action = required_storage.is_some()
                     && item.attrs.unique.is_none()
                     && item.attrs.door.is_none();
-                let missing_predicate =
-                    self.palette
-                        .get(item.palette as usize)
-                        .is_some_and(|entry| {
-                            let appearance = super::door_registry::closed_of(u32::from(
-                                entry.facts.appearance_id,
-                            ))
-                            .unwrap_or(u32::from(entry.facts.appearance_id));
-                            (super::door_registry::level_door_of(appearance).is_some()
-                                && required_level.is_none())
-                                || (super::door_registry::quest_door_of(appearance).is_some()
-                                    && required_storage.is_none())
-                        });
+                let missing_predicate = (level || quest) && action.is_none();
                 let door = if dropped
                     || missing_predicate
                     || (bound(&item.attrs) && !key_action && !level_action && !quest_action)
@@ -1258,6 +1242,8 @@ fn palette_facts(
         });
         door = palette_door(&entry.key, item);
     }
+    let appearance = u32::from(facts.appearance_id);
+    let closed = super::door_registry::closed_of(appearance).unwrap_or(appearance);
     Ok(PaletteFacts {
         static_surface: static_surface.is_some(),
         family: entry.family,
@@ -1265,6 +1251,10 @@ fn palette_facts(
         facts,
         solid: solid || wall_blocks,
         door,
+        door_predicates: DoorPredicates {
+            level: super::door_registry::level_door_of(closed).is_some(),
+            quest: super::door_registry::quest_door_of(closed).is_some(),
+        },
     })
 }
 
@@ -1920,6 +1910,7 @@ mod tests {
                 facts: before,
                 solid: false,
                 door: PaletteDoor::No,
+                door_predicates: DoorPredicates::default(),
             });
             facts.placements.push((
                 key,
