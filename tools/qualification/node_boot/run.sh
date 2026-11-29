@@ -1665,8 +1665,9 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   ) | tee "${capture_log:-/dev/null}" || result=$?
   if [[ -n "$capture_dir" ]]; then
     local replay_log="$capture_dir/../$(basename "$capture_dir")-replay.log"
-    if (( result != 0 )); then
+    if (( result != 0 )) || grep -q '^SEAM_EVIDENCE e2e_all scenario=E07[.]client status=FAIL ' "$capture_log"; then
       printf 'SEAM_EVIDENCE e2e_all scenario=E07.client status=FAIL evidence=live_journey_failed capture=%s\n' "$capture_dir"
+      result=1
     else
       e07_replay "$capture_dir" "$capture_log" "$replay_log" || result=1
     fi

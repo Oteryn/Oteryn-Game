@@ -189,12 +189,14 @@ async fn ready(app: &App) -> Result<(), Error> {
         }
         Ok::<(), Error>(())
     })
-    .await?
+    .await
+    .map_err(|_| "E07 session driver did not publish Stash capability")?
 }
 
 async fn rendered(
     app: &mut App,
     delivered: &AtomicUsize,
+    name: &str,
     step: usize,
     row: Option<&str>,
     definition: NonZeroU32,
@@ -235,7 +237,16 @@ async fn rendered(
             tokio::task::yield_now().await;
         }
     })
-    .await?
+    .await
+    .map_err(|_| {
+        let panel = panel(app).ok();
+        let observed = delivered.load(Ordering::Acquire);
+        let mut query = app.world_mut().query::<&Text>();
+        let labels: Vec<_> = query.iter(app.world()).map(|text| &text.0).collect();
+        format!(
+            "E07 {name} projection mismatch: expected deliveries={step} row={row:?} carried={expected:?}, observed deliveries={observed} panel={panel:?} labels={labels:?}"
+        )
+    })?
 }
 
 async fn run() -> Result<(), Error> {
@@ -298,7 +309,7 @@ async fn run() -> Result<(), Error> {
     let label_stowed = format!("{key} ({revision}) × 2");
     let label_withdrawn = format!("{key} ({revision}) × 1");
     open_stash(&mut app)?;
-    rendered(&mut app, &delivered, 1, None, definition, 2).await?;
+    rendered(&mut app, &delivered, "open", 1, None, definition, 2).await?;
     let carried = panel(&app)?.carried;
     let slot = carried
         .iter()
@@ -312,7 +323,16 @@ async fn run() -> Result<(), Error> {
         1
     );
     click(&mut app, Kind::Stow(slot))?;
-    rendered(&mut app, &delivered, 2, Some(&label_stowed), definition, 0).await?;
+    rendered(
+        &mut app,
+        &delivered,
+        "stow",
+        2,
+        Some(&label_stowed),
+        definition,
+        0,
+    )
+    .await?;
     assert!(
         panel(&app)?
             .carried
@@ -320,12 +340,22 @@ async fn run() -> Result<(), Error> {
             .all(|item| item.item_definition_ref != definition)
     );
     click(&mut app, Kind::Refresh)?;
-    rendered(&mut app, &delivered, 3, Some(&label_stowed), definition, 0).await?;
+    rendered(
+        &mut app,
+        &delivered,
+        "refresh after stow",
+        3,
+        Some(&label_stowed),
+        definition,
+        0,
+    )
+    .await?;
     click(&mut app, Kind::Row(0))?;
     press(&mut app, KeyCode::Enter);
     rendered(
         &mut app,
         &delivered,
+        "withdraw",
         4,
         Some(&label_withdrawn),
         definition,
@@ -336,6 +366,7 @@ async fn run() -> Result<(), Error> {
     rendered(
         &mut app,
         &delivered,
+        "refresh after withdrawal",
         5,
         Some(&label_withdrawn),
         definition,
@@ -344,7 +375,9 @@ async fn run() -> Result<(), Error> {
     .await?;
     assert_eq!(panel(&app)?.rows[0].handle, withdrawn_row.handle);
     drop(app);
-    tokio::time::timeout(Duration::from_secs(5), task).await??;
+    tokio::time::timeout(Duration::from_secs(5), task)
+        .await
+        .map_err(|_| "E07 session driver did not stop after native host disposal")??;
 
     let (link, commands, outbox) = play_channel();
     let mut app = app_with_link(link)?;
@@ -363,6 +396,7 @@ async fn run() -> Result<(), Error> {
     rendered(
         &mut app,
         &delivered,
+        "relog",
         1,
         Some(&label_withdrawn),
         definition,
@@ -370,7 +404,9 @@ async fn run() -> Result<(), Error> {
     )
     .await?;
     drop(app);
-    tokio::time::timeout(Duration::from_secs(5), task).await??;
+    tokio::time::timeout(Duration::from_secs(5), task)
+        .await
+        .map_err(|_| "E07 session driver did not stop after native host disposal")??;
     Ok(())
 }
 
