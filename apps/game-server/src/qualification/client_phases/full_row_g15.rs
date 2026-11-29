@@ -640,9 +640,10 @@ async fn earn_loot(
     clients: &SeamClients<'_>,
     leg: std::num::NonZeroU32,
 ) -> TestResult {
+    use harness_support::{DamageKey, DamageValue, ServerDamageEvidence};
     use oteryn_dev_client::SessionEvent;
     use oteryn_protocol_oteryn::analyser::{AnalyserFact, AnalyserImpact};
-    use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
+    use oteryn_protocol_oteryn::attack::{AttackIntentDisposition, ChaseMode, FightModes};
     const CREATURE: &str = "oteryn:creature.cockroach";
     let session = uuid_text(a.join_snapshot().game_session_id.as_bytes());
     let answer = request_spawn(session, CREATURE.to_owned()).await?;
@@ -660,6 +661,17 @@ async fn earn_loot(
     }
     let entities = a.world_entities().ok_or("cockroach visibility missing")?;
     harness_support::exact_visible_actor(entities.iter(), target, "Cockroach")?;
+    let modes = FightModes {
+        chase: ChaseMode::Chase,
+        ..FightModes::DEFAULT
+    };
+    let mode_result = a.session_mut().set_fight_modes(&modes).await?;
+    if mode_result.status != CommandStatus::Accepted
+        || mode_result.disposition != AttackIntentDisposition::Ok
+    {
+        return Err(format!("cockroach chase mode refused: {mode_result:?}").into());
+    }
+    check_quiet_events(a)?;
     let outcome = a.session_mut().attack_target(Some(&target)).await?;
     if outcome.status != CommandStatus::Accepted
         || outcome.disposition != AttackIntentDisposition::Ok
@@ -672,15 +684,26 @@ async fn earn_loot(
     let mut kills = 0;
     let mut loot = 0;
     let mut damage = 0;
-    while kills == 0 || loot == 0 || damage == 0 || seen(a, target) {
+    let mut engaged = false;
+    let mut hit = None;
+    while !engaged || hit.is_none() || kills == 0 || loot == 0 || damage == 0 || seen(a, target) {
         if tokio::time::Instant::now() >= deadline {
             return Err(format!(
-                "step=cockroach target={target:?} kills={kills} loot={loot} damage={damage}"
+                "step=cockroach target={target:?} kills={kills} loot={loot} damage={damage} engaged={engaged} hit={hit:?}"
             )
             .into());
         }
         for event in a.take_events() {
             let (sequence, facts) = match event {
+                SessionEvent::ActorCombatState(delta) => {
+                    if delta.server_sequence > outcome.result_server_sequence
+                        && delta.value.target == Some(target)
+                        && delta.value.modes == modes
+                    {
+                        engaged = true;
+                    }
+                    continue;
+                }
                 SessionEvent::AnalyserFacts(delta) => (delta.server_sequence, delta.value),
                 SessionEvent::AnalyserAttributedFacts(delta) => (
                     delta.server_sequence,
@@ -709,9 +732,17 @@ async fn earn_loot(
                         loot = 1;
                     }
                     AnalyserFact::Impact(AnalyserImpact::Damage { value, .. })
-                        if damage == 0 && value.get() == 1 =>
+                        if engaged && hit.is_none() =>
                     {
-                        damage = 1;
+                        damage = value.get();
+                        hit = Some(ServerDamageEvidence {
+                            key: DamageKey {
+                                target,
+                                command_id: outcome.command_id,
+                                server_sequence: sequence,
+                            },
+                            value: DamageValue::Hit(u64::from(damage)),
+                        });
                     }
                     other => {
                         return Err(format!(
@@ -724,6 +755,17 @@ async fn earn_loot(
         }
         a.service_liveness(Duration::from_millis(50)).await?;
     }
+    let hit = hit.ok_or("missing cockroach analyser damage frame")?;
+    // Global Cockroach has one HP. The live analyser impact supplies the hit.
+    harness_support::server_damage_oracle(
+        DamageKey {
+            target,
+            command_id: outcome.command_id,
+            server_sequence: hit.key.server_sequence,
+        },
+        DamageValue::Hit(1),
+        &[hit],
+    )?;
     let death = committed_hunt_death(
         a,
         clients,
