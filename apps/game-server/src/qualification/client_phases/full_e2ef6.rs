@@ -2049,10 +2049,28 @@ async fn walk_item_loss(
     path: &[StepDirection],
 ) -> TestResult {
     let mut position = tile(client.world_spatial().actor_position)?;
+    let before_walk = client.last_server_sequence();
     for &direction in path {
         position = destination(world, position, direction)
             .ok_or("C20b.full planned route has no destination")?;
         harness_support::route_step(client, direction, position).await?;
+        for event in client.take_events() {
+            let custody_sequence = match &event {
+                SessionEvent::Inventory(delta) => Some(delta.server_sequence),
+                SessionEvent::ContainerViews(delta) => Some(delta.server_sequence),
+                SessionEvent::OpenContainer(delta) => Some(delta.server_sequence),
+                SessionEvent::AchievementEarned(delta) => Some(delta.server_sequence),
+                SessionEvent::ActivityScope(delta) => Some(delta.server_sequence),
+                _ => None,
+            };
+            if custody_sequence.is_some_and(|sequence| sequence > before_walk) {
+                return Err(format!("C20b.full unexpected route publication: {event:?}").into());
+            }
+        }
+        let duplicates = client.take_duplicate_outcomes();
+        if !duplicates.is_empty() {
+            return Err(format!("C20b.full duplicate route outcomes: {duplicates:?}").into());
+        }
     }
     Ok(())
 }
