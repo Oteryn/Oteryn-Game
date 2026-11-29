@@ -93,7 +93,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     // https://tibia.fandom.com/wiki/Glooth_Glider and the seven linked item pages.
     const ITEM: u32 = 21897;
     const INGREDIENT_IDS: [u32; 7] = [ITEM, 21898, 21899, 21901, 21902, 21905, 21906];
-    const GRANT: &str = "oteryn:content.mount.glooth_glider";
+    const GRANT: &str = "oteryn:item-grant.mount.71";
     character_prep::declare_seeded(
         "G08",
         "one of each authored Glooth Glider construction ingredient",
