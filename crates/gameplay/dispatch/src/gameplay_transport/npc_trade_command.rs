@@ -21,6 +21,7 @@ use super::npc_command::NpcTradeRefusal;
 use crate::content::ActiveGeneration;
 use crate::content::item_ref::ITEM_FAMILY;
 use crate::domain::currency::{COIN_DEFINITION_FAMILY, Coin};
+use crate::durability::DurabilityError;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::ItemTransferError;
 use crate::durability::npc_trade::{
@@ -152,6 +153,34 @@ pub(super) enum Mode {
     SellAll { include_equipped: bool },
 }
 
+async fn read_trade_state<T, E>(
+    budget: &super::AdmissionRetryBudget<'_>,
+    command_id: u64,
+    stage: &'static str,
+    unavailable: impl Fn(&E) -> Option<&DurabilityError>,
+    mut read: impl AsyncFnMut() -> Result<T, E>,
+) -> Result<T, E> {
+    loop {
+        let result = read().await;
+        let Some(error) = result.as_ref().err().and_then(&unavailable) else {
+            return result;
+        };
+        let retry = matches!(error, DurabilityError::RootUnavailable)
+            && budget
+                .retries_unavailable(super::AdmissionRefusal::Unavailable)
+                .await;
+        let state = if retry { "retry" } else { "unavailable" };
+        super::operator_event(&format!(
+            "event=npc_trade_holder state={state} stage={stage} command_id={command_id} error={error:?} source={}:{}",
+            file!(),
+            line!(),
+        ));
+        if !retry {
+            return result;
+        }
+    }
+}
+
 /// One trade command: command 8 (`sell_all` false) or an NPC-TRADE-SELLALL-1 sell-all of a count-1
 /// SELL offer (`intent.quantity` 1). `Ok` carries what a sell-all sold; `Err` is the step of a
 /// command that committed nothing now or by replay.
@@ -180,15 +209,28 @@ pub(super) async fn trade(
     };
     let command_ref = CommandRef::new(session, command_id);
     let occurrence = occurrence(session, command.command_id, intent.npc_actor);
-    match admission
-        .root
-        .read_npc_trade(
-            admission.character,
-            fence.character_id,
-            command_ref,
-            occurrence,
-        )
-        .await
+    let budget = super::AdmissionRetryBudget::for_command(admission.root);
+    match read_trade_state(
+        &budget,
+        command.command_id,
+        "receipt",
+        |error| match error {
+            NpcTradeError::Unavailable(error) => Some(error),
+            _ => None,
+        },
+        async || {
+            admission
+                .root
+                .read_npc_trade(
+                    admission.character,
+                    fence.character_id,
+                    command_ref,
+                    occurrence,
+                )
+                .await
+        },
+    )
+    .await
     {
         Ok(Some(receipt)) if answers(&receipt, &intent, mode) => {
             if receipt.npc_key == crate::durability::quest_state::carlos_trade::NPC {
@@ -391,10 +433,22 @@ pub(super) async fn trade(
             return Err(Box::new(NpcTradeStep::rejected()));
         }
     }
-    let backpack = match admission
-        .root
-        .read_character_backpack(admission.character, fence.character_id)
-        .await
+    let backpack = match read_trade_state(
+        &budget,
+        command.command_id,
+        "backpack",
+        |error| match error {
+            ItemTransferError::Unavailable(error) => Some(error),
+            _ => None,
+        },
+        async || {
+            admission
+                .root
+                .read_character_backpack(admission.character, fence.character_id)
+                .await
+        },
+    )
+    .await
     {
         Ok(Some(current)) => match generation_item_facts(native, &current.backpack.definition) {
             Ok(facts) => facts,
@@ -527,6 +581,14 @@ pub(super) async fn trade(
             .commit_npc_trade(admission.character, admission.holder, fence, request)
             .await
     };
+    if let Err(NpcTradeError::Unavailable(error)) = &result {
+        super::operator_event(&format!(
+            "event=npc_trade_holder state=unavailable stage=commit command_id={} error={error:?} source={}:{}",
+            command.command_id,
+            file!(),
+            line!(),
+        ));
+    }
     let outcome = step_of(result);
     if carlos_sale && outcome.is_ok() {
         drop(permit);

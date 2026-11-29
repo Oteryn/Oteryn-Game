@@ -19,10 +19,14 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         // NPC-TRADE-2: a malformed intent is REJECTED. A committed trade answers OK and the
         // inventory delta (domain 9) follows when the session shows items; an unknown outcome
         // ends the connection before the CommandId is sequenced, so the resend replays.
-        let options = admitted.continuity.selected_capabilities.contains(
-            oteryn_protocol_oteryn::npc_shop::CAPABILITY_NPC_SHOP_OPTIONS_V1,
-        );
-        let step = match oteryn_protocol_oteryn::npc_service::decode_npc_trade_intent_for(command.payload, options) {
+        let options = admitted
+            .continuity
+            .selected_capabilities
+            .contains(oteryn_protocol_oteryn::npc_shop::CAPABILITY_NPC_SHOP_OPTIONS_V1);
+        let step = match oteryn_protocol_oteryn::npc_service::decode_npc_trade_intent_for(
+            command.payload,
+            options,
+        ) {
             Ok((intent, _))
                 if intent.quantity > 100
                     && !admitted.continuity.selected_capabilities.contains(501) =>
@@ -53,14 +57,29 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             NpcTradeStep::Traded => {
                 let mut deltas = Vec::new();
                 if let Some(view) = item_view.as_mut() {
-                    let inventory = item_move::observe_inventory(
+                    let Some(inventory) = item_move::observe_inventory(
                         authority,
                         actor,
                         admitted.game_session_id,
                         view,
                     )
-                    .await?;
+                    .await
+                    else {
+                        transport::operator_event(&format!(
+                            "event=npc_trade_publish state=unavailable stage=inventory command_id={} source={}:{}",
+                            command.command_id,
+                            file!(),
+                            line!(),
+                        ));
+                        return None;
+                    };
                     let Ok(delta) = view.inventory_committed(inventory) else {
+                        transport::operator_event(&format!(
+                            "event=npc_trade_publish state=unavailable stage=delta command_id={} source={}:{}",
+                            command.command_id,
+                            file!(),
+                            line!(),
+                        ));
                         return None;
                     };
                     admitted.continuity.item_view = view.continuity();
