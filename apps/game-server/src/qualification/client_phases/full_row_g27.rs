@@ -199,10 +199,24 @@ async fn friends(
     let (_, displayed) = send_with_refresh(&mut exchange, &command, |state, request| {
         Box::pin(async move {
             let (client, first, operation, evidence_step) = state;
+            let session = client.join_snapshot().game_session_id;
+            let clock = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+            let sent_ms = clock()?.as_millis();
+            let started = std::time::Instant::now();
+            let refresh = first.is_some();
+            let step = evidence_step.unwrap_or("uncaptured");
+            evidence(&format!(
+                "row=G27.full event=vip_send session={session:?} step={step} operation={operation:?} refresh={refresh} sent_ms={sent_ms}"
+            ));
             let response = client
                 .session_mut()
                 .gated_command(vip::CAPABILITY_VIP_V1, request.kind, &request.payload)
                 .await?;
+            let reply_ms = clock()?.as_millis();
+            evidence(&format!(
+                "row=G27.full event=vip_reply session={session:?} step={step} operation={operation:?} refresh={refresh} command_id={} server_sequence={} sent_ms={sent_ms} reply_ms={reply_ms} elapsed_ms={}",
+                response.command_id, response.server_sequence, started.elapsed().as_millis()
+            ));
             if response.status != CommandStatus::Accepted {
                 return Err(format!(
                     "step=vip-{operation:?} observed=status:{:?}",

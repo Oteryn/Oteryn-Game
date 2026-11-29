@@ -516,6 +516,15 @@ cleanup() {
       [[ -z "${REUSE_STATE:-}" ]] || rm -f -- "$REUSE_STATE"
     fi
   fi
+  if [[ "${OTERYN_G27_PREMIUM_FIXTURE:-0}" == 1 ]]; then
+    awk '/event=vip_premium_gate_refused / {
+      printf "event=vip_premium_gate_refused"
+      for (i=1;i<=NF;i++)
+        if ($i ~ /^(ts|trace|session|command_id|operation|premium_state|snapshot_age_ms|pull_error)=[a-zA-Z0-9_-]+$/)
+          printf " %s", $i
+      printf "\n"
+    }' "$node_log" "$WORK/pvp-node.log" 2>/dev/null || true
+  fi
   if [[ $rc != 0 && -n "${NODE_BOOT_FAILURE_LOG_DIR:-}" ]]; then
     mkdir -p "$NODE_BOOT_FAILURE_LOG_DIR"
     if [[ -f "$failed_node_log" ]]; then
