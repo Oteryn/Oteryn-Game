@@ -120,7 +120,7 @@ fn gate(map: &BundleMap, at: MovementLocalPosition) -> Option<Gate> {
 }
 
 fn fury_admitted(premium: bool, promoted: bool, level: u32) -> bool {
-    premium && promoted && level >= 61
+    premium && promoted && level >= 60
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -238,7 +238,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if selected == Gate::FuryEntry && destination == origin.position() {
             self.states.chat.push_quest_feedback(
                 session,
-                "Only Premium promoted players of level 61 or higher are able to enter this portal.",
+                "Only Premium promoted players of level 60 or higher are able to enter this portal.",
             );
         }
         snapshot

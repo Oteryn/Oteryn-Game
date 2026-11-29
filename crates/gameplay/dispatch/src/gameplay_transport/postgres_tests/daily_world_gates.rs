@@ -1,5 +1,5 @@
 //! W05b selected native attributes reach the production step event and sealed movement owner.
-use super::daily_world_gates_fixtures::scenario;
+use super::daily_world_gates_fixtures::{scenario, scenario_at_level};
 
 use super::TestResult;
 
@@ -92,19 +92,17 @@ fn fury_gate_entry_postgres_boundary() -> TestResult {
         return Ok(());
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("fury-gate-entry-boundary", || {
-        // The qualified fixture supplies Premium, promotion and level 60.
-        scenario(
-            Some(9710),
-            None,
-            "fury_gates/thais",
-            true,
-            MovementLocalPosition {
-                x: 100,
-                y: 100,
-                floor: 7,
-            },
-            true,
-        )
+        for (level, x, y, floor) in [(60, 33290, 31786, 13), (59, 100, 100, 7)] {
+            scenario_at_level(
+                Some(9710),
+                None,
+                "fury_gates/thais",
+                true,
+                MovementLocalPosition { x, y, floor },
+                Some(level),
+            )?;
+        }
+        Ok(())
     })
 }
 
