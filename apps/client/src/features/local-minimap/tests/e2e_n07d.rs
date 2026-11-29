@@ -702,11 +702,10 @@ async fn verify(
     );
     let [marker_x, marker_y] = oteryn_client_ui::minimap::view()?.tile_to_screen(marker_tile);
     let stride = (oteryn_client_ui::minimap::COLUMNS * oteryn_client_ui::minimap::TILE_PX) as usize;
-    assert_eq!(
-        pixels[49 * stride + 61],
-        [255, 255, 255, 255],
-        "N07d white player crosshair on town terrain"
-    );
+    let ground = remembered
+        .get(&(destination.floor, destination.x, destination.y))
+        .ok_or("N07d missing terrain beneath the actor")?;
+    assert_player_crosshair(&pixels, [255, 255, 255, 255], palette_rgba(*ground))?;
     assert_eq!(
         pixels[(marker_y as usize + 2) * stride + marker_x as usize + 2],
         palette_rgba(180),
@@ -1336,6 +1335,32 @@ fn replay_fixture_view(root: std::path::PathBuf) -> Result<crate::play::PlayView
 }
 
 #[cfg(bevy_shell)]
+fn assert_player_crosshair(
+    pixels: &[[u8; 4]],
+    crosshair: [u8; 4],
+    ground: [u8; 4],
+) -> Result<(), Error> {
+    use oteryn_client_ui::minimap::{COLUMNS, TILE_PX, view};
+    let [left, top] = view()?.tile_to_screen(oteryn_renderer::TileCoord::new(15, 12));
+    let stride = (COLUMNS * TILE_PX) as usize;
+    for y in 0..4 {
+        for x in 0..4 {
+            let expected = if matches!(x, 1 | 2) || matches!(y, 1 | 2) {
+                crosshair
+            } else {
+                ground
+            };
+            assert_eq!(
+                pixels[(top as usize + y) * stride + left as usize + x],
+                expected,
+                "N07d crosshair pixel at tile offset ({x}, {y})"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[cfg(bevy_shell)]
 #[test]
 fn n07d_crosshair_uses_white_on_land_and_black_on_snow() -> Result<(), Error> {
     let root = tempfile::tempdir()?;
@@ -1343,14 +1368,10 @@ fn n07d_crosshair_uses_white_on_land_and_black_on_snow() -> Result<(), Error> {
     let cache = view.minimap.clone();
     let mut host = crate::bevy_shell::N07dHost::new(true)?;
     host.admit(view, crate::play::play_channel().0);
-    let stride = (oteryn_client_ui::minimap::COLUMNS * oteryn_client_ui::minimap::TILE_PX) as usize;
     for (ground, expected) in [(180, [255, 255, 255, 255]), (179, [0, 0, 0, 255])] {
         super::lock(&cache).cells.insert((7, 100, 200), ground);
         host.view_mut()?.rebuild()?;
-        let pixels = host.minimap_pixels()?;
-        assert_eq!(pixels[49 * stride + 60], expected);
-        assert_eq!(pixels[48 * stride + 61], expected);
-        assert_eq!(pixels[48 * stride + 60], palette_rgba(ground));
+        assert_player_crosshair(&host.minimap_pixels()?, expected, palette_rgba(ground))?;
     }
     Ok(())
 }
