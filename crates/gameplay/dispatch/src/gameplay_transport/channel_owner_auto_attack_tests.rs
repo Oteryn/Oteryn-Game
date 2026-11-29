@@ -129,6 +129,80 @@ fn helmet_momentum_shortens_eligible_cooldowns_only_on_an_in_fight_owner_tick() 
     assert_eq!(cooldowns.spell_ready_at("fixture:spell"), Some(shortened));
 }
 
+#[test]
+fn helmet_momentum_owner_tick_includes_the_active_wheel_gem() -> Result<(), &'static str> {
+    use crate::gameplay_transport::actor_spell::ChannelSpellStates;
+    use oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence;
+    use oteryn_gameplay_progression::wheel_effects::WheelRuntimeEffects;
+    use oteryn_simulation_determinism::deterministic_decision_u64;
+
+    let mut owner = owner();
+    let (actor, session) = (owner.player, owner.session);
+    let mut states = ChannelSpellStates::default();
+    states
+        .initialize(
+            &owner.runtime,
+            actor,
+            session,
+            crate::spell::cast::CharacterCastFacts {
+                level: 500,
+                ..super::super::actor_spell::tests::FACTS
+            },
+            (0, 0),
+            at(T0),
+        )
+        .ok_or("caster initialization")?;
+
+    let root =
+        GameplayDecisionRoot::from_bytes(owner.runtime.content_pin().server_artifact_digest());
+    let occurrence = DecisionOccurrenceId::from_bytes(actor.placement_identity());
+    let interval = (T0 / 2_000_000..100_000)
+        .find(|&interval| {
+            deterministic_decision_u64(&root, occurrence, "tier_momentum", interval)
+                .is_ok_and(|roll| roll % 10_000 == 420)
+        })
+        .ok_or("420 roll in fixture")?;
+    let now = at(interval * 2_000_000);
+    let deadline = at(now.get() + 5_000_000);
+    let state = states
+        .get_mut(&owner.runtime, actor, session)
+        .ok_or("caster")?;
+    state.install_equipped_offence(EquippedOffence {
+        helmet_tier: 2,
+        ..EquippedOffence::default()
+    });
+    state
+        .apply_owner_promotion_transition(true, true, Some(deadline.get()))
+        .map_err(|_| "promoted premium caster")?;
+    let mut wheel = WheelRuntimeEffects::default();
+    wheel
+        .sockets
+        .gem_values_milli
+        .insert(("momentum_chance".into(), String::new()), 330);
+    state.install_wheel_effects(wheel);
+    state
+        .cooldowns
+        .spells
+        .insert("fixture:spell".into(), deadline);
+    super::super::pvp_live::lock_mut(&mut states, actor, session).on_pvp_hit(now);
+
+    states.tick_in_environment(
+        &mut owner.runtime,
+        owner.room.movement_cells(),
+        actor,
+        session,
+        now,
+    );
+    let state = states
+        .get(&owner.runtime, actor, session)
+        .ok_or("caster after tick")?;
+    assert_eq!(
+        state.cooldowns.spell_ready_at("fixture:spell"),
+        Some(at(now.get() + 3_000_000))
+    );
+    Ok(())
+}
+
 fn rat_policy(digest: [u8; 32]) -> CompiledCreaturePolicies {
     CompiledCreaturePolicies::from_active_artifact(
         digest,

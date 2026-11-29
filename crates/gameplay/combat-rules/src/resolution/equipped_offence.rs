@@ -118,11 +118,15 @@ impl EquippedOffence {
             .saturating_add(u32::try_from((u64::from(damage) * 60 + 50) / 100).unwrap_or(u32::MAX))
     }
 
-    /// Crystal player.cpp:10424-10443 applies worn boots' amplification to Momentum.
+    /// Crystal player.cpp:10424-10443 adds Wheel thousandths of a percentage point
+    /// after amplifying the helmet chance with worn boots.
     #[must_use]
-    pub fn helmet_momentum_succeeds(&self, roll: u64) -> bool {
-        roll.saturating_mul(10_000)
-            < helmet_momentum_bps(self.helmet_tier) * (10_000 + self.tier_amplification_bps())
+    pub fn helmet_momentum_succeeds(&self, roll: u64, wheel_momentum_milli: u64) -> bool {
+        let amplified =
+            helmet_momentum_bps(self.helmet_tier) * (10_000 + self.tier_amplification_bps());
+        self.helmet_tier != 0
+            && roll.saturating_mul(10_000)
+                < amplified.saturating_add(wheel_momentum_milli.saturating_mul(1_000))
     }
 
     fn tier_amplification_bps(&self) -> u64 {
@@ -227,13 +231,17 @@ mod tests {
             ..EquippedOffence::default()
         };
         assert_eq!(helmet_momentum_bps(2), 405);
-        assert!(offence.helmet_momentum_succeeds(404));
-        assert!(!offence.helmet_momentum_succeeds(405));
+        assert!(offence.helmet_momentum_succeeds(404, 0));
+        assert!(!offence.helmet_momentum_succeeds(405, 0));
         offence.boots_tier = 1;
-        assert!(offence.helmet_momentum_succeeds(415));
-        assert!(!offence.helmet_momentum_succeeds(416));
+        assert!(offence.helmet_momentum_succeeds(415, 0));
+        assert!(!offence.helmet_momentum_succeeds(416, 0));
+        offence.boots_tier = 2;
+        assert!(offence.helmet_momentum_succeeds(459, 330));
+        assert!(!offence.helmet_momentum_succeeds(460, 330));
         offence.helmet_tier = 0;
-        assert!(!offence.helmet_momentum_succeeds(0));
+        assert!(!offence.helmet_momentum_succeeds(0, 0));
+        assert!(!offence.helmet_momentum_succeeds(0, 330));
     }
 
     #[test]

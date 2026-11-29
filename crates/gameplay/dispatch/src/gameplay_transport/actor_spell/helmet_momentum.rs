@@ -37,10 +37,15 @@ impl ChannelSpellStates {
             return None;
         }
         runtime.owner_fence().ok()?;
-        let offence = self.get_mut(runtime, actor, session)?.equipped_offence();
+        let state = self.get(runtime, actor, session)?;
+        let offence = state.equipped_offence();
         if offence.helmet_tier == 0 {
             return None;
         }
+        let wheel_momentum_milli = state
+            .wheel_effects_at(now.get())
+            .and_then(|wheel| u64::try_from(wheel.gem_value_milli("momentum_chance", "")).ok())
+            .unwrap_or_default();
 
         // Crystal checks the even-second phase of each interval.
         if now.get() % ROLL_INTERVAL_US >= ROLL_INTERVAL_US / 2 {
@@ -60,7 +65,7 @@ impl ChannelSpellStates {
         let occurrence = DecisionOccurrenceId::from_bytes(identity);
         let roll =
             deterministic_decision_u64(&root, occurrence, "tier_momentum", interval).ok()? % 10_000;
-        if !offence.helmet_momentum_succeeds(roll) {
+        if !offence.helmet_momentum_succeeds(roll, wheel_momentum_milli) {
             return None;
         }
 
