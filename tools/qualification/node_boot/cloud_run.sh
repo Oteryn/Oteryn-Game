@@ -41,7 +41,7 @@ summarize() {
 
   rows=$(awk '
     $1 == "SEAM_EVIDENCE" && $2 == "e2e_all" &&
-      $3 ~ /^scenario=([[:alnum:]_.-]+\.full|P13\.client)$/ && $4 ~ /^status=(PASS|FAIL)$/ {
+      $3 ~ /^scenario=[[:alnum:]_.-]+\.full$/ && $4 ~ /^status=(PASS|FAIL)$/ {
       row = $3
       sub(/^scenario=/, "", row)
       sub(/\.full$/, "", row)
@@ -55,9 +55,33 @@ summarize() {
       if (tolower(reason) ~ /password|postgres:\/\/|postgresql:\/\/|secret|token|key=/) reason = ""
       gsub(/\|/, "_", reason)
       printf "%s|%s|%s\n", row, verdict, reason
+    }
+    $1 == "SEAM_EVIDENCE" && $3 ~ /^scenario=[[:alnum:]_.-]+\.client$/ {
+      row = substr($3, 10)
+      if (($2 == "e2e_all" || $2 == "e2e_server" || $2 == "e2e_capture") &&
+          $4 ~ /^status=/ && !(row in seen)) {
+        seen[row] = 1
+        order[++total] = row
+      }
+      if ($2 == "e2e_all" && $4 ~ /^status=(PASS|FAIL)$/ && $5 ~ /^seconds=/ &&
+          $6 ~ /^evidence=replay:[[:alnum:]_]+$/) {
+        count[row]++
+        status[row] = substr($4, 8)
+        client_reason[row] = ($7 ~ /^cause=(capture-missing|capture-stale|replay-not-run|replay-failed|server-failed)$/ ? substr($7, 7) : "")
+      }
+    }
+    END {
+      for (i = 1; i <= total; i++) {
+        row = order[i]
+        if (count[row] == 1) printf "%s|%s|%s\n", row, status[row], client_reason[row]
+        else printf "%s|FAIL|replay-not-run\n", row
+      }
     }' < "$log") || return 1
 
   grep -aE '^NODE_BOOT_PORTS ([A-Z_]+=[0-9]+ ?)+$' "$log" | sort -u || true
+  if [[ "$result" == NODE_BOOT_PASS ]] && grep -qE '^[^|]+\.client\|FAIL\|' <<< "$rows"; then
+    result=NODE_BOOT_FAIL
+  fi
   printf 'CLOUD_RUN group=%s result=%s seconds=%s\nROWS-BEGIN\n' "$group" "$result" "$seconds"
   [[ -z "$rows" ]] || printf '%s\n' "$rows"
   printf 'ROWS-END\n'
@@ -66,33 +90,6 @@ summarize() {
     grep -aFw -- "$row" "$log" | grep -Ei 'GAP|Error|refus|DIAG' \
       | grep -vEi 'password|postgres://|postgresql://|secret|token|key=' | head -n 6
   done < <(awk -F '|' '$2 == "FAIL" && !seen[$1]++ { print $1 }' <<< "$rows")
-}
-
-selected_loyalty_replay() {
-  [[ "$1" == rows ]] || return 1
-  local batch=${OTERYN_E2E_ROW_BATCH:-} first length
-  [[ "$batch" =~ ^([0-9]{1,7}):([0-9]{1,7})$ ]] || return 1
-  first=$((10#${BASH_REMATCH[1]}))
-  length=$((10#${BASH_REMATCH[2]}))
-  local loyalty_row=169 # client_phases/world.rs, P13.client
-  (( first <= loyalty_row && loyalty_row < first + length ))
-}
-
-replay_loyalty_capture() {
-  local log=$1 capture_dir=$2 replay_log=$3
-  local test=loyalty_skills::e2e_p13::e2e_p13_replays_snapshot_and_malformed_query_rejection
-  local started=$SECONDS
-  if grep -q '^SEAM_EVIDENCE e2e_all scenario=P13\.client status=FAIL ' "$log"; then
-    return 1
-  fi
-  if grep -q '^SEAM_EVIDENCE e2e_capture scenario=P13\.client status=CAPTURED ' "$log" &&
-    E2E_ALL_CAPTURE_DIR="$capture_dir" cargo +1.100.0 test --locked -p oteryn-client-ui --lib "$test" -- --exact >"$replay_log" 2>&1 &&
-    grep -Fqx "test $test ... ok" "$replay_log"; then
-    printf 'SEAM_EVIDENCE e2e_all scenario=P13.client status=PASS seconds=%s evidence=live-capture-replayed\n' "$((SECONDS - started))" >>"$log"
-    return 0
-  fi
-  printf 'SEAM_EVIDENCE e2e_all scenario=P13.client status=FAIL seconds=%s evidence=client-replay-failed\n' "$((SECONDS - started))" >>"$log"
-  return 1
 }
 
 selected_tracker_replay() {
@@ -184,17 +181,12 @@ for group in "$@"; do
   log="$work_dir/$index-$group.log"
   started=$SECONDS
   status=0
-  capture_dir=
   tracker_capture_dir=
   if selected_tracker_replay "$group"; then
     tracker_capture_dir=$(mktemp -d "$work_dir/$index-tracker.XXXXXX") || blocked work_dir_unavailable
   fi
-  if selected_loyalty_replay "$group"; then
-    capture_dir=$(mktemp -d "$work_dir/$index-loyalty.XXXXXX") || blocked work_dir_unavailable
-  fi
   (
-    [[ -z "$capture_dir" ]] || export E2E_ALL_CAPTURE_DIR="$capture_dir"
-    unset P22D_CAPTURE_DIR
+    unset E2E_ALL_CAPTURE_DIR P22D_CAPTURE_DIR
     [[ -z "$tracker_capture_dir" ]] || export P22D_CAPTURE_DIR="$tracker_capture_dir"
     export NODE_BOOT_UNPRIVILEGED=1 NODE_BOOT_E2E_ONLY="$group"
     exec bash tools/qualification/node_boot/run.sh
@@ -202,9 +194,6 @@ for group in "$@"; do
   child_pid=$!
   wait "$child_pid" || status=$?
   child_pid=
-  if [[ -n "$capture_dir" ]] && ! replay_loyalty_capture "$log" "$capture_dir" "$work_dir/$index-loyalty.log"; then
-    status=1
-  fi
   if [[ -z "$tracker_capture_dir" ]] && grep -q '^SEAM_EVIDENCE e2e_capture scenario=P22d\.full status=CAPTURED ' "$log"; then
     printf 'SEAM_EVIDENCE e2e_all scenario=P22d.full status=FAIL seconds=0 evidence=unexpected-tracker-capture\nNODE_BOOT_RESULT=NODE_BOOT_FAIL mode=unprivileged\n' >>"$log"
     status=1
