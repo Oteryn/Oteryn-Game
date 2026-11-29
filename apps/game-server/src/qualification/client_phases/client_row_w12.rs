@@ -163,7 +163,7 @@ async fn committed_capacity(clients: &SeamClients<'_>) -> TestResult<InventoryCa
     // Global Newhaven base and the accepted Formulae knight curve (D1199/D1230l).
     let capacity = match (vocation.as_str(), level) {
         ("knight", 8..) => 47_000 + 2_500 * level,
-        ("knight", 1..=7) => 59_000 + 1_000 * level,
+        ("knight" | "sorcerer", 1..=7) => 59_000 + 1_000 * level,
         ("none", 1..) => 56_000 + 2_000 * level,
         _ => return Err(format!("unexpected W12 capacity build {vocation} level={level}").into()),
     };
