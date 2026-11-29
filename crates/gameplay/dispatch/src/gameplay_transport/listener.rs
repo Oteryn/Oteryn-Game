@@ -179,6 +179,7 @@ fn connection_end_kind(end: &connection::ConnectionEnd) -> &'static str {
         ConnectionEnd::ResumeUnavailable => "resume_unavailable",
         ConnectionEnd::AdmittedThenClosed(..) => "admitted_then_closed",
         ConnectionEnd::AdmittedThenDisconnected(_) => "admitted_then_disconnected",
+        ConnectionEnd::AdmittedThenFrameReadFailed(..) => "admitted_then_frame_read_failed",
         ConnectionEnd::AdmittedThenControlLost(_) => "admitted_then_control_lost",
         ConnectionEnd::AdmittedThenLoggedOut(_) => "admitted_then_logged_out",
         ConnectionEnd::TransportFailed => "transport_failed",
@@ -228,6 +229,7 @@ fn report_transport_close(
     }
     if let connection::ConnectionEnd::AdmittedThenClosed(session, _)
     | connection::ConnectionEnd::AdmittedThenDisconnected(session)
+    | connection::ConnectionEnd::AdmittedThenFrameReadFailed(session, _)
     | connection::ConnectionEnd::AdmittedThenControlLost(session)
     | connection::ConnectionEnd::AdmittedThenLoggedOut(session) = end
     {
@@ -391,6 +393,7 @@ where
     report_transport_close(&end, served, admit_started.elapsed(), trace);
     if let ConnectionEnd::AdmittedThenClosed(session, _)
     | ConnectionEnd::AdmittedThenDisconnected(session)
+    | ConnectionEnd::AdmittedThenFrameReadFailed(session, _)
     | ConnectionEnd::AdmittedThenControlLost(session)
     | ConnectionEnd::AdmittedThenLoggedOut(session) = &end
     {
@@ -402,6 +405,7 @@ where
         (ConnectionEnd::AdmittedThenControlLost(session), true) => Some((*session, Duration::ZERO)),
         (
             ConnectionEnd::AdmittedThenDisconnected(session)
+            | ConnectionEnd::AdmittedThenFrameReadFailed(session, _)
             | ConnectionEnd::AdmittedThenClosed(session, _),
             true,
         ) => Some((
@@ -419,6 +423,7 @@ where
     if lost.is_none()
         && let ConnectionEnd::AdmittedThenClosed(session, _)
         | ConnectionEnd::AdmittedThenDisconnected(session)
+        | ConnectionEnd::AdmittedThenFrameReadFailed(session, _)
         | ConnectionEnd::AdmittedThenControlLost(session)
         | ConnectionEnd::AdmittedThenLoggedOut(session) = end
     {

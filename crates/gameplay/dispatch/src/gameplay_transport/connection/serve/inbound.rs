@@ -148,8 +148,42 @@ where
             }
         }
         Next::Frame(Ok(frame)) => (frame, false, tokio::time::Instant::now()),
-        Next::Frame(Err(_)) => {
-            return Err(ServeEnd::Disconnected);
+        Next::Frame(Err(error)) => {
+            use std::io::ErrorKind;
+
+            let (prefix, body) = session.frames.pending_frame();
+            let frame_length = <[u8; 4]>::try_from(prefix).map_or_else(
+                |_| "unavailable".to_owned(),
+                |bytes| u32::from_be_bytes(bytes).to_string(),
+            );
+            let command_type = decode_wire_envelope(body)
+                .and_then(|envelope| envelope.client_command(envelope.connection_generation()))
+                .map_or_else(
+                    |_| "unavailable".to_owned(),
+                    |command| command.command_type.to_string(),
+                );
+            let decode_error = error.to_string().replace(char::is_whitespace, "_");
+            operator_event(&format!(
+                "event=frame_error command_type={command_type} frame_length={frame_length} decode_error={decode_error}",
+            ));
+
+            let source = error.get_ref();
+            if let Some(protocol_error) =
+                source.and_then(|source| source.downcast_ref::<FoundationProtocolError>())
+            {
+                return Err(ServeEnd::Closed(*protocol_error));
+            }
+            if error.kind() == ErrorKind::UnexpectedEof {
+                if !prefix.is_empty() {
+                    return Err(ServeEnd::Closed(FoundationProtocolError::MalformedFrame));
+                }
+                // FrameReader synthesizes a bare EOF for a clean read of zero bytes.
+                // TLS can instead report an I/O error with the close_notify diagnostic.
+                if source.is_none() {
+                    return Err(ServeEnd::Disconnected);
+                }
+            }
+            return Err(ServeEnd::FrameReadFailed(error.kind()));
         }
         Next::Probe => {
             // Idle work (including the durable logout) stays within the existing database
