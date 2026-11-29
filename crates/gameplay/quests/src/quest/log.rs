@@ -315,6 +315,10 @@ pub struct QuestLogState<'a> {
 pub trait QuestLogFacts {
     /// The copy's stored value of `track`; `None` when it has no row.
     fn track_value(&self, track: &str) -> Option<i64>;
+    /// Raymond paid for a hunt after all three hideout visits.
+    fn pirate_repeat_reported(&self) -> bool {
+        false
+    }
     /// The Character's state for `quest`; `None` when it has none.
     fn quest_state(&self, quest: &str) -> Option<QuestLogState<'_>>;
 }

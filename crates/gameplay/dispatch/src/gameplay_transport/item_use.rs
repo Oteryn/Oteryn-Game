@@ -620,10 +620,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
                 .await
                 .map_err(|_| UseDisposition::Rejected)?;
-            self.mark_use_receipt(command, None);
             if let Some(receipt) = receipt {
+                self.record_crystal_outcome(command, receipt.disposition);
                 return Ok(receipt.disposition);
             }
+            self.mark_use_receipt(command, None);
             Some(request)
         } else {
             None
@@ -689,10 +690,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
                 .await
                 .map_err(|_| UseDisposition::Rejected)?;
-            self.mark_use_receipt(command, None);
-            return result
-                .map(|receipt| receipt.disposition)
-                .ok_or(UseDisposition::Rejected);
+            let disposition =
+                result.map_or(UseDisposition::Rejected, |receipt| receipt.disposition);
+            self.record_crystal_outcome(command, disposition);
+            return Ok(disposition);
         }
         let backpack = inventory
             .backpack

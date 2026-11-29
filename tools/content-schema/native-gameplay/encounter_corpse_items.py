@@ -107,10 +107,11 @@ def apply_admissions(definitions, root=ROOT):
 
 
 # C16d supplies the initial edge. The TibiaWiki Dead Rat Fandom archive
-# supplies visible stage durations, weights and first-stage volume. The pinned
-# Canary Item identities only map those stages to the existing appearance IDs.
+# supplies visible stage durations and weights. Crystal gives the shared
+# Munster body ten slots. The pinned Canary Item identities map those stages
+# to the existing appearance IDs.
 RAT_STAGES = {
-    3994: (5, 300_000, 3995, 6300),
+    3994: (10, 300_000, 3995, 6300),
     3995: (None, 300_000, 3996, 4400),
     3996: (None, 60_000, None, 3000),
 }

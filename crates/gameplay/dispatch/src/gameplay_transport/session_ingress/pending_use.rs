@@ -7,6 +7,7 @@ use crate::foundation::{CommandRef, GameSessionId};
 pub(in crate::gameplay_transport) enum UseReceipt {
     Drome,
     CrystalPackage,
+    CrystalOutcome(oteryn_protocol_oteryn::world_object::UseDisposition),
     Craft,
     Harvest,
     Terrain,

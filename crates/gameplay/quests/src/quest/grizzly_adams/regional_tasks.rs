@@ -256,7 +256,7 @@ pub(crate) fn journal_value(
                     .unwrap_or(0)
                     > 0 =>
             {
-                return 3;
+                return if facts.pirate_repeat_reported() { 4 } else { 3 };
             }
             _ => {}
         }

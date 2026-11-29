@@ -336,8 +336,8 @@ def qualify(
         if canonical_weight != grizzly.source.K(10000) or source_weight != grizzly.source.K(60000):
             raise ValueError("QUEST_CORPSE_TERMINAL_BONES_WEIGHT")
         expected["physical"]["value"]["weight"] = copy.deepcopy(canonical_weight)
-    # The Global Dead Rat archive gives the visible stages' weight and
-    # container facts. The visible stages can only move between floor tiles.
+    # The shared stage policy combines Global movement and weight with the
+    # Crystal container capacity. These stages move only between floor tiles.
     if number in RAT_STAGES:
         capacity, _, _, weight = RAT_STAGES[number]
         expected['physical']['value']['weight'] = grizzly.source.K(weight)
@@ -442,7 +442,7 @@ def rat_stage_inputs(number, node, definition):
         fields['duration'].set('value', str(duration))
         fields['weight'].set('value', str(weight))
         if number == 3994:
-            fields['containersize'].set('value', '5')
+            fields['containersize'].set('value', str(RAT_STAGES[number][0]))
         elif number == 3995:
             # Global gives the container volume for 3994 only. This stage
             # has no container appearance flag, so discard the XML capacity.

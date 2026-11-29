@@ -3164,16 +3164,13 @@ mod tests {
                 assert_eq!(
                     policy.record().semantics.container,
                     ReferenceItemField::Known(ReferenceItemContainer {
-                        capacity: ReferenceItemField::Known(5),
+                        capacity: ReferenceItemField::Known(10),
                     })
                 );
-                assert!(!section.materializable, "{key}");
-                assert_eq!(section.container_capacity, None, "{key}");
-                assert_eq!(
-                    native.reward_table().row(&key).err(),
-                    Some(NoSettlementReason::CorpseItemInadmissible)
+                assert!(
+                    native.reward_table().reward_boss_corpse(&key).is_some(),
+                    "{key}"
                 );
-                continue;
             }
             if let Some(capacity) = capacity {
                 assert!(section.materializable, "{key}");

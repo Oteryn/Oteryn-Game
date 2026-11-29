@@ -175,6 +175,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return Ok(Some(outcome(UseDisposition::Rejected)));
                 }
             }
+            self.mark_use_receipt(
+                command,
+                Some(super::session_ingress::UseReceipt::CrystalPackage),
+            );
             let receipt = self
                 .root
                 .unpack_crystal(
@@ -192,6 +196,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 .map_err(|_| ())?
                 .ok_or(())?;
+            self.record_crystal_outcome(command, receipt.disposition);
             return Ok(Some(outcome(receipt.disposition)));
         }
         // Crystal 201189f8 data/scripts/actions/tools/watch.lua:3-8 and
