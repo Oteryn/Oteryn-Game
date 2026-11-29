@@ -437,6 +437,7 @@ impl<S: SessionStream> Session<S> {
                     self.is_selected(item_view::CAPABILITY_ITEM_APPEARANCE_V1),
                 )
                 .map_err(SessionError::ItemView)?;
+                self.replay.inventory_payload = Some(delta.payload.into());
                 self.inventory = Some(value.clone());
                 self.inventory_revision = new_revision;
                 Ok(SessionEvent::Inventory(applied(

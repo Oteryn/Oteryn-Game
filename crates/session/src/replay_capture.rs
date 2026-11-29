@@ -22,6 +22,7 @@ pub struct RawReplayDelta {
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct ReplayRetention {
+    pub(super) inventory_payload: Option<Arc<[u8]>>,
     pub(super) world_snapshot: Option<Arc<GatedSnapshot>>,
     pub(super) world_sequence: u64,
     pub(super) world_deltas: VecDeque<RawReplayDelta>,
@@ -47,6 +48,11 @@ pub(super) fn retain_delta(
 }
 
 impl<S> Session<S> {
+    /// Original payload of the most recently applied inventory delta.
+    pub fn raw_inventory_delta_payload(&self) -> Option<&[u8]> {
+        self.replay.inventory_payload.as_deref()
+    }
+
     /// Most recent applied world entity deltas, oldest first, since the latest world snapshot.
     /// The oldest entries are evicted at [`REPLAY_DELTA_LIMIT`].
     pub fn raw_world_entity_deltas(&self) -> &VecDeque<RawReplayDelta> {

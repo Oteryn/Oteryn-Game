@@ -2,12 +2,12 @@ use crate::combat_input::{CombatCommand, CombatReport};
 use crate::play::{Stepper, play_channel, run_session};
 use oteryn_client_runtime::server_mechanic::{ServerMechanicCommand, ServerMechanicResponse};
 use oteryn_input_actions::{ButtonState, KeyCode, Modifiers, NormalizedInputEvent};
+use oteryn_protocol_oteryn::{browse_field, container_tree, item_view};
 use oteryn_session::{
     CommandStatus, ItemMoveOutcome, LogoutResult, SessionError, SessionEvent, StepDirection,
     StepOutcome,
 };
 use std::{
-    collections::VecDeque,
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
@@ -19,6 +19,9 @@ use std::{
 struct Receipt {
     definition: u32,
     tiered: bool,
+    capabilities: Vec<u32>,
+    inventory_payload: Vec<u8>,
+    container_payload: Vec<u8>,
     request: Vec<u8>,
     command_id: u64,
     server_sequence: u64,
@@ -28,15 +31,21 @@ struct Receipt {
 }
 
 struct ReplayPeer {
-    items: Vec<u32>,
+    inventory: item_view::CharacterInventory,
+    views: container_tree::ContainerViews,
     tiered: bool,
-    receipts: VecDeque<Receipt>,
+    receipt: Option<Receipt>,
     dispatched: Arc<AtomicUsize>,
 }
 
 impl Stepper for ReplayPeer {
-    fn hotkey_equip_items(&self) -> Vec<u32> {
-        self.items.clone()
+    fn hotkey_equip_sources(
+        &self,
+    ) -> (
+        Option<&item_view::CharacterInventory>,
+        Option<&container_tree::ContainerViews>,
+    ) {
+        (Some(&self.inventory), Some(&self.views))
     }
 
     fn server_mechanic_selected(&self, capability: u32) -> bool {
@@ -52,10 +61,7 @@ impl Stepper for ReplayPeer {
         &mut self,
         command: &ServerMechanicCommand,
     ) -> Result<ServerMechanicResponse, SessionError> {
-        let receipt = self
-            .receipts
-            .pop_front()
-            .ok_or(SessionError::SessionUnusable)?;
+        let receipt = self.receipt.take().ok_or(SessionError::SessionUnusable)?;
         if (command.capability, command.command_type) != (179, 348)
             || command.payload != receipt.request
         {
@@ -100,30 +106,7 @@ fn replays_i17c_native_hotkeys_from_live_capture() -> Result<(), Box<dyn std::er
     assert_eq!(receipts.len(), 10);
     let tiered = receipts[0].tiered;
     let mut previous = (0, 0);
-    let mut inputs = Vec::new();
-    for receipt in &receipts {
-        assert!(receipt.command_id > previous.0 && receipt.server_sequence > previous.1);
-        previous = (receipt.command_id, receipt.server_sequence);
-        assert_eq!(receipt.status, CommandStatus::Accepted as u32);
-        assert_eq!(receipt.tiered, tiered);
-        let expected = match receipt.outcome.as_str() {
-            "Moved" => ItemMoveOutcome::Moved,
-            "SlotMismatch" => ItemMoveOutcome::SlotMismatch,
-            "NoRoom" => ItemMoveOutcome::NoRoom,
-            _ => return Err("unknown expected outcome".into()),
-        };
-        inputs.push((receipt.definition, expected));
-    }
-    let dispatched = Arc::new(AtomicUsize::new(0));
-    let peer = ReplayPeer {
-        items: inputs.iter().map(|(definition, _)| *definition).collect(),
-        tiered,
-        receipts: receipts.into(),
-        dispatched: Arc::clone(&dispatched),
-    };
-    let (link, commands, outbox) = play_channel();
     let runtime = oteryn_client_runtime::ClientRuntime::new()?;
-    runtime.spawn(run_session(peer, commands, outbox))?;
     let key = |code| -> Result<NormalizedInputEvent, Box<dyn std::error::Error>> {
         Ok(NormalizedInputEvent::Key {
             code: KeyCode::new(code)?,
@@ -134,7 +117,48 @@ fn replays_i17c_native_hotkeys_from_live_capture() -> Result<(), Box<dyn std::er
     };
     let event = key(58)?;
     let wrong_key = key(59)?;
-    for (index, (definition, outcome)) in inputs.into_iter().enumerate() {
+    for (index, receipt) in receipts.into_iter().enumerate() {
+        assert!(receipt.command_id > previous.0 && receipt.server_sequence > previous.1);
+        previous = (receipt.command_id, receipt.server_sequence);
+        assert_eq!(receipt.status, CommandStatus::Accepted as u32);
+        assert_eq!(receipt.tiered, tiered);
+        let expected = match receipt.outcome.as_str() {
+            "Moved" => ItemMoveOutcome::Moved,
+            "SlotMismatch" => ItemMoveOutcome::SlotMismatch,
+            "NoRoom" => ItemMoveOutcome::NoRoom,
+            _ => return Err("unknown expected outcome".into()),
+        };
+        let definition = receipt.definition;
+        let selected = |capability| receipt.capabilities.contains(&capability);
+        assert!(selected(179));
+        assert_eq!(
+            tiered,
+            selected(oteryn_session::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_UPGRADE_TIER_V1)
+        );
+        let appearances = selected(item_view::CAPABILITY_ITEM_APPEARANCE_V1);
+        let inventory = item_view::decode_character_inventory_with_appearances(
+            &receipt.inventory_payload,
+            selected(item_view::CAPABILITY_ITEM_EQUIP_DROP_V1),
+            appearances,
+        )
+        .map_err(|error| format!("invalid live inventory payload: {error:?}"))?;
+        let views = container_tree::decode_container_views_with_appearances(
+            &receipt.container_payload,
+            selected(browse_field::CAPABILITY_BROWSE_FIELD_V1),
+            selected(container_tree::CAPABILITY_HOUSE_CONTAINER_CAPACITY_V2),
+            appearances,
+        )
+        .map_err(|error| format!("invalid live container view payload: {error:?}"))?;
+        let dispatched = Arc::new(AtomicUsize::new(0));
+        let peer = ReplayPeer {
+            inventory,
+            views,
+            tiered,
+            receipt: Some(receipt),
+            dispatched: Arc::clone(&dispatched),
+        };
+        let (link, commands, outbox) = play_channel();
+        runtime.spawn(run_session(peer, commands, outbox))?;
         let deadline = std::time::Instant::now() + Duration::from_secs(3);
         while !link.hotkey_equip_panel().items.contains(&definition) {
             if std::time::Instant::now() >= deadline {
@@ -149,7 +173,7 @@ fn replays_i17c_native_hotkeys_from_live_capture() -> Result<(), Box<dyn std::er
         let deadline = std::time::Instant::now() + Duration::from_secs(3);
         loop {
             let panel = link.hotkey_equip_panel();
-            if !panel.pending && dispatched.load(Ordering::Acquire) == index + 1 {
+            if !panel.pending && dispatched.load(Ordering::Acquire) == 1 {
                 assert_eq!(panel.outcome, Some(outcome));
                 assert!(panel.feedback.is_none());
                 break;

@@ -355,32 +355,13 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
         self.gated_snapshot(domain)
             .map(|snapshot| snapshot.payload.clone())
     }
-    fn hotkey_equip_items(&self) -> Vec<u32> {
-        let mut items = Vec::new();
-        if let Some(inventory) = self.inventory() {
-            items.extend(
-                inventory
-                    .entries
-                    .iter()
-                    .map(|item| item.item_definition_ref.get()),
-            );
-            items.extend(
-                inventory
-                    .equipment
-                    .iter()
-                    .map(|entry| entry.item.item_definition_ref.get()),
-            );
-        }
-        if let Some(views) = Session::container_views(self) {
-            for view in &views.views {
-                items.extend(
-                    view.entries
-                        .iter()
-                        .map(|item| item.item_definition_ref.get()),
-                );
-            }
-        }
-        items
+    fn hotkey_equip_sources(
+        &self,
+    ) -> (
+        Option<&oteryn_session::CharacterInventory>,
+        Option<&oteryn_session::container_tree::ContainerViews>,
+    ) {
+        (self.inventory(), Session::container_views(self))
     }
     fn server_mechanic_selected(&self, capability: u32) -> bool {
         self.is_selected(capability)

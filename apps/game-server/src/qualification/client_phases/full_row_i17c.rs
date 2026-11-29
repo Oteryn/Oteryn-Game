@@ -192,6 +192,9 @@ async fn await_custody(
 pub(super) struct HotkeyReceipt {
     definition: u32,
     tiered: bool,
+    capabilities: Vec<u32>,
+    inventory_payload: Vec<u8>,
+    container_payload: Vec<u8>,
     request: Vec<u8>,
     command_id: u64,
     server_sequence: u64,
@@ -224,6 +227,17 @@ async fn hotkey(
     let tiered = client
         .selected_capabilities()
         .contains(&CAPABILITY_HOTKEY_EQUIP_UPGRADE_TIER_V1);
+    let capabilities = client.selected_capabilities().to_vec();
+    let session = client.session_mut();
+    let inventory_payload = session
+        .raw_inventory_delta_payload()
+        .ok_or("I17c live inventory delta absent")?
+        .to_vec();
+    let container_payload = session
+        .gated_snapshot(oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS)
+        .ok_or("I17c live container view payload absent")?
+        .payload
+        .clone();
     let mut panel = hotkey_panel(definition.get(), tiered);
     let command =
         hotkey_equip::control_request(&mut panel).ok_or("I17c panel produced no command")?;
@@ -245,6 +259,9 @@ async fn hotkey(
     capture.push(HotkeyReceipt {
         definition: definition.get(),
         tiered,
+        capabilities,
+        inventory_payload,
+        container_payload,
         request: command.payload,
         command_id: response.command_id,
         server_sequence: response.server_sequence,
@@ -324,7 +341,7 @@ async fn assert_build(client: &mut DevClientSession) -> TestResult<()> {
             {
                 return Err("I17c GeneralStats Busy changed character state".into());
             }
-            check_step_frames(client, &baseline, &[], None)?;
+            check_expected_frames(client, &baseline, &[], None, Some(vitals.as_ref()))?;
             let mut appended = String::new();
             log.read_to_string(&mut appended)?;
             let command_id = format!("command_id={}", response.command_id);
@@ -443,9 +460,7 @@ fn check_quiver_view(
                 .find(|view| view.container_handle == handle)
         })
         .ok_or("I17c equipped quiver view absent")?;
-    if view.parent_handle.is_some() || view.browse.is_some() {
-        return Err("I17c view is not the equipped root quiver".into());
-    }
+    check_quiver_slots(view, handle)?;
     match view.entries.as_slice() {
         [] if expected == 0 => Ok(()),
         [entry] if entry.item_definition_ref == arrow && entry.count.get() == expected => Ok(()),
@@ -454,6 +469,22 @@ fn check_quiver_view(
         )
         .into()),
     }
+}
+
+fn check_quiver_slots(
+    view: &oteryn_protocol_oteryn::container_tree::ContainerView,
+    handle: ItemHandle,
+) -> TestResult {
+    if view.container_handle != handle
+        || view.parent_handle.is_some()
+        || view.browse.is_some()
+        || usize::from(view.capacity) != QUIVER_CAPACITY
+    {
+        return Err(
+            format!("I17c expected a root quiver with {QUIVER_CAPACITY} slots: {view:?}").into(),
+        );
+    }
+    Ok(())
 }
 
 async fn open_item_view(
@@ -607,7 +638,23 @@ fn check_step_frames(
     quiver: Option<QuiverFrames<'_>>,
 ) -> TestResult {
     let expected = expected_inventory(before, moves)?;
-    check_expected_frames(client, &expected, moves, quiver)
+    check_expected_frames(client, &expected, moves, quiver, None)
+}
+
+fn check_busy_vitals(
+    events: &[SessionEvent],
+    before: Option<&oteryn_protocol_oteryn::actor_spell::ActorVitals>,
+) -> TestResult {
+    for delta in events.iter().filter_map(SessionEvent::actor_vitals) {
+        if Some(&delta.value) != before {
+            return Err(format!(
+                "I17c GeneralStats Busy changed actor vitals at sequence={}",
+                delta.server_sequence
+            )
+            .into());
+        }
+    }
+    Ok(())
 }
 
 fn check_expected_frames(
@@ -615,12 +662,17 @@ fn check_expected_frames(
     expected: &CharacterInventory,
     moves: &[(std::num::NonZeroU32, Destination)],
     quiver: Option<QuiverFrames<'_>>,
+    vitals: Option<Option<&oteryn_protocol_oteryn::actor_spell::ActorVitals>>,
 ) -> TestResult {
     let mut quiver_progress = 0;
     if !client.take_duplicate_outcomes().is_empty() {
         return Err("I17c received a duplicate command outcome".into());
     }
-    for event in client.take_events() {
+    let events = client.take_events();
+    if let Some(vitals) = vitals {
+        check_busy_vitals(&events, vitals)?;
+    }
+    for event in events {
         match event {
             SessionEvent::Inventory(delta) => {
                 check_inventory_frame(expected, &delta.value, moves)
@@ -751,8 +803,8 @@ async fn verify_full_quiver_refusal(
     let [view] = views.views.as_slice() else {
         return Err("expected only the quiver view".into());
     };
-    if view.container_handle != handle
-        || view.entries.len() != QUIVER_CAPACITY
+    check_quiver_slots(view, handle)?;
+    if view.entries.len() != QUIVER_CAPACITY
         || view.entries.len() != fillers.len() + 1
         || fillers.iter().any(|definition| {
             view.entries
@@ -879,6 +931,7 @@ async fn move_quiver_filler(
         &expected_inventory,
         &moves,
         Some(QuiverFrames::Unchanged(&views)),
+        None,
     )
 }
 
@@ -1276,6 +1329,32 @@ mod tests {
     }
 
     #[test]
+    fn busy_rejects_vitals_change_even_when_the_next_frame_restores_it() -> TestResult {
+        use oteryn_dev_client::native_session::AppliedDelta;
+        use oteryn_protocol_oteryn::actor_spell::ActorVitals;
+        let before = ActorVitals {
+            mana: 100,
+            max_mana: 100,
+            ..Default::default()
+        };
+        let frame = |sequence, value| {
+            SessionEvent::ActorVitals(AppliedDelta {
+                server_sequence: sequence,
+                base_revision: sequence - 1,
+                new_revision: sequence,
+                value,
+            })
+        };
+        check_busy_vitals(&[frame(2, before)], Some(&before))?;
+        let changed = ActorVitals { mana: 99, ..before };
+        let error = check_busy_vitals(&[frame(1, changed), frame(2, before)], Some(&before))
+            .err()
+            .ok_or("Busy retry accepted a mana decrease followed by restoration")?;
+        assert!(error.to_string().contains("sequence=1"));
+        Ok(())
+    }
+
+    #[test]
     fn quiver_proof_rejects_missing_stale_and_wrong_client_contents() -> TestResult {
         let handle = ItemHandle::new(1).ok_or("test quiver handle")?;
         let other = ItemHandle::new(2).ok_or("test other handle")?;
@@ -1307,6 +1386,13 @@ mod tests {
         let wrong = std::num::NonZeroU32::new(SHIELD).ok_or("test wrong definition")?;
         assert!(check_quiver_view(Some(&views), handle, wrong, ARROWS).is_err());
         check_quiver_view(Some(&views), handle, arrow, ARROWS)?;
+        views.views[0].capacity = 7;
+        assert!(check_quiver_view(Some(&views), handle, arrow, ARROWS).is_err());
+        let entry = views.views[0].entries[0].clone();
+        views.views[0].entries.resize(QUIVER_CAPACITY, entry);
+        assert!(check_quiver_slots(&views.views[0], handle).is_err());
+        views.views[0].capacity = 6;
+        check_quiver_slots(&views.views[0], handle)?;
         Ok(())
     }
 }
