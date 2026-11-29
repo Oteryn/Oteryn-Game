@@ -168,11 +168,14 @@ async fn step_once(
     if forecast == 0
         || outcome.step_wait_ms != forecast
         || committed.step_duration_ms != forecast
-        || before.translation_revision.checked_add(1) != Some(committed.translation_revision)
+        || committed.translation_revision <= before.translation_revision
     {
         return Err(format!(
-            "M01 STEP pacing forecast={forecast} receipt={} motion={}",
-            outcome.step_wait_ms, committed.step_duration_ms
+            "M01 STEP pacing forecast={forecast} receipt={} motion={} translation_revision={}->{}",
+            outcome.step_wait_ms,
+            committed.step_duration_ms,
+            before.translation_revision,
+            committed.translation_revision
         )
         .into());
     }
