@@ -189,6 +189,7 @@ pub(super) async fn verify_training_relog(
     before_session: [u8; 16],
     selected: TrainingResult,
 ) -> TestResult<(u16, i16)> {
+    await_initial_capacity(fresh).await?;
     let fresh_pool = general_stats(fresh).await?;
     let (revision, pool_seconds, before_skill, selected_skill, after_skill) =
         training_receipt(database_url, character, &before_session)
@@ -348,6 +349,37 @@ fn adjacent_map_handle(
             }
             _ => None,
         })
+}
+
+/// The capacity sidecar is published after admission. Observe it before the
+/// training exchange so any later capacity delta is evidence of a change.
+async fn await_initial_capacity(client: &mut DevClientSession) -> TestResult {
+    use oteryn_dev_client::native_session::SessionEvent;
+    use oteryn_protocol_oteryn::inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1;
+
+    if !client
+        .selected_capabilities()
+        .contains(&CAPABILITY_INVENTORY_CAPACITY_V1)
+    {
+        return Ok(());
+    }
+    verdict::indexed_timeout(Duration::from_secs(10), async {
+        loop {
+            let events = client.take_events();
+            if !client.take_duplicate_outcomes().is_empty() {
+                return Err("duplicate outcome before initial inventory capacity".into());
+            }
+            if events
+                .iter()
+                .any(|event| matches!(event, SessionEvent::InventoryCapacity(_)))
+            {
+                return Ok(());
+            }
+            client.service_liveness(Duration::from_millis(250)).await?;
+        }
+    })
+    .await
+    .map_err(|_| "initial inventory capacity was not published")?
 }
 
 pub(super) fn begin_statue_exchange(client: &mut DevClientSession) -> TestResult {
@@ -527,6 +559,7 @@ fn decode_training_result(bytes: &[u8]) -> Option<TrainingResult> {
 pub(super) async fn prepare_premium(client: &mut DevClientSession, row: &str) -> TestResult {
     use oteryn_protocol_oteryn::{character_info, premium_overview};
 
+    await_initial_capacity(client).await?;
     character_prep::grant_premium(client).await?;
     let reply = client
         .session_mut()
