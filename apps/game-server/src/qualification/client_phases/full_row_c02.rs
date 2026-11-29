@@ -240,9 +240,16 @@ pub(super) async fn walk_ranged_route(
                 .find(|entity| entity.entity == occupant)
                 .map(|entity| tile(entity.position))
                 .transpose()?;
-            path = route_around_occupant(from, occupied, &path, |at| Some(at) != current, landing)
-                .ok_or("C02 original destination has no route around the tracked occupant")?
-                .into();
+            path = route_around_occupant(
+                from,
+                from,
+                occupied,
+                &path,
+                |at| Some(at) != current,
+                landing,
+            )
+            .ok_or("C02 original destination has no route around the tracked occupant")?
+            .into();
             detoured = true;
             evidence(&format!(
                 "C02_WALK_DETOUR occupant={occupant:?} current={current:?} steps={}",
@@ -758,7 +765,7 @@ async fn prepare_ranged_character(
     request_fixture_control(
         uuid_text(old_session.as_bytes()),
         "--profile",
-        profile.into(),
+        profile.to_owned(),
     )
     .await?;
     character_prep::grant_item(&client, 3035, platinum).await?;

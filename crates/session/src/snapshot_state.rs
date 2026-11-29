@@ -20,7 +20,9 @@ pub(super) struct SnapshotState {
     pub(super) open_container: Option<OpenContainer>,
     pub(super) inventory_revision: u64,
     pub(super) container_revision: u64,
+    pub(super) admission_snapshots: Option<Arc<[GatedSnapshot]>>,
     pub(super) gated_snapshots: Vec<GatedSnapshot>,
+    pub(super) actor_cooldown_snapshot: Option<ActorCooldownUpdate>,
     pub(super) gated_revisions: Vec<(u32, u64)>,
     pub(super) appearance: Option<appearance_state::AppearanceState>,
     pub(super) map_header: Option<world_map::MapViewHeader>,
@@ -341,7 +343,15 @@ impl SnapshotState {
         tutorial_notices::validate_join(selected_capabilities, &state.gated_snapshots)?;
         pvp_expert::validate_join(selected_capabilities, &state.gated_snapshots)?;
         world_light::validate_join(selected_capabilities, &state.gated_snapshots)?;
-        presentation::validate_join(selected_capabilities, &state.gated_snapshots)?;
+        let cooldowns = presentation::validate_join(selected_capabilities, &state.gated_snapshots)?;
+        if previous.is_none()
+            || domains.iter().any(|domain| {
+                domain.domain_id
+                    == oteryn_protocol_oteryn::presentation::STATE_DOMAIN_ACTOR_COOLDOWNS
+            })
+        {
+            state.actor_cooldown_snapshot = cooldowns;
+        }
         server_save_countdown::validate_join(selected_capabilities, &state.gated_snapshots)?;
         achievement_notices_transport::validate_join(
             selected_capabilities,
@@ -378,6 +388,20 @@ impl SnapshotState {
                 .is_some_and(|value| value.content_generation != old.content_generation)
         {
             return Err(SessionError::ContentGenerationMismatch { domain_id: 1 });
+        }
+        // House handoff clears the baseline but keeps the previous decoded state for validation.
+        if state.admission_snapshots.is_none() {
+            state.admission_snapshots = Some(
+                domains
+                    .iter()
+                    .map(|domain| GatedSnapshot {
+                        domain_id: domain.domain_id,
+                        snapshot_type: domain.snapshot_type,
+                        revision: domain.revision,
+                        payload: domain.payload.to_vec(),
+                    })
+                    .collect(),
+            );
         }
         Ok(state)
     }

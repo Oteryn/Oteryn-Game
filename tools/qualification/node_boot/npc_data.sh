@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Stage the pinned NPC project and prepare the node's serve arguments.
 node_boot_stage_npc_data() {
+  # The checked-in pin may already have staged this checkout for the node.
+  if [[ ${#NODE_NPC_ARGS[@]} != 0 ]]; then
+    return 0
+  fi
   # Bind the NPC catalogue from the same checkout that compiled the World.
   # The node verifies the project digest and independently matches the bundle's catalogue digest.
   (

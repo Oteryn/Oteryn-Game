@@ -136,6 +136,8 @@ mod monster_profile_cycle;
 )]
 mod monster_quest_death;
 mod mount_taming;
+#[cfg(feature = "qualification-taming")]
+pub use mount_taming::arm_qualification_taming_draw;
 mod native_activity;
 mod native_activity_return;
 mod native_claim_reward;
@@ -226,6 +228,7 @@ pub mod spectate_session;
 mod spell_access_facts;
 mod spell_catalog;
 mod spell_character_facts;
+mod spell_cooldowns;
 mod spell_magnitude_facts;
 mod spell_parameter_cast;
 pub mod spell_premium_coordinator;
@@ -246,6 +249,7 @@ mod timed_item_wire;
 mod tutorial_corruptor;
 mod tutorial_movement;
 mod tutorial_session;
+mod use_receipt_recovery;
 mod viola_book;
 mod vip_presence;
 mod vocation_choice;
@@ -268,6 +272,7 @@ use bundle_map_position::bundle_world_map;
 pub use coin_market::reconcile_coin_market;
 pub use connection::{GameplayIdlePolicy, IDLE_LIVENESS, quest_log};
 pub use last_position::LastPositionFlush;
+pub use npc_command::validate_quest_reward_offers;
 pub use npc_talk::NpcTalkBook;
 pub use paced_movement::{AutoWalkRoute, AutoWalkTarget};
 pub use promotion_login::PremiumSessions;
@@ -278,7 +283,10 @@ pub use seam_rooms::SeamRooms;
 )]
 pub use spell_presentations::PreparedPresentation as PreparedSpellPresentation;
 pub use staff::StaffReply;
-pub use store::{StorePurchaseMode, with_store_offer};
+pub use store::{
+    StorePurchaseMode, run_retained_store_reconciliation, run_store_receipt_outbox,
+    with_store_offer,
+};
 
 use crate::achievement_catalogue::AccountAchievementsRequest;
 use crate::content::NativeEntryMovementCells;
@@ -1308,10 +1316,9 @@ fn achievement_earned(
     )
 }
 
-/// Crystal `src/creatures/players/achievement/player_achievement.cpp:27-42` sends this
-/// advance text only for newly unlocked achievements (line 38 has no name quotes).
+/// Tibia Global achievement status text: https://tibia.fandom.com/wiki/Achievements
 fn achievement_notification_text(name: &str) -> String {
-    format!("Congratulations! You earned the achievement {name}.")
+    format!("Congratulations! You earned the achievement \"{name}\".")
 }
 
 fn achievement_notification(notice: &connection::EarnedNotice) -> Option<String> {
@@ -1387,6 +1394,25 @@ fn record_join_progress(phase: &str, first_entry: connection::FirstEntryOutcome)
 /// (OPS-NODE-BOOT-01 D6).
 fn operator_event(line: &str) {
     operator_event_with_trace(line, connection::diagnostic_connection_trace());
+}
+
+fn log_monster_target_protection_start(kind: &'static str, started_owner_us: u64) {
+    use oteryn_error_codes::{FieldValue, Level, Line};
+    let Some(trace) = connection::diagnostic_connection_trace() else {
+        return;
+    };
+    let trace = format_connection_trace(trace);
+    oteryn_error_codes::emit(
+        "oteryn-game-server",
+        &Line::new(
+            Level::Info,
+            "gameplay_transport",
+            "monster_target_protection_started",
+        )
+        .trace(&trace)
+        .field("kind", FieldValue::Token(kind))
+        .field("started_owner_us", FieldValue::U64(started_owner_us)),
+    );
 }
 
 fn format_connection_trace(trace: [u8; 16]) -> String {

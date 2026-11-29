@@ -5,6 +5,7 @@ use crate::gameplay_transport::{
     capabilities::SelectedCapabilities,
     connection::{FreshAdmissionAuthority, UseCommand},
     item_view::{ItemKey, ItemViewContinuity, SessionItemView},
+    world_map::{MapUpdate, SessionMapView},
 };
 use oteryn_protocol_oteryn::loop_training::*;
 use std::time::Duration;
@@ -17,11 +18,25 @@ fn field(out: &mut Vec<u8>, key: u8, mut value: u64) {
     }
     out.push(value as u8);
 }
+
+#[test]
+fn exercise_dummy_projects_at_the_runtime_floor_before_start() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || scenario(ExerciseCase::Projection, Some(admin)).map_err(|e| e.to_string()))?
+        .join()
+        .map_err(|_| "exercise dummy projection PG panic")??;
+    Ok(())
+}
+
 #[test]
 fn loop_training_postgres_exercise_real_wire_atomic_stop_replay_fence_and_reload() -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(|| scenario(false, false).map_err(|e| e.to_string()))?
+        .spawn(|| scenario(ExerciseCase::AtomicStop, None).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "exercise PG panic")??;
     Ok(())
@@ -31,7 +46,7 @@ fn loop_training_postgres_exercise_real_wire_atomic_stop_replay_fence_and_reload
 fn loop_training_postgres_exercise_terminal_readback_never_rebases_live_state() -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(|| scenario(false, true).map_err(|e| e.to_string()))?
+        .spawn(|| scenario(ExerciseCase::TerminalReadback, None).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "terminal exercise readback PG panic")??;
     Ok(())
@@ -41,9 +56,32 @@ fn loop_training_postgres_exercise_terminal_readback_never_rebases_live_state() 
 fn loop_training_postgres_node_boot_offline_settlement_and_replay() -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(|| scenario(true, false).map_err(|e| e.to_string()))?
+        .spawn(|| scenario(ExerciseCase::NodeBoot, None).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "node boot training PG panic")??;
+    Ok(())
+}
+
+#[test]
+fn exercise_second_start_refuses_and_preserves_first_run_and_dummy() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            let started = std::time::Instant::now();
+            let result =
+                scenario(ExerciseCase::SecondStart, Some(admin)).map_err(|e| e.to_string());
+            eprintln!(
+                "POSTGRES_CASE_COMPLETED exercise_second_start_refuses_and_preserves_first_run_and_dummy duration={:?} success={}",
+                started.elapsed(),
+                result.is_ok()
+            );
+            result
+        })?
+        .join()
+        .map_err(|_| "second exercise Start PG panic")??;
     Ok(())
 }
 
@@ -53,7 +91,7 @@ fn loop_training_postgres_statue_logout_checks_player_tile_and_pinned_map() -> T
         .stack_size(64 << 20)
         .spawn(|| {
             for (flags, expected) in [([1, 1], 3), ([1, 9], 3), ([9, 1], 4)] {
-                statue_scenario(flags, expected, None).map_err(|error| error.to_string())?;
+                statue_scenario(flags, expected, None, false).map_err(|error| error.to_string())?;
             }
             Ok::<_, String>(())
         })?
@@ -70,13 +108,32 @@ fn offline_training_skill_comparison_and_choice_postgres_real_dispatch() -> Test
     drop(admin);
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(|| statue_scenario([1, 1], 3, Some(1)).map_err(|error| error.to_string()))?
+        .spawn(|| statue_scenario([1, 1], 3, Some(1), false).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "offline training choice PG panic")??;
     Ok(())
 }
 
-fn statue_scenario(flags: [u32; 2], expected: u8, choice: Option<u8>) -> TestResult {
+#[test]
+fn offline_training_postgres_uses_the_published_statue_handle() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    drop(admin);
+    std::thread::Builder::new()
+        .stack_size(128 << 20)
+        .spawn(|| statue_scenario([1, 1], 3, None, true).map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "published statue PG panic")??;
+    Ok(())
+}
+
+fn statue_scenario(
+    flags: [u32; 2],
+    expected: u8,
+    choice: Option<u8>,
+    published: bool,
+) -> TestResult {
     run(async |admin| {
         let h = Harness::create_with_admission_seed(admin, "nologout_statue", true, false).await?;
         eprintln!("POSTGRES_STARTED statue logout {flags:?}");
@@ -98,7 +155,7 @@ fn statue_scenario(flags: [u32; 2], expected: u8, choice: Option<u8>) -> TestRes
             .native_gameplay()
             .and_then(|native| native.item_index())
             .ok_or("items")?;
-        let world = super::world::training_world(index, deps.admitted, flags)?;
+        let world = super::world::training_world(index, deps.admitted, flags, 0)?;
         let cells = world
             .movement_cells(deps.room.movement_cells())
             .map_err(debug)?;
@@ -221,7 +278,7 @@ fn statue_scenario(flags: [u32; 2], expected: u8, choice: Option<u8>) -> TestRes
             Ok(bytes)
         };
         // A different map with clear player flags still cannot authorize statue logout.
-        let wrong_world = super::world::training_world(index, admitted, [1, 17])?;
+        let wrong_world = super::world::training_world(index, admitted, [1, 17], 0)?;
         let wrong_cells = wrong_world
             .movement_cells(deps.room.movement_cells())
             .map_err(debug)?;
@@ -245,6 +302,24 @@ fn statue_scenario(flags: [u32; 2], expected: u8, choice: Option<u8>) -> TestRes
 
         owner.movement_cells = (&cells).into();
         owner.clock_origin -= Duration::from_secs(1);
+        if published {
+            let statue_ref = index
+                .definition_ref("Item", super::world::STATUE_KEY, "definition-r1")
+                .ok_or("statue reference")?;
+            exercise_published_statue(&owner, admitted, statue_ref).await?;
+            let skill = owner
+                .states
+                .training
+                .config
+                .as_ref()
+                .and_then(|rates| rates.statues.get(super::world::STATUE_KEY))
+                .ok_or("configured statue skill")?;
+            assert_eq!(statue_logout_state(&h, admitted).await?, (3, 1, i16::try_from(*skill)?));
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         let (kind, bytes) = if let Some(choice) = choice {
             use super::super::cyclopedia_fixtures::support::exchange;
             use oteryn_protocol_oteryn::CommandStatus;
@@ -296,9 +371,7 @@ fn statue_scenario(flags: [u32; 2], expected: u8, choice: Option<u8>) -> TestRes
             result.disposition, expected,
             "player/statue flags {flags:?}"
         );
-        let state: (i16, i64, i16) = sqlx::query_as(
-            "SELECT session_state,(SELECT count(*) FROM game_character_training_markers WHERE cause='logout'),(SELECT offline_skill FROM game_character_build_state) FROM game_durability_reconnect_sessions WHERE game_session_id=encode($1,'hex')::uuid"
-        ).bind(admitted.game_session_id.as_bytes().as_slice()).fetch_one(&h.pool).await?;
+        let state = statue_logout_state(&h, admitted).await?;
         if expected == 3 {
             assert_eq!(state, (3, 1, choice.map_or(3, i16::from)));
             assert_eq!(result.pool_seconds, 43200);
@@ -320,12 +393,119 @@ fn statue_scenario(flags: [u32; 2], expected: u8, choice: Option<u8>) -> TestRes
     })
 }
 
-fn scenario(node_boot: bool, terminal_readback: bool) -> TestResult {
-    run(async |admin| {
-        let tag = if terminal_readback {
-            "loop_training_terminal_readback"
-        } else {
-            "loop_training_exercise"
+async fn statue_logout_state(
+    harness: &Harness,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+) -> TestResult<(i16, i64, i16)> {
+    Ok(sqlx::query_as(
+        "SELECT session_state,(SELECT count(*) FROM game_character_training_markers WHERE cause='logout'),(SELECT offline_skill FROM game_character_build_state) FROM game_durability_reconnect_sessions WHERE game_session_id=encode($1,'hex')::uuid"
+    ).bind(admitted.game_session_id.as_bytes().as_slice()).fetch_one(&harness.pool).await?)
+}
+
+async fn exercise_published_statue(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+    statue_ref: std::num::NonZeroU32,
+) -> TestResult {
+    use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
+    use oteryn_protocol_oteryn::world_map::{
+        MapDefinition, MapOrigin, STATE_DOMAIN_WORLD_MAP_VIEW, decode_world_map_snapshot,
+    };
+    use oteryn_protocol_oteryn::{
+        ClientCommandValue, CommandStatus, MessageType, decode_command_result,
+        decode_snapshot_chunk, decode_wire_envelope, encode_client_command,
+    };
+    use tokio::io::AsyncWriteExt;
+
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let serving = async {
+        let end = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
+        drop(server);
+        Ok::<_, Box<dyn std::error::Error>>(end)
+    };
+    let driving = async move {
+        let mut statue_handle = None;
+        loop {
+            let raw = super::super::item_look_fixtures::read_frame(&mut client).await?;
+            let frame = decode_wire_envelope(&raw)?;
+            if frame.message_type() == MessageType::SnapshotChunk {
+                let (_, domains) = decode_snapshot_chunk(frame.payload())?;
+                for domain in domains.into_iter().filter(|domain| {
+                    domain.domain_id == STATE_DOMAIN_WORLD_MAP_VIEW
+                }) {
+                    let snapshot = decode_world_map_snapshot(domain.payload).map_err(debug)?;
+                    for item in snapshot.tiles.iter().flat_map(|tile| &tile.items) {
+                        if item.definition == MapDefinition::Item(statue_ref) {
+                            let MapOrigin::Handle(handle) = item.origin else {
+                                return Err("authored statue must have a live map handle".into());
+                            };
+                            statue_handle = Some(handle);
+                        }
+                    }
+                }
+            }
+            if frame.message_type() == MessageType::SnapshotCommit {
+                break;
+            }
+        }
+        let handle = statue_handle.ok_or("authored statue missing from map snapshot")?;
+        let mut payload = Vec::new();
+        field(&mut payload, 8, handle.get());
+        let command_id = admitted.continuity.next_command_id;
+        let bytes = encode_client_command(
+            admitted.continuity.connection_generation,
+            &ClientCommandValue {
+                command_id,
+                command_type: COMMAND_TYPE_OFFLINE_TRAINING,
+                payload: &payload,
+            },
+        )?;
+        client.write_u32(u32::try_from(bytes.len())?).await?;
+        client.write_all(&bytes).await?;
+        loop {
+            let raw = super::super::item_look_fixtures::read_frame(&mut client).await?;
+            let frame = decode_wire_envelope(&raw)?;
+            if frame.message_type() == MessageType::CommandResult {
+                let result = decode_command_result(frame.payload())?;
+                assert_eq!(result.command_id, command_id);
+                assert_eq!(result.status, CommandStatus::Accepted);
+                assert!(result.payload.starts_with(&[8, 3]), "command 66 must start training");
+                return Ok(());
+            }
+        }
+    };
+    let (end, ()) = tokio::time::timeout(Duration::from_secs(30), async {
+        tokio::select! {
+            result = async { tokio::try_join!(serving, driving) } => result,
+            maintenance = super::super::item_craft_fixtures::maintain_ready(owner) => {
+                maintenance?;
+                Err("database fixture maintenance ended".into())
+            }
+        }
+    }).await??;
+    assert!(matches!(end, ConnectionEnd::AdmittedThenLoggedOut(_)), "{end:?}");
+    Ok(())
+}
+
+#[derive(Clone, Copy)]
+enum ExerciseCase {
+    Projection,
+    AtomicStop,
+    NodeBoot,
+    SecondStart,
+    TerminalReadback,
+}
+
+fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
+    run(async |configured_admin| {
+        let admin = admin.unwrap_or(configured_admin);
+        let node_boot = matches!(case, ExerciseCase::NodeBoot);
+        let terminal_readback = matches!(case, ExerciseCase::TerminalReadback);
+        let second_start = matches!(case, ExerciseCase::SecondStart);
+        let tag = match case {
+            ExerciseCase::TerminalReadback => "loop_training_terminal_readback",
+            ExerciseCase::SecondStart => "exercise_second_start",
+            _ => "loop_training_exercise",
         };
         let h = Harness::create_with_admission_seed(admin, tag, !node_boot, false).await?;
         eprintln!("POSTGRES_STARTED LOOP-TRAIN-1 exercise");
@@ -412,10 +592,24 @@ fn scenario(node_boot: bool, terminal_readback: bool) -> TestResult {
         let active = controller.active().ok_or("active")?;
         let native = active.native_gameplay().ok_or("native")?;
         let index = native.item_index().ok_or("item index")?;
-        let world = super::world::training_world(index, deps.admitted, [1, 1])?;
+        let world = super::world::training_world(index, deps.admitted, [1, 1], u32::from(second_start))?;
         let cells = world
             .movement_cells(deps.room.movement_cells())
             .map_err(debug)?;
+        let cells = if second_start {
+            use crate::content::{LogicalCell, ProjectV2DefinitionRef, ProjectV2Family};
+            cells.with_bundle_house_for_test(
+                ProjectV2DefinitionRef {
+                    family: ProjectV2Family::House,
+                    key: "oteryn:content.house.training-room".into(),
+                    revision: "definition-r1".into(),
+                },
+                [LogicalCell { x: 1, y: 0, z: 7 }, LogicalCell { x: 2, y: 0, z: 7 }].into(),
+                LogicalCell { x: 0, y: 0, z: 7 },
+            )
+        } else {
+            cells
+        };
         let content_pin = ChannelContentPin::from_activation(
             deps.admitted.world_id,
             1,
@@ -635,18 +829,60 @@ fn scenario(node_boot: bool, terminal_readback: bool) -> TestResult {
         };
         let weapon = ItemKey::Instance(id(72));
         let mut items = SessionItemView::resume(ItemViewContinuity::default()).with_map_view();
-        let (wh, dh) = items
-            .map_view(&[weapon, dummy], |table| {
-                Ok((
-                    table.handle(&weapon).ok_or(
-                        crate::gameplay_transport::item_view::ItemViewError::LimitExceeded,
-                    )?,
-                    table.handle(&dummy).ok_or(
-                        crate::gameplay_transport::item_view::ItemViewError::LimitExceeded,
-                    )?,
-                ))
-            })
-            .map_err(debug)?;
+        let inventory = owner
+            .observe_character_inventory(deps.actor, admitted.game_session_id)
+            .await
+            .ok_or("carried inventory")?;
+        items.snapshot(inventory, None).map_err(debug)?;
+        // The inventory fixture supplies the weapon. The map projection must issue
+        // the dummy handle for the immovable entry before START can name it.
+        let wh = items.table().handle(&weapon).ok_or("carried weapon handle")?;
+        let mut view = SessionMapView::for_session(
+            admitted.continuity.world_map_revision,
+            admitted.continuity.selected_capabilities,
+        );
+        let projected = {
+            let mut runtime = owner.runtime.lock().await;
+            crate::gameplay_transport::bundle_world_map(
+                &mut runtime,
+                owner.movement_cells(),
+                deps.actor,
+                &mut view,
+                &mut items,
+            )
+        };
+        let Some(MapUpdate::Snapshot(snapshot)) = projected
+            .ok_or("exercise actor must have a bundle map position")?
+            .map_err(debug)?
+        else {
+            return Err("exercise actor must receive a domain 17 snapshot before START".into());
+        };
+        use oteryn_protocol_oteryn::world_map::{MapDefinition, MapOrigin, decode_world_map_snapshot};
+        let map = decode_world_map_snapshot(&snapshot.payload).map_err(debug)?;
+        assert_eq!(map.header.origin.floor, 7, "exercise actor's wire floor");
+        let definition = index
+            .definition_ref("Item", "oteryn:item.tibia.i28558", "definition-r1")
+            .ok_or("exercise dummy definition")?;
+        let origin = map
+            .tiles
+            .iter()
+            .flat_map(|tile| &tile.items)
+            .find(|item| item.definition == MapDefinition::Item(definition))
+            .ok_or("authored exercise dummy missing from domain 17")?
+            .origin;
+        let handle = match origin {
+            MapOrigin::Handle(handle) => Some(handle),
+            _ => None,
+        };
+        assert_eq!(
+            handle.and_then(|handle| items.resolve(handle)),
+            Some(dummy),
+            "authored exercise dummy must have a training handle",
+        );
+        if matches!(case, ExerciseCase::Projection) {
+            return Ok(());
+        }
+        let dh = handle.ok_or("dummy handle")?;
         let mut start = vec![8, 1];
         field(&mut start, 16, wh.get());
         field(&mut start, 24, dh.get());
@@ -711,6 +947,78 @@ fn scenario(node_boot: bool, terminal_readback: bool) -> TestResult {
         .ok_or("known start")?;
         assert_eq!(result.disposition, 1, "{result:?}");
         assert_eq!(result.charges, 500);
+        if second_start {
+            let ItemKey::MapBase { bundle_digest, placement_key, .. } = dummy else {
+                return Err("house dummy placement key".into());
+            };
+            let placement = placement_key.to_string();
+            let lease = || {
+                sqlx::query_as::<_, (String, i64)>(
+                    "SELECT game_session_id::text, lease_until_ms \
+                     FROM game_exercise_dummy_reservations \
+                     WHERE world_id = encode($1, 'hex')::uuid \
+                       AND base_bundle_digest = $2 AND placement_key = $3::text::numeric",
+                )
+                .bind(admitted.world_id.as_bytes().as_slice())
+                .bind(bundle_digest.as_slice())
+                .bind(&placement)
+                .fetch_optional(&h.pool)
+            };
+            let original = lease().await?.ok_or("first Start must reserve the house dummy")?;
+            assert_eq!(
+                original.0,
+                crate::gameplay_transport::canonical_uuid(admitted.game_session_id.as_bytes())
+            );
+            let send = async |id, payload: &[u8]| {
+                crate::gameplay_transport::loop_training::wire::dispatch(
+                    &owner,
+                    admitted,
+                    UseCommand {
+                        command_id: id,
+                        ..command
+                    },
+                    COMMAND_TYPE_EXERCISE_TRAINING,
+                    payload,
+                    Some(&items),
+                )
+                .await
+            };
+            // The initial Start exhaust has elapsed, with five charges due on the first run.
+            let clock = &owner.states.test_owner_time;
+            clock.fetch_add(10_000_000, std::sync::atomic::Ordering::Relaxed);
+            assert!(
+                owner.training_activity(admitted, COMMAND_TYPE_EXERCISE_TRAINING).await
+            );
+            assert_eq!(send(2, &start).await, Some(TrainingResult::REFUSED));
+            assert_eq!(
+                lease().await?.as_ref(),
+                Some(&original),
+                "repeat Start must leave the first lease intact"
+            );
+            let status = send(3, &[8, 2]).await.ok_or("running Status")?;
+            assert_eq!((status.disposition, status.charges), (1, 495));
+
+            // An overdue checkpoint must still wait for cadence or an explicit Status/Stop.
+            clock.fetch_add(50_000_000, std::sync::atomic::Ordering::Relaxed);
+            assert!(
+                owner.training_activity(admitted, COMMAND_TYPE_EXERCISE_TRAINING).await
+            );
+            assert_eq!(send(4, &start).await, Some(TrainingResult::REFUSED));
+            assert_eq!(lease().await?, Some(original), "a due checkpoint must leave the lease intact on repeat Start");
+            let checkpoints: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM game_character_exercise_receipts")
+                    .fetch_one(&h.pool)
+                    .await?;
+            assert_eq!(checkpoints, 0, "repeat Start must leave the first checkpoint due");
+            let stopped = send(5, &[8, 3]).await.ok_or("explicit Stop")?;
+            assert_eq!(stopped.disposition, 2);
+            assert!(stopped.charges < status.charges, "Stop settles charges due on the first run");
+            assert!(lease().await?.is_none(), "explicit Stop releases the house dummy");
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         assert_eq!(
             owner.gameplay_idle_exemptions(admitted).await,
             Some((true, false)),
