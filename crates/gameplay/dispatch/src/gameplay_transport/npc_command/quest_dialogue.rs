@@ -547,22 +547,33 @@ pub(super) async fn apply(
             _,
         )) => unknown(),
         other => {
-            // The locked reward writer reports a missing payment as StageMismatch.
-            // Crystal storkus.lua:142-197 closes each rank offer after a refusal.
-            let completion = if matches!(
+            let missing_carried_inputs = matches!(
                 other,
-                Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch))
-            ) && reward_callback.as_ref().is_some_and(|callback| {
-                callback
-                    .key
-                    .starts_with("oteryn:quest-reward/vampire-hunter-rank-")
-            }) {
+                Ok(QuestTransitionOutcome::Refused(
+                    QuestRefusal::SourceOfferingMissing
+                ))
+            );
+            // Crystal storkus.lua:142-197 closes each rank offer after a refusal.
+            let completion = if (missing_carried_inputs
+                || matches!(
+                    other,
+                    Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch))
+                ))
+                && reward_callback.as_ref().is_some_and(|callback| {
+                    callback
+                        .key
+                        .starts_with("oteryn:quest-reward/vampire-hunter-rank-")
+                }) {
                 Completion::ClearTopic
             } else {
                 Completion::Refused
             };
             finish(admission, command.game_session_id, completion);
-            if step.failure_reply.is_empty() {
+            let mut failure_reply = step.failure_reply;
+            if failure_reply.is_empty() && missing_carried_inputs {
+                failure_reply.push("You don't have the required items.".into());
+            }
+            if failure_reply.is_empty() {
                 return rejected();
             }
             let rendered = reply(
@@ -570,7 +581,7 @@ pub(super) async fn apply(
                 command.game_session_id,
                 &step.context,
                 &intent,
-                step.failure_reply,
+                failure_reply,
             );
             let runtime = admission.runtime.lock().await;
             let mut outcome = publish_committed_reply(
