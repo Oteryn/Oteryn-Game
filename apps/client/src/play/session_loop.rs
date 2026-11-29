@@ -77,7 +77,7 @@ async fn run_session_command_loop<T: Stepper>(
     if outbox.session_cancelled() {
         return;
     }
-    if let Err(error) = initialize(&session, &outbox) {
+    if background_queries && let Err(error) = initialize(&session, &outbox) {
         outbox.end(public_class(&error));
         return;
     }
@@ -191,7 +191,8 @@ async fn run_session_command_loop<T: Stepper>(
             personal_marks_refresh = std::time::Instant::now() + Duration::from_secs(5);
         }
 
-        if let Some(command) = outbox.server_info_quest_observation_command() {
+        if background_queries && let Some(command) = outbox.server_info_quest_observation_command()
+        {
             match session.feature(&command).await {
                 Ok(result) => {
                     outbox.server_info_result(&oteryn_session::server_info::Query::Quests, &result)
