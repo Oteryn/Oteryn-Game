@@ -189,7 +189,7 @@ fn scenario() -> TestResult {
         assert_eq!(selected.slots[0].selected, state.slots[0].creatures[index]);
         assert_eq!(selected.slots[0].hunting_seconds, 7200);
         assert!((1..=4).contains(&selected.slots[0].bonus));
-        assert!((2..=10).contains(&selected.slots[0].grade));
+        assert!((1..=10).contains(&selected.slots[0].grade));
         assert_eq!(
             exchange(&owner, &mut admitted, &[(4, &select)]).await?[0].0,
             CommandStatus::Rejected
