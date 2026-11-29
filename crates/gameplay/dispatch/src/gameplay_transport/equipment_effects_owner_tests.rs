@@ -92,6 +92,19 @@ fn snapshot(content: &NativeGameplayState, key: &str, slot: u8) -> EquipmentSnap
     }
 }
 
+pub(in crate::gameplay_transport) fn momentum_equipment(
+    tiered_helmet: bool,
+) -> TestResult<EquippedOffence> {
+    let content = native(&input()?)?;
+    let mut gear = snapshot(&content, "oteryn:item.tibia.i3351", 1);
+    gear.items[0].tier = u8::from(tiered_helmet);
+    let mut boots = snapshot(&content, "oteryn:item.tibia.i3551", 4);
+    boots.items[0].tier = 1;
+    boots.items[0].item_instance_id = [3; 16];
+    gear.items.extend(boots.items);
+    equipped_offence(&gear, &content).ok_or_else(|| "Momentum equipment".into())
+}
+
 fn fixture_input(
     modifiers: serde_json::Value,
     speed: Option<i32>,
