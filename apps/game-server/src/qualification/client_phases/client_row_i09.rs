@@ -258,26 +258,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .iter()
         .find(|item| item.origin == rotated)
         .ok_or("rotation delta omitted revised furniture")?;
-    // The client replay selects the revision-1 item from this delta.
-    if delta
-        .value
-        .tiles
-        .iter()
-        .flat_map(|tile| &tile.items)
-        .filter(|item| {
-            matches!(
-                item.origin,
-                MapOrigin::BaseOrdinal {
-                    object_revision: 1,
-                    ..
-                }
-            )
-        })
-        .count()
-        != 1
-    {
-        return Err("I09 rotation delta has ambiguous revision-1 items".into());
-    }
     let MapDefinition::Item(definition) = item.definition else {
         return Err("rotated furniture was not an item".into());
     };
@@ -297,6 +277,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             "rotation expected definition {expected} and appearance 2359, observed {item:?}"
         )
         .into());
+    }
+    if !delta
+        .value
+        .only_replaces_item(&native_before, target, before_item, item)
+    {
+        return Err("I09 rotation changed map state beyond the selected chair".into());
     }
     require_unique_chair(&delta.value.tiles, target, item)?;
     // The native handler refuses the old menu before sending. Exercise the

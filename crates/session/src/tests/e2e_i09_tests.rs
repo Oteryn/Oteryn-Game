@@ -538,6 +538,7 @@ async fn replay_original(root: &Path) -> Result<(), BoxError> {
             continue;
         }
         let is_rotation = sequence == delta_sequence;
+        let mut rotation_predecessor = None;
         if is_rotation {
             if !committed
                 || delta.base_revision != base
@@ -594,12 +595,22 @@ async fn replay_original(root: &Path) -> Result<(), BoxError> {
                 },
                 ..*original
             });
+            rotation_predecessor = Some((before.clone(), *original));
         }
         let SessionEvent::WorldMap(update) =
             map_transport::apply(&mut session, sequence, frame.payload())?
         else {
             return Err("I09 original rotation did not publish a map update".into());
         };
+        if let Some((before, original)) = rotation_predecessor
+            && !rotated_item.as_ref().is_some_and(|replacement| {
+                update
+                    .value
+                    .only_replaces_item(&before, target, &original, replacement)
+            })
+        {
+            return Err("I09 replay rotation changed map state beyond the selected chair".into());
+        }
         let touches_chair = update.value.cleared.contains(&target)
             || update
                 .value
@@ -1361,4 +1372,35 @@ fn synthetic_fixture(header: MapViewHeader) -> Result<Fixture, BoxError> {
             .map_err(|error| format!("fixture encode: {error:?}"))?,
         (1, 2, 41, definition.get(), 2359),
     ))
+}
+
+#[test]
+fn furniture_rotation_rejects_collateral_display_only_chair() -> Result<(), BoxError> {
+    let header = synthetic_header();
+    let (payload, _) = synthetic_fixture(header)?;
+    let mut delta = world_map::decode_world_map_delta(&header, &payload)
+        .map_err(|error| format!("{error:?}"))?;
+    let target = delta.tiles[0].position;
+    let rotated = delta.tiles[0].items[1];
+    let mut tile = delta.tiles[0].clone();
+    let original = MapItem {
+        appearance_id: 2358,
+        origin: MapOrigin::BaseOrdinal {
+            ordinal: 1,
+            object_revision: 0,
+        },
+        ..rotated
+    };
+    tile.items[1] = original;
+    let before = WorldMapViewSnapshot {
+        header,
+        tiles: vec![tile],
+    };
+    assert!(delta.only_replaces_item(&before, target, &original, &rotated));
+    let mut collateral = delta.tiles[0].clone();
+    collateral.position.x += 4;
+    collateral.items[1].origin = MapOrigin::DisplayOnly;
+    delta.tiles.push(collateral);
+    assert!(!delta.only_replaces_item(&before, target, &original, &rotated));
+    Ok(())
 }

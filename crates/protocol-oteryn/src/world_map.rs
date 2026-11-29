@@ -173,6 +173,42 @@ pub struct WorldMapViewDelta {
     pub cleared: Vec<ActorPosition>,
 }
 
+impl WorldMapViewDelta {
+    /// Checks that an action replaced exactly one stack entry in the existing window.
+    pub fn only_replaces_item(
+        &self,
+        before: &WorldMapViewSnapshot,
+        position: ActorPosition,
+        original: &MapItem,
+        replacement: &MapItem,
+    ) -> bool {
+        let [updated] = self.tiles.as_slice() else {
+            return false;
+        };
+        if self.header != before.header || !self.cleared.is_empty() || updated.position != position
+        {
+            return false;
+        }
+        let Some(tile) = before.tiles.iter().find(|tile| tile.position == position) else {
+            return false;
+        };
+        let mut entries = tile
+            .items
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| *item == original);
+        let Some((index, _)) = entries.next() else {
+            return false;
+        };
+        if entries.next().is_some() {
+            return false;
+        }
+        let mut expected = tile.clone();
+        expected.items[index] = replacement.clone();
+        *updated == expected
+    }
+}
+
 /// The floors in view at an actor floor: `0..=7` on or above ground, otherwise two
 /// above and two below, bounded to 15. `None` outside `0..=15`.
 pub fn floors_in_view(floor: i16) -> Option<std::ops::RangeInclusive<i16>> {
