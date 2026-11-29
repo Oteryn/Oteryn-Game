@@ -204,14 +204,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 {
                     return TaskBoardReply::Unavailable;
                 }
-                let Ok((balance, level)) = self
+                let Ok((balance, eligible)) = self
                     .root
                     .read_current_soulseals(self.character, self.holder, current)
                     .await
                 else {
                     return TaskBoardReply::Unavailable;
                 };
-                let ready = ready && level >= crate::domain::soulpit::REQUIRED_LEVEL;
+                let ready = ready && eligible;
                 let now = self.owner_now().get();
                 let token = if ready {
                     let Some(token) = SecureIdentifiers.game_session_id().map(|s| *s.as_bytes())

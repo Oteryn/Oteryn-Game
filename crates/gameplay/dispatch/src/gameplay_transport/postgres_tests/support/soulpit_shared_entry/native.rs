@@ -27,8 +27,11 @@ fn scenario_inner(drive_native: bool, capacity: usize, soulseals:Option<super::s
     }
     super::super::kill_reward_e2e_fixtures::scenario_thread::run("soulpit-native-use", move || {
         run(async |admin| {
-            let h = Harness::create_with_admission_seed(admin, "soulpit_native_use", true, false)
-                .await?;
+            let low_level_gm =
+                soulseals == Some(super::super::soulseal_fights_fixtures::Mode::LowLevelGm);
+            let h =
+                Harness::create_with_admission_seed(admin, "soulpit_native_use", !low_level_gm, false)
+                    .await?;
             super::super::reset();
             let evidence = prepare_source(&h).await?;
             let seal = h.recovery.seal_current().map_err(debug)?;
@@ -166,6 +169,15 @@ fn scenario_inner(drive_native: bool, capacity: usize, soulseals:Option<super::s
                     .0,
             )
             .ok_or("source fence")?;
+            if low_level_gm {
+                staff::GmProof {
+                    h: &h,
+                    authority: &authority,
+                    source,
+                }
+                .verify()
+                .await?;
+            }
             let mut admitted = deps.admitted;
             admitted.first_entry = FirstEntryOutcome::Positioned;
             admitted.item_fence = Some(source);

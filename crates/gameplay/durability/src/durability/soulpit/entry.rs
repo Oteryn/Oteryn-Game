@@ -121,7 +121,7 @@ pub(super) async fn write(
             level,
             // The Soulseal exception uses current staff authority in this transaction.
             game_master: seal_payment
-                && root.staff_group_in_transaction(tx, facts[0].character).await? >= 4,
+                && root.soulseal_staff_exempt(tx, facts[0].character).await?,
         };
         if seal_payment {
             entry_fact.validate_soulseal_level()?;
