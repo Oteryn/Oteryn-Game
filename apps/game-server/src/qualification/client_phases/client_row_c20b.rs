@@ -166,23 +166,36 @@ mod journey {
         drain_through_logout(&mut client, clients.url, &settled, pending, None).await?;
         drop(client);
         use oteryn_protocol_oteryn::{
-            daily_reward::CAPABILITY_DAILY_REWARD_V2,
-            personal_map_marks::CAPABILITY_PERSONAL_MAP_MARKS_V1,
-            server_info::CAPABILITY_SERVER_INFO_V1,
-            server_modal::{
-                CAPABILITY_SERVER_MODAL_DEFAULTS_V1, CAPABILITY_SERVER_MODAL_V1,
-                input::CAPABILITY_SERVER_MODAL_INPUT_V1,
+            attack::CAPABILITY_ATTACK_V1,
+            capability_tables::CAPABILITY_WORLD_SPATIAL_FIELDS,
+            container_tree::CAPABILITY_CONTAINER_TREE_V1,
+            inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1,
+            item_view::{
+                CAPABILITY_ITEM_APPEARANCE_V1, CAPABILITY_ITEM_EQUIP_DROP_V1,
+                CAPABILITY_ITEM_VIEW_MOVE_V1,
             },
+            logout::CAPABILITY_LOGOUT_V1,
+            world_interaction::CAPABILITY_WORLD_INTERACTION_V1,
+            world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
+            world_object::CAPABILITY_ITEM_USE_V1,
+            world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
         };
-        // Negotiate only the startup features exercised by the inventory replay.
-        // Client-only startup queries would otherwise precede the captured open.
-        let capabilities: Vec<_> = oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES
-            .iter().copied().filter(|capability| !matches!(
-                *capability,
-                CAPABILITY_DAILY_REWARD_V2 | CAPABILITY_PERSONAL_MAP_MARKS_V1
-                    | CAPABILITY_SERVER_INFO_V1 | CAPABILITY_SERVER_MODAL_V1
-                    | CAPABILITY_SERVER_MODAL_DEFAULTS_V1 | CAPABILITY_SERVER_MODAL_INPUT_V1
-            )).collect();
+        // The inventory relog needs the World admission floor, the inventory
+        // panel, and the combat and capacity observations used before logout.
+        let capabilities = [
+            CAPABILITY_ITEM_VIEW_MOVE_V1,
+            CAPABILITY_WORLD_SPATIAL_ENTITIES,
+            CAPABILITY_WORLD_INTERACTION_V1,
+            CAPABILITY_ITEM_EQUIP_DROP_V1,
+            CAPABILITY_CONTAINER_TREE_V1,
+            CAPABILITY_ITEM_USE_V1,
+            CAPABILITY_ATTACK_V1,
+            CAPABILITY_WORLD_MAP_VIEW_V1,
+            CAPABILITY_LOGOUT_V1,
+            CAPABILITY_WORLD_SPATIAL_FIELDS,
+            CAPABILITY_ITEM_APPEARANCE_V1,
+            CAPABILITY_INVENTORY_CAPACITY_V1,
+        ];
         let mut admission_frames = Vec::new();
         let mut client = super::super::connect_character_recording(
             clients, 0xcc, 0, &capabilities, Some(&mut admission_frames),
