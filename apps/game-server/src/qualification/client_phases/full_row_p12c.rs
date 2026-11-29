@@ -519,9 +519,8 @@ async fn buy_pvp_axe(
 }
 
 async fn equip_pvp_axe(client: &mut DevClientSession, item: std::num::NonZeroU32) -> TestResult {
-    use oteryn_protocol_oteryn::item_view::{
-        EquipmentSlot, ItemMoveDestination, ItemMoveIntent, ItemMoveOutcome,
-    };
+    use oteryn_dev_client::client_runtime::inventory::MoveRequest;
+    use oteryn_protocol_oteryn::item_view::{EquipmentSlot, ItemMoveDestination, ItemMoveOutcome};
     let inventory = client.inventory().ok_or("missing attacker inventory")?;
     let mut copies = inventory
         .entries
@@ -535,12 +534,14 @@ async fn equip_pvp_axe(client: &mut DevClientSession, item: std::num::NonZeroU32
     }
     let axe = *axe;
     let reply = client
-        .move_item(&ItemMoveIntent {
+        .session_mut()
+        .move_item_counted(MoveRequest {
             source: axe.handle,
             destination: ItemMoveDestination::Equipment(EquipmentSlot::RightHand),
+            count: None,
         })
         .await?;
-    if reply.status != CommandStatus::Accepted || reply.outcome != ItemMoveOutcome::Moved {
+    if reply.outcome != ItemMoveOutcome::Moved {
         return Err(format!("PvP axe equip refused: {reply:?}").into());
     }
     full_row_p05::wait_for_inventory(client, "p12c-equip-axe", |client| {
