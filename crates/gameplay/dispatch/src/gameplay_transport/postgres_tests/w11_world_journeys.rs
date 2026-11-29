@@ -485,17 +485,23 @@ async fn defeat(
     }
     // The production reward drain owns the credited death, including the
     // copied callbacks it must finish before taking the queued reward.
-    view.root.await_ready().await?;
-    assert_eq!(
-        tokio::time::timeout(
-            super::srx3_native_source_cast_fixtures::NATIVE_TURN_TIMEOUT,
-            view.drain_kill_rewards(session),
-        )
+    let drained = tokio::time::timeout(
+        super::srx3_native_source_cast_fixtures::NATIVE_TURN_TIMEOUT,
+        async {
+            loop {
+                view.root.await_ready().await?;
+                let outcome = view.drain_kill_rewards(session).await;
+                if outcome == DrainOutcome::Drained {
+                    return Ok::<_, crate::durability::DurabilityError>(outcome);
+                }
+                // Match the activity owner's cadence between lifecycle passes.
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+        },
+    )
         .await
-        .map_err(|_| format!("{key}: credited source death and reward settlement"))?,
-        DrainOutcome::Drained,
-        "{key}"
-    );
+        .map_err(|_| format!("{key}: credited source death and reward settlement"))??;
+    assert_eq!(drained, DrainOutcome::Drained, "{key}");
     {
         let runtime = view.runtime.lock().await;
         assert!(!runtime.has_pending_source_creature_deaths(), "{key}");

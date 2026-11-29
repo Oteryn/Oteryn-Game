@@ -130,7 +130,8 @@ pub(super) async fn exchange_command_capture(
     let before = *admitted;
     let id = before.continuity.next_command_id;
     let body = wire::encode_boss_key(boss).map_err(debug)?;
-    let (mut server, mut client) = tokio::io::duplex(16384);
+    let (server, mut client) = tokio::io::duplex(16384);
+    let mut server = super::wire_ready_fixtures::ready_input(server, owner.root);
     let serving = async {
         let end = serve_admitted(&mut server, before, owner, IDLE_LIVENESS).await;
         drop(server);
@@ -155,10 +156,6 @@ pub(super) async fn exchange_command_capture(
                 break;
             }
         }
-        // The snapshot can finish after an advisory read has dropped the
-        // fixture's sole holder. Observe readiness before starting the handoff.
-        stage = "source durability ready";
-        owner.root.await_ready().await?;
         stage = "write boss command";
         write_frame(
             &mut client,
