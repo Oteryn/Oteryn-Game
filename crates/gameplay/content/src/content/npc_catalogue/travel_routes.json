@@ -1,6 +1,7 @@
 [
   {
     "key": "oteryn:service.travel.a_ghostly_sage/help",
+    "teleport": true,
     "keyword": "help",
     "price": 0,
     "premium": false,
@@ -47,6 +48,19 @@
     "postman": true,
     "held": false,
     "carpet": false
+  },
+  {
+    "key": "oteryn:service.travel.brodrosch/cormaya",
+    "keyword": "cormaya",
+    "price": 160,
+    "premium": false,
+    "x": 33311,
+    "y": 31989,
+    "floor": 15,
+    "postman": true,
+    "held": false,
+    "carpet": false,
+    "native_addition": true
   },
   {
     "key": "oteryn:service.travel.brodrosch/gnomprona",
@@ -531,6 +545,7 @@
   },
   {
     "key": "oteryn:service.travel.captain_gulliver/issavi",
+    "use_authored_fare_and_premium": true,
     "keyword": "issavi",
     "price": 120,
     "premium": true,
@@ -543,6 +558,7 @@
   },
   {
     "key": "oteryn:service.travel.captain_gulliver/krailos",
+    "use_authored_fare_and_premium": true,
     "keyword": "krailos",
     "price": 60,
     "premium": true,
@@ -555,6 +571,7 @@
   },
   {
     "key": "oteryn:service.travel.captain_gulliver/thais",
+    "use_authored_fare_and_premium": true,
     "keyword": "thais",
     "price": 150,
     "premium": true,
@@ -644,6 +661,7 @@
     "keyword": "calassa",
     "price": 200,
     "premium": true,
+    "premium_override": false,
     "x": 31911,
     "y": 32710,
     "floor": 6,
@@ -672,11 +690,12 @@
     "price": 0,
     "premium": false,
     "x": 32298,
-    "y": 32895,
+    "y": 32896,
     "floor": 6,
     "postman": false,
     "held": false,
-    "carpet": false
+    "carpet": false,
+    "project_required_quest_tracks": []
   },
   {
     "key": "oteryn:service.travel.captain_pelagia/darashia",
@@ -1218,6 +1237,107 @@
     "yalahar_town_gate": "port_hope"
   },
   {
+    "key": "oteryn:service.travel.chemar/edron",
+    "keyword": "edron",
+    "price": 40,
+    "premium": true,
+    "x": 33193,
+    "y": 31784,
+    "floor": 3,
+    "postman": true,
+    "carpet": true,
+    "held": false,
+    "native_addition": true
+  },
+  {
+    "key": "oteryn:service.travel.chemar/farmine",
+    "keyword": "farmine",
+    "price": 60,
+    "premium": true,
+    "x": 32983,
+    "y": 31539,
+    "floor": 1,
+    "postman": true,
+    "carpet": true,
+    "held": false,
+    "native_addition": true,
+    "aliases": ["zao"],
+    "quest_tracks": [
+      {
+        "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission10_1",
+        "minimum": 2,
+        "maximum": 2
+      }
+    ]
+  },
+  {
+    "key": "oteryn:service.travel.chemar/femor_hills",
+    "keyword": "femor hills",
+    "price": 60,
+    "premium": true,
+    "x": 32536,
+    "y": 31837,
+    "floor": 4,
+    "postman": true,
+    "carpet": true,
+    "held": false,
+    "native_addition": true,
+    "aliases": ["hills"]
+  },
+  {
+    "key": "oteryn:service.travel.chemar/issavi",
+    "keyword": "issavi",
+    "price": 100,
+    "premium": true,
+    "x": 33957,
+    "y": 31515,
+    "floor": 0,
+    "postman": true,
+    "carpet": true,
+    "held": false,
+    "native_addition": true
+  },
+  {
+    "key": "oteryn:service.travel.chemar/kazordoon",
+    "keyword": "kazordoon",
+    "price": 80,
+    "premium": true,
+    "x": 32588,
+    "y": 31941,
+    "floor": 0,
+    "postman": true,
+    "carpet": true,
+    "held": false,
+    "native_addition": true,
+    "aliases": ["kazor"]
+  },
+  {
+    "key": "oteryn:service.travel.chemar/marapur",
+    "keyword": "marapur",
+    "price": 70,
+    "premium": false,
+    "x": 33805,
+    "y": 32767,
+    "floor": 2,
+    "postman": true,
+    "carpet": true,
+    "held": true,
+    "native_addition": true
+  },
+  {
+    "key": "oteryn:service.travel.chemar/svargrond",
+    "keyword": "svargrond",
+    "price": 60,
+    "premium": true,
+    "x": 32253,
+    "y": 31097,
+    "floor": 4,
+    "postman": true,
+    "carpet": true,
+    "held": false,
+    "native_addition": true
+  },
+  {
     "key": "oteryn:service.travel.cornell/edron",
     "keyword": "edron",
     "price": 100,
@@ -1240,6 +1360,24 @@
     "postman": true,
     "held": false,
     "carpet": false
+  },
+  {
+    "key": "oteryn:service.travel.eremo/cormaya",
+    "keyword": "cormaya",
+    "price": 0,
+    "premium": false,
+    "x": 33288,
+    "y": 31956,
+    "floor": 6,
+    "postman": false,
+    "held": false,
+    "carpet": false,
+    "native_addition": true,
+    "aliases": [
+      "back",
+      "passage",
+      "pemaret"
+    ]
   },
   {
     "key": "oteryn:service.travel.ferryman_kamil/meluna",
@@ -1376,7 +1514,7 @@
   {
     "key": "oteryn:service.travel.harlow_vengoth/yalahar",
     "keyword": "yalahar",
-    "price": 50,
+    "price": 0,
     "premium": false,
     "x": 32837,
     "y": 31366,
@@ -2254,6 +2392,32 @@
     "carpet": false
   },
   {
+    "key": "oteryn:service.travel.petros/ankrahmun",
+    "keyword": "ankrahmun",
+    "price": 100,
+    "premium": true,
+    "x": 33092,
+    "y": 32883,
+    "floor": 6,
+    "postman": true,
+    "carpet": false,
+    "held": false,
+    "native_addition": true
+  },
+  {
+    "key": "oteryn:service.travel.petros/gray_island",
+    "keyword": "gray island",
+    "price": 150,
+    "premium": true,
+    "x": 33196,
+    "y": 31984,
+    "floor": 7,
+    "postman": true,
+    "carpet": false,
+    "held": false,
+    "native_addition": true
+  },
+  {
     "key": "oteryn:service.travel.petros/issavi",
     "keyword": "issavi",
     "price": 130,
@@ -2262,8 +2426,74 @@
     "y": 31462,
     "floor": 6,
     "postman": true,
-    "held": true,
+    "held": false,
     "carpet": false
+  },
+  {
+    "key": "oteryn:service.travel.petros/krailos",
+    "keyword": "krailos",
+    "price": 110,
+    "premium": true,
+    "x": 33493,
+    "y": 31712,
+    "floor": 6,
+    "postman": true,
+    "carpet": false,
+    "held": false,
+    "native_addition": true
+  },
+  {
+    "key": "oteryn:service.travel.petros/liberty_bay",
+    "keyword": "liberty bay",
+    "price": 200,
+    "premium": true,
+    "x": 32285,
+    "y": 32892,
+    "floor": 6,
+    "postman": true,
+    "carpet": false,
+    "held": false,
+    "native_addition": true
+  },
+  {
+    "key": "oteryn:service.travel.petros/port_hope",
+    "keyword": "port hope",
+    "price": 180,
+    "premium": true,
+    "x": 32527,
+    "y": 32784,
+    "floor": 6,
+    "postman": true,
+    "carpet": false,
+    "held": false,
+    "native_addition": true
+  },
+  {
+    "key": "oteryn:service.travel.petros/venore",
+    "keyword": "venore",
+    "price": 60,
+    "premium": true,
+    "x": 32954,
+    "y": 32022,
+    "floor": 6,
+    "postman": true,
+    "carpet": false,
+    "held": false,
+    "native_addition": true
+  },
+  {
+    "key": "oteryn:service.travel.petros/yalahar",
+    "keyword": "yalahar",
+    "price": 210,
+    "premium": true,
+    "x": 32816,
+    "y": 31272,
+    "floor": 6,
+    "postman": true,
+    "carpet": false,
+    "held": false,
+    "native_addition": true,
+    "yalahar_town_gate": "darashia"
   },
   {
     "key": "oteryn:service.travel.pino/darama",
@@ -2389,6 +2619,7 @@
   },
   {
     "key": "oteryn:service.travel.scrutinon/ab_dendriel",
+    "teleport": true,
     "keyword": "ab'dendriel",
     "price": 0,
     "premium": false,
@@ -2402,6 +2633,7 @@
   },
   {
     "key": "oteryn:service.travel.scrutinon/darashia",
+    "teleport": true,
     "keyword": "darashia",
     "price": 0,
     "premium": false,
@@ -2415,6 +2647,7 @@
   },
   {
     "key": "oteryn:service.travel.scrutinon/edron",
+    "teleport": true,
     "keyword": "edron",
     "price": 0,
     "premium": false,
@@ -2428,6 +2661,7 @@
   },
   {
     "key": "oteryn:service.travel.scrutinon/venore",
+    "teleport": true,
     "keyword": "venore",
     "price": 0,
     "premium": false,
@@ -2642,6 +2876,62 @@
     "carpet": true
   },
   {
+    "key": "oteryn:service.travel.tarak_inner/monument_tower",
+    "crystal_callback": true,
+    "keyword": "monument tower",
+    "price": 50,
+    "premium": false,
+    "x": 32940,
+    "y": 31182,
+    "floor": 7,
+    "postman": false,
+    "held": false,
+    "carpet": false,
+    "native_addition": true
+  },
+  {
+    "key": "oteryn:service.travel.tarak_inner/passage",
+    "crystal_callback": true,
+    "keyword": "monument tower",
+    "price": 50,
+    "premium": false,
+    "x": 32940,
+    "y": 31182,
+    "floor": 7,
+    "postman": false,
+    "held": false,
+    "carpet": false,
+    "native_addition": true
+  },
+  {
+    "key": "oteryn:service.travel.tarak_inner/trip",
+    "crystal_callback": true,
+    "keyword": "monument tower",
+    "price": 50,
+    "premium": false,
+    "x": 32940,
+    "y": 31182,
+    "floor": 7,
+    "postman": false,
+    "held": false,
+    "carpet": false,
+    "native_addition": true
+  },
+  {
+    "key": "oteryn:service.travel.tarak_sunken/passage",
+    "crystal_callback": true,
+    "keyword": "yalahar",
+    "price": 0,
+    "premium": false,
+    "x": 32916,
+    "y": 31199,
+    "floor": 7,
+    "postman": false,
+    "held": false,
+    "carpet": false,
+    "native_addition": true
+  },
+  {
     "key": "oteryn:service.travel.thorgrin/cormaya",
     "keyword": "cormaya",
     "price": 110,
@@ -2749,6 +3039,26 @@
     "postman": true,
     "held": false,
     "carpet": true
+  },
+  {
+    "key": "oteryn:service.travel.uzon/eclipse",
+    "keyword": "eclipse",
+    "price": 110,
+    "premium": false,
+    "x": 32659,
+    "y": 31915,
+    "floor": 0,
+    "postman": true,
+    "held": false,
+    "carpet": true,
+    "native_addition": true,
+    "quest_tracks": [
+      {
+        "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/questline",
+        "minimum": 4,
+        "maximum": 5
+      }
+    ]
   },
   {
     "key": "oteryn:service.travel.uzon/edron",

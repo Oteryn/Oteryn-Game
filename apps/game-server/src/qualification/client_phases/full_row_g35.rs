@@ -80,24 +80,21 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         characters: &characters,
         ..*clients
     };
-    character_prep::declare_seeded(
-        "G35.full",
-        "level-500-knight",
-        "Ordinary leveling to the Primal Menace entry threshold exceeds the row budget.",
-    );
     let mut initial = connect_character(clients, 0xe5, 1).await?;
     let previous_level = full_e2ef7::player_level(&mut initial).await?;
     if previous_level >= 500 {
         return Err(format!("step=seed-precondition observed={previous_level}").into());
     }
     let initial_session = initial.join_snapshot().game_session_id;
-    request_fixture_control_at(
-        "NODE_BOOT_CONTROL_SOCKET",
+    let receipt = request_fixture_control(
         uuid_text(initial_session.as_bytes()),
         "--profile",
-        "g35-knight".into(),
+        "g35-knight".to_owned(),
     )
     .await?;
+    evidence(&format!(
+        "FIXTURE row=G35.full profile=g35-knight level=500 receipt={receipt}"
+    ));
     if initial.session_mut().logout().await?.result
         != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
     {
