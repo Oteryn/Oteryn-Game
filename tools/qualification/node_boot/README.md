@@ -154,7 +154,14 @@ Pass multiple groups as separate arguments, for example
 the bundled environment, runs every group sequentially in the same checkout
 and inherits `OTERYN_E2E_CREATURE_BATCH` for `creature_sweep`. It prints a
 summary for each group and writes private logs under `/tmp/node-boot-cloud.*`
-at the path reported on stderr. It exits nonzero if any group fails.
+at the path reported on stderr. It exits nonzero if any group fails. For a
+`rows` batch, node boot gives the server a per-run capture directory by
+default. When `E2E_ALL_CAPTURE_DIR` is supplied, it checks capture file
+timestamps against the start of the stage. A client row requires successful
+server evidence, fresh captures, and exactly one passing named replay. Its
+`SEAM_EVIDENCE` verdict names the replay and any failure cause. Node boot
+rejects a malformed or empty row batch and requires exactly one server verdict
+for every selected scenario.
 
 ## Parallel stacks, the single-row loop and diagnostics
 
