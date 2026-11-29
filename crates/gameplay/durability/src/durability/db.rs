@@ -2473,11 +2473,38 @@ impl DurabilityRoot {
 
     #[track_caller]
     pub fn checkout_background_semantic_pass(&self) -> super::CheckoutResult<IssuedSemanticPass> {
-        use super::{CheckoutOutcome, CheckoutResult};
         let caller = std::panic::Location::caller();
-        let deadline = match self.semantic_deadline() {
-            Ok(deadline) => deadline,
-            Err(error) => return CheckoutResult::from_outcome(CheckoutOutcome::Failed(error)),
+        self.checkout_background_semantic_pass_at(caller, None)
+    }
+
+    /// Apply an earlier deadline while retaining background holder arbitration.
+    #[track_caller]
+    pub fn checkout_background_semantic_pass_by(
+        &self,
+        deadline: TokioInstant,
+    ) -> super::CheckoutResult<IssuedSemanticPass> {
+        let caller = std::panic::Location::caller();
+        self.checkout_background_semantic_pass_at(caller, Some(deadline))
+    }
+
+    fn checkout_background_semantic_pass_at(
+        &self,
+        caller: Site,
+        budget: Option<TokioInstant>,
+    ) -> super::CheckoutResult<IssuedSemanticPass> {
+        use super::{CheckoutOutcome, CheckoutResult};
+        let now = TokioInstant::now();
+        let deadline = match budget {
+            Some(budget) if budget <= now => {
+                return CheckoutResult::from_outcome(CheckoutOutcome::Failed(
+                    DurabilityError::RootPassDeadlineExceeded,
+                ));
+            }
+            Some(budget) => bounded_pass_deadline(now, self.pass_deadline(), budget),
+            None => match self.semantic_deadline() {
+                Ok(deadline) => deadline,
+                Err(error) => return CheckoutResult::from_outcome(CheckoutOutcome::Failed(error)),
+            },
         };
         let holder = match self
             .checkout_background_ready(caller, true)
