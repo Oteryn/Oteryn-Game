@@ -7,8 +7,9 @@ use oteryn_protocol_oteryn::{
 use std::sync::Arc;
 use world_spatial_entities::{EntityRef, decode_world_spatial_entities_delta_with_sidecar};
 
-/// Maximum number of retained deltas per replay domain.
+/// Default number of retained deltas per replay domain.
 pub const REPLAY_DELTA_LIMIT: usize = 32;
+const EXTENDED_WORLD_DELTA_LIMIT: usize = 512;
 
 /// Original domain payload and revision metadata of one applied delta.
 #[derive(Clone, Debug)]
@@ -25,6 +26,7 @@ pub(super) struct ReplayRetention {
     pub(super) world_snapshot: Option<Arc<GatedSnapshot>>,
     pub(super) world_sequence: u64,
     pub(super) world_deltas: VecDeque<RawReplayDelta>,
+    extended_world_deltas: bool,
     pub(super) appearance_sequence: Option<u64>,
     pub(super) appearance_deltas: VecDeque<RawReplayDelta>,
     pub(super) open_container_deltas: Option<VecDeque<RawReplayDelta>>,
@@ -35,7 +37,16 @@ pub(super) fn retain_delta(
     server_sequence: u64,
     delta: &StateDeltaView<'_>,
 ) {
-    if history.len() == REPLAY_DELTA_LIMIT {
+    retain_bounded_delta(history, server_sequence, delta, REPLAY_DELTA_LIMIT);
+}
+
+fn retain_bounded_delta(
+    history: &mut VecDeque<RawReplayDelta>,
+    server_sequence: u64,
+    delta: &StateDeltaView<'_>,
+    limit: usize,
+) {
+    if history.len() >= limit {
         history.pop_front();
     }
     history.push_back(RawReplayDelta {
@@ -45,6 +56,21 @@ pub(super) fn retain_delta(
         delta_type: delta.delta_type,
         payload: Arc::from(delta.payload),
     });
+}
+
+impl ReplayRetention {
+    pub(super) fn retain_world_delta(&mut self, sequence: u64, delta: &StateDeltaView<'_>) {
+        retain_bounded_delta(
+            &mut self.world_deltas,
+            sequence,
+            delta,
+            if self.extended_world_deltas {
+                EXTENDED_WORLD_DELTA_LIMIT
+            } else {
+                REPLAY_DELTA_LIMIT
+            },
+        );
+    }
 }
 
 impl<S> Session<S> {
@@ -62,8 +88,30 @@ impl<S> Session<S> {
             .find(|delta| delta.server_sequence == server_sequence)
     }
 
+    /// Retain a longer entity transcript for qualification captures.
+    pub fn enable_extended_world_entity_replay(&mut self) {
+        self.replay.extended_world_deltas = true;
+    }
+
+    /// Original entity snapshot, its sequence, and the complete retained delta chain.
+    pub fn world_entity_replay(&self) -> Option<(&GatedSnapshot, u64, &VecDeque<RawReplayDelta>)> {
+        let snapshot = self.replay.world_snapshot.as_deref()?;
+        let mut revision = snapshot.revision;
+        for delta in &self.replay.world_deltas {
+            if delta.base_revision != revision {
+                return None;
+            }
+            revision = delta.new_revision;
+        }
+        (revision == self.spatial_revision).then_some((
+            snapshot,
+            self.replay.world_sequence,
+            &self.replay.world_deltas,
+        ))
+    }
+
     /// Most recent applied world entity deltas, oldest first, since the latest world snapshot.
-    /// The oldest entries are evicted at [`REPLAY_DELTA_LIMIT`].
+    /// The default retains [`REPLAY_DELTA_LIMIT`] entries. Extended capture retains up to 512.
     pub fn raw_world_entity_deltas(&self) -> &VecDeque<RawReplayDelta> {
         &self.replay.world_deltas
     }

@@ -340,7 +340,33 @@ fn corpse_stack_arrival_survives_delta_replacement_and_fresh_join() -> Result<()
         let mut session = Session::admit(client, entity_admission()?).await?;
         session.service_liveness(Duration::from_millis(300)).await?;
         let stored = session.world_entities().ok_or("missing spatial delta")?;
-        assert_eq!(stored.others().copied().collect::<Vec<_>>(), [updated_bottom, top]);
+        assert_eq!(
+            stored.others().copied().collect::<Vec<_>>(),
+            [updated_bottom, top]
+        );
+        let (snapshot, sequence, chain) =
+            session.world_entity_replay().ok_or("missing transcript")?;
+        let mut deltas: Vec<_> = chain.iter().cloned().collect();
+        let capabilities = session.selected_capabilities();
+        assert_eq!(
+            WorldEntities::replay_wire(snapshot, sequence, capabilities, &deltas, 42, 7)?,
+            *stored,
+        );
+        assert!(
+            WorldEntities::replay_wire(snapshot, sequence, capabilities, &deltas, 41, 7).is_err()
+        );
+        assert!(
+            WorldEntities::replay_wire(snapshot, sequence, capabilities, &deltas[..1], 42, 7)
+                .is_err()
+        );
+        deltas.swap(0, 1);
+        assert!(
+            WorldEntities::replay_wire(snapshot, sequence, capabilities, &deltas, 42, 7).is_err()
+        );
+        assert!(
+            WorldEntities::replay_wire(snapshot, sequence, capabilities, &deltas[..1], 42, 7)
+                .is_err()
+        );
         drop(session);
         peer.await??;
 

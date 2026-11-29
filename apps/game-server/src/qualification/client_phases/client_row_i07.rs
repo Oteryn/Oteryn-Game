@@ -1,4 +1,5 @@
 //! I07 client replay capture: real quick-loot filter, Gold Pouch destination and loot-all replies.
+use super::full_row_e09::{depot_search, inbox};
 use super::*;
 use oteryn_protocol_oteryn::quick_loot::{
     QuickLootAction, QuickLootCategory, QuickLootClickOutcome, QuickLootFilterMode,
@@ -399,6 +400,71 @@ async fn require_routes(
     Ok(())
 }
 
+async fn walk_for_inbox_search(
+    client: &mut oteryn_dev_client::DevClientSession,
+    world: &BundleWorld,
+    goal: impl Fn(TilePos) -> bool,
+) -> TestResult {
+    let mut position = tile(client.world_spatial().actor_position)?;
+    let path = route(world, position, goal).ok_or("I07 no route for Inbox search")?;
+    for direction in path {
+        let expected = destination(world, position, direction).ok_or("I07 invalid Inbox route")?;
+        let outcome = client.step(direction).await?;
+        position = tile(client.world_spatial().actor_position)?;
+        if outcome.disposition != StepDisposition::Moved
+            || outcome.world_spatial_delta.is_none()
+            || position != expected
+        {
+            evidence(&format!(
+                "I07_INBOX_WALK_REFUSED expected={expected:?} actual={position:?} {outcome:?}"
+            ));
+            return Err("I07 Inbox route step failed on its first attempt".into());
+        }
+        client
+            .service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms)))
+            .await?;
+    }
+    Ok(())
+}
+
+fn capture_entity_wire(
+    client: &mut oteryn_dev_client::DevClientSession,
+) -> TestResult<serde_json::Value> {
+    let session = client.session_mut();
+    let (snapshot, sequence, deltas) = session
+        .world_entity_replay()
+        .ok_or("I07 original entity snapshot or complete delta chain missing")?;
+    let revision = deltas
+        .back()
+        .map_or(snapshot.revision, |delta| delta.new_revision);
+    let deltas: Vec<_> = deltas
+        .iter()
+        .map(|delta| {
+            serde_json::json!({
+                "server_sequence": delta.server_sequence,
+                "base_revision": delta.base_revision,
+                "new_revision": delta.new_revision,
+                "delta_type": delta.delta_type,
+                "payload": delta.payload.as_ref(),
+            })
+        })
+        .collect();
+    Ok(serde_json::json!({
+        "game_session_id": uuid_text(session.join_snapshot().game_session_id.as_bytes()),
+        "through": session.last_server_sequence(),
+        "revision": revision,
+        "selected": session.selected_capabilities(),
+        "snapshot": {
+            "domain_id": snapshot.domain_id,
+            "snapshot_type": snapshot.snapshot_type,
+            "revision": snapshot.revision,
+            "server_sequence": sequence,
+            "payload": snapshot.payload,
+        },
+        "deltas": deltas,
+    }))
+}
+
 struct Capture<'a> {
     directory: &'a Path,
     full: bool,
@@ -510,6 +576,7 @@ impl Capture<'_> {
                 "I07 the last published corpse must be the visible top of the east stack".into(),
             );
         }
+        let entity_wire = capture_entity_wire(client)?;
         self.probe(
             client,
             key,
@@ -526,8 +593,7 @@ impl Capture<'_> {
                 "game_session_id": uuid_text(client.join_snapshot().game_session_id.as_bytes()),
                 "command_id": self.previous.0,
                 "server_sequence": self.previous.1,
-                "actor_x": actor.x, "x": x, "y": actor.y, "floor": actor.floor,
-                "corpses": nearby,
+                "x": x, "wire": entity_wire,
             }))?,
         )?;
         Ok(())
@@ -800,6 +866,12 @@ async fn run_journey(
         ..*clients
     };
     let clients = &scoped;
+    let inbox_world = load_world(
+        std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?,
+        &serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?,
+        WorldId::decode(&clients.world)?,
+        ChannelId::decode(&clients.channel)?,
+    )?;
     timing.enter("picker_admission");
     let mut client = connect_world(clients, 0x07).await?;
     timing.enter("picker_grants");
@@ -823,6 +895,7 @@ async fn run_journey(
     for &(id, _) in &missing {
         let started = tokio::time::Instant::now();
         provision_while_serving(&mut client, format!("item-{id}-1")).await?;
+        evidence(&format!("FIXTURE I07 picker definition={id} quantity=1"));
         evidence(&format!(
             "I07_CAPTURE_GRANT definition={id} elapsed_ms={}",
             started.elapsed().as_millis(),
@@ -867,6 +940,7 @@ async fn run_journey(
     drop(client);
     timing.enter("loot_admission");
     let mut client = connect_world(clients, 0x07).await?;
+    client.session_mut().enable_extended_world_entity_replay();
     if client.join_snapshot().game_session_id == picker_seed_session {
         return Err("I07 picker inventory admission reused its provisioning session".into());
     }
@@ -897,6 +971,10 @@ async fn run_journey(
     if tile(admitted_position)? != TOWN {
         return Err("I07 fixture requires admission at the seeded corpse tile".into());
     }
+    walk_for_inbox_search(&mut client, &inbox_world, |at| near_locker(&inbox_world, at)).await?;
+    let gold_before = inbox(&depot_search(&mut client, 3031).await?);
+    let platinum_before = inbox(&depot_search(&mut client, 3035).await?);
+    walk_for_inbox_search(&mut client, &inbox_world, |at| at == TOWN).await?;
     timing.enter("loot_provisioning");
     let provisioning_log = provision_while_serving(&mut client, "i07-loot-full".into()).await?;
     if !provisioning_log.is_empty() {
@@ -1407,6 +1485,7 @@ async fn run_journey(
     drop(client);
     timing.enter("relog_admission");
     let mut fresh = connect_world(clients, 0x07).await?;
+    fresh.session_mut().enable_extended_world_entity_replay();
     timing.enter("relog_loot_commands");
     let fresh_session = fresh.join_snapshot().game_session_id;
     if fresh_session == original_session
@@ -1503,6 +1582,7 @@ async fn run_journey(
     // Manual click bypasses the active Accept filter and targets only this corpse.
     let (corpse_entity, corpse_handle, selected, sibling, opened, primary_use_sequence) =
         open_primary_corpse(&mut fresh, skip_reference).await?;
+    let primary_entity_wire = capture_entity_wire(&mut fresh)?;
     let click = QuickLootRequest {
         corpse: Some(corpse_entity.entity.identity),
         selected_item: Some(selected),
@@ -1864,8 +1944,10 @@ async fn run_journey(
     evidence("I07_TARGETED_REACH distance=2 refusal=stale");
     budget.begin_fixture();
     timing.enter("cap_provisioning");
-    provision_while_serving(&mut fresh, "i07-loot-cap".into()).await?;
-    provision_while_serving(&mut fresh, "i07-loot-nearby".into()).await?;
+    for profile in ["i07-loot-cap", "i07-loot-nearby"] {
+        provision_while_serving(&mut fresh, profile.into()).await?;
+        evidence(&format!("FIXTURE_PLACEMENT I07 profile={profile}"));
+    }
     budget.begin_gameplay();
     timing.enter("cap_verification");
     let mut context = *fresh.join_snapshot().game_session_id.as_bytes();
@@ -2200,6 +2282,23 @@ async fn run_journey(
         }
         evidence("I07_FULL_QUIVER bolts=7 backpack_debit=7 after_relog=true");
     }
+    walk_for_inbox_search(&mut readback, &inbox_world, |at| near_locker(&inbox_world, at))
+        .await?;
+    for (item, before, committed) in [
+        (3031, gold_before, expected_pouch[0].quantity),
+        (3035, platinum_before, expected_pouch[1].quantity),
+    ] {
+        let after = inbox(&depot_search(&mut readback, item).await?);
+        if before.checked_add(u32::try_from(committed)?) != Some(after) {
+            return Err(format!(
+                "I07 relog Inbox item={item} before={before} after={after} committed={committed}"
+            )
+            .into());
+        }
+        evidence(&format!(
+            "I07_RELOG_INBOX item={item} before={before} after={after} committed={committed}"
+        ));
+    }
     timing.enter("final_logout");
     require_logout(&mut readback).await?;
     timing.record("complete");
@@ -2213,10 +2312,8 @@ async fn run_journey(
             &serde_json::to_vec(&serde_json::json!({
                 "final_session": uuid_text(readback_session.as_bytes()),
                 "skip": skip_reference, "gold": gold_reference, "listed": listed.item, "backpack": backpack, "accept": accept_reference, "pouch": pouch, "east_top": visible_top, "foreign_view": foreign_capture, "fulfilment": fulfilment, "selected_handle": selected.get(),
-                "corpse_kind": corpse_entity.kind as u8,
                 "corpse": corpse_entity.entity.identity, "corpse_generation": corpse_entity.entity.generation,
-                "corpse_position": [corpse_entity.position.x, corpse_entity.position.y, i32::from(corpse_entity.position.floor)],
-                "corpse_definition": provisioning::item_reference(&index, 5973)?.get(),
+                "corpse_wire": primary_entity_wire,
                 "primary_use_sequence": primary_use_sequence,
                 "nearby_extra_coins": boundary.iter().filter(|(_, _, inside)| *inside).map(|(_, item, _)| &item.item).collect::<Vec<_>>(),
                 "nearby_followup_items": nearby_outcomes.iter().map(|(item, accepted)| (&item.item, accepted)).collect::<Vec<_>>(),

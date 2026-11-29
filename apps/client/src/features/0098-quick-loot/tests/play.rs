@@ -494,6 +494,66 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
 
     #[derive(serde::Deserialize)]
     #[serde(deny_unknown_fields)]
+    struct EntitySnapshot {
+        domain_id: u32,
+        snapshot_type: u32,
+        revision: u64,
+        server_sequence: u64,
+        payload: Vec<u8>,
+    }
+
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct EntityDelta {
+        server_sequence: u64,
+        base_revision: u64,
+        new_revision: u64,
+        delta_type: u32,
+        payload: Vec<u8>,
+    }
+
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct EntityWire {
+        game_session_id: String,
+        through: u64,
+        revision: u64,
+        selected: Vec<u32>,
+        snapshot: EntitySnapshot,
+        deltas: Vec<EntityDelta>,
+    }
+
+    impl EntityWire {
+        fn decode(self) -> Result<oteryn_session::WorldEntities, oteryn_session::SessionError> {
+            let deltas: Vec<_> = self
+                .deltas
+                .into_iter()
+                .map(|delta| oteryn_session::RawReplayDelta {
+                    server_sequence: delta.server_sequence,
+                    base_revision: delta.base_revision,
+                    new_revision: delta.new_revision,
+                    delta_type: delta.delta_type,
+                    payload: delta.payload.into(),
+                })
+                .collect();
+            oteryn_session::WorldEntities::replay_wire(
+                &oteryn_session::GatedSnapshot {
+                    domain_id: self.snapshot.domain_id,
+                    snapshot_type: self.snapshot.snapshot_type,
+                    revision: self.snapshot.revision,
+                    payload: self.snapshot.payload,
+                },
+                self.snapshot.server_sequence,
+                &self.selected,
+                &deltas,
+                self.through,
+                self.revision,
+            )
+        }
+    }
+
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
     struct ContainerDelta {
         server_sequence: u64,
         base_revision: u64,
@@ -537,9 +597,7 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
         selected_handle: u64,
         corpse: [u8; 16],
         corpse_generation: u64,
-        corpse_kind: u8,
-        corpse_position: [i32; 3],
-        corpse_definition: u32,
+        corpse_wire: EntityWire,
         primary_use_sequence: u64,
         nearby_extra_coins: Vec<[u8; 16]>,
         cap_coins: Vec<[u8; 16]>,
@@ -648,30 +706,25 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
     let sibling = sibling.handle;
     let (menu_link, mut menu_commands, menu_outbox) = crate::play::play_channel();
     menu_outbox.bevy_quick_loot_selected(true);
-    let [x, y, floor] = expected.corpse_position;
-    assert_eq!(
-        expected.corpse_kind,
-        oteryn_session::EntityKind::Corpse as u8
-    );
-    menu_outbox.bevy_quick_loot_corpse(oteryn_session::WorldSpatialEntity {
-        motion: None,
-        display_name: None,
-        kind: oteryn_session::EntityKind::Corpse,
-        entity: oteryn_session::EntityRef {
+    assert_eq!(expected.corpse_wire.game_session_id, relog.game_session_id);
+    assert!(expected.corpse_wire.through >= opened.server_sequence);
+    assert!(expected.corpse_wire.through < moved.server_sequence);
+    let entities = expected.corpse_wire.decode()?;
+    let corpse = entities
+        .get(&oteryn_session::EntityRef {
             identity: expected.corpse,
             generation: expected.corpse_generation,
-        },
-        position: oteryn_session::ActorPosition {
-            x,
-            y,
-            floor: floor.try_into()?,
-        },
-        detail: oteryn_session::EntityDetail::Object {
-            item_definition_ref: expected.corpse_definition,
-            quantity: 1,
-            item_handle: Some(container),
-        },
-    });
+        })
+        .ok_or("I07 raw entity replay omitted primary corpse")?;
+    assert_eq!(corpse.kind, oteryn_session::EntityKind::Corpse);
+    use oteryn_session::EntityDetail;
+    assert!(matches!(
+        corpse.detail,
+        EntityDetail::Object { item_handle: Some(handle), .. }
+            | EntityDetail::ObjectWithAppearance { item_handle: Some(handle), .. }
+            if handle == container
+    ));
+    menu_outbox.entities(entities.others().copied().collect());
     menu_outbox.push(vec![oteryn_session::SessionEvent::OpenContainer(opened)]);
     use crate::bevy_shell::corpse_menu_replay as menu;
     let mut menu_app = menu::corpse_menu_app(menu_link)?;
@@ -1064,11 +1117,8 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
         game_session_id: String,
         command_id: u64,
         server_sequence: u64,
-        actor_x: i32,
         x: i32,
-        y: i32,
-        floor: i16,
-        corpses: Vec<(i32, i32, [u8; 16], u64)>,
+        wire: EntityWire,
     }
     let gold_pouch = route(
         Some(QuickLootCategory::Gold),
@@ -1212,36 +1262,33 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
                     |error| format!("I07 probe {key} requires the live clicked tile: {error}"),
                 )?,
             )?;
-            assert_eq!(
-                tile.corpses
-                    .iter()
-                    .filter(|(x, y, _, _)| *x == tile.x && *y == tile.y)
-                    .count(),
-                if key == 27 {
-                    1
-                } else if matches!(key, 26 | 28) {
-                    33
-                } else if key >= 15 {
-                    2
-                } else {
-                    1
-                },
-                "I07 probe {key}"
-            );
-            assert_eq!(
-                tile.game_session_id, reply.game_session_id,
-                "I07 probe {key} tile session"
-            );
+            assert_eq!(tile.game_session_id, reply.game_session_id);
+            assert_eq!(tile.wire.game_session_id, reply.game_session_id);
             assert_eq!(
                 (tile.command_id, tile.server_sequence),
-                (reply.command_id, reply.server_sequence),
-                "I07 probe {key} tile command"
+                (reply.command_id, reply.server_sequence)
             );
-            let east = tile
-                .actor_x
-                .checked_add(1)
-                .ok_or("I07 corpse tile overflow")?;
-            let south = tile.y.checked_add(1).ok_or("I07 corpse tile overflow")?;
+            assert!(tile.wire.through < reply.server_sequence);
+            let entities = tile.wire.decode()?;
+            let actor = entities
+                .iter()
+                .find(|entity| &entity.entity.identity == entities.own_identity())
+                .ok_or("I07 raw entity replay omitted own actor")?
+                .position;
+            let corpses: Vec<_> = entities
+                .others()
+                .filter(|entity| {
+                    entity.kind == oteryn_session::EntityKind::Corpse
+                        && entity.position.floor == actor.floor
+                        && entity.position.y.abs_diff(actor.y) <= 1
+                        && (entity.position.x.abs_diff(actor.x) <= 1
+                            || (key == 27
+                                && entity.position.x == tile.x
+                                && entity.position.y == actor.y))
+                })
+                .collect();
+            let east = actor.x.checked_add(1).ok_or("I07 corpse tile overflow")?;
+            let south = actor.y.checked_add(1).ok_or("I07 corpse tile overflow")?;
             assert_eq!(
                 tile.x,
                 if key == 27 {
@@ -1249,78 +1296,52 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
                 } else if key >= 15 {
                     east
                 } else {
-                    tile.actor_x
+                    actor.x
                 }
             );
             let stack_count = if matches!(key, 26 | 28) { 33 } else { 2 };
             let mut expected_tiles = vec![
-                ((tile.actor_x, tile.y), 1),
-                ((east, tile.y), stack_count),
+                ((actor.x, actor.y), 1),
+                ((east, actor.y), stack_count),
                 ((east, south), 1),
             ];
             {
                 for (dx, dy) in [(-1, -1), (0, -1), (1, -1), (-1, 0), (-1, 1), (0, 1)] {
                     let count = 1 + usize::from(matches!(key, 26 | 28) && (dx, dy) == (-1, 0));
-                    expected_tiles.push(((tile.actor_x + dx, tile.y + dy), count));
+                    expected_tiles.push(((actor.x + dx, actor.y + dy), count));
                 }
             }
             if key == 27 {
-                expected_tiles.push(((east + 1, tile.y), 1));
+                expected_tiles.push(((east + 1, actor.y), 1));
             }
             assert_eq!(
-                tile.corpses.len(),
+                corpses.len(),
                 expected_tiles.iter().map(|(_, count)| count).sum::<usize>()
             );
             for (position, count) in expected_tiles {
                 assert_eq!(
-                    tile.corpses
+                    corpses
                         .iter()
-                        .filter(|(x, y, _, _)| (*x, *y) == position)
+                        .filter(|entity| (entity.position.x, entity.position.y) == position)
                         .count(),
                     count,
                     "I07 probe {key} live corpse tile {position:?}"
                 );
             }
             if key >= 15 && !matches!(key, 26 | 27 | 28) {
-                let top = tile
-                    .corpses
+                let top = corpses
                     .iter()
-                    .rfind(|(x, y, _, _)| *x == tile.x && *y == tile.y)
+                    .rfind(|entity| entity.position.x == tile.x && entity.position.y == actor.y)
                     .ok_or("I07 missing east top corpse")?;
                 assert_eq!(
-                    top.2, expected.east_top,
+                    top.entity.identity, expected.east_top,
                     "I07 probe {key} visible top corpse"
                 );
             }
-            outbox.entities(
-                tile.corpses
-                    .into_iter()
-                    .map(
-                        |(x, y, identity, generation)| oteryn_session::WorldSpatialEntity {
-                            motion: None,
-                            display_name: None,
-                            kind: oteryn_session::EntityKind::Corpse,
-                            entity: oteryn_session::EntityRef {
-                                identity,
-                                generation,
-                            },
-                            position: oteryn_session::ActorPosition {
-                                x,
-                                y,
-                                floor: tile.floor,
-                            },
-                            detail: oteryn_session::EntityDetail::Object {
-                                item_definition_ref: expected.corpse_definition,
-                                quantity: 1,
-                                item_handle: None,
-                            },
-                        },
-                    )
-                    .collect(),
-            );
-            let actor = oteryn_renderer::TileCoord::new(tile.actor_x, tile.y);
-            let click = oteryn_renderer::TileCoord::new(tile.x, tile.y);
-            ui::click_corpse_tile(&mut app, actor, click, tile.floor)?;
+            outbox.entities(entities.others().copied().collect());
+            let origin = oteryn_renderer::TileCoord::new(actor.x, actor.y);
+            let click = oteryn_renderer::TileCoord::new(tile.x, actor.y);
+            ui::click_corpse_tile(&mut app, origin, click, actor.floor)?;
             true
         } else if matches!(&action, Action::Select(_) | Action::Destination { .. }) && key != 19 {
             let control = format!("{action:?}");

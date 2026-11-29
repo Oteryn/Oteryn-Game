@@ -47,6 +47,64 @@ impl WorldEntities {
         self.entities.is_empty()
     }
 
+    /// Replay original entity payloads with the same decoder and stack ordering as a live session.
+    pub fn replay_wire(
+        snapshot: &GatedSnapshot,
+        snapshot_sequence: u64,
+        selected: &[u32],
+        deltas: &[RawReplayDelta],
+        through: u64,
+        expected_revision: u64,
+    ) -> Result<Self, SessionError> {
+        let invalid = || SessionError::EntityStoreInconsistent {
+            reason: "invalid world entity replay sequence or revision",
+        };
+        if snapshot.domain_id != world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY
+            || snapshot.snapshot_type
+                != world_spatial_entities::SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2
+            || snapshot_sequence > through
+        {
+            return Err(invalid());
+        }
+        let fields = world_spatial_entities::EntityFields::selected(selected);
+        let (decoded, lights) =
+            world_spatial_entities::decode_world_spatial_entities_snapshot_with_fields(
+                &snapshot.payload,
+                fields,
+            )?;
+        let generation = decoded.content_generation;
+        let mut state = Self::from_snapshot(&decoded, lights);
+        let mut sequence = snapshot_sequence;
+        let mut revision = snapshot.revision;
+        for delta in deltas {
+            if delta.delta_type != world_spatial_entities::DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2
+                || delta.base_revision != revision
+                || delta.new_revision <= revision
+                || delta.server_sequence <= sequence
+                || delta.server_sequence > through
+            {
+                return Err(invalid());
+            }
+            let (decoded, lights) =
+                world_spatial_entities::decode_world_spatial_entities_delta_with_fields(
+                    &delta.payload,
+                    fields,
+                )?;
+            if decoded.content_generation != generation {
+                return Err(SessionError::ContentGenerationMismatch {
+                    domain_id: snapshot.domain_id,
+                });
+            }
+            state = state.after(&decoded, &lights)?;
+            sequence = delta.server_sequence;
+            revision = delta.new_revision;
+        }
+        if revision != expected_revision {
+            return Err(invalid());
+        }
+        Ok(state)
+    }
+
     pub(super) fn from_snapshot(
         snapshot: &world_spatial_entities::WorldSpatialEntitiesSnapshot,
         lights: world_spatial_entities::EntityLights,
