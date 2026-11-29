@@ -215,7 +215,7 @@ fn check_collateral(
 fn require_empty_door(client: &DevClientSession, door: Door) -> TestResult {
     let entities = client.world_entities().ok_or("M05 entity view missing")?;
     if let Some(entity) = entities.iter().find(|entity| {
-        entity.position == door_position(door)
+        tile(entity.position).ok() == Some(door.at)
             && matches!(
                 entity.kind,
                 oteryn_dev_client::EntityKind::Player
@@ -252,6 +252,37 @@ async fn durable_items(
     .bind(character)
     .fetch_one(database)
     .await?)
+}
+
+fn visible_inventory(client: &DevClientSession) -> TestResult<Vec<(u8, u32, u32, u32)>> {
+    let inventory = client
+        .inventory()
+        .ok_or("M05 missing inventory on admission")?;
+    let item = |slot, entry: &oteryn_dev_client::ItemEntry| {
+        (
+            slot,
+            entry.item_definition_ref.get(),
+            entry.count.get(),
+            entry.sub_type,
+        )
+    };
+    let mut entries: Vec<_> = inventory
+        .main_backpack
+        .iter()
+        .map(|entry| item(u8::MAX, entry))
+        .chain(inventory.entries.iter().map(|entry| item(0, entry)))
+        .chain(
+            inventory
+                .equipment
+                .iter()
+                .map(|entry| item(entry.slot as u8, &entry.item)),
+        )
+        .collect();
+    if entries.is_empty() {
+        return Err("M05 empty inventory on admission".into());
+    }
+    entries.sort_unstable();
+    Ok(entries)
 }
 
 async fn committed_capacity(
@@ -314,8 +345,21 @@ async fn assert_admission_capacity(
     carried: u64,
 ) -> TestResult<CapacityAssertions> {
     let mut capacity = harness_support::capacity_baseline(client, total, carried)?;
-    let events = client.wait_for_events(Duration::from_secs(5)).await?;
-    check_collateral(events, None, &mut capacity)?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        let events = client.wait_for_events(remaining).await?;
+        let arrived = events
+            .iter()
+            .any(|event| matches!(event, SessionEvent::InventoryCapacity(_)));
+        check_collateral(events, None, &mut capacity)?;
+        if arrived {
+            break;
+        }
+    }
     capacity.require_admission()?;
     evidence(&format!(
         "M05_CAPACITY capacity={total} carried={carried} free={}",
@@ -343,6 +387,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("M05 admission has no committed starter inventory".into());
     }
     let (total, carried) = committed_capacity(&mut database, &character, &original_items).await?;
+    let original_visible = visible_inventory(&client)?;
     let mut capacity = assert_admission_capacity(&mut client, total, carried).await?;
     // TibiaWiki/Fandom Door describes player-operated passage and locked
     // variants. Crystal 201189f8 supplies the numeric appearance pairs.
@@ -399,6 +444,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         }
         require_empty_door(&client, door)?;
         harness_support::route_step(&mut client, enter, at, StepDisposition::Blocked).await?;
+        check_collateral(
+            client.take_events(),
+            Some((door, (appearance, 0))),
+            &mut capacity,
+        )?;
         let id = *client.join_snapshot().game_session_id.as_bytes();
         let open = toggle(
             &mut client,
@@ -412,6 +462,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .await?;
         require_empty_door(&client, door)?;
         harness_support::route_step(&mut client, enter, target, StepDisposition::Moved).await?;
+        check_collateral(client.take_events(), Some((door, open)), &mut capacity)?;
         let occupied = client.use_object(&placement(world, door)?, open.1).await?;
         evidence(&format!(
             "M05_OCCUPIED family={family} position={target:?} reply={occupied:?}"
@@ -422,6 +473,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         {
             return Err(format!("M05 {family} expected Occupied, got {occupied:?}").into());
         }
+        check_collateral(client.take_events(), Some((door, open)), &mut capacity)?;
         harness_support::route_step(&mut client, StepDirection::West, at, StepDisposition::Moved)
             .await?;
         let close = toggle(
@@ -439,13 +491,25 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         evidence(&format!(
             "M05_COLLISION family={family} before=Blocked open=Moved exit=Moved closed=Blocked"
         ));
-        if client
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(70);
+        while client
             .session_mut()
             .combat_state()
             .is_some_and(|state| state.in_fight)
         {
-            return Err("M05 encountered an unrelated combat lock at logout".into());
+            if tokio::time::Instant::now() >= deadline {
+                return Err(format!("M05 {family} combat lock did not clear before logout").into());
+            }
+            client.service_liveness(Duration::from_millis(25)).await?;
+            check_collateral(client.take_events(), Some((door, close)), &mut capacity)?;
+            verdict::Harness::global().progress("m05-awaiting-combat-unlock");
         }
+        if tile(client.world_spatial().actor_position)? != at {
+            return Err(format!("M05 {family} logout approach changed before release").into());
+        }
+        evidence(&format!(
+            "M05_LOGOUT_READY family={family} position={at:?} combat_lock=clear"
+        ));
         harness_support::asserted_logout(&mut client, &database_url).await?;
         check_collateral(client.take_events(), Some((door, close)), &mut capacity)?;
         drop(client);
@@ -469,6 +533,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         }
         client = connect_world(clients, 0xc6).await?;
         capacity = assert_admission_capacity(&mut client, total, carried).await?;
+        if visible_inventory(&client)? != original_visible
+            || durable_items(&mut database, &character).await? != original_items
+        {
+            return Err(format!("M05 {family} fresh admission changed inventory custody").into());
+        }
         let map = client
             .session_mut()
             .world_map_snapshot()
@@ -520,9 +589,13 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     })
     .await;
 
+    let marker = if result.is_ok() {
+        "e2e_capture scenario=M05.client status=CAPTURED"
+    } else {
+        "e2e_all scenario=M05.client status=FAIL"
+    };
     evidence(&format!(
-        "e2e_all scenario=M05.client status={} seconds={:.3}{}",
-        if result.is_ok() { "CAPTURED" } else { "FAIL" },
+        "{marker} seconds={:.3}{}",
         started.elapsed().as_secs_f64(),
         result
             .err()

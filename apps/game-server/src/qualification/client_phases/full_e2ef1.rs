@@ -3,6 +3,7 @@
 use super::*;
 #[path = "provision.rs"]
 mod original;
+pub(super) use original::provision_profile;
 
 pub(super) async fn with_peer_liveness<T>(
     client: &mut oteryn_dev_client::DevClientSession,
@@ -777,26 +778,18 @@ mod e2ef1 {
                             pump(client).await?;
                         }
                     }
-                    walk_with_landings(client, &[direction], move |origin, step| {
+                    walk_with_landings(client, &[direction], |origin, step| {
                         (origin == at && step == direction).then_some(expected)
                     }).await?;
                     checks.pass("teleport", (object.at, expected));
                 } else {
-                    let snapshot = world.clone();
-                    let landing = move |at, direction| {
-                        stair_landing(destination(&snapshot, at, direction), || {
-                            destination_with_teleports(&snapshot, at, direction, false)
+                    let landing = |at, direction| {
+                        stair_landing(destination(world, at, direction), || {
+                            destination_with_teleports(world, at, direction, false)
                         })
                     };
                     let goal = |at: TilePos| at.floor != from.floor && outside(at);
-                    let landing_for_search = landing.clone();
-                    let snapshot = world.clone();
-                    let path = route_work(client, move || Ok(route_with_landings(
-                        from,
-                        |at: TilePos| at.floor != from.floor && snapshot.base().tile(at.x, at.y, at.floor).is_some_and(|tile| !tile.protection_zone()),
-                        |_| true,
-                        landing_for_search,
-                    ))).await?
+                    let path = route_with_landings(from, goal, |_| true, landing)
                         .ok_or("no reachable outside-PZ stair transition")?;
                     walk_with_landings(client, &path, landing).await?;
                     if !goal(tile(client.world_spatial().actor_position)?) {
@@ -1013,23 +1006,56 @@ mod e2ef1 {
         revision: u64,
         expected: UseDisposition,
     ) -> TestResult {
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
-        loop {
-            let result = door_use(client, world, object, revision).await?;
-            if result == expected {
-                return Ok(());
-            }
-            if result != UseDisposition::Exhausted || tokio::time::Instant::now() >= deadline {
-                let from = client.world_spatial().actor_position;
-                let detail = client.session_mut().last_refusal_detail();
-                return Err(format!(
-                    "door {object:?} revision={revision} from {from:?}: {result:?}, wanted {expected:?}; detail={detail:?}"
-                )
-                .into());
-            }
-            pump(client).await?;
+        let target = target(world, object, revision)?;
+        let result = client.use_object(&target.placement, revision).await?;
+        if result.disposition != UseDisposition::Committed {
+            evidence(&format!(
+                "M05_FULL_USE object={object:?} revision={revision} reply={result:?}"
+            ));
         }
+        if result.disposition != expected {
+            return Err(format!(
+                "M05 door {object:?} revision={revision}: {result:?}, expected {expected:?}"
+            )
+            .into());
+        }
+        Ok(())
     }
+
+    async fn walk_m05(
+        client: &mut DevClientSession,
+        world: &BundleWorld,
+        path: &[StepDirection],
+    ) -> TestResult {
+        for &direction in path {
+            let from = tile(client.world_spatial().actor_position)?;
+            let landing = destination(world, from, direction).ok_or("M05 missing route landing")?;
+            harness_support::route_step(client, direction, landing, StepDisposition::Moved).await?;
+        }
+        Ok(())
+    }
+
+    async fn approach_m05(
+        client: &mut DevClientSession,
+        world: &BundleWorld,
+        objects: &[Object],
+        wanted: impl Fn(Object) -> bool,
+    ) -> TestResult<Object> {
+        let from = tile(client.world_spatial().actor_position)?;
+        let stands = approach_stands(objects, wanted, 1, |_, _| true);
+        let path = route(world, from, |at| stands.contains_key(&at))
+            .ok_or("M05 no route to authored door")?;
+        let planned = path.iter().try_fold(from, |at, &direction| {
+            destination(world, at, direction).ok_or("M05 invalid planned door route")
+        })?;
+        let object = *stands.get(&planned).ok_or("M05 missing planned target")?;
+        evidence(&format!(
+            "M05_FULL_ROUTE from={from:?} approach={planned:?} object={object:?}"
+        ));
+        walk_m05(client, world, &path).await?;
+        Ok(object)
+    }
+
     fn door_spaces_clear(
         mut occupants: impl Iterator<Item = (EntityKind, ActorPosition, bool)>,
         stand: ActorPosition,
@@ -1091,21 +1117,11 @@ mod e2ef1 {
             })
             .ok_or("door approach is diagonal; cardinal crossing required")?;
         let before = client.world_spatial().actor_position;
-        if client.step_retrying(direction).await?.disposition != StepDisposition::Blocked
-            || client.world_spatial().actor_position != before
-        {
-            return Err("closed door collision did not block".into());
-        }
         let door = position(object.at, basis);
         wait_for_clear_door(client, before, door).await?;
+        harness_support::route_step(client, direction, at, StepDisposition::Blocked).await?;
         toggle(client, world, object, revision, UseDisposition::Committed).await?;
-        // The oracle keeps immutable closed-door collision. Here only the server
-        // knows the new door state, so assert the actual native crossing directly.
-        if client.step_retrying(direction).await?.disposition != StepDisposition::Moved
-            || client.world_spatial().actor_position != position(object.at, basis)
-        {
-            return Err("open door did not admit crossing".into());
-        }
+        harness_support::route_step(client, direction, object.at, StepDisposition::Moved).await?;
         toggle(
             client,
             world,
@@ -1124,11 +1140,7 @@ mod e2ef1 {
             StepDirection::SouthWest => StepDirection::NorthEast,
             StepDirection::NorthWest => StepDirection::SouthEast,
         };
-        if client.step_retrying(reverse).await?.disposition != StepDisposition::Moved
-            || client.world_spatial().actor_position != before
-        {
-            return Err("door exit did not restore approach".into());
-        }
+        harness_support::route_step(client, reverse, at, StepDisposition::Moved).await?;
         wait_for_clear_door(client, before, door).await?;
         toggle(
             client,
@@ -1138,11 +1150,7 @@ mod e2ef1 {
             UseDisposition::Committed,
         )
         .await?;
-        if client.step_retrying(direction).await?.disposition != StepDisposition::Blocked
-            || client.world_spatial().actor_position != before
-        {
-            return Err("reclosed door did not block".into());
-        }
+        harness_support::route_step(client, direction, at, StepDisposition::Blocked).await?;
         Ok(())
     }
     async fn m05(
@@ -1160,26 +1168,18 @@ mod e2ef1 {
             let result: TestResult = async {
                 // Crystal 201189f8 CustomDoorTable includes the town gates 2177/2179.
                 // The runtime can also report Plain for a key door without both closed forms.
-                let object = approach(
-                    client,
-                    world,
-                    objects,
-                    |o| {
-                        o.kind == ObjectKind::Door(kind)
-                            && (kind != AuthoredClosedDoor::Plain
-                                || world
-                                    .base()
-                                    .tile(o.at.x, o.at.y, o.at.floor)
-                                    .and_then(|tile| tile.appearance(o.ordinal))
-                                    .is_some_and(|id| matches!(id, 2177 | 2179))
-                                    && crate::map::view::placement_key(o.at, o.ordinal)
-                                        .is_some_and(|key| {
-                                            world.facts().opening_door_enterable(world.base(), key)
-                                        }))
-                    },
-                    1,
-                    |_, _| true,
-                )
+                let object = approach_m05(client, world, objects, |o| {
+                    o.kind == ObjectKind::Door(kind)
+                        && (kind != AuthoredClosedDoor::Plain
+                            || world
+                                .base()
+                                .tile(o.at.x, o.at.y, o.at.floor)
+                                .and_then(|tile| tile.appearance(o.ordinal))
+                                .is_some_and(|id| matches!(id, 2177 | 2179))
+                                && crate::map::view::placement_key(o.at, o.ordinal).is_some_and(
+                                    |key| world.facts().opening_door_enterable(world.base(), key),
+                                ))
+                })
                 .await?;
                 let revision = *revisions.get(&(object.at, object.ordinal)).unwrap_or(&0);
                 door_cycle(client, world, object, revision).await?;
@@ -1193,14 +1193,9 @@ mod e2ef1 {
                 evidence(&format!("E2EF1_GAP row=M05 case={case} error={error}"));
             }
         }
-        let object = approach(
-            client,
-            world,
-            objects,
-            |o| o.kind == ObjectKind::Door(AuthoredClosedDoor::KeyLocked),
-            1,
-            |_, _| true,
-        )
+        let object = approach_m05(client, world, objects, |o| {
+            o.kind == ObjectKind::Door(AuthoredClosedDoor::KeyLocked)
+        })
         .await?;
         let before = client.world_spatial().actor_position;
         toggle(client, world, object, 0, UseDisposition::Locked).await?;
@@ -1370,7 +1365,7 @@ mod e2ef1 {
                 "E2EF1_LEAVE_FIGHT from={at:?} steps={}",
                 path.len()
             ));
-            walk(client, world, &path).await?;
+            walk_m05(client, world, &path).await?;
         }
         if tokio::time::Instant::now() >= deadline {
             return Err("M05 fight cleanup exceeded the logout deadline".into());
@@ -1397,9 +1392,13 @@ mod e2ef1 {
             inventory: inventory_signature(client)?,
             session: client.join_snapshot().game_session_id,
         };
-        tokio::time::timeout_at(deadline, logout_by(client, deadline))
-            .await
-            .map_err(|_| "movement logout cleanup exceeded deadline awaiting logout")??;
+        let database_url = required("NODE_BOOT_DATABASE_URL")?;
+        tokio::time::timeout_at(
+            deadline,
+            harness_support::asserted_logout(client, &database_url),
+        )
+        .await
+        .map_err(|_| "movement logout cleanup exceeded deadline awaiting logout")??;
         Ok(saved)
     }
 
@@ -1424,7 +1423,7 @@ mod e2ef1 {
             && inventory_signature(&fresh)? == saved.inventory;
         let back =
             route(world, tile(saved.position)?, |at| at == origin).ok_or("M05 return route")?;
-        walk(&mut fresh, world, &back).await?;
+        walk_m05(&mut fresh, world, &back).await?;
         logout(&mut fresh).await?;
         if !durable {
             return Err("M05 fresh admission did not preserve position and inventory".into());

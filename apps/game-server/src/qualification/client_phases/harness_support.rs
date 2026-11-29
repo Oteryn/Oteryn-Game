@@ -27,13 +27,6 @@ use tokio::io::AsyncRead;
 
 type MechanicLogoutReport = (Option<LogoutResult>, String, usize, bool);
 
-/// Indexed rows retain this entry point for mechanic assertions. Send one request.
-pub(super) async fn logout_retrying_busy(
-    client: &mut DevClientSession,
-) -> TestResult<MechanicLogoutReport> {
-    mechanic_logout_once(async || Ok(client.session_mut().logout().await?)).await
-}
-
 /// Assert the first logout, read the release once, and finish the TLS exchange.
 pub(super) async fn asserted_logout(
     client: &mut DevClientSession,
@@ -204,12 +197,20 @@ pub(super) async fn route_step(
         let entities = client.world_entities().ok_or("route entity view missing")?;
         let occupant = route_occupant(
             actual == before,
-            entities.iter()
+            entities
+                .iter()
                 .filter(|entity| super::tile(entity.position).ok() == Some(expected_position))
-                .filter(|entity| matches!(entity.kind, EntityKind::Player | EntityKind::Creature | EntityKind::Npc))
+                .filter(|entity| {
+                    matches!(
+                        entity.kind,
+                        EntityKind::Player | EntityKind::Creature | EntityKind::Npc
+                    )
+                })
                 .map(|entity| entity.entity),
         )?;
-        super::evidence(&format!("ROUTE_OCCUPANT entity={occupant:?} tile={expected_position:?}"));
+        super::evidence(&format!(
+            "ROUTE_OCCUPANT entity={occupant:?} tile={expected_position:?}"
+        ));
     }
     if reply.disposition != expected_disposition || actual != expected_position {
         return Err(format!(
@@ -217,7 +218,9 @@ pub(super) async fn route_step(
         ).into());
     }
     if reply.step_wait_ms != 0 {
-        client.service_liveness(Duration::from_millis(u64::from(reply.step_wait_ms))).await?;
+        client
+            .service_liveness(Duration::from_millis(u64::from(reply.step_wait_ms)))
+            .await?;
     }
     Ok(())
 }
@@ -422,7 +425,10 @@ pub(super) fn capacity_baseline(
         client.selected_capabilities(),
         InventoryCapacity::from_carried(capacity, carried).ok_or("committed capacity range")?,
         carried,
-        client.last_server_sequence().checked_add(1).ok_or("capacity frame sequence overflow")?,
+        client
+            .last_server_sequence()
+            .checked_add(1)
+            .ok_or("capacity frame sequence overflow")?,
     )
 }
 

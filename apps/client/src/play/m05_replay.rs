@@ -1,11 +1,14 @@
 //! Replay the four live door publications through native input, Session, and scene selection.
-use super::{GroundItem, PlayView, play_channel};
+use super::{GroundItem, PlayView, Stepper, play_channel, session_stepper::publish};
 use crate::combat_input::PlayCommand;
+use crate::input::StepDir;
 use oteryn_input_actions::Modifier;
 use oteryn_renderer::TileCoord;
 use oteryn_session::test_support::wire::{self, MessageType};
 use oteryn_session::world_map::{MapDefinition, MapOrigin};
-use oteryn_session::{Admission, CharacterId, Session, read_frame, write_frame};
+use oteryn_session::{
+    Admission, CharacterId, Session, StepDirection, StepDisposition, read_frame, write_frame,
+};
 use std::io::{BufReader, Read};
 use std::path::Path;
 use std::time::Duration;
@@ -74,7 +77,8 @@ async fn replay(
     records: Vec<Record>,
     character_id: CharacterId,
     door: Option<(TileCoord, u16, u16)>,
-) -> Result<(), Error> {
+    relog_door: Option<(TileCoord, u16)>,
+) -> Result<([u8; 16], TileCoord), Error> {
     let mut commands = Vec::new();
     let mut preceding_sequence = 0;
     for (direction, frame) in &records {
@@ -132,7 +136,28 @@ async fn replay(
     )
     .await?;
     let (link, mut inputs, outbox) = play_channel();
-    outbox.world_context_initialize(session.is_selected(28), session.is_selected(11));
+    let initialize_door_controls = |session: &Session<_>| {
+        outbox.map_initialize(session.feature_snapshot(17), session.world_position());
+        outbox.world_context_initialize(session.is_selected(28), session.is_selected(11));
+    };
+    initialize_door_controls(&session);
+    let mut view = PlayView::from_join(session.join_snapshot())?.with_join_scene(&session)?;
+    let session_id = *session.join_snapshot().game_session_id.as_bytes();
+    let mut held = Vec::new();
+    let mut threshold_steps = [0; 4];
+    let tick = |view: &mut PlayView| {
+        view.tick(&link)
+            .map_err(|error| format!("M05 play tick: {error:?}"))
+    };
+    publish(&mut session, &outbox, &mut held);
+    tick(&mut view)?;
+    if outbox.scope_needs_initialize() {
+        initialize_door_controls(&session);
+    }
+    if let Some((tile, closed)) = relog_door {
+        assert_eq!(view.own, TileCoord::new(tile.x - 1, tile.y));
+        assert_eq!(scene_door(&view, tile)?, (closed, 2));
+    }
     let mut uses = 0;
     let mut logout = false;
     for (frame, preceding_sequence) in commands {
@@ -152,8 +177,13 @@ async fn replay(
                 )
                 .into());
             }
-            session.service_liveness(Duration::from_millis(5)).await?;
+            if !ready || session.last_server_sequence() < preceding_sequence {
+                session.service_liveness(Duration::from_millis(5)).await?;
+                publish(&mut session, &outbox, &mut held);
+                tick(&mut view)?;
+            }
         }
+        assert_eq!(session.last_server_sequence(), preceding_sequence);
         match command.command_type {
             wire::world_spatial::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => {
                 let direction = wire::world_spatial::decode_step_intent_selected(
@@ -161,7 +191,63 @@ async fn replay(
                     command.payload,
                 )
                 .map_err(|error| format!("M05 captured step payload: {error:?}"))?;
-                let _ = session.step(direction).await?;
+                let direction = match direction {
+                    StepDirection::North => StepDir::North,
+                    StepDirection::East => StepDir::East,
+                    StepDirection::South => StepDir::South,
+                    StepDirection::West => StepDir::West,
+                    StepDirection::NorthEast => StepDir::NorthEast,
+                    StepDirection::SouthEast => StepDir::SouthEast,
+                    StepDirection::SouthWest => StepDir::SouthWest,
+                    StepDirection::NorthWest => StepDir::NorthWest,
+                };
+                let before = view.own;
+                let expected = door.and_then(|(tile, _, _)| {
+                    let approach = TileCoord::new(tile.x - 1, tile.y);
+                    match (uses, before, direction) {
+                        (0 | 1 | 3, at, StepDir::East) if at == approach => Some(uses),
+                        (2, at, StepDir::West) if at == tile => Some(2),
+                        _ => None,
+                    }
+                });
+                view.arrow(direction);
+                let native = loop {
+                    tick(&mut view)?;
+                    match inputs.try_recv() {
+                        Ok(PlayCommand::Step(native)) => break native,
+                        Err(tokio::sync::mpsc::error::TryRecvError::Empty)
+                            if tokio::time::Instant::now() < deadline =>
+                        {
+                            tokio::time::sleep(Duration::from_millis(5)).await;
+                        }
+                        _ => return Err("M05 native arrow did not dispatch a step".into()),
+                    }
+                };
+                assert_eq!(native, direction);
+                if view.prewalk.is_some() {
+                    assert_eq!(view.own, direction.from(before));
+                }
+                let outcome =
+                    super::session_loop::run_step(&mut session, &outbox, &mut held, native).await?;
+                assert_eq!(outcome.command_id, command.command_id);
+                tick(&mut view)?;
+                match expected {
+                    Some(index @ (0 | 3)) => {
+                        threshold_steps[index] += 1;
+                        assert_eq!(outcome.disposition, StepDisposition::Blocked);
+                        assert_eq!(view.own, before);
+                        assert!(view.prewalk.is_none());
+                        assert!(view.walk.is_none());
+                        assert!(!view.in_flight);
+                    }
+                    expected => {
+                        assert_eq!(outcome.disposition, StepDisposition::Moved);
+                        if let Some(index) = expected {
+                            threshold_steps[index] += 1;
+                            assert_eq!(view.own, direction.from(before));
+                        }
+                    }
+                }
             }
             wire::world_object::COMMAND_TYPE_USE_INTENT => {
                 let (tile, closed, open) = door.ok_or("M05 unexpected use on final admission")?;
@@ -171,16 +257,6 @@ async fn replay(
                     2 => ((open, 1), (closed, 2)),
                     _ => return Err("M05 replay found an extra door command".into()),
                 };
-                let position = session.world_spatial().actor_position;
-                let make_view = |session: &Session<_>| {
-                    PlayView::new(
-                        TileCoord::new(position.x, position.y),
-                        position.floor,
-                        session.world_object_overlay(),
-                    )?
-                    .with_join_scene(session)
-                };
-                let mut view = make_view(&session)?;
                 assert_eq!(scene_door(&view, tile)?, before);
                 assert!(view.modifier_click(tile, &link, Modifier::Control));
                 let PlayCommand::WorldContext(native) = inputs.try_recv()? else {
@@ -192,20 +268,36 @@ async fn replay(
                 } else {
                     "Use: completed"
                 };
-                assert_eq!(link.world_context_feedback().as_deref(), Some(feedback));
+                publish(&mut session, &outbox, &mut held);
+                tick(&mut view)?;
+                assert_eq!(view.world_context_feedback.as_deref(), Some(feedback));
                 let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
                 loop {
-                    let next = make_view(&session)?;
-                    if scene_door(&next, tile)? == after {
+                    let observed = scene_door(&view, tile)?;
+                    if observed == after {
                         break;
                     }
-                    let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-                    session.wait_for_events(remaining).await?;
+                    if observed != before || tokio::time::Instant::now() >= deadline {
+                        return Err(format!(
+                            "M05 native door state {observed:?}, expected {after:?}"
+                        )
+                        .into());
+                    }
+                    session.service_liveness(Duration::from_millis(5)).await?;
+                    publish(&mut session, &outbox, &mut held);
+                    tick(&mut view)?;
                 }
                 uses += 1;
             }
             wire::logout::COMMAND_TYPE_LOGOUT_INTENT => {
+                view.logout();
+                tick(&mut view)?;
+                if !matches!(inputs.try_recv()?, PlayCommand::Logout) {
+                    return Err("M05 native logout input did not dispatch".into());
+                }
                 let reply = session.logout().await?;
+                assert_eq!(reply.command_id, command.command_id);
+                assert!(session.take_duplicate_outcomes().is_empty());
                 session.drain_through_logout(reply).await?;
                 logout = true;
             }
@@ -215,8 +307,12 @@ async fn replay(
     if !logout || uses != if door.is_some() { 3 } else { 0 } {
         return Err("M05 capture is missing a door transaction or logout".into());
     }
+    assert_eq!(
+        threshold_steps,
+        if door.is_some() { [1; 4] } else { [0; 4] }
+    );
     tokio::time::timeout(Duration::from_secs(5), replay_peer).await???;
-    Ok(())
+    Ok((session_id, view.own))
 }
 
 #[test]
@@ -233,19 +329,31 @@ fn m05_replays_four_live_door_transitions() -> Result<(), Error> {
         .enable_all()
         .build()?;
     runtime.block_on(async {
-        replay(
+        let (basic_id, _) = replay(
             basic,
             character,
             Some((TileCoord::new(32402, 32235), 2177, 2178)),
+            None,
         )
         .await?;
-        replay(
+        let (key_id, _) = replay(
             key,
             character,
             Some((TileCoord::new(32379, 32198), 1629, 1630)),
+            Some((TileCoord::new(32402, 32235), 2177)),
         )
         .await?;
-        replay(relog, character, None).await?;
+        let (relog_id, position) = replay(
+            relog,
+            character,
+            None,
+            Some((TileCoord::new(32379, 32198), 1629)),
+        )
+        .await?;
+        assert_ne!(basic_id, key_id);
+        assert_ne!(basic_id, relog_id);
+        assert_ne!(key_id, relog_id);
+        assert_eq!(position, TileCoord::new(32378, 32198));
         Ok::<(), Error>(())
     })?;
     println!("M05_NATIVE_REPLAY status=PASS transitions=4");

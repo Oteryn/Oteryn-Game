@@ -98,6 +98,7 @@ impl Mailbox {
         self.player_trade.items.pending = false;
         self.vip.pending = Default::default();
         self.party.pending = Default::default();
+        self.party_notice_refresh.cancel_query();
         self.hireling.pending = Default::default();
         self.hireling_management.pending = Default::default();
         self.market.pending = Default::default();
@@ -177,7 +178,7 @@ impl Mailbox {
         self.combat.clear();
         self.logout_refused = None;
         self.world_context.pending = false;
-        self.world_context.targeting = None;
+        self.world_context.clear_targeting();
         self.world_context.rune_targeting = false;
         self.item_movement = Default::default();
         self.inventory.apply(None);

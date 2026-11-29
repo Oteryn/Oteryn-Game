@@ -30,27 +30,22 @@ pub(super) fn encode(
         Dispatch::ServerModal(
             crate::gameplay_transport::server_modal::ServerModalOutcome::Unavailable,
         ) => {
-            return Err(command::disconnected(
-                "result.encode.modal_unavailable",
-                "unavailable",
-            ));
+            return Err(ServeEnd::Disconnected);
         }
         Dispatch::Vip(Some(payload)) => (CommandStatus::Accepted, payload.clone()),
         Dispatch::Vip(None) => {
-            return Err(command::disconnected("result.encode.vip_none", "none"));
+            return Err(ServeEnd::Disconnected);
         }
         Dispatch::House(Some(payload)) => (CommandStatus::Accepted, payload.clone()),
         Dispatch::House(None) => {
-            return Err(command::disconnected("result.encode.house_none", "none"));
+            return Err(ServeEnd::Disconnected);
         }
         Dispatch::Training(result) => {
-            let payload = oteryn_protocol_oteryn::loop_training::encode_training_result(*result)
-                .map_err(|error| {
-                    command::disconnected(
-                        "result.encode.training_payload",
-                        format_args!("{error:?}"),
-                    )
-                })?;
+            let Ok(payload) =
+                oteryn_protocol_oteryn::loop_training::encode_training_result(*result)
+            else {
+                return Err(ServeEnd::Disconnected);
+            };
             (
                 if result.disposition == 4 {
                     CommandStatus::Rejected
@@ -62,18 +57,10 @@ pub(super) fn encode(
         }
         Dispatch::Appearance(Some(result)) => match appearance_change::result(*result) {
             Some(result) => result,
-            None => {
-                return Err(command::disconnected(
-                    "result.encode.appearance_payload",
-                    "none",
-                ));
-            }
+            None => return Err(ServeEnd::Disconnected),
         },
         Dispatch::Appearance(None) => {
-            return Err(command::disconnected(
-                "result.encode.appearance_none",
-                "none",
-            ));
+            return Err(ServeEnd::Disconnected);
         }
         Dispatch::Step(outcome, step_wait_ms) => (
             if matches!(
@@ -195,32 +182,26 @@ pub(super) fn encode(
             encode_container_view_result(*outcome),
         ),
         Dispatch::Stash(reply) => {
-            let payload =
-                oteryn_protocol_oteryn::stash::encode_stash_reply(reply).map_err(|error| {
-                    command::disconnected("result.encode.stash_payload", format_args!("{error:?}"))
-                })?;
+            let Ok(payload) = oteryn_protocol_oteryn::stash::encode_stash_reply(reply) else {
+                return Err(ServeEnd::Disconnected);
+            };
             // Validate the complete native result at its production wire boundary.
-            let decoded =
-                oteryn_protocol_oteryn::stash::decode_stash_reply(&payload).map_err(|error| {
-                    command::disconnected("result.encode.decode_stash", format_args!("{error:?}"))
-                })?;
+            let Ok(decoded) = oteryn_protocol_oteryn::stash::decode_stash_reply(&payload) else {
+                return Err(ServeEnd::Disconnected);
+            };
             if &decoded != reply {
-                return Err(command::disconnected(
-                    "result.encode.stash_round_trip",
-                    "mismatch",
-                ));
+                return Err(ServeEnd::Disconnected);
             }
             (CommandStatus::Accepted, payload)
         }
         Dispatch::Depot(reply) => {
-            let payload =
-                oteryn_protocol_oteryn::depot::encode_depot_reply(reply).map_err(|error| {
-                    command::disconnected("result.encode.depot_payload", format_args!("{error:?}"))
-                })?;
+            let Ok(payload) = oteryn_protocol_oteryn::depot::encode_depot_reply(reply) else {
+                return Err(ServeEnd::Disconnected);
+            };
             (CommandStatus::Accepted, payload)
         }
         Dispatch::ItemMove(outcome, _, detail) => {
-            let payload = encode_item_move_result_for(
+            let Ok(payload) = encode_item_move_result_for(
                 *outcome,
                 ItemMoveSelection {
                     equip_drop: session
@@ -231,10 +212,9 @@ pub(super) fn encode(
                         .contains(CAPABILITY_WORLD_INTERACTION_V1),
                     ..ItemMoveSelection::default()
                 },
-            )
-            .map_err(|error| {
-                command::disconnected("result.encode.item_move_payload", format_args!("{error:?}"))
-            })?;
+            ) else {
+                return Err(ServeEnd::Disconnected);
+            };
             (
                 CommandStatus::Accepted,
                 detailed(
@@ -245,15 +225,18 @@ pub(super) fn encode(
             )
         }
         Dispatch::Look(result, selection) => {
-            let payload = encode_item_look_result_for(result, *selection).map_err(|error| {
-                command::disconnected("result.encode.look_payload", format_args!("{error:?}"))
-            })?;
+            let Ok(payload) = encode_item_look_result_for(result, *selection) else {
+                return Err(ServeEnd::Disconnected);
+            };
             (CommandStatus::Accepted, payload)
         }
         Dispatch::Reply(status, payload)
             if command.command_type == oteryn_protocol_oteryn::market::COMMAND_TYPE_MARKET
                 || command.command_type
-                    == oteryn_protocol_oteryn::depot_search::COMMAND_TYPE_DEPOT_SEARCH =>
+                    == oteryn_protocol_oteryn::depot_search::COMMAND_TYPE_DEPOT_SEARCH
+                || routing::store::is_committed_claim(command.command_type, *status, payload)
+                || (*status == CommandStatus::Accepted
+                    && routing::arena_match::is_committed_entry(command, payload)) =>
         {
             (*status, payload.clone())
         }
@@ -261,9 +244,9 @@ pub(super) fn encode(
         Dispatch::NpcShop(status, payload, _, _) => (*status, std::mem::take(payload)),
         Dispatch::QuestLog(_) => (CommandStatus::Accepted, Vec::new()),
         Dispatch::Chat(result, _) => {
-            let payload = encode_chat_intent_result(result).map_err(|error| {
-                command::disconnected("result.encode.chat_payload", format_args!("{error:?}"))
-            })?;
+            let Ok(payload) = encode_chat_intent_result(result) else {
+                return Err(ServeEnd::Disconnected);
+            };
             (
                 if result.disposition == oteryn_protocol_oteryn::chat::ChatDisposition::Rejected {
                     CommandStatus::Rejected
@@ -290,9 +273,9 @@ pub(super) fn encode(
             encode_attack_intent_result(*disposition),
         ),
         Dispatch::Logout(result) => {
-            let payload = encode_logout_result(*result).map_err(|error| {
-                command::disconnected("result.encode.logout_payload", format_args!("{error:?}"))
-            })?;
+            let Ok(payload) = encode_logout_result(*result) else {
+                return Err(ServeEnd::Disconnected);
+            };
             (
                 if result.is_rejected() {
                     CommandStatus::Rejected
@@ -304,9 +287,7 @@ pub(super) fn encode(
         }
         Dispatch::NoLogout => (
             CommandStatus::Rejected,
-            encode_logout_result(LogoutResult::Busy).map_err(|error| {
-                command::disconnected("result.encode.no_logout_payload", format_args!("{error:?}"))
-            })?,
+            encode_logout_result(LogoutResult::Busy).map_err(|_| ServeEnd::Disconnected)?,
         ),
         Dispatch::Achievements(AccountAchievementsReply::Page(payload)) => {
             // The page is written once; move it out instead of copying up to 32 KiB.
@@ -315,8 +296,22 @@ pub(super) fn encode(
         Dispatch::CharacterInfo(
             crate::gameplay_transport::character_info::CharacterInfoReply::Payload(payload),
         ) => (CommandStatus::Accepted, std::mem::take(payload)),
+        Dispatch::CharacterInfo(
+            crate::gameplay_transport::character_info::CharacterInfoReply::Refused(refusal),
+        ) => (
+            CommandStatus::Rejected,
+            if session.selected_capabilities.contains(
+                oteryn_protocol_oteryn::character_info::CAPABILITY_CHARACTER_INFO_REFUSAL_V1,
+            ) {
+                vec![*refusal as u8]
+            } else {
+                Vec::new()
+            },
+        ),
         Dispatch::Timed(payload, _) => (
-            if crate::gameplay_transport::timed_item_wire::accepted(payload) {
+            if crate::gameplay_transport::timed_item_wire::accepted(payload)
+                || stale_timed_inspection(command.payload, payload)
+            {
                 CommandStatus::Accepted
             } else {
                 CommandStatus::Rejected
@@ -335,18 +330,6 @@ pub(super) fn encode(
                 0,
             ),
         ),
-        // USE can be refused before it reaches its owner when input is unavailable.
-        Dispatch::Unregistered
-            if command.command_type
-                == oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT =>
-        {
-            let disposition = UseDisposition::Rejected;
-            let payload = encode_use_result(disposition).map_err(|_| ServeEnd::Disconnected)?;
-            (
-                CommandStatus::Rejected,
-                detailed(session, payload, RefusalDetail::of_use(disposition)),
-            )
-        }
         Dispatch::Unregistered
             if command.command_type
                 == oteryn_protocol_oteryn::appearance::COMMAND_TYPE_APPEARANCE_CHANGE
@@ -358,12 +341,7 @@ pub(super) fn encode(
                 oteryn_protocol_oteryn::appearance::ChangeResult::Rejected,
             ) {
                 Some(result) => result,
-                None => {
-                    return Err(command::disconnected(
-                        "result.encode.appearance_refusal",
-                        "none",
-                    ));
-                }
+                None => return Err(ServeEnd::Disconnected),
             }
         }
         Dispatch::Achievements(
@@ -376,6 +354,17 @@ pub(super) fn encode(
         | Dispatch::Highscores(HighscoresReply::Terminal(_) | HighscoresReply::Rejected)
         | Dispatch::Unregistered => (CommandStatus::Rejected, Vec::new()),
     };
+    let fallback = super::house_transfer::refusal_payload(
+        command.command_type,
+        session
+            .selected_capabilities
+            .command_selected(command.command_type),
+        status,
+        &result_payload,
+    );
+    let payload = fallback
+        .as_ref()
+        .map_or(result_payload.as_slice(), |bytes| bytes.as_slice());
     let result = if let Dispatch::Achievements(AccountAchievementsReply::Terminal(error))
     | Dispatch::Highscores(HighscoresReply::Terminal(error))
     | Dispatch::CharacterInfo(
@@ -396,11 +385,22 @@ pub(super) fn encode(
             session.sequence,
             command.command_id,
             status,
-            &result_payload,
+            payload,
         )
     };
-    let result = result.map_err(|error| {
-        command::disconnected("result.encode.command_result", format_args!("{error:?}"))
-    })?;
+    let Ok(result) = result else {
+        return Err(ServeEnd::Disconnected);
+    };
     Ok(result)
+}
+
+// A decoded read of a missing handle is a typed observation. It has no
+// inventory effects, so keep it distinct from the Timed OK check.
+fn stale_timed_inspection(intent: &[u8], result: &[u8]) -> bool {
+    use oteryn_protocol_oteryn::timed_item::{
+        TimedAction, TimedDisposition, decode_timed_item_intent, decode_timed_item_result,
+    };
+    decode_timed_item_intent(intent).is_ok_and(|intent| intent.action == TimedAction::Inspect)
+        && decode_timed_item_result(result)
+            .is_ok_and(|result| result.disposition == TimedDisposition::Stale)
 }
