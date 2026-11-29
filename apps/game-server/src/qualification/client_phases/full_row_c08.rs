@@ -363,7 +363,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
 
     let (spell, mana_cost) = antidote(&mut client)?;
-    let dispel_site = walk_to_dispel_site(&mut client, world).await?;
+    let dispel_site = walk_to_dispel_site(&mut client, world, &metadata.spawns).await?;
     let (active_sequence, remaining) = poison_observation(&mut client).await?;
     let active_ts = report_condition_receipt(&client, active_sequence)?;
     let remaining = remaining.ok_or(
@@ -726,32 +726,38 @@ pub(super) fn require_isolated_poison_site(
 pub(super) async fn walk_to_dispel_site(
     client: &mut DevClientSession,
     world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
 ) -> TestResult<ActorPosition> {
-    const DISPEL_SITE: TilePos = TilePos {
-        x: 32452,
-        y: 32225,
-        floor: -7,
-    };
     let basis = spatial_basis::current(client)?;
-    let site = basis.position(DISPEL_SITE);
-    if !world
-        .base()
-        .tile(DISPEL_SITE.x, DISPEL_SITE.y, DISPEL_SITE.floor)
-        .is_some_and(|tile| {
-            !tile.protection_zone() && tile.ground().is_some() && tile.ids().len() == 1
-        })
-    {
-        return Err("C08 authored dispel site is not bare ground outside protection".into());
-    }
     let from = tile(client.world_spatial().actor_position)?;
     let occupied = c08_visible_occupants(client);
+    // Preselect one retreat before walking. The twelve-tile planning clearance
+    // gives moving actors room without reducing the live eight-tile isolation check.
     let path = route_avoiding(
         world,
         from,
-        |at| at == DISPEL_SITE,
+        |at| {
+            at.floor == from.floor && at.x < from.x
+                && world.base().tile(at.x, at.y, at.floor).is_some_and(|tile| {
+                    !tile.protection_zone() && tile.ground().is_some() && tile.ids().len() == 1
+                })
+                && !occupied.iter().any(|actor| {
+                    actor.floor == at.floor && actor.x.abs_diff(at.x).max(actor.y.abs_diff(at.y)) <= 12
+                })
+                && !spawns.sources.iter().any(|source| {
+                    source.floor == at.floor && source.points.iter().any(|point| {
+                        point.x.abs_diff(at.x).max(point.y.abs_diff(at.y)) <= 12
+                    })
+                })
+        },
         |at| !occupied.contains(&at),
     )
-    .ok_or("C08 authored dispel site is unreachable")?;
+    .ok_or("C08 could not preselect bare retreat ground outside the authored spawn routes")?;
+    let planned = path
+        .iter()
+        .try_fold(from, |at, &direction| destination(world, at, direction))
+        .ok_or("C08 planned dispel site missing")?;
+    let site = basis.position(planned);
     evidence(&format!(
         "C08_SITE stage=dispel site={site:?} steps={}",
         path.len()

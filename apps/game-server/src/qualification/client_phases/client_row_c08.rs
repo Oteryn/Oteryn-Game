@@ -195,7 +195,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Replay> {
         .into_iter()
         .find(|entry| entry.words == "exana pox" && entry.available)
         .ok_or("C08 exana pox not served as available")?;
-    let site = walk_to_dispel_site(&mut client, world).await?;
+    let site = walk_to_dispel_site(&mut client, world, &metadata.spawns).await?;
     let (active_sequence, remaining) = poison_observation(&mut client).await?;
     let active_ts = report_condition_receipt(&client, active_sequence)?;
     if !remaining.is_some_and(|remaining| remaining > 0) || entry.mana != CURE_MANA {
