@@ -276,6 +276,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err(format!("step=escrow observed={escrow:?}").into());
     }
 
+    // The seller has finished all live actions before the buyer waits for settlement.
+    let seller_session = seller.join_snapshot().game_session_id;
+    logout(&mut seller).await?;
+    drop(seller);
+
     let original_calendar: String = sqlx::query_scalar(
         "SELECT pg_get_functiondef('game_house_calendar_milliseconds(timestamptz)'::regprocedure)",
     )
@@ -344,10 +349,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let settled = settled?;
 
     let buyer_session = buyer.join_snapshot().game_session_id;
-    let seller_session = seller.join_snapshot().game_session_id;
     logout(&mut buyer).await?;
-    logout(&mut seller).await?;
-    drop((buyer, seller));
+    drop(buyer);
     let mut buyer = connect_character(&buyer_scope, 0xd8, 0).await?;
     let mut seller = connect_world(clients, 0xd9).await?;
     let durable = accepted(&mut buyer, &request).await?;
