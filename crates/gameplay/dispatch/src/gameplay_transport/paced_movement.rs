@@ -324,6 +324,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         match outcome {
             Ok((snapshot, duration)) => {
+                let completed_at = self.owner_now().get();
+                super::cancel_fresh_login_protection(&mut runtime, actor, session, completed_at, "step");
                 // Crystal hazard_primal.lua:23-55: actual accepted STEP consumes
                 // the exact physical pod, with HP owned by this same player turn.
                 super::primal_pods::step(

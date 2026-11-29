@@ -46,7 +46,7 @@ async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<St
     let from = tile(setup.world_spatial().actor_position)?;
     let outside_client_arena = |at: TilePos| {
         at.floor == TOWN.floor
-            && at.x == 32362 && at.y == 32229
+            && at.x == 32365 && at.y == 32227
             && logout_enabled(world, at)
     };
     let path = route(world, from, outside_client_arena)

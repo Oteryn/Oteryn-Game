@@ -588,7 +588,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let charm_critical =
                     base_critical != (offence.critical_chance, offence.critical_damage);
                 let Some((mut damage, revision)) =
-                    draw_swing_damage(entry, &runtime, &selected, constants, &root, &offence)
+                    draw_swing_damage(entry, &mut runtime, &selected, constants, &root, &offence)
                 else {
                     continue;
                 };
@@ -2122,7 +2122,7 @@ fn melee_swing_formula(
 
 fn draw_swing_damage(
     entry: &mut ActorAttack,
-    runtime: &ChannelRuntimeV1,
+    runtime: &mut ChannelRuntimeV1,
     selected: &SelectedSwing,
     constants: &AttackConstants,
     root: &GameplayDecisionRoot,
@@ -2189,6 +2189,9 @@ fn draw_swing_damage(
         minimum,
         maximum,
     )?;
+    super::super::cancel_fresh_login_protection(
+        runtime, entry.actor, entry.session, swing.at.get(), "attack",
+    );
     let creature = runtime.contains_live_creature(target);
     if creature {
         entry

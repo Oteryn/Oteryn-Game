@@ -78,10 +78,8 @@ fn reconnect_quiet_window() -> Duration {
 }
 
 fn fresh_quiet_budget(elapsed: Duration) -> Duration {
-    Duration::from_micros(
-        oteryn_gameplay_entities::carrier::runtime_actor_reentry::FRESH_LOGIN_PROTECTION_MICROS,
-    )
-    .saturating_sub(elapsed)
+    // Global 9.50 grants ten seconds of invisibility while the player is idle.
+    Duration::from_secs(10).saturating_sub(elapsed)
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
@@ -113,10 +111,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         &mut pending_collateral,
     )
     .await?;
+    require_fresh_step_cancellation(client.join_snapshot().game_session_id.as_bytes())?;
     logout_checked(&mut pending_collateral, &mut client, clients.url).await?;
     drop(client);
     let mut client = connect_world(clients, 0x8d).await?;
-    let baseline_joined = tokio::time::Instant::now();
     let mut collateral = Collateral::default();
     collateral.require_admission_capacity(&mut client).await?;
     stow_equipment(&mut client).await?;
@@ -130,9 +128,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let durable_before = client_row_s15b::durable_inventory(&mut durability, clients).await?;
     let (monster, _) = approach_rat(&mut collateral, &mut client, world).await?;
     require_attribution(&client)?;
-    client
-        .service_liveness(fresh_quiet_budget(baseline_joined.elapsed()))
-        .await?;
     require_damage(
         &mut collateral,
         &mut client,
@@ -312,6 +307,32 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     .await?;
     evidence("S15B_CHECK step=5 fresh-admission-window-not-reentry-epoch PASS");
     retreat_and_logout(&mut collateral, &mut fresh, world, clients.url).await
+}
+
+// Global reference: https://tibia.fandom.com/wiki/Updates/9.50#Anti-kick_feature
+fn require_fresh_step_cancellation(session: &[u8; 16]) -> TestResult {
+    use client_row_s15b::{owner_field as field, read_owner_log};
+    let log = read_owner_log()?;
+    let session = uuid_text(session);
+    let mut lines = log.lines().filter(|line| field(line, "session") == Some(session.as_str()));
+    let window = lines.find(|line| field(line, "event") == Some("fresh_login_protection"))
+        .ok_or("missing fresh login window before STEP")?;
+    let mut cancelled = lines.filter(|line| field(line, "event") == Some("fresh_login_protection_cancelled"));
+    let line = cancelled.next().ok_or("accepted STEP did not cancel fresh login protection")?;
+    let timestamp = |line, key| -> TestResult<u64> { Ok(field(line, key).ok_or(key)?.parse()?) };
+    let start = timestamp(window, "start_us")?;
+    let expiry = timestamp(window, "expiry_us")?;
+    let at = timestamp(line, "owner_us")?;
+    if expiry.checked_sub(start) != Some(10_000_000)
+        || field(line, "action") != Some("step")
+        || timestamp(line, "expiry_us")? != expiry
+        || !(start..expiry).contains(&at)
+        || cancelled.next().is_some()
+    {
+        return Err(format!("invalid early cancellation: {window} {line}").into());
+    }
+    evidence(&format!("S15B_FRESH_EARLY_CANCEL {line}"));
+    Ok(())
 }
 
 fn require_fresh_owner_epoch(session: &[u8; 16]) -> TestResult {

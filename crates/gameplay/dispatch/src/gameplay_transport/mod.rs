@@ -2186,3 +2186,19 @@ fn module_registration_block_is_sorted_and_complete() -> Result<(), &'static str
     }
     Ok(())
 }
+
+
+fn cancel_fresh_login_protection(
+    runtime: &mut ChannelRuntimeV1,
+    actor: ExactActorRef,
+    session: GameSessionId,
+    now_us: u64,
+    action: &str,
+) {
+    if let Ok(Some(expiry_us)) = runtime.cancel_fresh_login_protection(actor, session, now_us) {
+        let session = format_connection_trace(*session.as_bytes());
+        operator_event(&format!(
+            "event=fresh_login_protection_cancelled session={session} action={action} owner_us={now_us} expiry_us={expiry_us}"
+        ));
+    }
+}

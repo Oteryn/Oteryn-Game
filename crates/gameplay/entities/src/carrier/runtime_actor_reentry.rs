@@ -2,16 +2,14 @@
 //! recovery grants four seconds on the actual owner clock. Fresh admission has
 //! no recovery event and therefore no window. This data lives in its actor slot.
 //!
-//! S15a: a fresh login instead starts Crystal's login protection (`loginProtectionPeriod`,
-//! `config.lua.dist:61`), which only monster target selection reads (`monster.cpp:475`,
-//! `:1014`); it does not refuse the player's own actions the way the reentry window does.
+//! S15a: Global 9.50 grants ten seconds of creature invisibility after login.
+//! Committed movement or attack ends it early.
 use super::{
     CarrierError, ChannelActorCarrier, ChannelRuntimeV1, ExactActorRef, GameSessionId,
     PlayerActorReservation, Slot,
 };
 
-/// S15a: Crystal 201189f8 `loginProtectionPeriod = 10 * 1000` (`config.lua.dist:61`,
-/// default `configmanager.cpp:347`), in owner-clock microseconds.
+/// Global 9.50 fresh-login creature invisibility, in owner-clock microseconds.
 pub const FRESH_LOGIN_PROTECTION_MICROS: u64 = 10_000_000;
 
 impl ChannelRuntimeV1 {
@@ -35,6 +33,21 @@ impl ChannelRuntimeV1 {
             spell_combat.fresh_login_until = Some(until);
         }
         Ok(actor)
+    }
+
+    /// Global 9.50 ends fresh-login creature invisibility on movement or attack.
+    /// Reconnect protection is stored separately and keeps its original deadline.
+    pub fn cancel_fresh_login_protection(
+        &mut self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        now_us: u64,
+    ) -> Result<Option<u64>, CarrierError> {
+        let index = self.carrier.player_slot_index(&self.continuity, actor.0, session)?;
+        let Slot::Occupied { spell_combat, .. } = &mut self.carrier.slots[index] else {
+            return Err(CarrierError::ControlLossConflict);
+        };
+        Ok(spell_combat.fresh_login_until.take().filter(|until| now_us < *until))
     }
 
     /// Whether monster target selection skips this player now: the reconnect window (S15b)
