@@ -207,16 +207,35 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         None,
     )?;
     require_post_expiry_lock(resumed_session.as_bytes(), monster, reentry_expiry, lock)?;
+    let fight_tile = tile(client.world_spatial().actor_position)?;
     retreat(&mut collateral, &mut client, world).await?;
-    wait_combat_clear(&mut client).await?;
-    let outside = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        world
-            .base()
-            .tile(at.x, at.y, at.floor)
-            .is_some_and(|tile| !tile.protection_zone() && !tile.no_logout())
-    })
-    .ok_or("step=4 no ordinary logout tile outside protection")?;
+    let aggressors = logout_aggressors(resumed_session.as_bytes())?;
+    let occupied = client.world_entities().ok_or("missing served entity view")?;
+    let threats = occupied.iter()
+        .filter(|entry| aggressors.contains(&(uuid_text(&entry.entity.identity), entry.entity.generation)))
+        .map(|entry| tile(entry.position))
+        .collect::<TestResult<Vec<_>>>()?;
+    let occupied_tiles = occupied.iter()
+        .filter_map(|entry| tile(entry.position).ok())
+        .collect::<Vec<_>>();
+    let outside = route_avoiding(
+        world,
+        tile(client.world_spatial().actor_position)?,
+        |at| {
+            at.floor == fight_tile.floor
+                && at.x.abs_diff(fight_tile.x).max(at.y.abs_diff(fight_tile.y)) >= 12
+                && world.base().tile(at.x, at.y, at.floor)
+                    .is_some_and(|tile| !tile.protection_zone() && !tile.no_logout())
+                && threats.iter().all(|threat| at.floor != threat.floor
+                    || at.x.abs_diff(threat.x).max(at.y.abs_diff(threat.y)) >= 12)
+        },
+        |at| !occupied_tiles.contains(&at),
+    )
+    .ok_or("step=4 no reachable outside logout tile away from aggressors")?;
     walk_s15b(&mut collateral, &mut client, world, &outside).await?;
+    require_aggressors_out_of_view(&client, resumed_session.as_bytes())?;
+    wait_combat_clear(&mut collateral, &mut client).await?;
+    require_aggressors_out_of_view(&client, resumed_session.as_bytes())?;
     let saved_position = client.world_spatial().actor_position;
     logout_checked(&mut collateral, &mut client, clients.url).await?;
     require_outside_expiry(resumed_session.as_bytes(), lock)?;
@@ -274,6 +293,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .service_liveness(fresh_quiet_budget(admitted_at.elapsed()))
         .await?;
     collateral.take_checked_events(&mut fresh)?;
+    let return_route = route(world, tile(fresh.world_spatial().actor_position)?, |at| at == fight_tile)
+        .ok_or("step=5 no map route back to the pinned Rat arena")?;
+    for direction in return_route {
+        if fresh.world_entities().is_some_and(|view| view.get(&monster).is_some()) {
+            break;
+        }
+        walk_s15b(&mut collateral, &mut fresh, world, &[direction]).await?;
+    }
     approach_exact_rat(&mut collateral, &mut fresh, world, monster).await?;
     require_damage(
         &mut collateral,
@@ -995,7 +1022,40 @@ fn hp_loss_edge(previous: &mut u32, next: u32) -> u64 {
     u64::from(std::mem::replace(previous, next).saturating_sub(next))
 }
 
-async fn wait_combat_clear(client: &mut DevClientSession) -> TestResult {
+fn logout_aggressors(session: &[u8; 16]) -> TestResult<std::collections::BTreeSet<(String, u64)>> {
+    use client_row_s15b::{owner_field as field, read_owner_log};
+    let session = uuid_text(session);
+    let log = read_owner_log()?;
+    log.lines()
+        .filter(|line| field(line, "session") == Some(session.as_str()))
+        .filter_map(|line| match field(line, "event") {
+            Some("monster_melee_swing") => Some((line, field(line, "attacker"))),
+            Some("player_rat_aggression") => Some((line, field(line, "target"))),
+            _ => None,
+        })
+        .map(|(line, identity)| Ok((
+            identity.ok_or("missing combat actor identity")?.to_owned(),
+            field(line, "generation").ok_or("missing combat actor generation")?.parse()?,
+        )))
+        .collect()
+}
+
+fn require_aggressors_out_of_view(client: &DevClientSession, session: &[u8; 16]) -> TestResult {
+    let aggressors = logout_aggressors(session)?;
+    if aggressors.is_empty() {
+        return Err("expected owner receipts for the asserted combat lock".into());
+    }
+    let view = client.world_entities().ok_or("missing served entity view")?;
+    if let Some(entry) = view.iter().find(|entry| {
+        aggressors.contains(&(uuid_text(&entry.entity.identity), entry.entity.generation))
+    }) {
+        return Err(format!("step=4 aggressor still visible before logout: {:?}", entry.entity).into());
+    }
+    evidence(&format!("S15B_OUTSIDE_CLEAR aggressors={aggressors:?} position={:?}", client.world_spatial().actor_position));
+    Ok(())
+}
+
+async fn wait_combat_clear(collateral: &mut Collateral, client: &mut DevClientSession) -> TestResult {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(70);
     while !client
         .session_mut()
@@ -1009,6 +1069,7 @@ async fn wait_combat_clear(client: &mut DevClientSession) -> TestResult {
         client
             .service_liveness(remaining.min(Duration::from_millis(100)))
             .await?;
+        collateral.take_checked_events(client)?;
     }
     Ok(())
 }

@@ -46,7 +46,7 @@ async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<St
     let from = tile(setup.world_spatial().actor_position)?;
     let outside_client_arena = |at: TilePos| {
         at.floor == TOWN.floor
-            && (at.x.abs_diff(TOWN.x) >= 9 || at.y >= TOWN.y + 3)
+            && at.x == 32362 && at.y == 32232
             && logout_enabled(world, at)
     };
     let path = route(world, from, outside_client_arena)
@@ -219,7 +219,7 @@ async fn capture_combat(
         |at| {
             at.floor == rat.floor
                 && at.x.abs_diff(rat.x).max(at.y.abs_diff(rat.y)) == 1
-                && client_shelter(world, at, |tile| tile != rat).is_some()
+                && client_shelter(world, at, |tile| tile != rat).is_some_and(|path| path.len() <= 12)
         },
         |at| logout_enabled(world, at) && at != rat,
     )
