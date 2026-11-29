@@ -247,10 +247,53 @@ pub(super) async fn prepare_level_fixture(
     Ok(client)
 }
 
+const ROTATION_SECONDS: u32 = oteryn_gameplay_durability::durability::tibiadrome::ROTATION_SECONDS;
+const OBSERVATION_WINDOW: Duration = Duration::from_secs(120);
+
+async fn server_now_ms(database: &mut sqlx::PgConnection) -> TestResult<i64> {
+    Ok(
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint")
+            .fetch_one(database)
+            .await?,
+    )
+}
+
+async fn wait_for_observation_window(
+    database: &mut sqlx::PgConnection,
+    client: &mut DevClientSession,
+    boundary: u32,
+    capacity_publications: &mut u8,
+) -> TestResult {
+    let boundary_ms = i64::from(boundary) * 1000;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(u64::from(ROTATION_SECONDS));
+    verdict::Harness::global().bounded_wait(deadline, "wait-for-drome-window");
+    loop {
+        let now = server_now_ms(database).await?;
+        let remaining = boundary_ms - now;
+        evidence(&format!(
+            "P12A_PREWAIT server_now_ms={now} server_rotation_ends={boundary} remaining_ms={remaining}"
+        ));
+        if remaining <= 0 {
+            return Err("P12a rotation crossed before the observation window opened".into());
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("P12a timed out waiting for the rotation observation window".into());
+        }
+        if remaining < i64::try_from(OBSERVATION_WINDOW.as_millis())? {
+            return Ok(());
+        }
+        let service_ms = u64::try_from(remaining - 119_000)?.min(60_000);
+        client
+            .service_liveness(Duration::from_millis(service_ms))
+            .await?;
+        check_queued_frames(client, "before rotation window", capacity_publications)?;
+    }
+}
+
 async fn prepare_title_inputs(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
     character_prep::declare_seeded(
         "P12a.full",
-        "level-100,preceding-drome-rank-1",
+        "level-100,preceding-drome-score",
         "ordinary title qualification and a completed rotation exceed the live row budget",
     );
     let client = prepare_level_fixture(clients, 0xc0, 0xc1).await?;
@@ -266,11 +309,11 @@ async fn prepare_title_inputs(clients: &SeamClients<'_>) -> TestResult<DevClient
     if level != 100 {
         return Err(format!("P12a persisted level={level}, expected 100").into());
     }
-    let rotation: i64 = sqlx::query_scalar(
-        "SELECT floor(extract(epoch FROM clock_timestamp()) / (14 * 24 * 3600))::bigint - 1",
-    )
-    .fetch_one(&mut *transaction)
-    .await?;
+    let rotation: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()) / $1)::bigint - 1")
+            .bind(i64::from(ROTATION_SECONDS))
+            .fetch_one(&mut *transaction)
+            .await?;
     sqlx::query(
         "INSERT INTO game_tibiadrome_scores(world_id,rotation,character_id,level,experience)
          VALUES(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid,20,1000)",
@@ -280,30 +323,9 @@ async fn prepare_title_inputs(clients: &SeamClients<'_>) -> TestResult<DevClient
     .bind(character.as_slice())
     .execute(&mut *transaction)
     .await?;
-    sqlx::query(
-        "INSERT INTO game_tibiadrome_awards(world_id,rotation,character_id,rank,potions)
-         VALUES(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid,1,3)",
-    )
-    .bind(clients.world.as_slice())
-    .bind(rotation)
-    .bind(character.as_slice())
-    .execute(&mut *transaction)
-    .await?;
     transaction.commit().await?;
-    let rank: i64 = sqlx::query_scalar(
-        "SELECT rank FROM game_tibiadrome_awards WHERE world_id=encode($1,'hex')::uuid
-         AND rotation=$2 AND character_id=encode($3,'hex')::uuid",
-    )
-    .bind(clients.world.as_slice())
-    .bind(rotation)
-    .bind(character.as_slice())
-    .fetch_one(&mut database)
-    .await?;
-    if rank != 1 {
-        return Err(format!("P12a persisted Drome rank={rank}, expected 1").into());
-    }
     evidence(&format!(
-        "P12A_FIXTURE level={level} previous_rotation={rotation} rank={rank}"
+        "P12A_FIXTURE level={level} previous_rotation={rotation} score_level=20 experience=1000"
     ));
     Ok(client)
 }
@@ -376,10 +398,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err(format!("step 3 select {}: projection={selected:?}", earned.name()).into());
     }
 
-    let refused = CharacterTitle::ALL
-        .into_iter()
-        .find(|title| !selected.earned.contains(title))
-        .ok_or("step 4 refusal: character unexpectedly earned the complete title catalogue")?;
+    let refused = CharacterTitle::AdeptEnhancer;
+    if selected.earned.contains(&refused) {
+        return Err("P12a refusal title is already earned".into());
+    }
     let rejection = command(&mut client, CharacterInfoOperation::Select(Some(refused))).await?;
     let retained = query(&mut client).await?;
     if !inert_refusal(
@@ -398,27 +420,23 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
 
     let drome = CharacterTitle::ReigningDromeChampion;
     let expiry = command(&mut client, CharacterInfoOperation::Unlock(drome)).await?;
-    let expiry_refusal = (expiry.status == CommandStatus::Rejected).then(|| {
-        format!(
-            "step 5 expiring unlock: observed status={:?} payload={:?}; need=preceding-rota-top-five; source:crates/gameplay/durability/src/durability/character_title.rs:155",
-            expiry.status, expiry.payload
-        )
-    });
-    if expiry_refusal.is_none()
-        && (expiry.status != CommandStatus::Accepted || expiry.payload != [2, drome.id()])
-    {
+    if expiry.status != CommandStatus::Accepted || expiry.payload != [2, drome.id()] {
         return Err(format!("step 5 expiring unlock: observed reply={expiry:?}").into());
     }
-    if expiry_refusal.is_none() {
-        let selected_drome =
-            command(&mut client, CharacterInfoOperation::Select(Some(drome))).await?;
-        if selected_drome.status != CommandStatus::Accepted
-            || query(&mut client).await?.selected != Some(drome)
-        {
+    let selected_drome = command(&mut client, CharacterInfoOperation::Select(Some(drome))).await?;
+    let revision = match selected_drome.payload.as_slice() {
+        [3, revision @ ..] if selected_drome.status == CommandStatus::Accepted => {
+            i64::from_le_bytes(revision.try_into()?)
+        }
+        _ => {
             return Err(
                 format!("step 5 expiring select: observed reply={selected_drome:?}").into(),
             );
         }
+    };
+    let champion = query(&mut client).await?;
+    if champion.selected != Some(drome) || !champion.earned.contains(&drome) {
+        return Err(format!("P12a champion projection after select: {champion:?}").into());
     }
 
     logout_once(&mut client, "selection", &mut 1).await?;
@@ -438,63 +456,126 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("P12a durable carried inventory changed across selection and relog".into());
     }
     let durable = query(&mut fresh).await?;
-    if expiry_refusal.is_some() && durable != selected {
-        return Err(format!(
-            "step 6 durable title state mismatch: before={selected:?} after={durable:?}"
-        )
-        .into());
-    }
-    if let Some(refusal) = expiry_refusal {
-        logout_once(&mut fresh, "fresh relog", &mut capacity_publications).await?;
-        return Err(refusal.into());
-    }
-    if durable.selected != Some(drome) || !durable.earned.contains(&drome) {
-        return Err(format!("step 6 durable expiring-title mismatch: after={durable:?}").into());
+    if durable != champion {
+        return Err(
+            format!("P12a titles changed on relog: {durable:?}, expected {champion:?}").into(),
+        );
     }
     let boundary = rotation_boundary(&mut fresh).await?;
-    evidence(&format!(
-        "P12A_ROTATION_WAIT server_rotation_ends={boundary} limit_seconds=120"
-    ));
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
-    verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
-    loop {
-        if tokio::time::Instant::now() >= deadline {
-            logout_once(&mut fresh, "fresh relog", &mut capacity_publications).await?;
-            return Err(format!(
-                "step 5 expiry: server rotation boundary {boundary} did not advance within 120s"
-            )
-            .into());
-        }
-        fresh.service_liveness(Duration::from_secs(1)).await?;
-        check_queued_frames(&mut fresh, "rotation wait", &mut capacity_publications)?;
-        let next = rotation_boundary(&mut fresh).await?;
-        if next > boundary {
-            evidence(&format!(
-                "P12A_ROTATION_ADVANCED previous_end={boundary} next_end={next}"
-            ));
-            break;
-        }
+    let boundary_ms = i64::from(boundary) * 1000;
+    let champion_id = i16::from(drome.id());
+    let previous_rotation = i64::from(boundary / ROTATION_SECONDS) - 2;
+    let award: (i64, i32, i32) = sqlx::query_as(
+        "SELECT rank, potions, claimed FROM game_tibiadrome_awards
+         WHERE world_id=encode($1,'hex')::uuid AND rotation=$2
+           AND character_id=encode($3,'hex')::uuid",
+    )
+    .bind(clients.world.as_slice())
+    .bind(previous_rotation)
+    .bind(character.as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    if award != (1, 3, 0) {
+        return Err(format!("P12a wrong server-published Drome award: {award:?}").into());
     }
-    let expired = query(&mut fresh).await?;
+    let expiry_ms: i64 = sqlx::query_scalar(
+        "SELECT expires_at_unix_ms FROM game_character_titles
+         WHERE character_id=encode($1,'hex')::uuid AND title=$2",
+    )
+    .bind(character.as_slice())
+    .bind(champion_id)
+    .fetch_one(&mut database)
+    .await?;
+    if expiry_ms != boundary_ms {
+        return Err(format!("P12a durable expiry {expiry_ms}, expected {boundary_ms}").into());
+    }
+    wait_for_observation_window(
+        &mut database,
+        &mut fresh,
+        boundary,
+        &mut capacity_publications,
+    )
+    .await?;
+    let deadline = tokio::time::Instant::now() + OBSERVATION_WINDOW;
+    verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
+    let expired = tokio::time::timeout_at(deadline, async {
+        if query(&mut fresh).await? != champion {
+            return Err::<_, Box<dyn std::error::Error>>(
+                "P12a champion was not observed before the boundary inside the window".into(),
+            );
+        }
+        let before = server_now_ms(&mut database).await?;
+        if before >= boundary_ms {
+            return Err("P12a pre-expiry observation crossed the boundary".into());
+        }
+        evidence(&format!(
+            "P12A_ROTATION_WAIT server_now_ms={before} server_rotation_ends={boundary} limit_seconds=120"
+        ));
+        loop {
+            fresh.service_liveness(Duration::from_millis(250)).await?;
+            check_queued_frames(&mut fresh, "rotation wait", &mut capacity_publications)?;
+            let now = server_now_ms(&mut database).await?;
+            if now >= boundary_ms {
+                let next = rotation_boundary(&mut fresh).await?;
+                if Some(next) != boundary.checked_add(ROTATION_SECONDS) {
+                    return Err(format!("P12a after boundary: next={next}, previous={boundary}").into());
+                }
+                evidence(&format!(
+                    "P12A_ROTATION_ADVANCED server_now_ms={now} previous_end={boundary} next_end={next}"
+                ));
+                break;
+            }
+        }
+        query(&mut fresh).await
+    })
+    .await
+    .map_err(|_| format!("step 5 expiry: server rotation boundary {boundary} was not observed within 120s"))??;
     if carried_inventory(&mut database, character).await? != inventory {
         return Err("P12a durable carried inventory changed at expiry".into());
     }
-    if expired.selected.is_some() || expired.earned.contains(&drome) {
+    let mut expected_expired = champion;
+    expected_expired.selected = None;
+    expected_expired.earned.retain(|title| *title != drome);
+    if expired != expected_expired {
         return Err(format!("Drome title survived rotation: {expired:?}").into());
     }
-    logout_once(&mut fresh, "fresh relog", &mut capacity_publications).await?;
+    let final_session = fresh.join_snapshot().game_session_id;
+    logout_once(&mut fresh, "expiry", &mut capacity_publications).await?;
+    drop(fresh);
+    let mut final_client = connect_world(clients, 0xc3).await?;
+    let selection: (Option<i16>, i64) = sqlx::query_as(
+        "SELECT title, revision FROM game_character_title_selection
+         WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(character.as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    if final_client.join_snapshot().game_session_id == final_session
+        || query(&mut final_client).await? != expected_expired
+        || selection
+            != (
+                None,
+                revision.checked_add(1).ok_or("P12a revision overflow")?,
+            )
+        || carried_inventory(&mut database, character).await? != inventory
+    {
+        return Err("P12a expired selection or inventory changed across final relog".into());
+    }
+    check_queued_frames(&mut final_client, "final relog", &mut 1)?;
     Ok(())
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result =
-        verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(clients)))
-            .await;
+    let result = verdict::indexed_timeout(
+        Duration::from_secs(u64::from(ROTATION_SECONDS) + 180),
+        verdict::observe(journey(clients)),
+    )
+    .await;
     let failure = match result {
         Ok(Ok(())) => None,
         Ok(Err(error)) => Some(error.to_string()),
-        Err(_) => Some("step=title-journey observed=180s-timeout".into()),
+        Err(_) => Some("step=title-journey observed=rotation-budget-timeout".into()),
     };
     if let Some(error) = &failure {
         evidence(&format!("P12A_GAP {error}"));
