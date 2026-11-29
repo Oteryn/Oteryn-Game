@@ -453,8 +453,20 @@ fi
 
 # Seed only this run's extra synthetic accounts through the same portal binary
 # and disposable environment as the upstream harness and composition.py.
+s16_fixture_selected() {
+  local groups="${NODE_BOOT_E2E_ONLY:-}"
+  case ",${groups//[[:space:]]/}," in
+    ,,|*,f6,*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 seed_mp_accounts() {
-  python3 - "$WORK" "$PVP_WORLD_ID" "${PVP_ACCOUNT_IDS[@]}" "${BOOTSTRAP_ACCOUNTS[@]:4}" <<'PY_MP_SEED'
+  local extra_accounts=("${BOOTSTRAP_ACCOUNTS[@]:4}")
+  if s16_fixture_selected; then
+    extra_accounts+=("$C11_UNASSIGNED_ACCOUNT")
+  fi
+  python3 - "$WORK" "$PVP_WORLD_ID" "${PVP_ACCOUNT_IDS[@]}" "${extra_accounts[@]}" <<'PY_MP_SEED'
 import json
 from pathlib import Path
 import secrets
@@ -1594,7 +1606,7 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
     ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" || failed=1
   done
   [[ $failed == 0 ]] || fail "Character bootstrap"
-  if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
+  if [[ "$NODE_BOOT_WORLD" == 1 ]] && s16_fixture_selected; then
     # A separate character uses the existing disposable tag-3 birth gate for this account.
     local s16_operation=01934f10-7c04-7018-805b-3b1122334418
     python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
