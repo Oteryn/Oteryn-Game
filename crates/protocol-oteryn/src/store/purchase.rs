@@ -19,6 +19,8 @@ pub enum StorePurchaseCode {
     PurchaseDisabled = 4,
     InsufficientBalance = 5,
     AccountRestricted = 6,
+    /// Platform committed the purchase and Game has yet to confirm delivery.
+    Pending = 7,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -136,8 +138,11 @@ pub fn decode_purchase_request_with_hireling(
 }
 
 pub fn encode_purchase_result(value: &StorePurchaseResult) -> Result<Vec<u8>, StoreWireError> {
-    let accepted = value.code == StorePurchaseCode::Accepted;
-    if value.order_id.is_some() != accepted || value.operation_id.is_some() != accepted {
+    let needs_ids = matches!(
+        value.code,
+        StorePurchaseCode::Accepted | StorePurchaseCode::Pending
+    );
+    if value.order_id.is_some() != needs_ids || value.operation_id.is_some() != needs_ids {
         return Err(StoreWireError::Malformed);
     }
     let mut out = Vec::new();
@@ -187,6 +192,7 @@ pub fn decode_purchase_result(input: &[u8]) -> Result<StorePurchaseResult, Store
         Some(4) => StorePurchaseCode::PurchaseDisabled,
         Some(5) => StorePurchaseCode::InsufficientBalance,
         Some(6) => StorePurchaseCode::AccountRestricted,
+        Some(7) => StorePurchaseCode::Pending,
         _ => return Err(StoreWireError::Malformed),
     };
     let result = StorePurchaseResult {

@@ -1419,8 +1419,13 @@ async fn cosmetic_regression(
             } else {
                 ledger.lock().map_err(|_| "ledger")?.fail_before_debit = true;
             }
-            let first = serve(owner, admitted, &[command(&request)?]).await?;
-            assert_eq!(first, [(CommandStatus::Rejected, Vec::new())]);
+            if paid {
+                let deferred = purchase(owner, admitted, command(&request)?).await?;
+                assert_eq!(deferred.code, wire::StorePurchaseCode::Pending);
+            } else {
+                let first = serve(owner, admitted, &[command(&request)?]).await?;
+                assert_eq!(first, [(CommandStatus::Rejected, Vec::new())]);
+            }
             if lost {
                 ledger.lock().map_err(|_| "ledger")?.malformed = false;
                 let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM game_store_purchase_history")

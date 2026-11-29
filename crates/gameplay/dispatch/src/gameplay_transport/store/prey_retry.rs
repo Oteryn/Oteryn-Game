@@ -44,8 +44,8 @@ pub(super) async fn resume(
             Resume::Completed(refusal(wire::StorePurchaseCode::PurchaseDisabled))
         } else { Resume::Fresh });
     };
-    let saved = match retained {
-        PurchaseRequestState::Answered(answer) => answer,
+    let answer = match retained {
+        PurchaseRequestState::Answered(saved) => serde_json::from_slice::<RetainedAnswer>(&saved).ok()?,
         PurchaseRequestState::Sent => {
             // The first answer may have been lost after Platform debited the purchase.
             // Reconcile its original request id and immutable quote, never create a new id.
@@ -61,18 +61,22 @@ pub(super) async fn resume(
                 quantity: 1,
                 currency: "COINS".into(),
             }, unit_kind).await)?;
-            let answer = serde_json::to_vec(&RetainedAnswer::of(&answer)).ok()?;
-            owner.root.record_store_answer(journal.clone(), answer).await.ok()?
+            let answer = RetainedAnswer::of(&answer);
+            if answer.save(owner.root, &journal, None).await.is_none() {
+                return answer.pending_result(&journal, "answer-journal").map(Resume::Completed);
+            }
+            answer
         }
     };
-    let answer: RetainedAnswer = serde_json::from_slice(&saved).ok()?;
     let code = answer.code()?;
     if code != wire::StorePurchaseCode::Accepted {
         owner.root.release_refused_prey_expansion_purchase(owner.character, journal).await.ok()?;
         return Some(Resume::Completed(refusal(code)));
     }
     let (order_id, operation_id) = delivery_ids(&answer)?;
-    deliver(owner, platform, admitted, &binding, &answer.operation_ids[0]).await?;
+    if deliver(owner, platform, admitted, &binding, &answer.operation_ids[0]).await.is_none() {
+        return answer.pending_result(&journal, "delivery").map(Resume::Completed);
+    }
     Some(Resume::Completed(wire::StorePurchaseResult {
         code,
         order_id: Some(order_id),

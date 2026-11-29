@@ -522,6 +522,39 @@ impl RetainedAnswer {
         }
     }
 
+    async fn save(
+        &self,
+        root: &crate::durability::DurabilityRoot,
+        request: &PurchaseRequest,
+        history: Option<StorePurchaseHistoryEntry>,
+    ) -> Option<()> {
+        root.record_store_answer_with_history(request.clone(), serde_json::to_vec(self).ok()?, history)
+            .await
+            .ok()?;
+        Some(())
+    }
+
+    fn accepted_result(&self) -> Option<wire::StorePurchaseResult> {
+        if self.code()? != wire::StorePurchaseCode::Accepted {
+            return None;
+        }
+        Some(wire::StorePurchaseResult {
+            code: wire::StorePurchaseCode::Accepted,
+            order_id: Some(uuid_bytes(self.order_id.as_deref()?)?),
+            operation_id: Some(uuid_bytes(self.operation_ids.first()?)?),
+        })
+    }
+
+    fn pending_result(&self, request: &PurchaseRequest, phase: &str) -> Option<wire::StorePurchaseResult> {
+        let mut result = self.accepted_result()?;
+        result.code = wire::StorePurchaseCode::Pending;
+        super::operator_event(&format!(
+            "event=store_delivery_pending phase={phase} outcome=pending request_id={}",
+            uuid_text(&request.purchase_request_id),
+        ));
+        Some(result)
+    }
+
     fn code(&self) -> Option<wire::StorePurchaseCode> {
         Some(match self.result.as_str() {
             "ACCEPTED" => wire::StorePurchaseCode::Accepted,
@@ -875,8 +908,8 @@ async fn purchase_retained_or_new(
             state
         }
     } else {owner.root.record_purchase_request(journal.clone()).await.ok()?};
-    let saved = match request_state {
-        PurchaseRequestState::Answered(saved) => saved,
+    let answer = match request_state {
+        PurchaseRequestState::Answered(saved) => serde_json::from_slice::<RetainedAnswer>(&saved).ok()?,
         PurchaseRequestState::Sent => {
             let reserved = if cosmetic.is_some() {
                 let fence = gameplay_fence(owner, admitted).await?;
@@ -922,14 +955,15 @@ async fn purchase_retained_or_new(
                 }
                 _ => None,
             };
-            let bytes = serde_json::to_vec(&RetainedAnswer::of(&answer)).ok()?;
-            owner.root
-                .record_store_answer_with_history(journal.clone(), bytes, history)
-                .await
-                .ok()?
+            let answer = RetainedAnswer::of(&answer);
+            if answer.save(owner.root, &journal, history).await.is_none() {
+                // Platform acceptance is final. Keep the original request and let
+                // reconciliation save its answer before attempting Game delivery.
+                return answer.pending_result(&journal, "answer-journal");
+            }
+            answer
         }
     };
-    let answer: RetainedAnswer = serde_json::from_slice(&saved).ok()?;
     let code = answer.code()?;
     if code != wire::StorePurchaseCode::Accepted {
         if cosmetic.is_some() {
@@ -949,13 +983,11 @@ async fn purchase_retained_or_new(
     let command = CommandRef::new(admitted.game_session_id, CommandId::new(command_id).ok()?);
     if hireling_purchase.is_some() && answer.operation_ids.len()!=1 {return None}
     for operation in &answer.operation_ids {
-        deliver(owner, &platform, admitted, catalogue, &binding, command, operation, hireling_purchase.as_ref(), purchase_world).await?;
+        if deliver(owner, &platform, admitted, catalogue, &binding, command, operation, hireling_purchase.as_ref(), purchase_world).await.is_none() {
+            return answer.pending_result(&journal, "delivery");
+        }
     }
-    Some(wire::StorePurchaseResult {
-        code,
-        order_id: Some(uuid_bytes(answer.order_id.as_deref()?)?),
-        operation_id: Some(uuid_bytes(answer.operation_ids.first()?)?),
-    })
+    answer.accepted_result()
 }
 
 /// Read the Platform intent and apply its effect under the current gameplay fence.

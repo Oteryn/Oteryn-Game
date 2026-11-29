@@ -133,6 +133,7 @@ fn purchase_results_are_closed_and_accepted_ids_are_required() {
         )
     }
     assert!(decode_purchase_result(&[8, 7]).is_err());
+    assert!(decode_purchase_result(&[8, 8]).is_err());
     assert!(
         encode_purchase_result(&StorePurchaseResult {
             code: StorePurchaseCode::Accepted,
@@ -144,9 +145,26 @@ fn purchase_results_are_closed_and_accepted_ids_are_required() {
 }
 
 #[test]
+fn pending_purchase_result_round_trips_wire_code_seven() {
+    let order_id = uuid(3);
+    let operation_id = uuid(4);
+    let mut pending = vec![8, 7, 18, 16];
+    pending.extend(order_id);
+    pending.extend([26, 16]);
+    pending.extend(operation_id);
+
+    let decoded = decode_purchase_result(&pending).unwrap();
+    assert_eq!(decoded.code, StorePurchaseCode::Pending);
+    assert_eq!(decoded.order_id, Some(order_id));
+    assert_eq!(decoded.operation_id, Some(operation_id));
+    assert_eq!(encode_purchase_result(&decoded).unwrap(), pending);
+}
+
+#[test]
 fn purchase_result_ids_match_acceptance_independently() {
     for code in [
         StorePurchaseCode::Accepted,
+        StorePurchaseCode::Pending,
         StorePurchaseCode::StaleQuote,
         StorePurchaseCode::OfferUnavailable,
         StorePurchaseCode::PurchaseDisabled,
@@ -169,8 +187,11 @@ fn purchase_result_ids_match_acceptance_independently() {
                     wire.extend([26, 16]);
                     wire.extend(id);
                 }
-                let accepted = code == StorePurchaseCode::Accepted;
-                let valid = order_id.is_some() == accepted && operation_id.is_some() == accepted;
+                let needs_ids = matches!(
+                    code,
+                    StorePurchaseCode::Accepted | StorePurchaseCode::Pending
+                );
+                let valid = order_id.is_some() == needs_ids && operation_id.is_some() == needs_ids;
                 assert_eq!(decode_purchase_result(&wire).is_ok(), valid, "{result:?}");
                 assert_eq!(encode_purchase_result(&result).is_ok(), valid, "{result:?}");
             }

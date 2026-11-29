@@ -106,6 +106,8 @@ enum Case {
     ClaimReceipt,
     LastSlot,
     InterruptedMint,
+    AnswerJournalFailure,
+    AnswerJournalReconfirm,
     LostAnswer,
     CrossCharacter,
 }
@@ -127,6 +129,26 @@ fn store_lost_answer_recovers_through_a_fresh_confirmation() -> TestResult {
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("store-lost-answer", || {
         scenario_with_answer(Case::LostAnswer)
+    })
+}
+
+#[test]
+fn store_purchase_after_committed_debit_never_returns_busy() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("store-journal-failure", || {
+        scenario_with_answer(Case::AnswerJournalFailure)
+    })
+}
+
+#[test]
+fn store_purchase_journal_failure_delivers_once_on_reconfirm() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("store-journal-reconfirm", || {
+        scenario_with_answer(Case::AnswerJournalReconfirm)
     })
 }
 
@@ -507,6 +529,51 @@ fn scenario_with_answer(case: Case) -> TestResult {
             return harness.cleanup().await;
         }
 
+        if matches!(case, Case::AnswerJournalFailure | Case::AnswerJournalReconfirm) {
+            // Fail the history insert in the same transaction as the answer write.
+            sqlx::raw_sql(
+                "CREATE FUNCTION fail_store_answer() RETURNS trigger LANGUAGE plpgsql AS
+                 $$ BEGIN RAISE EXCEPTION 'fixture answer journal unavailable'; END; $$;
+                 CREATE TRIGGER fail_store_answer BEFORE INSERT ON game_store_purchase_history
+                 FOR EACH ROW EXECUTE FUNCTION fail_store_answer();",
+            ).execute(&harness.pool).await?;
+            let request = purchase_request(80, SWORD, 25)?;
+            let replies = crate::gameplay_transport::connection::with_connection_trace(
+                id(79), serve(&owner, &mut admitted, &[request]),
+            ).await?;
+            assert_eq!(ledger.lock().expect("ledger").debits, [25]);
+            assert_eq!(count(&harness, "SELECT count(*) FROM store_purchase_requests WHERE state=1 AND answer IS NULL").await?, 1);
+            assert_eq!(count(&harness, "SELECT count(*) FROM game_store_purchase_history").await?, 0);
+            assert_eq!(swords(&harness).await?, 0);
+
+            let pending = wire::StorePurchaseResult {
+                code: wire::StorePurchaseCode::Pending,
+                order_id: Some(id(121)),
+                operation_id: Some(id(101)),
+            };
+            if matches!(case, Case::AnswerJournalReconfirm) {
+                sqlx::query("DROP TRIGGER fail_store_answer ON game_store_purchase_history")
+                    .execute(&harness.pool).await?;
+                let reconfirm = purchase_request(81, SWORD, 25)?;
+                let delivered = purchase(&owner, &mut admitted, reconfirm.clone()).await?;
+                assert_eq!(purchase(&owner, &mut admitted, reconfirm).await?, delivered);
+                assert_eq!(ledger.lock().expect("ledger").purchases, 2);
+                assert_eq!(ledger.lock().expect("ledger").debits, [25]);
+                assert_eq!(swords(&harness).await?, 1);
+                assert_eq!(count(&harness, "SELECT count(*) FROM store_delivery_receipts").await?, 1);
+                assert_eq!(count(&harness, "SELECT count(*) FROM game_store_purchase_history").await?, 1);
+                assert_eq!(delivered, wire::StorePurchaseResult {
+                    code: wire::StorePurchaseCode::Accepted,
+                    ..pending.clone()
+                });
+            }
+            assert_eq!(replies.len(), 1);
+            assert_eq!(replies[0].0, CommandStatus::Accepted, "{replies:?}");
+            assert_eq!(wire::decode_purchase_result(&replies[0].1).map_err(debug)?, pending);
+            drop(owner); drop(authority); drop(seal);
+            return harness.cleanup().await;
+        }
+
         if matches!(case, Case::LostAnswer) {
             ledger.lock().expect("ledger").malformed = true;
             assert_eq!(
@@ -539,8 +606,8 @@ fn scenario_with_answer(case: Case) -> TestResult {
                     CREATE TRIGGER fail_store_commit BEFORE INSERT ON store_delivery_receipts
                     FOR EACH ROW EXECUTE FUNCTION fail_store_commit();"
                 ).execute(&harness.pool).await?;
-                let request = purchase_request(80, SWORD, 25)?;
-                assert_eq!(serve(&owner, &mut admitted, std::slice::from_ref(&request)).await?, [(CommandStatus::Rejected, Vec::new())]);
+                let deferred = purchase(&owner, &mut admitted, purchase_request(80, SWORD, 25)?).await?;
+                assert_eq!(deferred.code, wire::StorePurchaseCode::Pending);
                 assert_eq!(count(&harness, "SELECT count(*) FROM game_reward_claim_inbox_mint_reservations").await?, 1);
                 assert_eq!(count(&harness, "SELECT count(*) FROM store_delivery_receipts").await?, 0);
                 sqlx::query("DROP TRIGGER fail_store_commit ON store_delivery_receipts").execute(&harness.pool).await?;
