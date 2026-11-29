@@ -561,6 +561,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err("S03 exact founder roster did not persist across fresh login".into());
     }
+    if inventory_snapshot(clients.url, &founder_scope.characters[0]).await? != founder_inventory
+        || inventory_snapshot(clients.url, &clients.characters[1]).await? != invitee_inventory
+    {
+        return Err("S03 durable carried inventory or nested placement changed across relog".into());
+    }
     harness_support::asserted_logout(&mut founder, clients.url).await?;
     harness_support::asserted_logout(&mut invitee, clients.url).await?;
     check_events(&mut founder, &mut founder_capacity)?;

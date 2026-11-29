@@ -160,6 +160,25 @@ pub fn panel_text(panel: &GuildPanel) -> String {
     lines.join("\r\n")
 }
 
+/// Visible text for the native guild form, including numbered selections.
+#[must_use]
+pub fn form_text(panel: &GuildPanel) -> String {
+    let mut text = String::new();
+    let rows = panel
+        .roster
+        .iter()
+        .map(|member| match member.channel {
+            Some(_) => crate::social_channel::guild_member_text(&panel.channel_names, member),
+            None => member.name.clone(),
+        })
+        .chain(panel.invitations.iter().map(|invitation| invitation.name.clone()));
+    for (index, name) in rows.enumerate() {
+        text.push_str(&format!("{}. {name}\n", index + 1));
+    }
+    text.push_str(&panel_text(panel));
+    text
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

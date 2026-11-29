@@ -1149,6 +1149,7 @@ known_rows() { [[ -f $1 ]] && grep -vE '^[[:space:]]*(#|$)' "$1" | awk '{print $
 s03_selected() {
   [[ "$NODE_BOOT_WORLD" == 1 && "${NODE_BOOT_D150_LEGACY:-0}" == 0 ]] || return 1
   local groups=${NODE_BOOT_E2E_ONLY:-rows}
+  [[ ",${groups//[[:space:]]/}," == *,f4,* ]] && return 0
   [[ ",${groups//[[:space:]]/}," == *,rows,* ]] || return 1
   local batch=${OTERYN_E2E_ROW_BATCH:-0:15}
   [[ "$batch" == all ]] && return 0

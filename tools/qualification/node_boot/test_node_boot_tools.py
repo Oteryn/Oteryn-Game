@@ -51,7 +51,7 @@ KNOBS = section('# Local parallel stacks', 'GAME_SOURCE=')
 
 
 class S03ReplayTests(unittest.TestCase):
-    def test_only_a_batch_containing_s03_requires_its_replay(self):
+    def test_full_guild_group_or_client_batch_requires_s03_replay(self):
         cases = (
             ('rows', '181:1', 0),
             ('rows', '180:2', 0),
@@ -60,6 +60,8 @@ class S03ReplayTests(unittest.TestCase):
             ('rows', '180:1', 1),
             ('rows', '181:0', 1),
             ('core', '181:1', 1),
+            ('f4', '0:15', 0),
+            ('f4, rows', '181:1', 0),
         )
         for groups, batch, expected in cases:
             with self.subTest(groups=groups, batch=batch):

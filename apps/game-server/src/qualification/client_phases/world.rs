@@ -2374,13 +2374,6 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
-            if e2e_row_selected(181) {
-                verdict::indexed("S03.client", async {
-                    client_row_s03::run_packet(clients).await;
-                    release_row_characters(clients).await
-                })
-                .await;
-            }
             if e2e_row_selected(182) {
                 verdict::indexed("S04a.client", async {
                     client_row_s04a::run_packet(clients).await;
@@ -2702,6 +2695,13 @@ pub(super) async fn journeys(
         }
         for index in 0..clients.accounts.len() {
             wait_character_released(clients, index).await?;
+        }
+        if groups.runs("f4") || (groups.runs("rows") && e2e_row_selected(181)) {
+            verdict::indexed("S03.client", async {
+                client_row_s03::run_packet(clients).await;
+                release_row_characters(clients).await
+            })
+            .await;
         }
         if groups.runs("f4") {
             include!("full_e2ef4_mount.rs");

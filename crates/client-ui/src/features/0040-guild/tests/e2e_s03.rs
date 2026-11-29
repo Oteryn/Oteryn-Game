@@ -296,6 +296,11 @@ async fn replay_live(captures: &LiveCaptures) -> Result<(), Error> {
             roster_text.push_str(" — —");
         }
         assert!(text.lines().any(|line| line == roster_text));
+        let channel_suffix = if member.channel.is_some() { " — —" } else { "" };
+        assert_eq!(
+            form_text(&panel),
+            format!("1. {founder}{channel_suffix}\n{text}")
+        );
 
         let GuildReply::Intent {
             result: Some(invited),
@@ -344,6 +349,7 @@ async fn replay_live(captures: &LiveCaptures) -> Result<(), Error> {
         assert_eq!(text.lines().next(), Some("No guild"));
         assert!(text.lines().any(|line| line == "Invitations (1):"));
         assert!(text.lines().any(|line| line == guild_name));
+        assert_eq!(form_text(&panel), format!("1. {guild_name}\n{text}"));
         replay_logout(session).await?;
         Ok(panel)
     })

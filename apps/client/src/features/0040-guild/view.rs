@@ -8,7 +8,7 @@ impl PlayLink {
 /// Guild controls for the shared frontend: the native list selection is a row number here.
 pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail::view::form::Form {
     use crate::combat_input::PlayCommand;
-    use oteryn_client_ui::guild::{Intent, panel_text, request};
+    use oteryn_client_ui::guild::{Intent, form_text, request};
     crate::play::feature_0115_mail::view::form::Form {
         title: tr!("Guild"),
         labels: &[
@@ -32,22 +32,7 @@ pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail:
         ],
         snapshot: |mailbox| {
             let panel = &mailbox.guild;
-            let mut text = String::new();
-            let rows = panel
-                .roster
-                .iter()
-                .map(|member| match member.channel {
-                    Some(_) => oteryn_client_ui::social_channel::guild_member_text(
-                        &panel.channel_names,
-                        member,
-                    ),
-                    None => member.name.clone(),
-                })
-                .chain(panel.invitations.iter().map(|invitation| invitation.name.clone()));
-            for (index, name) in rows.enumerate() {
-                text.push_str(&format!("{}. {name}\n", index + 1));
-            }
-            text.push_str(&panel_text(panel));
+            let text = form_text(panel);
             (panel.open, panel.pending, vec![String::new(); 3], text)
         },
         set_open: |mailbox, value| mailbox.guild.open = value,

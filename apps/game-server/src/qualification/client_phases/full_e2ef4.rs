@@ -171,6 +171,7 @@ pub(super) async fn run(
             finish_row(client, row, result).await;
         }};
     }
+    row!("S03", S03, guild);
     {
         let mut row = Row::new("E2EF4", "E01", E01)
             .evidence(EVIDENCE, EVIDENCE)
@@ -192,7 +193,6 @@ pub(super) async fn run(
     row!(travel locker, "E05", E05, market, clients, world, npcs, spawns);
     row!(travel locker, "E07", E07, storage, clients);
     row!(travel town, "S01", S01, party, clients, world, spawns, rat_xp);
-    row!("S03", S03, guild);
     row!("S09", S09, logout, clients, world, spawns);
     row!("S18", S18, speech, clients, world);
     let Some(client) = client.as_mut() else {
