@@ -336,8 +336,12 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             } else {
                 authority.enter_input(admitted.game_session_id).await
             };
-            let guard_deferred = permit.is_some()
-                && !super::command::guards(authority, &mut admitted, command).await?;
+            let deferral = if permit.is_some() {
+                super::command::guards(authority, &mut admitted, command).await?
+            } else {
+                None
+            };
+            let guard_deferred = deferral.is_some();
             if guard_deferred {
                 drop(permit.take());
                 if command.command_type == COMMAND_PROJECTION
@@ -478,6 +482,14 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 let (status, payload) =
                     house_hireling::result(selected, &Dispatch::Step(StepOutcome::rejected(), 0))?;
                 (None, payload, status)
+            } else if super::command::busy_exiva(deferral, command.command_type)
+                && selected.command_selected(command.command_type)
+            {
+                (
+                    None,
+                    oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
+                    CommandStatus::Rejected,
+                )
             } else {
                 (None, Vec::new(), CommandStatus::Rejected)
             };
