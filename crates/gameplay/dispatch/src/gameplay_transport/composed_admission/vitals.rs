@@ -1,6 +1,64 @@
 use super::*;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(in crate::gameplay_transport) fn advance_actor_regeneration(
+        &self,
+        actor: ExactActorRef,
+        admitted: AdmittedSession,
+    ) -> Option<(u64, actor_spell::ActorVitals)> {
+        self.active_generation?.native_gameplay()?;
+        let session = admitted.game_session_id;
+        // Maintenance can be waiting for a durable holder. This turn only uses
+        // the current Channel state and retries on the next tick if it is busy.
+        let mut runtime = self.runtime.try_lock().ok()?;
+        let mut states = self.states.spell_states.try_lock().ok()?;
+        runtime.owner_fence().ok()?;
+        if states.has_pending_spell_commit(actor, session)
+            || !states.current_cooldown_transport(
+                actor,
+                session,
+                admitted.continuity.connection_generation,
+            )
+            || runtime
+                .player_control_facts(actor, session)
+                .ok()?
+                .control_loss
+                .is_some()
+        {
+            return None;
+        }
+        let in_pz =
+            actor_spell::qualified_protection_zone(&mut runtime, self.movement_cells(), actor)?;
+        if in_pz {
+            // Resting-area tier and its effects are reconciled by the full pass.
+            return None;
+        }
+        let state = states.get_mut(&runtime, actor, session)?;
+        let now = self.owner_now().get();
+        let (amount, next_deadline) = state.advance_native_regeneration(now, false)?;
+        let vitals = (state.revision(), state.vitals());
+        drop(states);
+        drop(runtime);
+        if amount > 0 {
+            use oteryn_error_codes::{FieldValue, Level, Line};
+            let trace = super::super::connection::diagnostic_connection_trace()
+                .map(super::super::format_connection_trace);
+            let line = Line::new(Level::Info, "gameplay_transport", "mana_regen_credit")
+                .field(
+                    "session",
+                    FieldValue::Token(trace.as_deref().unwrap_or("unavailable")),
+                )
+                .field("server_ns", FieldValue::U64(now.saturating_mul(1_000)))
+                .field("amount", FieldValue::U64(u64::from(amount)))
+                .field(
+                    "next_deadline_ns",
+                    FieldValue::U64(next_deadline.saturating_mul(1_000)),
+                );
+            oteryn_error_codes::emit("oteryn-game-server", &line);
+        }
+        Some(vitals)
+    }
+
     pub(in crate::gameplay_transport) async fn observe_actor_vitals(
         &self,
         actor: ExactActorRef,
