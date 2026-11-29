@@ -612,6 +612,137 @@ fn slow_vitals_refresh_services_ready_chat_before_next_vitals() -> TestResult {
 }
 
 #[test]
+fn fed_sorcerer_publishes_mana_every_three_seconds_after_a_late_tick() -> TestResult {
+    use crate::spell::actor_conditions::{eat_food, stage_source_owner_cycle};
+    use crate::spell::cast::{CharacterCastFacts, PlayerSpellState};
+    use oteryn_gameplay_foundation::foundation::condition::TickFacts;
+    use oteryn_protocol_oteryn::actor_spell::decode_actor_vitals;
+    use oteryn_protocol_oteryn::{decode_state_delta, decode_wire_envelope};
+    use oteryn_simulation_determinism::SemanticTimeMicros;
+    use std::cell::RefCell;
+    use std::time::Duration;
+    use tokio::io::AsyncReadExt;
+    use tokio::time::{Instant, advance};
+
+    struct FedSorcerer {
+        state: RefCell<PlayerSpellState>,
+        started: Instant,
+    }
+
+    impl FreshAdmissionAuthority for FedSorcerer {
+        async fn admit(
+            &self,
+            _: FreshAdmissionAttempt<'_>,
+        ) -> Result<AdmittedSession, AdmissionRefusal> {
+            Err(AdmissionRefusal::Rejected)
+        }
+
+        async fn observe(&self, _: ExactActorRef) -> Option<WorldSpatialObservation> {
+            Some(observation())
+        }
+
+        async fn observe_vitals(
+            &self,
+            _: ExactActorRef,
+            _: GameSessionId,
+        ) -> Option<(u64, ActorVitals)> {
+            let state = self.state.borrow();
+            Some((state.revision(), state.vitals()))
+        }
+
+        async fn tick_vitals(
+            &self,
+            _: ExactActorRef,
+            _: GameSessionId,
+        ) -> Option<(u64, ActorVitals)> {
+            let now = SemanticTimeMicros::from_micros(self.started.elapsed().as_micros() as u64);
+            let mut state = self.state.borrow_mut();
+            let cycle =
+                stage_source_owner_cycle(&state, now, Some(TickFacts::default()), None).ok()??;
+            *state = cycle.next;
+            cycle
+                .publish_vitals
+                .then(|| (state.revision(), state.vitals()))
+        }
+    }
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> TestResult {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .start_paused(true)
+                .build()?
+                .block_on(async {
+                    let mut state = PlayerSpellState::new(
+                        CharacterCastFacts {
+                            vocation: crate::spell::Vocation::Sorcerer,
+                            level: 15,
+                            max_health: 220,
+                            max_mana: 300,
+                            ..crate::gameplay_transport::actor_spell::tests::FACTS
+                        },
+                        0,
+                        0,
+                    )
+                    .ok_or("Sorcerer state")?;
+                    state
+                        .make_playable(SemanticTimeMicros::from_micros(0))
+                        .map_err(|_| "playable actor")?;
+                    state.restore_saved_vitals(220, 292);
+                    eat_food(&mut state, 180, 0).map_err(|_| "eat meat")?;
+                    let authority = FedSorcerer {
+                        state: RefCell::new(state),
+                        started: Instant::now(),
+                    };
+                    let mut admitted = admitted(false)?;
+                    let (mut snapshot_stream, _snapshot_peer) = tokio::io::duplex(1 << 20);
+                    let actor = admitted.runtime_actor.ok_or("fixture actor")?;
+                    let mut session = setup::prepare(
+                        &mut snapshot_stream,
+                        &mut admitted,
+                        &authority,
+                        IDLE_LIVENESS,
+                        actor,
+                        observation(),
+                        integrity::Integrity::default(),
+                    )
+                    .await
+                    .map_err(|_| "prepare connection")?;
+                    let (mut server, mut client) = tokio::io::duplex(1 << 16);
+                    let mut published = Vec::new();
+                    let mut last_mana = 292;
+                    // One refresh reaches the owner late, then sampling returns to its usual phase.
+                    for ms in [1000, 2000, 3000, 4132, 5000, 6000, 7000, 8000, 9000] {
+                        advance(Duration::from_millis(ms) - authority.started.elapsed()).await;
+                        let before = session.admitted.continuity.vitals_revision;
+                        refresh::serene(&mut server, &authority, &mut session)
+                            .await
+                            .map_err(|_| "vitals refresh")?;
+                        if session.admitted.continuity.vitals_revision != before {
+                            let mut frame = vec![0; client.read_u32().await? as usize];
+                            client.read_exact(&mut frame).await?;
+                            let delta =
+                                decode_state_delta(decode_wire_envelope(&frame)?.payload())?;
+                            assert_eq!(delta.domain_id, STATE_DOMAIN_ACTOR_VITALS);
+                            let mana = decode_actor_vitals(delta.payload)
+                                .map_err(|_| "vitals delta")?
+                                .mana;
+                            if mana != last_mana {
+                                published.push((authority.started.elapsed().as_millis(), mana));
+                                last_mana = mana;
+                            }
+                        }
+                    }
+                    assert_eq!(published, [(3000, 294), (6000, 296), (9000, 298)]);
+                    Ok(())
+                })
+        })?
+        .join()
+        .map_err(|_| "mana cadence test thread panicked")?
+}
+
+#[test]
 fn slow_refresh_answers_probes_and_dispatches_client_input() -> TestResult {
     slow_refresh_session(std::time::Duration::from_millis(650))
 }
