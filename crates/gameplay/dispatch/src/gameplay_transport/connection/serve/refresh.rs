@@ -517,14 +517,6 @@ where
     combat_state(stream, session, state).await
 }
 
-async fn combat_state<S: AsyncWrite + Unpin>(
-    stream: &mut S,
-    session: &mut ServeState,
-    state: ActorCombatState,
-) -> Result<(), ServeEnd> {
-    combat_state(stream, session, state).await
-}
-
 pub(super) async fn combat_state<S: AsyncWrite + Unpin>(
     stream: &mut S,
     session: &mut ServeState,
