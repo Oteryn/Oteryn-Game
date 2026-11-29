@@ -87,10 +87,10 @@ impl Case {
     fn feroxa(self) -> bool { matches!(self, Self::FeroxaTrap | Self::FeroxaTrapOutside) }
     fn origin(self) -> MovementLocalPosition {
         match self {
-            Self::CarriedLanternClue { .. } => MovementLocalPosition {
-                x: 32891,
+            Self::CarriedLanternClue { has_key } => MovementLocalPosition {
+                x: 32890,
                 y: 31619,
-                floor: 10,
+                floor: if has_key { 9 } else { 11 },
             },
             Self::FeroxaTrap => MovementLocalPosition { x: 33419, y: 31540, floor: 11 },
             Self::FeroxaTrapOutside => MovementLocalPosition { x: 33420, y: 31540, floor: 11 },

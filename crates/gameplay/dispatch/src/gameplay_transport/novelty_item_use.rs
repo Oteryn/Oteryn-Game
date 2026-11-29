@@ -31,7 +31,13 @@ pub(super) struct PendingItemEffect {
 }
 
 pub(super) fn is_watch(key: &str) -> bool {
-    matches!(key, "oteryn:item.tibia.i2906" | "oteryn:item.tibia.i6091")
+    key.strip_prefix("oteryn:item.tibia.i")
+        .and_then(|id| id.parse().ok())
+        .is_some_and(is_watch_id)
+}
+
+pub(super) fn is_watch_id(id: u16) -> bool {
+    matches!(id, 2445..=2448 | 2771 | 2906 | 6091)
 }
 
 fn outcome(disposition: UseDisposition) -> UseOutcome {
@@ -56,7 +62,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Ok(())
     }
 
-    fn use_channel_watch(
+    pub(super) fn use_channel_watch(
         &self,
         runtime: &crate::foundation::ChannelRuntimeV1,
         actor: ExactActorRef,
@@ -410,7 +416,7 @@ pub(super) fn carries_lantern_key(
 }
 
 pub(super) fn lantern_feedback(at: MovementLocalPosition, has_key: bool) -> &'static str {
-    if at.floor != 10 || at.x.abs_diff(32891) >= 2 || at.y.abs_diff(31619) >= 2 {
+    if at.floor.abs_diff(10) >= 2 || at.x.abs_diff(32891) >= 2 || at.y.abs_diff(31619) >= 2 {
         "The lantern begins to glow as you polish it."
     } else if has_key {
         "The lantern reveals a hidden door. You have the key to open it."

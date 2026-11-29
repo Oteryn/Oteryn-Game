@@ -27,7 +27,7 @@ pub(in crate::gameplay_transport) fn greet(
         return Err(NpcIntentDisposition::Rejected);
     };
     roster.retain(|actor| runtime.matches_live_creature_identity(*actor, ASSASSIN.as_bytes()));
-    let area = admission
+    admission
         .quest_catalogue
         .as_deref()
         .and_then(|catalogue| {
@@ -38,16 +38,7 @@ pub(in crate::gameplay_transport) fn greet(
         })
         .and_then(|counter| counter.death_area)
         .ok_or(NpcIntentDisposition::Rejected)?;
-    let defenders = roster
-        .iter()
-        .filter(|actor| {
-            runtime.read_actor_position(**actor).is_ok_and(|at| {
-                let p = at.position();
-                area.contains([p.x, p.y, i32::from(p.floor)])
-            })
-        })
-        .count();
-    let missing = remaining.saturating_sub(defenders);
+    let missing = remaining.saturating_sub(roster.len());
     if missing > 0 {
         let Ok(policy) = runtime.companion_policy(ASSASSIN) else {
             return Err(NpcIntentDisposition::Rejected);
@@ -55,12 +46,16 @@ pub(in crate::gameplay_transport) fn greet(
         let Ok(occupied) = runtime.positioned_melee_census() else {
             return Err(NpcIntentDisposition::Rejected);
         };
+        let (_, jimmy) = runtime
+            .npc_atlas_positions()
+            .find(|(key, _)| *key == "oteryn:npc.jimmy")
+            .ok_or(NpcIntentDisposition::Rejected)?;
         let mut placements = Vec::new();
         for y in 31379..=31384 {
             for x in 32857..=32858 {
                 let cell = LogicalCell { x, y, z: 6 };
                 let at = MovementLocalPosition { x, y, floor: 6 };
-                if (x, y) != (32857, 31383)
+                if (x, y, at.floor) != (jimmy.x, jimmy.y, jimmy.floor)
                     && !occupied.iter().any(|(_, pos, _)| pos.position() == at)
                     && admission
                         .movement_cells

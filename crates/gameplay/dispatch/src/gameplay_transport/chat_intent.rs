@@ -881,21 +881,7 @@ fn chat_with_quest_greetings<R: std::ops::Deref<Target = ChannelRuntimeV1>>(
         return refusal(why);
     }
     let speaker_name = speaking.name.clone();
-    let listeners: Vec<(GameSessionId, ChatPosition)> = sessions
-        .keys()
-        .filter_map(|listener| {
-            let (_, snapshot) = runtime.positioned_player_for_session(*listener).ok()??;
-            let position = snapshot.position();
-            Some((
-                *listener,
-                ChatPosition {
-                    x: position.x,
-                    y: position.y,
-                    floor: u8::try_from(position.floor).ok()?,
-                },
-            ))
-        })
-        .collect();
+    let listeners = positioned_listeners(&runtime, &sessions);
     for (listener, heard) in local_listeners(mode, at, listeners.iter().copied()) {
         if let Some(entry) = sessions.get_mut(&listener) {
             entry.egress.push(local_line(
@@ -1094,7 +1080,6 @@ fn npc_answer<R: std::ops::Deref<Target = ChannelRuntimeV1>>(
             speaker: npc_speaker,
             npc_name: entry.name.clone(),
             position: *position,
-            listeners: listeners.to_vec(),
             ordinary: reply
                 .into_lines()
                 .map(|line| oteryn_gameplay_npc::quest_greetings::render_player_name(&line, &name))
@@ -1121,8 +1106,28 @@ struct IrianaGreeting {
     speaker: ChatSpeaker,
     npc_name: String,
     position: ChatPosition,
-    listeners: Vec<(GameSessionId, ChatPosition)>,
     ordinary: Vec<String>,
+}
+
+fn positioned_listeners(
+    runtime: &ChannelRuntimeV1,
+    sessions: &HashMap<GameSessionId, ChatSession>,
+) -> Vec<(GameSessionId, ChatPosition)> {
+    sessions
+        .keys()
+        .filter_map(|listener| {
+            let (_, snapshot) = runtime.positioned_player_for_session(*listener).ok()??;
+            let position = snapshot.position();
+            Some((
+                *listener,
+                ChatPosition {
+                    x: position.x,
+                    y: position.y,
+                    floor: u8::try_from(position.floor).ok()?,
+                },
+            ))
+        })
+        .collect()
 }
 
 fn deliver_npc_lines(
@@ -1314,8 +1319,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             quest_tracks.as_ref(),
             Some(&mut iriana),
             |runtime| {
-                jimmy_remaining
-                    .map(|remaining| super::npc_command::jimmy::greet(self, runtime, remaining))
+                jimmy_remaining.map(|remaining| {
+                    if states.is_dead(actor) {
+                        Err(NpcIntentDisposition::Rejected)
+                    } else {
+                        super::npc_command::jimmy::greet(self, runtime, remaining)
+                    }
+                })
             },
         );
         let Some(greeting) = iriana else {
@@ -1345,15 +1355,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return result(ChatDisposition::ChatUnavailable);
             }
         };
+        let runtime = self.runtime.lock().await;
         let Ok(mut sessions) = self.states.chat.sessions.lock() else {
             return result(ChatDisposition::ChatUnavailable);
         };
+        let listeners = positioned_listeners(&runtime, &sessions);
         deliver_npc_lines(
             &mut sessions,
             greeting.speaker,
             &greeting.npc_name,
             greeting.position,
-            &greeting.listeners,
+            &listeners,
             lines,
         );
         outcome
