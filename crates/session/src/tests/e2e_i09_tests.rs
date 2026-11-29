@@ -29,16 +29,95 @@ use std::{num::NonZeroU32, path::Path};
 
 #[test]
 fn furniture_rotation_real_payload_replays_and_malformed_delta_is_atomic() -> Result<(), BoxError> {
-    if let Some(directory) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-        return std::thread::scope(|scope| {
-            std::thread::Builder::new()
-                .stack_size(64 << 20)
-                .spawn_scoped(scope, || block_on(replay_original(Path::new(&directory)))?)?
-                .join()
-                .map_err(|_| "I09 replay thread panicked")?
+    let Some(directory) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
+        if std::env::var_os("OTERYN_I09_EXPECTED_BINDING").is_some() {
+            return Err("I09 qualification replay requires a live capture directory".into());
+        }
+        return run_replay(None);
+    };
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn_scoped(scope, || block_on(replay_original(Path::new(&directory)))?)?
+            .join()
+            .map_err(|_| "I09 replay thread panicked")?
+    })
+}
+
+fn check_original_stale_reply(
+    expected_command: u64,
+    result: oteryn_protocol_oteryn::CommandResultView<'_>,
+) -> Result<(), BoxError> {
+    use oteryn_protocol_oteryn::world_object::{UseDisposition, decode_use_result};
+
+    let decoded = oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(result.payload)
+        .map_err(|error| format!("{error:?}"))
+        .and_then(|(payload, detail)| {
+            decode_use_result(payload)
+                .map(|disposition| (disposition, detail))
+                .map_err(|error| format!("{error:?}"))
         });
+    if result.command_id != expected_command
+        || result.status != CommandStatus::Accepted
+        || decoded != Ok((UseDisposition::StaleState, None))
+    {
+        return Err(format!(
+            "I09 original stale refusal expected command {expected_command} Accepted/StaleState, got command {} {:?}/{decoded:?}",
+            result.command_id, result.status,
+        ).into());
     }
-    run_replay(None)
+    Ok(())
+}
+
+#[test]
+fn furniture_rotation_rejects_observed_not_possible_reply() -> Result<(), BoxError> {
+    let reply = oteryn_protocol_oteryn::CommandResultView {
+        command_id: 76,
+        status: CommandStatus::Accepted,
+        error_code: 0,
+        payload: &[0x08, 0x11, 0x78, 0x01],
+    };
+    let error = check_original_stale_reply(76, reply)
+        .err()
+        .ok_or("I09 accepted NotPossible as StaleState")?;
+    assert!(
+        error
+            .to_string()
+            .contains("Accepted/Ok((NotPossible, Some(NotPossible)))"),
+        "{error}"
+    );
+    check_original_stale_reply(
+        76,
+        oteryn_protocol_oteryn::CommandResultView {
+            payload: &[0x08, 0x04],
+            ..reply
+        },
+    )
+}
+
+#[test]
+fn furniture_rotation_reports_typed_non_stale_refusal() -> Result<(), BoxError> {
+    use oteryn_protocol_oteryn::world_object::{UseDisposition, encode_use_result};
+    use oteryn_protocol_oteryn::{CommandResultView, refusal_detail};
+
+    let mut payload =
+        encode_use_result(UseDisposition::TooFar).map_err(|error| format!("{error:?}"))?;
+    refusal_detail::append_refusal_detail(
+        &mut payload,
+        &[66],
+        Some(refusal_detail::RefusalDetail::TooFarAway),
+    );
+    let reply = CommandResultView {
+        command_id: 76,
+        status: CommandStatus::Accepted,
+        error_code: 0,
+        payload: &payload,
+    };
+    let error = check_original_stale_reply(76, reply)
+        .err()
+        .ok_or("I09 accepted TooFar as StaleState")?;
+    assert!(error.to_string().contains("TooFarAway"), "{error}");
+    Ok(())
 }
 
 #[test]
@@ -418,17 +497,7 @@ async fn replay_original(root: &Path) -> Result<(), BoxError> {
                 committed = true;
             }
             if sequence == stale_sequence {
-                if result.command_id != stale_command
-                    || result.status != CommandStatus::Accepted
-                    || oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(result.payload)
-                        .ok()
-                        .is_none_or(|(payload, detail)| {
-                            detail.is_some()
-                                || decode_use_result(payload) != Ok(UseDisposition::StaleState)
-                        })
-                {
-                    return Err("I09 original stale refusal did not match".into());
-                }
+                check_original_stale_reply(stale_command, result)?;
                 stale = true;
             }
         }
