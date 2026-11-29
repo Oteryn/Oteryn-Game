@@ -789,6 +789,7 @@ import sys
 text = json.dumps(sys.argv[1], ensure_ascii=False).replace(chr(127), r"\u007f")
 print(f"server_motd = {text}")
 PY_MOTD
+    printf "FIXTURE row=G14 field=server_motd value=%q\n" "$NODE_BOOT_SERVER_MOTD"
   fi
   cat >> "$WORK/node.toml" <<TOML
 qualification_fixture = true

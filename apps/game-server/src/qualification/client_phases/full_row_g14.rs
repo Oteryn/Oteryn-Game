@@ -319,6 +319,14 @@ async fn cancel_after_relogin(
     Ok(())
 }
 
+// Authored solid contact for oteryn:npc.aruda. The live placement identity
+// observed in both runs was 3f207235-b09d-36bd-bc1f-f927b2d5159a.
+const ARUDA_TILE: TilePos = TilePos {
+    x: 32368,
+    y: 32214,
+    floor: -7,
+};
+
 async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
     let expected_motd = std::env::var("NODE_BOOT_SERVER_MOTD")?;
     if expected_motd.is_empty() {
@@ -332,7 +340,7 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
     closed?;
     drop(client);
     let plan = full_row_c10::plan_bed(world, from)?;
-    let path = route(world, from, |at| at == plan.entrance)
+    let path = route_avoiding(world, from, |at| at == plan.entrance, |at| at != ARUDA_TILE)
         .ok_or("G14 bed house entrance is unreachable")?;
     let mut client = connect_world(clients, 0x76).await?;
     if tile(client.world_spatial().actor_position)? != from {
@@ -407,7 +415,7 @@ async fn bed_modal(
     use oteryn_protocol_oteryn::world_map::{MapDefinition, MapOrigin};
     use sqlx::Connection as _;
 
-    walk_exact(client, world, path).await?;
+    walk_exact(client, world, path, |at| at == plan.entrance).await?;
     full_row_c10::enter_bed_house(client, &plan.key).await?;
     let from = tile(client.world_spatial().actor_position)?;
     let in_house = |at| world.facts().house_id(at) == Some(plan.house);
@@ -423,7 +431,12 @@ async fn bed_modal(
         in_house,
     )
     .ok_or("G14 bed is unreachable inside the planned house")?;
-    walk_exact(client, world, &path).await?;
+    walk_exact(client, world, &path, |at| {
+        in_house(at)
+            && at.floor == plan.bed.floor
+            && at.x.abs_diff(plan.bed.x) + at.y.abs_diff(plan.bed.y) == 1
+    })
+    .await?;
     require_modal_capabilities(client)?;
     let captures = std::path::PathBuf::from(required("E2E_ALL_CAPTURE_DIR")?);
     let opt_in = captured_modal(
@@ -688,13 +701,26 @@ async fn walk_exact(
     client: &mut DevClientSession,
     world: &BundleWorld,
     path: &[StepDirection],
+    reaches_target: impl FnOnce(TilePos) -> bool,
 ) -> TestResult {
+    let start = tile(client.world_spatial().actor_position)?;
+    let mut landing = start;
+    let mut planned = Vec::with_capacity(path.len());
     for &direction in path {
-        let before = tile(client.world_spatial().actor_position)?;
-        let expected =
-            destination(world, before, direction).ok_or("G14 route has no planned landing")?;
-        let position = spatial_basis::current(client)?.position(expected);
-        harness_support::route_step(client, direction, position).await?;
+        landing =
+            destination(world, landing, direction).ok_or("G14 route has no planned landing")?;
+        if landing == ARUDA_TILE {
+            return Err("G14 planned route crosses Aruda's standing tile".into());
+        }
+        planned.push((direction, landing));
+    }
+    if !reaches_target(landing) {
+        return Err("G14 planned route ends outside its target".into());
+    }
+    evidence(&format!("G14_ROUTE start={start:?} steps={planned:?}"));
+    let basis = spatial_basis::current(client)?;
+    for (direction, expected) in planned {
+        harness_support::route_step(client, direction, basis.position(expected)).await?;
     }
     Ok(())
 }
