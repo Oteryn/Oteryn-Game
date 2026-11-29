@@ -1,11 +1,14 @@
 use super::*;
 use crate::{
     combat_input::PlayCommand,
-    play::{Outbox, PlayView, play_channel},
+    play::{Outbox, PlayLink, PlayView, play_channel},
 };
-use bevy::{asset::AssetPlugin, input_focus::InputFocus};
+use bevy::{asset::AssetPlugin, input_focus::InputFocus, ui_widgets::ButtonPlugin};
 use oteryn_client_runtime::stash::{StashResponse, stash};
 use oteryn_session::CommandStatus;
+#[path = "tests/e07.rs"]
+mod e07;
+
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 type Fixture = (
     App,
@@ -36,15 +39,23 @@ fn reply() -> StashResponse {
 }
 fn fixture() -> Result<Fixture, Box<dyn std::error::Error>> {
     let (link, commands, outbox) = play_channel();
-    link.use_shared_frontend();
     outbox.bevy_stash_initialize(true);
+    let mut app = app_with_link(link)?;
+    open_stash(&mut app)?;
+    outbox.bevy_stash_result(&reply());
+    app.update();
+    Ok((app, commands, outbox))
+}
+
+fn app_with_link(link: PlayLink) -> Result<App, Box<dyn std::error::Error>> {
+    link.use_shared_frontend();
     let mut owner = HostOwner::new(None)?;
     let mut view = PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
     view.use_shared_frontend();
     owner.play = Some(crate::bevy_shell::owner::ActivePlay { view, link });
     owner.phase = crate::bevy_shell::owner::Phase::Playing;
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+    app.add_plugins((MinimalPlugins, AssetPlugin::default(), ButtonPlugin))
         .init_asset::<Font>()
         .init_asset::<Image>()
         .init_resource::<InputFocus>()
@@ -53,6 +64,10 @@ fn fixture() -> Result<Fixture, Box<dyn std::error::Error>> {
     super::super::modal::install(&mut app);
     install(&mut app);
     app.update();
+    Ok(app)
+}
+
+fn open_stash(app: &mut App) -> TestResult {
     let event = oteryn_input_actions::NormalizedInputEvent::Key {
         code: oteryn_input_actions::KeyCode::new(22)?,
         state: oteryn_input_actions::ButtonState::Pressed,
@@ -62,10 +77,9 @@ fn fixture() -> Result<Fixture, Box<dyn std::error::Error>> {
     app.world_mut()
         .non_send_mut::<HostOwner>()
         .route_input(&[event], false);
-    outbox.bevy_stash_result(&reply());
-    app.update();
-    Ok((app, commands, outbox))
+    Ok(())
 }
+
 fn click(app: &mut App, kind: Kind) -> TestResult {
     let entity = app
         .world_mut()
@@ -150,7 +164,7 @@ fn stash_search_filters_rows() -> TestResult {
 fn stash_amount_dialog_keys() -> TestResult {
     let (mut app, mut commands, _) = fixture()?;
     while commands.try_recv().is_ok() {}
-    click(&mut app, Kind::Row(0))?;
+    e07::click(&mut app, Kind::Row(0))?;
     for (key, expected) in [
         (KeyCode::ArrowUp, 11),
         (KeyCode::ArrowUp, 21),
