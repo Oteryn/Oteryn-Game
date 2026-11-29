@@ -107,7 +107,7 @@ def replay_targets():
             source = path.read_text()
             if "E2E_ALL_CAPTURE_DIR" not in source:
                 continue
-            tests = set(re.findall(r"#\[test\]\s*fn (\w+)\(", source))
+            tests = set(re.findall(r"#\[test\]\s*(?:#\[ignore[^\n]*\]\s*)?fn (\w+)\(", source))
             matches = [(row, name) for row, name in registered.items() if name in tests]
             module = path.stem.removesuffix("_tests")
             if module.startswith("e2e_") and len(tests) == 1:
@@ -128,6 +128,12 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
     files = set()
     if started_ns is None:
         return "replay-not-run"
+    if row == "W12":
+        if captures.is_symlink():
+            return "capture-stale"
+        captures = captures / "w12"
+        if captures.is_symlink():
+            return "capture-stale"
     for path in captures.glob(f"{row.lower()}[-_.]*"):
         info = path.lstat()
         if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_mtime_ns <= started_ns:
@@ -139,11 +145,20 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
     if not package or not server:
         return "replay-not-run"
 
+    env = dict(os.environ)
+    flags = ["--nocapture"]
+    if row == "W12":
+        prefix = "SEAM_EVIDENCE e2e_capture scenario=W12.client status=CAPTURED "
+        bindings = [line.removeprefix(prefix) for line in log.read_text().splitlines() if line.startswith(prefix)]
+        if len(bindings) != 1:
+            return "server-failed"
+        env["W12_CAPTURE_BINDING"] = bindings[0]
+        flags.append("--ignored")
     try:
         result = subprocess.run(
             [os.environ.get("CARGO", "cargo"), "test", "--locked", "-p", package,
-             "--lib", test, "--", "--nocapture"],
-            cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+             "--lib", test, "--", *flags],
+            cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
     except OSError:
         return "replay-not-run"

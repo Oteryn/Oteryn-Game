@@ -90,7 +90,8 @@ fn request(bytes: &[u8]) -> Option<([u8; 16], &str)> {
     let session = parse_operation_id(session.as_bytes())?;
     let allowed = spell_build(profile).is_some() || profile == "i12";
     #[cfg(feature = "qualification-spawn")]
-    let allowed = allowed || named_item(profile).is_some() || matches!(profile, "premium" | "w12-donation");
+    let allowed =
+        allowed || named_item(profile).is_some() || matches!(profile, "premium" | "w12-donation");
     allowed.then_some((session, profile))
 }
 
@@ -951,8 +952,13 @@ async fn prepare_build(
         match (profile, account.as_str()) {
             (
                 "premium",
-                KNIGHT_ACCOUNT | MONK_ACCOUNT | HASTE_ACCOUNT | CHALLENGE_ACCOUNT | LIGHT_ACCOUNT
-                | PARTY_CASTER_ACCOUNT | "01934f10-7c00-7000-8000-000000000004",
+                KNIGHT_ACCOUNT
+                | MONK_ACCOUNT
+                | HASTE_ACCOUNT
+                | CHALLENGE_ACCOUNT
+                | LIGHT_ACCOUNT
+                | PARTY_CASTER_ACCOUNT
+                | "01934f10-7c00-7000-8000-000000000004",
             ) => {
                 if !config
                     .premium_activation
@@ -1033,7 +1039,18 @@ async fn prepare_build(
     } else {
         &[(3276, 1), (3003, 1), (3457, 1)]
     };
-    prepare_items(root, authority, proof, &current, native, deadline, gear, #[cfg(feature = "qualification-spawn")] None).await
+    prepare_items(
+        root,
+        authority,
+        proof,
+        &current,
+        native,
+        deadline,
+        gear,
+        #[cfg(feature = "qualification-spawn")]
+        None,
+    )
+    .await
 }
 
 pub(crate) fn fixture_build_spec<'a>(

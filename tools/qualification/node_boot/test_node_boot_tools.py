@@ -805,6 +805,26 @@ class PgObserveTests(unittest.TestCase):
 class ClientReplayTests(unittest.TestCase):
     def test_scoped_replay_requires_a_unique_live_capture_and_one_passing_test(self):
         capture = 'SEAM_EVIDENCE e2e_capture scenario=W04.client status=CAPTURED evidence=fresh'
+    def test_w12_replay_rejects_redirected_capture_root(self):
+        replay = load("client_replay")
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            captures = work / "captures"
+            directory = work / "actual" / "w12"
+            directory.mkdir(parents=True)
+            captures.symlink_to(directory.parent, target_is_directory=True)
+            capture = directory / "w12-query.bin"
+            capture.write_bytes(b"observed")
+            log = work / "node.log"
+            log.write_text("")
+            self.assertEqual(
+                replay.replay_cause(
+                    "W12", "oteryn-client", "unused", {capture.name}, captures,
+                    capture.stat().st_mtime_ns - 1, [("e2e_capture", "CAPTURED")], log,
+                ),
+                "capture-stale",
+            )
+
         failure = 'SEAM_EVIDENCE e2e_all scenario=W04.client status=FAIL seconds=0.000'
         cases = [
             ('190:1', capture, 1, 0, 'status=PASS', True),

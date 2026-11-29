@@ -310,16 +310,17 @@ fn occupant(
 ) -> Option<oteryn_dev_client::WorldSpatialEntity> {
     use oteryn_dev_client::EntityKind;
     let entities = client.world_entities()?;
-    entities
-        .iter()
-        .find(|entity| {
-            &entity.entity.identity != entities.own_identity()
-                && matches!(
-                    entity.kind,
-                    EntityKind::Creature | EntityKind::Npc | EntityKind::Player
-                )
-                && tile(entity.position).ok() == Some(at)
-        })
+    let observed = entities.iter().find(|entity| {
+        &entity.entity.identity != entities.own_identity()
+            && matches!(entity.kind, EntityKind::Creature | EntityKind::Npc | EntityKind::Player)
+            && tile(entity.position).ok() == Some(at)
+    })?;
+    if observed.kind == EntityKind::Player {
+        return Some(*observed);
+    }
+    let name = observed.display_name.as_ref()?.as_str().ok()?;
+    harness_support::exact_visible_actor(entities.iter(), observed.entity, name)
+        .ok()
         .copied()
 }
 

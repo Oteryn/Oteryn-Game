@@ -223,37 +223,42 @@ fn e2e_w12_replays_map_query_find_and_start() -> Result<(), Error> {
     let confirmed = panel.summary.clone();
     let complete = observation.pop().ok_or("missing completion observation")?;
 
-    panel.pending = true;
-    panel.pending_kind = 73;
+    assert_find_reply(&find, &replies.find, &complete, &summary(expected, "find")?);
     assert_eq!(decode(&replies.find)?, complete);
-    apply(&mut panel, &find, &replies.find);
-    assert!(!panel.pending);
-    assert_eq!(panel.summary, confirmed);
-    assert_eq!(panel.map.as_ref(), Some(&complete));
 
     let mut already_discovered = complete.clone();
     already_discovered.code = 3;
     assert_eq!(decode(&replies.start)?, already_discovered);
+    let mut start_panel = pending(query.kind);
+    let partial = &observation[1];
+    let partial_summary = summary(expected, "progress")?;
+    apply(&mut start_panel, &query, &replies.progress);
+    assert_eq!(start_panel.map.as_ref(), Some(partial));
+    assert_eq!(start_panel.summary, partial_summary);
+    assert!(start_panel.begin(start.kind));
+    assert_preserved_reply(
+        &mut start_panel,
+        &start,
+        &replies.start,
+        "Area already discovered",
+        partial,
+        &partial_summary,
+    );
+
     assert_eq!(replies.refused.status, CommandStatus::Rejected);
     assert!(replies.refused.payload.is_empty());
     let mut malformed = queued_request(Intent::Start)?;
     malformed.payload[1] = 2;
-    for (request, response, feedback) in [
-        (&start, &replies.start, "Area already discovered"),
-        (
-            &malformed,
-            &replies.refused,
-            "The server refused the request",
-        ),
-    ] {
-        panel.pending = true;
-        panel.pending_kind = request.kind;
-        apply(&mut panel, request, response);
-        assert!(!panel.pending);
-        assert_eq!(panel.feedback, feedback);
-        assert_eq!(panel.summary, confirmed);
-        assert_eq!(panel.map.as_ref(), Some(&complete));
-    }
+    panel.pending = true;
+    panel.pending_kind = malformed.kind;
+    assert_preserved_reply(
+        &mut panel,
+        &malformed,
+        &replies.refused,
+        "The server refused the request",
+        &complete,
+        &confirmed,
+    );
 
     let mut fresh_panel = pending(72);
     assert!(fresh_panel.map.is_none());
@@ -263,6 +268,40 @@ fn e2e_w12_replays_map_query_find_and_start() -> Result<(), Error> {
     assert_eq!(fresh_panel.summary, summary(expected, "relog")?);
     assert_eq!(fresh_panel.map.as_ref(), Some(&fresh_state));
     Ok(())
+}
+
+fn assert_find_reply(
+    request: &FeatureCommand,
+    response: &GatedCommandResult,
+    expected_map: &wire::MapResult,
+    expected_summary: &str,
+) {
+    let mut panel = pending(request.kind);
+    assert!(panel.map.is_none());
+    assert!(panel.summary.is_empty());
+    apply(&mut panel, request, response);
+    assert!(!panel.pending);
+    assert_eq!(panel.feedback, "Cyclopedia map updated");
+    assert_eq!(panel.summary, expected_summary);
+    assert_eq!(panel.map.as_ref(), Some(expected_map));
+}
+
+fn assert_preserved_reply(
+    panel: &mut Panel,
+    request: &FeatureCommand,
+    response: &GatedCommandResult,
+    feedback: &str,
+    expected_map: &wire::MapResult,
+    expected_summary: &str,
+) {
+    assert!(panel.pending);
+    assert_eq!(panel.pending_kind, request.kind);
+    assert_ne!(panel.feedback, feedback);
+    apply(panel, request, response);
+    assert!(!panel.pending);
+    assert_eq!(panel.feedback, feedback);
+    assert_eq!(panel.map.as_ref(), Some(expected_map));
+    assert_eq!(panel.summary, expected_summary);
 }
 
 fn queued_request(intent: Intent) -> Result<FeatureCommand, Error> {
@@ -336,14 +375,53 @@ fn w12_audit_rejects_stationary_frames_and_relog_reset() -> Result<(), Error> {
     let relog = decode(&fixture.relog)?;
     discovery_transition(&initial, &partial, &complete, &relog)?;
     assert!(discovery_transition(&initial, &initial, &initial, &initial).is_err());
-    let mut truncated = fixture.complete;
-    truncated.payload.pop().ok_or("empty completion reply")?;
-    let mut panel = pending(72);
-    panel.map = Some(complete.clone());
-    let request = command(&panel, Intent::Query)?;
-    apply(&mut panel, &request, &truncated);
-    assert_eq!(panel.feedback, "Invalid cyclopedia map reply");
-    assert_eq!(panel.map, Some(complete.clone()));
+    let request = queued_request(Intent::Query)?;
+    let partial_summary = summary(&fixture.expected, "progress")?;
+    let find = queued_request(Intent::Find)?;
+    assert_find_reply(
+        &find,
+        &fixture.find,
+        &complete,
+        &summary(&fixture.expected, "find")?,
+    );
+    let start = queued_request(Intent::Start)?;
+    let mut panel = pending(start.kind);
+    panel.map = Some(partial.clone());
+    panel.summary = partial_summary.clone();
+    assert_preserved_reply(
+        &mut panel,
+        &start,
+        &fixture.start,
+        "Area already discovered",
+        &partial,
+        &partial_summary,
+    );
+    let responses = [
+        (
+            result(
+                CommandStatus::Accepted,
+                &fixture.complete.payload[..fixture.complete.payload.len() - 1],
+            ),
+            "Invalid cyclopedia map reply",
+        ),
+        (
+            result(CommandStatus::Rejected, &fixture.complete.payload),
+            "The server refused the request",
+        ),
+    ];
+    for (response, feedback) in responses {
+        let mut panel = pending(request.kind);
+        panel.map = Some(partial.clone());
+        panel.summary = partial_summary.clone();
+        assert_preserved_reply(
+            &mut panel,
+            &request,
+            &response,
+            feedback,
+            &partial,
+            &partial_summary,
+        );
+    }
     let mut reset = relog;
     reset.discovered = false;
     reset.found = 0;

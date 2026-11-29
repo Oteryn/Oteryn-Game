@@ -768,7 +768,13 @@ pub(crate) async fn request_fixture_control(
     operation: &'static str,
     argument: impl Into<Option<String>>,
 ) -> Result<String, String> {
-    request_fixture_control_at("NODE_BOOT_CONTROL_SOCKET", session, operation, argument.into()).await
+    request_fixture_control_at(
+        "NODE_BOOT_CONTROL_SOCKET",
+        session,
+        operation,
+        argument.into(),
+    )
+    .await
 }
 
 async fn request_fixture_control_at(
