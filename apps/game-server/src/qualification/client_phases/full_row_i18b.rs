@@ -2,6 +2,7 @@
 use super::*;
 use oteryn_dev_client::{DevClientSession, SessionEvent};
 use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
@@ -539,9 +540,8 @@ fn capture_view(
 ) -> TestResult {
     use std::io::Write;
 
-    let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
-        return Ok(());
-    };
+    let root =
+        std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("fresh I18b capture directory required")?;
     let root = Path::new(&root);
     let run = root
         .file_name()
@@ -665,26 +665,76 @@ fn reorder_destination(
     ))
 }
 
-fn capture_drag_inventory(client: &DevClientSession, delta: &ViewsDelta) -> TestResult {
-    if let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-        use std::io::Write;
-        let inventory = client.inventory().ok_or("capture inventory absent")?;
-        let bytes = oteryn_protocol_oteryn::item_view::encode_character_inventory_with_appearances(
-            inventory, true, true,
-        )
-        .map_err(|error| format!("capture inventory encoding: {error:?}"))?;
-        let root = Path::new(&root);
-        let run = root
-            .file_name()
-            .and_then(|name| name.to_str())
-            .ok_or("capture run name")?;
-        let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
-        let mut file = std::fs::OpenOptions::new()
+async fn capture_drag_inventory(
+    client: &DevClientSession,
+    delta: &ViewsDelta,
+    wire: &Arc<Mutex<oteryn_dev_client::WireCapture>>,
+    character: &[u8; 16],
+) -> TestResult {
+    use oteryn_dev_client::native_session::read_frame;
+    use oteryn_protocol_oteryn::{
+        MessageType, decode_state_delta, decode_wire_envelope, item_view,
+    };
+    use std::io::Write;
+
+    let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
+        return Err("I18b requires a fresh capture directory".into());
+    };
+    let bytes = wire
+        .lock()
+        .map_err(|_| std::io::Error::other("wire capture lock poisoned"))?
+        .server
+        .clone();
+    let mut unread = bytes.as_slice();
+    let mut inventory = None;
+    while !unread.is_empty() {
+        let frame = read_frame(&mut unread).await?;
+        let envelope = decode_wire_envelope(&frame)?;
+        if envelope.message_type() == MessageType::StateDelta {
+            let state = decode_state_delta(envelope.payload())?;
+            if state.domain_id == item_view::STATE_DOMAIN_CHARACTER_INVENTORY {
+                inventory = Some(state.payload.to_vec());
+            }
+        }
+    }
+    let inventory = inventory.ok_or("live inventory delta absent from TLS capture")?;
+    let root = Path::new(&root);
+    let run = root
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or("capture run name")?;
+    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(root.join("i18b-drag-inventory.bin"))?;
+    writeln!(
+        file,
+        "{run} {session} {} {}",
+        delta.server_sequence,
+        bytes.len()
+    )?;
+    file.write_all(character)?;
+    file.write_all(&inventory)?;
+    Ok(())
+}
+
+fn capture_transcript(wire: &Arc<Mutex<oteryn_dev_client::WireCapture>>) -> TestResult {
+    use std::io::Write;
+
+    let root = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("capture directory required")?;
+    let wire = wire
+        .lock()
+        .map_err(|_| std::io::Error::other("wire capture lock poisoned"))?;
+    for (file, bytes) in [
+        ("i18b-server.bin", &wire.server),
+        ("i18b-commands.bin", &wire.commands),
+    ] {
+        std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
-            .open(root.join("i18b-drag-inventory.bin"))?;
-        writeln!(file, "{run} {session} {}", delta.server_sequence)?;
-        file.write_all(&bytes)?;
+            .open(Path::new(&root).join(file))?
+            .write_all(bytes)?;
     }
     Ok(())
 }
@@ -779,7 +829,8 @@ fn exact_starter(items: &[DurableItem], definition: &str) -> TestResult<String> 
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let rope = provisioning::item_reference(&provisioning::item_index()?, 3003)?;
-    let mut client = connect_world(clients, 0xf2).await?;
+    let wire = Arc::new(Mutex::new(oteryn_dev_client::WireCapture::default()));
+    let mut client = connect_character_with_capture(clients, 0xf2, 1, Some(wire.clone())).await?;
     use sqlx::Connection;
 
     let initial_session = client.join_snapshot().game_session_id;
@@ -813,7 +864,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     .await?;
     let (dropped, drop_delta) = drop_rope(&mut client, &field, at, rope).await?;
     capture_view(&mut client, "after-drop", &drop_delta, field.view_id, rope)?;
-    capture_drag_inventory(&client, &drop_delta)?;
+    capture_drag_inventory(&client, &drop_delta, &wire, character).await?;
     let pickup_delta = pick_up_rope(&mut client, &field, at, rope, dropped).await?;
     capture_view(
         &mut client,
@@ -822,6 +873,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         field.view_id,
         rope,
     )?;
+
+    capture_transcript(&wire)?;
 
     browse_close(&mut client, field.view_id).await?;
     let (field, _) = browse_open(&mut client, at).await?;

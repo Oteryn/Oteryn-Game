@@ -1,6 +1,6 @@
 use super::*;
 
-type ReplayError = Box<dyn std::error::Error>;
+pub(super) type ReplayError = Box<dyn std::error::Error>;
 
 #[derive(Clone, Copy)]
 enum ReplayFault {
@@ -17,6 +17,7 @@ struct BrowseReplayPeer {
     pending: Vec<oteryn_session::SessionEvent>,
     fault: ReplayFault,
     inventory: CharacterInventory,
+    capture: super::i18b_wire::Capture,
 }
 
 impl crate::play::Stepper for BrowseReplayPeer {
@@ -58,10 +59,24 @@ impl crate::play::Stepper for BrowseReplayPeer {
         if matches!(self.fault, ReplayFault::MissingPickup) {
             return Ok(None);
         }
+        self.capture.allow_pickup()?;
+        let result =
+            oteryn_client_runtime::inventory::send(&mut self.capture.session, request).await?;
+        if !result.is_some_and(|reply| reply.outcome == oteryn_session::ItemMoveOutcome::Moved) {
+            return Err(oteryn_session::SessionError::Io(std::io::Error::other(
+                "captured pickup did not move the rope",
+            )));
+        }
+        self.capture
+            .session
+            .service_liveness(std::time::Duration::from_millis(20))
+            .await?;
+        self.capture.verify_complete()?;
+        self.pending.extend(self.capture.session.take_events());
         self.moves
             .send(request)
             .map_err(|_| oteryn_session::SessionError::SessionUnusable)?;
-        Ok(None)
+        Ok(result)
     }
 
     async fn combat(
@@ -180,14 +195,33 @@ async fn replay_live_browse_field(
         .iter()
         .position(|&byte| byte == b'\n')
         .ok_or("captured inventory header missing")?;
-    let inventory_binding = std::str::from_utf8(&inventory_capture[..inventory_end])?;
+    let binding = std::str::from_utf8(&inventory_capture[..inventory_end])?;
+    let (inventory_binding, boundary) = binding.rsplit_once(' ').ok_or("capture drop boundary")?;
+    let character_start = inventory_end + 1;
+    let payload_start = character_start + 16;
+    let mut capture = super::i18b_wire::Capture::before_pickup(
+        &root,
+        inventory_capture
+            .get(character_start..payload_start)
+            .ok_or("captured character ID absent")?,
+        boundary.parse()?,
+        timeout,
+    )
+    .await?;
     let inventory =
         oteryn_session::test_support::wire::item_view::decode_character_inventory_with_appearances(
-            &inventory_capture[inventory_end + 1..],
-            true,
-            true,
+            inventory_capture
+                .get(payload_start..)
+                .ok_or("captured inventory absent")?,
+            capture.session.is_selected(12),
+            capture.session.is_selected(
+                oteryn_session::test_support::wire::item_view::CAPABILITY_ITEM_APPEARANCE_V1,
+            ),
         )
         .map_err(|error| format!("captured drag inventory: {error:?}"))?;
+    assert_eq!(capture.session.inventory(), Some(&inventory));
+    let admitted_session = capture.session.join_snapshot().game_session_id;
+    let mut pre_pickup_events = std::mem::take(&mut capture.published);
     let backpack = inventory
         .main_backpack
         .ok_or("captured main backpack absent")?
@@ -241,6 +275,7 @@ async fn replay_live_browse_field(
             pending: Vec::new(),
             fault,
             inventory,
+            capture,
         },
         commands,
         outbox,
@@ -271,6 +306,13 @@ async fn replay_live_browse_field(
             return Err("invalid capture header".into());
         };
         assert_eq!(captured_run, run);
+        let session_bytes: String = session.chars().filter(|&ch| ch != '-').collect();
+        let admitted_bytes: String = admitted_session
+            .as_bytes()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        assert_eq!(session_bytes, admitted_bytes);
         if phase == "after-drop" {
             assert_eq!(inventory_binding, format!("{run} {session} {sequence}"));
         }
@@ -300,12 +342,19 @@ async fn replay_live_browse_field(
             identity.4,
         )
         .map_err(|error| format!("captured container delta: {error:?}"))?;
-        events.send(SessionEvent::ContainerViews(AppliedDelta {
-            server_sequence: sequence,
-            base_revision: base,
-            new_revision: revision,
-            value: value.clone(),
-        }))?;
+        if phase != "after-pickup" {
+            let index = pre_pickup_events
+                .iter()
+                .position(|event| {
+                    matches!(event, SessionEvent::ContainerViews(delta)
+                    if delta.server_sequence == sequence
+                        && delta.base_revision == base
+                        && delta.new_revision == revision
+                        && delta.value == value)
+                })
+                .ok_or("production decoder did not apply captured browse frame")?;
+            events.send(pre_pickup_events.remove(index))?;
+        }
         let panel = {
             let owner = app.world().non_send::<HostOwner>();
             let link = &owner
@@ -342,21 +391,32 @@ async fn replay_live_browse_field(
             app.update();
         }
         let mut slots = app.world_mut().query::<&Slot>();
-        let visible_rope = slots
+        let mut rendered: Vec<_> = slots
             .iter(app.world())
-            .filter(|slot| {
-                slot.location
+            .filter_map(|slot| {
+                (slot.location
                     == Location::Container {
                         view: field.view_id,
                         handle: field.container_handle,
-                    }
-                    && slot
-                        .item
-                        .is_some_and(|entry| entry.item_definition_ref.get() == rope)
+                    })
+                .then_some(slot.item)
+                .flatten()
             })
-            .count();
-        if visible_rope != expected as usize {
+            .collect();
+        rendered.sort_by_key(|item| item.handle);
+        let mut expected_entries = field.entries.clone();
+        expected_entries.sort_by_key(|item| item.handle);
+        if rendered != expected_entries {
             return Err(format!("Bevy browse rope slot did not match {phase}").into());
+        }
+        let title = format!(
+            "Browse Field ({}/{})",
+            field.entries.len(),
+            field.browse.ok_or("browse page")?.total
+        );
+        let mut text = app.world_mut().query::<&Text>();
+        if !text.iter(app.world()).any(|label| label.0 == title) {
+            return Err(format!("native browse title absent after {phase}: {title}").into());
         }
         if let Some(row) = row {
             let handle = field.entries[row].handle;
@@ -375,7 +435,9 @@ async fn replay_live_browse_field(
     assert!(moves.try_recv().is_err());
     runner.abort();
     assert!(runner.await.is_err_and(|error| error.is_cancelled()));
-    println!("I18B_CLIENT_REPLAY PASS run={run} phases=3");
+    if matches!(fault, ReplayFault::None) {
+        println!("I18B_CLIENT_REPLAY PASS run={run} phases=3");
+    }
     Ok(())
 }
 

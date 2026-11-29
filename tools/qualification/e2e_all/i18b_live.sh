@@ -31,7 +31,7 @@ grep '^SEAM_EVIDENCE e2e_all scenario=I18b.full status=PASS ' "$node_log"
 grep '^NODE_BOOT_RESULT=NODE_BOOT_PASS ' "$node_log"
 
 replay_log="$run_dir/client.log"
-test "$(find "$E2E_ALL_CAPTURE_DIR" -mindepth 1 -maxdepth 1 -type f | wc -l)" = 4
+test "$(find "$E2E_ALL_CAPTURE_DIR" -mindepth 1 -maxdepth 1 -type f | wc -l)" = 6
 sha256sum "$E2E_ALL_CAPTURE_DIR"/i18b-*.bin > "$run_dir/capture.sha256"
 test_name=bevy_shell::game_ui::inventory::tests::i18b::i18b_live_browse_field_replay
 cargo +1.100.0 test --locked -p oteryn-client --lib --features bevy-shell "$test_name" \
