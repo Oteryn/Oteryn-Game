@@ -1,13 +1,17 @@
 //! Source boss lever USE uses shared encounter admission and Character cooldowns.
 use super::*;
+use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::{
     DurabilityError,
-    boss_encounter::{
-        SourceBossAdmission, SourceBossCommit, SourceBossLever, SourceBossReservation,
-    },
+    boss_encounter::{SourceBossAdmission, SourceBossLever, SourceBossReservation},
 };
+use crate::map::facts::SourceBossLeverProjection;
 use oteryn_gameplay_entities::ScopeRuntimeAssignmentBinding;
 use oteryn_gameplay_quests::quest::world_callbacks::{Encounter, court_warlock as source};
+use std::sync::{
+    OnceLock,
+    atomic::{AtomicBool, Ordering},
+};
 
 type SourceBossMember = (
     ExactActorRef,
@@ -21,6 +25,7 @@ struct SourceBossRoster {
     binding: ScopeRuntimeAssignmentBinding,
     activation: u64,
     members: Vec<SourceBossMember>,
+    epoch: u64,
 }
 
 fn source_boss_members(
@@ -66,8 +71,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn execute_source_boss_lever(
         &self,
         actor: ExactActorRef,
-        session: GameSessionId,
         expected: MovementPositionSnapshot,
+        permit: SpellLanePermit,
+        publication: &AtomicBool,
         source_use: SourceBossUse<'_>,
     ) -> UseDisposition {
         let SourceBossUse {
@@ -83,6 +89,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return UseDisposition::Rejected;
         };
+        let session = command.game_session_id();
         let roster = {
             let mut runtime = self.runtime.lock().await;
             let mut states = self.states.spell_states.lock().await;
@@ -115,8 +122,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 binding: runtime.binding(),
                 activation: runtime.content_pin().activation_sequence(),
                 members,
+                epoch: self.reset_epoch,
             }
         };
+        drop(permit);
         let mut party = Vec::new();
         for &(_, _, member_session, lease) in &roster.members {
             let Ok(Some(fence)) = self.current_quest_fence(member_session).await else {
@@ -144,40 +153,68 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 command.command_id().get(),
             ),
             lever,
-            party,
+            party: party.clone(),
         };
         #[cfg(test)]
         if let Ok(barrier) = PRE_SOURCE_BOSS_CHARGE.try_with(std::sync::Arc::clone) {
             barrier.0.notify_one();
             barrier.1.notified().await;
         }
-        let retry = super::super::AdmissionRetryBudget::for_command(self.root);
-        let context = (self, actor, session, &source_use, &roster);
+        let projection = OnceLock::new();
+        let context = (self, &source_use, &roster, party.as_slice(), &projection);
         let charge = |operation| {
             self.root.source_boss_lever_admission_with(
                 self.character,
                 self.holder,
                 admission.clone(),
-                self.reset_epoch,
+                roster.epoch,
                 operation,
                 &context,
-                move |&(owner, actor, session, source, roster), commit| {
-                    Box::pin(
-                        owner.finish_source_boss(actor, session, source, roster, operation, commit),
-                    )
+                move |&(owner, source, roster, party, projection), commit| {
+                    Box::pin(async move {
+                        if operation == SourceBossAdmission::Commit {
+                            match owner.stage_source_boss_charge(actor, source, roster, party)? {
+                                Ok(lever) => {
+                                    if projection.set(lever).is_err() {
+                                        return Err(DurabilityError::InvalidStoredState);
+                                    }
+                                    publication.store(true, Ordering::Relaxed);
+                                }
+                                Err(disposition) => return Ok(disposition),
+                            }
+                        }
+                        commit.await?;
+                        #[cfg(test)]
+                        if operation == SourceBossAdmission::Commit
+                            && owner
+                                .states
+                                .quest_callbacks
+                                .lose_source_boss_commit_ack
+                                .swap(false, Ordering::AcqRel)
+                        {
+                            return Err(DurabilityError::CommitOutcomeUnknown);
+                        }
+                        Ok(UseDisposition::Committed)
+                    })
                 },
             )
         };
+        let retry = super::super::AdmissionRetryBudget::for_command(self.root);
         let paid = retry
             .retry_durability("source_boss_admission", || {
                 charge(SourceBossAdmission::Commit)
             })
             .await;
-        let paid = if matches!(
-            paid,
-            Err(DurabilityError::CommitOutcomeUnknown | DurabilityError::RootPassDeadlineExceeded)
-        ) {
-            retry
+        drop(retry);
+        let paid = if projection.get().is_some()
+            && matches!(
+                paid,
+                Err(DurabilityError::CommitOutcomeUnknown
+                    | DurabilityError::RootPassDeadlineExceeded)
+            ) {
+            // Receipt recovery starts after the original COMMIT wait. Only
+            // the SQL proof needs a retry budget; publication waits for the owner.
+            super::super::AdmissionRetryBudget::for_root(&session, self.root)
                 .retry_durability("source_boss_admission_reconcile", || {
                     charge(SourceBossAdmission::Reconcile)
                 })
@@ -186,47 +223,64 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             paid
         };
         match paid {
-            Ok(true) => UseDisposition::Committed,
-            Ok(false) => UseDisposition::Rejected,
+            Ok(Some(UseDisposition::Committed)) => {}
+            Ok(Some(disposition)) => return disposition,
+            Ok(None) => return UseDisposition::Rejected,
             Err(error) => {
                 super::super::operator_event(&format!(
                     "source_boss_admission_deferred reason={error:?}"
                 ));
-                UseDisposition::Rejected
+                return UseDisposition::Rejected;
             }
         }
+        let Some(lever) = projection.into_inner() else {
+            return UseDisposition::Rejected;
+        };
+        #[cfg(test)]
+        if self
+            .states
+            .quest_callbacks
+            .interrupt_source_boss_before_projection
+            .swap(false, Ordering::AcqRel)
+        {
+            return UseDisposition::Rejected;
+        }
+
+        // Build against the current carrier. The pre-COMMIT stage was only a
+        // validation and must never replace unrelated changes made during SQL.
+        let Some(_permit) = self.spell_lane_permit().await else {
+            return UseDisposition::Rejected;
+        };
+        let mut runtime = self.runtime.lock().await;
+        let mut states = self.states.spell_states.lock().await;
+        if !self.source_boss_roster_current(&runtime, actor, &source_use, &roster, &party) {
+            return UseDisposition::Rejected;
+        }
+        let staged =
+            match self.stage_source_boss(&mut runtime, &mut states, actor, session, &source_use) {
+                Ok(staged) => staged,
+                Err(disposition) => return disposition,
+            };
+        self.publish_source_boss(staged, &mut states, source_use.map, lever);
+        UseDisposition::Committed
     }
 
-    async fn finish_source_boss(
+    fn stage_source_boss_charge(
         &self,
         actor: ExactActorRef,
-        session: GameSessionId,
         source: &SourceBossUse<'_>,
         roster: &SourceBossRoster,
-        _operation: SourceBossAdmission,
-        commit: SourceBossCommit<'_>,
-    ) -> Result<bool, DurabilityError> {
-        // The charge is still uncommitted. Retry a busy owner after dropping
-        // the transaction so its SQL locks cannot pin a competing owner turn.
+        party: &[CurrentCharacterItemFence],
+    ) -> Result<Result<SourceBossLeverProjection, UseDisposition>, DurabilityError> {
+        // SQL is uncommitted. Drop its transaction before retrying a busy
+        // owner so a competing turn cannot be pinned by SQL locks.
         let (Ok(mut runtime), Ok(mut states)) =
             (self.runtime.try_lock(), self.states.spell_states.try_lock())
         else {
             return Err(DurabilityError::RootUnavailable);
         };
-        let Some(encounter) = &source.callback.effects.encounter else {
-            return Ok(false);
-        };
-        if runtime.owner_fence().is_err()
-            || runtime.binding() != roster.binding
-            || runtime.content_pin().activation_sequence() != roster.activation
-            || runtime.read_actor_position(actor) != Ok(roster.expected)
-            || !runtime
-                .player_control_facts(actor, session)
-                .is_ok_and(|facts| facts.control_loss.is_none())
-            || !source_boss_members(&runtime, encounter)
-                .is_ok_and(|members| members == roster.members)
-        {
-            return Ok(false);
+        if !self.source_boss_roster_current(&runtime, actor, source, roster, party) {
+            return Ok(Err(UseDisposition::Rejected));
         }
         let Some(lever) =
             source
@@ -234,34 +288,54 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .facts
                 .reserve_source_boss_lever(source.key, source.revision, source.after)
         else {
-            return Ok(false);
+            return Ok(Err(UseDisposition::Rejected));
         };
-        let Ok(staged) = self.stage_source_boss(&mut runtime, &mut states, actor, session, source)
+        let QuestCause::Use(command) = source.cause else {
+            return Ok(Err(UseDisposition::Rejected));
+        };
+        match self.stage_source_boss(
+            &mut runtime,
+            &mut states,
+            actor,
+            command.game_session_id(),
+            source,
+        ) {
+            Ok(_) => Ok(Ok(lever)),
+            Err(disposition) => Ok(Err(disposition)),
+        }
+    }
+
+    fn source_boss_roster_current(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        source: &SourceBossUse<'_>,
+        roster: &SourceBossRoster,
+        party: &[CurrentCharacterItemFence],
+    ) -> bool {
+        let (QuestCause::Use(command), Some(encounter)) =
+            (source.cause, &source.callback.effects.encounter)
         else {
-            return Ok(false);
+            return false;
         };
-        commit.await?;
-        #[cfg(test)]
-        if _operation == SourceBossAdmission::Commit
-            && self
-                .states
-                .quest_callbacks
-                .lose_source_boss_commit_ack
-                .swap(false, std::sync::atomic::Ordering::AcqRel)
-        {
-            return Err(DurabilityError::CommitOutcomeUnknown);
-        }
-        #[cfg(test)]
-        if self
-            .states
-            .quest_callbacks
-            .interrupt_source_boss_before_projection
-            .swap(false, std::sync::atomic::Ordering::AcqRel)
-        {
-            return Ok(false);
-        }
-        self.publish_source_boss(staged, &mut states, source.map, lever);
-        Ok(true)
+        runtime.owner_fence().is_ok()
+            && runtime.binding() == roster.binding
+            && runtime.content_pin().activation_sequence() == roster.activation
+            && self.reset_epoch == roster.epoch
+            && runtime
+                .daily_boost()
+                .is_none_or(|choice| choice.reset_epoch <= roster.epoch)
+            && runtime.read_actor_position(actor) == Ok(roster.expected)
+            && runtime
+                .player_control_facts(actor, command.game_session_id())
+                .is_ok_and(|facts| facts.control_loss.is_none())
+            && source_boss_members(runtime, encounter)
+                .is_ok_and(|members| members == roster.members)
+            && party.iter().all(|fence| {
+                self.activity_runtimes
+                    .connection(fence.game_session_id)
+                    .is_none_or(|current| current.item_fence == Some(*fence))
+            })
     }
 }
 

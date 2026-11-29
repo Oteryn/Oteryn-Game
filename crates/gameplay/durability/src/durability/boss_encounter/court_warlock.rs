@@ -3,6 +3,7 @@ use super::super::character_authority::{ReconciledCharacterAuthority, assert_rec
 use super::super::character_progression::{assert_item_only_fence, assert_runtime_scope_fence};
 use super::super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
+    try_lock_admission_relations,
 };
 use super::super::item_transfer::CurrentCharacterItemFence;
 use super::super::runtime_scope_assignment::{NodeIncarnationProof, assignment_scope_key};
@@ -77,9 +78,10 @@ impl DurabilityRoot {
             reset_epoch,
             operation,
             &(),
-            |(), commit| Box::pin(async move { commit.await.map(|()| true) }),
+            |(), commit| commit,
         )
         .await
+        .map(|result| result.is_some())
     }
 
     /// Let the live owner revalidate and stage its encounter after the fenced
@@ -88,7 +90,7 @@ impl DurabilityRoot {
         clippy::too_many_arguments,
         reason = "durable admission fences and the live publication step are independently supplied"
     )]
-    pub async fn source_boss_lever_admission_with<C: Sync>(
+    pub async fn source_boss_lever_admission_with<C: Sync, T: Send>(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         node: &NodeIncarnationProof,
@@ -100,16 +102,16 @@ impl DurabilityRoot {
             &'a C,
             SourceBossCommit<'a>,
         ) -> Pin<
-            Box<dyn Future<Output = Result<bool, DurabilityError>> + Send + 'a>,
+            Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 'a>,
         > + Send,
-    ) -> Result<bool, DurabilityError> {
+    ) -> Result<Option<T>, DurabilityError> {
         let SourceBossReservation {
             id: admission,
             lever,
             mut party,
         } = reservation;
         if !(1..=5).contains(&party.len()) || !cooldown_storage::reward_uuid(&admission) {
-            return Ok(false);
+            return Ok(None);
         }
         party.sort_by_key(|fence| *fence.character_id.as_bytes());
         let scope = party[0].runtime_scope;
@@ -121,7 +123,7 @@ impl DurabilityRoot {
                 fence.runtime_scope != scope || fence.scope_ownership_generation != generation
             })
         {
-            return Ok(false);
+            return Ok(None);
         }
         let recovery = authority
             .record_for(self)
@@ -131,13 +133,35 @@ impl DurabilityRoot {
         self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, context| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
-            lock_admission_relations(&mut tx).await?;
+            let world = scope.world_id();
+            let epoch = reset_epoch.to_string();
+            // A daily draw can hold the pointer for another Channel. Wait
+            // before taking the global admission locks. Use NOWAIT in the
+            // reverse order so a writer holding those locks can finish.
+            let current: Option<bool> = if operation == SourceBossAdmission::Commit {
+                let current = sqlx::query_scalar(
+                    "SELECT reset_epoch=$2::text::numeric FROM game_world_reset_read_locked(encode($1,'hex')::uuid)",
+                ).bind(world.as_bytes().as_slice()).bind(&epoch).fetch_optional(&mut *tx).await?;
+                if current == Some(false) {
+                    return Ok(None);
+                }
+                try_lock_admission_relations(&mut tx).await.map_err(|error| match error {
+                    DurabilityError::Database(super::super::SqlxFailureClass::RetryableStatement) => {
+                        DurabilityError::RootUnavailable
+                    }
+                    other => other,
+                })?;
+                current
+            } else {
+                lock_admission_relations(&mut tx).await?;
+                None
+            };
             if !assert_runtime_scope_fence(&mut tx, scope, generation, &node).await? {
-                return Ok(false);
+                return Ok(None);
             }
             for fence in &party {
                 if assert_item_only_fence(&mut tx, fence, &node).await?.is_err() {
-                    return Ok(false);
+                    return Ok(None);
                 }
             }
             let keys = party.iter().map(|fence| {
@@ -155,12 +179,12 @@ impl DurabilityRoot {
             .bind(lever.boss()).bind(&party_bytes).fetch_optional(&mut *tx).await?;
             if operation == SourceBossAdmission::Reconcile {
                 if exact != Some(true) || !exact_cooldowns(&mut tx, &keys, &admission).await? {
-                    return Ok(false);
+                    return Ok(None);
                 }
-                return publish(context, Box::pin(super::super::db::commit_semantic_read(tx, deadline))).await;
+                return publish(context, Box::pin(super::super::db::commit_semantic_read(tx, deadline))).await.map(Some);
             }
             if exact.is_some() {
-                return Ok(false);
+                return Ok(None);
             }
 
             for fence in &party {
@@ -171,7 +195,7 @@ impl DurabilityRoot {
                     ).bind(fence.character_id.as_bytes().as_slice()).bind(source::QUEST)
                         .bind(source::TRACK).fetch_optional(&mut *tx).await?;
                     if stage.is_none_or(|stage| stage < 11) {
-                        return Ok(false);
+                        return Ok(None);
                     }
                 }
                 let pending: bool = sqlx::query_scalar(
@@ -179,19 +203,11 @@ impl DurabilityRoot {
                                     WHERE character_id=encode($1,'hex')::uuid)",
                 ).bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
                 if pending {
-                    return Ok(false);
+                    return Ok(None);
                 }
             }
             cooldown_storage::lock_reward_roots(&mut tx, &keys).await
                 .map_err(|_| DurabilityError::InvalidStoredState)?;
-            let world = scope.world_id();
-            let epoch = reset_epoch.to_string();
-            let current: Option<bool> = sqlx::query_scalar(
-                "SELECT reset_epoch=$2::text::numeric FROM game_world_reset_read_locked(encode($1,'hex')::uuid)",
-            ).bind(world.as_bytes().as_slice()).bind(&epoch).fetch_optional(&mut *tx).await?;
-            if current == Some(false) {
-                return Ok(false);
-            }
             // Read the selection after acquiring the reset lock, which also serializes the first draw.
             let boosted = current == Some(true) && sqlx::query_scalar::<_, bool>(
                 "SELECT EXISTS(SELECT 1 FROM game_world_daily_boosts
@@ -204,7 +220,7 @@ impl DurabilityRoot {
             }).await.map_err(|_| DurabilityError::InvalidStoredState)?;
             // A pre-migration decision has no new publication authority.
             if change != BossCooldownChange::Applied {
-                return Ok(false);
+                return Ok(None);
             }
             let inserted = sqlx::query(
                 "INSERT INTO game_source_boss_admissions(admission,scope_key,scope_generation,boss_key,party)
@@ -213,9 +229,9 @@ impl DurabilityRoot {
             ).bind(admission.as_slice()).bind(scope_key.as_slice()).bind(generation.get().to_string())
                 .bind(lever.boss()).bind(party_bytes).execute(&mut *tx).await?;
             if inserted.rows_affected() != 1 {
-                return Ok(false);
+                return Ok(None);
             }
-            publish(context, Box::pin(commit_semantic_transaction(tx, deadline))).await
+            publish(context, Box::pin(commit_semantic_transaction(tx, deadline))).await.map(Some)
         })).await
     }
 }

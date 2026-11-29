@@ -1547,7 +1547,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let deadline = selection_deadline
             .unwrap_or_else(|| tokio::time::Instant::now() + std::time::Duration::from_secs(10));
         let publication = std::sync::atomic::AtomicBool::new(false);
+        let source_lever = court_warlock::source_boss_lever(callback).is_some();
         let result = finish_quest_use(deadline, &publication, async {
+            let source_fence = if source_lever && character_fence_required(callback) {
+                self.current_quest_fence(command.game_session_id).await.ok().flatten()
+            } else {
+                None
+            };
             let permit = match selection_permit {
                 Some(permit) => permit,
                 None => match self.spell_lane_permit().await {
@@ -1555,7 +1561,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     None => return UseDisposition::Rejected,
                 },
             };
-            let fence = if character_fence_required(callback) {
+            let fence = if source_lever {
+                source_fence
+            } else if character_fence_required(callback) {
                 self.current_quest_fence(command.game_session_id).await.ok().flatten()
             } else { None };
             if fence.is_some_and(|f| command.item_fence != Some(f.item_fence())) {
@@ -1568,9 +1576,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let observation=match self.observe_stateless_world_callback(
                 &permit,fence,actor,command.game_session_id,map,callback,resolved.placement_key,target.expected_revision,None,
             ).await {Ok(observation)=>observation,Err(disposition)=>return disposition};
-            let optional_pvp = self
-                .special_movement_policy(&permit, actor, command.game_session_id)
-                .await;
+            let optional_pvp = if source_lever {
+                // Encounter staging checks protection-zone entry for every member.
+                None
+            } else {
+                self.special_movement_policy(&permit, actor, command.game_session_id).await
+            };
             let read_only_gate = if callback.is_read_only() {
                 let (Some(fence), Some(catalogue)) = (fence, self.quest_catalogue.as_ref()) else {
                     return UseDisposition::Rejected;
@@ -1685,16 +1696,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await;
             drop(states);
             drop(runtime);
+            drop(slot);
             if let Some((after, lever)) = source_boss_use {
                 return self.execute_source_boss_lever(
-                    actor, command.game_session_id, expected,
+                    actor, expected, permit, &publication,
                     court_warlock::SourceBossUse {
                         map, callback, key: resolved.placement_key, revision: target.expected_revision,
                         after, cause: QuestCause::Use(original_use), lever,
                     },
                 ).await;
             }
-            drop(slot);
             if let (Some(items), Some(scene)) = (scene_items, scene_publication) {
                 return self.commit_scene_items(
                     permit, map, callback, resolved.placement_key, actor, original_use, optional_pvp, items, scene,

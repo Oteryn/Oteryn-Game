@@ -123,6 +123,9 @@ async fn pre_admission_case(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     world: crate::foundation::WorldId,
     pool: &sqlx::PgPool,
+    item_owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
 ) -> TestResult {
     use oteryn_protocol_oteryn::daily_boost::login;
     let request = login::encode_request(*world.as_bytes());
@@ -141,7 +144,8 @@ async fn pre_admission_case(
         result = &mut initialize => return Err(format!("boost init finished before the reset lock wait: {result:?}").into()),
         available = async {
             super::boss_activity_fixtures::wait_for_blocked_query(pool, blocker_pid).await?;
-            Ok::<_, sqlx::Error>((
+            super::boss_activity_fixtures::move_contention_item(item_owner, actor, fence).await?;
+            TestResult::Ok((
                 owner.runtime.try_lock().is_ok(),
                 tokio::time::timeout(std::time::Duration::from_millis(50), owner.spell_lane.acquire())
                     .await.is_ok_and(|permit| permit.is_ok()),
@@ -256,6 +260,13 @@ fn scenario(preadmission: bool) -> TestResult {
             .open_character_authority(&seal)
             .await
             .map_err(debug)?;
+        let move_root = h.independent_root()?;
+        let move_authority = if preadmission {
+            assert!(move_root.maintain_ready_once().await?);
+            Some(move_root.open_character_authority(&seal).await.map_err(debug)?)
+        } else {
+            None
+        };
         let mut deps = Dependencies::new()?;
         let (controller, activation_pin) =
             super::death_ml_loss_composed_fixtures::production_generation_with_pin(
@@ -267,7 +278,6 @@ fn scenario(preadmission: bool) -> TestResult {
         let cells = world
             .movement_cells(deps.room.movement_cells())
             .map_err(debug)?;
-        support::seed(&h, world.base().digest()).await?;
         let pin = ChannelContentPin::from_activation(
             deps.admitted.world_id,
             1,
@@ -277,6 +287,18 @@ fn scenario(preadmission: bool) -> TestResult {
             world.map_revision_digest(),
             (1, 0, 7),
         );
+        if preadmission {
+            let world_id = deps.admitted.world_id;
+            let channel_id = deps.admitted.channel_id;
+            sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
+                .bind(world_id.as_bytes().as_slice()).bind(channel_id.as_bytes().as_slice())
+                .execute(&h.pool).await?;
+            sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
+                .bind(world_id.as_bytes().as_slice()).bind(channel_id.as_bytes().as_slice())
+                .bind(pin.server_artifact_digest().as_slice()).bind(pin.client_artifact_digest().as_slice())
+                .bind(pin.frame_binding_digest().as_slice()).execute(&h.pool).await?;
+        }
+        support::seed(&h, world.base().digest()).await?;
         let make_runtime = || -> TestResult<ChannelRuntimeV1> {
             let mut runtime = ChannelRuntimeV1::from_committed_assignment(
                 deps.admitted.world_id,
@@ -306,8 +328,31 @@ fn scenario(preadmission: bool) -> TestResult {
         owner.active_generation = Some(generation);
         deps.initialize(&owner).await;
         if preadmission {
-            let result = pre_admission_case(&owner, deps.admitted.world_id, &h.pool).await;
+            // The login fixture already placed the coin stack in backpack 70.
+            // Add the target bag alongside it for the independent item move.
+            let mut seed = h.pool.begin().await?;
+            sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *seed).await?;
+            sqlx::raw_sql(sqlx::AssertSqlSafe(
+                crate::durability::item_fee_burn::test_support::item(
+                    71, "oteryn:item.tibia.i2854", "definition-r1", 1,
+                ),
+            )).execute(&mut *seed).await?;
+            sqlx::query("INSERT INTO game_item_container_entries(character_id,parent_item_instance_id,item_instance_id,world_id,placement_ordinal,placed_transaction_id)
+                VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,2,encode($3,'hex')::uuid)")
+                .bind(id(41).as_slice()).bind(id(70).as_slice()).bind(id(71).as_slice())
+                .bind(id(42).as_slice()).execute(&mut *seed).await?;
+            seed.commit().await?;
+            let fence = owner.current_quest_fence(deps.admitted.game_session_id).await
+                .map_err(|()| "item move fence")?.ok_or("item move session")?.item_fence();
+            let mut move_owner = owner.clone();
+            move_owner.root = &move_root;
+            move_owner.character = move_authority.as_ref().ok_or("item move authority")?;
+            let result = pre_admission_case(
+                &owner, deps.admitted.world_id, &h.pool, &move_owner, deps.actor, fence,
+            ).await;
+            drop(move_owner);
             drop(owner);
+            drop(move_authority);
             drop(authority);
             drop(seal);
             h.cleanup().await?;

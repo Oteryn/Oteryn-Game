@@ -177,6 +177,14 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 return Err(());
             }
         }
+        // Read the exact fenced pad roster before acquiring either scope
+        // lane. The owner turn below rechecks the actors and their content.
+        let boss_pad_prefix =
+            if let (Some(wire), Some(definition)) = (boss_pad_wire, boss_definition.as_ref()) {
+                source_view.qualify_source_pad_prefix(definition, &request, wire).await
+            } else {
+                Ok(Ok(None))
+            };
         // Shared-XP settlement acquires its lane before recipient revisions.
         // Both scope lanes must precede every participant slot here as well.
         let source_first = ScopeKey::new(source.scope, source.generation)
@@ -218,15 +226,6 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                     .await,
             );
         }
-        // The request already snapshots the fenced source pads. Read the
-        // prefix before taking either runtime guard, then verify both owners
-        // and every participant below before publishing any pad effect.
-        let boss_pad_prefix =
-            if let (Some(wire), Some(definition)) = (boss_pad_wire, boss_definition.as_ref()) {
-                source_view.qualify_source_pad_prefix(definition, &request, wire).await
-            } else {
-                Ok(Ok(None))
-            };
         let (mut from, mut to) = if source_first {
             let from = source.runtime.lock().await;
             let to = destination.runtime.lock().await;
@@ -250,7 +249,12 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             map_revision_digest: to.map_revision_digest(),
             server_artifact_digest: to.content_pin().server_artifact_digest(),
         };
-        if request.destination_content != actual_pin {
+        let current_origin_pin = ActivityContentPin {
+            coordinate_frame_digest: from.content_pin().frame_binding_digest(),
+            map_revision_digest: from.map_revision_digest(),
+            server_artifact_digest: from.content_pin().server_artifact_digest(),
+        };
+        if request.destination_content != actual_pin || (boss_room && origin_pin != current_origin_pin) {
             return refuse(ActivityRefusal::ContentChanged);
         }
         if boss_definition
@@ -395,6 +399,12 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             Ok(prefix) => prefix,
             Err(reason) => return refuse(reason),
         };
+        if boss_pad_prefix.as_ref().and_then(|prefix| prefix.reset_epoch()).is_some_and(|epoch| {
+            epoch != source_view.reset_epoch
+                || from.daily_boost().is_some_and(|choice| choice.reset_epoch > epoch)
+        }) {
+            return refuse(ActivityRefusal::ContentChanged);
+        }
         if let Some(prefix) = &boss_pad_prefix
             && let Some(reason) = source_view
                 .apply_source_pad_prefix(

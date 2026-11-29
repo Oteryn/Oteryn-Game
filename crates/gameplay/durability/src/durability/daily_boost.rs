@@ -1,7 +1,7 @@
 //! World-owned selection, serialized against server-save activation and fenced by the Channel owner.
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_progression::{assert_runtime_scope_fence, numeric_u64};
-use super::db::{begin_type2_transaction, lock_admission_relations};
+use super::db::{begin_type2_transaction, try_lock_admission_relations};
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
 use crate::foundation::RuntimeScopeRefV1;
@@ -33,16 +33,19 @@ impl DurabilityRoot {
         self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_type2_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
-            lock_admission_relations(&mut tx).await?;
-            if !assert_runtime_scope_fence(&mut tx, binding.scope, ownership, &node).await? {
-                return Err(DurabilityError::Unavailable);
-            }
-            // Exclusive pointer lock serializes the first draw across Channels and conflicts
-            // with activation. The old epoch cannot create rows during retirement.
+            // Serialize the draw against activation before taking the global
+            // admission locks. Those locks must remain available to item
+            // moves while another Channel holds the reset pointer.
             let active = sqlx::query("SELECT a.reset_epoch::text,e.target_digest FROM game_world_reset_active a JOIN game_world_reset_epochs e USING(world_id,reset_epoch) WHERE a.world_id=encode($1,'hex')::uuid FOR UPDATE OF a")
                 .bind(binding.scope.world_id().as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
             if !active.as_ref().is_some_and(|row| numeric_u64(row,"reset_epoch").ok() == Some(binding.epoch)
                 && row.try_get::<Vec<u8>,_>("target_digest").ok().as_deref() == Some(binding.bundle.as_slice())) {
+                return Err(DurabilityError::Unavailable);
+            }
+            // Writers that already hold the admission locks may need the
+            // reset pointer. Avoid waiting in the reverse lock order.
+            try_lock_admission_relations(&mut tx).await?;
+            if !assert_runtime_scope_fence(&mut tx, binding.scope, ownership, &node).await? {
                 return Err(DurabilityError::Unavailable);
             }
             let retiring: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_world_reset_jobs WHERE world_id=encode($1,'hex')::uuid AND phase='RETIRING')")

@@ -57,6 +57,9 @@ fn srx3_outburst_actual_source_bosslever_enters_private_native_party_room_postgr
                 .open_character_authority(&seal)
                 .await
                 .map_err(debug)?;
+            let move_root = h.independent_root()?;
+            assert!(move_root.maintain_ready_once().await?);
+            let move_authority = move_root.open_character_authority(&seal).await.map_err(debug)?;
             let mut owner = deps.owner(&h, &authority);
             owner.evidence = &evidence.evidence;
             install_scene(&mut owner, &scene, source)?;
@@ -80,7 +83,13 @@ fn srx3_outburst_actual_source_bosslever_enters_private_native_party_room_postgr
             .ok_or("native Outburst capabilities")?;
             prepare_player(&h, &owner, &mut admitted, 2).await?;
             let destination = super::activity_runtime_fixtures::allocate_ready_instance(&h, 231).await?;
-            let character = admitted.item_fence.ok_or("Outburst source fence")?.character_id;
+            let fence = admitted.item_fence.ok_or("Outburst source fence")?;
+            let character = fence.character_id;
+            let actor = admitted.runtime_actor.ok_or("Outburst source actor")?;
+            super::boss_activity_fixtures::seed_contention_move(&h).await?;
+            let mut move_owner = owner.clone();
+            move_owner.root = &move_root;
+            move_owner.character = &move_authority;
             sqlx::query("INSERT INTO game_character_boss_cooldowns
                          VALUES(encode($1,'hex')::uuid,'oteryn:boss.outburst',1,encode($2,'hex')::uuid,0)")
                 .bind(character.as_bytes().as_slice())
@@ -106,10 +115,16 @@ fn srx3_outburst_actual_source_bosslever_enters_private_native_party_room_postgr
                         (owner.runtime.try_lock().is_ok(), destination_free)
                     }
                 };
+                let move_item = super::boss_activity_fixtures::move_contention_item(&move_owner, actor, fence);
+                tokio::select! {
+                    result = &mut enter => return Err(format!("Outburst finished while the cooldown was locked: {result:?}").into()),
+                    result = move_item => result?,
+                }
                 blocker.rollback().await?;
                 assert!(source_free && destination_free, "Outburst cooldown reads must leave both runtime guards available");
                 enter.await?
             };
+            drop(move_owner);
             assert!(
                 matches!(reply, wire::BossActivityReply::Accepted { .. }),
                 "actual Outburst source lever must reach the production Instance handoff: {reply:?}"
@@ -162,6 +177,7 @@ fn srx3_outburst_actual_source_bosslever_enters_private_native_party_room_postgr
             drop(view);
             drop(registered);
             drop(owner);
+            drop(move_authority);
             drop(authority);
             drop(seal);
             h.cleanup().await

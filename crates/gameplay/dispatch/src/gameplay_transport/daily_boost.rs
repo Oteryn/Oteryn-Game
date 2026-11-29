@@ -216,8 +216,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let load = self.load_with_test_trade_contention(fence, load);
         match load.await {
             Ok(()) => {}
-            // The root refused checkout before this query could read or write.
-            Err(DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded) => {
+            // The draw could not obtain a holder or its bounded SQL locks.
+            Err(DurabilityError::RootUnavailable
+                | DurabilityError::RootPassDeadlineExceeded
+                | DurabilityError::Database(crate::durability::SqlxFailureClass::RetryableStatement)) => {
                 return DailyBoostReply::Busy;
             }
             Err(_) => return DailyBoostReply::Unavailable,

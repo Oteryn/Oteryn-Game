@@ -611,7 +611,55 @@ async fn two_player_encounter(
         assert_eq!(changed.rows_affected(), 1);
         barrier.1.notify_one();
         using_lever.await
+    } else if matches!(case, Scenario::AdmissionAckLost) {
+        // A deferred constraint trigger runs at COMMIT, after the live stage.
+        sqlx::raw_sql(
+            "CREATE FUNCTION test_wait_source_boss_commit() RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN PERFORM pg_advisory_xact_lock(46023); RETURN NEW; END $$;
+             CREATE CONSTRAINT TRIGGER test_wait_source_boss_commit
+             AFTER INSERT ON game_source_boss_admissions DEFERRABLE INITIALLY DEFERRED
+             FOR EACH ROW EXECUTE FUNCTION test_wait_source_boss_commit()",
+        ).execute(&h.pool).await?;
+        let mut blocker = h.pool.begin().await?;
+        let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut *blocker).await?;
+        sqlx::query("SELECT pg_advisory_xact_lock(46023)").execute(&mut *blocker).await?;
+        tokio::pin!(use_lever);
+        let observe = async {
+            super::boss_activity_fixtures::wait_for_blocked_query(&h.pool, pid).await?;
+            TestResult::Ok(tokio::time::timeout(
+                std::time::Duration::from_millis(250),
+                owner.observe_channel_entities(other),
+            ).await.is_ok_and(|entities| entities.is_some()))
+        };
+        let observed = tokio::select! {
+            outcome = &mut use_lever => return Err(format!(
+                "lever ended before its COMMIT wait: {:?}", outcome.disposition,
+            ).into()),
+            result = observe => result?,
+        };
+        assert!(observed, "entity observation must complete while COMMIT is blocked");
+        // Keep an ordinary owner turn open while the acknowledgement is lost
+        // and through the command's original one-second retry window.
+        let runtime = owner.runtime.lock().await;
+        blocker.rollback().await?;
+        tokio::select! {
+            outcome = &mut use_lever => return Err(format!(
+                "paid lever ended before the runtime was available: {:?}", outcome.disposition,
+            ).into()),
+            () = tokio::time::sleep(crate::gameplay_transport::COMMAND_HOLDER_WINDOW) => {}
+        }
+        drop(runtime);
+        use_lever.await
     } else if matches!(case, Scenario::Abandonment) {
+        super::boss_activity_fixtures::seed_contention_move(h).await?;
+        let move_root = h.independent_root()?;
+        assert!(move_root.maintain_ready_once().await?);
+        let move_seal = h.recovery.seal_current().map_err(debug)?;
+        let move_authority = move_root.open_character_authority(&move_seal).await.map_err(debug)?;
+        let mut move_owner = deps.owner_from(&move_root, &h.node, &move_authority);
+        move_owner.active_generation = owner.active_generation;
+        move_owner.states = owner.states.clone();
+        move_owner.spell_lane = owner.spell_lane.clone();
         let mut blocker = h.pool.begin().await?;
         let pid: i32 = sqlx::query_scalar(
             "SELECT pg_backend_pid() FROM game_world_reset_active
@@ -627,6 +675,15 @@ async fn two_player_encounter(
                 owner.runtime.try_lock().is_ok()
             }
         };
+        let move_item = super::boss_activity_fixtures::move_contention_item(
+            &move_owner, first, fence.item_fence(),
+        );
+        tokio::select! {
+            outcome = &mut use_lever => return Err(format!(
+                "lever ended while the reset pointer was locked: {:?}", outcome.disposition,
+            ).into()),
+            result = move_item => result?,
+        }
         blocker.rollback().await?;
         assert!(free, "Arbaziloth cooldown admission must leave the Channel runtime available");
         use_lever.await
