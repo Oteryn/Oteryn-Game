@@ -414,7 +414,10 @@ async fn buy_melee_kit(
         }
     }
     let delta = client.session_mut().read_gated_delta(wire::STATE_DOMAIN_NPC_TRADE_WINDOW, 1).await?;
-    let window = wire::decode_npc_trade_window(&delta.payload)
+    let details = client.selected_capabilities().contains(
+        &oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1,
+    );
+    let window = wire::decode_npc_trade_window_for(&delta.payload, details)
         .map_err(|error| format!("C01 Sam trade window: {error:?}"))?;
     let (opened_actor, catalogue_revision) = window.open.ok_or("C01 Sam trade window closed")?;
     if opened_actor != actor {
