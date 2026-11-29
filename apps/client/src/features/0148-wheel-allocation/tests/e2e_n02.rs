@@ -60,8 +60,8 @@ fn captured() -> Result<Captured, Error> {
                 "relog" => (relog, relog_sequence),
                 _ => return Err("unknown N02 capture".into()),
             };
-            if session != *expected_session
-                || sequence != *expected_sequence
+            if *session != *expected_session
+                || *sequence != *expected_sequence
                 || admission == relog
                 || query.parse::<u64>()? >= save.parse::<u64>()?
             {

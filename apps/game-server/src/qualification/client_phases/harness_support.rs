@@ -250,8 +250,25 @@ impl CapacityChange {
             )
             .into());
         }
+        Self::after_receipt(
+            result.status,
+            command_id,
+            envelope.server_sequence(),
+            weight_delta,
+        )
+    }
+
+    pub(super) fn after_receipt(
+        status: CommandStatus,
+        command_id: u64,
+        after_sequence: u64,
+        weight_delta: i64,
+    ) -> TestResult<Self> {
+        if status != CommandStatus::Accepted || command_id == 0 || after_sequence == 0 {
+            return Err("capacity effect requires an accepted sequenced command".into());
+        }
         Ok(Self {
-            after_sequence: envelope.server_sequence(),
+            after_sequence,
             weight_delta,
             command_id: Some(command_id),
         })
@@ -328,6 +345,22 @@ impl CapacityAssertions {
         let Some(DeltaSidecar::InventoryCapacity(current)) = sidecar else {
             return Ok(());
         };
+        self.observe_capacity(current, sequence, expected_change)
+    }
+
+    pub(super) fn require_initial(&self) -> TestResult {
+        if !self.fields.inventory_capacity || self.last.is_none() {
+            return Err("missing admission capacity frame".into());
+        }
+        Ok(())
+    }
+
+    pub(super) fn observe_capacity(
+        &mut self,
+        current: InventoryCapacity,
+        sequence: u64,
+        expected_change: &mut Option<CapacityChange>,
+    ) -> TestResult<()> {
         match self.last {
             None => {
                 if current != self.committed_at_admission || sequence != self.initial_sequence {
@@ -369,6 +402,22 @@ impl CapacityAssertions {
         self.last = Some(current);
         Ok(())
     }
+}
+
+pub(super) fn capacity_baseline(
+    client: &DevClientSession,
+    capacity: u64,
+    carried: u64,
+) -> TestResult<CapacityAssertions> {
+    CapacityAssertions::new(
+        client.selected_capabilities(),
+        InventoryCapacity::from_carried(capacity, carried).ok_or("capacity outside wire range")?,
+        carried,
+        client
+            .last_server_sequence()
+            .checked_add(1)
+            .ok_or("admission sequence overflow")?,
+    )
 }
 
 /// After the asserted reply and after sending LOGOUT, reads from the raw row

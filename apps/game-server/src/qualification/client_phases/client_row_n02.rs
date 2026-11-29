@@ -5,11 +5,15 @@
 //! The Save writes the core slot, the replies are captured, then the original allocation is
 //! restored on the dedicated character after verifying its durable state.
 use super::*;
+use harness_support::{CapacityAssertions, CapacityChange};
 use oteryn_dev_client::client_runtime::wheel_allocation::WheelResponse;
 use oteryn_dev_client::{DevClientSession, EntityRef};
 use oteryn_protocol_oteryn::wheel;
 
 const CORE_SLOT: usize = 20;
+// Global Knight capacity, 25 oz per level plus 470 oz after vocation selection.
+const LEVEL_75_CAPACITY: u64 = 234_500;
+const CRYSTAL_COIN_WEIGHT: i64 = 10;
 // TibiaWiki Global, Winter Update 2026, Wheel of Destiny § Slots de Gemas.
 const GLOBAL_QUALITIES: [u8; 8] = [0, 1, 2, 0, 2, 1, 2, 2];
 const SAVED_POINTS: [u16; 36] = {
@@ -242,10 +246,14 @@ async fn journey(
     character_prep::grant_premium(&prepare).await?;
     harness_support::asserted_logout(&mut prepare, clients.url).await?;
     drop(prepare);
+    let initial_loadout = inventory_storage(clients.url, &characters[1]).await?;
     let mut client = connect_world(clients, 0xad).await?;
+    let mut audit = EventAudit::new(&client, &initial_loadout)?;
     let start = tile(client.world_spatial().actor_position)?;
     check_stats(&mut client, "knight", true).await?;
-    cross_castle_door(&mut client, world, StepDirection::North).await?;
+    audit.check(&mut client, None)?;
+    audit.capacity.require_initial()?;
+    cross_castle_door(&mut client, world, StepDirection::North, &mut audit).await?;
     let placement = TilePos {
         x: 32311,
         y: 32172,
@@ -263,7 +271,7 @@ async fn journey(
     {
         return Err("King Tibianus is absent from his authored placement".into());
     }
-    walk_route(&mut client, world, |at| {
+    walk_route(&mut client, world, &mut audit, |at| {
         at.floor == placement.floor
             && at.x.abs_diff(placement.x).max(at.y.abs_diff(placement.y)) <= 3
     })
@@ -286,11 +294,13 @@ async fn journey(
         return Err("ambiguous King Tibianus actor identity".into());
     }
     harness_support::exact_visible_actor(visible.iter(), king, "King Tibianus")?;
+    drop(kings);
     evidence(&format!(
         "N02 King Tibianus actor={king:?} position={placement:?}"
     ));
     talk(
         &mut client,
+        &mut audit,
         king,
         "Hail King",
         "I greet thee, my loyal subject.",
@@ -298,6 +308,7 @@ async fn journey(
     .await?;
     talk(
         &mut client,
+        &mut audit,
         king,
         "promotion",
         "Do you want to be promoted for 20000 gold coins?",
@@ -307,9 +318,19 @@ async fn journey(
     let before_promotion = inventory_storage(clients.url, &characters[1]).await?;
     check_promotion_inventory(&before_promotion, 2)?;
     let before_purchase = client.last_server_sequence();
-    talk(&mut client, king, "yes", "You are now promoted.").await?;
+    talk(
+        &mut client,
+        &mut audit,
+        king,
+        "yes",
+        "You are now promoted.",
+    )
+    .await?;
     check_gold(&mut client, 50).await?;
-    check_events(&mut client, Some(before_purchase))?;
+    audit.check(&mut client, Some(before_purchase))?;
+    if audit.expected_change.is_some() {
+        return Err("N02 promotion capacity publication missing before the balance reply".into());
+    }
     let after_promotion = inventory_storage(clients.url, &characters[1]).await?;
     check_promotion_inventory(&after_promotion, 0)?;
     let untouched: Vec<_> = before_promotion
@@ -320,8 +341,8 @@ async fn journey(
         return Err("N02 promotion changed inventory outside its two Crystal Coins".into());
     }
     check_stats(&mut client, "elite_knight", true).await?;
-    cross_castle_door(&mut client, world, StepDirection::South).await?;
-    walk_route(&mut client, world, |at| at == start).await?;
+    cross_castle_door(&mut client, world, StepDirection::South, &mut audit).await?;
+    walk_route(&mut client, world, &mut audit, |at| at == start).await?;
     if !client
         .selected_capabilities()
         .contains(&wheel::CAPABILITY_WHEEL_ALLOCATION_V1)
@@ -362,10 +383,13 @@ async fn journey(
         return Err("N02 Wheel Save changed committed inventory or nested contents".into());
     }
     harness_support::asserted_logout(&mut client, clients.url).await?;
-    check_events(&mut client, None)?;
+    audit.check(&mut client, None)?;
     drop(client);
     let mut client = connect_world(clients, 0xad).await?;
+    let mut audit = EventAudit::new(&client, &saved_inventory)?;
     let (durable_frames, durable) = send(&mut client, vec![8, 0], "relog", true).await?;
+    audit.check(&mut client, None)?;
+    audit.capacity.require_initial()?;
     let relog_session = client.join_snapshot().game_session_id;
     let relog_sequence = client.last_server_sequence();
     if relog_session == session || durable != saved {
@@ -428,7 +452,7 @@ async fn journey(
         return Err(format!("Wheel restore was not accepted exactly: {restored:?}").into());
     }
     harness_support::asserted_logout(&mut client, clients.url).await?;
-    check_events(&mut client, None)?;
+    audit.check(&mut client, None)?;
     check_wheel_storage(clients.url, &characters[1], 2, &[]).await?;
     Ok(format!(
         "live_session={} query_sequence={query_sequence} save_sequence={save_sequence} relog_session={} relog_sequence={relog_sequence} evidence=revision={}->{}|core_slot={}->{}",
@@ -548,6 +572,7 @@ async fn check_gold(client: &mut DevClientSession, expected_carried: u64) -> Tes
 
 async fn talk(
     client: &mut DevClientSession,
+    audit: &mut EventAudit,
     npc: EntityRef,
     text: &str,
     expected: &str,
@@ -588,8 +613,15 @@ async fn talk(
     {
         return Err(format!("N02 {text:?} expected {expected:?}, got {conversation:?}").into());
     }
-    if text != "yes" {
-        check_events(client, None)?;
+    if text == "yes" {
+        audit.expected_change = Some(CapacityChange::after_receipt(
+            reply.status,
+            reply.command_id,
+            reply.server_sequence,
+            -2 * CRYSTAL_COIN_WEIGHT,
+        )?);
+    } else {
+        audit.check(client, None)?;
     }
     evidence(&format!(
         "N02 dialogue actor={npc:?} command_id={} server_sequence={} text={expected:?}",
@@ -602,22 +634,24 @@ async fn step_once(
     client: &mut DevClientSession,
     direction: StepDirection,
     expected: TilePos,
+    audit: &mut EventAudit,
 ) -> TestResult {
     harness_support::route_step(client, direction, expected).await?;
     verdict::Harness::global().progress("walk");
-    check_events(client, None)
+    audit.check(client, None)
 }
 
 async fn walk_route(
     client: &mut DevClientSession,
     world: &BundleWorld,
+    audit: &mut EventAudit,
     goal: impl Fn(TilePos) -> bool,
 ) -> TestResult {
     let mut at = tile(client.world_spatial().actor_position)?;
     let path = route(world, at, goal).ok_or_else(|| format!("castle route absent from {at:?}"))?;
     for direction in path {
         at = destination(world, at, direction).ok_or("missing planned castle landing")?;
-        step_once(client, direction, at).await?;
+        step_once(client, direction, at, audit).await?;
     }
     Ok(())
 }
@@ -626,6 +660,7 @@ async fn cross_castle_door(
     client: &mut DevClientSession,
     world: &BundleWorld,
     direction: StepDirection,
+    audit: &mut EventAudit,
 ) -> TestResult {
     use oteryn_protocol_oteryn::world_object::UseDisposition;
     const DOOR: TilePos = TilePos {
@@ -657,7 +692,7 @@ async fn cross_castle_door(
             format!("N02 castle door at {DOOR:?} appearance={appearance:?} expected=1632").into(),
         );
     }
-    walk_route(client, world, |at| at == TilePos { y: from, ..DOOR }).await?;
+    walk_route(client, world, audit, |at| at == TilePos { y: from, ..DOOR }).await?;
     let mut placement = world.base().digest().to_vec();
     placement.extend_from_slice(&key.to_be_bytes());
     // The ordinary door stays open after the committed northbound USE.
@@ -670,34 +705,80 @@ async fn cross_castle_door(
             return Err(format!("castle door at {DOOR:?} item=1632 refused: {result:?}").into());
         }
     }
-    step_once(client, direction, DOOR).await?;
-    step_once(client, direction, TilePos { y: to, ..DOOR }).await
+    step_once(client, direction, DOOR, audit).await?;
+    step_once(client, direction, TilePos { y: to, ..DOOR }, audit).await
 }
 
-fn check_events(client: &mut DevClientSession, promotion: Option<u64>) -> TestResult {
-    use oteryn_dev_client::SessionEvent;
-    let mut inventory_publication = false;
-    for event in client.take_events() {
-        match event {
-            SessionEvent::Inventory(delta)
-                if promotion.is_some_and(|sequence| delta.server_sequence > sequence)
-                    && !inventory_publication =>
-            {
-                inventory_publication = true;
-            }
-            SessionEvent::NpcConversation(_)
-            | SessionEvent::NpcTradeWindow(_)
-            | SessionEvent::Inventory(_)
-            | SessionEvent::ContainerViews(_)
-            | SessionEvent::OpenContainer(_)
-            | SessionEvent::QuestLog(_)
-            | SessionEvent::AchievementEarned(_) => {
-                return Err(format!("N02 unexpected publication: {event:?}").into());
-            }
-            _ => {}
-        }
+struct EventAudit {
+    capacity: CapacityAssertions,
+    expected_change: Option<CapacityChange>,
+}
+
+impl EventAudit {
+    fn new(client: &DevClientSession, inventory: &[serde_json::Value]) -> TestResult<Self> {
+        // Centi-ounce weights of the declared qualification loadout. Gold uses the
+        // pinned starter profile's 0.10 oz per coin for the committed-capacity check.
+        let carried = inventory.iter().try_fold(0, |total, row| {
+            let item = &row["item"];
+            let weight = match item["definition_production_key"].as_str() {
+                Some("oteryn:item.tibia.i266" | "oteryn:item.tibia.i268") => 270,
+                Some(
+                    "oteryn:item.tibia.i2854"
+                    | "oteryn:item.tibia.i3003"
+                    | "oteryn:item.tibia.i3559",
+                ) => 1_800,
+                Some("oteryn:item.tibia.i3031" | "oteryn:item.tibia.i3043") => 10,
+                Some("oteryn:item.tibia.i3272") => 1_500,
+                Some("oteryn:item.tibia.i3355") => 2_200,
+                Some("oteryn:item.tibia.i3412") => 4_000,
+                Some("oteryn:item.tibia.i3457") => 3_500,
+                Some("oteryn:item.tibia.i3552") => 900,
+                Some("oteryn:item.tibia.i3561") => 2_400,
+                Some("oteryn:item.tibia.i3578") => 520,
+                Some("oteryn:item.tibia.i34017") => 500,
+                key => return Err(format!("N02 unknown committed loadout item: {key:?}")),
+            };
+            let quantity = item["quantity"]
+                .as_u64()
+                .ok_or("invalid loadout item quantity")?;
+            Ok(total + weight * quantity)
+        })?;
+        Ok(Self {
+            capacity: harness_support::capacity_baseline(client, LEVEL_75_CAPACITY, carried)?,
+            expected_change: None,
+        })
     }
-    Ok(())
+
+    fn check(&mut self, client: &mut DevClientSession, promotion: Option<u64>) -> TestResult {
+        use oteryn_dev_client::SessionEvent;
+        let mut inventory_publication = false;
+        for event in client.take_events() {
+            match event {
+                SessionEvent::InventoryCapacity(delta) => self.capacity.observe_capacity(
+                    delta.value,
+                    delta.server_sequence,
+                    &mut self.expected_change,
+                )?,
+                SessionEvent::Inventory(delta)
+                    if promotion.is_some_and(|sequence| delta.server_sequence > sequence)
+                        && !inventory_publication =>
+                {
+                    inventory_publication = true;
+                }
+                SessionEvent::NpcConversation(_)
+                | SessionEvent::NpcTradeWindow(_)
+                | SessionEvent::Inventory(_)
+                | SessionEvent::ContainerViews(_)
+                | SessionEvent::OpenContainer(_)
+                | SessionEvent::QuestLog(_)
+                | SessionEvent::AchievementEarned(_) => {
+                    return Err(format!("N02 unexpected publication: {event:?}").into());
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
 }
 
 fn check_promotion_inventory(items: &[serde_json::Value], crystal: u64) -> TestResult {
