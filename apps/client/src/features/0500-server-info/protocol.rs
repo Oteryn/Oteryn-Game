@@ -2,7 +2,7 @@ use crate::{
     combat_input::PlayCommand,
     play::{Outbox, PlayLink, mailbox::lock},
 };
-use oteryn_client_ui::server_info::{self, Query};
+use oteryn_client_ui::server_info::{self, Query, QuestTitleRefresh};
 impl PlayLink {
     pub fn server_info_request(&self, query: Query) {
         let mut mailbox = lock(&self.mailbox);
@@ -32,11 +32,19 @@ impl Outbox {
     ) -> Option<oteryn_client_runtime::raw_feature::FeatureCommand> {
         let mut m = lock(&self.0);
         let revision = m.quest.state.revision?;
-        if !m.server_info.selected || m.quest_info_revision == Some(revision) {
+        // The mailbox revision scopes the attempt budget and is cleared on activity changes.
+        let is_retry = m.quest_info_revision == Some(revision);
+        if is_retry && m.server_info.quest_title_refresh != QuestTitleRefresh::FirstAttempt {
             return None;
         }
+        // A pending query blocks another attempt until the reply releases it.
         let command = server_info::request(&mut m.server_info, Query::Quests)?;
         m.quest_info_revision = Some(revision);
+        m.server_info.quest_title_refresh = if is_retry {
+            QuestTitleRefresh::RetryAttempt
+        } else {
+            QuestTitleRefresh::FirstAttempt
+        };
         Some(command)
     }
     pub(in crate::play) fn server_info_initial_commands(
