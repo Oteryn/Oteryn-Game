@@ -418,6 +418,7 @@ async fn first<T>(primary: impl Future<Output = T>, stop: impl Future<Output = (
 pub struct GameplaySeamOwners<'a, 'f, 's> {
     /// Validated once by the composition root before serving.
     pub platform_enforcement_enabled: bool,
+    pub chat_relay_keys_file: Option<&'a std::path::Path>,
     pub cast: Option<cast::CastRuntimeConfig>,
     /// Sealed bounded templates issued by the same existing Content activation owner.
     pub activity_templates:
@@ -1314,10 +1315,9 @@ fn achievement_earned(
     )
 }
 
-/// Crystal `src/creatures/players/achievement/player_achievement.cpp:27-42` sends this
-/// advance text only for newly unlocked achievements (line 38 has no name quotes).
+/// Tibia Global achievement status text: https://tibia.fandom.com/wiki/Achievements
 fn achievement_notification_text(name: &str) -> String {
-    format!("Congratulations! You earned the achievement {name}.")
+    format!("Congratulations! You earned the achievement \"{name}\".")
 }
 
 fn achievement_notification(notice: &connection::EarnedNotice) -> Option<String> {

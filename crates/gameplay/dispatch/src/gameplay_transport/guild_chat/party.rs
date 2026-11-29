@@ -29,6 +29,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .chat
                 .pre_gate_relay(admitted.game_session_id, None, &text, self.owner_now())
         {
+            if refused.disposition == ChatDisposition::Muted {
+                self.persist_chat_mute(admitted.game_session_id).await;
+            }
             return refused;
         }
         let Ok(text) = ChatText::parse(&text) else {

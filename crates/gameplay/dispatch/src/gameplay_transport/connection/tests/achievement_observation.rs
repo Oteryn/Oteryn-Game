@@ -288,8 +288,8 @@ fn p11_account_observation_deduplicates_immediate_grants_and_replay() -> Result<
             assert_eq!(
                 texts,
                 [
-                    "Congratulations! You earned the achievement Here, Fishy Fishy!.",
-                    "Congratulations! You earned the achievement Skin-Deep."
+                    "Congratulations! You earned the achievement \"Here, Fishy Fishy!\".",
+                    "Congratulations! You earned the achievement \"Skin-Deep\"."
                 ]
             );
             assert_eq!(

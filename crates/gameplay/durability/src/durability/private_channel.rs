@@ -237,10 +237,10 @@ impl Write {
     /// The encrypted relay NOTIFY and the terminal receipt commit together. No text or
     /// ciphertext is retained; replay returns the receipt and never notifies again.
     pub async fn commit(
-        self,
+        &self,
         status: PremiumStatus<'_>,
         tx: Option<&mut Transaction<'_, Postgres>>,
-        sealed: Option<(String, String)>,
+        sealed: Option<&(String, String)>,
     ) -> Result<ChatIntentResult> {
         let premium = !matches!(status, PremiumStatus::NotCurrent);
         if let Some(tx) = tx {
@@ -248,10 +248,7 @@ impl Write {
                 return Err(DurabilityError::Unavailable);
             }
             let mut savepoint = tx.begin().await?;
-            match self
-                .execute(&mut savepoint, premium, sealed.as_ref(), None)
-                .await
-            {
+            match self.execute(&mut savepoint, premium, sealed, None).await {
                 Ok(reply) => {
                     savepoint.commit().await?;
                     Ok(reply)
@@ -265,34 +262,37 @@ impl Write {
             if matches!(status, PremiumStatus::NotActivated(_)) {
                 return Err(DurabilityError::Unavailable);
             }
+            let mut publication = (self, sealed);
             self.root
                 .try_issue_semantic_pass()?
-                .run(move |holder, deadline| {
-                    Box::pin(async move {
-                        let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                        let reply = self
-                            .execute(&mut tx, premium, sealed.as_ref(), None)
-                            .await?;
-                        commit_semantic_transaction(tx, deadline).await?;
-                        Ok(reply)
-                    })
-                })
+                .run_with_context(
+                    &mut publication,
+                    move |holder, deadline, (write, sealed)| {
+                        Box::pin(async move {
+                            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                            let reply = write.execute(&mut tx, premium, *sealed, None).await?;
+                            commit_semantic_transaction(tx, deadline).await?;
+                            Ok(reply)
+                        })
+                    },
+                )
                 .await
         }
     }
 
     /// A terminal admission/rate/readiness refusal is as replayable as a successful
     /// mutation. It cannot turn into a publication after the original reply was sent.
-    pub async fn refuse(self, refusal: ChatIntentResult) -> Result<ChatIntentResult> {
+    pub async fn refuse(&self, refusal: ChatIntentResult) -> Result<ChatIntentResult> {
         if refusal.disposition == ChatDisposition::Ok {
             return Err(DurabilityError::Unavailable);
         }
+        let mut write = self;
         self.root
             .try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
+            .run_with_context(&mut write, move |holder, deadline, write| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    let reply = self.execute(&mut tx, false, None, Some(refusal)).await?;
+                    let reply = write.execute(&mut tx, false, None, Some(refusal)).await?;
                     commit_semantic_transaction(tx, deadline).await?;
                     Ok(reply)
                 })

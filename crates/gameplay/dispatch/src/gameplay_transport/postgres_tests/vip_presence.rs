@@ -111,12 +111,17 @@ fn vip_presence_postgres_cross_node_login_logout_consent_and_privacy() -> TestRe
                     target.states.chat.install_relay(target_relay.clone());
                     let exercise = async {
                         assert!(!target.states.chat.knows(target_admitted.game_session_id));
-                        // The session-row transition has committed; publication uses the same
-                        // production lifecycle hook even though the target did not select CHAT.
+                        // Force reconciliation between the admission commit and its relay hint.
+                        owner.states.chat.vip.invalidate();
+                        let reconciled = observe(&owner, admitted, Status::Online).await?;
+                        assert!(!reconciled.entries[0].announce);
+                        // Publish through the production lifecycle hook even without target CHAT.
                         target.vip_presence_publish_target(target_character, true).await;
                         let login = observe(&owner, admitted, Status::Online).await?;
                         assert!(login.entries[0].announce);
                         assert_eq!(login.entries[0].confirmed_for_ms, wire::CONFIRMED_FOR_MS);
+                        target.vip_presence_publish_target(target_character, true).await;
+                        assert!(!observe(&owner, admitted, Status::Online).await?.entries[0].announce);
                         let online_rows = h.root.read_current_vip_presence(&authority, &h.node, fence).await?;
                         assert_eq!(online_rows[0].status, Status::Online);
 

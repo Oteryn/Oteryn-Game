@@ -33,6 +33,7 @@ impl ChatRuntime {
                                 sent_at_micros: line.sent_at_micros,
                             },
                         );
+                        entry.relay_wake.notify_one();
                     }
                 }
             }
@@ -64,6 +65,7 @@ impl ChatRuntime {
                 for entry in sessions.values_mut() {
                     if entry.character.as_ref() == Some(recipient.as_bytes()) {
                         entry.egress.push(private_line(name, &line.text));
+                        entry.relay_wake.notify_one();
                     }
                 }
             }

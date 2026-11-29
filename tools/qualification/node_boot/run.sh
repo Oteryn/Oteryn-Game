@@ -17,6 +17,8 @@ readonly ACCOUNT_ID=01934f10-7c00-7000-8000-000000000001
 readonly SECOND_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000002
 readonly PACKET_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000003
 readonly SECOND_PACKET_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000004
+readonly C16C_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000027
+readonly W10_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000026
 readonly G01_ACCOUNT=01934f10-7c00-7000-8000-000000000021
 readonly G17_ACCOUNT=01934f10-7c00-7000-8000-000000000020
 readonly EXIVA_ACCOUNT_ID=01934f10-7c00-7000-8000-00000000000e
@@ -46,9 +48,9 @@ readonly FRESH_KEY_ID=node-boot-fresh-key-1
 readonly RECOVERY_KEY_ID=node-boot-recovery-key-1
 readonly WORLD_ID=01934f10-7c02-7001-805b-3b1122334401
 readonly CHANNEL_ID=01934f10-7c03-7001-805b-3b1122334401
-readonly INTENT_OPERATIONS=(01934f10-7c04-7001-805b-3b1122334401 01934f10-7c04-7002-805b-3b1122334402 01934f10-7c04-7003-805b-3b1122334403 01934f10-7c04-7004-805b-3b1122334404 01934f10-7c04-7007-805b-3b1122334407 01934f10-7c04-7008-805b-3b1122334408 01934f10-7c04-7009-805b-3b1122334409 01934f10-7c04-700a-805b-3b112233440a 01934f10-7c04-700b-805b-3b112233440b 01934f10-7c04-700c-805b-3b112233440c 01934f10-7c04-700d-805b-3b112233440d 01934f10-7c04-700e-805b-3b112233440e 01934f10-7c04-700f-805b-3b112233440f 01934f10-7c04-7010-805b-3b1122334410 01934f10-7c04-7011-805b-3b1122334411 01934f10-7c04-7012-805b-3b1122334412 01934f10-7c04-7013-805b-3b1122334413 01934f10-7c04-7014-805b-3b1122334414 01934f10-7c04-7015-805b-3b1122334415 01934f10-7c04-7016-805b-3b1122334416 01934f10-7c04-7017-805b-3b1122334417 01934f10-7c04-7019-805b-3b1122334419 01934f10-7c04-701a-805b-3b112233441a 01934f10-7c04-701b-805b-3b112233441b 01934f10-7c04-701c-805b-3b112233441c 01934f10-7c04-701d-805b-3b112233441d 01934f10-7c04-701e-805b-3b112233441e 01934f10-7c04-701f-805b-3b112233441f 01934f10-7c04-7020-805b-3b1122334420 01934f10-7c04-7021-805b-3b1122334421 01934f10-7c04-7022-805b-3b1122334422 01934f10-7c04-7023-805b-3b1122334423 01934f10-7c04-7024-805b-3b1122334424 01934f10-7c04-7025-805b-3b1122334425)
+readonly INTENT_OPERATIONS=(01934f10-7c04-7001-805b-3b1122334401 01934f10-7c04-7002-805b-3b1122334402 01934f10-7c04-7003-805b-3b1122334403 01934f10-7c04-7004-805b-3b1122334404 01934f10-7c04-7007-805b-3b1122334407 01934f10-7c04-7008-805b-3b1122334408 01934f10-7c04-7009-805b-3b1122334409 01934f10-7c04-700a-805b-3b112233440a 01934f10-7c04-700b-805b-3b112233440b 01934f10-7c04-700c-805b-3b112233440c 01934f10-7c04-700d-805b-3b112233440d 01934f10-7c04-700e-805b-3b112233440e 01934f10-7c04-700f-805b-3b112233440f 01934f10-7c04-7010-805b-3b1122334410 01934f10-7c04-7011-805b-3b1122334411 01934f10-7c04-7012-805b-3b1122334412 01934f10-7c04-7013-805b-3b1122334413 01934f10-7c04-7014-805b-3b1122334414 01934f10-7c04-7015-805b-3b1122334415 01934f10-7c04-7016-805b-3b1122334416 01934f10-7c04-7017-805b-3b1122334417 01934f10-7c04-7019-805b-3b1122334419 01934f10-7c04-701a-805b-3b112233441a 01934f10-7c04-701b-805b-3b112233441b 01934f10-7c04-701c-805b-3b112233441c 01934f10-7c04-701d-805b-3b112233441d 01934f10-7c04-701e-805b-3b112233441e 01934f10-7c04-701f-805b-3b112233441f 01934f10-7c04-7020-805b-3b1122334420 01934f10-7c04-7021-805b-3b1122334421 01934f10-7c04-7022-805b-3b1122334422 01934f10-7c04-7023-805b-3b1122334423 01934f10-7c04-7024-805b-3b1122334424 01934f10-7c04-7025-805b-3b1122334425 01934f10-7c04-7026-805b-3b1122334426 01934f10-7c04-7027-805b-3b1122334427)
 # The v4 bootstrap intent explicitly binds name, sex and vocation.
-readonly INTENT_NAMES=("Qualification One" "Qualification Two" "Packet One" "Packet Two" "Party One" "Party Two" "Party Three" "Party Four" "Sweep One" "Sweep Two" "Light Caster" "Locate Caster" "Haste Caster" "Illusion Caster" "Summon Caster" "Aim Caster" "Challenge Knight" "Oressa Candidate" "Wheel Knight" "Augment Monk" "Party Caster" "Seasonal Bundle Buyer" "Locate Target" "Party Spell Peer" "Rune Caster" "Rune Refusal Target" "House Transfer Player" "Armored Rat Hunter" "Returner Reward Player" "House Control Player" "Temple Replay" "Starter Kit Replay" "Soul Full Caster" "Soul Client Caster")
+readonly INTENT_NAMES=("Qualification One" "Qualification Two" "Packet One" "Packet Two" "Party One" "Party Two" "Party Three" "Party Four" "Sweep One" "Sweep Two" "Light Caster" "Locate Caster" "Haste Caster" "Illusion Caster" "Summon Caster" "Aim Caster" "Challenge Knight" "Oressa Candidate" "Wheel Knight" "Augment Monk" "Party Caster" "Seasonal Bundle Buyer" "Locate Target" "Party Spell Peer" "Rune Caster" "Rune Refusal Target" "House Transfer Player" "Armored Rat Hunter" "Returner Reward Player" "House Control Player" "Temple Replay" "Starter Kit Replay" "Soul Full Caster" "Soul Client Caster" "Primal Knight" "Rat Caster")
 # Runtime build writers bind to the shipped training formula's content revision,
 # just as the S3-B seam does; progression is initialized from this interpretation.
 # The served readiness.content_revision is this same revision: the quest and Task Board
@@ -185,7 +187,7 @@ if [[ "$NODE_BOOT_SPELLS" == 1 ]]; then NODE_BOOT_WORLD=0; fi
 BOOTSTRAP_ACCOUNTS=("$ACCOUNT_ID" "$SECOND_ACCOUNT_ID")
 if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
   # Packet journeys may move, loot or kill their Characters before the required core runs.
-  BOOTSTRAP_ACCOUNTS+=("$PACKET_ACCOUNT_ID" "$SECOND_PACKET_ACCOUNT_ID" "${EXTRA_WORLD_ACCOUNTS[@]}" "$LIGHT_ACCOUNT_ID" "$EXIVA_ACCOUNT_ID" "$F5_C17A_ACCOUNT" "$F5_C17C_ACCOUNT" "$F5_C13_ACCOUNT" "$F5_C18A_ACCOUNT" "$F5_C17D_ACCOUNT" "$C11_UNASSIGNED_ACCOUNT" "$C11_KNIGHT_ACCOUNT" "$C12_MONK_ACCOUNT" "$S13_ACCOUNT" "$W19A_ACCOUNT" "$C05_TARGET_ACCOUNT" "$S13_PEER_ACCOUNT" "$C06_CASTER_ACCOUNT" "$C06_PEER_ACCOUNT" "$W18_ACCOUNT" "$C01_ACCOUNT" "$G17_ACCOUNT" "$G01_ACCOUNT" "$C20D_ACCOUNT" "$C19B_ACCOUNT" "$C10_FULL_ACCOUNT" "$C10_CLIENT_ACCOUNT")
+  BOOTSTRAP_ACCOUNTS+=("$PACKET_ACCOUNT_ID" "$SECOND_PACKET_ACCOUNT_ID" "${EXTRA_WORLD_ACCOUNTS[@]}" "$LIGHT_ACCOUNT_ID" "$EXIVA_ACCOUNT_ID" "$F5_C17A_ACCOUNT" "$F5_C17C_ACCOUNT" "$F5_C13_ACCOUNT" "$F5_C18A_ACCOUNT" "$F5_C17D_ACCOUNT" "$C11_UNASSIGNED_ACCOUNT" "$C11_KNIGHT_ACCOUNT" "$C12_MONK_ACCOUNT" "$S13_ACCOUNT" "$W19A_ACCOUNT" "$C05_TARGET_ACCOUNT" "$S13_PEER_ACCOUNT" "$C06_CASTER_ACCOUNT" "$C06_PEER_ACCOUNT" "$W18_ACCOUNT" "$C01_ACCOUNT" "$G17_ACCOUNT" "$G01_ACCOUNT" "$C20D_ACCOUNT" "$C19B_ACCOUNT" "$C10_FULL_ACCOUNT" "$C10_CLIENT_ACCOUNT" "$W10_ACCOUNT_ID" "$C16C_ACCOUNT_ID")
 fi
 readonly BOOTSTRAP_ACCOUNTS
 source "$GAME_SOURCE/tools/qualification/node_boot/activation_wait.sh"
@@ -371,6 +373,15 @@ PY_REUSED_GROUPS
       || ! sudo kill -0 "$NODE_PID" 2>/dev/null || ! sudo test -S "$BASE/run/control.sock"; then
       echo 'NODE_BOOT_RESULT=BLOCKED reason=kept_stack_not_running'; exit 2
     fi
+    if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
+      export NODE_BOOT_E2E_ONLY OTERYN_E2E_ROW_BATCH
+      premium_required="$(python3 "$GAME_SOURCE/tools/qualification/node_boot/row_selection.py")" ||
+        blocked kept_stack_row_selection_failed
+      if [[ "$premium_required" == 1 ]] &&
+        ! sudo grep -Fxq 'activation_id = "node-boot-fixture-premium"' "$BASE/node/node.toml"; then
+        echo 'NODE_BOOT_RESULT=BLOCKED reason=kept_stack_missing_premium_activation'; exit 2
+      fi
+    fi
     if [[ -n "${NODE_BOOT_PVP_GAME_PORT+x}" && "${kept_pvp_port:-0}" != "$PVP_GAME_PORT" ]]; then
       echo 'NODE_BOOT_RESULT=BLOCKED reason=kept_stack_mode_mismatch'; exit 2
     fi
@@ -382,7 +393,7 @@ fi
 # Seed only this run's extra synthetic accounts through the same portal binary
 # and disposable environment as the upstream harness and composition.py.
 seed_mp_accounts() {
-  python3 - "$WORK" "$PVP_WORLD_ID" "${PVP_ACCOUNT_IDS[@]}" "${EXTRA_WORLD_ACCOUNTS[@]}" "$LIGHT_ACCOUNT_ID" "$EXIVA_ACCOUNT_ID" "$F5_C17A_ACCOUNT" "$F5_C17C_ACCOUNT" "$F5_C13_ACCOUNT" "$F5_C18A_ACCOUNT" "$F5_C17D_ACCOUNT" "$C11_UNASSIGNED_ACCOUNT" "$C11_KNIGHT_ACCOUNT" "$C12_MONK_ACCOUNT" "$S13_ACCOUNT" "$W19A_ACCOUNT" "$C05_TARGET_ACCOUNT" "$S13_PEER_ACCOUNT" "$C06_CASTER_ACCOUNT" "$C06_PEER_ACCOUNT" "$W18_ACCOUNT" "$C01_ACCOUNT" "$G17_ACCOUNT" "$G01_ACCOUNT" "$C20D_ACCOUNT" "$C19B_ACCOUNT" "$C10_FULL_ACCOUNT" "$C10_CLIENT_ACCOUNT" <<'PY_MP_SEED'
+  python3 - "$WORK" "$PVP_WORLD_ID" "${PVP_ACCOUNT_IDS[@]}" "${EXTRA_WORLD_ACCOUNTS[@]}" "$LIGHT_ACCOUNT_ID" "$EXIVA_ACCOUNT_ID" "$F5_C17A_ACCOUNT" "$F5_C17C_ACCOUNT" "$F5_C13_ACCOUNT" "$F5_C18A_ACCOUNT" "$F5_C17D_ACCOUNT" "$C11_UNASSIGNED_ACCOUNT" "$C11_KNIGHT_ACCOUNT" "$C12_MONK_ACCOUNT" "$S13_ACCOUNT" "$W19A_ACCOUNT" "$C05_TARGET_ACCOUNT" "$S13_PEER_ACCOUNT" "$C06_CASTER_ACCOUNT" "$C06_PEER_ACCOUNT" "$W18_ACCOUNT" "$C01_ACCOUNT" "$G17_ACCOUNT" "$G01_ACCOUNT" "$C20D_ACCOUNT" "$C19B_ACCOUNT" "$C10_FULL_ACCOUNT" "$C10_CLIENT_ACCOUNT" "$W10_ACCOUNT_ID" "$C16C_ACCOUNT_ID" <<'PY_MP_SEED'
 import json
 from pathlib import Path
 import secrets
@@ -743,6 +754,17 @@ SQL
 secret_to() { # owner source destination
   install_owned "$1" -m 0600 "$2" "$3"
 }
+stage_chat_relay_keys() { # node secrets directory
+  { printf '1 0 '; openssl rand -base64 32; } |
+    secret_to "$SERVICE_UID" /dev/stdin "$1/chat-relay.keys"
+}
+if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
+  # The runtime login pins logging off on its relay connections (migration 0122).
+  psql_admin oteryn_node_boot <<'SQL'
+GRANT SET ON PARAMETER log_parameter_max_length, log_statement, log_min_duration_statement TO nb_runtime;
+SQL
+  stage_chat_relay_keys "$BASE/node/secrets"
+fi
 printf '%s\n' "$CONTROL_PASSWORD" > "$WORK/control-password"
 printf '%s\n' "$RUNTIME_PASSWORD" > "$WORK/runtime-password"
 secret_to root "$WORK/control-password" "$BASE/ops/pg-password"
@@ -854,14 +876,25 @@ start_x = 32369
 start_y = 32238
 start_floor = 7''')
 PY_WORLD
-    cat >> "$WORK/node.toml" <<'TOML'
-[premium_activation]
-activation_id = "node-boot-fixture-premium"
-switch_over_us = 1
+    cat >> "$WORK/node.toml" <<TOML
+[chat_relay]
+keys_file = "$BASE/node/secrets/chat-relay.keys"
 TOML
   fi
   if [[ "${NODE_BOOT_LIFECYCLE:-}" == game_platform || "${NODE_BOOT_LIFECYCLE:-}" == native_reference ]]; then
     game_platform_config "$WORK/node.toml"
+  fi
+  if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
+    local groups="${NODE_BOOT_E2E_ONLY:-}"
+    case ",${groups//[[:space:]]/}," in
+      ,,|*,rows,*|*,i07,*)
+        cat >> "$WORK/node.toml" <<'TOML'
+[premium_activation]
+activation_id = "node-boot-fixture-premium"
+switch_over_us = 1
+TOML
+        ;;
+    esac
   fi
   install_owned root -m 0644 "$WORK/node.toml" "$BASE/node/node.toml"
 }
@@ -1556,6 +1589,8 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
       "$F5_C17D_ACCOUNT"|"$C11_UNASSIGNED_ACCOUNT"|"$C11_KNIGHT_ACCOUNT") requested_vocation=Knight ;;
       "$C12_MONK_ACCOUNT") requested_vocation=Monk ;;
       "$C06_CASTER_ACCOUNT"|"$C10_FULL_ACCOUNT"|"$C10_CLIENT_ACCOUNT") requested_vocation=Sorcerer ;;
+      "$C16C_ACCOUNT_ID") requested_vocation=Sorcerer ;;
+      "$W10_ACCOUNT_ID") requested_vocation=Knight ;;
     esac
     if ! python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
       "$WORK" "$account" "$WORLD_ID" "$operation" "${INTERPRETATION[@]}" "$name" "$requested_vocation"; then
@@ -1636,14 +1671,19 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   fi
   # The bootstrap evidence ages past five seconds, so each admission fetches its own.
   sleep 6
-  local qualification=node_boot_seam_against_running_node
+  local qualification=qualification::node_boot_seam_against_running_node
+  local test_filter=(--ignored --exact --nocapture)
   local test_env=()
   if [[ "${NODE_BOOT_D150_LEGACY:-0}" == 1 ]]; then
     test_env+=("NODE_BOOT_D150_LEGACY=1")
   fi
   if [[ "$NODE_BOOT_SPELLS" == 1 ]]; then
-    qualification=node_boot_spells_against_running_node
+    qualification=qualification::node_boot_spells_against_running_node
     test_env=("RUST_MIN_STACK=${RUST_MIN_STACK:-16777216}")
+    if [[ "${NODE_BOOT_FORGE_FIXTURE_PROOF:-0}" == 1 ]]; then
+      qualification=lifted_tests_auto::qualification_forge_spawn::qualification_forge_spawn_first_appearance_carries_explicit_classification
+      test_filter=(--exact --nocapture)
+    fi
   fi
   if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
     test_env+=("NODE_BOOT_CAST_EVIDENCE_LOG=$node_log" "NODE_BOOT_WORLD_BUNDLE=$BASE/world/world.otbundle" "NODE_BOOT_WORLD_PIN=$BASE/world/world.json" "NODE_BOOT_MAP_REVISION=$MAP_REVISION" "RUST_MIN_STACK=${RUST_MIN_STACK:-67108864}")
@@ -1665,6 +1705,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     row_batch="$(node_boot_row_selection batch)"
     test_env+=("OTERYN_E2E_ROW_BATCH=$row_batch" "NODE_BOOT_G17_ACCOUNT=$G17_ACCOUNT" "NODE_BOOT_G01_ACCOUNT=$G01_ACCOUNT")
     test_env+=("NODE_BOOT_PACKET_ACCOUNT_ID=$PACKET_ACCOUNT_ID" "NODE_BOOT_PACKET_SECOND_ACCOUNT_ID=$SECOND_PACKET_ACCOUNT_ID" "NODE_BOOT_LIGHT_ACCOUNT_ID=$LIGHT_ACCOUNT_ID")
+    test_env+=("NODE_BOOT_W10_ACCOUNT_ID=$W10_ACCOUNT_ID" "NODE_BOOT_C16C_ACCOUNT_ID=$C16C_ACCOUNT_ID")
   fi
   if [[ "$NODE_BOOT_WORLD" == 1 && ${STATUS[pvp_character_bootstrap]:-} == PASS ]]; then
     # MP01's PvP rows run against the Open PvP World's own node and database.
@@ -1682,11 +1723,11 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   staged_manifest="${staged_manifest#OTERYN_NATIVE_GAMEPLAY_MANIFEST=}"
   local test_dir="$PWD"
   local test_command=(cargo +1.100.0 test --locked -p oteryn-game-server --lib "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}"
-    "qualification::$qualification" -- --ignored --exact --nocapture)
+    "$qualification" -- "${test_filter[@]}")
   if [[ -n "${NODE_BOOT_LIBTEST:-}" ]]; then
     # Cargo runs each test with its package directory as the working directory.
     test_dir="$GAME_SOURCE/apps/game-server"
-    test_command=("$NODE_BOOT_LIBTEST" "qualification::$qualification" --ignored --exact --nocapture)
+    test_command=("$NODE_BOOT_LIBTEST" "$qualification" "${test_filter[@]}")
   fi
   (
     cd "$test_dir"
@@ -1797,8 +1838,11 @@ pvp_world_ready() {
   install_owned root:root -d -m 0755 "$PVP_BASE" "$PVP_BASE/state" "$PVP_BASE/fence-parent" "$PVP_BASE/node"
   install_owned root:root -d -m 0700 "$PVP_BASE/ops"
   install_owned "$SERVICE_UID" -d -m 0700 "$PVP_BASE/fence-parent/fence" "$PVP_BASE/run"
+  install_owned "$SERVICE_UID" -d -m 0700 "$PVP_BASE/node/secrets"
+  stage_chat_relay_keys "$PVP_BASE/node/secrets"
   sed -e "s|^state_directory = .*|state_directory = \"$PVP_BASE/state\"|" \
     -e "s|^database = .*|database = \"$PVP_DATABASE\"|" \
+    -e "s|^keys_file = \"$BASE/node/secrets/chat-relay.keys\"$|keys_file = \"$PVP_BASE/node/secrets/chat-relay.keys\"|" \
     -e "s|^fence_directory = .*|fence_directory = \"$PVP_BASE/fence-parent/fence\"|" \
     "$WORK/ops.toml" > "$WORK/pvp-ops.toml"
   install_owned root -m 0600 "$WORK/pvp-ops.toml" "$PVP_BASE/ops/ops.toml"

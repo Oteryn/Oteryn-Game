@@ -147,10 +147,14 @@ uid=$(id -u 2>/dev/null) && [[ "$uid" =~ ^[0-9]+$ ]] || blocked uid_unavailable
 [[ $(stat -c %u / 2>/dev/null) == 0 ]] \
   || blocked need_escalated_sandbox
 
-export OTERYN_AUTO_START=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
+export OTERYN_AUTO_START=0
+build_jobs=${CARGO_BUILD_JOBS:-}
+dev_debug=${CARGO_PROFILE_DEV_DEBUG:-0}
+test_debug=${CARGO_PROFILE_TEST_DEBUG:-0}
 # shellcheck source=/dev/null
 source /workspace/oteryn-env/env.sh >/dev/null 2>&1 || blocked cloud_env_unavailable
-export OTERYN_AUTO_START=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
+export OTERYN_AUTO_START=0 CARGO_BUILD_JOBS="${build_jobs:-$CARGO_BUILD_JOBS}"
+export CARGO_PROFILE_DEV_DEBUG="$dev_debug" CARGO_PROFILE_TEST_DEBUG="$test_debug"
 RUNNER_TEMP="$(select_work_parent /tmp /var/tmp /dev/shm "${RUNNER_TEMP:-}" /workspace)" \
   || blocked work_dir_unavailable
 export RUNNER_TEMP

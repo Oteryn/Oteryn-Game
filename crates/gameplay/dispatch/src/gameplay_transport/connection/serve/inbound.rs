@@ -23,7 +23,7 @@ where
 {
     if matches!(
         next,
-        Next::Serene | Next::QuestLog | Next::Chat | Next::Combat | Next::Npc
+        Next::Serene | Next::QuestLog | Next::Chat | Next::ChatLines | Next::Combat | Next::Npc
     ) {
         crate::durability::DurabilityRoot::with_background_holder(
             authority.background_operation(receive_inner(stream, authority, session, next)),
@@ -93,6 +93,10 @@ where
         }
         Next::Chat => {
             refresh::chat(stream, authority, session).await?;
+            return Ok(None);
+        }
+        Next::ChatLines => {
+            refresh::chat_lines(stream, authority, session).await?;
             return Ok(None);
         }
         Next::Npc => {

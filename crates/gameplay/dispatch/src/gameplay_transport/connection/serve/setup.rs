@@ -422,9 +422,11 @@ async fn live<A: FreshAdmissionAuthority>(
         refresh.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         refresh
     });
-    // VIS-3: only a session with capability 6 looks for entities that changed without its own
-    // step.
-    let visibility_refresh = visibility.is_some().then(|| {
+    // VIS-3 and P22d share a cadence. A tracker-only client still receives settled kills.
+    let tracker_active = selected_capabilities.domain_selected(
+        oteryn_protocol_oteryn::cyclopedia_tracker::STATE_DOMAIN_CYCLOPEDIA_TRACKER,
+    );
+    let visibility_refresh = (visibility.is_some() || tracker_active).then(|| {
         let mut refresh = tokio::time::interval_at(
             tokio::time::Instant::now() + VISIBILITY_REFRESH,
             VISIBILITY_REFRESH,
@@ -534,6 +536,7 @@ async fn live<A: FreshAdmissionAuthority>(
         team_finder_view: Default::default(),
         market_revision: 1,
         cyclopedia_tracker_revision: 1,
+        pending_cyclopedia_trackers: [None, None],
         item_view,
         visibility,
         appearances,

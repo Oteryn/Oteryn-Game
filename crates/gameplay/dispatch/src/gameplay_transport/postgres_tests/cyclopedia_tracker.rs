@@ -337,17 +337,20 @@ fn scenario() -> TestResult {
         runtime
             .realize_native_qualification_spawn(channel_pin, RAT, OPEN_RAT)
             .map_err(debug)?;
-        let rat = {
+        let (rat_actor, rat) = {
             let creature = runtime
                 .visible_entities()
                 .creatures
                 .first()
                 .copied()
                 .expect("the rat is visible");
-            EntityRef {
-                identity: creature.actor.placement_identity(),
-                generation: creature.generation,
-            }
+            (
+                creature.actor,
+                EntityRef {
+                    identity: creature.actor.placement_identity(),
+                    generation: creature.generation,
+                },
+            )
         };
         let door_content =
             crate::world_runtime::ReferenceContentGeneration::from_content(room.door())
@@ -571,50 +574,65 @@ fn scenario() -> TestResult {
                 .await?;
         assert_eq!(rows, 1);
 
-        // P22d: a real rat kill settled by `drain_kill_rewards` while disconnected; the next
-        // connection's snapshot carries it and the visibility cadence pushes the refresh.
-        {
-            let runtime = owner.runtime.lock().await;
-            let now = owner.owner_now();
-            assert_eq!(
-                owner.states.attack.lock().await.set_target(
-                    &runtime,
-                    Some(&room),
-                    actor,
-                    session,
-                    now,
-                    Some(rat),
-                    1
-                ),
-                oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
-            );
-        }
-        let mut swings = 0;
-        loop {
-            owner.refresh_attack_weapon(actor, session).await;
-            owner.drain_auto_attacks().await;
-            if owner
-                .states
-                .attack
-                .lock()
-                .await
-                .kills()
-                .has_session(session)
-            {
-                break;
+        connect(&owner, &mut admitted, async |mut client| {
+            let (bestiary, _) = client.join().await?.ok_or("tracker snapshot before kill")?;
+            assert_eq!(keys(&bestiary), [(RAT, 0)]);
+            let (release, hold) = std::sync::mpsc::channel::<()>();
+            let (started, start) = tokio::sync::oneshot::channel();
+            let wall_deadline = tokio::task::spawn_blocking(move || {
+                let _ = started.send(());
+                let _ = hold.recv_timeout(PASS);
+            });
+            start.await?;
+            // Queue both publications before the next visibility tick, with real PostgreSQL I/O.
+            tokio::time::pause();
+            let settled = tokio::select! {
+                result = async {
+                    {
+                        let mut runtime = owner.runtime.lock().await;
+                        runtime.set_test_creature_health(rat_actor, 1).map_err(debug)?;
+                        assert_eq!(
+                            owner.states.attack.lock().await.set_target(
+                                &runtime, Some(&room), actor, session, owner.owner_now(), Some(rat), 1,
+                            ),
+                            oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok,
+                        );
+                    }
+                    owner.refresh_attack_weapon(actor, session).await;
+                    owner.drain_auto_attacks().await;
+                    assert!(owner.states.attack.lock().await.kills().has_session(session));
+                    while owner.drain_kill_rewards(session).await != DrainOutcome::Drained {
+                        tokio::task::yield_now().await;
+                    }
+                    TestResult::Ok(())
+                } => result,
+                _ = wall_deadline => Err("rat settlement did not drain before the visibility tick".into()),
+            };
+            tokio::time::resume();
+            drop(release);
+            settled?;
+
+            let mut removed = false;
+            loop {
+                let frame = read_frame(&mut client.stream).await?;
+                if client.delta(&frame)? {
+                    assert!(removed, "the exact rat leave must reach the client before its tracker update");
+                    let (revision, tracker) = client.next_delta().await?;
+                    assert_eq!(revision, 2);
+                    assert_eq!(keys(&tracker), [(RAT, 1)]);
+                    break;
+                }
+                let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+                if envelope.message_type() == MessageType::StateDelta {
+                    let delta = oteryn_protocol_oteryn::decode_state_delta(envelope.payload()).map_err(debug)?;
+                    if delta.domain_id == oteryn_protocol_oteryn::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY {
+                        let spatial = oteryn_protocol_oteryn::world_spatial_entities::decode_world_spatial_entities_delta(delta.payload).map_err(debug)?;
+                        removed |= spatial.leave.contains(&rat);
+                    }
+                }
             }
-            swings += 1;
-            assert!(swings < 64, "the held rat dies to auto-attack swings");
-            owner.clock_origin = owner
-                .clock_origin
-                .checked_sub(PASS)
-                .expect("a monotonic clock older than the passes");
-        }
-        let mut drains = 0;
-        while owner.drain_kill_rewards(session).await != DrainOutcome::Drained {
-            drains += 1;
-            assert!(drains < 8, "the queued kill settles");
-        }
+            Ok(client)
+        }).await?;
         let fence = owner
             .current_quest_fence(session)
             .await
@@ -630,9 +648,6 @@ fn scenario() -> TestResult {
             let (bestiary, bosstiary) = client.join().await?.ok_or("domain 98 snapshot")?;
             assert_eq!(keys(&bestiary), [(RAT, 1)]);
             assert!(bosstiary.entries.is_empty());
-            let (revision, refreshed) = client.next_delta().await?;
-            assert_eq!(revision, 2);
-            assert_eq!(refreshed, bestiary);
             // The credited kill admits a Bosstiary change.
             let tracked = client
                 .accepted(BOSSTIARY, &change(TrackerAction::Add, BOSS))
@@ -648,7 +663,7 @@ fn scenario() -> TestResult {
             };
             super::bosstiary_fixtures::settle(&owner, facts, &boss).await?;
             let (revision, refreshed) = client.next_delta().await?;
-            assert_eq!(revision, 3);
+            assert_eq!(revision, 2);
             assert!(refreshed.boss);
             assert_eq!(keys(&refreshed), [(BOSS, 2)]);
             Ok(client)

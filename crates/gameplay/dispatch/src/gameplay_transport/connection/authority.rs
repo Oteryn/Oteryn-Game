@@ -1320,6 +1320,14 @@ pub trait FreshAdmissionAuthority {
         async { ChatRoomSet::default() }
     }
 
+    /// A relay publication can wake its recipient before the next chat refresh.
+    fn chat_relay_wake(
+        &self,
+        _session: GameSessionId,
+    ) -> Option<std::sync::Arc<tokio::sync::Notify>> {
+        None
+    }
+
     /// CHAT-WIRE-1: one `CHAT_INTENT` (command 13) of the admitted actor.
     /// Older authority implementations may refuse the optional read-only console query.
     fn console_levels(

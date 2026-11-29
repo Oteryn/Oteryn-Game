@@ -62,3 +62,16 @@ pinned inputs. With the baked `[world_bundle]`, `[readiness]` in `node.toml`
 sets `map_revision` to the bundle digest and
 `required_gameplay_capabilities = [11, 18, 30]`, the bundle world's mandatory
 floor; the node refuses to boot a bundle world with `[]`.
+
+## World chat relay
+
+In the production `node.toml`, set `[chat_relay]` `keys_file` to the absolute
+path of the host-mounted World relay key ring. The file must be owned by the
+node user and readable only by that user. Use the same ring on every node of
+the World. Each line contains the key ID, activation time in microseconds, and
+a base64-encoded 32-byte key.
+
+The database administrator grants the runtime login `SET` on
+`log_parameter_max_length`, `log_statement`, and `log_min_duration_statement`
+as documented in migration 0122. The node uses its configured PostgreSQL
+endpoint and runtime login for the relay.

@@ -2,7 +2,7 @@
 
 use super::*;
 
-const PERIODIC_REFRESHES: u8 = 6;
+const REFRESH_TURNS: u8 = 7;
 
 pub(super) enum Next {
     Frame(std::io::Result<Vec<u8>>),
@@ -14,6 +14,7 @@ pub(super) enum Next {
     Serene,
     QuestLog,
     Chat,
+    ChatLines,
     Visibility,
     Combat,
     Chase,
@@ -34,6 +35,7 @@ impl Next {
             Self::Serene => "serene",
             Self::QuestLog => "quest_log",
             Self::Chat => "chat",
+            Self::ChatLines => "chat_lines",
             Self::Visibility => "visibility",
             Self::Combat => "combat",
             Self::Chase => "chase",
@@ -89,6 +91,17 @@ pub(super) async fn next<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAut
             match session.chat_refresh.as_mut() {
                 Some(refresh) => refresh.tick().await,
                 None => std::future::pending().await,
+            }
+        });
+        let mut chat_relay = std::pin::pin!(async {
+            if session
+                .selected_capabilities
+                .domain_selected(STATE_DOMAIN_CHAT)
+                && let Some(wake) = authority.chat_relay_wake(session.admitted.game_session_id)
+            {
+                wake.notified().await;
+            } else {
+                std::future::pending().await
             }
         });
         let mut visibility_tick = std::pin::pin!(async {
@@ -160,21 +173,31 @@ pub(super) async fn next<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAut
                 return std::task::Poll::Ready(Next::ServerMessage);
             }
             // A refresh (or its following input turn) may outlast the timer's period.
-            // Rotate only after selecting a refresh: every continuously ready timer gets
-            // a turn within six refresh selections, even when Serene is always overdue.
+            // Rotate after each refresh so a due timer or relay wake gets its turn
+            // even when another refresh continuously has work.
             // Probe/server-message priority and the one input turn remain above this ring.
-            for offset in 0..PERIODIC_REFRESHES {
-                let refresh = (session.next_periodic_refresh + offset) % PERIODIC_REFRESHES;
+            for offset in 0..REFRESH_TURNS {
+                let refresh = (session.next_periodic_refresh + offset) % REFRESH_TURNS;
                 let (next, ready) = match refresh {
-                    0 => (Next::Serene, serene_tick.as_mut().poll(context)),
-                    1 => (Next::QuestLog, quest_log_tick.as_mut().poll(context)),
-                    2 => (Next::Chat, chat_tick.as_mut().poll(context)),
-                    3 => (Next::Visibility, visibility_tick.as_mut().poll(context)),
-                    4 => (Next::Combat, combat_tick.as_mut().poll(context)),
-                    _ => (Next::Npc, npc_tick.as_mut().poll(context)),
+                    0 => (Next::Serene, serene_tick.as_mut().poll(context).is_ready()),
+                    1 => (
+                        Next::QuestLog,
+                        quest_log_tick.as_mut().poll(context).is_ready(),
+                    ),
+                    2 => (Next::Chat, chat_tick.as_mut().poll(context).is_ready()),
+                    3 => (
+                        Next::Visibility,
+                        visibility_tick.as_mut().poll(context).is_ready(),
+                    ),
+                    4 => (Next::Combat, combat_tick.as_mut().poll(context).is_ready()),
+                    5 => (Next::Npc, npc_tick.as_mut().poll(context).is_ready()),
+                    _ => (
+                        Next::ChatLines,
+                        chat_relay.as_mut().poll(context).is_ready(),
+                    ),
                 };
-                if ready.is_ready() {
-                    session.next_periodic_refresh = (refresh + 1) % PERIODIC_REFRESHES;
+                if ready {
+                    session.next_periodic_refresh = (refresh + 1) % REFRESH_TURNS;
                     return std::task::Poll::Ready(next);
                 }
             }
@@ -191,6 +214,7 @@ pub(super) async fn next<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAut
                 | Next::Serene
                 | Next::QuestLog
                 | Next::Chat
+                | Next::ChatLines
                 | Next::Visibility
                 | Next::Combat
                 | Next::Npc

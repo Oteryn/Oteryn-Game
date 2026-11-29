@@ -298,12 +298,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             _ => None,
         };
         let Some(spoken) = spoken else {
-            return Some((
-                self.chat_speak(actor, session, command_id, intent).await,
-                None,
-            ));
+            let result = self.chat_speak(actor, session, command_id, intent).await;
+            if result.disposition == ChatDisposition::Muted
+                && !self.persist_chat_mute(session).await
+            {
+                return None;
+            }
+            return Some((result, None));
         };
         if let Some(refused) = self.states.chat.pre_gate(session, intent, self.owner_now()) {
+            if refused.disposition == ChatDisposition::Muted
+                && !self.persist_chat_mute(session).await
+            {
+                return None;
+            }
             return Some((refused, None));
         }
         let index = (1..=self.spells.source_len())

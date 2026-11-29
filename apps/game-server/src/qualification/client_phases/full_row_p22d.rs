@@ -41,7 +41,13 @@ async fn call(
     client: &mut DevClientSession,
     command: u32,
     request: &tr::TrackerRequest,
-) -> TestResult<(CommandStatus, Option<tr::TrackerSnapshot>, Vec<u8>, u64)> {
+) -> TestResult<(
+    CommandStatus,
+    Option<tr::TrackerSnapshot>,
+    Vec<u8>,
+    u64,
+    u64,
+)> {
     let payload =
         tr::encode_request(request).ok_or("step=encode;observed=request-not-encodable")?;
     let reply = client
@@ -56,7 +62,13 @@ async fn call(
                 .ok_or("step=decode;observed=undecodable-tracker-snapshot")?,
         )
     };
-    Ok((reply.status, snapshot, reply.payload, reply.server_sequence))
+    Ok((
+        reply.status,
+        snapshot,
+        reply.payload,
+        reply.server_sequence,
+        reply.command_id,
+    ))
 }
 
 fn change(action: tr::TrackerAction, key: &str) -> tr::TrackerRequest {
@@ -70,7 +82,7 @@ async fn read(
     client: &mut DevClientSession,
     command: u32,
 ) -> TestResult<Option<tr::TrackerSnapshot>> {
-    let (status, list, _, _) = call(client, command, &tr::TrackerRequest::Read).await?;
+    let (status, list, _, _, _) = call(client, command, &tr::TrackerRequest::Read).await?;
     expect(status == CommandStatus::Accepted, "read", status)?;
     Ok(list)
 }
@@ -163,13 +175,26 @@ fn tracker_event(event: &SessionEvent) -> bool {
         if delta.value.domain_id == tr::STATE_DOMAIN_CYCLOPEDIA_TRACKER)
 }
 
-fn reject_tracker_pushes(client: &mut DevClientSession, phase: &str) -> TestResult {
-    let events = client.take_events();
+fn check_collateral(event: &SessionEvent, phase: &str) -> TestResult {
     expect(
-        !events.iter().any(tracker_event),
+        !matches!(
+            event,
+            SessionEvent::Inventory(_)
+                | SessionEvent::ContainerViews(_)
+                | SessionEvent::OpenContainer(_)
+        ),
         phase,
-        "unexpected tracker push",
+        event,
     )
+}
+
+fn reject_tracker_pushes(client: &mut DevClientSession, phase: &str) -> TestResult {
+    for event in client.take_events() {
+        expect(!tracker_event(&event), phase, "unexpected tracker push")?;
+        check_collateral(&event, phase)?;
+    }
+    let duplicates = client.session_mut().take_duplicate_outcomes();
+    expect(duplicates.is_empty(), phase, duplicates)
 }
 
 fn check_refresh_order(cast_sequence: u64, sequence: u64, already_seen: bool) -> TestResult {
@@ -197,13 +222,14 @@ async fn walk_path(
     world: &BundleWorld,
     path: Vec<StepDirection>,
 ) -> TestResult {
+    let center = tile(client.world_spatial().actor_position)?;
     let mut path = VecDeque::from(path);
     let mut detours = std::collections::BTreeSet::new();
     while let Some(direction) = path.pop_front() {
         let before = tile(client.world_spatial().actor_position)?;
         let expected =
             destination(world, before, direction).ok_or("step=route;observed=no-landing")?;
-        let mut outcome = client.step(direction).await?;
+        let outcome = client.step(direction).await?;
         if outcome.disposition == StepDisposition::Blocked {
             expect(
                 tile(client.world_spatial().actor_position)? == before,
@@ -228,6 +254,7 @@ async fn walk_path(
                 && detours.insert(expected)
                 && let Some(detour) = route_around_occupant(
                     before,
+                    center,
                     expected,
                     &path,
                     |at| !detours.contains(&at),
@@ -241,26 +268,10 @@ async fn walk_path(
                 path = detour.into();
                 continue;
             }
-            let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-            verdict::Harness::global().bounded_wait(deadline, "p22d-creature-step");
-            loop {
-                let position = client
-                    .world_entities()
-                    .and_then(|entities| entities.get(&blocker))
-                    .map(|entity| tile(entity.position))
-                    .transpose()?;
-                if position != Some(expected) {
-                    break;
-                }
-                expect(
-                    tokio::time::Instant::now() < deadline,
-                    "walk-blocker",
-                    blocker,
-                )?;
-                client.service_liveness(Duration::from_millis(100)).await?;
-                reject_tracker_pushes(client, "tracker-during-walk")?;
-            }
-            outcome = client.step(direction).await?;
+            return Err(format!(
+                "step=walk;observed=no-detour-around-{blocker:?};tile={expected:?}"
+            )
+            .into());
         }
         expect(
             outcome.disposition == StepDisposition::Moved
@@ -335,7 +346,12 @@ async fn prepare_hunter(
     selected(&client)?;
     let old = client.join_snapshot().game_session_id;
     let original = tile(client.world_spatial().actor_position)?;
-    request_fixture_control(uuid_text(old.as_bytes()), "--profile", "sorcerer".into()).await?;
+    request_fixture_control(
+        uuid_text(old.as_bytes()),
+        "--profile",
+        "p22d-sorcerer".to_owned(),
+    )
+    .await?;
     logout(&mut client).await?;
     drop(client);
     place_hunter(clients, world, original).await?;
@@ -360,6 +376,55 @@ async fn prepare_hunter(
     Ok(fresh)
 }
 
+fn comparable_inventory(
+    client: &DevClientSession,
+) -> TestResult<oteryn_protocol_oteryn::item_view::CharacterInventory> {
+    use oteryn_protocol_oteryn::item_view::ItemHandle;
+    let mut inventory = client
+        .inventory()
+        .cloned()
+        .ok_or("missing carried inventory")?;
+    // Handles are allocated within a session. Compare durable item IDs separately.
+    for item in inventory
+        .main_backpack
+        .iter_mut()
+        .chain(inventory.entries.iter_mut())
+        .chain(inventory.equipment.iter_mut().map(|slot| &mut slot.item))
+    {
+        item.handle = ItemHandle::MIN;
+    }
+    Ok(inventory)
+}
+
+// Include unopened nested containers, which have no client view to compare.
+async fn durable_carried_items(clients: &SeamClients<'_>) -> TestResult<Vec<String>> {
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let rows = sqlx::query_scalar(
+        "WITH roots AS (
+             SELECT item_instance_id, 9 AS slot FROM game_item_container_slots
+             WHERE character_id=encode($1,'hex')::uuid
+             UNION ALL
+             SELECT item_instance_id, slot FROM game_character_equipment_slots
+             WHERE character_id=encode($1,'hex')::uuid
+         )
+         SELECT jsonb_build_array(root.slot, to_jsonb(edge), to_jsonb(item))::text
+         FROM roots root
+         CROSS JOIN LATERAL game_item_loop_subtree_edges(root.item_instance_id) edge
+         JOIN game_item_instances item ON item.item_instance_id=edge.item_instance_id
+         ORDER BY root.slot, edge.item_instance_id, edge.parent_item_instance_id
+         LIMIT 502",
+    )
+    .bind(clients.characters[1].as_slice())
+    .fetch_all(&mut database)
+    .await?;
+    expect(
+        !rows.is_empty() && rows.len() < 502,
+        "durable-carried-items",
+        rows.len(),
+    )?;
+    Ok(rows)
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     let best = tr::COMMAND_TYPE_BESTIARY_TRACKER;
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
@@ -372,20 +437,30 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         ChannelId::decode(&clients.channel)?,
     )?;
     let mut client = prepare_hunter(clients, world).await?;
+    let initial_inventory = comparable_inventory(&client)?;
+    let initial_containers = client.session_mut().container_views().cloned();
+    let initial_carried = durable_carried_items(clients).await?;
     let initial = read(&mut client, best).await?;
     expect(
-        rat_count(initial.as_ref())?.is_none(),
+        initial
+            .as_ref()
+            .is_some_and(|list| !list.boss && list.entries.is_empty()),
         "tracker-pre-state",
         initial,
     )?;
-    let (status, list, before_payload, before_sequence) =
+    let (add_status, list, before_payload, before_sequence, before_command) =
         call(&mut client, best, &change(tr::TrackerAction::Add, RAT)).await?;
-    expect(status == CommandStatus::Accepted, "add", status)?;
+    expect(add_status == CommandStatus::Accepted, "add", add_status)?;
     let before = rat_count(list.as_ref())?;
     check_fresh_rat_count(before)?;
     verdict::Harness::global().progress("p22d-zero-count");
     let before = 0;
     let expected = 1;
+    let mut expected_tracker = list.ok_or("step=add;observed=missing-tracker")?;
+    let [tracked] = expected_tracker.entries.as_mut_slice() else {
+        return Err("step=add;observed=unexpected-tracked-creatures".into());
+    };
+    tracked.kill_count = expected;
 
     let modes = FightModes {
         chase: ChaseMode::Chase,
@@ -449,13 +524,24 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         .checked_sub(20)
         .ok_or("step=energy-strike;observed=missing-mana")?;
     reject_tracker_pushes(&mut client, "tracker-after-target-selection")?;
+    use oteryn_protocol_oteryn::world_spatial_entities::EntityDetail;
+    let own = full_row_c12::own_entity(&client)?;
+    let observed_target = client
+        .world_entities()
+        .and_then(|view| view.get(&target.entity))
+        .ok_or("step=target-before-cast;observed=rat-absent")?;
+    let (EntityDetail::Actor { health_percent, .. }
+    | EntityDetail::ActorWithIcons { health_percent, .. }) = observed_target.detail
+    else {
+        return Err("step=target-before-cast;observed=not-an-actor".into());
+    };
+    // Global Rat has 20 HP, so the wire health percent has an exact inverse.
     expect(
-        client
-            .world_entities()
-            .is_some_and(|view| view.get(&target.entity).is_some()),
-        "target-before-cast",
-        target.entity,
+        health_percent != 0 && health_percent.is_multiple_of(5),
+        "rat-health-before-cast",
+        health_percent,
     )?;
+    let expected_damage = u64::from(health_percent / 5);
     let cast = client
         .cast_spell(
             spell,
@@ -464,7 +550,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         )
         .await?;
     expect(
-        cast.disposition == oteryn_protocol_oteryn::actor_spell::SpellCastDisposition::Cast
+        cast.status == CommandStatus::Accepted
+            && cast.disposition == oteryn_protocol_oteryn::actor_spell::SpellCastDisposition::Cast
             && cast
                 .actor_vitals_delta
                 .as_ref()
@@ -476,8 +563,18 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(90);
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
     let mut refresh = None;
+    let mut cast_damage = None;
     while tokio::time::Instant::now() < deadline {
         for event in client.take_events() {
+            check_collateral(&event, "tracker-during-hunt")?;
+            let damage = full_row_c12::cast_damage_in(&event, own, target.entity);
+            if damage != 0 {
+                expect(
+                    cast_damage.replace(damage).is_none() && damage == expected_damage,
+                    "exact-energy-strike-damage",
+                    (expected_damage, damage),
+                )?;
+            }
             if let SessionEvent::WorldSpatialEntities(delta) = &event {
                 if let Some(live) = delta
                     .value
@@ -507,9 +604,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
                 .ok_or("step=live-refresh;observed=undecodable-domain")?;
             let count = rat_count(Some(&bestiary))?;
             expect(
-                count == Some(expected),
+                bestiary == expected_tracker,
                 "live-refresh-count",
-                (expected, count),
+                (&expected_tracker, count, &bestiary),
             )?;
             evidence(&format!(
                 "p22d live_tracker sequence={} revision={} before={before} after={expected}",
@@ -521,7 +618,17 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
                 delta.server_sequence,
                 refresh.is_some(),
             )?;
-            refresh = Some((delta.server_sequence, delta.value.payload));
+            let raw = client
+                .session_mut()
+                .raw_cyclopedia_tracker_delta()
+                .filter(|raw| raw.server_sequence == delta.server_sequence)
+                .ok_or("step=live-refresh;observed=missing-original-payload")?;
+            expect(
+                tr::decode_snapshot(&raw.payload).as_ref() == Some(&bestiary),
+                "wire-tracker-refresh",
+                delta.server_sequence,
+            )?;
+            refresh = Some((delta.server_sequence, raw.payload.clone()));
         }
         if let (Some(leave_sequence), Some((tracker_sequence, _))) = (target_left, &refresh) {
             let actor = match death_actor {
@@ -536,6 +643,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
                         deadline,
                     )
                     .await?;
+                    evidence(&format!(
+                        "p22d death target={:?} server_ts_ms={}",
+                        target.entity, receipt.committed_at_ms
+                    ));
                     death_actor = Some(receipt.actor);
                     receipt.actor
                 }
@@ -569,6 +680,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
             surviving_target.map(|entity| entity.detail),
         ),
     )?;
+    expect(
+        cast_damage == Some(expected_damage),
+        "exact-energy-strike-damage",
+        cast_damage,
+    )?;
+    evidence(&format!(
+        "p22d cast command={} sequence={} target={:?} damage={expected_damage} mana={mana}->{expected_mana}",
+        cast.command_id, cast.result_server_sequence, target.entity
+    ));
     let (after_sequence, after_payload) = refresh.ok_or("confirmed-kill-without-domain-98-push")?;
     let clear = client.session_mut().attack_target(None).await?;
     expect(
@@ -600,37 +720,57 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         "relog",
         "reused-session",
     )?;
+    expect(
+        comparable_inventory(&fresh)? == initial_inventory,
+        "relog-inventory",
+        "inventory changed during tracker journey",
+    )?;
+    expect(
+        fresh.session_mut().container_views() == initial_containers.as_ref(),
+        "relog-containers",
+        "container views changed during tracker journey",
+    )?;
+    expect(
+        durable_carried_items(clients).await? == initial_carried,
+        "relog-durable-carried-items",
+        "equipment or nested inventory changed during tracker journey",
+    )?;
     let relog_session = fresh.join_snapshot().game_session_id;
     let relog_sequence = fresh.last_server_sequence();
     let relog_payload = fresh
         .session_mut()
-        .gated_snapshot(tr::STATE_DOMAIN_CYCLOPEDIA_TRACKER)
+        .admission_snapshot(tr::STATE_DOMAIN_CYCLOPEDIA_TRACKER)
         .ok_or("step=relog;observed=missing-tracker-domain")?
         .payload
         .clone();
     let (relog_bestiary, _) = tr::decode_domain_snapshot(&relog_payload)
         .ok_or("step=relog;observed=malformed-tracker-domain")?;
     expect(
-        rat_count(Some(&relog_bestiary))? == Some(expected),
+        relog_bestiary == expected_tracker,
         "relog-join-kill-count",
         relog_bestiary,
     )?;
     let list = read(&mut fresh, best).await?;
     let after = rat_count(list.as_ref())?;
     expect(
-        after == Some(expected),
+        list.as_ref() == Some(&expected_tracker),
         "durable-kill-count",
-        (expected, after),
+        (expected, after, list),
     )?;
     verdict::Harness::global().progress("p22d-durable-count");
-    let (status, list, _, _) =
+    let (status, list, _, _, _) =
         call(&mut fresh, best, &change(tr::TrackerAction::Remove, RAT)).await?;
     expect(
-        status == CommandStatus::Accepted && rat_count(list.as_ref())?.is_none(),
+        status == CommandStatus::Accepted
+            && list
+                .as_ref()
+                .is_some_and(|list| !list.boss && list.entries.is_empty()),
         "remove",
         (status, list),
     )?;
     logout(&mut fresh).await?;
+    reject_tracker_pushes(&mut fresh, "tracker-through-fresh-logout")?;
+    let before_result = format!("{before_command}:{before_sequence}:{}", add_status as u32);
     let capture = std::path::PathBuf::from(required("P22D_CAPTURE_DIR")?);
     let binding = format!(
         "{}:{before_sequence}:{after_sequence}:{before}:{expected}:{}:{relog_sequence}",
@@ -639,7 +779,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     );
     for (name, bytes) in [
         ("before.bin", before_payload.as_slice()),
-        ("after.bin", after_payload.as_slice()),
+        ("before-result", before_result.as_bytes()),
+        ("after.bin", after_payload.as_ref()),
         ("relog.bin", relog_payload.as_slice()),
         ("binding", binding.as_bytes()),
     ] {
@@ -772,7 +913,8 @@ fn expect(ok: bool, step: &str, observed: impl std::fmt::Debug) -> TestResult {
 async fn logout(client: &mut DevClientSession) -> TestResult {
     let reply = client.session_mut().logout().await?;
     expect(
-        reply.result == Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted),
+        reply.status == CommandStatus::Accepted
+            && reply.result == Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted),
         "logout",
         reply.result,
     )

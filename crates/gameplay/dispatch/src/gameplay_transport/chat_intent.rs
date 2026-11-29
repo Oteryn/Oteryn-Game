@@ -7,7 +7,8 @@
 //! Channel that hears it; each connection drains its own queue into domain 12 deltas. Private and
 //! room lines pass the same limiter before any lock, then go out over the World relay
 //! (`super::chat_relay`), which hands every line it receives to [`ChatRuntime::deliver`]. Without
-//! a configured, listening relay they answer `CHAT_UNAVAILABLE`. Nothing here is durable.
+//! a configured, listening relay they answer `CHAT_UNAVAILABLE`. Spam offences and the mute
+//! deadline are written per Character. Chat lines are transient.
 
 mod cake_speech;
 mod item_actions;
@@ -39,7 +40,7 @@ use crate::domain::premium::PremiumGate;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use oteryn_protocol_oteryn::chat::ChatRoomSet;
 
-/// How often a connection drains the lines queued for its session.
+/// Chat state refresh and retry cadence. Relay delivery can wake a connection earlier.
 pub const CHAT_REFRESH: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// The result of an intent that changes nothing.
@@ -60,12 +61,14 @@ struct ChatSession {
     /// The session's CharacterId, the key of the private lines it receives; `None` receives none.
     character: Option<[u8; 16]>,
     limiter: ChatLimiter,
+    saved_mute_deadline: Option<u64>,
     /// The Character's level, read at admission, for a speaker without cast facts.
     level: u32,
     /// The rooms the session has open, and the set its client was last told.
     rooms: ChatRoomSet,
     rooms_shown: ChatRoomSet,
     egress: ChatEgress,
+    relay_wake: Arc<tokio::sync::Notify>,
     /// The NPC this session is in conversation with (NPC-TALK-1).
     engaged: Option<ExactActorRef>,
     /// When the session joined its NPC's customer queue: the newest customer has the highest
@@ -181,12 +184,23 @@ impl ChatRuntime {
     /// Admission, reconnect or transfer of `session` playing `character`: keeps its limiter (a
     /// mute survives a reconnect) and its open rooms, drops undelivered lines (a replacement
     /// snapshot drops lines, never replays).
+    #[cfg(test)]
     pub fn admit_as(
         &self,
         session: GameSessionId,
         name: &str,
         character: Option<[u8; 16]>,
         now: SemanticTimeMicros,
+    ) {
+        self.admit_limiter(session, name, character, ChatLimiter::new(now));
+    }
+
+    fn admit_limiter(
+        &self,
+        session: GameSessionId,
+        name: &str,
+        character: Option<[u8; 16]>,
+        limiter: ChatLimiter,
     ) {
         self.guild.forget(session);
         self.party.forget(session);
@@ -199,11 +213,13 @@ impl ChatRuntime {
                 mount_sounds: false,
                 name: name.to_owned(),
                 character,
-                limiter: ChatLimiter::new(now),
+                saved_mute_deadline: limiter.mute_deadline(),
+                limiter,
                 level: 1,
                 rooms: ChatRoomSet::default(),
                 rooms_shown: ChatRoomSet::default(),
                 egress: ChatEgress::new(),
+                relay_wake: Arc::new(tokio::sync::Notify::new()),
                 engaged: None,
                 joined: 0,
                 walked_away: Vec::new(),
@@ -304,6 +320,11 @@ impl ChatRuntime {
     /// has the room open. Nothing is written or logged.
     pub fn deliver(&self, line: &RelayLine) {
         self.deliver_relay(line);
+    }
+
+    pub(super) fn relay_wake(&self, session: GameSessionId) -> Option<Arc<tokio::sync::Notify>> {
+        let sessions = self.sessions.lock().ok()?;
+        Some(Arc::clone(&sessions.get(&session)?.relay_wake))
     }
 
     /// Installs the NPC talk of the Channel once; a second install is ignored.
@@ -723,15 +744,12 @@ impl ChatRuntime {
         session: GameSessionId,
         now: SemanticTimeMicros,
     ) -> Option<u32> {
-        let mut sessions = self.sessions.lock().ok()?;
-        let limiter = &mut sessions.get_mut(&session)?.limiter;
-        if !limiter.is_muted(now) {
-            return None;
-        }
-        match limiter.pre_gate(SpeechMode::Say, now) {
-            Err(ChatRefusal::Muted { seconds }) => Some(seconds),
-            _ => None,
-        }
+        self.sessions
+            .lock()
+            .ok()?
+            .get(&session)?
+            .limiter
+            .mute_wait_seconds(now)
     }
 
     /// Whether `session` is muted at `now`.
@@ -1081,6 +1099,74 @@ fn npc_answer(
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    /// Settles any new offence while the Character's lease is still held.
+    pub(super) async fn persist_chat_mute(&self, session: GameSessionId) -> bool {
+        let pending = self.states.chat.sessions.lock().ok().and_then(|sessions| {
+            let chat = sessions.get(&session)?;
+            let until = chat.limiter.mute_deadline()?;
+            (chat.saved_mute_deadline != Some(until))
+                .then(|| (until, chat.limiter.offence_times().collect::<Vec<_>>()))
+        });
+        let Some((until, offences)) = pending else {
+            return true;
+        };
+        let retry = super::AdmissionRetryBudget::for_command(self.root);
+        let saved = retry
+            .retry_command_guard(async || {
+                let store = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
+                    self.root.clone(),
+                );
+                let (current, _) = store.current_session_at(session).await?;
+                let Some(fence) = super::item_fence_of(current) else {
+                    return Ok(false);
+                };
+                self.root
+                    .chat_spam_mute(
+                        self.character,
+                        self.holder,
+                        fence,
+                        Some((until, offences.clone())),
+                    )
+                    .await
+                    .map(|state| state.is_some())
+            })
+            .await;
+        if !matches!(saved, Ok(true)) {
+            return false;
+        }
+        if let Ok(mut sessions) = self.states.chat.sessions.lock()
+            && let Some(chat) = sessions.get_mut(&session)
+            && chat.limiter.mute_deadline() == Some(until)
+        {
+            chat.saved_mute_deadline = Some(until);
+        }
+        true
+    }
+
+    async fn admit_chat_session(&self, session: GameSessionId) -> Option<()> {
+        let retry = super::AdmissionRetryBudget::for_foreground_command(self.root).ok()?;
+        let (name, fence, level) = self.chat_speaker_details(session, &retry).await.ok()?;
+        let (db_now, offences, until) = retry
+            .retry_command_guard(async || {
+                self.root
+                    .chat_spam_mute(self.character, self.holder, fence.item_fence(), None)
+                    .await
+            })
+            .await
+            .ok()??;
+        let now = self.owner_now();
+        let mut limiter = ChatLimiter::new(now);
+        limiter.restore_mute(now, db_now, offences, until);
+        self.states.chat.admit_limiter(
+            session,
+            &name,
+            Some(*fence.character_id.as_bytes()),
+            limiter,
+        );
+        self.states.chat.admit_level(session, level);
+        Some(())
+    }
+
     /// The speaker name, CharacterId and level of `session`'s Character from the durable root,
     /// read once per session. A Character without a progression row is level 1; a failed read
     /// leaves the session unadmitted, so its next open reads again.
@@ -1101,6 +1187,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         retry: &super::AdmissionRetryBudget<'_>,
     ) -> Result<(String, [u8; 16], u32), super::connection::AdmissionRefusal> {
+        let (name, fence, level) = self.chat_speaker_details(session, retry).await?;
+        Ok((name, *fence.character_id.as_bytes(), level))
+    }
+
+    async fn chat_speaker_details(
+        &self,
+        session: GameSessionId,
+        retry: &super::AdmissionRetryBudget<'_>,
+    ) -> Result<
+        (
+            String,
+            crate::durability::character_progression::CurrentCharacterGameplayFence,
+            u32,
+        ),
+        super::connection::AdmissionRefusal,
+    > {
         use super::connection::AdmissionRefusal;
         use crate::durability::DurabilityError;
         use crate::durability::character_authority::CharacterAuthorityError;
@@ -1123,7 +1225,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await?
             .ok_or(AdmissionRefusal::Rejected)?;
         let character_id = fence.character_id;
-        let character = *character_id.as_bytes();
         let name = retry
             .retry_unavailable(async || {
                 self.root
@@ -1152,25 +1253,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             })
             .await?
             .map_or(1, |progression| progression.level);
-        Ok((name.as_str().to_owned(), character, level))
+        Ok((name.as_str().to_owned(), fence, level))
     }
 
     /// Opens (or keeps) the chat state of `session` and answers its open rooms (the snapshot).
     pub(super) async fn chat_open(&self, session: GameSessionId) -> ChatRoomSet {
-        let name = if self.states.chat.knows(session) {
-            None
-        } else {
-            self.chat_speaker_name(session).await
-        };
-        // Without a readable name and level the session is not admitted: it neither speaks nor
-        // hears.
-        if let Some((name, character, level)) = name {
-            self.states
-                .chat
-                .admit_as(session, &name, Some(character), self.owner_now());
-            self.states.chat.admit_level(session, level);
-        } else if self.states.chat.knows(session) {
+        if self.states.chat.knows(session) {
             self.states.chat.refresh(session);
+        } else {
+            // A failed read leaves the session unadmitted. Its next open retries.
+            self.admit_chat_session(session).await;
         }
         self.states.chat.show_rooms(session)
     }

@@ -79,6 +79,10 @@ impl<S: SessionStream> Session<S> {
                     Some((_, revision)) => *revision = new_revision,
                     None => self.gated_revisions.push((domain_id, new_revision)),
                 }
+                if domain_id == cyclopedia_tracker::STATE_DOMAIN_CYCLOPEDIA_TRACKER {
+                    self.replay.cyclopedia_tracker_delta =
+                        Some(RawReplayDelta::from_wire(server_sequence, &delta));
+                }
                 Ok(SessionEvent::GatedSnapshotReplaced(applied(
                     server_sequence,
                     base_revision,

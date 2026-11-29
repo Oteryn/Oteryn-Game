@@ -379,6 +379,13 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         self.chat_open(session).await
     }
 
+    fn chat_relay_wake(
+        &self,
+        session: GameSessionId,
+    ) -> Option<std::sync::Arc<tokio::sync::Notify>> {
+        self.states.chat.relay_wake(session)
+    }
+
     async fn console_levels(
         &self,
         admitted: AdmittedSession,
