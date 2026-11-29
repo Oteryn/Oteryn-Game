@@ -106,16 +106,113 @@ async fn admit<'a>(
     .await?)
 }
 
+/// Committed starter custody on the W17 refusal character. The reference
+/// Newhaven capacity curve uses Tibia Formulae and the accepted 600 oz base.
+async fn capacity_baseline(
+    conn: &mut sqlx::PgConnection,
+    character: &[u8; 16],
+    custody: &[serde_json::Value],
+) -> TestResult<(
+    oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity,
+    u64,
+)> {
+    let (vocation, level): (String, i64) = sqlx::query_as(
+        "SELECT b.vocation, p.level FROM game_character_build_state b
+         JOIN game_character_progression_state p USING (character_id)
+         WHERE b.character_id=encode($1,'hex')::uuid",
+    )
+    .bind(character.as_slice())
+    .fetch_one(conn)
+    .await?;
+    let level = u64::try_from(level)?;
+    let maximum_oz = match (vocation.as_str(), level) {
+        (_, 0) => return Err("W17 capacity baseline needs a positive level".into()),
+        ("none", _) => 560 + 20 * level,
+        ("sorcerer" | "master_sorcerer" | "druid" | "elder_druid", _) | (_, 1..=7) => {
+            590 + 10 * level
+        }
+        ("knight" | "elite_knight" | "monk" | "exalted_monk", _) => 470 + 25 * level,
+        ("paladin" | "royal_paladin", _) => 510 + 20 * level,
+        _ => return Err(format!("W17 capacity baseline has no reference for {vocation}").into()),
+    };
+    // Committed Newhaven loadout definitions, in centi-ounces.
+    let carried = custody
+        .iter()
+        .try_fold(0_u64, |sum, item| -> TestResult<u64> {
+            let definition = item["definition"]
+                .as_str()
+                .ok_or("W17 capacity definition absent")?;
+            let id = definition
+                .strip_prefix("oteryn:item.tibia.i")
+                .ok_or("W17 capacity definition namespace")?;
+            let unit = match id {
+                "266" | "268" => 270,
+                "2854" | "3003" | "3559" => 1800,
+                "3031" => 10,
+                "3355" => 2200,
+                "3457" => 3500,
+                "3552" => 900,
+                "3561" => 2400,
+                "3578" => 520,
+                "21348" | "21350" | "3272" => 1500,
+                "3350" => 3100,
+                "3412" => 4000,
+                "3447" => 70,
+                "35562" | "50166" => 1700,
+                "21351" => 210,
+                "21400" => 1400,
+                "34017" => 500,
+                _ => {
+                    return Err(
+                        format!("W17 has no committed baseline weight for {definition}").into(),
+                    );
+                }
+            };
+            let quantity = item["quantity"]
+                .as_u64()
+                .ok_or("W17 capacity quantity absent")?;
+            Ok(sum
+                .checked_add(quantity.checked_mul(unit).ok_or("W17 weight overflow")?)
+                .ok_or("W17 weight total overflow")?)
+        })?;
+    let maximum = maximum_oz * 100;
+    let committed = oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity::from_carried(
+        maximum, carried,
+    )
+    .ok_or("W17 capacity is outside the wire range")?;
+    evidence(&format!(
+        "W17_CAPACITY_BASELINE capacity={} free={} carried={carried}",
+        committed.capacity, committed.free
+    ));
+    Ok((committed, carried))
+}
+
 async fn replay_session(
     server: &[u8],
     mut client: &[u8],
     live: Admission<'_>,
     actions: &[Intent],
     want: &ArenaPanel,
+    baseline: (
+        oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity,
+        u64,
+    ),
 ) -> TestResult {
     // The bootstrap carries a live credential. Leave it in memory and out of every artifact.
     read_frame(&mut client).await?;
     let rendered = harness_support::replay_production_path(server, client, live, async |session| {
+        if !session
+            .selected_capabilities()
+            .contains(&oteryn_protocol_oteryn::inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1)
+        {
+            return Err("W17 admission did not negotiate the capacity frame".into());
+        }
+        let mut capacity = harness_support::CapacityAssertions::new(
+            session.selected_capabilities(),
+            baseline.0,
+            baseline.1,
+            session.last_server_sequence() + 1,
+        )?;
         let mut panel = ArenaPanel {
             selected: session
                 .selected_capabilities()
@@ -134,7 +231,14 @@ async fn replay_session(
             }
         }
         harness_support::assert_replayed_logout(session).await?;
-        assert_no_custody_publications(session.take_events())?;
+        let events = session.take_events();
+        for event in &events {
+            if let SessionEvent::InventoryCapacity(delta) = event {
+                capacity.observe_capacity(delta.value, delta.server_sequence, &mut None)?;
+            }
+        }
+        capacity.require_admission_capacity()?;
+        assert_no_custody_publications(events)?;
         Ok(panel)
     })
     .await?;
@@ -337,6 +441,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     use sqlx::Connection;
     let mut conn = sqlx::PgConnection::connect(clients.url).await?;
     let custody_before = durable_custody(&mut conn, character).await?;
+    let capacity = capacity_baseline(&mut conn, character, &custody_before).await?;
     let inventory_before = client.inventory().ok_or("W17 missing inventory")?.clone();
     let status = action(&mut client, &mut panel, ArenaAction::Status, "status").await?;
     let initial = wire::decode_match_result(&status)
@@ -466,6 +571,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             Intent::Action(ArenaAction::Drome(DromeAction::Status)),
         ],
         &panel,
+        capacity,
     )
     .await?;
     server_wire.clear();
@@ -523,6 +629,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             Intent::Action(ArenaAction::Drome(DromeAction::Status)),
         ],
         &fresh_panel,
+        capacity,
     )
     .await?;
     evidence("W17_PRODUCTION_SESSION_REPLAY admission=live relog=live command_bytes=exact");

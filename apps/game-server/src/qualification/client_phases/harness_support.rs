@@ -328,6 +328,22 @@ impl CapacityAssertions {
         let Some(DeltaSidecar::InventoryCapacity(current)) = sidecar else {
             return Ok(());
         };
+        self.observe_capacity(current, sequence, expected_change)
+    }
+
+    pub(in crate::qualification) fn require_admission_capacity(&self) -> TestResult {
+        if self.fields.inventory_capacity && self.last.is_none() {
+            return Err("missing admission capacity frame".into());
+        }
+        Ok(())
+    }
+
+    pub(in crate::qualification) fn observe_capacity(
+        &mut self,
+        current: InventoryCapacity,
+        sequence: u64,
+        expected_change: &mut Option<CapacityChange>,
+    ) -> TestResult<()> {
         match self.last {
             None => {
                 if current != self.committed_at_admission || sequence != self.initial_sequence {
@@ -427,9 +443,7 @@ pub(in crate::qualification) async fn drain_through_logout(
                     {
                         return Err("logout was not accepted".into());
                     }
-                    if capacity.fields.inventory_capacity && capacity.last.is_none() {
-                        return Err("missing admission capacity frame before logout".into());
-                    }
+                    capacity.require_admission_capacity()?;
                     frames.push(frame);
                     return Ok(frames);
                 }

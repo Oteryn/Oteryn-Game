@@ -617,13 +617,25 @@ async fn first_inventory_publication(
     }
 }
 
+// Global documents the route but omits coordinates. The locations come from
+// Crystal 201189f8, data-global/lib/quests/svargrond_arena.lua:10–114.
 const ENTRANCE: (i32, i32, i32) = (32251, 31098, 6);
 const REWARD_ROOM: (i32, i32, i32) = (32222, 31080, 6);
+const PIT_CENTERS: [(i32, i32, i32); 10] = [
+    (32210, 31098, 7),
+    (32196, 31098, 7),
+    (32182, 31098, 7),
+    (32168, 31098, 7),
+    (32175, 31084, 7),
+    (32189, 31084, 7),
+    (32203, 31084, 7),
+    (32196, 31070, 7),
+    (32182, 31070, 7),
+    (32189, 31057, 7),
+];
 
 fn pit_position(pit: u8) -> (i32, i32, i32) {
-    let (x, y) =
-        oteryn_gameplay_durability::durability::arena_match::donor::CENTERS[usize::from(pit - 1)];
-    (x, y, 7)
+    PIT_CENTERS[usize::from(pit - 1)]
 }
 
 fn assert_position(client: &DevClientSession, expected: (i32, i32, i32)) -> TestResult {
