@@ -1224,6 +1224,25 @@ w19a_rows() {
   node_boot_row_selection w19a
 }
 
+row_capture_directory() {
+  local requested=$1
+  if [[ -z "$requested" ]]; then
+    mktemp -d "$WORK/row-captures.XXXXXX"
+    return
+  fi
+  local entry
+  if [[ ! -d "$requested" || -L "$requested" ]]; then
+    fail "row capture destination must be an empty directory" >&2
+    return 1
+  fi
+  entry="$(find "$requested" -mindepth 1 -maxdepth 1 -print -quit)" || return 1
+  if [[ -n "$entry" ]]; then
+    fail "row capture destination was already used" >&2
+    return 1
+  fi
+  printf '%s\n' "$requested"
+}
+
 stage() { # name prerequisite... -- function
   local name=$1; shift
   local prerequisites=()
@@ -1246,9 +1265,28 @@ stage() { # name prerequisite... -- function
   if [[ "$name" == seam_stages && ${STATUS[pvp_world_ready]:-} == PASS ]]; then
     start_runtime_diagnostics "${name}_pvp" "$WORK/pvp-node.log"
   fi
+  local groups=",${NODE_BOOT_E2E_ONLY:-}," row_capture_dir="" capture_started=""
+  groups=${groups//[[:space:]]/}
+  if [[ "$name" == seam_stages && "$NODE_BOOT_WORLD" == 1 ]] &&
+    [[ "$groups" == *,rows,* || "$groups" == ,, ]]; then
+    row_capture_dir="$(row_capture_directory "${E2E_ALL_CAPTURE_DIR:-}")" || return 1
+    capture_started=$(mktemp "$WORK/capture-start.XXXXXX")
+  fi
   set +e
-  ( set -Eeuo pipefail; source "$VARS"; "$@" ) 2>&1 | tee "$WORK/stage-$name.log"
-  local rc=${PIPESTATUS[0]}
+  (
+    set -Eeuo pipefail
+    source "$VARS"
+    if [[ -n "$row_capture_dir" ]]; then
+      export E2E_ALL_CAPTURE_DIR="$row_capture_dir"
+    fi
+    "$@"
+  ) 2>&1 | tee "$WORK/stage-$name.log" |
+    sed -uE -e 's/^(SEAM_EVIDENCE )e2e_all (scenario=[^ ]+\.client) status=(PASS|CAPTURED)( |$)/\1e2e_capture \2 status=CAPTURED\4/' \
+      -e 's/^(SEAM_EVIDENCE )e2e_all (scenario=[^ ]+\.client status=)/\1e2e_server \2/'
+  local -a stage_pipeline=("${PIPESTATUS[@]}")
+  local rc=${stage_pipeline[0]}
+  (( rc != 0 )) || rc=${stage_pipeline[1]}
+  (( rc != 0 )) || rc=${stage_pipeline[2]}
   stop_runtime_diagnostics
   pg_observability_dump "$name" "$rc"
   set -e
@@ -1256,6 +1294,11 @@ stage() { # name prerequisite... -- function
   echo "::endgroup::"
   if [[ $rc == 0 ]]; then
     STATUS[$name]=PASS
+    if [[ -n "$row_capture_dir" ]]; then
+      E2E_ALL_CAPTURE_DIR="$row_capture_dir" python3 "$GAME_SOURCE/tools/qualification/node_boot/client_replay.py" \
+        --started "$capture_started" "$WORK/stage-$name.log" | tee -a "$WORK/stage-$name.log" ||
+        STATUS[$name]="FAIL(row batch)"
+    fi
     # A FAIL row fails its stage even when the stage process exits 0, unless the row is
     # listed in known_fail_rows.txt (debt that every run prints).
     local known_fail="$GAME_SOURCE/tools/qualification/node_boot/known_fail_rows.txt" new_rows known_hit stale_rows
@@ -1264,22 +1307,9 @@ stage() { # name prerequisite... -- function
     stale_rows=$(stage_rows "$WORK/stage-$name.log" PASS | grep -xFf <(known_rows "$known_fail") | paste -sd, - || true)
     [[ -z $known_hit ]] || echo "NODE_BOOT_KNOWN_FAIL $name rows=$known_hit"
     [[ -z $stale_rows ]] || echo "NODE_BOOT_KNOWN_FAIL_STALE $name rows=$stale_rows"
-    if [[ -n $new_rows ]]; then
+    if [[ -n $new_rows && ${STATUS[$name]} == PASS ]]; then
       STATUS[$name]="FAIL(rows)"
-      # Keep the failing incarnation before later probes truncate the live log.
-      [[ -f "$failed_node_log" || ! -f "$node_log" ]] || cp "$node_log" "$failed_node_log"
       echo "NODE_BOOT_STAGE_FAILED $name rows=$new_rows"
-    fi
-    if [[ "$name" == seam_stages ]]; then
-      local row expected w19a
-      w19a="$(w19a_rows)"
-      for row in $w19a; do
-        case "$row" in W19a.full) expected=PASS ;; W19a.client) expected=CAPTURED ;; esac
-        if ! stage_rows "$WORK/stage-$name.log" "$expected" | grep -Fx "$row" >/dev/null; then
-          STATUS[$name]="FAIL(rows)"
-          echo "NODE_BOOT_STAGE_FAILED $name row=$row required_status=$expected"
-        fi
-      done
     fi
     if grep -q 'e2e_all scenario=.* status=FAIL' "$WORK/stage-$name.log"; then
       echo "--- session close events behind failed e2e rows"
@@ -1768,6 +1798,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   (
     cd "$test_dir"
     env "${NODE_GAMEPLAY_ENV[@]}" "${test_env[@]}" \
+      NODE_BOOT_ASSERTED_LOGOUT_LOG="${node_log:-}" \
       NODE_BOOT_SPELL_MANIFEST="$staged_manifest" \
       NODE_BOOT_CONTROL_SOCKET="$BASE/run/control.sock" \
       NODE_BOOT_ADDRESS="127.0.0.1:${NODE_BOOT_GAME_PORT:-17181}" \
