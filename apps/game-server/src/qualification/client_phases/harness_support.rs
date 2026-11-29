@@ -197,6 +197,47 @@ pub(super) fn route_occupant(
         .ok_or_else(|| "Blocked route tile has no visible occupant".into())
 }
 
+/// Send exactly one route command and enforce the planned landing before pacing.
+pub(super) async fn route_step(
+    client: &mut DevClientSession,
+    direction: super::StepDirection,
+    expected: super::TilePos,
+) -> TestResult<()> {
+    let before = client.world_spatial().actor_position;
+    let occupants = client
+        .world_entities()
+        .into_iter()
+        .flat_map(|view| view.iter())
+        .filter(|entity| super::tile(entity.position).ok() == Some(expected))
+        .map(|entity| entity.entity)
+        .collect::<Vec<_>>();
+    let step = client.step(direction).await?;
+    let after = client.world_spatial().actor_position;
+    if step.status != CommandStatus::Accepted || step.disposition != super::StepDisposition::Moved {
+        super::evidence(&format!(
+            "ROUTE_REFUSAL direction={direction:?} frame={step:?}"
+        ));
+        if step.disposition == super::StepDisposition::Blocked {
+            let occupant = route_occupant(before == after, occupants)?;
+            super::evidence(&format!("ROUTE_BLOCKED occupant={occupant:?}"));
+        }
+        return Err(format!(
+            "route step refused: from={before:?} expected={expected:?} reply={step:?}"
+        )
+        .into());
+    }
+    if step.world_spatial_delta.is_none() || super::tile(after)? != expected {
+        return Err(format!("route step diverged: from={before:?} expected={expected:?} actual={after:?} reply={step:?}").into());
+    }
+    super::verdict::Harness::global().progress("walk");
+    if step.step_wait_ms != 0 {
+        client
+            .service_liveness(Duration::from_millis(u64::from(step.step_wait_ms)))
+            .await?;
+    }
+    Ok(())
+}
+
 /// A publication the row explicitly permits once in the logout tail.
 // Row migrations are separate from the shared harness lane.
 #[allow(dead_code)]
@@ -233,8 +274,25 @@ impl CapacityChange {
             )
             .into());
         }
+        Self::from_accepted_result(
+            result.status,
+            command_id,
+            envelope.server_sequence(),
+            weight_delta,
+        )
+    }
+
+    pub(in crate::qualification) fn from_accepted_result(
+        status: CommandStatus,
+        command_id: u64,
+        after_sequence: u64,
+        weight_delta: i64,
+    ) -> TestResult<Self> {
+        if status != CommandStatus::Accepted || command_id == 0 || after_sequence == 0 {
+            return Err("capacity change requires an accepted sequenced command".into());
+        }
         Ok(Self {
-            after_sequence: envelope.server_sequence(),
+            after_sequence,
             weight_delta,
             command_id: Some(command_id),
         })
@@ -311,6 +369,15 @@ impl CapacityAssertions {
         let Some(DeltaSidecar::InventoryCapacity(current)) = sidecar else {
             return Ok(());
         };
+        self.observe_capacity(current, sequence, expected_change)
+    }
+
+    pub(in crate::qualification) fn observe_capacity(
+        &mut self,
+        current: InventoryCapacity,
+        sequence: u64,
+        expected_change: &mut Option<CapacityChange>,
+    ) -> TestResult<()> {
         match self.last {
             None => {
                 if current != self.committed_at_admission || sequence != self.initial_sequence {
@@ -501,6 +568,32 @@ pub(in crate::qualification) struct DamageKey {
     pub server_sequence: u64,
 }
 
+/// A committed automatic swing is identified by its command-local ordinal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct SwingKey {
+    pub target: EntityRef,
+    pub command_id: u64,
+    pub ordinal: u64,
+}
+
+pub(in crate::qualification) trait DamageCorrelation:
+    PartialEq + std::fmt::Debug
+{
+    fn valid(&self) -> bool;
+}
+
+impl DamageCorrelation for DamageKey {
+    fn valid(&self) -> bool {
+        self.command_id != 0 && self.server_sequence != 0
+    }
+}
+
+impl DamageCorrelation for SwingKey {
+    fn valid(&self) -> bool {
+        self.command_id != 0
+    }
+}
+
 /// Exact integer HP values as reported by the authoritative source.
 #[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -512,21 +605,21 @@ pub(in crate::qualification) enum DamageValue {
 /// One record decoded from the server hit/HP log or committed readback by the caller.
 #[allow(dead_code)]
 #[derive(Clone, Copy, Debug)]
-pub(in crate::qualification) struct ServerDamageEvidence {
-    pub key: DamageKey,
+pub(in crate::qualification) struct ServerDamageEvidence<K = DamageKey> {
+    pub key: K,
     pub value: DamageValue,
 }
 
 /// Require exactly one matching authoritative record. Pass the assertion's correlation
 /// separately from evidence decoded from the server source.
 #[allow(dead_code)]
-pub(in crate::qualification) fn server_damage_oracle(
-    key: DamageKey,
+pub(in crate::qualification) fn server_damage_oracle<K: DamageCorrelation>(
+    key: K,
     asserted: DamageValue,
-    evidence: &[ServerDamageEvidence],
+    evidence: &[ServerDamageEvidence<K>],
 ) -> TestResult<()> {
-    if key.command_id == 0 || key.server_sequence == 0 {
-        return Err("damage evidence requires a nonzero command ID and sequence".into());
+    if !key.valid() {
+        return Err("invalid authoritative damage correlation".into());
     }
     let mut matching = evidence.iter().filter(|record| record.key == key);
     let record = matching

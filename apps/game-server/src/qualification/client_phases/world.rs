@@ -350,6 +350,7 @@ pub(crate) const TOWN: TilePos = TilePos {
 };
 
 struct QualificationWorld {
+    item_index: std::sync::Arc<oteryn_gameplay_content::content::item_ref::ItemDefinitionIndex>,
     world_id: WorldId,
     channel_id: ChannelId,
     bundle: BundleWorld,
@@ -448,6 +449,10 @@ fn boot_world(
     let bundle = crate::node::serve::boot_bundle_world(checked, world, channel, Some(native))
         .map_err(|error| format!("production world loader: {error:?}"))?;
     Ok(QualificationWorld {
+        item_index: native
+            .item_index()
+            .ok_or("qualification Item index missing")?
+            .clone(),
         world_id: world,
         channel_id: channel,
         bundle,

@@ -272,29 +272,7 @@ async fn walk_rat_route(
     for &direction in path {
         let from = tile(client.world_spatial().actor_position)?;
         let expected = destination(world, from, direction).ok_or("Rat route landing missing")?;
-        let step = client.step(direction).await?;
-        if step.disposition != StepDisposition::Moved {
-            evidence(&format!(
-                "N07C_STEP_REFUSAL direction={direction:?} frame={step:?}"
-            ));
-            return Err(format!("Rat approach refused its first step attempt: {step:?}").into());
-        }
-        let actual = tile(client.world_spatial().actor_position)?;
-        if step.disposition != StepDisposition::Moved
-            || step.world_spatial_delta.is_none()
-            || actual != expected
-        {
-            return Err(format!(
-                "Rat route step refused or diverged direction={direction:?} from={from:?} expected={expected:?} actual={actual:?} disposition={:?}",
-                step.disposition
-            ).into());
-        }
-        verdict::Harness::global().progress("walk");
-        if step.step_wait_ms != 0 {
-            client
-                .service_liveness(Duration::from_millis(u64::from(step.step_wait_ms)))
-                .await?;
-        }
+        harness_support::route_step(client, direction, expected).await?;
         if observe(client)? {
             return Ok(None);
         }
@@ -866,7 +844,8 @@ fn check_committed_swings(
     let hex = |bytes: &[u8]| -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() };
     let log = std::fs::read_to_string(required("NODE_BOOT_GAMEPLAY_LOG")?)?;
     let mut hp = 20u32;
-    let mut expected = Vec::new();
+    use harness_support::{DamageValue, ServerDamageEvidence, SwingKey};
+    let mut committed = Vec::new();
     for command_id in commands {
         let prefix = format!(
             "session={} command_id={command_id} creature={} generation={} ordinal=",
@@ -896,7 +875,14 @@ fn check_committed_swings(
             last_ordinal = Some(ordinal);
             hp = after;
             if before > after {
-                expected.push(before - after);
+                committed.push(ServerDamageEvidence {
+                    key: SwingKey {
+                        target,
+                        command_id,
+                        ordinal,
+                    },
+                    value: DamageValue::Hit(u64::from(before - after)),
+                });
             }
             evidence(&format!("N07C_SWING_ORACLE {prefix}{line}"));
         }
@@ -908,11 +894,18 @@ fn check_committed_swings(
             _ => None,
         })
         .collect();
-    if hp != 0 || expected != actual {
+    if hp != 0 || committed.len() != actual.len() {
         return Err(format!(
-            "N07c committed swing oracle mismatch hp={hp} expected={expected:?} actual={actual:?}"
+            "N07c committed swing oracle mismatch hp={hp} committed={committed:?} actual={actual:?}"
         )
         .into());
+    }
+    for (record, amount) in committed.iter().zip(actual) {
+        harness_support::server_damage_oracle(
+            record.key,
+            DamageValue::Hit(u64::from(amount)),
+            &committed,
+        )?;
     }
     Ok(())
 }
@@ -947,7 +940,7 @@ async fn collect_corpse_gold(
             destination: ItemMoveDestination::MainBackpack,
         })
         .await?;
-    if result.outcome != ItemMoveOutcome::Moved {
+    if result.status != CommandStatus::Accepted || result.outcome != ItemMoveOutcome::Moved {
         return Err(format!("Rat gold transfer refused: {result:?}").into());
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
@@ -1149,6 +1142,80 @@ fn n07c_definition_weight(key: &str) -> TestResult<i64> {
     )
 }
 
+// Domain 9 publishes definition references, not durable instance UUIDs. Compare
+// exact UUID custody across relog and separately compare every visible slot to it.
+type CustodyItem = (i16, String, String, String, String, i64);
+
+async fn read_custody(
+    database: &mut sqlx::PgConnection,
+    character: &[u8],
+) -> TestResult<Vec<CustodyItem>> {
+    Ok(sqlx::query_as(
+        "WITH bag AS (
+             SELECT item_instance_id, world_id FROM game_item_container_slots
+             WHERE character_id=encode($1,'hex')::uuid
+         ), custody AS (
+             SELECT 9::smallint AS slot, 0::numeric AS ordinal, item_instance_id, world_id FROM bag
+             UNION ALL
+             SELECT slot, 0::numeric, item_instance_id, world_id
+               FROM game_character_equipment_slots WHERE character_id=encode($1,'hex')::uuid
+             UNION ALL
+             SELECT 0::smallint, e.placement_ordinal, e.item_instance_id, e.world_id
+               FROM game_item_container_entries e JOIN bag b
+                 ON b.item_instance_id=e.parent_item_instance_id AND b.world_id=e.world_id
+         )
+         SELECT c.slot, c.ordinal::text, i.item_instance_id::text, i.definition_production_key,
+                i.definition_revision_ref, i.quantity::bigint
+           FROM custody c JOIN game_item_instances i USING (item_instance_id, world_id)
+          WHERE i.lifecycle=1
+          ORDER BY c.slot, c.ordinal DESC, i.item_instance_id",
+    )
+    .bind(character)
+    .fetch_all(database)
+    .await?)
+}
+
+fn assert_custody(
+    custody: &[CustodyItem],
+    inventory: &CharacterInventory,
+    index: &oteryn_gameplay_content::content::item_ref::ItemDefinitionIndex,
+) -> TestResult {
+    use oteryn_protocol_oteryn::item_view::durable_slot;
+
+    let mut visible = Vec::new();
+    for item in &inventory.entries {
+        visible.push((0, item.item_definition_ref, i64::from(item.count.get())));
+    }
+    if let Some(item) = inventory.main_backpack {
+        visible.push((9, item.item_definition_ref, i64::from(item.count.get())));
+    }
+    for entry in &inventory.equipment {
+        let slot = durable_slot(entry.slot).ok_or("N07c unknown equipment slot")?;
+        visible.push((
+            i16::from(slot),
+            entry.item.item_definition_ref,
+            i64::from(entry.item.count.get()),
+        ));
+    }
+    visible.sort_by_key(|entry| entry.0);
+    let stored = custody
+        .iter()
+        .map(|(slot, _, id, key, revision, count)| {
+            let reference = index
+                .definition_ref("Item", key, revision)
+                .ok_or_else(|| format!("N07c unknown committed item {id} {key} {revision}"))?;
+            Ok((*slot, reference, *count))
+        })
+        .collect::<TestResult<Vec<_>>>()?;
+    if visible != stored {
+        return Err(format!(
+            "N07c inventory custody mismatch: wire={visible:?} PostgreSQL={custody:?}"
+        )
+        .into());
+    }
+    Ok(())
+}
+
 struct RatCapacity {
     maximum: u32,
     initial_weight: i64,
@@ -1197,33 +1264,34 @@ impl RatCapacity {
     }
 
     fn check(&self, client: &mut DevClientSession, pickup: Option<(u64, u64, u64)>) -> TestResult {
-        let session = client.session_mut();
-        let frames = session.capacity_frames();
+        use harness_support::{CapacityAssertions, CapacityChange};
+        use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
+
+        let carried = u64::try_from(self.initial_weight)?;
+        let baseline = InventoryCapacity::from_carried(u64::from(self.maximum), carried)
+            .ok_or("N07c capacity baseline out of range")?;
+        let mut assertions =
+            CapacityAssertions::new(client.selected_capabilities(), baseline, carried, 1)?;
+        let mut change = pickup
+            .map(|(command, sequence, gold)| {
+                let weight = i64::try_from(gold)? * n07c_item_weight(3031)?;
+                CapacityChange::from_accepted_result(
+                    CommandStatus::Accepted,
+                    command,
+                    sequence,
+                    weight,
+                )
+            })
+            .transpose()?;
+        let frames = client.session_mut().capacity_frames();
         if frames.len() != 1 + usize::from(pickup.is_some()) {
             return Err(format!("N07c unexpected capacity frames: {frames:?}").into());
         }
-        for (index, frame) in frames.iter().enumerate() {
-            let (cause, weight) = match (index, pickup) {
-                (1, Some((command, after, gold))) if frame.server_sequence > after => (
-                    Some((command, after)),
-                    self.initial_weight + i64::try_from(gold)? * n07c_item_weight(3031)?,
-                ),
-                (0, _) => (None, self.initial_weight),
-                _ => {
-                    return Err(format!(
-                        "N07c capacity frame precedes the pickup result: {frame:?}"
-                    )
-                    .into());
-                }
-            };
-            let expected = (i64::from(self.maximum) - weight).max(0);
-            if frame.value.capacity != self.maximum || i64::from(frame.value.free) != expected {
-                return Err(format!("N07c capacity mismatch expected_max={} expected_free={expected} cause={cause:?} frame={frame:?}", self.maximum).into());
-            }
-            evidence(&format!(
-                "N07C_CAPACITY sequence={} maximum={} free={expected} cause={cause:?}",
-                frame.server_sequence, self.maximum
-            ));
+        for frame in frames {
+            assertions.observe_capacity(frame.value, frame.server_sequence, &mut change)?;
+        }
+        if change.is_some() {
+            return Err("N07c pickup capacity change was never published".into());
         }
         Ok(())
     }
@@ -1240,41 +1308,6 @@ async fn await_capacity(client: &mut DevClientSession) -> TestResult {
             .service_liveness(remaining.min(Duration::from_millis(100)))
             .await?;
     }
-    Ok(())
-}
-
-async fn logout(client: &mut DevClientSession, database: &mut sqlx::PgConnection) -> TestResult {
-    let reply = client.session_mut().logout().await?;
-    if reply.status != CommandStatus::Accepted
-        || reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err(format!("Rat capture logout refused: {reply:?}").into());
-    }
-    let session = client.join_snapshot().game_session_id;
-    if !client.session_mut().take_duplicate_outcomes().is_empty() {
-        return Err("N07c duplicate result through logout".into());
-    }
-    let released: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions
-         WHERE game_session_id=encode($1,'hex')::uuid AND session_state=3
-           AND current_transport_ref IS NULL)",
-    )
-    .bind(session.as_bytes().as_slice())
-    .fetch_one(database)
-    .await?;
-    if !released {
-        return Err(format!(
-            "N07c release missing at Accepted logout: session={session:?} reply={reply:?}"
-        )
-        .into());
-    }
-    client.session_mut().drain_through_logout(reply).await?;
-    evidence(&format!(
-        "N07C_LOGOUT_CLOSE session={} command_id={} server_sequence={} release=committed tls=close_notify",
-        uuid_text(session.as_bytes()),
-        reply.command_id,
-        reply.result_server_sequence
-    ));
     Ok(())
 }
 
@@ -1420,12 +1453,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
-    let world = load_world(
+    let generation = load_world_generation(
         bytes,
         &pin,
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
+    let world = &generation.bundle;
     let mut database = <sqlx::PgConnection as sqlx::Connection>::connect(clients.url).await?;
     let mut client = connect_world(clients, 0x35).await?;
     let capacity = RatCapacity::read(&mut database, &clients.characters[1]).await?;
@@ -1595,7 +1629,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     .await
     .map_err(|_| "Rat combat did not release the observed PvE logout lock")??;
     verify_no_aggressor(&client, &aggressors)?;
-    logout(&mut client, &mut database).await?;
+    let custody = read_custody(&mut database, &clients.characters[1]).await?;
+    assert_custody(&custody, &inventory_before, &generation.item_index)?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     capacity.check(&mut client, Some((pickup_command, pickup_sequence, gold)))?;
     drain_rat_tail(&mut client, &mut aggressors, &inventory_before, &corpse)?;
     if client.inventory() != Some(&inventory_before) {
@@ -1619,6 +1655,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     await_capacity(&mut fresh).await?;
     relog_capacity.check(&mut fresh, None)?;
     let durable_xp = experience(&mut fresh).await?;
+    let relog_custody = read_custody(&mut database, &clients.characters[1]).await?;
+    if relog_custody != custody {
+        return Err(format!("N07c PostgreSQL custody changed across relog: before={custody:?} after={relog_custody:?}").into());
+    }
+    assert_custody(
+        &relog_custody,
+        fresh.inventory().ok_or("N07c fresh inventory missing")?,
+        &generation.item_index,
+    )?;
+
     if fresh.join_snapshot().game_session_id == combat_session
         || fresh.world_spatial().actor_position != saved_position
         || durable_xp != expected_xp
@@ -1629,7 +1675,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         )
         .into());
     }
-    logout(&mut fresh, &mut database).await?;
+    harness_support::asserted_logout(&mut fresh, clients.url).await?;
     relog_capacity.check(&mut fresh, None)?;
     for event in fresh.take_events() {
         if matches!(
