@@ -951,7 +951,10 @@ async fn replay_dialogue(record: ReplayRecord) -> TestResult {
                                 oteryn_protocol_oteryn::world_spatial::decode_step_intent_profile(
                                     &[8, direction],
                                     true,
-                                )?;
+                                )
+                                .map_err(|error| {
+                                    format!("G34 invalid replay direction: {error:?}")
+                                })?;
                             let outcome = session.step(direction).await?;
                             if outcome.status != CommandStatus::Accepted
                                 || outcome.disposition != StepDisposition::Moved
