@@ -56,7 +56,7 @@ pub fn chances(callback: &Callback) -> Option<RangeInclusive<u8>> {
         || !encounter.players.is_empty()
         || encounter.room_min != position
         || encounter.room_max != position
-        || encounter.minimum_level != 25
+        || encounter.minimum_level != 1
         || encounter.phase.is_some()
         || !encounter
             .timing
