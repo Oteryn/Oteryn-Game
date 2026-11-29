@@ -144,16 +144,16 @@ async fn logout_and_check(
 fn check_queued_frames(
     client: &mut DevClientSession,
     step: &str,
-    mut allow_level_capacity: bool,
-) -> TestResult {
+    allow_capacity: bool,
+) -> TestResult<bool> {
+    let mut saw_capacity = false;
     let duplicates = client.take_duplicate_outcomes();
     if !duplicates.is_empty() {
         return Err(format!("P12a {step} duplicate command replies: {duplicates:?}").into());
     }
     for event in client.take_events() {
-        if matches!(event, SessionEvent::InventoryCapacity(_))
-            && std::mem::take(&mut allow_level_capacity)
-        {
+        if allow_capacity && !saw_capacity && matches!(event, SessionEvent::InventoryCapacity(_)) {
+            saw_capacity = true;
             continue;
         }
         if matches!(
@@ -174,7 +174,23 @@ fn check_queued_frames(
             .into());
         }
     }
-    Ok(())
+    Ok(saw_capacity)
+}
+
+pub(super) async fn observe_opening_capacity(client: &mut DevClientSession) -> TestResult {
+    // Carrying capacity is first published by the visibility loop, after the
+    // admission snapshot. Establish it before sending any title command.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    verdict::Harness::global().bounded_wait(deadline, "opening-capacity");
+    loop {
+        if check_queued_frames(client, "opening capacity", true)? {
+            return Ok(());
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("P12a opening capacity was not published before title commands".into());
+        }
+        client.service_liveness(Duration::from_millis(250)).await?;
+    }
 }
 
 fn inert_refusal(
@@ -195,6 +211,7 @@ pub(super) async fn prepare_level_fixture(
     fresh_tag: u8,
 ) -> TestResult<DevClientSession> {
     let mut preparation = connect_world(clients, preparation_tag).await?;
+    observe_opening_capacity(&mut preparation).await?;
     let preparation_session = preparation.join_snapshot().game_session_id;
     request_fixture_control_at(
         "NODE_BOOT_CONTROL_SOCKET",
@@ -206,7 +223,8 @@ pub(super) async fn prepare_level_fixture(
     // The level gain can publish a new carrying capacity before fixture logout.
     logout_and_check(&mut preparation, "level fixture", true).await?;
     drop(preparation);
-    let client = connect_world(clients, fresh_tag).await?;
+    let mut client = connect_world(clients, fresh_tag).await?;
+    observe_opening_capacity(&mut client).await?;
     if client.join_snapshot().game_session_id == preparation_session {
         return Err("P12a preparation reused the old session".into());
     }
@@ -396,6 +414,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if fresh.join_snapshot().game_session_id == initial_session {
         return Err("step 6 fresh admission reused prior game session".into());
     }
+    observe_opening_capacity(&mut fresh).await?;
     let durable = query(&mut fresh).await?;
     if expiry_refusal.is_some() && durable != selected {
         return Err(format!(

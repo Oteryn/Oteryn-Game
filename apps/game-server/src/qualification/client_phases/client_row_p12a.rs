@@ -202,6 +202,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     full_row_p12a::logout_once(&mut client, "durability").await?;
     drop(client);
     let mut fresh = connect_world(clients, 0x31).await?;
+    full_row_p12a::observe_opening_capacity(&mut fresh).await?;
     let after_session = *fresh.join_snapshot().game_session_id.as_bytes();
     if after_session == session || durable_titles(&mut database, character).await? != durable {
         return Err("P12a relog did not preserve the original selection and earned rows".into());
