@@ -1252,7 +1252,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
         return Err("I17c dropped filler did not reduce committed carried weight".into());
     }
     client.expected_capacity = after_drop_capacity;
-    client.await_capacity("filler-drop").await?;
+    evidence(&format!(
+        "I17C_CAPACITY_EXPECTED stage=filler-drop capacity={} free={}",
+        after_drop_capacity.capacity, after_drop_capacity.free
+    ));
     let remaining_fillers = after_drop
         .entries
         .iter()
@@ -1385,6 +1388,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
 
     baseline = inventory(&client)?;
     let mut fresh = relog(&mut client, clients).await?;
+    require_capacity(client.expected_capacity, fresh.expected_capacity)?;
     check_step_frames(
         &mut client,
         &baseline,
