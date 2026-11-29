@@ -314,6 +314,24 @@ impl<S: SessionStream> Session<S> {
         self.service_idle(duration, true).await
     }
 
+    /// Observe an orderly TLS shutdown after the accepted logout. Rustls returns
+    /// a zero-byte read on close_notify and UnexpectedEof on a bare transport close.
+    #[cfg(feature = "test-support")]
+    pub async fn drain_through_logout(&mut self, outcome: LogoutOutcome) -> Result<(), SessionError> {
+        if !self.unusable
+            || outcome.status != CommandStatus::Accepted
+            || outcome.result != Some(logout::LogoutResult::Accepted)
+            || outcome.result_server_sequence != self.last_server_sequence()
+        {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "expected the accepted logout receipt").into());
+        }
+        let mut first = [0_u8; 1];
+        if bounded(self.deadline, "logout close_notify", self.stream.read(&mut first)).await? != 0 {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "trailing gameplay bytes after accepted logout").into());
+        }
+        Ok(())
+    }
+
     async fn service_idle(
         &mut self,
         duration: Duration,

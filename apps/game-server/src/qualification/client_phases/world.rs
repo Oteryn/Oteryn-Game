@@ -4,6 +4,8 @@ use crate::map::boot::BundleWorld;
 use crate::map::overlay::TilePos;
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
+#[path = "harness_support.rs"]
+pub(super) mod harness_support;
 
 #[path = "full_e2ef3.rs"]
 mod full_e2ef3;
