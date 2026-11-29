@@ -449,7 +449,9 @@ pub(super) async fn key_journey(
     let result = client.world_context_use(&payload).await?;
     let disposition = decode_use_result(&result.payload);
     if result.status != CommandStatus::Accepted || disposition != Ok(UseDisposition::Committed) {
-        return Err(format!("M06 key USE-WITH server_sequence={} status={:?} disposition={disposition:?} payload={:x?}",
+        let refusal = oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(&result.payload)
+            .map(|(body, detail)| (decode_use_result(body), detail));
+        return Err(format!("M06 key USE-WITH server_sequence={} status={:?} disposition={disposition:?} refusal={refusal:?} payload={:x?}",
             result.server_sequence, result.status, result.payload).into());
     }
     wait_for_pose(&mut client, world, LOCK, closed, (OPEN, 1)).await?;

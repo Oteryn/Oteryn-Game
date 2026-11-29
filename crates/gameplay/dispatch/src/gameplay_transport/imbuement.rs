@@ -32,7 +32,9 @@ use oteryn_gameplay_items::imbuement::{
 };
 use oteryn_protocol_oteryn::imbuement as wire;
 use oteryn_protocol_oteryn::world_map::MapDefinition;
-use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent, encode_item_use_intent};
+use oteryn_protocol_oteryn::world_object::{
+    MapUseTarget, UseDisposition, UseIntent, encode_item_use_intent,
+};
 use sha2::{Digest, Sha256};
 use wire::{ImbuementAction, ImbuementResult};
 #[path = "imbuement_unlocks.rs"]
@@ -308,8 +310,8 @@ fn shrine_in_reach(
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    /// Production USE-with adapter. `None` means this is not an imbuement source and lets the
-    /// next existing item-on-item owner inspect it. A retained receipt is reconciled first.
+    /// Production item-on-item USE adapter. Match the wire target before probing a receipt,
+    /// then reconcile a retained receipt before requiring either handle to still resolve.
     pub(super) async fn use_imbuement_item_impl(
         &self,
         actor: ExactActorRef,
@@ -318,6 +320,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         source: Option<ItemKey>,
         target: Option<ItemKey>,
     ) -> Option<UseOutcome> {
+        if !matches!(intent.use_with_map_item, Some(MapUseTarget::Item(_))) {
+            return None;
+        }
         let outcome = |disposition| UseOutcome {
             disposition,
             ..UseOutcome::rejected()

@@ -56,6 +56,13 @@ fn authored_door_action(x: u16, y: u16, floor: i8, appearance: u16) -> TestResul
 }
 
 pub(super) fn scenario(source: Option<(u16, u16, i8, u16, u16)>) -> TestResult {
+    key_scenario(source, false)
+}
+
+pub(super) fn key_scenario(
+    source: Option<(u16, u16, i8, u16, u16)>,
+    check_holder_contention: bool,
+) -> TestResult {
     run(async |admin| {
         let (door_x, door_y, door_floor, door_appearance, key_action) =
             source.unwrap_or((6, 0, -7, 1628, 4321));
@@ -452,6 +459,49 @@ pub(super) fn scenario(source: Option<(u16, u16, i8, u16, u16)>) -> TestResult {
         };
         assert_eq!(appearance()?, door_appearance);
         let payload = encode_item_use_intent(&intent(station.clone())).map_err(debug)?;
+        if check_holder_contention {
+            use crate::gameplay_transport::{connection::UseCommand, item_view::ItemKey};
+            use std::{future::Future, task::Poll};
+
+            let holder = harness.root.try_issue_semantic_pass().map_err(debug)?;
+            let command = UseCommand {
+                game_session_id: admitted.game_session_id,
+                command_id: 1,
+                item_fence: Some(fence),
+            };
+            let key = ItemKey::Instance(id(71));
+            let probe = owner
+                .use_imbuement_item(deps.actor, command, intent(station.clone()), Some(key), None)
+                .await;
+            assert!(
+                probe.is_none(),
+                "imbuement must leave a base-map door to the key owner: {probe:?}"
+            );
+            {
+                let mut opening =
+                    std::pin::pin!(owner.use_key_on_door(deps.actor, command, key, station));
+                std::future::poll_fn(|cx| {
+                    assert!(
+                        opening.as_mut().poll(cx).is_pending(),
+                        "the key owner must wait for the busy inventory holder"
+                    );
+                    Poll::Ready(())
+                })
+                .await;
+                assert_eq!(map.facts().doors().revision(placement_key), 0);
+                drop(holder);
+                let result = opening.await.ok_or("the key owner lost the opening")?;
+                assert_eq!(result.disposition, UseDisposition::Committed);
+                assert_eq!(map.facts().doors().revision(placement_key), 1);
+                assert!(map.enterable(station_pos));
+                assert_eq!(appearance()?, door_appearance + 2);
+            }
+            eprintln!("POSTGRES_CASE_COMPLETED m06_key_holder_contention");
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         let (next, result, _) =
             super::item_craft_fixtures::exchange(&owner, admitted, 1, &payload, reference(wrong_key))
                 .await?;

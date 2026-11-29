@@ -14,16 +14,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         key: ItemKey,
         target: &oteryn_protocol_oteryn::world_object::WorldObjectTarget,
     ) -> Option<UseOutcome> {
+        use crate::durability::{DurabilityError, item_use::ItemUseError};
+
         let map = self.bundle_map()?;
         let ItemKey::Instance(instance) = key else {
             return None;
         };
         let permit = self.spell_lane_permit().await?;
         let fence = command.item_fence?;
-        let inventory = self
-            .root
-            .read_item_use_inventory(self.character, self.holder, fence)
+        let inventory = AdmissionRetryBudget::for_command(self.root)
+            .retry_unavailable(async || {
+                match self
+                    .root
+                    .read_item_use_inventory(self.character, self.holder, fence)
+                    .await
+                {
+                    Err(ItemUseError::Unavailable(DurabilityError::RootUnavailable)) => {
+                        operator_event(&format!(
+                            "event=key_inventory_holder_busy command_id={}",
+                            command.command_id,
+                        ));
+                        Err(AdmissionRefusal::Unavailable)
+                    }
+                    result => Ok(result),
+                }
+            })
             .await
+            .ok()?
             .ok()?;
         let action = inventory.key_action(instance)?;
         let observes_door = self.quest_catalogue.as_ref()
