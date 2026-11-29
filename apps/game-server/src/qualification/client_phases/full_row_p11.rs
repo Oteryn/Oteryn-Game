@@ -510,6 +510,7 @@ async fn clear_corridor(client: &mut DevClientSession, clients: &SeamClients<'_>
         let mut corpse_handle = None;
         let mut removed = false;
         let deadline = tokio::time::Instant::now() + TARGET_DEADLINE;
+        verdict::Harness::global().bounded_wait(deadline, "p11-corridor-damage");
         let mut damaged = false;
         let mut last_health = 100;
         let mut lowest_health = last_health;
@@ -557,7 +558,8 @@ async fn clear_corridor(client: &mut DevClientSession, clients: &SeamClients<'_>
                             damaged |= health_percent < 100;
                             if health_percent < lowest_health {
                                 lowest_health = health_percent;
-                                verdict::Harness::global().progress("p11-corridor-damage");
+                                verdict::Harness::global()
+                                    .bounded_wait(deadline, "p11-corridor-damage");
                             }
                             last_health = health_percent;
                             evidence(&format!(
@@ -581,6 +583,7 @@ async fn clear_corridor(client: &mut DevClientSession, clients: &SeamClients<'_>
             }
             if let Some(handle) = corpse_handle.filter(|_| loot_report.ends_with('.')) {
                 assert_corridor_loot(client, handle, &item_index, &loot_report).await?;
+                verdict::Harness::global().progress("p11-corridor-corpse");
                 evidence(&format!(
                     "P11_COMBAT killed={:?} corpse_at={last:?}",
                     target.entity
