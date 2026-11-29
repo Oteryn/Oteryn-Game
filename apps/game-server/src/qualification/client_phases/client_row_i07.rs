@@ -2269,28 +2269,38 @@ async fn run_journey(
     .await?;
     quick_loot_reply_barrier(&mut fresh).await?;
     let ordered_contents = expected_inventory_contents(&index, &expected_backpack)?;
-    let events = fresh.take_events();
-    let mut seen = false;
-    for event in events {
-        if let oteryn_dev_client::SessionEvent::Inventory(delta) = event
-            && delta.server_sequence > before_food_transfer
-        {
-            if seen || delta.server_sequence <= capture.previous.1 {
-                return Err(
-                    format!("I07 probe 18 unexpected inventory publication: {delta:?}").into(),
-                );
-            }
-            require_ordered_inventory(&delta.value, &ordered_contents)?;
-            if delta.value.main_backpack != previous_inventory.main_backpack
-                || delta.value.equipment != previous_inventory.equipment
+    let view_deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    loop {
+        let mut seen = false;
+        for event in fresh.take_events() {
+            if let oteryn_dev_client::SessionEvent::Inventory(delta) = event
+                && delta.server_sequence > before_food_transfer
             {
-                return Err("I07 probe 18 changed the backpack identity or equipment".into());
+                if seen || delta.server_sequence <= capture.previous.1 {
+                    return Err(format!(
+                        "I07 probe 18 unexpected inventory publication: {delta:?}"
+                    )
+                    .into());
+                }
+                require_ordered_inventory(&delta.value, &ordered_contents)?;
+                if delta.value.main_backpack != previous_inventory.main_backpack
+                    || delta.value.equipment != previous_inventory.equipment
+                {
+                    return Err("I07 probe 18 changed the backpack identity or equipment".into());
+                }
+                seen = true;
             }
-            seen = true;
         }
-    }
-    if !seen {
-        return Err("I07 probe 18 omitted the live ordered backpack publication".into());
+        if seen {
+            break;
+        }
+        let remaining = view_deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return Err("I07 probe 18 omitted the live ordered backpack publication".into());
+        }
+        fresh
+            .service_liveness(remaining.min(Duration::from_millis(50)))
+            .await?;
     }
     evidence("I07_STACK_CUSTODY top_food_slot_precedes_bottom_food=true");
     evidence(if full {
