@@ -521,6 +521,10 @@ pub enum AdmissionRefusal {
     Rejected,
     /// The owning authority could not decide; nothing was admitted.
     Unavailable,
+    /// Fresh admission exhausted its wait for the single PostgreSQL holder.
+    PostgresHolderUnavailable {
+        waited: std::time::Duration,
+    },
     /// Refused with an N8 admission refusal code (ARCH-LOGIN-FIRST-PACKETS-V1 §1.2); nothing
     /// was admitted. The client receives the code in one `ProtocolError` before the close.
     Classified(FoundationProtocolError),
@@ -530,6 +534,18 @@ pub enum AdmissionRefusal {
     /// Sent as `RECOVERY_CAPABILITY_REQUIRED` (1118, CP D1187); no claim is released and no
     /// recovery grant is consumed.
     RecoveryCapabilityRequired,
+}
+
+impl AdmissionRefusal {
+    pub(super) fn protocol_error(self) -> Option<FoundationProtocolError> {
+        match self {
+            Self::Classified(error) => Some(error),
+            Self::PostgresHolderUnavailable { .. } => {
+                Some(FoundationProtocolError::AdmissionRootUnavailable)
+            }
+            _ => None,
+        }
+    }
 }
 
 /// N8: the one pre-admission refusal frame is written and flushed within this bound, or dropped.
@@ -567,7 +583,10 @@ pub(super) fn report_admission_refusal(refusal: AdmissionRefusal) {
             )
         }
         AdmissionRefusal::Unavailable => ("unavailable", None),
-        AdmissionRefusal::Classified(error) => ("classified", Some(error)),
+        AdmissionRefusal::Classified(_) => ("classified", refusal.protocol_error()),
+        AdmissionRefusal::PostgresHolderUnavailable { .. } => {
+            ("unavailable", refusal.protocol_error())
+        }
         AdmissionRefusal::Queued(_) => ("queued", None),
         AdmissionRefusal::RecoveryCapabilityRequired => ("recovery_capability", None),
     };
@@ -987,7 +1006,7 @@ where
         Ok(admitted) => admitted,
         Err(refusal) => {
             report_admission_refusal(refusal);
-            if let AdmissionRefusal::Classified(error) = refusal {
+            if let Some(error) = refusal.protocol_error() {
                 // N8: exactly one ProtocolError at generation 0, then close. A slow or
                 // failed peer write changes nothing: the refusal already stands.
                 let _ = tokio::time::timeout(
