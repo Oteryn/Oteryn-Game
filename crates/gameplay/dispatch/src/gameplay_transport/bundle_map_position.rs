@@ -48,7 +48,12 @@ impl BundleMapPosition<'_> {
                     content_generation: self.content_generation,
                     reset_epoch,
                 };
-                view.update_with_training_statues(items, &source, self.at, training_statues)
+                let update =
+                    view.update_with_training_statues(items, &source, self.at, training_statues)?;
+                if update.is_some() {
+                    items.remember_map_corpses(|item| ground.corpse_tile(item).is_some());
+                }
+                Ok(update)
             }
             None => {
                 let source = world_map::MapViewSource {
@@ -57,7 +62,9 @@ impl BundleMapPosition<'_> {
                     content_generation: self.content_generation,
                     reset_epoch,
                 };
-                view.update(items, &source, self.at)
+                let update = view.update(items, &source, self.at)?;
+                items.remember_map_corpses(|_| false);
+                Ok(update)
             }
         }
     }

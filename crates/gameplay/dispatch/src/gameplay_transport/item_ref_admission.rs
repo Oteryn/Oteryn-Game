@@ -168,34 +168,62 @@ pub(super) fn visible_corpses(
         .collect()
 }
 
-/// MAP-ITEM-REF-1 Part B: `USE` on a domain-1 object (ITEM-MOVE-WIRE-0 §4.3). Only a bound corpse
-/// is an item target; an unbound or vanished one is `Gone`, so no corpse Item id is ever made up.
-/// Its contents are the durable corpse entries, each named by the pinned index; any it does not
-/// name, or a failed read, is `None` (`STALE`).
+/// A bound spatial corpse or a committed World Map corpse and its durable contents.
+/// An absent target or unavailable observation is reflected as a stale USE.
 pub(super) async fn observe_item_target(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
     target: ItemKey,
 ) -> Option<ItemTargetObservation> {
-    let ItemKey::Entity(identity) = target else {
-        return None;
-    };
-    let (position, corpse, index) = {
+    let (actor_position, corpse, index) = {
         let mut runtime = admission.runtime.lock().await;
         let index = pinned_index(&runtime, admission.active_generation)?;
-        let position = runtime
-            .borrow_movement_position()
-            .read(actor)
-            .ok()?
-            .position();
-        (position, runtime.bound_corpse(identity), index)
+        let snapshot = runtime.borrow_movement_position().read(actor).ok()?;
+        let position = snapshot.position();
+        let corpse = match target {
+            ItemKey::Entity(identity) => runtime.bound_corpse(identity).map(|corpse| {
+                (
+                    corpse.item.item_instance_id,
+                    ActorPosition {
+                        x: corpse.position.x,
+                        y: corpse.position.y,
+                        floor: corpse.position.floor,
+                    },
+                )
+            }),
+            ItemKey::Instance(item) => {
+                if snapshot.context() != runtime.pinned_movement_context() {
+                    return None;
+                }
+                let map = admission.bundle_map()?;
+                let ground = admission
+                    .states
+                    .loop_ground
+                    .current_for(&runtime, map.overlay.base())?;
+                ground.corpse_tile(&item).map(|tile| {
+                    (
+                        item,
+                        ActorPosition {
+                            x: i32::from(tile.x),
+                            y: i32::from(tile.y),
+                            floor: admission.runtime_floor(i16::from(tile.floor)),
+                        },
+                    )
+                })
+            }
+            _ => return None,
+        };
+        (
+            ActorPosition {
+                x: position.x,
+                y: position.y,
+                floor: position.floor,
+            },
+            corpse,
+            index,
+        )
     };
-    let actor_position = ActorPosition {
-        x: position.x,
-        y: position.y,
-        floor: position.floor,
-    };
-    let Some(corpse) = corpse else {
+    let Some((corpse, position)) = corpse else {
         return Some(ItemTargetObservation {
             actor: actor_position,
             target: UseItemTarget::Gone,
@@ -203,7 +231,7 @@ pub(super) async fn observe_item_target(
     };
     let Some(entries) = admission
         .root
-        .read_corpse_contents(admission.character, corpse.item.item_instance_id)
+        .read_corpse_contents(admission.character, corpse)
         .await
         .ok()?
     else {
@@ -226,14 +254,7 @@ pub(super) async fn observe_item_target(
         .collect::<Option<Vec<_>>>()?;
     Some(ItemTargetObservation {
         actor: actor_position,
-        target: UseItemTarget::Corpse {
-            position: ActorPosition {
-                x: corpse.position.x,
-                y: corpse.position.y,
-                floor: corpse.position.floor,
-            },
-            contents,
-        },
+        target: UseItemTarget::Corpse { position, contents },
     })
 }
 
