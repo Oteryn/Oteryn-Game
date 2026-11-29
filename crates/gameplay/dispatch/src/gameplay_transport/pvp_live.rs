@@ -254,19 +254,40 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return false;
         };
         let objects = self.door.lock().await;
-        self.pvp_target_legal(
-            permit,
-            runtime,
-            states,
-            room,
-            &objects,
-            actor,
-            player.actor,
-            CommandRef::new(session, id),
-            modes,
-        )
-        .await
-        .is_ok_and(|result| result.is_some())
+        let budget = super::AdmissionRetryBudget::for_command(self.root);
+        loop {
+            match self
+                .pvp_target_legal(
+                    permit,
+                    runtime,
+                    states,
+                    room,
+                    &objects,
+                    actor,
+                    player.actor,
+                    CommandRef::new(session, id),
+                    modes,
+                )
+                .await
+            {
+                Ok(result) => return result.is_some(),
+                Err(error) => {
+                    let retry = matches!(error, DurabilityError::RootUnavailable)
+                        && budget
+                            .retries_unavailable(super::AdmissionRefusal::Unavailable)
+                            .await;
+                    let state = if retry { "retry" } else { "unavailable" };
+                    super::operator_event(&format!(
+                        "event=pvp_target_holder state={state} command_id={command_id} error={error:?} source={}:{}",
+                        file!(),
+                        line!(),
+                    ));
+                    if !retry {
+                        return false;
+                    }
+                }
+            }
+        }
     }
 
     /// A source-fenced transaction is also used for target selection: no receipt or damage there.
