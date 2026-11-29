@@ -141,13 +141,11 @@ pub(super) fn world(
             native,
         );
     }
-    if name == AMBUSH {
+    if matches!(name, AMBUSH | TOP_OF_THE_CITY) {
+        // The pinned sectors around these three sites cover the roof route, door and cellar.
         return super::qc_pinned_world::world_near(
             native, &[(IRIANA.x, IRIANA.y), (JIMMY.x, JIMMY.y), (CELLAR.x, CELLAR.y)],
         );
-    }
-    if name == TOP_OF_THE_CITY {
-        return super::qc_pinned_world::world(native);
     }
     let (minimum, maximum, start) = match name {
         SMALL_SAPPHIRE => (
@@ -190,7 +188,13 @@ pub(super) async fn exercise(
             };
             ambush_from_completed_pursuit(owner, admitted, h, greeting).await
         }
-        TOP_OF_THE_CITY => top_of_the_city(owner, admitted, h).await,
+        // The common scenario uses the base name for native map and callback selection.
+        TOP_OF_THE_CITY => match variant {
+            "cellar-and-rewards" => city_cellar_and_rewards(owner, admitted, h).await,
+            "iriana-start-and-restart" => city_iriana_start_and_restart(owner, admitted, h).await,
+            "jimmy-pursuit" => city_jimmy_pursuit(owner, admitted, h).await,
+            _ => Err(format!("unknown Top of the City variant {variant}").into()),
+        },
         DIG | BARE | WRONG_TOOL | NO_PICK => dig(name, owner, admitted, h).await,
         _ => Err(format!("unknown qh case {name}").into()),
     }
@@ -701,20 +705,35 @@ async fn relocate_city(
 #[path = "qh_authored_cases_fixtures/city_route.rs"]
 mod city_route;
 
+fn city_npc_table() -> TestResult<oteryn_world_bundle::npc::Table> {
+    let (bytes, _) = super::qc_pinned_world::artifact()?;
+    Ok(oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?.npcs)
+}
+
+async fn install_city_npcs(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    table: &oteryn_world_bundle::npc::Table,
+) -> TestResult<[EntityRef; 2]> {
+    super::classic_quests_fixtures::install_published(
+        owner,
+        admitted,
+        ["oteryn:npc.iriana", "oteryn:npc.jimmy"],
+        table,
+    )
+    .await
+}
+
 /// TibiaWiki curid 31073 oldid 1050120 (Top of the City Quest/Spoiler): Iriana sends the player
 /// to Jimmy, who wants a food crate from the tavern cellar in exchange for Iriana's Chest.
 /// The cellar is tested at its source endpoint. The roof approach is walked between both published NPCs.
-async fn top_of_the_city(
+async fn city_iriana_start_and_restart(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     h: &Harness,
 ) -> TestResult {
     prepare_city(owner, admitted).await?;
-    super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, admitted).await?;
-    let table = {
-        let (bytes, _) = super::qc_pinned_world::artifact()?;
-        oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?.npcs
-    };
+    let table = city_npc_table()?;
     for (key, expected) in [("oteryn:npc.iriana", IRIANA), ("oteryn:npc.jimmy", JIMMY)] {
         let row = table
             .npcs
@@ -730,15 +749,9 @@ async fn top_of_the_city(
             "{key}"
         );
     }
-    let [iriana, jimmy] = super::classic_quests_fixtures::install_published(
-        owner,
-        admitted,
-        ["oteryn:npc.iriana", "oteryn:npc.jimmy"],
-        &table,
-    )
-    .await?;
+    let [iriana, jimmy] = install_city_npcs(owner, admitted, &table).await?;
 
-    // Qualify the crate gate at its endpoint, then walk the shipped route between the NPCs.
+    // Qualify the crate gate before the character starts the quest.
     relocate_city(owner, admitted, CELLAR).await?;
     let crate_target = target(owner, tile(TOP_OF_THE_CITY_CRATE))?;
     let command = admitted.continuity.next_command_id;
@@ -796,6 +809,20 @@ async fn top_of_the_city(
         relocate_city(owner, admitted, city_start()).await?;
         assert_iriana_restart(owner, admitted, h, None, greeting).await?;
     }
+    Ok(())
+}
+
+async fn city_jimmy_pursuit(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    prepare_city(owner, admitted).await?;
+    super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, admitted).await?;
+    let [_, jimmy] = install_city_npcs(owner, admitted, &city_npc_table()?).await?;
+    // Iriana has started the quest (stage 1) and reset the pursuit to 0.
+    seed_city_progress(owner, admitted, h, &[(CITY_STAGE, 1), (PURSUIT, 0)]).await?;
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(300);
     city_route::roof_to_door(owner, admitted, deadline).await?;
     assert_eq!(
         track(h, PURSUIT).await?,
@@ -808,9 +835,39 @@ async fn top_of_the_city(
         "Iriana restarts the pursuit after a wrong lane",
     );
     city_route::assert_door_does_not_hold_runtime(owner, admitted).await?;
-    let jimmy_stop = city_route::enter_jimmy(owner, admitted, deadline).await?;
+    city_route::enter_jimmy(owner, admitted, deadline).await?;
     city_route::assert_guest_blocked(owner, admitted, h, deadline).await?;
-    jimmy_ambush(owner, admitted, h, jimmy, Some("hello Jimmy")).await?;
+    jimmy_ambush(owner, admitted, h, jimmy, Some("hello Jimmy")).await
+}
+
+async fn seed_city_progress(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    h: &Harness,
+    tracks: &[(&str, i64)],
+) -> TestResult {
+    let values: Vec<_> = tracks.iter().map(|&(key, value)| (key.into(), value)).collect();
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h, owner, admitted, &values, 120,
+    )
+    .await?;
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
+    Ok(())
+}
+
+async fn city_cellar_and_rewards(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    prepare_city(owner, admitted).await?;
+    let [iriana, jimmy] = install_city_npcs(owner, admitted, &city_npc_table()?).await?;
+    // Jimmy has assigned the crate (stage 2) after the completed pursuit and three deaths.
+    seed_city_progress(
+        owner, admitted, h, &[(CITY_STAGE, 2), (PURSUIT, PURSUIT_COMPLETE), (ASSASSINS, 3)],
+    ).await?;
     relocate_city(owner, admitted, CELLAR).await?;
     let command = admitted.continuity.next_command_id;
     assert_eq!(
@@ -838,7 +895,7 @@ async fn top_of_the_city(
         "the crate is taken once"
     );
     assert_eq!(live(h, 8772).await?, 1);
-    relocate_city(owner, admitted, jimmy_stop).await?;
+    relocate_city(owner, admitted, city_route::JIMMY_STOP).await?;
     framed_talk(
         owner,
         admitted,
