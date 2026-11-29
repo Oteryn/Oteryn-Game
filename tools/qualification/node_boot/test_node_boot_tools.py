@@ -531,6 +531,23 @@ class ReuseTests(unittest.TestCase):
 
 
 class SeamPassThroughTests(unittest.TestCase):
+    def test_seam_requires_relay_readiness(self):
+        script = """
+set -Eeuo pipefail
+WORLD_ID=test-world
+node_log=node.log
+await_relay_ready() {
+  printf 'relay %s %s %s\n' "$@"
+  return "$relay_status"
+}
+seam_stages() { echo seam; }
+""" + function('seam_with_relay') + "\nseam_with_relay\n"
+        for status, seam in [('0', 'seam\n'), ('1', '')]:
+            with self.subTest(status=status):
+                result = bash(script, env={'relay_status': status})
+                self.assertEqual(result.returncode, int(status), result.stderr)
+                self.assertEqual(result.stdout, 'relay oteryn_node_boot test-world node.log\n' + seam)
+
     def test_seam_runs_spawn_fence_regression_with_database_url(self):
         seam = function('seam_stages')
         self.assertIn('OTERYN_TEST_POSTGRES_ADMIN_URL="$ADMIN_URL"', seam)
