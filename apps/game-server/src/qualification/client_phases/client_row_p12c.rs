@@ -192,6 +192,64 @@ fn confirm_summary(
     Ok(())
 }
 
+async fn place_encounter_spider(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
+    let clearing = TilePos {
+        x: 32369,
+        y: 32230,
+        floor: -7,
+    };
+    if world
+        .base()
+        .tile(clearing.x, clearing.y, clearing.floor)
+        .is_none_or(|cell| cell.protection_zone())
+    {
+        return Err("P12c placement clearing is unavailable".into());
+    }
+    let from = tile(client.world_spatial().actor_position)?;
+    let path = route(world, from, |at| at == clearing)
+        .ok_or("P12c placement clearing is unreachable")?;
+    full_row_p12c::walk_first_attempt(client, world, &path).await?;
+
+    let scope = full_row_p12c::StableCustody::begin(client);
+    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+    let answer = request_spawn(session, "oteryn:creature.poison_spider".into())
+        .await
+        .map_err(|reason| format!("P12c Poison Spider placement refused: {reason}"))?;
+    let spider = parse_spawned_entity(&answer)?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    verdict::Harness::global().bounded_wait(deadline, "observe-placed-spider");
+    loop {
+        let creatures = client
+            .world_entities()
+            .ok_or("P12c placement creature view missing")?;
+        if creatures.iter().any(|actor| {
+            actor.kind == oteryn_dev_client::EntityKind::Creature
+                && actor.entity != spider
+                && tile(actor.position).is_ok_and(|at| at.floor == clearing.floor)
+        }) {
+            return Err("P12c placement clearing contains another creature".into());
+        }
+        if let Some(actor) = creatures.get(&spider) {
+            let position = tile(actor.position)?;
+            if actor.kind != oteryn_dev_client::EntityKind::Creature
+                || position.floor != clearing.floor
+                || position.x.abs_diff(clearing.x).max(position.y.abs_diff(clearing.y)) != 1
+            {
+                return Err(format!("P12c placed spider {spider:?} at {position:?}").into());
+            }
+            evidence(&format!(
+                "P12C_FIXTURE kind=placement creature=Poison_Spider entity={spider:?} tile={position:?}"
+            ));
+            return Ok(());
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("P12c placement did not publish the exact spider".into());
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
+        scope.verify(client, "spider placement")?;
+    }
+}
+
 struct Encounter {
     client: DevClientSession,
     temple: TilePos,
@@ -227,7 +285,7 @@ async fn prepare_encounter(clients: &SeamClients<'_>) -> TestResult<Encounter> {
     let world = full_e2ef7::qualification_world(clients)?;
     let temple = full_row_p12c::expected_home_temple(clients, world, clients.characters[0]).await?;
     full_row_p12c::stow_combat_equipment(&mut client).await?;
-    full_row_p12c::approach_isolated_spider(&mut client, world).await?;
+    place_encounter_spider(&mut client, world).await?;
     Ok(Encounter {
         client,
         temple,
