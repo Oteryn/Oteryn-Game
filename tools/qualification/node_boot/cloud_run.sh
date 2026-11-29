@@ -41,7 +41,7 @@ summarize() {
 
   rows=$(awk '
     $1 == "SEAM_EVIDENCE" && $2 == "e2e_all" &&
-      $3 ~ /^scenario=[[:alnum:]_.-]+\.full$/ && $4 ~ /^status=(PASS|FAIL)$/ {
+      $3 ~ /^scenario=[[:alnum:]_.-]+\.full$/ && $3 != "scenario=P11.full" && $4 ~ /^status=(PASS|FAIL)$/ {
       row = $3
       sub(/^scenario=/, "", row)
       sub(/\.full$/, "", row)
@@ -56,14 +56,29 @@ summarize() {
       gsub(/\|/, "_", reason)
       printf "%s|%s|%s\n", row, verdict, reason
     }
-    $1 == "SEAM_EVIDENCE" && $2 == "e2e_all" &&
-      $3 ~ /^scenario=[[:alnum:]_.-]+\.client$/ && $4 ~ /^replay=[[:alnum:]_]+$/ &&
-      $5 ~ /^status=(PASS|FAIL)$/ {
-      reason = ($6 ~ /^cause=(capture-missing|replay-not-run|replay-failed|server-failed)$/ ? substr($6, 7) : "")
-      printf "%s|%s|%s\n", substr($3, 10), substr($5, 8), reason
+    $1 == "SEAM_EVIDENCE" && ($3 ~ /^scenario=[[:alnum:]_.-]+\.client$/ || $3 == "scenario=P11.full") {
+      row = substr($3, 10)
+      if (($2 == "e2e_all" || $2 == "e2e_server" || $2 == "e2e_capture") &&
+          $4 ~ /^status=/ && !(row in seen)) {
+        seen[row] = 1
+        order[++total] = row
+      }
+      if ($2 == "e2e_all" && $4 ~ /^status=(PASS|FAIL)$/ && $5 ~ /^seconds=/ &&
+          $6 ~ /^evidence=replay:[[:alnum:]_]+$/) {
+        count[row]++
+        status[row] = substr($4, 8)
+        client_reason[row] = ($7 ~ /^cause=(capture-missing|capture-stale|replay-not-run|replay-failed|server-failed)$/ ? substr($7, 7) : "")
+      }
+    }
+    END {
+      for (i = 1; i <= total; i++) {
+        row = order[i]
+        if (count[row] == 1) printf "%s|%s|%s\n", row, status[row], client_reason[row]
+        else printf "%s|FAIL|replay-not-run\n", row
+      }
     }' < "$log") || return 1
 
-  if [[ "$result" == NODE_BOOT_PASS ]] && grep -qE '^[^|]+\.client\|FAIL\|' <<< "$rows"; then
+  if [[ "$result" == NODE_BOOT_PASS ]] && grep -qE '^([^|]+\.client|P11\.full)\|FAIL\|' <<< "$rows"; then
     result=NODE_BOOT_FAIL
   fi
   grep -aE '^NODE_BOOT_PORTS ([A-Z_]+=[0-9]+ ?)+$' "$log" | sort -u || true
@@ -136,14 +151,6 @@ for group in "$@"; do
   child_pid=$!
   wait "$child_pid" || status=$?
   child_pid=
-  if [[ "$group" == rows ]]; then
-    E2E_ALL_CAPTURE_DIR="$capture_dir" python3 tools/qualification/node_boot/client_replay.py "$log" \
-      | tee -a "$log"
-    replay_pipeline=("${PIPESTATUS[@]}")
-    if (( replay_pipeline[0] != 0 || replay_pipeline[1] != 0 )); then
-      status=1
-    fi
-  fi
   summarize "$log" "$group" "$((SECONDS - started))" "$status" || failed=1
   [[ "$status" == 0 ]] || failed=1
 done
