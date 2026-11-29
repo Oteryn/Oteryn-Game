@@ -1,7 +1,9 @@
 //! Source map harvesting through ordinary object USE and the existing map-item handle.
 use super::*;
+use crate::durability::DurabilityError;
 use crate::durability::item_craft::{MapHarvestOperand, MapHarvestRequest};
 use crate::durability::terrain_tool::{MapMutation, TerrainScope};
+use crate::gameplay_transport::connection::EventUseError;
 use crate::gameplay_transport::session_ingress::UseReceipt;
 use crate::map::overlay::TilePos;
 use oteryn_gameplay_items::event_planting as fishing;
@@ -25,7 +27,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         command: UseCommand,
         target: &WorldObjectTarget,
-    ) -> Result<Option<UseOutcome>, ()> {
+    ) -> Result<Option<UseOutcome>, EventUseError> {
         let intent = UseIntent {
             target: UseTarget::WorldObject(target.clone()),
             use_with: None,
@@ -51,8 +53,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(None);
         }
-        self.use_map_harvest(actor, command, intent, Target::Handle(source))
+        match self
+            .use_map_harvest(actor, command, intent, Target::Handle(source))
             .await
+        {
+            Ok(outcome) => Ok(outcome),
+            Err(EventUseError::Retryable) => Ok(Some(UseOutcome::rejected())),
+            Err(EventUseError::Unavailable) => Err(()),
+        }
     }
 
     async fn use_map_harvest(
@@ -61,11 +69,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         intent: &UseIntent,
         target: Target<'_>,
-    ) -> Result<Option<UseOutcome>, ()> {
+    ) -> Result<Option<UseOutcome>, EventUseError> {
         self.mark_use_receipt(command, Some(UseReceipt::Harvest));
         let result = self.try_map_harvest(actor, command, intent, target).await;
-        // Keep the owner on uncertainty and clear it on fallthrough.
-        if matches!(result, Ok(None)) {
+        // Keep the owner on uncertainty. A failed read-only preflight sent no write.
+        if matches!(result, Ok(None) | Err(EventUseError::Retryable)) {
             self.mark_use_receipt(command, None);
         }
         result
@@ -77,7 +85,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         intent: &UseIntent,
         target: Target<'_>,
-    ) -> Result<Option<UseOutcome>, ()> {
+    ) -> Result<Option<UseOutcome>, EventUseError> {
         let Some(fence) = command.item_fence else {
             return Ok(None);
         };
@@ -98,12 +106,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             intent: encode_item_use_intent(intent).map_err(|_| ())?,
             operand: None,
         };
-        let permit = self.spell_lane_permit().await.ok_or(())?;
         let retry = AdmissionRetryBudget::for_command(self.root);
         let weights = NativeItemWeights(native);
-        if let Some(result) = retry
-            .retry_command_guard(async || {
-                self.root
+        // An operand-less call only reads receipts. Release the spell lane before
+        // waiting for the holder to return, and bound the entire preflight.
+        let (permit, receipt) = tokio::time::timeout_at(
+            retry.deadline,
+            retry.retry_command_guard(async || {
+                let permit = self.try_spell_lane_permit().await?;
+                let receipt = self
+                    .root
                     .harvest_map_item(
                         &permit,
                         self.character,
@@ -113,11 +125,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         native,
                         &weights,
                     )
-                    .await
-            })
-            .await
-            .map_err(|_| ())?
-        {
+                    .await?;
+                Ok((permit, receipt))
+            }),
+        )
+        .await
+        .map_err(|_| EventUseError::Retryable)?
+        .map_err(|error| match error {
+            DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded => {
+                EventUseError::Retryable
+            }
+            _ => EventUseError::Unavailable,
+        })?;
+        if let Some(result) = receipt {
             drop(permit);
             if result.disposition == UseDisposition::Committed {
                 self.refresh_terrain_tools().await;

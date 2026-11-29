@@ -3,8 +3,8 @@
 use super::super::super as transport;
 use super::super::{
     AdmittedSession, CAPABILITY_ITEM_USE_V1, ContainerObservation, ContainerViewOutcome,
-    ContainerViewState, ExactActorRef, FreshAdmissionAuthority, ItemKey, OpenDecision, PendingOpen,
-    SessionItemView, SessionVisibility, UseCommand, UseIntent, UseOutcome, UseTarget,
+    ContainerViewState, EventUseError, ExactActorRef, FreshAdmissionAuthority, ItemKey, OpenDecision,
+    PendingOpen, SessionItemView, SessionVisibility, UseCommand, UseIntent, UseOutcome, UseTarget,
     decode_use_intent_target,
 };
 use super::Dispatch;
@@ -64,7 +64,8 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         use_with_map_item: None,
         use_with_position: None,
     }) = &decoded
-        && let Some(outcome) = tokio::time::timeout(
+    {
+        match tokio::time::timeout(
             std::time::Duration::from_secs(10),
             authority.use_event_world_object(
                 actor,
@@ -77,10 +78,14 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             ),
         )
         .await
-        .ok()?
-        .ok()?
-    {
-        return Some(Dispatch::Use(outcome));
+        {
+            Ok(Ok(Some(outcome))) => return Some(Dispatch::Use(outcome)),
+            Ok(Ok(None)) => {}
+            Ok(Err(EventUseError::Retryable)) => {
+                return Some(Dispatch::Use(UseOutcome::rejected()));
+            }
+            Ok(Err(EventUseError::Unavailable)) | Err(_) => return None,
+        }
     }
     if admitted
         .continuity

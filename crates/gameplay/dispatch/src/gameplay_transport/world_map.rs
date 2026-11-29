@@ -85,6 +85,8 @@ impl<F: MapFacts> MapViewSource<'_, F> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MapViewError {
+    /// A retryable read failed before changing the map or item view.
+    HolderBusy,
     /// The actor is not at a native map position.
     Position,
     View(ViewError),

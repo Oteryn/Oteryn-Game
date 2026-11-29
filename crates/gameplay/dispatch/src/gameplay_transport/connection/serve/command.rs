@@ -441,6 +441,9 @@ where
     {
         let mut refusal = match command.command_type {
             COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => Dispatch::Step(StepOutcome::rejected(), 0),
+            oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT => {
+                Dispatch::Use(UseOutcome::rejected())
+            }
             COMMAND_TYPE_CHAT_INTENT => Dispatch::Chat(
                 ChatIntentResult {
                     disposition: ChatDisposition::Rejected,

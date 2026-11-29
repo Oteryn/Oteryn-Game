@@ -4,7 +4,9 @@
 
 pub(super) mod appearance_change;
 mod authority;
-pub use authority::{AchievementNoticeObservation, DepotObservation, FreshAdmissionAuthority};
+pub use authority::{
+    AchievementNoticeObservation, DepotObservation, EventUseError, FreshAdmissionAuthority,
+};
 mod gameplay_idle;
 pub use gameplay_idle::{GameplayIdlePolicy, GameplayIdleState};
 mod moved_step;
@@ -1475,7 +1477,9 @@ async fn world_map_frames<A: FreshAdmissionAuthority>(
     items: &mut SessionItemView,
 ) -> Option<Option<(u64, Vec<Vec<u8>>)>> {
     match authority.observe_world_map(actor, view, items).await? {
-        Ok(None) => Some(None),
+        // The position delta already describes a committed STEP. Leave the map
+        // cursor in place for the next visibility refresh if its read timed out.
+        Ok(None) | Err(MapViewError::HolderBusy) => Some(None),
         Ok(Some(MapUpdate::Delta(delta))) => {
             let (sequence, frame) = item_view_delta(generation, sequence, &delta)?;
             Some(Some((sequence, vec![frame])))

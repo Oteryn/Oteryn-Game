@@ -53,6 +53,18 @@ fn item_use_commit_unknown(error: &ItemUseError) -> bool {
     )
 }
 
+// Only call for read-only preflight. A retained prepared use must reconcile
+// before acknowledging any refusal.
+fn retryable_item_probe(error: &ItemUseError, pending: bool) -> bool {
+    !pending
+        && matches!(
+            error,
+            ItemUseError::Unavailable(
+                DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded
+            )
+        )
+}
+
 async fn retry_cube_read<T, Fut>(
     budget: &AdmissionRetryBudget<'_>,
     stage: &'static str,
@@ -103,6 +115,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let binding: [u8; 32] =
             Sha256::digest(encode_item_use_intent(&intent).map_err(|_| ())?).into();
         let _permit = self.spell_lane_permit().await.ok_or(())?;
+        let pending = {
+            let runtime = self.runtime.lock().await;
+            let mut states = self.states.spell_states.lock().await;
+            states
+                .item_uses
+                .gate(&runtime, actor, command.game_session_id)
+                .and_then(|gate| gate.cube_pending.clone())
+        };
         let budget = AdmissionRetryBudget::for_command(self.root);
         match retry_cube_read(&budget, "drome_cube_receipt", || async {
             self.root
@@ -121,17 +141,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Ok(Some(outcome(UseDisposition::Committed)));
             }
             Ok(None) => {}
+            Err(ref error) if retryable_item_probe(error, pending.is_some()) => {
+                return Ok(Some(UseOutcome::rejected()));
+            }
             Err(ItemUseError::Unavailable(_)) => return Err(()),
             Err(_) => return Ok(Some(outcome(UseDisposition::Rejected))),
         }
-        let pending = {
-            let runtime = self.runtime.lock().await;
-            let mut states = self.states.spell_states.lock().await;
-            states
-                .item_uses
-                .gate(&runtime, actor, command.game_session_id)
-                .and_then(|gate| gate.cube_pending.clone())
-        };
         let Some(native) = self
             .active_generation
             .and_then(crate::content::ActiveGeneration::native_gameplay)
@@ -182,6 +197,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         .await
         {
             Ok(inventory) => inventory,
+            Err(ref error) if retryable_item_probe(error, pending.is_some()) => {
+                return Ok(Some(UseOutcome::rejected()));
+            }
             Err(ItemUseError::Unavailable(_)) => return Err(()),
             Err(_) => return Ok(Some(outcome(UseDisposition::Rejected))),
         };
