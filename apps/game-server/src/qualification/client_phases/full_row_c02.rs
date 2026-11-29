@@ -1180,18 +1180,27 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let bow_xp_before = experience(&mut client).await?;
     let damage = bow_shot(&mut client, arrow).await?;
     stop(&mut client).await?;
-    let (kill_xp, xp_sequence) = experience_frame(&mut client).await?;
-    // Global Rat grants 5 XP. This character is level 8 and has no XP boost.
-    const RAT_XP: u64 = 5;
-    if kill_xp.checked_sub(bow_xp_before) != Some(RAT_XP)
-        || !(0 < damage.0 && damage.0 < damage.1 && damage.1 < xp_sequence)
-    {
-        return Err(format!(
-            "bow-invalid-xp-frame:xp={bow_xp_before}->{kill_xp}:damage={}:kill={}:xp={xp_sequence}",
-            damage.0, damage.1
-        )
-        .into());
-    }
+    // Tibia's Rat has 5 base XP. At level 8 the Global low-level bonus is
+    // 1050/1200, with one final truncation. This fixture has neutral stamina,
+    // no Prey, XP boost, party split, mastery or scheduled XP bonus.
+    // Server formula: crates/gameplay/characters/src/hunting_experience.rs:8.
+    const RAT_XP: u64 = 5 * (1200 + 1050) / 1200;
+    let session = client.join_snapshot().game_session_id;
+    let (kill_xp, xp_sequence) = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            let (xp, sequence) = experience_frame(&mut client).await?;
+            if sequence <= damage.1 || xp < bow_xp_before || xp > bow_xp_before + RAT_XP {
+                return Err(format!("bow-invalid-xp-frame:session={session:?}:xp={bow_xp_before}->{xp}:kill={}:xp-sequence={sequence}", damage.1).into());
+            }
+            if xp == bow_xp_before + RAT_XP {
+                return Ok::<_, Box<dyn std::error::Error>>((xp, sequence));
+            }
+            client.service_liveness(Duration::from_millis(250)).await?;
+            client.take_events();
+        }
+    })
+    .await
+    .map_err(|_| format!("bow-xp-settlement-timeout:session={session:?}:before={bow_xp_before}:expected-increase={RAT_XP}:kill-sequence={}", damage.1))??;
     evidence(&format!(
         "C02_BOW_FRAME kind=XP sequence={xp_sequence} xp={bow_xp_before}->{kill_xp}"
     ));

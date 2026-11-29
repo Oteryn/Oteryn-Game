@@ -212,12 +212,10 @@ impl<S: SessionStream> Session<S> {
                     )));
                 }
                 if let Some(capacity) = capacity {
-                    return Ok(SessionEvent::InventoryCapacity(applied(
-                        server_sequence,
-                        base_revision,
-                        new_revision,
-                        capacity,
-                    )));
+                    let delta = applied(server_sequence, base_revision, new_revision, capacity);
+                    self.first_inventory_capacity.get_or_insert(delta.clone());
+                    self.latest_inventory_capacity = Some(delta.clone());
+                    return Ok(SessionEvent::InventoryCapacity(delta));
                 }
                 Ok(SessionEvent::WorldSpatialEntities(applied(
                     server_sequence,

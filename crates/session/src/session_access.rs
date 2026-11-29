@@ -312,6 +312,24 @@ impl<S: SessionStream> Session<S> {
         self.last_server_sequence
     }
 
+    /// Sequence established by the admission snapshot.
+    pub fn admission_snapshot_sequence(&self) -> u64 {
+        self.admission_snapshot_sequence
+    }
+
+    /// First and most recent capacity frames survive event-queue drains.
+    pub fn inventory_capacity_observations(
+        &self,
+    ) -> Option<(
+        &AppliedDelta<inventory_capacity::InventoryCapacity>,
+        &AppliedDelta<inventory_capacity::InventoryCapacity>,
+    )> {
+        Some((
+            self.first_inventory_capacity.as_ref()?,
+            self.latest_inventory_capacity.as_ref()?,
+        ))
+    }
+
     /// Returns (and clears) the duplicate-status results received while reading command results.
     pub fn take_duplicate_outcomes(&mut self) -> Vec<DuplicateOutcome> {
         std::mem::take(&mut self.duplicates)

@@ -240,14 +240,17 @@ async fn observe_capacity(
 ) -> TestResult<oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
     loop {
-        for event in client.take_events() {
-            if let SessionEvent::InventoryCapacity(delta) = event {
-                evidence(&format!(
-                    "C02_CAPACITY sequence={} capacity={:?}",
-                    delta.server_sequence, delta.value,
-                ));
-                return Ok(delta.value);
+        let session = client.session_mut();
+        let snapshot = session.admission_snapshot_sequence();
+        if let Some((first, _)) = session.inventory_capacity_observations() {
+            if first.server_sequence <= snapshot {
+                return Err(format!("C02 capacity did not follow admission snapshot: snapshot={snapshot} capacity_sequence={}", first.server_sequence).into());
             }
+            evidence(&format!(
+                "C02_CAPACITY snapshot={snapshot} sequence={} capacity={:?}",
+                first.server_sequence, first.value,
+            ));
+            return Ok(first.value);
         }
         if tokio::time::Instant::now() >= deadline {
             return Err("C02 capacity baseline frame missing".into());
@@ -292,6 +295,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         (world, &metadata.npcs, BOW),
     )
     .await?;
+    observe_capacity(&mut client).await?;
     buy(
         &mut client,
         world,
@@ -322,8 +326,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .inspect_err(|error| {
             eprintln!("C02_READ_FAILED read=\"equip arrows ITEM_MOVE\" error={error}")
         })?;
-    let capacity_before_debit = observe_capacity(&mut client).await?;
     approach_clear_shot(&mut client, world, &metadata.spawns, &cells).await?;
+    let capacity_before_debit = client
+        .session_mut()
+        .inventory_capacity_observations()
+        .ok_or("C02 pre-attack capacity missing")?
+        .1
+        .value;
     let here = client.world_spatial().actor_position;
     let from = tile(here)?;
     let visible = client
