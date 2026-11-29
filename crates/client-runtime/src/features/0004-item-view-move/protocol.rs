@@ -1,6 +1,6 @@
 //! Live inventory projection; handles retain their session identity.
 pub use oteryn_session::inventory_capacity::InventoryCapacity;
-pub use oteryn_session::{CharacterInventory, ItemEntry, ItemHandle};
+pub use oteryn_session::{CharacterInventory, ItemEntry, ItemHandle, OpenContainer};
 
 #[must_use]
 pub fn initial<S: oteryn_session::SessionStream>(

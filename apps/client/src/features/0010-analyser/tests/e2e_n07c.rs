@@ -181,8 +181,9 @@ async fn e2e_n07c_replays_kill_facts_into_the_analyser_selector() -> Result<(), 
     assert!(gold.parse::<u64>()? > 0 && items.parse::<u64>()? > 0);
 
     n07c_wire::replay(&e, |link| {
-        link.analyser_open();
         let panel = link.analyser_panel();
+        assert!(panel.open && !panel.item_info.is_empty());
+        assert!(panel.catalogue_pending.is_empty());
         assert_eq!(panel.kills.to_string(), kills);
         assert_eq!(panel.raw_xp.to_string(), raw);
         assert_eq!(panel.gained_xp.to_string(), gained);

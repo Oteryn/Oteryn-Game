@@ -334,7 +334,7 @@ fn select_slot(slot: Slot, owner: &HostOwner, ui: &mut InventoryUi) {
         Location::Container { view, .. } => {
             play.link.container_select(view, item.handle);
         }
-        Location::Equipment(_) => {}
+        Location::Equipment(_) | Location::Corpse(_) => {}
     }
     ui.selection = Some(slot);
 }

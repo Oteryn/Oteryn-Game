@@ -128,6 +128,7 @@ pub(super) fn project(
     if previous.0.as_ref().is_some_and(|old| {
         old.generation == snapshot.generation
             && old.inventory.inventory == snapshot.inventory.inventory
+            && old.inventory.corpse == snapshot.inventory.corpse
             && old.inventory.capacity == snapshot.inventory.capacity
             && old.containers.views == snapshot.containers.views
             && old.containers.feedback == snapshot.containers.feedback
@@ -199,6 +200,21 @@ pub(super) fn project(
                 snapshot.selection,
             );
         }
+    }
+    if let Some(handle) = snapshot.inventory.corpse.container_handle {
+        let entries = &snapshot.inventory.corpse.entries;
+        let panel = panel(&mut commands, &skins, regions.containers, "Corpse");
+        grid(
+            &mut commands,
+            &skins,
+            panel,
+            snapshot.generation,
+            Location::Corpse(handle),
+            entries,
+            entries.len(),
+            None,
+            snapshot.selection,
+        );
     }
     if let Some(views) = &snapshot.containers.views {
         for view in &views.views {

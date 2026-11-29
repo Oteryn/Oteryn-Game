@@ -1643,6 +1643,36 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     verify_no_aggressor(&client, &aggressors)?;
     let custody = read_custody(&mut database, &clients.characters[1]).await?;
     assert_custody(&custody, &inventory_before, &generation.item_index)?;
+    // The native analyser opens with a catalogue lookup for the observed loot.
+    use oteryn_protocol_oteryn::analyser_catalogue as catalogue;
+    let item_ids: Vec<_> = facts
+        .iter()
+        .filter_map(|fact| match fact {
+            AnalyserFact::KillLoot { corpse_items, .. } => Some(corpse_items),
+            _ => None,
+        })
+        .flatten()
+        .map(|item| item.item_type.get())
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let reply = client
+        .session_mut()
+        .gated_command(
+            10,
+            catalogue::COMMAND_TYPE_ANALYSER_ITEM_QUERY,
+            &catalogue::encode_request(&item_ids)?,
+        )
+        .await?;
+    if reply.status != CommandStatus::Accepted
+        || catalogue::decode_reply(&reply.payload)?
+            .into_iter()
+            .map(|row| row.item_type)
+            .collect::<Vec<_>>()
+            != item_ids
+    {
+        return Err("Rat analyser catalogue did not resolve the captured loot identities".into());
+    }
     harness_support::asserted_logout(&mut client, clients.url).await?;
     capacity.check(&mut client, Some((pickup_command, pickup_sequence, gold)))?;
     drain_rat_tail(&mut client, &mut aggressors, &inventory_before, &corpse)?;

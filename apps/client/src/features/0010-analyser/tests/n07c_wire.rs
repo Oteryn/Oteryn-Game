@@ -64,9 +64,10 @@ fn submit(
                 return Err("unexpected N07c move destination".into());
             }
             use oteryn_client_ui::inventory::movement::DragItem;
-            let inventory = link
-                .inventory_panel()
+            let panel = link.inventory_panel();
+            let inventory = panel
                 .inventory
+                .as_ref()
                 .ok_or("N07c inventory not published")?;
             let item = inventory
                 .equipment
@@ -76,6 +77,15 @@ fn submit(
                     handle: intent.source,
                     count: entry.item.count.get(),
                     equipped: true,
+                })
+                .or_else(|| {
+                    let corpse = panel.corpse.container_handle?;
+                    let entry = panel.corpse_item(corpse, intent.source)?;
+                    Some(DragItem {
+                        handle: entry.handle,
+                        count: entry.count.get(),
+                        equipped: false,
+                    })
                 })
                 .or_else(|| {
                     let panel = link.container_panel();
@@ -115,6 +125,10 @@ fn submit(
                     binding: None,
                 }),
             })
+        }
+        wire::analyser_catalogue::COMMAND_TYPE_ANALYSER_ITEM_QUERY => {
+            link.analyser_open();
+            return Ok(());
         }
         cyclopedia_character::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB => {
             use oteryn_client_ui::cyclopedia_character::Intent;

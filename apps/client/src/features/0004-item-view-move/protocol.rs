@@ -119,6 +119,9 @@ impl crate::play::mailbox::Mailbox {
             if let SessionEvent::Inventory(delta) = event {
                 self.inventory.apply(Some(delta.value.clone()));
             }
+            if let SessionEvent::OpenContainer(delta) = event {
+                self.inventory.corpse = delta.value.clone();
+            }
             if let SessionEvent::InventoryCapacity(delta) = event {
                 oteryn_client_ui::inventory_capacity::apply(&mut self.inventory, delta.value);
             }

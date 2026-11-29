@@ -26,6 +26,7 @@ pub(in crate::bevy_shell) use world_drag::ItemPointerCapture;
 enum Location {
     Inventory,
     Equipment(EquipmentSlot),
+    Corpse(oteryn_session::ItemHandle),
     Container {
         view: u8,
         handle: oteryn_session::ItemHandle,
@@ -69,6 +70,11 @@ impl Slot {
                     })
                     .map(|entry| entry.item)
             }
+            Location::Corpse(corpse) => play
+                .link
+                .inventory_panel()
+                .corpse_item(corpse, self.item?.handle)
+                .map(Some),
             Location::Container { view, handle } => {
                 let panel = play.link.container_panel();
                 let container = panel

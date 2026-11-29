@@ -1,6 +1,6 @@
 //! Inventory panel for the live main backpack and its direct contents.
 use oteryn_client_runtime::inventory::{
-    CharacterInventory, InventoryCapacity, ItemEntry, ItemHandle, rows,
+    CharacterInventory, InventoryCapacity, ItemEntry, ItemHandle, OpenContainer, rows,
 };
 use oteryn_input_actions::{ButtonState, Modifier, NormalizedInputEvent};
 
@@ -8,6 +8,7 @@ use oteryn_input_actions::{ButtonState, Modifier, NormalizedInputEvent};
 pub struct InventoryPanel {
     pub open: bool,
     pub inventory: Option<CharacterInventory>,
+    pub corpse: OpenContainer,
     /// The latest capacity under capability 508 (`inventory_capacity`); `None` without it.
     pub capacity: Option<InventoryCapacity>,
     selected: Option<ItemHandle>,
@@ -24,6 +25,19 @@ impl InventoryPanel {
     #[must_use]
     pub fn rows(&self) -> Vec<ItemEntry> {
         self.inventory.as_ref().map(rows).unwrap_or_default()
+    }
+
+    /// Resolve a draggable item from the currently open corpse only.
+    #[must_use]
+    pub fn corpse_item(&self, corpse: ItemHandle, handle: ItemHandle) -> Option<ItemEntry> {
+        if self.corpse.container_handle != Some(corpse) {
+            return None;
+        }
+        self.corpse
+            .entries
+            .iter()
+            .find(|entry| entry.handle == handle)
+            .copied()
     }
 
     pub fn select(&mut self, handle: ItemHandle) -> bool {
