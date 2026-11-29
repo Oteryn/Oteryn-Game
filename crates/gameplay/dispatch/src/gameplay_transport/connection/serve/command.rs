@@ -148,8 +148,12 @@ where
     )
     .await?;
     let mut input_permit = enter_command_input(authority, session.admitted, command).await?;
-    let guard_deferred =
-        input_permit.is_some() && !guards(authority, &mut session.admitted, command).await?;
+    let deferral = if input_permit.is_some() {
+        guards(authority, &mut session.admitted, command).await?
+    } else {
+        None
+    };
+    let guard_deferred = deferral.is_some();
     if guard_deferred && !session.reconcile_original_bank {
         drop(input_permit.take());
     }
@@ -455,6 +459,10 @@ where
                     oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
                 )
             }
+            _ if busy_exiva(deferral, command.command_type) => Dispatch::Reply(
+                crate::foundation::CommandStatus::Rejected,
+                oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
+            ),
             _ => Dispatch::Unregistered,
         };
         result::encode(session, command, &mut refusal)?
@@ -523,6 +531,17 @@ where
     )
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum GuardDeferral {
+    HouseHolderBusy,
+    Other,
+}
+
+pub(super) fn busy_exiva(deferral: Option<GuardDeferral>, command_type: u32) -> bool {
+    matches!(deferral, Some(GuardDeferral::HouseHolderBusy))
+        && command_type == oteryn_protocol_oteryn::exiva::COMMAND_TYPE_EXIVA_SETTINGS
+}
+
 fn selected_logout(
     admitted: AdmittedSession,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
@@ -555,7 +574,7 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
     authority: &A,
     admitted: &mut AdmittedSession,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
-) -> Result<bool, ServeEnd> {
+) -> Result<Option<GuardDeferral>, ServeEnd> {
     let admitted_for_guard = *admitted;
     let logout_deadline = selected_logout(*admitted, command)
         .then(|| tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW);
@@ -592,7 +611,7 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
         }
     };
     let Some((guard, error)) = failure else {
-        return Ok(true);
+        return Ok(None);
     };
     let kind = match error {
         crate::durability::DurabilityError::RootUnavailable => "holder_busy",
@@ -614,7 +633,13 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
     if logout_deadline.is_some() {
         return Err(ServeEnd::Disconnected);
     }
-    Ok(false)
+    Ok(Some(
+        if guard == "house_transfer_input" && kind == "holder_busy" {
+            GuardDeferral::HouseHolderBusy
+        } else {
+            GuardDeferral::Other
+        },
+    ))
 }
 
 async fn retry_command_guard<
