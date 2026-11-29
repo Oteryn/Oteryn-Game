@@ -228,7 +228,12 @@ impl AdmissionAttempt for NativeAttempt<'_> {
             *self.character_id.as_bytes(),
             self.config.preference_path.as_deref(),
         );
-        capabilities.extend([615, 616, 617]);
+        capabilities.extend([
+            615,
+            616,
+            617,
+            oteryn_client_runtime::party_skull::CAPABILITY_PVP_SITUATION_ATTACKER_V1,
+        ]);
         capabilities.sort_unstable();
         self.queue = None;
         let traffic = std::sync::Arc::new(crate::traffic::Traffic::default());
