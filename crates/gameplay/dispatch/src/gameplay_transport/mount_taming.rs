@@ -52,22 +52,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         item_target: Option<ItemKey>,
         visible: bool,
     ) -> Result<Option<UseOutcome>, ()> {
-        if intent.use_with_map_item.is_some() {
-            let corpse = match item_target {
-                Some(ItemKey::Instance(id)) => Some(id),
-                _ => None,
-            };
-            if let Some(result) = self
-                .use_carried_quest_item(actor, command, &intent, source, corpse)
-                .await?
-            {
-                return Ok(Some(result));
-            }
-        }
-        if intent.use_with_map_item.is_some()
-            && let Some(result) = self
-                .use_carried_quest_item_with_target(actor, command, &intent, source, item_target)
-                .await?
+        // Object targets did not take the handle route. Preserve their
+        // receipt-first replay even when the selected tool was consumed.
+        if matches!(
+            intent.use_with_map_item,
+            Some(oteryn_protocol_oteryn::world_object::MapUseTarget::Object(
+                _
+            ))
+        ) && let Some(result) = self
+            .use_carried_quest_item(actor, command, &intent, source, None)
+            .await?
         {
             return Ok(Some(result));
         }
@@ -122,16 +116,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Ok(None);
         };
-        let callbacks = self.callback_content();
-        let Some(callback) = callbacks.iter().find(|callback| {
-            quest_objects::accepts(callback)
-                && super::quest_callbacks::matches(map, callback, resolved.placement_key)
-        }) else {
+        let required_tools = self
+            .callback_content()
+            .iter()
+            .filter(|callback| {
+                quest_objects::accepts(callback)
+                    && super::quest_callbacks::matches(map, callback, resolved.placement_key)
+            })
+            .filter_map(|callback| callback.item_on_target.as_ref())
+            .collect::<Vec<_>>();
+        if required_tools.is_empty() {
             return Ok(None);
-        };
-        let Some(required) = &callback.item_on_target else {
-            return Err(());
-        };
+        }
         let Some(fence) = command.item_fence else {
             return Ok(Some(outcome(UseDisposition::Rejected)));
         };
@@ -145,25 +141,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .iter()
             .flat_map(|bag| &bag.entries)
             .chain(inventory.nested.iter().map(|(_, entry)| entry))
-            .find(|entry| {
-                quest_objects::is_required_tool(required, &entry.item.definition.production_key)
-                    && quest_objects::matches_source(
-                        &intent.target,
-                        source,
-                        entry.item.item_instance_id,
-                        self.active_generation
-                            .and_then(crate::content::ActiveGeneration::native_gameplay)
-                            .and_then(|native| native.item_index())
-                            .and_then(|index| {
-                                index.definition_ref(
-                                    &entry.item.definition.family,
-                                    &entry.item.definition.production_key,
-                                    &entry.item.definition.revision_ref,
-                                )
-                            }),
-                    )
+            .find_map(|entry| {
+                let required = required_tools.iter().copied().find(|required| {
+                    quest_objects::is_required_tool(required, &entry.item.definition.production_key)
+                })?;
+                quest_objects::matches_source(
+                    &intent.target,
+                    source,
+                    entry.item.item_instance_id,
+                    self.active_generation
+                        .and_then(crate::content::ActiveGeneration::native_gameplay)
+                        .and_then(|native| native.item_index())
+                        .and_then(|index| {
+                            index.definition_ref(
+                                &entry.item.definition.family,
+                                &entry.item.definition.production_key,
+                                &entry.item.definition.revision_ref,
+                            )
+                        }),
+                )
+                .then_some((entry, required))
             });
-        let Some(selected) = selected else {
+        let Some((selected, required)) = selected else {
             return Ok(Some(outcome(UseDisposition::NothingToUse)));
         };
         let intent =
@@ -223,9 +222,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 && intent.use_with_map_item.is_none()
                 && intent.use_with_position.is_none();
             if !rules().iter().any(|rule| {
-                rule.single_item_use()
-                    && rule.item_key == key
-                    && (!self_use || rule.target_item_key.as_deref() == Some(key))
+                rule.item_key == key
+                    && ((rule.single_item_use()
+                        && (!self_use || rule.target_item_key.as_deref() == Some(key)))
+                        // Preserve old self-USE receipts when a construction now
+                        // requires a distinct carried target. The fresh guard below
+                        // still sends the recipe to the two-item owner.
+                        || (self_use && rule.target_item_key.as_deref().is_some_and(|target| target != key)))
             }) {
                 return Ok(None);
             }

@@ -12,10 +12,7 @@ pub(super) async fn write<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
-    let view = session
-        .visibility
-        .as_ref()
-        .ok_or_else(|| command::disconnected("sidecar.write.visibility", "none"))?;
+    let view = session.visibility.as_ref().ok_or(ServeEnd::Disconnected)?;
     let (sequence, revision) = write_view(
         stream,
         view,
@@ -42,23 +39,16 @@ pub(super) async fn write_view<S: AsyncWrite + Unpin>(
 ) -> Result<(u64, u64), ServeEnd> {
     // Repeat the header of the last view sent: the actor may have moved since (a staff
     // relocation during the sidecar read), and the client holds it where that view put it.
-    let (content_generation, actor_position) = view
-        .published()
-        .ok_or_else(|| command::disconnected("sidecar.write_view.published_view", "none"))?;
+    let (content_generation, actor_position) = view.published().ok_or(ServeEnd::Disconnected)?;
     let payload =
         encode_world_spatial_entities_sidecar_delta(content_generation, actor_position, sidecar)
-            .map_err(|error| {
-                command::disconnected(
-                    "sidecar.write_view.encode_payload",
-                    format_args!("{error:?}"),
-                )
-            })?;
+            .map_err(|_| ServeEnd::Disconnected)?;
     let sequence = previous_sequence
         .checked_add(1)
-        .ok_or_else(|| command::disconnected("sidecar.write_view.sequence", "none"))?;
+        .ok_or(ServeEnd::Disconnected)?;
     let revision = previous_revision
         .checked_add(1)
-        .ok_or_else(|| command::disconnected("sidecar.write_view.revision", "none"))?;
+        .ok_or(ServeEnd::Disconnected)?;
     let frame = encode_state_delta(
         generation,
         sequence,
@@ -68,14 +58,9 @@ pub(super) async fn write_view<S: AsyncWrite + Unpin>(
         2,
         &payload,
     )
-    .map_err(|error| {
-        command::disconnected("sidecar.write_view.encode_delta", format_args!("{error:?}"))
-    })?;
-    write_frame(stream, &frame).await.map_err(|error| {
-        command::disconnected(
-            "sidecar.write_view.write_delta",
-            format_args!("{:?}", error.kind()),
-        )
-    })?;
+    .map_err(|_| ServeEnd::Disconnected)?;
+    write_frame(stream, &frame)
+        .await
+        .map_err(|_| ServeEnd::Disconnected)?;
     Ok((sequence, revision))
 }

@@ -15,6 +15,7 @@ use oteryn_dev_client::{
 };
 use oteryn_protocol_oteryn::{actor_spell::ActorVitals, exiva};
 
+// Global Exiva mana, cooldown and distance text: https://www.tibiawiki.com.br/wiki/Find_Person
 const PROTECTED_FEEDBACK: &str =
     "The character you are trying to find with Exiva is currently protected from your spell.";
 
@@ -270,6 +271,7 @@ pub(super) async fn cast_from_mana(
     let mut messages = Vec::new();
     let mut feedback_sequences = Vec::new();
     let mut cooldown_receipts = Vec::new();
+    let mut first_cooldown_sequence = None;
     let mut cast_visuals = Vec::new();
     let mut debit = ManaDebit::default();
     let mut previous = before;
@@ -295,14 +297,13 @@ pub(super) async fn cast_from_mana(
                     }
                 }
                 SessionEvent::ActorCooldowns(delta) => {
-                    if delta.server_sequence <= reply.result_server_sequence
-                        || (expected != CommandStatus::Accepted && !delta.value.entries.is_empty())
-                    {
+                    if expected != CommandStatus::Accepted && !delta.value.entries.is_empty() {
                         return Err(
                             format!("C05 uncorrelated cooldown publication: {delta:?}").into()
                         );
                     }
-                    cooldown_receipts.push(delta.value);
+                    first_cooldown_sequence.get_or_insert(delta.server_sequence);
+                    cooldown_receipts.push(delta.value.value);
                 }
                 SessionEvent::Presentation(delta) => {
                     use oteryn_protocol_oteryn::presentation::{
@@ -363,18 +364,58 @@ pub(super) async fn cast_from_mana(
             .iter()
             .find(|entry| entry.words.eq_ignore_ascii_case("exiva"))
             .ok_or("C05 missing Exiva cast index")?;
-        verify_cast_cooldown_wire(deadline, exiva.cast_index, &cooldown_receipts)
+        let sequence = first_cooldown_sequence.ok_or("C05 missing wire cooldown")?;
+        let prefix = format!("SEAM_EVIDENCE cooldown_wire {session} {sequence} ");
+        let mut publications = log.lines().filter_map(|line| line.strip_prefix(&prefix));
+        let now = publications
+            .next()
+            .ok_or("C05 wire cooldown missing server clock")?
+            .parse::<u64>()?;
+        if publications.next().is_some()
+            || now < deadline.saturating_sub(2_000_000)
+            || now >= deadline
+        {
+            return Err("C05 cooldown wire publication is outside the installed interval".into());
+        }
+        let expected_wire_deadline = if client
+            .session_mut()
+            .is_selected(oteryn_protocol_oteryn::presentation::CAPABILITY_ACTOR_COOLDOWN_DELTAS_V1)
+        {
+            if cooldown_receipts[0].server_now_ms != 0 {
+                return Err("C05 sparse cooldown must have a zero wire base".into());
+            }
+            deadline - now
+        } else {
+            if cooldown_receipts[0].server_now_ms != now / 1000 {
+                return Err(
+                    "C05 full cooldown wire clock differs from the server timestamp".into(),
+                );
+            }
+            deadline
+        };
+        verify_cast_cooldown_wire(expected_wire_deadline, exiva.cast_index, &cooldown_receipts)
             .map_err(|error| format!("{error} session={session} command={}", reply.command_id))?;
         if let Some(recast) = recast {
             let refused = format!(
-                "SEAM_EVIDENCE parameter_cast_refused spell=candidate:spell/find_person command={} gate=prepare disposition=CoolingDown",
+                "SEAM_EVIDENCE parameter_cast_refused spell=candidate:spell/find_person session={session} command={} gate=prepare disposition=CoolingDown now_us=",
                 recast.command_id
             );
             let paid = format!(
                 "SEAM_EVIDENCE exiva_commit {session} {} ",
                 recast.command_id
             );
-            if log.lines().filter(|line| *line == refused).count() != 1
+            let mut refusal_times = log.lines().filter_map(|line| line.strip_prefix(&refused));
+            let refused_at = refusal_times
+                .next()
+                .ok_or("C05 missing typed recast refusal")?
+                .parse::<u64>()?;
+            if refusal_times.next().is_some()
+                || refused_at < deadline - 2_000_000
+                || refused_at >= deadline
+                || sequence >= recast.result_server_sequence
+                || feedback_sequences
+                    .iter()
+                    .any(|sequence| *sequence >= recast.result_server_sequence)
                 || log.lines().any(|line| line.starts_with(&paid))
             {
                 return Err(format!(
@@ -382,7 +423,7 @@ pub(super) async fn cast_from_mana(
                 )
                 .into());
             }
-            // CONST_ME_MAGIC_BLUE in the protocol effect catalogue.
+            // Crystal 201189f8, find_person.lua:74, supplies the visual absent from the Global table.
             if !matches!(cast_visuals.as_slice(), [(sequence, position, 13)]
                 if reply.result_server_sequence < *sequence && *sequence < recast.result_server_sequence
                     && *position == client.world_spatial().actor_position)
@@ -471,11 +512,10 @@ async fn prepare_caster(clients: &SeamClients<'_>) -> TestResult<DevClientSessio
         .map_err(|error| admission_error("caster-initial-admission", error))?;
     require_admission_capacity(&mut initial, (60_000, 37_730)).await?;
     let old_session = initial.join_snapshot().game_session_id;
-    request_fixture_control_at(
-        "NODE_BOOT_CONTROL_SOCKET",
+    request_fixture_control(
         uuid_text(old_session.as_bytes()),
         "--profile",
-        "c05-exiva".into(),
+        "c05-exiva".to_owned(),
     )
     .await?;
     evidence(&format!(

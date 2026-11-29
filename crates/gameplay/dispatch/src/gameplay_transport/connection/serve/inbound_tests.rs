@@ -23,105 +23,6 @@ use tokio::io::DuplexStream;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
-#[test]
-fn frame_error_classifies_serve_termination() -> TestResult {
-    use std::io::{Error, ErrorKind};
-    use tokio_rustls::rustls::{AlertDescription, Error as TlsError};
-
-    std::thread::Builder::new()
-        .stack_size(64 << 20)
-        .spawn(|| -> TestResult {
-            let runtime = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()?;
-            let authority = SlowOwner::default();
-            let (mut server, _client) = tokio::io::duplex(1 << 20);
-            let mut admitted = admitted(false)?;
-            let actor = admitted.runtime_actor.ok_or("fixture actor")?;
-            let mut session = runtime
-                .block_on(setup::prepare(
-                    &mut server,
-                    &mut admitted,
-                    &authority,
-                    IDLE_LIVENESS,
-                    actor,
-                    observation(),
-                    integrity::Integrity::default(),
-                ))
-                .map_err(|_| "prepare connection")?;
-
-            const COMMAND: u8 = MessageType::ClientCommand as u8;
-            let cases: [(std::io::Result<&[u8]>, &str); 8] = [
-                (
-                    Ok(&[0, 0, 0, 8, 8, COMMAND, 0xff]),
-                    "kind=eof closed_by=peer_eof bytes_read=7 frame_type=7",
-                ),
-                (
-                    Err(ErrorKind::ConnectionReset.into()),
-                    "kind=reset closed_by=peer_reset bytes_read=0",
-                ),
-                (
-                    Err(Error::new(
-                        ErrorKind::InvalidData,
-                        TlsError::AlertReceived(AlertDescription::DecodeError),
-                    )),
-                    "kind=tls_alert closed_by=peer_tls_alert bytes_read=0",
-                ),
-                (
-                    Ok(&[0, 0, 0, 0]),
-                    "kind=length_limit closed_by=local_refusal bytes_read=4",
-                ),
-                (
-                    Err(Error::new(ErrorKind::InvalidData, TlsError::DecryptError)),
-                    "kind=decode closed_by=local_refusal bytes_read=0",
-                ),
-                (
-                    Ok(&[0, 0, 0, 4, 8, COMMAND, 0x22, 0xff]),
-                    "kind=decode closed_by=local_refusal bytes_read=8 frame_type=7",
-                ),
-                (
-                    Ok(&[0, 0, 0, 4, 8, 0x7f, 0x22, 0]),
-                    "kind=unknown_frame_type closed_by=local_refusal bytes_read=8 frame_type=127",
-                ),
-                (
-                    Err(ErrorKind::BrokenPipe.into()),
-                    "kind=unknown closed_by=unknown bytes_read=0",
-                ),
-            ];
-            for (input, expected) in cases {
-                session.frames = FrameReader::default();
-                let frame = match input {
-                    Ok(mut bytes) => runtime.block_on(session.frames.next(&mut bytes)),
-                    Err(error) => Err(error),
-                };
-                let read_failed = frame.is_err();
-                let mut end = None;
-                let lines = oteryn_error_codes::capture(|| {
-                    end = Some(runtime.block_on(receive(
-                        &mut server,
-                        &authority,
-                        &mut session,
-                        Next::Frame(frame),
-                    )));
-                });
-                assert!(matches!(
-                    (read_failed, end),
-                    (true, Some(Err(ServeEnd::Disconnected)))
-                        | (false, Some(Err(ServeEnd::Closed(_))))
-                ));
-                let mut events = lines.iter().filter_map(|line| {
-                    line.split_once(" event=frame_error ")
-                        .map(|(_, fields)| fields)
-                });
-                assert_eq!(events.next(), Some(expected));
-                assert_eq!(events.next(), None);
-            }
-            Ok(())
-        })?
-        .join()
-        .map_err(|_| "frame error test thread panicked")?
-}
-
 const FIELD: WorldTilePosition = WorldTilePosition {
     x: 300,
     y: 300,
@@ -277,6 +178,7 @@ impl FreshAdmissionAuthority for SlowOwner {
         &self,
         _actor: ExactActorRef,
         _session: GameSessionId,
+        _continuity: &SessionContinuity,
     ) -> Option<(u64, crate::gameplay_transport::actor_spell::ActorVitals)> {
         let delay = self.vitals_delay.get();
         if !delay.is_zero() {
@@ -1148,75 +1050,3 @@ fn activity_noninitiator_serve_barrier_fences_two_already_queued_frames() -> Tes
 
 #[path = "inbound/native_idle_cues_tests.rs"]
 mod native_idle_cues_tests;
-
-#[test]
-fn command_disconnect_logs_one_source_per_failure() -> TestResult {
-    std::thread::Builder::new()
-        .stack_size(64 << 20)
-        .spawn(|| -> TestResult {
-            let runtime = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()?;
-            for (sequence_exhausted, source, error) in [
-                (false, "cooldowns.write_batch.write_frame", "BrokenPipe"),
-                (true, "command.execute.result_sequence", "none"),
-            ] {
-                let authority = SlowOwner::default();
-                let (mut server, client) = tokio::io::duplex(1 << 20);
-                let mut admitted = admitted(false)?;
-                let actor = admitted.runtime_actor.ok_or("fixture actor")?;
-                let mut session = runtime
-                    .block_on(setup::prepare(
-                        &mut server,
-                        &mut admitted,
-                        &authority,
-                        IDLE_LIVENESS,
-                        actor,
-                        observation(),
-                        integrity::Integrity::default(),
-                    ))
-                    .map_err(|_| "prepare connection")?;
-                if sequence_exhausted {
-                    // Ingress still sees the valid pre-dispatch sequence. Result allocation
-                    // reads the continuity sequence after refreshing cooldowns.
-                    session.admitted.continuity.server_sequence = u64::MAX;
-                } else {
-                    drop(client);
-                }
-                let input = Input {
-                    frame: command_frame(
-                        1,
-                        oteryn_protocol_oteryn::cyclopedia::COMMAND_TYPE_CYCLOPEDIA_QUERY,
-                        &[],
-                    )?,
-                    arrived_while_buffered: false,
-                    buffered_original: false,
-                    received_at: tokio::time::Instant::now(),
-                };
-                let lines = oteryn_error_codes::capture(|| {
-                    assert!(matches!(
-                        runtime.block_on(command::execute(
-                            &mut server,
-                            &authority,
-                            &mut session,
-                            input,
-                        )),
-                        Err(ServeEnd::Disconnected)
-                    ));
-                });
-                let disconnects = lines
-                    .iter()
-                    .filter(|line| line.contains("event=serve_disconnect "))
-                    .collect::<Vec<_>>();
-                assert_eq!(disconnects.len(), 1, "{source}: {lines:?}");
-                let line = disconnects[0];
-                assert!(line.contains(&format!("source={source} ")), "{line}");
-                assert!(line.contains("command_id=1 "), "{line}");
-                assert!(line.contains(" elapsed_ms="), "{line}");
-                assert!(line.ends_with(&format!("error={error}")), "{line}");
-            }
-            Ok(())
-        })?
-        .join()
-        .map_err(|_| "command disconnect test panicked")?
-}

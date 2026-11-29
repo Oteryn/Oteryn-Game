@@ -7,7 +7,7 @@ use super::item_transfer::{
     CurrentCharacterItemFence, ItemWeightLookup, observe_transfer_capacity_centi_oz,
 };
 use super::runtime_scope_assignment::NodeIncarnationProof;
-use super::{DurabilityError, DurabilityRoot, SqlxFailureClass};
+use super::{DurabilityError, DurabilityRoot};
 
 impl DurabilityRoot {
     /// `(capacity, carried)` in centi-oz under the session's current item fence. `None` when the
@@ -65,12 +65,5 @@ impl DurabilityRoot {
                 })
             })
             .await
-            .map_err(|error| match error {
-                // This observation is read-only, so callers can retry after SQL yields.
-                DurabilityError::Database(SqlxFailureClass::RetryableStatement) => {
-                    DurabilityError::RootUnavailable
-                }
-                error => error,
-            })
     }
 }

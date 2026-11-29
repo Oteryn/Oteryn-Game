@@ -20,12 +20,6 @@ use oteryn_protocol_oteryn::loop_training::{
 use std::{collections::HashMap, sync::Arc};
 use tokio::sync::Mutex;
 
-#[cfg(test)]
-tokio::task_local! {
-    pub(in crate::gameplay_transport) static LOGOUT_TRAINING_FENCE_BARRIER:
-        Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
-}
-
 pub(in crate::gameplay_transport) struct TrainingRuntime {
     pub config: Option<Arc<TrainingRates>>,
     sessions: Mutex<HashMap<GameSessionId, Session>>,
@@ -33,6 +27,7 @@ pub(in crate::gameplay_transport) struct TrainingRuntime {
 #[derive(Default)]
 struct Session {
     selected: Option<(CurrentCharacterItemFence, usize)>,
+    exercise_start: Arc<Mutex<()>>,
     exercise: Option<exercise::Run>,
     ready_at_us: u64,
     last_weapon: Option<crate::durability::exercise_training::TrainingWeapon>,
@@ -259,24 +254,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if selected.is_some_and(|(bound, _)| bound != item) {
             return None;
         }
-        #[cfg(test)]
-        if let Ok(barrier) = LOGOUT_TRAINING_FENCE_BARRIER.try_with(Arc::clone) {
-            barrier.0.notify_one();
-            barrier.1.notified().await;
-        }
-        // The shared holder can still be in use after logout preflight.
-        // Wait for it only for these reads, before preparing the release write.
-        let fence = super::AdmissionRetryBudget::for_command(self.root)
-            .retry_durability("training_session", || async {
-                let result = self.training_fence_durable(item).await;
-                #[cfg(feature = "qualification-cast-evidence")]
-                if matches!(result, Err(crate::durability::DurabilityError::RootUnavailable)) {
-                    super::operator_event("event=qualification_holder_refused stage=logout_training_fence reason=holder_busy");
-                }
-                result
-            })
-            .await
-            .ok()??;
+        let fence = self.training_fence(item).await?;
         let selected = selected.map(|(_, skill)| skill);
         let house = if let Some(actor) = admitted.runtime_actor {
             let runtime = self.runtime.lock().await;
@@ -356,10 +334,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return None;
         };
-        if bundle_digest != at.map.overlay.base().digest() || reset_epoch != self.reset_epoch {
+        let map = super::world_map::MapViewSource {
+            overlay: &at.map.overlay,
+            facts: &at.map.facts,
+            content_generation: at.content_generation,
+            reset_epoch: self.reset_epoch,
+        };
+        let super::world_map::MapHandleTarget::Base { pos, ordinal, .. } =
+            super::world_map::resolve_map_handle(&map, key).ok()?
+        else {
             return None;
-        }
-        let (pos, ordinal) = crate::map::view::placement_of(placement_key)?;
+        };
         let player = crate::map::overlay::TilePos {
             x: u16::try_from(at.at.x).ok()?,
             y: u16::try_from(at.at.y).ok()?,

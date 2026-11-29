@@ -34,6 +34,7 @@ mod spell_catalog;
 mod spell_repair;
 mod target_move;
 use command::CommandOutcome;
+mod cooldowns;
 mod effects;
 mod native_cues;
 mod outbound;
@@ -75,6 +76,7 @@ async fn observed<T>(phase: &'static str, work: impl std::future::Future<Output 
 // Fields drop in the reverse order of the original connection locals. In particular,
 // release the pacing claim before dropping the session command stream (which locks ingress).
 struct ServeState {
+    cooldowns: Option<cooldowns::CooldownFeed>,
     cast_chat_revision: u64,
     spell_catalog: Option<spell_catalog::SessionCatalog>,
     integrity: integrity::Integrity,
@@ -131,7 +133,6 @@ struct ServeState {
     guild_emblems: Vec<oteryn_protocol_oteryn::guild_emblem::GuildEmblem>,
     /// INVCAP-1: the capacity last sent on this connection under capability 508.
     inventory_capacity: Option<oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity>,
-    cooldown_revision: u64,
     inventory_capacity_refresh_at: Option<tokio::time::Instant>,
     /// INVCAP-1: the maximum health and mana last observed; a change rereads the capacity.
     inventory_capacity_vitals_max: Option<(u32, u32)>,
@@ -361,6 +362,9 @@ where
                 return end.finish(session.admitted);
             }
         }
+        if let Err(end) = inventory_capacity::refresh(stream, authority, &mut session, true).await {
+            return end.finish(session.admitted);
+        }
         if let Some(cursor) = handoff_effect_start.take() {
             session.movement_effect_revision = cursor;
         }
@@ -374,11 +378,6 @@ where
             if server_messages.is_none() {
                 return ServeEnd::Disconnected.finish(session.admitted);
             }
-        }
-        // Seed capacity after the snapshot and any mandatory activity acknowledgement.
-        if let Err(end) = inventory_capacity::refresh(stream, authority, &mut session, true).await {
-            authority.player_trade_disconnected(session.admitted.game_session_id);
-            return end.finish(authority.current_activity_connection(session.admitted));
         }
         let mut live_started = false;
         loop {
@@ -530,15 +529,8 @@ where
                     integrity = std::mem::take(&mut session.integrity);
                     break;
                 }
-                let error = match &end {
-                    ServeEnd::Closed(error) => format!("{error:?}"),
-                    ServeEnd::ControlLost(path) => format!("ControlLost({path})"),
-                    ServeEnd::Disconnected => "Disconnected".to_owned(),
-                    ServeEnd::LoggedOut => "LoggedOut".to_owned(),
-                    ServeEnd::Transferred(_) => "Transferred".to_owned(),
-                };
                 operator_event(&format!(
-                    "event=serve_command_end error={error} next_command_id={}",
+                    "event=serve_command_end next_command_id={}",
                     session.admitted.continuity.next_command_id,
                 ));
                 authority.player_trade_disconnected(session.admitted.game_session_id);

@@ -362,12 +362,9 @@ where
                             serve_admitted(&mut stream, admitted, authority, IDLE_LIVENESS),
                         )
                         .await,
-                    Some(trace) => connection::with_connection_trace(
-                        trace,
-                        serve_admitted(&mut stream, admitted, authority, IDLE_LIVENESS),
-                    )
-                    .await,
-                    None => serve_admitted(&mut stream, admitted, authority, IDLE_LIVENESS).await,
+                    Some(_) | None => {
+                        serve_admitted(&mut stream, admitted, authority, IDLE_LIVENESS).await
+                    }
                 }
             },
             async {
@@ -391,18 +388,6 @@ where
             ),
         },
     };
-    if matches!(&end, ConnectionEnd::AdmittedThenLoggedOut(_))
-        && !matches!(
-            tokio::time::timeout(
-                Duration::from_secs(2),
-                tokio::io::AsyncWriteExt::shutdown(&mut stream)
-            )
-            .await,
-            Ok(Ok(()))
-        )
-    {
-        operator_event_with_trace("event=logout_close_failed stage=tls_shutdown", trace);
-    }
     report_transport_close(&end, served, admit_started.elapsed(), trace);
     if let ConnectionEnd::AdmittedThenClosed(session, _)
     | ConnectionEnd::AdmittedThenDisconnected(session)

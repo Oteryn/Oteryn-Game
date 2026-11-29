@@ -24,6 +24,15 @@ fn parse_expected(text: &str) -> Result<Expectation, Box<dyn std::error::Error>>
 #[test]
 #[ignore = "requires C05 live captures and the admission session from the qualification row"]
 fn e2e_c05_replays_exiva_mode_change_and_player_list() -> Result<(), Box<dyn std::error::Error>> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| replay_live_capture().map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "C05 replay thread panicked")?
+        .map_err(Into::into)
+}
+
+fn replay_live_capture() -> Result<(), Box<dyn std::error::Error>> {
     let path = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("missing C05 capture directory")?;
     let expected_session = std::env::var("OTERYN_C05_REPLAY_SESSION")?;
     let path = std::path::Path::new(&path);
@@ -183,7 +192,7 @@ fn replay_cast(path: &std::path::Path) -> Result<(), Box<dyn std::error::Error>>
         "c05-cast-command.bin",
         "c05-cast-result.bin",
         "c05-cast-line.bin",
-        "c05-chat-rooms.bin",
+        "c05-chat-baseline.bin",
         "c05-cast-cooldown.bin",
     ]
     .into_iter()
@@ -194,7 +203,7 @@ fn replay_cast(path: &std::path::Path) -> Result<(), Box<dyn std::error::Error>>
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect();
-        if (file != "c05-chat-rooms.bin" && bytes.is_empty()) || actual != hash {
+        if (file != "c05-chat-baseline.bin" && bytes.is_empty()) || actual != hash {
             return Err(format!("C05 invalid cast capture: {file}").into());
         }
         Ok::<_, Box<dyn std::error::Error>>(bytes)
@@ -216,7 +225,11 @@ fn replay_cast(path: &std::path::Path) -> Result<(), Box<dyn std::error::Error>>
     else {
         return Err("C05 invalid cast sequence metadata".into());
     };
-    assert!(line_sequence > result_sequence && cooldown_sequence > result_sequence);
+    assert!(
+        line_sequence > result_sequence
+            && *cooldown_sequence > 0
+            && cooldown_sequence != result_sequence
+    );
     let selected = std::env::var("OTERYN_C05_CAST_CAPABILITIES")?
         .split(',')
         .map(str::parse::<u32>)
@@ -294,12 +307,22 @@ fn replay_cast(path: &std::path::Path) -> Result<(), Box<dyn std::error::Error>>
             text: expected.clone()
         }
     );
-    let rooms = wire::chat::decode_chat_rooms(rooms).map_err(|e| format!("{e:?}"))?;
+    let rooms = match std::env::var("OTERYN_C05_CHAT_SNAPSHOT_TYPE")?.parse::<u32>()? {
+        wire::chat::SNAPSHOT_TYPE_CHAT_V1 => wire::chat::decode_chat_rooms(rooms)
+            .map_err(|error| format!("C05 chat snapshot: {error:?}"))?,
+        wire::chat::guild_room::SNAPSHOT_TYPE_GUILD_CHAT_V1 => {
+            wire::chat::guild_room::decode_snapshot(rooms)
+                .map_err(|error| format!("C05 guild chat snapshot: {error:?}"))?
+                .rooms
+        }
+        _ => return Err("C05 unknown chat snapshot type".into()),
+    };
     let event = oteryn_session::decode_captured_cooldown(*cooldown_sequence, cooldown)?;
     let oteryn_session::SessionEvent::ActorCooldowns(delta) = &event else {
         return Err("C05 captured the wrong cooldown domain".into());
     };
-    let expected_cooldowns = delta.value.clone();
+    let received = delta.value.received_at;
+    let expected_cooldowns = delta.value.value.clone();
     use oteryn_session::ActorCooldownKind::{Group, Spell};
     assert!(
         expected_cooldowns
@@ -328,38 +351,23 @@ fn replay_cast(path: &std::path::Path) -> Result<(), Box<dyn std::error::Error>>
     // Observe the first idle boundary without ending the session. Disconnect
     // would clear the action bar, and serving further traffic could hide a
     // missing publication in the command branch.
-    std::thread::Builder::new()
-        .stack_size(64 << 20)
-        .spawn(move || {
-            let runtime = oteryn_client_runtime::ClientRuntime::new()?;
-            runtime.block_on(drive_to_idle(peer, commands, outbox, reached_idle))??;
-            Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
-        })?
-        .join()
-        .map_err(|_| "C05 chat driver panicked")?
-        .map_err(|error| error.to_string())?;
+    let runtime = oteryn_client_runtime::ClientRuntime::new()?;
+    runtime.block_on(drive_to_idle(peer, commands, outbox, reached_idle))??;
     let panel = link.chat_panel();
     assert_eq!(panel.lines.as_slice(), [expected_line]);
     let rendered = oteryn_client_ui::chat::panel_text(&panel);
     assert_eq!(
         rendered
             .lines()
-            .filter(|line| {
-                *line == format!("[Private] Game: {expected}")
-                    || *line == format!("Game: {expected}")
-            })
+            .filter(|line| { *line == format!("[Private] Game: {expected}") })
             .count(),
         1
     );
     assert_eq!(
-        lock(&reader.0).spell_bar.bar.cooldowns.as_ref(),
+        lock(&reader.0).spell_bar.bar.last_cooldown_observation(),
         Some(&expected_cooldowns),
         "C05 live cooldown delta did not reach the action bar"
     );
-    let received = lock(&reader.0)
-        .spell_bar
-        .cooldown_received_at
-        .ok_or("C05 action bar never timestamped the cooldown")?;
     let start = received.elapsed().as_millis();
     let icons = link.cooldown_bar_icons();
     let end = received.elapsed().as_millis();

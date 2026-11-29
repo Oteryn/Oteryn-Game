@@ -203,12 +203,11 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
         .join(",");
     let caster_session = uuid_text(caster.join_snapshot().game_session_id.as_bytes());
     let scoped_cast = caster.session_mut().activity_scope().is_some();
-    let rooms = caster
+    let chat_baseline = caster
         .session_mut()
-        .chat_log()
-        .ok_or("C05 missing chat rooms")?
-        .rooms();
-    let rooms = oteryn_protocol_oteryn::chat::encode_chat_rooms(rooms);
+        .admission_snapshot(oteryn_protocol_oteryn::chat::STATE_DOMAIN_CHAT)
+        .ok_or("C05 missing original chat admission context")?
+        .clone();
     let mut add = vec![6];
     add.extend(caster_name.as_bytes());
     let expected = [(caster_id, caster_name.clone())];
@@ -371,7 +370,7 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
     let (cooldown_sequence, cooldown) = cast_wire
         .cooldowns
         .iter()
-        .find(|(sequence, _)| *sequence > cast_wire.result_sequence)
+        .next()
         .ok_or("C05 missing live cooldown delta for the replayed cast")?;
     evidence(&format!(
         "C05_REPLAY_COOLDOWN capture_sequence={cooldown_sequence}"
@@ -380,7 +379,7 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
         ("c05-cast-command.bin", cast_wire.command.as_slice()),
         ("c05-cast-result.bin", cast_wire.result.as_slice()),
         ("c05-cast-line.bin", line.as_slice()),
-        ("c05-chat-rooms.bin", rooms.as_slice()),
+        ("c05-chat-baseline.bin", chat_baseline.payload.as_slice()),
         ("c05-cast-cooldown.bin", cooldown.as_slice()),
     ];
     let cast_hashes = cast_frames
@@ -417,6 +416,10 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
                 if scoped_cast { "1" } else { "0" },
             )
             .env("OTERYN_C05_CAST_TARGET", target_name)
+            .env(
+                "OTERYN_C05_CHAT_SNAPSHOT_TYPE",
+                chat_baseline.snapshot_type.to_string(),
+            )
             .args([REPLAY_TEST, "--exact", "--ignored"])
             .output()
     })

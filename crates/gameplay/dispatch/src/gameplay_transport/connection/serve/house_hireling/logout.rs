@@ -13,7 +13,6 @@ impl Queue {
         stream: &mut S,
         authority: &A,
         admitted: AdmittedSession,
-        command_id: u64,
     ) -> Result<Outcome, ServeEnd>
     where
         S: AsyncRead + Unpin,
@@ -25,12 +24,7 @@ impl Queue {
             .iter()
             .any(|(frame, _)| is_logout_command(frame, generation));
         let mut lost = false;
-        let mut logout = std::pin::pin!(crate::gameplay_transport::logout::with_logout_session(
-            admitted.game_session_id,
-            generation,
-            command_id,
-            authority.logout(admitted),
-        ));
+        let mut logout = std::pin::pin!(authority.logout(admitted));
         let reply = loop {
             let reading = !lost && self.held.len() < MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP;
             let mut read = std::pin::pin!(self.frames.next(stream));
