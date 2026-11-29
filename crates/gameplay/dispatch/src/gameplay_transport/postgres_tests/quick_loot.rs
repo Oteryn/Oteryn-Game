@@ -38,7 +38,18 @@ fn scenario() -> TestResult {
     scenario_with_pouch(false)
 }
 
+#[test]
+fn corpse_use_recovers_initial_durable_read_failure_postgres() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("corpse-first-open", || {
+        scenario_with_options(false, true)
+    })
+}
+
 fn scenario_with_pouch(pouch: bool) -> TestResult {
+    scenario_with_options(pouch, false)
+}
+
+fn scenario_with_options(pouch: bool, first_corpse_open: bool) -> TestResult {
     run(async |admin| {
         let harness = Harness::create_with_admission_seed(admin, "quick_loot", true, false).await?;
         prepare_current_session(&harness).await?;
@@ -269,6 +280,51 @@ fn scenario_with_pouch(pouch: bool) -> TestResult {
             SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 98])
                 .ok_or("capabilities")?;
         assert!(admitted.continuity.selected_capabilities.contains(98));
+        if first_corpse_open {
+            let result = async {
+                let identity = {
+                    let mut runtime = owner.runtime.lock().await;
+                    let creature = runtime
+                        .admit_pinned_test_creature(MovementLocalPosition {
+                            x: 7,
+                            y: 0,
+                            floor: 7,
+                        })
+                        .map_err(debug)?;
+                    runtime
+                        .commit_monster_lab_damage(creature, b"corpse-first-open", 20)
+                        .map_err(debug)?;
+                    let mut death = runtime.borrow_combat_death();
+                    let receipt = death.committed_lethal_receipt(creature).map_err(debug)?;
+                    death.project_committed_lethal(receipt).map_err(debug)?;
+                    runtime
+                        .bind_corpse_item(creature, corpse_id, "Item", "oteryn:item.tibia.i5973", "definition-r1")
+                        .map_err(debug)?;
+                    creature.corpse_identity()
+                };
+                super::corpse_decay_fixtures::assert_first_corpse_open(
+                    &owner, admitted, identity, items.len(),
+                ).await?;
+                let custody: Vec<Vec<u8>> = sqlx::query_scalar(
+                    "SELECT uuid_send(item_instance_id) FROM game_item_corpse_container_entries
+                     WHERE parent_item_instance_id=encode($1,'hex')::uuid ORDER BY placement_ordinal",
+                )
+                .bind(corpse_id.as_slice())
+                .fetch_all(&harness.pool)
+                .await?;
+                assert_eq!(
+                    custody,
+                    items.iter().map(|item| item.to_vec()).collect::<Vec<_>>()
+                );
+                Ok(())
+            }
+            .await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            harness.cleanup().await?;
+            return result;
+        }
         assert!(
             crate::gameplay_transport::equipment_move::native_for_move(
                 &*deps.runtime.lock().await,

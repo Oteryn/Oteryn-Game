@@ -1724,7 +1724,8 @@ fn scenario_with_creature_observed(
         };
         let decay = match reconcile.filter(|_| !settle_radiant) {
             Some(reconcile) => {
-                super::corpse_decay_fixtures::qualify(&mut owner, &harness, children, reconcile)
+                let first_open = (!reconcile && !capacity).then_some(admitted);
+                super::corpse_decay_fixtures::qualify(&mut owner, &harness, first_open, children, reconcile)
                     .await
                     .map_err(|error| format!("corpse decay qualification: {error}").into())
             }
