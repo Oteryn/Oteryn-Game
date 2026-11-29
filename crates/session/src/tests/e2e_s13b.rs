@@ -31,13 +31,13 @@ fn parse(text: &str) -> Result<Vec<ActorVitals>, BoxError> {
 }
 
 #[test]
+#[ignore = "requires a live S13b wire transcript"]
 fn e2e_s13b_party_spell_mana_cost_replay() -> Result<(), BoxError> {
-    if std::env::var_os("E2E_ALL_CAPTURE_DIR").is_some() {
-        return Err(
-            "S13b qualification requires live wire frames; decoded vitals cannot be replayed"
-                .into(),
-        );
-    }
+    Err("S13b has no live wire replay pipeline; decoded vitals cannot qualify".into())
+}
+
+#[test]
+fn cast_vitals_delta_updates_session_and_rejects_stale_revision() -> Result<(), BoxError> {
     let vitals = parse(FIXTURE)?;
     let [before, after] = vitals.as_slice() else {
         return Err("S13b needs the before and after vitals".into());

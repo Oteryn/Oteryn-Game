@@ -1,7 +1,4 @@
-//! S13b client replay capture: the party spell's mana cost. The shared observation
-//! (`client_row_s13c`) records the caster's mana before and after the in-party cast.
-//! `Session::actor_vitals` holds the decoded vitals, so `s13b-expected.txt` records the observed
-//! mana values and the replay encodes them with the production ACTOR_VITALS encoder.
+//! Diagnostic mana observations for S13b while live wire replay is unavailable.
 use super::*;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
@@ -19,12 +16,15 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     }
     .await;
     match result {
-        Ok(value) => evidence(&format!(
-            "e2e_all scenario=S13b.client status=CAPTURED evidence=mana={}->{} spent={}",
-            value.mana_before,
-            value.mana_after,
-            value.mana_before - value.mana_after,
-        )),
+        Ok(value) => {
+            verdict::Harness::global().shared_failure("S13b-client-replay-unavailable");
+            evidence(&format!(
+                "e2e_all scenario=S13b.client status=FAIL evidence=live_wire_replay_unavailable mana={}->{} spent={}",
+                value.mana_before,
+                value.mana_after,
+                value.mana_before - value.mana_after,
+            ));
+        }
         Err(error) => {
             verdict::Harness::global().shared_failure("S13b-client-capture");
             let error = error.to_string().replace(' ', "_");
