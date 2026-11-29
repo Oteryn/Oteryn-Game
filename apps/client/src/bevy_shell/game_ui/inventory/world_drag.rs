@@ -411,3 +411,5 @@ pub(super) fn prompt_maximum(owner: &HostOwner, ui: &InventoryUi, prompt: Prompt
 }
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(super) use tests::drag_rendered_slots;

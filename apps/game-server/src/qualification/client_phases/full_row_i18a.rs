@@ -924,7 +924,9 @@ async fn drop_first(
 
 /// Moves a browse entry into the main backpack and waits for the inventory credit.
 async fn take_entry(
+    clients: &SeamClients<'_>,
     client: &mut BrowseSession,
+    observed: &Mutex<SpatialFrames>,
     entry: &oteryn_protocol_oteryn::item_view::ItemEntry,
     field: &tree::ContainerView,
     expected: &CharacterInventory,
@@ -946,6 +948,7 @@ async fn take_entry(
     let stack_position = remove_pickup_map_item(&mut expected_tile, entry)?;
     let mut map_removed = false;
     client.take_events();
+    let command = client.next_command_id();
     let moved = client
         .move_item(&ItemMoveIntent {
             source: entry.handle,
@@ -958,6 +961,7 @@ async fn take_entry(
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let mut credited = false;
     let mut emptied = false;
+    let mut capacity_checked = false;
     loop {
         for event in client.take_events() {
             match event {
@@ -1003,11 +1007,22 @@ async fn take_entry(
                     }
                     map_removed = true;
                 }
+                SessionEvent::WorldSpatialEntities(update)
+                    if update.server_sequence < moved.result_server_sequence
+                        && tile(update.value.actor_position)? == position =>
+                {
+                    // A visibility tick already on the wire cannot be caused by the pickup.
+                }
                 event => verify_pickup_collateral(&event, position, &map)?,
             }
         }
         if credited && emptied && map_removed {
-            return Ok(());
+            if capacity_checked {
+                return Ok(());
+            }
+            check_move_capacity(clients, client, observed, command, true).await?;
+            capacity_checked = true;
+            continue;
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(format!(
@@ -1583,8 +1598,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let mut expected_pickup = after_drop_relog;
     expected_pickup.entries.insert(0, item_properties(&second));
     let pickup_id = client.next_command_id();
-    take_entry(&mut client, &view.entries[0], &view, &expected_pickup).await?;
-    check_move_capacity(clients, &mut client, &observed, pickup_id, true).await?;
+    take_entry(clients, &mut client, &observed, &view.entries[0], &view, &expected_pickup).await?;
     write_browse_replay(
         &observed,
         &clients.characters[1],
@@ -1602,9 +1616,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     verify_stack_order(&single, &[first])?;
     let mut expected_pickup = inventory(&client)?.clone();
     expected_pickup.entries.insert(0, item_properties(&first));
-    let command = client.next_command_id();
-    take_entry(&mut client, &single.entries[0], &single, &expected_pickup).await?;
-    check_move_capacity(clients, &mut client, &observed, command, true).await?;
+    take_entry(clients, &mut client, &observed, &single.entries[0], &single, &expected_pickup).await?;
     if persisted_inventory(inventory(&client)?) != persisted_inventory(&initial) {
         return Err("step=restore observed=wrong-backpack-or-equipment".into());
     }

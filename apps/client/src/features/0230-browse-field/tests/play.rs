@@ -375,12 +375,13 @@ fn replay_captured_browse() -> Result<(), Box<dyn std::error::Error>> {
             };
             let mut app = rendered_inventory(link)?;
             rendered_browse_pickup(&mut app, entry.handle)?;
-            let PlayCommand::MoveItem(request) = receiver.try_recv()? else {
+            let PlayCommand::MoveItem(request) = receiver.try_recv().map_err(|error| format!("rendered pickup command: {error}"))? else {
                 return Err("rendered drag did not submit item pickup".into());
             };
             assert_eq!(request.source, entry.handle);
             assert_eq!(request.destination, item_view::ItemMoveDestination::MainBackpack);
             assert_eq!(request.count, None);
+            assert!(receiver.try_recv().is_err(), "one drag must send exactly one command");
             let response = send_item_move(session, &outbox, request).await?.ok_or("missing pickup reply")?;
             assert_eq!(response.outcome, item_view::ItemMoveOutcome::Moved);
             session.service_liveness(Duration::from_millis(50)).await?;

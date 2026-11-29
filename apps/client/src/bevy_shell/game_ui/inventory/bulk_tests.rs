@@ -76,11 +76,6 @@ pub(crate) fn rendered_inventory(link: PlayLink) -> Result<App> {
 }
 
 pub(crate) fn rendered_browse_pickup(app: &mut App, handle: oteryn_session::ItemHandle) -> Result {
-    use bevy::picking::{
-        backend::HitData,
-        events::{PointerDragDrop, PointerDragStart},
-        pointer::PointerButton,
-    };
     assert!(has_text(app, "Browse Field (2/2)"));
     let world = app.world_mut();
     let mut slots = world.query::<(Entity, &Slot)>();
@@ -100,20 +95,7 @@ pub(crate) fn rendered_browse_pickup(app: &mut App, handle: oteryn_session::Item
         })
         .map(|(entity, _)| entity)
         .ok_or("missing rendered main backpack")?;
-    world.trigger(PointerDragStart {
-        entity: source,
-        pointer: tests::pointer(),
-        button: PointerButton::Primary,
-        hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
-    });
-    world.trigger(PointerDragDrop {
-        entity: target,
-        pointer: tests::pointer(),
-        button: PointerButton::Primary,
-        dropped: source,
-        hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
-    });
-    Ok(())
+    super::world_drag::drag_rendered_slots(app, source, target)
 }
 
 pub(crate) fn verify_rendered_browse_refresh(app: &mut App) {

@@ -409,6 +409,7 @@ fn note_world(gesture: &mut Gesture) {
 }
 #[path = "tests/picking.rs"]
 mod picking_tests;
+pub(in crate::bevy_shell::game_ui::inventory) use picking_tests::drag_rendered_slots;
 
 #[path = "tests/bindings.rs"]
 mod binding_tests;

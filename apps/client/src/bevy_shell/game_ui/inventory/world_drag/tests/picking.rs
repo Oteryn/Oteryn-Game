@@ -83,6 +83,53 @@ pub(super) fn pointer(window: Entity, physical: Vec2, dpi: f32) -> Pointer {
         },
     )
 }
+/// Drives the native pointer bridge while operating on the slots produced by UI projection.
+pub(in crate::bevy_shell::game_ui::inventory) fn drag_rendered_slots(
+    app: &mut App,
+    source: Entity,
+    target: Entity,
+) -> TestResult {
+    let window = app
+        .world_mut()
+        .spawn((Window::default(), PrimaryWindow))
+        .id();
+    let start = Vec2::new(32., 32.);
+    let end = Vec2::new(64., 32.);
+    let viewport = WorldViewport {
+        origin: UVec2::ZERO,
+        size: UVec2::splat(128),
+    };
+    geometry(app, source, start, Vec2::splat(24.));
+    geometry(app, target, end, Vec2::splat(24.));
+    current_pointer(app, window, start, 1.);
+    hover(app, source);
+    app.world_mut().trigger(PointerPress {
+        entity: source,
+        pointer: pointer(window, start, 1.),
+        button: PointerButton::Primary,
+        hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
+        count: 1,
+    });
+    route(app, viewport, start, button(ButtonState::Pressed))?;
+    app.world_mut().trigger(PointerDragStart {
+        entity: source,
+        pointer: pointer(window, start, 1.),
+        button: PointerButton::Primary,
+        hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
+    });
+    route(app, viewport, end, motion(end)?)?;
+    current_pointer(app, window, end, 1.);
+    hover(app, target);
+    app.world_mut().trigger(PointerDragDrop {
+        entity: target,
+        dropped: source,
+        pointer: pointer(window, end, 1.),
+        button: PointerButton::Primary,
+        hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
+    });
+    route(app, viewport, end, button(ButtonState::Released))
+}
+
 #[test]
 fn bevy_press_and_drop_supply_bound_container_target_then_normalized_release_queues_once()
 -> TestResult {
