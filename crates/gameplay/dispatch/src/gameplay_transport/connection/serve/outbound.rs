@@ -486,6 +486,15 @@ where
         Dispatch::Chat(_, spell) => {
             if let Some(outcome) = spell {
                 effects::spell(stream, authority, session, outcome).await?;
+                if outcome.disposition
+                    == oteryn_protocol_oteryn::actor_spell::SpellCastDisposition::Cast
+                    && session
+                        .selected_capabilities
+                        .contains(oteryn_protocol_oteryn::appearance::CAPABILITY_APPEARANCE_V1)
+                {
+                    // Spoken transformations reach the same scene as the mana debit.
+                    Box::pin(refresh::visibility(stream, authority, session)).await?;
+                }
             }
             if let Some(rooms) = authority.chat_rooms_changed_bound(session.admitted).await {
                 let Some((delta_sequence, frame, chat_revision)) = chat_delta(

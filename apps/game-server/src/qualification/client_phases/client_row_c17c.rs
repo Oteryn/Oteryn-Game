@@ -8,6 +8,8 @@ use std::path::PathBuf;
 
 // Tibia Fandom Creature Illusion, revision 2026-05-06T18:45:41Z.
 const MANA_COST: u32 = 100;
+const COOLDOWN_US: u64 = 2_000_000;
+const DURATION_US: u64 = 180_000_000;
 const WORDS: &str = "utevo res ina \"rat\"";
 
 const RAT: Look = Look::Outfit {
@@ -24,11 +26,24 @@ struct CastEvidence {
     baseline_look_type: u32,
     command_id: u64,
     result_sequence: u64,
+    repeat_command: u64,
+    repeat_sequence: u64,
+    wait_seconds: u32,
     mapping_sequence: u64,
     last_sequence: u64,
     mana_before: u32,
     mana: u32,
     soul: u32,
+}
+
+#[derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct ExpiryEvidence {
+    session: [u8; 16],
+    admission_sequence: u64,
+    capabilities: Vec<u32>,
+    mapping_sequence: u64,
+    expires_us: u64,
+    observed_us: u64,
 }
 
 fn capture_file(root: &std::path::Path, name: &str, bytes: &[u8]) -> TestResult {
@@ -47,17 +62,52 @@ fn creature_illusion_client_replay() -> TestResult {
     let root = PathBuf::from(required("E2E_ALL_CAPTURE_DIR")?);
     let frames = std::fs::read(root.join("c17c-server.wire"))?;
     let commands = std::fs::read(root.join("c17c-commands.wire"))?;
-    let (character, live): ([u8; 16], CastEvidence) =
+    let (character, live, expiry): ([u8; 16], CastEvidence, ExpiryEvidence) =
         serde_json::from_slice(&std::fs::read(root.join("c17c-observed.json"))?)?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
-    runtime.block_on(replay_capture(
-        &frames,
-        &commands,
-        crate::foundation::CharacterId::decode(&character)?,
-        &live,
-    ))
+    let expiry_frames = std::fs::read(root.join("c17c-expiry-server.wire"))?;
+    let expiry_commands = std::fs::read(root.join("c17c-expiry-commands.wire"))?;
+    runtime.block_on(async {
+        let character = crate::foundation::CharacterId::decode(&character)?;
+        replay_capture(&frames, &commands, character, &live).await?;
+        let replayed = harness_support::replay_production_path(
+            &expiry_frames,
+            &expiry_commands,
+            replay_admission(character),
+            async |client| {
+                let observed = observe_expiry(client, &live, expiry.expires_us).await?;
+                let logout = client.logout().await?;
+                client.drain_through_logout(logout).await?;
+                Ok(observed)
+            },
+        )
+        .await?;
+        if replayed != expiry {
+            return Err(format!("C17c expiry replay differed: {replayed:?} != {expiry:?}").into());
+        }
+        evidence(&format!(
+            "C17C_REPLAY status=PASS session={} cast_sequence={} repeat_sequence={} expiry_session={} expiry_sequence={}",
+            uuid_text(&live.session), live.result_sequence, live.repeat_sequence,
+            uuid_text(&expiry.session), expiry.mapping_sequence
+        ));
+        Ok(())
+    })
+}
+
+fn replay_admission(
+    character: crate::foundation::CharacterId,
+) -> native_session::Admission<'static> {
+    native_session::Admission {
+        appearance_items: None,
+        schema_revision: 1,
+        character_id: character,
+        admission_material: b"offline-replay",
+        client_build_id: "oteryn-dev-client/world-qualification",
+        supported_capabilities: oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES,
+        deadline: Duration::from_secs(5),
+    }
 }
 
 async fn replay_capture(
@@ -69,15 +119,7 @@ async fn replay_capture(
     let replayed = harness_support::replay_production_path(
         frames,
         commands,
-        native_session::Admission {
-            appearance_items: None,
-            schema_revision: 1,
-            character_id: character,
-            admission_material: b"offline-replay",
-            client_build_id: "oteryn-dev-client/world-qualification",
-            supported_capabilities: oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES,
-            deadline: Duration::from_secs(5),
-        },
+        replay_admission(character),
         async |client| {
             let replayed = cast_rat(client, live.baseline_look_type).await?;
             let logout = client.logout().await?;
@@ -91,13 +133,6 @@ async fn replay_capture(
             format!("C17c replay evidence mismatch: live={live:?} replay={replayed:?}").into(),
         );
     }
-    evidence(&format!(
-        "C17C_REPLAY status=PASS session={} result_sequence={} mapping_sequence={} final_sequence={}",
-        uuid_text(&live.session),
-        live.result_sequence,
-        live.mapping_sequence,
-        live.last_sequence
-    ));
     Ok(())
 }
 
@@ -173,69 +208,264 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let cast = cast?;
     let frames = frames.ok_or("C17c transcript exceeded the capture bound")?;
     let commands = commands.ok_or("C17c commands exceeded the capture bound")?;
-    audit_cast_frames(&frames, &cast, carried).await?;
-    assert_committed_cast(&scope, &cast).await?;
-    let mut fresh = connect_character(&scope, 0x31, 0).await?;
-    if fresh.join_snapshot().game_session_id.as_bytes() == &cast.session {
-        return Err("C17c cast admission reused its original session".into());
-    }
-    let fresh_own = *fresh
-        .world_entities()
-        .ok_or("C17c fresh entities absent")?
-        .own_identity();
-    let fresh_look = fresh
-        .session_mut()
-        .visible_appearances()
-        .into_iter()
-        .find(|entry| entry.entity.entity.identity == fresh_own)
-        .and_then(|entry| entry.look);
-    if fresh_look.as_ref() != Some(&RAT) {
-        return Err(
-            format!("C17c fresh admission outfit after committed cast: {fresh_look:?}").into(),
-        );
-    }
-    if !fresh
-        .actor_vitals()
-        .is_some_and(|after| after.mana == cast.mana && after.soul == cast.soul)
-    {
-        return Err(format!(
-            "C17c fresh admission did not retain mana/soul: {:?}",
-            fresh.actor_vitals()
-        )
-        .into());
-    }
-    check_starter(fresh.session_mut())?;
-    if committed_inventory(&scope).await? != custody {
-        return Err("C17c cast changed durable inventory custody".into());
-    }
-    harness_support::asserted_logout(&mut fresh, scope.url).await?;
-    drop(fresh);
+    audit_frames(
+        &frames,
+        &cast.capabilities,
+        cast.admission_sequence,
+        carried,
+        &[cast.mapping_sequence],
+        Some(&cast),
+    )
+    .await?;
+    let remaining_us = assert_committed_cast(&scope, &cast).await?;
+    let (expiry, expiry_frames, expiry_commands) =
+        native_session::capture_gameplay_exchange(async {
+            let mut fresh = connect_character(&scope, 0x31, 0).await?;
+            let session = *fresh.join_snapshot().game_session_id.as_bytes();
+            if session == cast.session || session == *seed_session.as_bytes() {
+                return Err("C17c active relog reused an original session".into());
+            }
+            if committed_inventory(&scope).await? != custody {
+                return Err("C17c active relog changed durable inventory custody".into());
+            }
+            let restored = server_time(&format!(
+                "SEAM_EVIDENCE condition_outfit_restored session={} restore_us=",
+                uuid_text(&session)
+            ))?;
+            let due = restored
+                .checked_add(remaining_us)
+                .ok_or("C17c expiry overflow")?;
+            let expiry = observe_expiry(fresh.session_mut(), &cast, due).await?;
+            harness_support::asserted_logout(&mut fresh, scope.url).await?;
+            Ok::<_, Box<dyn std::error::Error>>(expiry)
+        })
+        .await;
+    let expiry = expiry?;
+    let expiry_frames = expiry_frames.ok_or("C17c expiry transcript exceeded capture bound")?;
+    let expiry_commands = expiry_commands.ok_or("C17c expiry commands exceeded capture bound")?;
+    audit_frames(
+        &expiry_frames,
+        &expiry.capabilities,
+        expiry.admission_sequence,
+        carried,
+        &[expiry.mapping_sequence],
+        None,
+    )
+    .await?;
+
+    let (final_session, final_frames) = native_session::capture_server_frames(async {
+        let mut fresh = connect_character(&scope, 0x31, 0).await?;
+        let session = fresh.join_snapshot().game_session_id;
+        if [*seed_session.as_bytes(), cast.session, expiry.session].contains(session.as_bytes()) {
+            return Err("C17c expired relog reused a session".into());
+        }
+        let client = fresh.session_mut();
+        check_player(client, &cast, &citizen(cast.baseline_look_type))?;
+        let (mana, snapshot) = committed_conditions(&scope).await?;
+        if mana != Some(i32::try_from(cast.mana)?)
+            || snapshot["conditions"] != serde_json::json!([])
+            || starter_look(&scope).await? != cast.baseline_look_type
+            || committed_inventory(&scope).await? != custody
+        {
+            return Err(format!(
+                "C17c expired durable state differs: mana={mana:?} conditions={snapshot}"
+            )
+            .into());
+        }
+        let admission = client.last_server_sequence();
+        let capabilities = client.selected_capabilities().to_vec();
+        harness_support::asserted_logout(&mut fresh, scope.url).await?;
+        Ok::<_, Box<dyn std::error::Error>>((admission, capabilities))
+    })
+    .await;
+    let (admission, capabilities) = final_session?;
+    audit_frames(
+        &final_frames.ok_or("C17c final transcript exceeded capture bound")?,
+        &capabilities,
+        admission,
+        carried,
+        &[],
+        None,
+    )
+    .await?;
+
     let root = PathBuf::from(required("E2E_ALL_CAPTURE_DIR")?);
-    capture_file(&root, "c17c-server.wire", &frames)?;
-    capture_file(&root, "c17c-commands.wire", &commands)?;
-    capture_file(
-        &root,
-        "c17c-observed.json",
-        &serde_json::to_vec(&(scope.characters[0], &cast))?,
-    )?;
+    let observed = serde_json::to_vec(&(scope.characters[0], &cast, &expiry))?;
+    let output = [
+        ("server", "server.wire", frames.as_slice()),
+        ("commands", "commands.wire", commands.as_slice()),
+        (
+            "expiry_server",
+            "expiry-server.wire",
+            expiry_frames.as_slice(),
+        ),
+        (
+            "expiry_commands",
+            "expiry-commands.wire",
+            expiry_commands.as_slice(),
+        ),
+        ("observed", "observed.json", observed.as_slice()),
+    ];
     use sha2::{Digest, Sha256};
-    let observed = std::fs::read(root.join("c17c-observed.json"))?;
-    let digest = |bytes: &[u8]| {
-        Sha256::digest(bytes)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>()
-    };
-    evidence(&format!(
-        "C17C_CAPTURE server={} commands={} observed={}",
-        digest(&frames),
-        digest(&commands),
-        digest(&observed),
-    ));
+    let mut digests = Vec::new();
+    for (label, name, bytes) in output {
+        capture_file(&root, &format!("c17c-{name}"), bytes)?;
+        digests.push(format!("{label}={:x}", Sha256::digest(bytes)));
+    }
+    evidence(&format!("C17C_CAPTURE {}", digests.join(" ")));
     Ok(format!(
         "look=21_0_0_0_0_0 sequence={}",
         cast.result_sequence
     ))
+}
+
+fn citizen(look_type: u32) -> Look {
+    Look::Outfit {
+        look_type,
+        colours: [0; 4],
+        addons: 0,
+    }
+}
+
+fn own_binding<S: SessionStream>(client: &Session<S>) -> TestResult<appearance::Binding> {
+    let own = client
+        .world_entities()
+        .ok_or("C17c entities absent")?
+        .own_identity();
+    let raw = client
+        .gated_snapshot(appearance::STATE_DOMAIN_APPEARANCE)
+        .ok_or("C17c appearance snapshot absent")?;
+    appearance::Snapshot::decode(&raw.payload)
+        .map_err(|error| format!("C17c appearance snapshot: {error:?}"))?
+        .bindings
+        .into_iter()
+        .find(|binding| &binding.entity.identity == own)
+        .ok_or_else(|| "C17c own appearance binding absent".into())
+}
+
+fn visible_look<S: SessionStream>(
+    client: &Session<S>,
+    entity: appearance::EntityRef,
+) -> Option<Look> {
+    client
+        .visible_appearances()
+        .into_iter()
+        .find(|entry| entry.entity.entity == entity)
+        .and_then(|entry| entry.look)
+}
+
+fn check_player<S: SessionStream>(
+    client: &Session<S>,
+    cast: &CastEvidence,
+    look: &Look,
+) -> TestResult<appearance::Binding> {
+    let binding = own_binding(client)?;
+    if &binding.look != look || visible_look(client, binding.entity).as_ref() != Some(look) {
+        return Err(
+            format!("C17c unexpected admission appearance: {binding:?} expected={look:?}").into(),
+        );
+    }
+    let vitals = client
+        .actor_vitals()
+        .ok_or("C17c admission vitals absent")?;
+    if (
+        vitals.health,
+        vitals.max_health,
+        vitals.mana,
+        vitals.max_mana,
+        vitals.soul,
+    ) != (260, 260, cast.mana, 540, cast.soul)
+    {
+        return Err(format!("C17c unexpected admission vitals: {vitals:?}").into());
+    }
+    check_starter(client)?;
+    Ok(binding)
+}
+
+async fn observe_expiry<S: SessionStream>(
+    client: &mut Session<S>,
+    cast: &CastEvidence,
+    expires_us: u64,
+) -> TestResult<ExpiryEvidence> {
+    let admission_sequence = client.last_server_sequence();
+    let initial = check_player(client, cast, &RAT)?;
+    if initial.owner_time_us >= expires_us {
+        return Err(
+            format!("C17c rat appeared after its deadline: {initial:?}, due={expires_us}").into(),
+        );
+    }
+    evidence(&format!(
+        "C17C_RELOG session={} rat_us={} expires_us={expires_us}",
+        uuid_text(client.join_snapshot().game_session_id.as_bytes()),
+        initial.owner_time_us
+    ));
+    let deadline = tokio::time::Instant::now()
+        + Duration::from_micros(expires_us - initial.owner_time_us)
+        + Duration::from_secs(5);
+    verdict::Harness::global().bounded_wait(deadline, "illusion-expiry");
+    let original = citizen(cast.baseline_look_type);
+    loop {
+        if let Some(delta) = client.raw_appearance_deltas().front() {
+            let mapping = appearance::Mappings::decode(&delta.payload)
+                .map_err(|error| format!("C17c expiry mapping: {error:?}"))?;
+            let [binding] = mapping.upserts.as_slice() else {
+                return Err(format!("C17c unexpected expiry mapping: {mapping:?}").into());
+            };
+            if delta.delta_type != appearance::DELTA_TYPE_APPEARANCE_MAPPINGS
+                || !mapping.forgets.is_empty()
+                || binding.entity != initial.entity
+                || binding.appearance_ref != initial.appearance_ref
+                || binding.look != original
+                || binding.owner_time_us < expires_us
+                || visible_look(client, initial.entity).as_ref() != Some(&original)
+            {
+                return Err(
+                    format!("C17c incorrect expiry: {binding:?} expires_us={expires_us}").into(),
+                );
+            }
+            evidence(&format!(
+                "C17C_EXPIRED session={} server_sequence={} expires_us={expires_us} observed_us={}",
+                uuid_text(client.join_snapshot().game_session_id.as_bytes()),
+                delta.server_sequence,
+                binding.owner_time_us
+            ));
+            return Ok(ExpiryEvidence {
+                session: *client.join_snapshot().game_session_id.as_bytes(),
+                admission_sequence,
+                capabilities: client.selected_capabilities().to_vec(),
+                mapping_sequence: delta.server_sequence,
+                expires_us,
+                observed_us: binding.owner_time_us,
+            });
+        }
+        if visible_look(client, initial.entity).as_ref() != Some(&RAT) {
+            return Err("C17c rat appearance changed without an expiry mapping".into());
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(
+                format!("C17c expiry mapping missing after owner deadline {expires_us}").into(),
+            );
+        }
+        client
+            .service_liveness_frame(Duration::from_millis(100))
+            .await?;
+    }
+}
+
+async fn speak_rat<S: SessionStream>(
+    client: &mut Session<S>,
+) -> TestResult<(native_session::ChatOutcome, chat::ChatPanel)> {
+    let mut panel = chat::ChatPanel {
+        selected: true,
+        text: WORDS.into(),
+        ..Default::default()
+    };
+    panel.console.temporary_on();
+    let intent = chat::request(&mut panel, chat::Mode::Say, "")
+        .ok_or("C17c shipped chat composer refused the spell speech")?;
+    let outcome = client.chat(&intent).await?;
+    chat::apply_result(&mut panel, &outcome);
+    Ok((outcome, panel))
 }
 
 async fn cast_rat<S: SessionStream>(
@@ -244,37 +474,16 @@ async fn cast_rat<S: SessionStream>(
 ) -> TestResult<CastEvidence> {
     let admission_sequence = client.last_server_sequence();
     prepared_stats(client).await?;
-    let own = *client
-        .world_entities()
-        .ok_or("C17c entities absent")?
-        .own_identity();
-    let snapshot = client
+    let baseline = own_binding(client)?;
+    let revision = client
         .gated_snapshot(appearance::STATE_DOMAIN_APPEARANCE)
         .ok_or("C17c appearance snapshot absent")?
-        .clone();
-    let decoded = appearance::Snapshot::decode(&snapshot.payload)
-        .map_err(|error| format!("appearance snapshot: {error:?}"))?;
-    let baseline = decoded
-        .bindings
-        .iter()
-        .find(|binding| binding.entity.identity == own)
-        .ok_or("C17c own appearance binding absent")?
-        .clone();
-    let exact_look = Look::Outfit {
-        look_type: baseline_look_type,
-        colours: [0; 4],
-        addons: 0,
-    };
-    let visible_baseline = client
-        .visible_appearances()
-        .into_iter()
-        .find(|entry| entry.entity.entity == baseline.entity)
-        .and_then(|entry| entry.look);
-    if baseline.look != exact_look || visible_baseline.as_ref() != Some(&exact_look) {
-        return Err(format!(
-            "C17c incorrect Citizen baseline: binding={baseline:?} visible={visible_baseline:?}"
-        )
-        .into());
+        .revision;
+    let exact_look = citizen(baseline_look_type);
+    if baseline.look != exact_look
+        || visible_look(client, baseline.entity).as_ref() != Some(&exact_look)
+    {
+        return Err(format!("C17c incorrect Citizen baseline: {baseline:?}").into());
     }
     check_starter(client)?;
     let before = *client.actor_vitals().ok_or("C17c pre-cast vitals absent")?;
@@ -292,16 +501,7 @@ async fn cast_rat<S: SessionStream>(
         .mana
         .checked_sub(MANA_COST)
         .ok_or("C17c seeded mana below cost")?;
-    let mut panel = chat::ChatPanel {
-        selected: true,
-        text: WORDS.into(),
-        ..Default::default()
-    };
-    panel.console.temporary_on();
-    let intent = chat::request(&mut panel, chat::Mode::Say, "")
-        .ok_or("C17c shipped chat composer refused the spell speech")?;
-    let cast = client.chat(&intent).await?;
-    chat::apply_result(&mut panel, &cast);
+    let (cast, panel) = speak_rat(client).await?;
     if cast.status != CommandStatus::Accepted
         || cast.disposition != ChatDisposition::Ok
         || cast.wait_seconds != 0
@@ -314,15 +514,36 @@ async fn cast_rat<S: SessionStream>(
         )
         .into());
     }
+    // Send the second speech immediately. Reading its result also applies every
+    // preceding delta through Session's normal command reader.
+    let (repeat, panel) = speak_rat(client).await?;
+    evidence(&format!(
+        "C17C_REPEAT session={} command={} server_sequence={} status={:?} disposition={:?} wait_seconds={}",
+        uuid_text(client.join_snapshot().game_session_id.as_bytes()),
+        repeat.command_id,
+        repeat.result_server_sequence,
+        repeat.status,
+        repeat.disposition,
+        repeat.wait_seconds
+    ));
+    if repeat.command_id != cast.command_id + 1
+        || repeat.status != CommandStatus::Accepted
+        || repeat.disposition != ChatDisposition::Exhausted
+        || repeat.wait_seconds != 2
+        || panel.pending
+        || panel.feedback.as_deref() != Some("Wait 2 seconds before speaking")
+    {
+        return Err(format!(
+            "C17c immediate repeat did not report the spell cooldown: {repeat:?} panel={:?}",
+            panel.feedback
+        )
+        .into());
+    }
     let mut expected = before;
     expected.mana = expected_mana;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let mapping_sequence = loop {
-        let seen = client
-            .visible_appearances()
-            .into_iter()
-            .find(|entry| entry.entity.entity.identity == own)
-            .and_then(|entry| entry.look);
+        let seen = visible_look(client, baseline.entity);
         if let Some(look) = seen
             && look != baseline.look
         {
@@ -340,7 +561,7 @@ async fn cast_rat<S: SessionStream>(
                 let mapping = appearance::Mappings::decode(&delta.payload)
                     .map_err(|error| format!("C17c malformed first mapping: {error:?}"))?;
                 if delta.server_sequence <= cast.result_server_sequence
-                    || delta.base_revision != snapshot.revision
+                    || delta.base_revision != revision
                     || delta.delta_type != appearance::DELTA_TYPE_APPEARANCE_MAPPINGS
                     || !mapping.forgets.is_empty()
                     || !matches!(mapping.upserts.as_slice(), [binding]
@@ -371,6 +592,9 @@ async fn cast_rat<S: SessionStream>(
         baseline_look_type,
         command_id: cast.command_id,
         result_sequence: cast.result_server_sequence,
+        repeat_command: repeat.command_id,
+        repeat_sequence: repeat.result_server_sequence,
+        wait_seconds: repeat.wait_seconds,
         mapping_sequence,
         last_sequence: client.last_server_sequence(),
         mana_before: before.mana,
@@ -381,7 +605,7 @@ async fn cast_rat<S: SessionStream>(
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    match verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients)))
+    match verdict::indexed_timeout(Duration::from_secs(270), verdict::observe(journey(clients)))
         .await
     {
         Ok(Ok(observed)) => evidence(&format!(
@@ -418,9 +642,37 @@ async fn starter_look(scope: &SeamClients<'_>) -> TestResult<u32> {
 
 fn check_starter<S: SessionStream>(client: &Session<S>) -> TestResult {
     let index = provisioning::item_index()?;
-    let expected = starter_inventory::newhaven_loadout("sorcerer", |id| {
-        provisioning::item_reference(&index, id)
-    })?;
+    use oteryn_protocol_oteryn::item_view::EquipmentSlot::*;
+    let reference = |id| provisioning::item_reference(&index, id);
+    // Newhaven starter-r1 is project-specific. Pin the established Sorcerer kit, independently
+    // of the grant that produced it. These are Tibia item IDs, translated only to wire refs.
+    let expected = starter_inventory::StarterLoadout {
+        backpack: reference(2854)?,
+        entries: [
+            (266, 2),
+            (268, 10),
+            (3003, 1),
+            (3031, 50),
+            (3457, 1),
+            (3578, 1),
+            (21351, 1),
+        ]
+        .into_iter()
+        .map(|(id, count)| Ok((reference(id)?, count)))
+        .collect::<TestResult<_>>()?,
+        equipment: [
+            (Head, 3355),
+            (Armor, 3561),
+            (RightHand, 21348),
+            (LeftHand, 21400),
+            (Legs, 3559),
+            (Feet, 3552),
+            (Ammo, 34017),
+        ]
+        .into_iter()
+        .map(|(slot, id)| Ok((slot, reference(id)?, 1)))
+        .collect::<TestResult<_>>()?,
+    };
     starter_inventory::check_starter(
         client.inventory().ok_or("C17c starter inventory absent")?,
         &expected,
@@ -506,7 +758,14 @@ fn carried_weight(custody: &Custody) -> TestResult<u64> {
 }
 
 /// Inspect every original application frame, including those consumed inside logout.
-async fn audit_cast_frames(mut frames: &[u8], cast: &CastEvidence, carried: u64) -> TestResult {
+async fn audit_frames(
+    mut frames: &[u8],
+    capabilities: &[u32],
+    admission: u64,
+    carried: u64,
+    mapping_sequences: &[u64],
+    cast: Option<&CastEvidence>,
+) -> TestResult {
     use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
     use oteryn_protocol_oteryn::{
         MessageType, actor_spell, container_tree, decode_state_delta, decode_wire_envelope,
@@ -514,20 +773,33 @@ async fn audit_cast_frames(mut frames: &[u8], cast: &CastEvidence, carried: u64)
     };
     // D1199, 600 oz at level 1 plus 10 oz per Sorcerer level.
     let mut capacity = harness_support::CapacityAssertions::new(
-        &cast.capabilities,
+        capabilities,
         InventoryCapacity::from_carried(82_000, carried)
             .ok_or("C17c capacity baseline overflow")?,
         carried,
-        cast.admission_sequence + 1,
+        admission + 1,
     )?;
+    let mut snapshot_committed = false;
     let mut debit = None;
-    let mut result_count = 0;
+    let mut results = Vec::new();
+    let mut mappings = Vec::new();
     while !frames.is_empty() {
         let bytes = native_session::read_frame(&mut frames).await?;
         let envelope = decode_wire_envelope(&bytes)?;
         let sequence = envelope.server_sequence();
         match envelope.message_type() {
-            MessageType::CommandResult if sequence >= cast.result_sequence => result_count += 1,
+            kind @ (MessageType::SnapshotBegin
+            | MessageType::SnapshotChunk
+            | MessageType::SnapshotCommit) => {
+                if snapshot_committed {
+                    return Err(format!(
+                        "C17c unexpected replacement snapshot {kind:?} at {sequence}"
+                    )
+                    .into());
+                }
+                snapshot_committed = kind == MessageType::SnapshotCommit;
+            }
+            MessageType::CommandResult => results.push(sequence),
             MessageType::StateDelta => {
                 let delta = decode_state_delta(envelope.payload())?;
                 capacity.observe_delta(delta, sequence, &mut None)?;
@@ -536,8 +808,18 @@ async fn audit_cast_frames(mut frames: &[u8], cast: &CastEvidence, carried: u64)
                         let vitals = actor_spell::decode_actor_vitals(delta.payload)
                             .map_err(|error| format!("C17c invalid vitals: {error:?}"))?;
                         if debit.replace(sequence).is_some()
-                            || vitals.mana != cast.mana
-                            || vitals.soul != cast.soul
+                            || !cast.is_some_and(|cast| {
+                                sequence == cast.result_sequence + 1
+                                    && (
+                                        vitals.health,
+                                        vitals.max_health,
+                                        vitals.mana,
+                                        vitals.max_mana,
+                                        vitals.soul,
+                                        vitals.harmony,
+                                        vitals.serene,
+                                    ) == (260, 260, cast.mana, 540, cast.soul, 0, false)
+                            })
                         {
                             return Err(format!(
                                 "C17c incorrect or duplicate debit at sequence {sequence}: {vitals:?}"
@@ -550,25 +832,63 @@ async fn audit_cast_frames(mut frames: &[u8], cast: &CastEvidence, carried: u64)
                     | container_tree::STATE_DOMAIN_CONTAINER_VIEWS => {
                         return Err(format!("C17c collateral inventory delta at {sequence}").into());
                     }
-                    appearance::STATE_DOMAIN_APPEARANCE if sequence != cast.mapping_sequence => {
-                        return Err(format!("C17c extra appearance delta at {sequence}").into());
-                    }
+                    appearance::STATE_DOMAIN_APPEARANCE => mappings.push(sequence),
                     _ => {}
                 }
             }
-            _ => {}
+            MessageType::ServerAccepted | MessageType::LivenessProbe => {}
+            kind => return Err(format!("C17c unexpected wire frame {kind:?} at {sequence}").into()),
         }
     }
     capacity.require_admission()?;
-    if debit.is_none() || result_count != 2 {
-        return Err(
-            format!("C17c incomplete transcript: debit={debit:?} results={result_count}").into(),
-        );
+    let results_match = match (cast, results.as_slice()) {
+        (Some(cast), [stats, accepted, refused, logout]) => {
+            *stats < *accepted
+                && *accepted == cast.result_sequence
+                && *refused == cast.repeat_sequence
+                && cast.mapping_sequence < *refused
+                && *refused < *logout
+        }
+        (None, [_logout]) => true,
+        _ => false,
+    };
+    if !snapshot_committed
+        || mappings != mapping_sequences
+        || !results_match
+        || debit.is_some() != cast.is_some()
+    {
+        return Err(format!("C17c incorrect transcript: snapshot={snapshot_committed} debit={debit:?} results={results:?} mappings={mappings:?}").into());
     }
     Ok(())
 }
 
-async fn assert_committed_cast(scope: &SeamClients<'_>, cast: &CastEvidence) -> TestResult {
+fn server_time(marker: &str) -> TestResult<u64> {
+    let node_log = std::fs::read_to_string(required("NODE_BOOT_ASSERTED_LOGOUT_LOG")?)?;
+    let mut timestamps = node_log
+        .lines()
+        .filter_map(|line| line.strip_prefix(marker));
+    match (timestamps.next(), timestamps.next()) {
+        (Some(timestamp), None) => Ok(timestamp.parse()?),
+        _ => Err(format!("C17c expected one server timestamp for {marker}").into()),
+    }
+}
+
+async fn committed_conditions(
+    scope: &SeamClients<'_>,
+) -> TestResult<(Option<i32>, serde_json::Value)> {
+    use sqlx::Connection;
+    let mut db = sqlx::PgConnection::connect(scope.url).await?;
+    Ok(sqlx::query_as(
+        "SELECT p.mana,c.snapshot FROM game_character_last_positions p
+         JOIN game_character_condition_snapshots c USING(character_id)
+         WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(scope.characters[0].as_slice())
+    .fetch_one(&mut db)
+    .await?)
+}
+
+async fn assert_committed_cast(scope: &SeamClients<'_>, cast: &CastEvidence) -> TestResult<u64> {
     use sqlx::Connection;
     let mut db = sqlx::PgConnection::connect(scope.url).await?;
     let (cost, operations): (serde_json::Value, i32) = sqlx::query_as(
@@ -581,15 +901,15 @@ async fn assert_committed_cast(scope: &SeamClients<'_>, cast: &CastEvidence) -> 
     .bind(cast.command_id.to_string())
     .fetch_one(&mut db)
     .await?;
-    let (mana, snapshot): (Option<i32>, serde_json::Value) = sqlx::query_as(
-        "SELECT p.mana,c.snapshot FROM game_character_last_positions p
-         JOIN game_character_condition_snapshots c USING(character_id)
-         WHERE character_id=encode($1,'hex')::uuid",
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_spell_item_receipts WHERE game_session_id=encode($1,'hex')::uuid",
     )
-    .bind(scope.characters[0].as_slice())
+    .bind(cast.session.as_slice())
     .fetch_one(&mut db)
     .await?;
-    if operations != 0
+    let (mana, snapshot) = committed_conditions(scope).await?;
+    if count != 1
+        || operations != 0
         || cost["mana_before"].as_u64() != Some(u64::from(cast.mana_before))
         || cost["mana_after"].as_u64() != Some(u64::from(cast.mana))
         || cost["soul_before"].as_u64() != Some(u64::from(cast.soul))
@@ -598,25 +918,27 @@ async fn assert_committed_cast(scope: &SeamClients<'_>, cast: &CastEvidence) -> 
     {
         return Err(format!("C17c committed resources differ: mana={mana:?} cost={cost}").into());
     }
-    let node_log = std::fs::read_to_string(required("NODE_BOOT_ASSERTED_LOGOUT_LOG")?)?;
     let session = uuid_text(&cast.session);
-    let marker = format!(
+    let cast_us = server_time(&format!(
         "SEAM_EVIDENCE parameter_cast_committed session={session} command={} cast_us=",
         cast.command_id,
-    );
-    let mut timestamps = node_log
-        .lines()
-        .filter_map(|line| line.strip_prefix(&marker));
-    let cast_us = timestamps
-        .next()
-        .ok_or("C17c committed server timestamp absent")?
-        .parse::<u64>()?;
-    if timestamps.next().is_some() {
-        return Err("C17c cast committed more than once".into());
-    }
+    ))?;
+    let refused_us = server_time(&format!(
+        "SEAM_EVIDENCE parameter_cast_refused session={session} command={} spell=candidate:spell/creature_illusion gate=prepare disposition=CoolingDown refused_us=",
+        cast.repeat_command,
+    ))?;
     let due = cast_us
-        .checked_add(2_000_000)
+        .checked_add(COOLDOWN_US)
         .ok_or("C17c cooldown overflow")?;
+    if !(cast_us..due).contains(&refused_us)
+        || (due - refused_us).div_ceil(1_000_000) != u64::from(cast.wait_seconds)
+    {
+        return Err(format!("C17c refusal outside exact cooldown: cast_us={cast_us} refused_us={refused_us} due={due}").into());
+    }
+    evidence(&format!(
+        "C17C_COOLDOWN session={session} command={} server_sequence={} cast_us={cast_us} refused_us={refused_us} due_us={due}",
+        cast.repeat_command, cast.repeat_sequence
+    ));
     let cooldowns = cost["cooldowns_after"]
         .as_array()
         .ok_or("C17c cooldowns absent")?;
@@ -648,9 +970,9 @@ async fn assert_committed_cast(scope: &SeamClients<'_>, cast: &CastEvidence) -> 
         .ok_or("C17c outfit age absent")?;
     if condition["definition"]["key"] != "spell.temporary.outfit"
         || condition["definition"]["values"]["Outfit"]["look_type"] != 21
-        || remaining.checked_add(elapsed) != Some(180_000_000)
+        || remaining.checked_add(elapsed) != Some(DURATION_US)
     {
         return Err(format!("C17c incorrect committed illusion: {condition}").into());
     }
-    Ok(())
+    Ok(remaining)
 }

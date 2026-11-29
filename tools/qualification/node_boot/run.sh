@@ -1552,7 +1552,13 @@ import pathlib
 import sys
 
 directory = pathlib.Path(sys.argv[1])
-files = (("server", "server.wire"), ("commands", "commands.wire"), ("observed", "observed.json"))
+files = (
+    ("server", "server.wire"),
+    ("commands", "commands.wire"),
+    ("expiry_server", "expiry-server.wire"),
+    ("expiry_commands", "expiry-commands.wire"),
+    ("observed", "observed.json"),
+)
 print(" ".join(
     f"{label}={hashlib.sha256((directory / ('c17c-' + name)).read_bytes()).hexdigest()}"
     for label, name in files
@@ -1697,6 +1703,7 @@ PY_C17C_SELECTED
       ! E2E_ALL_CAPTURE_DIR="$capture_dir" "${replay_command[@]}" 2>&1 | tee "$replay_log" ||
       [[ $(grep -c '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay_log") != 1 ]] ||
       ! grep -Fq "test $replay ... ok" "$replay_log" ||
+      [[ $(grep -c '^SEAM_EVIDENCE C17C_REPLAY status=PASS ' "$replay_log") != 1 ]] ||
       [[ $(c17c_capture_digests "$capture_dir") != "$expected" ]]; then
       echo "SEAM_EVIDENCE e2e_all scenario=C17c.client status=FAIL seconds=0.000 evidence=mandatory_replay_failed"
       return 1

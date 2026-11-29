@@ -1140,11 +1140,12 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                         return Ok(ParameterCastDispatch{cast:NativeCastDispatch::Outcome(SpellCastOutcome{disposition:result.disposition,vitals:None}),result:Some(result)})
                     }
                     let objects=owner.door.lock().await;
+                    let now = owner.owner_now();
                     let prepared=match prepare_parameter(&mut tx,&authority,&FreshAdmissionStore::from_root(owner.root.clone()),runtime,states,room,&objects,content,owned.clone(),
-                        spell,intent.clone(),fence,command,owner.owner_now()).await{
+                        spell,intent.clone(),fence,command,now).await{
                         Ok(p)=>p,Err(disposition)=>{
                             #[cfg(feature = "qualification-cast-evidence")]
-                            eprintln!("SEAM_EVIDENCE parameter_cast_refused spell={} command={} gate=prepare disposition={disposition:?}",spell.key,command.command_id().get());
+                            eprintln!("SEAM_EVIDENCE parameter_cast_refused session={} command={} spell={} gate=prepare disposition={disposition:?} refused_us={}", crate::gameplay_transport::format_connection_trace(*session.as_bytes()), command.command_id().get(), spell.key, now.get());
                             return Ok(ParameterCastDispatch{cast:NativeCastDispatch::Outcome(SpellCastOutcome{disposition,vitals:None}),result:None});
                         },
                     };

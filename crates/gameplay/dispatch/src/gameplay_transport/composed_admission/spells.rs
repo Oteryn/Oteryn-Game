@@ -346,15 +346,35 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await?;
         self.settle_pacified_target(actor, session).await;
-        let disposition = if outcome.disposition == actor_spell::SpellCastDisposition::Cast {
-            ChatDisposition::Ok
-        } else {
-            ChatDisposition::Rejected
+        use oteryn_protocol_oteryn::actor_spell::SpellCastDisposition;
+        let (disposition, wait_seconds) = match outcome.disposition {
+            SpellCastDisposition::Cast => (ChatDisposition::Ok, 0),
+            SpellCastDisposition::CoolingDown => {
+                let runtime = self.runtime.lock().await;
+                let states = self.states.spell_states.lock().await;
+                let state = states.get(&runtime, actor, session)?;
+                let cooldowns = &state.cooldowns;
+                let spell = spoken.spell;
+                let now = self.owner_now().get();
+                let ready = spell
+                    .groups
+                    .iter()
+                    .filter_map(|group| cooldowns.group_ready_at(&group.key))
+                    .chain(cooldowns.spell_ready_at(&spell.key))
+                    .max()
+                    .map_or(now, |ready| ready.get());
+                let seconds = ready.saturating_sub(now).div_ceil(1_000_000).clamp(
+                    1,
+                    u64::from(oteryn_protocol_oteryn::chat::MAX_CHAT_WAIT_SECONDS),
+                ) as u32;
+                (ChatDisposition::Exhausted, seconds)
+            }
+            _ => (ChatDisposition::Rejected, 0),
         };
         Some((
             ChatIntentResult {
                 disposition,
-                wait_seconds: 0,
+                wait_seconds,
             },
             Some(outcome),
         ))

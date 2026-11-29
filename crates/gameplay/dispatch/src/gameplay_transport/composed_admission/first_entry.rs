@@ -445,16 +445,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(state) = states.get_mut(&runtime, actor, game_session_id) else {
                 return (FirstEntryOutcome::RefusedByChannel, None, None);
             };
+            let restore_us = self.owner_now().get();
             if super::super::condition_persistence::restore(
                 state,
                 prepared_conditions.as_ref(),
                 gourmet,
-                self.owner_now().get(),
+                restore_us,
                 admitted_rest,
             )
             .is_none()
             {
                 return (FirstEntryOutcome::RefusedByChannel, None, None);
+            }
+            #[cfg(feature = "qualification-cast-evidence")]
+            if state.owned_conditions().outfit_at(restore_us).is_some() {
+                eprintln!(
+                    "SEAM_EVIDENCE condition_outfit_restored session={} restore_us={restore_us}",
+                    crate::gameplay_transport::format_connection_trace(*game_session_id.as_bytes())
+                );
             }
             super::super::item_use::gourmet::remember(
                 &mut states,
