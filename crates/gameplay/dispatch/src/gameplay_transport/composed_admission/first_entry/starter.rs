@@ -135,7 +135,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 probe.kit.set(probe.kit.get() + 1);
             });
             let kit_result = if vocation != crate::spell::Vocation::None {
-                Some(self.grant_newhaven_starter(fence).await)
+                use crate::durability::{DurabilityError, starter_grant::NewhavenStarterOutcome};
+                let budget =
+                    crate::gameplay_transport::AdmissionRetryBudget::for_command(self.root);
+                let granted = loop {
+                    let result = self
+                        .root
+                        .read_newhaven_starter_granted(self.character, fence.character_id)
+                        .await;
+                    if !matches!(result, Err(DurabilityError::RootUnavailable))
+                        || !budget
+                            .retries_unavailable(
+                                crate::gameplay_transport::AdmissionRefusal::Unavailable,
+                            )
+                            .await
+                    {
+                        break result;
+                    }
+                    crate::gameplay_transport::operator_event(&format!(
+                        "event=starter_kit_receipt state=retry error=RootUnavailable source={}:{}",
+                        file!(),
+                        line!(),
+                    ));
+                };
+                Some(match granted {
+                    Ok(true) => Ok(NewhavenStarterOutcome::AlreadyGranted),
+                    Ok(false) => self.grant_newhaven_starter(fence).await,
+                    Err(error) => Err(error),
+                })
             } else {
                 None
             };

@@ -4,7 +4,44 @@ use oteryn_gameplay_items::starter_grant::{
     NEWHAVEN_STARTER_TEMPLATE_REVISION, NewhavenStarterDestination, newhaven_starter_items,
 };
 
+async fn newhaven_grant_exists(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character: crate::domain::CharacterId,
+) -> Result<bool, DurabilityError> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_character_starter_grants
+         WHERE character_id=encode($1,'hex')::uuid AND template_key LIKE 'oteryn:starter.newhaven.%')",
+    )
+    .bind(character.as_bytes().as_slice())
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
 impl DurabilityRoot {
+    /// Re-admission only needs the monotonic grant marker. Any missing marker is
+    /// rechecked under the current item fence by the grant owner.
+    pub async fn read_newhaven_starter_granted(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        character: crate::domain::CharacterId,
+    ) -> Result<bool, DurabilityError> {
+        use super::super::character_authority::assert_recovery_fence;
+        use super::super::db::{begin_semantic_transaction, commit_semantic_read};
+
+        let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    let exists = newhaven_grant_exists(&mut tx, character).await?;
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(exists)
+                })
+            })
+            .await
+    }
+
     /// Grant the donor Newhaven kit atomically, under the same current item fence as equipment.
     /// Definitions come from the active native index and are requalified inside this pass.
     pub async fn grant_newhaven_starter_items<C: ItemLoopContent>(
@@ -60,9 +97,7 @@ pub(in crate::durability) async fn grant_newhaven_in_transaction(
         .bind(character.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
     if creation_revision != NEWHAVEN_STARTER_TEMPLATE_REVISION { return Ok(NewhavenStarterOutcome::NotApplicable); }
     if current != vocation { return Err(DurabilityError::Unavailable); }
-    let granted: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_starter_grants WHERE character_id=encode($1,'hex')::uuid AND template_key LIKE 'oteryn:starter.newhaven.%')")
-        .bind(character.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
-    if granted { return Ok(NewhavenStarterOutcome::AlreadyGranted); }
+    if newhaven_grant_exists(tx, character).await? { return Ok(NewhavenStarterOutcome::AlreadyGranted); }
     if kit.len()!=definitions.len() { return Err(DurabilityError::InvalidStoredState); }
     for (item, definition) in kit.iter().zip(definitions) {
         let Some(facts) = content.loop_facts(definition) else { return Err(DurabilityError::InvalidStoredState); };
