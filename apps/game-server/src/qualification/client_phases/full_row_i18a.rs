@@ -1,8 +1,8 @@
 //! I18a: browse field, open a tile's browse container with walk-to.
-//! Drops a backpack item, verifies the debit after relog, and walks away.
+//! Drops two distinct backpack stacks, verifies the debit after relog, and walks away.
 //! A different-floor request must be refused without changing game state.
 //! One request for the actual tile must walk the actor back into reach and open the
-//! browse view. The item is picked up and the original backpack quantity is verified
+//! browse view. The ordered stacks are picked up and the original backpack is verified
 //! again after relog.
 use super::*;
 use oteryn_dev_client::{
@@ -298,8 +298,8 @@ async fn wait_inventory(
                     verify_inventory_effect(&delta, result, expected)?;
                     checked = true;
                 }
-                event if invalid_open_event(&event) => {
-                    return Err("step=drop observed=unexpected-view-or-sidecar-update".into());
+                SessionEvent::ContainerViews(_) | SessionEvent::GatedSnapshotReplaced(_) => {
+                    return Err("step=drop observed=unexpected-view-update".into());
                 }
                 _ => {}
             }
@@ -656,12 +656,15 @@ fn exact_field(
     views: tree::ContainerViews,
     at: WorldTilePosition,
 ) -> TestResult<tree::ContainerView> {
+    // Crystal derives the virtual container slot from the target tile.
+    let slot = 15 - (at.x.rem_euclid(3) * 3 + at.y.rem_euclid(3));
     let mut all_views = views.views.into_iter();
     let field = all_views
         .next()
         .filter(|view| {
-            view.browse
-                .is_some_and(|page| view.view_id == 0 && page.position == at && page.index == 0)
+            view.browse.is_some_and(|page| {
+                i32::from(view.view_id) == slot && page.position == at && page.index == 0
+            })
         })
         .ok_or("step=browse-open observed=missing-exact-field")?;
     if all_views.next().is_some() {
@@ -905,7 +908,7 @@ async fn unopened_view_barrier(client: &mut BrowseSession) -> TestResult {
     let (outcome, _) = browse_command(
         client,
         browse::BrowseFieldIntent::Seek {
-            view_id: tree::MAX_CONTAINER_VIEW_ID,
+            view_id: 0,
             index: 0,
         },
     )
@@ -1230,7 +1233,7 @@ fn browse_audit_rejects_rejected_status_and_retained_stack() -> TestResult {
     assert!(require_accepted(CommandStatus::Rejected).is_err());
     require_accepted(CommandStatus::Accepted)?;
     let mut view = tree::ContainerView {
-        view_id: 0,
+        view_id: 11,
         container_handle: NonZeroU64::MIN,
         parent_handle: None,
         capacity: 20,
