@@ -407,3 +407,45 @@ pub(in crate::bevy_shell) fn browse_selected_tile(
         link.browse_field_request(command.payload);
     }
 }
+
+#[cfg(test)]
+pub(in crate::bevy_shell) fn activate_browse_for_replay(
+    app: &mut App,
+    position: (i32, i32, i16),
+) -> Result<(), Box<dyn std::error::Error>> {
+    app.insert_resource(Skins {
+        buttons: source::ButtonImages {
+            up: Handle::default(),
+            down: Handle::default(),
+        },
+        checked: Handle::default(),
+        unchecked: Handle::default(),
+        frame: Handle::default(),
+        inset: Handle::default(),
+        font: Handle::default(),
+    });
+    install_container_tools(app);
+    app.update();
+    let world = app.world_mut();
+    let request = world.resource::<ToolUi>().request.ok_or("browse request")?;
+    assert_eq!(request.tool, ContainerTool::BrowseField);
+    assert_eq!(request.position, Some(position));
+    assert_eq!(
+        request.generation,
+        world.non_send::<HostOwner>().generation()
+    );
+    let button = world
+        .query_filtered::<(Entity, &Children), With<ToolControl>>()
+        .iter(world)
+        .find(|(_, children)| {
+            children.iter().any(|child| {
+                world
+                    .get::<Text>(child)
+                    .is_some_and(|text| text.0 == "Browse selected tile")
+            })
+        })
+        .map(|(entity, _)| entity)
+        .ok_or("missing Browse selected tile button")?;
+    world.trigger(Activate { entity: button });
+    Ok(())
+}

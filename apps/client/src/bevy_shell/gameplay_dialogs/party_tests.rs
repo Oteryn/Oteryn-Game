@@ -417,36 +417,27 @@ fn world_browse_field_choice_retains_native_tile_and_session() -> Result {
     browse_context_payload(101, 100, 0).map(|_| ())
 }
 
+pub(crate) struct BrowseContextReplay {
+    pub(crate) payload: Vec<u8>,
+    pub(crate) link: crate::play::PlayLink,
+    pub(crate) commands: tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
+    pub(crate) outbox: crate::play::Outbox,
+}
+
 pub(crate) fn browse_context_payload(
     x: i32,
     y: i32,
     floor: i16,
-) -> std::result::Result<Vec<u8>, Box<dyn std::error::Error>> {
-    let (mut app, mut commands, events) = app()?;
-    events.bevy_browse_field_supported();
+) -> std::result::Result<BrowseContextReplay, Box<dyn std::error::Error>> {
+    let (mut app, mut commands, outbox) = app()?;
+    outbox.bevy_browse_field_supported();
     let tile = TileCoord::new(x, y);
     let mut owner = app.world_mut().non_send_mut::<HostOwner>();
     owner.play.as_mut().ok_or("play")?.view = PlayView::new(TileCoord::new(x + 1, y), floor, &[])?;
     owner.request_world_context(tile);
     app.update();
     choose(&mut app, "Browse Field")?;
-    let mut owner = app.world_mut().non_send_mut::<HostOwner>();
-    let request = owner
-        .take_container_tool_request()
-        .ok_or("browse request")?;
-    assert_eq!(
-        request.tool,
-        crate::bevy_shell::controls::ContainerTool::BrowseField
-    );
-    assert_eq!(request.position, Some((x, y, floor)));
-    assert_eq!(request.generation, owner.generation());
-    let play = owner.play.as_ref().ok_or("play")?;
-    crate::bevy_shell::game_ui::browse_selected_tile(
-        &play.link,
-        play.link.browse_field_panel(),
-        request.position,
-        play.view.satellite_player(),
-    );
+    crate::bevy_shell::game_ui::activate_browse_for_replay(&mut app, (x, y, floor))?;
     let PlayCommand::ServerMechanic(command) = commands.try_recv()? else {
         return Err("missing Browse Open command".into());
     };
@@ -457,7 +448,14 @@ pub(crate) fn browse_context_payload(
         oteryn_session::browse_field::decode_browse_field_intent(&command.payload),
         Ok(expected)
     );
-    Ok(command.payload)
+    let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+    let link = owner.play.take().ok_or("play")?.link;
+    Ok(BrowseContextReplay {
+        payload: command.payload,
+        link,
+        commands,
+        outbox,
+    })
 }
 
 #[test]

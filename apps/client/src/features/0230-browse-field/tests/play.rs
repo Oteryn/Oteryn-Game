@@ -367,8 +367,6 @@ fn i18a_replays_live_browse_and_pickup() -> Result<(), Box<dyn std::error::Error
         container_tree::ContainerViewOutcome::Opened
     );
 
-    let (link, mut commands, outbox) = play_channel();
-    outbox.browse_field_initialize(true);
     let decoded = container_tree::decode_container_views_with_appearances(
         view.payload,
         true,
@@ -385,7 +383,8 @@ fn i18a_replays_live_browse_and_pickup() -> Result<(), Box<dyn std::error::Error
     else {
         return Err("captured request was not Browse Open".into());
     };
-    let payload = crate::bevy_shell::gameplay_dialogs::party_tests::browse_context_payload(
+    use crate::bevy_shell::gameplay_dialogs::party_tests::{BrowseContextReplay, browse_context_payload};
+    let BrowseContextReplay { payload, link, mut commands, outbox } = browse_context_payload(
         position.x,
         position.y,
         position.floor,
@@ -397,17 +396,17 @@ fn i18a_replays_live_browse_and_pickup() -> Result<(), Box<dyn std::error::Error
     assert_eq!(payload, open_request.payload);
     let live_move = item_view::decode_item_move_intent_for(pickup_request.payload, selection)
         .map_err(|error| format!("{error:?}"))?;
-    link.browse_field_request(payload.clone());
-    assert!(
-        matches!(commands.try_recv(), Ok(crate::combat_input::PlayCommand::ServerMechanic(command)) if command.payload == payload)
-    );
+    assert!(link.browse_field_panel().pending);
     outbox.browse_field_result(&ServerMechanicResponse {
         command_id: open_id,
         status: open.status,
         server_sequence: *opened_at,
         payload: open.payload.to_vec(),
     });
-    outbox.browse_field_views(view.payload, flags[5] == 1);
+    outbox.push(vec![oteryn_session::SessionEvent::ContainerViews(oteryn_session::AppliedDelta {
+        server_sequence: *view_at, base_revision: view.base_revision,
+        new_revision: view.new_revision, value: decoded.clone(),
+    })]);
     let mut panel = link.browse_field_panel();
     assert_eq!(panel.views, decoded);
     let [entry, remaining] = field.entries.as_slice() else {
@@ -434,7 +433,12 @@ fn i18a_replays_live_browse_and_pickup() -> Result<(), Box<dyn std::error::Error
         outcome,
         detail,
     }));
-    outbox.browse_field_views(empty.payload, flags[5] == 1);
+    let refresh = container_tree::decode_container_views_with_appearances(empty.payload, true, false, flags[5] == 1)
+        .map_err(|error| format!("{error:?}"))?;
+    outbox.push(vec![oteryn_session::SessionEvent::ContainerViews(oteryn_session::AppliedDelta {
+        server_sequence: *empty_at, base_revision: empty.base_revision,
+        new_revision: empty.new_revision, value: refresh,
+    })]);
     let panel = link.browse_field_panel();
     let [after] = panel.views.views.as_slice() else {
         return Err("expected the refreshed Browse Field".into());
