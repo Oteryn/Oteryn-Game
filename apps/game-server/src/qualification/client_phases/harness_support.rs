@@ -35,7 +35,7 @@ pub(super) async fn logout_retrying_busy(
 }
 
 /// Assert the first logout, read the release once, and finish the TLS exchange.
-pub(super) async fn asserted_logout(
+pub(in crate::qualification) async fn asserted_logout(
     client: &mut DevClientSession,
     url: &str,
 ) -> TestResult<MechanicLogoutReport> {
@@ -311,6 +311,15 @@ impl CapacityAssertions {
         let Some(DeltaSidecar::InventoryCapacity(current)) = sidecar else {
             return Ok(());
         };
+        self.observe_capacity(current, sequence, expected_change)
+    }
+
+    fn observe_capacity(
+        &mut self,
+        current: InventoryCapacity,
+        sequence: u64,
+        expected_change: &mut Option<CapacityChange>,
+    ) -> TestResult<()> {
         match self.last {
             None => {
                 if current != self.committed_at_admission || sequence != self.initial_sequence {
@@ -352,6 +361,42 @@ impl CapacityAssertions {
         self.last = Some(current);
         Ok(())
     }
+}
+
+/// Read the first sequenced admission publication before issuing a gameplay command.
+pub(super) async fn capacity_baseline(
+    client: &mut DevClientSession,
+    committed: Option<InventoryCapacity>,
+) -> TestResult<InventoryCapacity> {
+    use oteryn_dev_client::SessionEvent;
+    let sequence = client
+        .last_server_sequence()
+        .checked_add(1)
+        .ok_or("capacity sequence overflow")?;
+    let events = client.wait_for_events(Duration::from_secs(5)).await?;
+    let [SessionEvent::InventoryCapacity(first), later @ ..] = events.as_slice() else {
+        return Err(format!("first admission event must publish capacity: {events:?}").into());
+    };
+    let capacity = committed.unwrap_or(first.value);
+    let carried = u64::from(
+        capacity
+            .capacity
+            .checked_sub(capacity.free)
+            .ok_or("capacity exceeded")?,
+    );
+    let mut audit =
+        CapacityAssertions::new(client.selected_capabilities(), capacity, carried, sequence)?;
+    audit.observe_capacity(first.value, first.server_sequence, &mut None)?;
+    for event in later {
+        if let SessionEvent::InventoryCapacity(change) = event {
+            audit.observe_capacity(change.value, change.server_sequence, &mut None)?;
+        }
+    }
+    super::evidence(&format!(
+        "CAPACITY_BASELINE server_sequence={} capacity={capacity:?}",
+        first.server_sequence
+    ));
+    Ok(capacity)
 }
 
 /// After the asserted reply and after sending LOGOUT, reads from the raw row
@@ -489,6 +534,7 @@ pub(in crate::qualification) fn exact_visible_actor<'a>(
 }
 
 #[cfg(test)]
+#[path = "harness_support/tests.rs"]
 mod tests;
 
 /// Correlation for one asserted hit in a live capture. EntityRef includes the incarnation.

@@ -202,6 +202,24 @@ fn open_entry(directory: &OwnedFd, name: &str) -> Result<(OwnedFd, rustix::fs::S
 /// others, except a root-owned sticky ancestor. The directory itself must not
 /// be writable by group or others.
 pub fn open_state_directory(path: &Path, invoking: u32) -> Result<OwnedFd, FileError> {
+    open_state_directory_with_root(path, invoking, 0)
+}
+
+/// The disposable cloud qualification workspace may report the namespace root
+/// as the Linux overflow UID. The operator validates this exception at its entry point.
+pub fn open_qualification_state_directory(
+    path: &Path,
+    invoking: u32,
+    namespace_root_uid: u32,
+) -> Result<OwnedFd, FileError> {
+    open_state_directory_with_root(path, invoking, namespace_root_uid)
+}
+
+fn open_state_directory_with_root(
+    path: &Path,
+    invoking: u32,
+    namespace_root_uid: u32,
+) -> Result<OwnedFd, FileError> {
     if !path.is_absolute() {
         return Err(FileError::InvalidPath);
     }
@@ -234,7 +252,10 @@ pub fn open_state_directory(path: &Path, invoking: u32) -> Result<OwnedFd, FileE
             _ => return Err(FileError::InvalidPath),
         }
         let stat = rustix::fs::fstat(&current).map_err(|_| FileError::Unavailable)?;
-        if stat.st_uid != 0 && stat.st_uid != invoking {
+        if stat.st_uid != 0
+            && stat.st_uid != invoking
+            && !(index == 0 && stat.st_uid == namespace_root_uid)
+        {
             return Err(FileError::Owner);
         }
         let sticky_root = stat.st_uid == 0 && stat.st_mode & STICKY != 0;

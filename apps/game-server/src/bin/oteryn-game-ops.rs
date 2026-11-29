@@ -1721,8 +1721,22 @@ async fn dispatch(
     if arguments.words.first().map(String::as_str) == Some("public-projection") {
         return public_projection(&config, arguments, connect).await;
     }
-    let state = secure_file::open_state_directory(&config.operator.state_directory, invoking)
-        .map_err(|error| Failure::Input(format!("operator.state_directory: {error:?}")))?;
+    let path = &config.operator.state_directory;
+    let namespace_root_uid = if oteryn_game_server::node::qualification_operator_uid()
+        == Some(invoking)
+        && path.starts_with("/workspace")
+    {
+        std::fs::read_to_string("/proc/sys/kernel/overflowuid")
+            .ok()
+            .and_then(|uid| uid.trim().parse::<u32>().ok())
+    } else {
+        None
+    };
+    let state = match namespace_root_uid {
+        Some(uid) => secure_file::open_qualification_state_directory(path, invoking, uid),
+        None => secure_file::open_state_directory(path, invoking),
+    }
+    .map_err(|error| Failure::Input(format!("operator.state_directory: {error:?}")))?;
     let root = connect(&config.database).await?;
     let operator = Operator {
         config,

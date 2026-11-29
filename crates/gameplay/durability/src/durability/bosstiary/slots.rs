@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 impl DurabilityRoot {
     /// `catalogue` comes from the admitted canonical boss definitions, never request categories.
     /// Query and rejected operations have no durable writes. Every successful mutation retains
-    /// its exact request/reply and atomically projects the slot state alongside any coin fee.
+    /// its canonical action and exact reply, and atomically projects the slot state alongside any coin fee.
     #[allow(
         clippy::too_many_arguments,
         reason = "one fenced owner boundary and its admitted content"
@@ -27,13 +27,15 @@ impl DurabilityRoot {
         catalogue: Vec<BosstiaryBoss>,
         fee: Option<CharmRemoveFee>,
     ) -> Result<BossSlotReply, CharacterProgressionError> {
-        let bytes = request
-            .encode()
-            .ok_or(CharacterProgressionError::InvalidInput)?;
         let (request, detailed) = match request {
             BossSlotRequest::Detailed(inner) => (*inner, true),
             plain => (plain, false),
         };
+        // The operation journal validates the business opcode at byte zero.
+        // The reply's persisted details preserve the wire request's reporting mode.
+        let bytes = request
+            .encode()
+            .ok_or(CharacterProgressionError::InvalidInput)?;
         if catalogue.len() > 1024 {
             return Err(CharacterProgressionError::InvalidInput);
         }
@@ -51,6 +53,7 @@ impl DurabilityRoot {
             if let Some((before,reply))=retained {
                 if before!=bytes {return Ok(Err(CharacterProgressionError::InvalidInput));}
                 let reply=BossSlotReply::decode(&reply).ok_or(DurabilityError::InvalidStoredState)?;
+                if reply.details.is_some()!=detailed {return Ok(Err(CharacterProgressionError::InvalidInput));}
                 tx.commit(deadline).await?;return Ok(Ok(reply));
             }
             let now:i64=sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint").fetch_one(&mut **tx).await?;

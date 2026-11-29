@@ -97,7 +97,10 @@ fn scenario() -> TestResult {
             .map_err(debug)?;
         let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
         let (generation, pin) =
-            super::death_ml_loss_composed_fixtures::production_generation_with_pin(world, "content-1")?;
+            super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+                world,
+                "content-1",
+            )?;
         let room = pin.qualified_room().clone();
         let (pin, _, _, _) = pin.into_channel_parts();
         let deps = Dependencies::with_content(
@@ -161,13 +164,18 @@ fn scenario() -> TestResult {
         let equipped = exchange(
             &owner,
             &mut admitted,
-            BossSlotRequest::Equip {
+            BossSlotRequest::Detailed(Box::new(BossSlotRequest::Equip {
                 slot: 1,
                 boss: boss.key.clone(),
-            },
+            })),
         )
         .await?;
         assert_eq!(equipped.status, 0);
+        let operation = equipped
+            .details
+            .as_ref()
+            .ok_or("operation timestamp missing")?;
+        assert_eq!(operation.now.checked_add(490), Some(equipped.ready_at_ms));
         assert_eq!(equipped.bosses[0], boss.key);
         let reload = exchange(&owner, &mut admitted, BossSlotRequest::Query).await?;
         assert_eq!(reload.bosses, equipped.bosses);

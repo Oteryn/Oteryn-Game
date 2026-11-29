@@ -54,6 +54,7 @@ async fn provision_profile(
     let script = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tools/qualification/node_boot/provision.py");
     let profile = profile.to_owned();
+    let fixture_profile = profile.clone();
     let status = tokio::task::spawn_blocking(move || {
         crate::qualification::provision_python()
             .arg(script)
@@ -73,9 +74,10 @@ async fn provision_profile(
     }
     let original_session = client.join_snapshot().game_session_id;
     if require_first_logout {
-        let reply = client.session_mut().logout().await?;
-        evidence(&format!("P02_SETUP_LOGOUT attempt=1 reply={reply:?}"));
-        require_setup_logout(reply.result)?;
+        evidence(&format!(
+            "FIXTURE character_build profile={fixture_profile} level={expected_level} character_index={index}"
+        ));
+        client_world::harness_support::asserted_logout(&mut client, clients.url).await?;
     } else {
         let (result, logout, attempts, busy_timed_out) =
             client_world::logout_retrying_busy(&mut client).await?;
@@ -164,22 +166,4 @@ pub(super) fn item_reference(
     index
         .definition_ref("Item", &key, revision)
         .ok_or_else(|| "qualification Item ref missing".into())
-}
-
-fn require_setup_logout(
-    result: Option<oteryn_protocol_oteryn::logout::LogoutResult>,
-) -> TestResult {
-    use oteryn_protocol_oteryn::logout::LogoutResult;
-    if result != Some(LogoutResult::Accepted) {
-        return Err(format!("P02 first setup logout refused: {result:?}").into());
-    }
-    Ok(())
-}
-
-#[test]
-fn p02_setup_requires_first_reply_to_be_accepted() {
-    use oteryn_protocol_oteryn::logout::LogoutResult;
-    assert!(require_setup_logout(Some(LogoutResult::Busy)).is_err());
-    assert!(require_setup_logout(None).is_err());
-    assert!(require_setup_logout(Some(LogoutResult::Accepted)).is_ok());
 }

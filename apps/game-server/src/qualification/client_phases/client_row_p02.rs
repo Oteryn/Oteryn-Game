@@ -1,6 +1,9 @@
 //! P02 live request/reply capture for the production Bosstiary panel replay.
 use super::*;
-use full_row_p02::{ORDINARY_BOSS, credited_death, logout, prepare_combat};
+use full_row_p02::{
+    ORDINARY_BOSS, check_slot_events, credited_death, durable_assignment, item_custody, logout,
+    prepare_combat, same_inventory_after_relog,
+};
 use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::client_runtime::{boss_encounter, raw_feature::FeatureCommand};
 use oteryn_protocol_oteryn::bosstiary_slots::{
@@ -17,7 +20,7 @@ async fn exchange(
         .gated_command(request.capability, request.kind, &request.payload)
         .await?;
     if reply.status != CommandStatus::Accepted {
-        return Err(format!("P02 command {} status={:?}", request.kind, reply.status).into());
+        return Err(format!("P02 command {} refusal={reply:?}", request.kind).into());
     }
     if let Some(name) = capture {
         let directory = required("OTERYN_P02_CAPTURE_DIR")?;
@@ -31,7 +34,12 @@ async fn exchange(
         bytes.extend_from_slice(&u32::try_from(request.payload.len())?.to_be_bytes());
         bytes.extend_from_slice(&request.payload);
         bytes.extend_from_slice(&reply.payload);
-        std::fs::write(Path::new(&directory).join(name), bytes)?;
+        use std::io::Write;
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(Path::new(&directory).join(name))?
+            .write_all(&bytes)?;
     }
     Ok(reply.payload)
 }
@@ -151,7 +159,7 @@ async fn refuse_assignment(
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
-    let mut client = prepare_combat(clients, "P02.client", 0x22).await?;
+    let (mut client, capacity) = prepare_combat(clients, "P02.client", 0x22).await?;
     let before = progress(&mut client, None).await?;
     let locked = slots(&mut client, BossSlotRequest::Query, Some("p02-locked.bin")).await?;
     if !before.progress.is_empty()
@@ -203,12 +211,36 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err(format!("P02 expected an unearned Nemesis: {ineligible:?}").into());
     }
     refuse_assignment(&mut client, BELOW_PROWESS, &empty, "p02-ineligible.bin").await?;
+    let catalogue_open = FeatureCommand {
+        capability: boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1,
+        kind: boss_encounter::COMMAND_TYPE_BOSS_COOLDOWNS,
+        payload: boss_encounter::catalogue::Query::default()
+            .encode()
+            .ok_or("P02 catalogue open encoder")?,
+    };
+    let first_page = exchange(&mut client, catalogue_open, Some("p02-open.bin")).await?;
+    if boss_encounter::catalogue::Page::decode(&first_page)
+        .is_none_or(|page| page.entries.is_empty() || page.points != 10)
+    {
+        return Err("P02 catalogue open did not return the populated first page".into());
+    }
     let eligible =
         catalogue_entry(&mut client, "Rotworm Queen", ORDINARY_BOSS, "p02-catalogue").await?;
     if eligible.category != 3 || eligible.kills != 1 || eligible.thresholds[0] != 1 {
         return Err(format!("P02 expected earned Nemesis Prowess: {eligible:?}").into());
     }
 
+    check_slot_events(&mut client)?;
+    let inventory = client
+        .inventory()
+        .cloned()
+        .ok_or("P02 client inventory missing")?;
+    let character = &clients.characters[1];
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let custody = item_custody(&mut db, character).await?;
+    if custody.is_empty() {
+        return Err("P02 client custody baseline is empty".into());
+    }
     let balance = gold(&mut client).await?;
     if balance.0 < 20 {
         return Err(
@@ -275,9 +307,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         );
     }
 
-    let session = logout(&mut client).await?;
+    let session = logout(&mut client, clients.url).await?;
+    check_slot_events(&mut client)?;
     drop(client);
     let mut fresh = connect_world(clients, 0x23).await?;
+    harness_support::capacity_baseline(&mut fresh, Some(capacity)).await?;
     let persisted_credit = progress(&mut fresh, None).await?;
     let persisted_slot = slots(&mut fresh, BossSlotRequest::Query, None).await?;
     if fresh.join_snapshot().game_session_id == session
@@ -287,6 +321,24 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err(format!("P02 relog lost kill, points, assignment or balance: {persisted_credit:?} {persisted_slot:?}").into());
     }
+    durable_assignment(
+        &mut db,
+        character,
+        &[(ORDINARY_BOSS, 1, 10)],
+        &equipped,
+        &assigned,
+        balance.1,
+    )
+    .await?;
+    if !fresh
+        .inventory()
+        .is_some_and(|fresh| same_inventory_after_relog(&inventory, fresh))
+        || item_custody(&mut db, character).await? != custody
+    {
+        return Err("P02 client inventory or nested durable custody changed".into());
+    }
+    logout(&mut fresh, clients.url).await?;
+    check_slot_events(&mut fresh)?;
     evidence(&format!(
         "P02_CLIENT_CHECK kills=1 points=10 slot1=rotworm_queen unlocked=1 bonus=26 rat_refusal=1 below_prowess_refusal=1 cooldown_ms={ASSIGN_COOLDOWN_MS} gold_before_after={balance:?} durable=confirmed"
     ));

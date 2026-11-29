@@ -619,3 +619,106 @@ fn catalogue_page_controls_preserve_selected_boss() -> Result<(), Box<dyn std::e
     );
     Ok(())
 }
+
+mod p02_capture {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../crates/client-ui/src/features/0117-boss-encounter/tests/p02_capture.rs"
+    ));
+}
+
+#[test]
+#[ignore = "requires live P02 wire captures from node boot"]
+fn e2e_p02_replays_native_selected_slot() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::combat_input::PlayCommand;
+    use oteryn_client_runtime::boss_encounter::catalogue::Page;
+    use p02_capture::read_exchange;
+
+    let directory = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("P02 live captures missing")?;
+    let directory = std::path::Path::new(&directory);
+    let opened = read_exchange(directory, "p02-open.bin")?;
+    let mut owner = HostOwner::new(None)?;
+    let (link, mut commands, outbox) = crate::play::play_channel();
+    link.use_shared_frontend();
+    outbox.bevy_bosstiary_initialize();
+    let view = crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
+    owner.play = Some(crate::bevy_shell::owner::ActivePlay { view, link });
+    owner.phase = Phase::Playing;
+    crate::bevy_shell::ui::toolbar::open_toolbar(
+        &mut owner,
+        crate::bevy_shell::ui::Control::Panel("bosstiary"),
+    );
+
+    let mut last = (0, 0);
+    let mut deliver = |exchange: &p02_capture::Exchange| -> Result<(), Box<dyn std::error::Error>> {
+        let reply = &exchange.reply;
+        assert_ne!(exchange.session, [0; 16]);
+        assert_eq!(exchange.session, opened.session);
+        assert!(reply.command_id > last.0 && reply.server_sequence > last.1);
+        let PlayCommand::Feature(request) = commands.try_recv()? else {
+            return Err("P02 native control sent a different command".into());
+        };
+        assert_eq!(request, exchange.request);
+        assert!(commands.try_recv().is_err());
+        outbox.bevy_bosstiary_result(reply);
+        last = (reply.command_id, reply.server_sequence);
+        Ok(())
+    };
+    deliver(&opened)?;
+
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        bevy::asset::AssetPlugin::default(),
+        oteryn_client_ui_bevy::GlobalUiPlugin,
+    ))
+    .init_asset::<Image>()
+    .init_asset::<Font>()
+    .insert_non_send(owner)
+    .add_systems(Startup, crate::bevy_shell::ui::setup);
+    install(&mut app);
+    app.update();
+    app.world_mut()
+        .query_filtered::<&mut bevy::text::EditableText, With<BossSearch>>()
+        .single_mut(app.world_mut())?
+        .editor_mut()
+        .set_text("Rotworm Queen");
+    click(&mut app, Kind::Search)?;
+    for index in 0..16 {
+        let exchange = read_exchange(directory, &format!("p02-catalogue-{index}.bin"))?;
+        let page = Page::decode(&exchange.reply.payload).ok_or("P02 live catalogue malformed")?;
+        deliver(&exchange)?;
+        if page
+            .entries
+            .iter()
+            .any(|entry| entry.key == "oteryn:creature.rotworm_queen")
+        {
+            break;
+        }
+        click(&mut app, Kind::Request(Intent::CatalogueNext))?;
+    }
+
+    click(&mut app, Kind::Request(Intent::SlotsDetailed))?;
+    deliver(&read_exchange(directory, "p02-ready.bin")?)?;
+    assert!(window_text(&mut app).contains("Slot 1: Empty"));
+    click(&mut app, Kind::Slot)?;
+    click(&mut app, Kind::SlotBoss(false))?;
+    click(&mut app, Kind::Request(Intent::SlotEquipSelected))?;
+    let equipped = read_exchange(directory, "p02-equipped.bin")?;
+    deliver(&equipped)?;
+
+    use oteryn_client_runtime::boss_encounter::bosstiary_slots::BossSlotReply;
+    let slot = BossSlotReply::decode(&equipped.reply.payload).ok_or("P02 slot reply missing")?;
+    let details = slot.details.ok_or("P02 operation clock missing")?;
+    assert_ne!(details.now, 0);
+    assert_eq!(details.now.checked_add(490), Some(slot.ready_at_ms));
+    assert_eq!(
+        (slot.status, slot.unlocked, slot.points, slot.remove_fee),
+        (0, 1, 10, 0)
+    );
+    assert!(window_text(&mut app).contains("> Slot 1: Rotworm Queen | +26% equipment loot"));
+    println!(
+        "SEAM_EVIDENCE P02_NATIVE_REPLAY selected_equip=matched label=rendered cooldown_ms=490"
+    );
+    Ok(())
+}

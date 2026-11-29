@@ -228,6 +228,11 @@ if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 ]]; then
   ancestor="$work_parent"
   while :; do
     owner="$(stat -c %u -- "$ancestor")" || blocked unprivileged_work_ancestor_not_owned
+    if [[ "$ancestor" == / && "$work_parent" == /workspace/* &&
+          "$owner" == "$(cat /proc/sys/kernel/overflowuid)" &&
+          ! -w / ]]; then
+      break
+    fi
     [[ "$owner" == 0 || "$owner" == "$EUID" ]] || blocked unprivileged_work_ancestor_not_owned
     [[ "$ancestor" != / ]] || break
     ancestor="${ancestor%/*}"
@@ -1681,7 +1686,8 @@ if bounds:
 sys.exit(not (selected and (not groups or "rows" in map(str.strip, groups.split(",")))))
 PY_P02_SELECTED
   then
-    p02_captures="$(mktemp -d "$WORK/p02-captures.XXXXXX")" || return 1
+    p02_captures="$(row_capture_directory "${OTERYN_P02_RUN_CAPTURE_DIR:-}")" || return 1
+    evidence "P02 capture_dir=$p02_captures"
     p02_log="$p02_captures/seam.log"
     test_env+=("OTERYN_P02_CAPTURE_DIR=$p02_captures")
   fi
@@ -1722,14 +1728,17 @@ PY_P02_SELECTED
     if grep -q '^SEAM_EVIDENCE e2e_all scenario=P02\.client status=FAIL ' "$p02_log"; then
       return 1
     fi
-    local replay=boss_encounter::e2e_p02::e2e_p02_replays_bosstiary_progress_slots_and_refusal
+    local replay=bevy_shell::game_ui::bosstiary::tests::e2e_p02_replays_native_selected_slot
     local replay_log="$p02_captures/replay.log" replay_started=$SECONDS
+    local capture_manifest="$p02_captures/captures.sha256"
+    (cd "$p02_captures" && sha256sum -- p02-*.bin >"$capture_manifest") || return 1
     if [[ $(grep -c '^SEAM_EVIDENCE e2e_capture scenario=P02\.client status=CAPTURED ' "$p02_log") == 1 ]] &&
-      E2E_ALL_CAPTURE_DIR="$p02_captures" cargo +1.100.0 test --locked -p oteryn-client-ui --lib \
-        "$replay" -- --exact --nocapture 2>&1 | tee "$replay_log" &&
+      E2E_ALL_CAPTURE_DIR="$p02_captures" cargo +1.100.0 test --locked -p oteryn-client \
+        --features bevy-shell --lib "$replay" -- --ignored --exact --nocapture 2>&1 | tee "$replay_log" &&
       grep -Eq "^test $replay \\.\.\. ok$" "$replay_log" &&
-      grep -Fxq 'SEAM_EVIDENCE P02_REPLAY progress=exact requests=matched catalogue=verified refusals=rat,below-prowess assignment=exact cooldown_ms=490 clock=operation malformed=2' "$replay_log" &&
-      grep -q '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay_log"; then
+      grep -Fxq 'SEAM_EVIDENCE P02_NATIVE_REPLAY selected_equip=matched label=rendered cooldown_ms=490' "$replay_log" &&
+      grep -q '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay_log" &&
+      (cd "$p02_captures" && sha256sum --check --status "$capture_manifest"); then
       printf 'SEAM_EVIDENCE e2e_all scenario=P02.client status=PASS seconds=%s.000 evidence=live-bosstiary-replay\n' "$((SECONDS - replay_started))"
     else
       printf 'SEAM_EVIDENCE e2e_all scenario=P02.client status=FAIL seconds=%s.000 evidence=live-bosstiary-replay\n' "$((SECONDS - replay_started))"

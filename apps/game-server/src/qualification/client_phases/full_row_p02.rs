@@ -1,5 +1,4 @@
-//! P02 full-row slot lifecycle. Seed the qualifying Bosstiary progress once,
-//! then drive first unlock, refusals, free assignment and relog through the wire.
+//! P02 full-row slot lifecycle, including live Prowess, free assignment and relog.
 use super::client_row_p02::{exact_assignment_ready_at, gold};
 use super::*;
 use oteryn_dev_client::DevClientSession;
@@ -10,10 +9,11 @@ use oteryn_protocol_oteryn::attack::{
 use oteryn_protocol_oteryn::bosstiary_slots::{
     BossSlotReply, BossSlotRequest, COMMAND_TYPE_BOSSTIARY_SLOTS, SlotDetails,
 };
+use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
 use std::collections::BTreeSet;
 const REQUIRED: &[&str] = &[
     "initial-query",
-    "boss-credit-fixture",
+    "boss-kill-progress",
     "slot-equip",
     "slot-refusal",
     "boosted-slot-refusal",
@@ -103,8 +103,15 @@ async fn slot(c: &mut DevClientSession, q: BossSlotRequest) -> TestResult<BossSl
     if r.status != CommandStatus::Accepted {
         return Err(format!("step boss-slot request={q:?}: reply={r:?}").into());
     }
-    BossSlotReply::decode(&r.payload)
-        .ok_or_else(|| format!("step boss-slot: malformed payload={:?}", r.payload).into())
+    let reply = BossSlotReply::decode(&r.payload)
+        .ok_or_else(|| format!("step boss-slot: malformed payload={:?}", r.payload))?;
+    if reply.status != 0 {
+        evidence(&format!(
+            "P02_SLOT_REFUSAL command_id={} server_sequence={} request={q:?} reply={reply:?}",
+            r.command_id, r.server_sequence
+        ));
+    }
+    Ok(reply)
 }
 fn bosses() -> TestResult<Vec<crate::domain::bosstiary::BosstiaryBoss>> {
     let l = crate::content::ProjectEvidenceLimits {
@@ -146,64 +153,31 @@ async fn prepare_boss_ground(c: &mut DevClientSession, w: &BundleWorld) -> TestR
     for direction in path {
         let before = tile(c.world_spatial().actor_position)?;
         let expected = destination(w, before, direction).ok_or("boss route landing missing")?;
-        let occupies_landing = |entity: &oteryn_dev_client::WorldSpatialEntity| {
-            matches!(
-                entity.kind,
-                oteryn_dev_client::EntityKind::Player
-                    | oteryn_dev_client::EntityKind::Creature
-                    | oteryn_dev_client::EntityKind::Npc
-            ) && tile(entity.position).is_ok_and(|position| position == expected)
-        };
         let outcome = c.step(direction).await?;
-        let outcome = if outcome.disposition == StepDisposition::Blocked
-            && tile(c.world_spatial().actor_position)? == before
-        {
-            let entities = c
-                .world_entities()
-                .ok_or("P02 blocked movement entity view missing")?;
-            let occupant = entities.iter().find(|entity| occupies_landing(entity)).map(|entity| entity.entity)
-                .ok_or_else(|| format!(
-                    "BLOCKER-SERVER P02 movement blocked without a visible occupant: from={before:?} landing={expected:?} frame={outcome:?}"
-                ))?;
+        if outcome.disposition != StepDisposition::Moved {
             evidence(&format!(
-                "P02_BOSS_ROUTE occupied={expected:?} occupant={occupant:?} frame={outcome:?}"
+                "P02_ROUTE from={before:?} expected={expected:?} reply={outcome:?}"
             ));
-            let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-            verdict::Harness::global().bounded_wait(deadline, "p02-occupant-clearing-route");
-            loop {
-                let entities = c.world_entities().ok_or("P02 route entity view missing")?;
-                if entities.get(&occupant).is_none_or(|entity| {
-                    tile(entity.position).is_ok_and(|position| position != expected)
-                }) && !entities.iter().any(occupies_landing)
-                {
-                    break;
-                }
-                if tokio::time::Instant::now() >= deadline {
-                    return Err(format!(
-                        "P02 route occupant {occupant:?} did not clear {expected:?}"
-                    )
-                    .into());
-                }
-                c.service_liveness(Duration::from_millis(50)).await?;
-                c.take_events();
-            }
-            if tile(c.world_spatial().actor_position)? != before {
-                return Err("P02 actor moved while waiting for the occupied tile".into());
-            }
-            evidence(&format!(
-                "P02_BOSS_ROUTE cleared={expected:?} occupant={occupant:?}"
-            ));
-            let resumed = c.step(direction).await?;
-            if resumed.disposition == StepDisposition::Blocked
-                && c.world_entities()
-                    .is_some_and(|entities| !entities.iter().any(occupies_landing))
-            {
-                return Err(format!("BLOCKER-SERVER P02 movement blocked after occupant cleared: from={before:?} landing={expected:?} frame={resumed:?}").into());
-            }
-            resumed
-        } else {
-            outcome
-        };
+        }
+        if outcome.disposition == StepDisposition::Blocked {
+            let entities = c.world_entities().ok_or("P02 route entity view missing")?;
+            let occupant = harness_support::route_occupant(
+                tile(c.world_spatial().actor_position)? == before,
+                entities.iter().filter_map(|entity| {
+                    (tile(entity.position).ok() == Some(expected)
+                        && matches!(
+                            entity.kind,
+                            oteryn_dev_client::EntityKind::Player
+                                | oteryn_dev_client::EntityKind::Creature
+                                | oteryn_dev_client::EntityKind::Npc
+                        ))
+                    .then_some(entity.entity)
+                }),
+            )?;
+            return Err(
+                format!("P02 planned route blocked at {expected:?} by {occupant:?}").into(),
+            );
+        }
         let actual = tile(c.world_spatial().actor_position)?;
         if outcome.disposition != StepDisposition::Moved
             || outcome.world_spatial_delta.is_none()
@@ -213,6 +187,10 @@ async fn prepare_boss_ground(c: &mut DevClientSession, w: &BundleWorld) -> TestR
             return Err(format!("step boss-route: before={before:?} expected={expected:?} observed={actual:?} outcome={outcome:?}").into());
         }
         verdict::Harness::global().progress("p02-boss-route");
+        if outcome.step_wait_ms != 0 {
+            c.service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms)))
+                .await?;
+        }
     }
     Ok(())
 }
@@ -254,7 +232,7 @@ async fn fight(
         .map_err(|error| format!("P02 FIXTURE boss placement refused key={key}: {error}"))?;
     let target = parse_spawned_entity(&answer)?;
     evidence(&format!(
-        "P02 FIXTURE input=boss_placement key={key} receipt={answer}"
+        "P02 FIXTURE_PLACEMENT input=boss key={key} receipt={answer}"
     ));
     let deadline = tokio::time::Instant::now() + Duration::from_secs(95);
     verdict::Harness::global().bounded_wait(deadline, "p02-fixture-boss-visible");
@@ -482,13 +460,15 @@ fn earned_empty_slot(reply: &BossSlotReply) -> TestResult<u64> {
     Ok(details.now)
 }
 
+// Tibia Fandom Cyclopedia/Bosstiary: first Prowess unlocks slot one; 10 points
+// raise the equipment bonus to 26%; first assignment is free; daily boost triples credit.
 pub(super) const ORDINARY_BOSS: &str = "oteryn:creature.rotworm_queen";
 const DEEPLING_AXE: u32 = 13991;
 
 async fn equip_boss_axe(
     mut client: DevClientSession,
     clients: &SeamClients<'_>,
-) -> TestResult<DevClientSession> {
+) -> TestResult<(DevClientSession, InventoryCapacity)> {
     let reference = provisioning::item_reference(&provisioning::item_index()?, DEEPLING_AXE)?;
     let session = client.join_snapshot().game_session_id;
     request_fixture_control(
@@ -507,9 +487,10 @@ async fn equip_boss_axe(
     )
     .await?;
     evidence("P02 FIXTURE input=gold item=3031 quantity=20 result=accepted");
-    logout(&mut client).await?;
+    logout(&mut client, clients.url).await?;
     drop(client);
     let mut client = connect_world(clients, 0x71).await?;
+    let capacity = harness_support::capacity_baseline(&mut client, None).await?;
     let inventory = client.inventory().ok_or("P02 weapon inventory missing")?;
     let equipped = |inventory: &oteryn_dev_client::CharacterInventory| {
         inventory
@@ -545,14 +526,14 @@ async fn equip_boss_axe(
     evidence(&format!(
         "P02_COMBAT item={DEEPLING_AXE} equipped=confirmed"
     ));
-    Ok(client)
+    Ok((client, capacity))
 }
 
 pub(super) async fn prepare_combat(
     clients: &SeamClients<'_>,
     row: &str,
     tag: u8,
-) -> TestResult<DevClientSession> {
+) -> TestResult<(DevClientSession, InventoryCapacity)> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
@@ -568,7 +549,7 @@ pub(super) async fn prepare_combat(
     );
     let client = connect_world(clients, tag).await?;
     let c = provisioning::provision_once(client, clients, 1, 100).await?;
-    let mut c = equip_boss_axe(c, clients).await?;
+    let (mut c, capacity) = equip_boss_axe(c, clients).await?;
     prepare_boss_ground(&mut c, world).await?;
     let modes = FightModes {
         fight_mode: FightMode::Offensive,
@@ -590,33 +571,10 @@ pub(super) async fn prepare_combat(
     })
     .await?;
     evidence("P02_COMBAT modes=offensive,chase change=confirmed");
-    Ok(c)
+    Ok((c, capacity))
 }
 
-async fn seed_slot_progress(database: &mut sqlx::PgConnection, character: &[u8; 16]) -> TestResult {
-    // A primary-key conflict fails the whole statement. Never overwrite or add credit.
-    let result = sqlx::query(
-        "INSERT INTO game_character_bosstiary_progress
-         (character_id, boss_key, kill_count, boss_points)
-         VALUES (encode($1,'hex')::uuid, $2, 1, 10),
-                (encode($1,'hex')::uuid, $3, 3, 0)",
-    )
-    .bind(character.as_slice())
-    .bind(ORDINARY_BOSS)
-    .bind(BOOSTED_BOSS)
-    .execute(database)
-    .await?;
-    if result.rows_affected() != 2 {
-        return Err("P02 fixture did not create exactly two boss progress entries".into());
-    }
-    evidence(&format!(
-        "P02 FIXTURE input=boss_credit character={} queen=1 ekatrix=3 points=10",
-        uuid_text(character)
-    ));
-    Ok(())
-}
-
-async fn item_custody(
+pub(super) async fn item_custody(
     database: &mut sqlx::PgConnection,
     character: &[u8; 16],
 ) -> TestResult<Vec<serde_json::Value>> {
@@ -644,7 +602,24 @@ async fn item_custody(
     .await?)
 }
 
-fn check_slot_events(client: &mut DevClientSession) -> TestResult {
+pub(super) fn same_inventory_after_relog(
+    before: &oteryn_dev_client::CharacterInventory,
+    after: &oteryn_dev_client::CharacterInventory,
+) -> bool {
+    let mut after = after.clone();
+    if let (Some(old), Some(new)) = (before.main_backpack, &mut after.main_backpack) {
+        new.handle = old.handle;
+    }
+    for (old, new) in before.entries.iter().zip(&mut after.entries) {
+        new.handle = old.handle;
+    }
+    for (old, new) in before.equipment.iter().zip(&mut after.equipment) {
+        new.item.handle = old.item.handle;
+    }
+    before == &after
+}
+
+pub(super) fn check_slot_events(client: &mut DevClientSession) -> TestResult {
     for event in client.take_events() {
         if matches!(
             event,
@@ -660,23 +635,82 @@ fn check_slot_events(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
-async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
-    let mut c = connect_world(clients, 0xb2).await?;
-    c.take_events();
-    let inventory = c
-        .inventory()
-        .cloned()
-        .ok_or("P02 initial inventory missing")?;
-    let balance = gold(&mut c).await?;
-    if balance.0 < 20 {
-        return Err(format!("P02 expected funded gold before assignment: {balance:?}").into());
+pub(super) async fn durable_assignment(
+    db: &mut sqlx::PgConnection,
+    character: &[u8; 16],
+    progress: &[(&str, i64, i64)],
+    equipped: &BossSlotReply,
+    operation: &SlotDetails,
+    bank_gold: u64,
+) -> TestResult {
+    let rows: Vec<(String, i64, i64)> = sqlx::query_as(
+        "SELECT boss_key, kill_count, boss_points FROM game_character_bosstiary_progress
+         WHERE character_id=encode($1,'hex')::uuid ORDER BY boss_key",
+    )
+    .bind(character.as_slice())
+    .fetch_all(&mut *db)
+    .await?;
+    let expected = progress
+        .iter()
+        .map(|(key, kills, points)| ((*key).to_owned(), *kills, *points))
+        .collect::<Vec<_>>();
+    if rows != expected {
+        return Err(format!("P02 durable progress expected {expected:?}, got {rows:?}").into());
     }
+
+    let receipts: Vec<(i64, Vec<u8>, Vec<u8>, bool, bool)> = sqlx::query_as(
+        "SELECT o.ordinal, o.request, o.reply,
+                o.fee_gold=0 AND o.fee_transaction_id IS NULL AND o.state_before IS NULL,
+                s.state=o.state_after AND s.state->'bosses'=to_jsonb($2::text[])
+                  AND s.state->>'ready'=$3 AND s.state->>'removals'='1'
+                  AND s.state->>'epoch'=a.reset_epoch::text
+         FROM game_character_boss_slot_operations o
+         JOIN game_character_boss_slots s USING(character_id)
+         JOIN game_character_roots r USING(character_id)
+         JOIN game_world_reset_active a ON a.world_id=r.world_id
+         WHERE o.character_id=encode($1,'hex')::uuid",
+    )
+    .bind(character.as_slice())
+    .bind(equipped.bosses.as_slice())
+    .bind(equipped.ready_at_ms.to_string())
+    .fetch_all(&mut *db)
+    .await?;
+    let [(1, request, reply, true, true)] = receipts.as_slice() else {
+        return Err(format!("P02 expected one committed free assignment: {receipts:?}").into());
+    };
+    let command = BossSlotRequest::Equip {
+        slot: 1,
+        boss: ORDINARY_BOSS.into(),
+    };
+    let detailed = BossSlotReply {
+        details: Some(operation.clone()),
+        ..equipped.clone()
+    };
+    if BossSlotRequest::decode(request) != Some(command)
+        || BossSlotReply::decode(reply) != Some(detailed)
+    {
+        return Err("P02 durable assignment receipt differs from the live action".into());
+    }
+    let stored_bank: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(b.balance,0)::bigint FROM game_character_roots r
+         LEFT JOIN game_account_bank_balances b USING (account_id, world_id)
+         WHERE r.character_id=encode($1,'hex')::uuid",
+    )
+    .bind(character.as_slice())
+    .fetch_one(db)
+    .await?;
+    if u64::try_from(stored_bank)? != bank_gold {
+        return Err(
+            format!("P02 durable bank balance expected {bank_gold}, got {stored_bank}").into(),
+        );
+    }
+    Ok(())
+}
+
+async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
+    let (mut c, capacity) = prepare_combat(clients, "P02.full", 0xb2).await?;
     let character = &clients.characters[1];
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
-    let initial_custody = item_custody(&mut database, character).await?;
-    if initial_custody.is_empty() {
-        return Err("P02 expected nonempty item custody before slot actions".into());
-    }
     let before = snapshot(&mut c).await?;
     exact_progress(&before, &[], 0)?;
     let initial_slot = slot(
@@ -710,17 +744,44 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         }
     }
 
-    seed_slot_progress(&mut database, character).await?;
+    credited_death(&mut c, clients, ORDINARY_BOSS, 1).await?;
+    let credited = snapshot(&mut c).await?;
+    exact_progress(&credited, &[(ORDINARY_BOSS, 1)], 10)?;
+    let query = BossSlotRequest::Detailed(Box::new(BossSlotRequest::Query));
+    let earned = slot(&mut c, query.clone()).await?;
+    earned_empty_slot(&earned)?;
+    row.pass(
+        "boss-kill-progress",
+        (&credited.progress, credited.points, &earned),
+    );
+
+    // Placement is only a first-encounter fixture. Refuse to place Ekatrix
+    // over any durable entry cooldown, including an expired earlier visit.
+    let visited: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM game_character_boss_cooldowns
+         WHERE character_id=encode($1,'hex')::uuid AND boss_key=$2)",
+    )
+    .bind(character.as_slice())
+    .bind(BOOSTED_BOSS)
+    .fetch_one(&mut database)
+    .await?;
+    if visited {
+        return Err("P02 Ekatrix placement requires no previous entry cooldown".into());
+    }
+    // Fight Ekatrix once. Daily boost grants three credits, below Archfoe Prowess.
+    credited_death(&mut c, clients, BOOSTED_BOSS, 3).await?;
     let final_progress = [(ORDINARY_BOSS, 1), (BOOSTED_BOSS, 3)];
     let progress = snapshot(&mut c).await?;
     exact_progress(&progress, &final_progress, 10)?;
-    let query = BossSlotRequest::Detailed(Box::new(BossSlotRequest::Query));
     let ready = slot(&mut c, query.clone()).await?;
     earned_empty_slot(&ready)?;
-    row.pass(
-        "boss-credit-fixture",
-        (&progress.progress, progress.points, &ready),
-    );
+    let inventory = c.inventory().cloned().ok_or("P02 inventory missing")?;
+    let balance = gold(&mut c).await?;
+    let initial_custody = item_custody(&mut database, character).await?;
+    if initial_custody.is_empty() {
+        return Err("P02 expected nonempty item custody before slot actions".into());
+    }
+    check_slot_events(&mut c)?;
     let br = slot(
         &mut c,
         BossSlotRequest::Equip {
@@ -797,19 +858,15 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         return Err(format!("step slot-refusal: reply={refused:?}").into());
     }
     row.pass("slot-refusal", &refused);
-    c.service_liveness(Duration::from_millis(50)).await?;
     check_slot_events(&mut c)?;
-    if c.inventory() != Some(&inventory)
-        || c.session_mut()
-            .combat_state()
-            .is_none_or(|state| state.in_fight)
-    {
+    if c.inventory() != Some(&inventory) {
         return Err("P02 inventory or combat state changed before logout".into());
     }
-    let session = logout(&mut c).await?;
+    let session = logout(&mut c, clients.url).await?;
     check_slot_events(&mut c)?;
     drop(c);
     let mut c = connect_world(clients, 0xb3).await?;
+    harness_support::capacity_baseline(&mut c, Some(capacity)).await?;
     let durable = snapshot(&mut c).await?;
     let ds = slot(&mut c, BossSlotRequest::Query).await?;
     exact_progress(&durable, &final_progress, 10)?;
@@ -826,6 +883,23 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     if durable_balance != balance {
         return Err(format!("P02 relog changed gold: {balance:?} -> {durable_balance:?}").into());
     }
+    durable_assignment(
+        &mut database,
+        character,
+        &[(BOOSTED_BOSS, 3, 0), (ORDINARY_BOSS, 1, 10)],
+        &equipped,
+        &equipped_details,
+        balance.1,
+    )
+    .await?;
+    if !c
+        .inventory()
+        .is_some_and(|fresh| same_inventory_after_relog(&inventory, fresh))
+    {
+        return Err("P02 inventory changed on fresh admission".into());
+    }
+    logout(&mut c, clients.url).await?;
+    check_slot_events(&mut c)?;
     row.pass(
         "fresh-admission",
         (
@@ -885,6 +959,7 @@ async fn detailed_equipment(
 
 pub(super) async fn logout(
     c: &mut DevClientSession,
+    url: &str,
 ) -> TestResult<crate::foundation::GameSessionId> {
     let deadline = tokio::time::Instant::now()
         + Duration::from_millis(u64::from(
@@ -911,46 +986,15 @@ pub(super) async fn logout(
             return Err("P02 combat lock did not clear within the protocol bound".into());
         }
         c.service_liveness(Duration::from_millis(50)).await?;
-        c.take_events();
+        check_slot_events(c)?;
     }
     let session = c.join_snapshot().game_session_id;
-    let logout = c.session_mut().logout().await?.result;
-    if logout != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("step logout: {logout:?}").into());
-    }
+    harness_support::asserted_logout(c, url).await?;
     Ok(session)
 }
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[tokio::test]
-    async fn boss_credit_fixture_is_atomic_and_cannot_regrant() -> TestResult {
-        let Ok(url) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
-            return Ok(());
-        };
-        let mut db = sqlx::PgConnection::connect(&url).await?;
-        sqlx::query(
-            "CREATE TEMP TABLE game_character_bosstiary_progress (
-                character_id uuid, boss_key text, kill_count bigint, boss_points bigint,
-                PRIMARY KEY (character_id, boss_key)
-             )",
-        )
-        .execute(&mut db)
-        .await?;
-        let character = [1; 16];
-        seed_slot_progress(&mut db, &character).await?;
-        assert!(seed_slot_progress(&mut db, &character).await.is_err());
-        let rows: Vec<(String, i64, i64)> = sqlx::query_as(
-            "SELECT boss_key, kill_count, boss_points FROM game_character_bosstiary_progress ORDER BY boss_key"
-        ).fetch_all(&mut db).await?;
-        assert_eq!(
-            rows,
-            [(BOOSTED_BOSS.into(), 3, 0), (ORDINARY_BOSS.into(), 1, 10)]
-        );
-        eprintln!("P02_PG seed_exact=confirmed second_grant=rejected");
-        Ok(())
-    }
-
     #[test]
     fn first_prowess_requires_exact_unlock_and_bonus() {
         let mut reply = BossSlotReply {
@@ -1050,19 +1094,6 @@ fn row_02_publishes_a_gap_for_an_unproven_journey() {
         include_str!("full_row_p02.rs")
             .split_once("#[cfg(test)]")
             .is_some_and(|(production, _)| production.contains("P02_GAP status=PASS"))
-    );
-}
-
-#[cfg(test)]
-#[test]
-fn review_p02_guards_the_journey() {
-    assert!(
-        include_str!("full_row_p02.rs")
-            .split_once("#[cfg(test)]")
-            .is_some_and(|(body, _)| body
-                .matches("seed_slot_progress(&mut database, character).await?")
-                .count()
-                == 1)
     );
 }
 
