@@ -9,11 +9,10 @@ use crate::ability::creature_bite::CreatureBiteVitals;
 use crate::ability::exact_actor_resolution::{ExactActorProposal, resolve_exact_actor};
 use crate::combat_attack::{SwingPoll, player_fist_formula, player_melee_formula};
 use crate::durability::spell_owner_commit::SpellLanePermit;
-use crate::durability::{DurabilityError, character_progression::CharacterProgressionError};
+use crate::durability::task_board::BountyTalismanSnapshot;
 use crate::foundation::CharacterId;
 use crate::foundation::owner_timer::SemanticTimeMicros as OwnerTime;
 use crate::gameplay_transport::actor_spell::ChannelSpellStates;
-use crate::gameplay_transport::connection::AdmissionRefusal;
 use crate::gameplay_transport::kill_reward::KillSettlementQueue;
 use crate::gameplay_transport::task_board::bounty_talisman;
 use crate::spell::cast::{CharacterCastFacts, SwingSkills};
@@ -192,26 +191,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .filter(|entry| entry.state.target().is_some())
             .map(|entry| entry.session)
             .collect::<std::collections::BTreeSet<_>>();
-        let retry = crate::gameplay_transport::AdmissionRetryBudget::for_command(self.root);
+        // A busy optional bounty read must not delay the base swing. Read outside
+        // the runtime lock and keep the exact actor and equipment fences below.
         let mut talismans = std::collections::BTreeMap::new();
         for session in sessions {
-            if let Ok(snapshot) = retry
-                .retry_unavailable(async || {
-                    self.bounty_talisman_for_session(session)
-                        .await
-                        .map_err(|error| match error {
-                            CharacterProgressionError::Unavailable(
-                                DurabilityError::RootUnavailable,
-                            ) => AdmissionRefusal::Unavailable,
-                            _ => AdmissionRefusal::Rejected,
-                        })
-                })
+            if let Ok(snapshot) = self
+                .root
+                .with_periodic_lock_budget(self.bounty_talisman_for_session(session))
                 .await
             {
                 talismans.insert(session, snapshot);
             }
         }
-        drop(retry);
+        let no_talisman = BountyTalismanSnapshot::default();
         let now = now.unwrap_or_else(|| self.owner_now());
         let needs_health_names = {
             let runtime = self.runtime.lock().await;
@@ -389,11 +381,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 entry.clear_target();
                 continue;
             }
-            // An unavailable bounty read affects this attacker only. Defer
-            // before consuming its swing clock or doing ranged payment.
-            if !talismans.contains_key(&entry.session)
-                || unavailable_source_players.contains(&entry.actor.placement_identity())
-            {
+            if unavailable_source_players.contains(&entry.actor.placement_identity()) {
                 continue;
             }
             let Ok(required_health) =
@@ -876,9 +864,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     continue;
                 };
                 let race_key = snapshot.state.policy.definition_key.clone();
-                let Some(talisman) = talismans.get(&entry.session) else {
-                    continue;
-                };
+                let talisman = talismans.get(&entry.session).unwrap_or(&no_talisman);
                 let Some([talisman_damage, talisman_life]) = bounty_talisman::hit_bonuses(
                     talisman,
                     &race_key,

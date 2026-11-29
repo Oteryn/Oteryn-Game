@@ -21,6 +21,8 @@ mod idle;
 mod inbound;
 mod integrity;
 mod inventory_capacity;
+#[cfg(test)]
+pub(in crate::gameplay_transport) mod melee_tick_test;
 mod party_membership;
 mod party_skull;
 mod player_trade;
