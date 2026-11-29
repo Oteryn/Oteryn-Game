@@ -57,15 +57,20 @@ impl Catalogue {
             text(mount.as_bytes(), 512)?;
             bytes(&mut out, 7, mount.as_bytes());
         }
+        if let Some(revision) = &self.content_revision {
+            text(revision.as_bytes(), 128)?;
+            bytes(&mut out, 8, revision.as_bytes());
+        }
         bound(out, 196608)
     }
     pub fn decode(input: &[u8]) -> Result<Self> {
-        let f = Fields::read(input, 196608, &[2, 2, 0, 2, 2, 2, 2], &[6, 7])?;
+        let f = Fields::read(input, 196608, &[2, 2, 0, 2, 2, 2, 2, 2], &[6, 7])?;
         let raw_palette = f.b(5)?;
         if raw_palette.is_empty() || raw_palette.len() % 3 != 0 || raw_palette.len() > 768 {
             return malformed();
         }
         let result = Self {
+            content_revision: f.has(8).then(|| text(f.b(8)?, 128)).transpose()?,
             context: f.context()?,
             root_revision: nonzero(f.u(3)?)?,
             selected: f.has(4).then(|| Selected::decode(f.b(4)?)).transpose()?,

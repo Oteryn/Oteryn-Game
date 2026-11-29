@@ -10,9 +10,11 @@ pub(in crate::play) fn command(panel: &Panel, _: Intent) -> Result<FeatureComman
         .catalogue
         .as_ref()
         .ok_or(tr!("Wait for the appearance catalogue"))?;
-    // Catalogue has no active content revision. Historical selection provenance
-    // cannot substitute for it, even when the selection remains compatible.
-    if panel.fields[4].trim().is_empty() {
+    let content_revision = catalogue
+        .content_revision
+        .as_deref()
+        .unwrap_or_else(|| panel.fields[4].trim());
+    if content_revision.is_empty() {
         return Err(tr!(
             "Appearance changes are unavailable: the server has not supplied the required outfit data"
         )
@@ -58,7 +60,7 @@ pub(in crate::play) fn command(panel: &Panel, _: Intent) -> Result<FeatureComman
             addons,
             mount_key: (!mount.is_empty()).then(|| mount.to_owned()),
         },
-        content_revision: panel.fields[4].trim().into(),
+        content_revision: content_revision.into(),
     };
     Ok(FeatureCommand {
         capability: wire::CAPABILITY_APPEARANCE_V1,

@@ -197,6 +197,27 @@ fn content_revision() -> TestResult<String> {
         .ok_or_else(|| "step=input missing content revision".into())
 }
 
+fn observe_commit_look(
+    binding: &appearance::Binding,
+    prior: &appearance::Binding,
+    expected: &appearance::Look,
+    committed: u64,
+    published: &mut bool,
+) -> TestResult {
+    if binding.entity != prior.entity {
+        return Ok(());
+    }
+    if binding.look == *expected && binding.selection_revision == Some(committed) {
+        *published = true;
+    } else if *published
+        || binding.look != prior.look
+        || binding.selection_revision != prior.selection_revision
+    {
+        return Err("unexpected intermediate actor appearance".into());
+    }
+    Ok(())
+}
+
 async fn commit_observed(
     client: &mut DevClientSession,
     state: &mut appearance::Snapshot,
@@ -222,6 +243,8 @@ async fn commit_observed(
     };
     let prior_root = state.catalogue.root_revision;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let prior_binding = own_binding(client, state)?.clone();
+    let mut published = false;
     let mut observed_update = None;
     loop {
         for event in client.take_events() {
@@ -243,6 +266,7 @@ async fn commit_observed(
                         || catalogue.outfits != state.catalogue.outfits
                         || catalogue.mounts != state.catalogue.mounts
                         || catalogue.palette != state.catalogue.palette
+                        || catalogue.content_revision != state.catalogue.content_revision
                     {
                         return Err("step=select changed unrelated catalogue fields".into());
                     }
@@ -264,10 +288,24 @@ async fn commit_observed(
                     }
                     observed_update = Some(raw);
                 }
+                if let AppearanceUpdate::Mappings(mappings) = &delta.value {
+                    if mappings.forgets.contains(&prior_binding.entity) {
+                        return Err("commit forgot the actor appearance".into());
+                    }
+                    for binding in &mappings.upserts {
+                        observe_commit_look(
+                            binding,
+                            &prior_binding,
+                            expected_look,
+                            committed,
+                            &mut published,
+                        )?;
+                    }
+                }
                 full_row_s06::apply_appearance(state, delta.value);
             }
         }
-        if observed_update.is_some() && visible_look(client)? == *expected_look {
+        if published && observed_update.is_some() && visible_look(client)? == *expected_look {
             break;
         }
         if tokio::time::Instant::now() >= deadline {
@@ -380,6 +418,7 @@ fn require_no_item_publications<'a>(
         if matches!(
             event,
             SessionEvent::Inventory(_)
+                | SessionEvent::InventoryCapacity(_)
                 | SessionEvent::OpenContainer(_)
                 | SessionEvent::ContainerViews(_)
         ) {
@@ -398,6 +437,7 @@ pub(super) fn require_unchanged_actor(
     for event in client.take_events() {
         let changed = match event {
             SessionEvent::Inventory(_)
+            | SessionEvent::InventoryCapacity(_)
             | SessionEvent::OpenContainer(_)
             | SessionEvent::ContainerViews(_) => true,
             SessionEvent::Appearance(delta) => match delta.value {
@@ -417,6 +457,15 @@ pub(super) fn require_unchanged_actor(
                     .map_err(|error| format!("step={step} replacement decode {error:?}"))?;
                 snapshot.catalogue != expected.catalogue
                     || own_binding(client, &snapshot)? != binding
+            }
+            spatial @ SessionEvent::WorldSpatialEntities(_) => {
+                check_peer_refusal_events(
+                    [spatial],
+                    binding.entity,
+                    binding.appearance_ref,
+                    &binding.look,
+                )?;
+                false
             }
             _ => false,
         };
@@ -664,6 +713,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 #[test]
 fn s06_citizen_entitlement_and_visible_look_guards_reject_false_positives() -> TestResult {
     let mut catalogue = appearance::Catalogue {
+        content_revision: None,
         context: appearance::Context {
             content_generation: [1; 32],
             cosmetics_digest: [2; 32],
@@ -760,6 +810,62 @@ fn s06_refusal_rejects_a_transient_peer_look() -> TestResult {
             }),
         })
     };
+
+    let get_binding = |event| match event {
+        SessionEvent::Appearance(delta) => match delta.value {
+            AppearanceUpdate::Mappings(mappings) => mappings.upserts.into_iter().next(),
+            _ => None,
+        },
+        _ => None,
+    };
+    let baseline = get_binding(mapping(2, 0)).ok_or("missing baseline")?;
+    let forbidden = get_binding(mapping(3, 1)).ok_or("missing forbidden mapping")?;
+    let mut published = false;
+    assert!(observe_commit_look(&forbidden, &baseline, &look(0), 2, &mut published).is_err());
+    let capacity = SessionEvent::InventoryCapacity(AppliedDelta {
+        server_sequence: 2,
+        base_revision: 1,
+        new_revision: 2,
+        value: oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity {
+            capacity: 100,
+            free: 90,
+        },
+    });
+    assert!(require_no_item_publications([&capacity]).is_err());
+
+    let spatial = |appearance_ref| {
+        use oteryn_protocol_oteryn::world_spatial_entities as spatial;
+        let position = oteryn_dev_client::ActorPosition {
+            x: 1,
+            y: 1,
+            floor: 7,
+        };
+        SessionEvent::WorldSpatialEntities(AppliedDelta {
+            server_sequence: 2,
+            base_revision: 1,
+            new_revision: 2,
+            value: spatial::WorldSpatialEntitiesDelta {
+                content_generation: context.content_generation,
+                actor_position: position,
+                enter: Vec::new(),
+                update: vec![spatial::WorldSpatialEntity {
+                    motion: None,
+                    display_name: None,
+                    kind: spatial::EntityKind::Player,
+                    entity: actor,
+                    position,
+                    detail: EntityDetail::Actor {
+                        direction: StepDirection::West,
+                        appearance_ref,
+                        health_percent: 100,
+                    },
+                }],
+                leave: Vec::new(),
+            },
+        })
+    };
+    check_peer_refusal_events([spatial(4)], actor, 4, &look(0))?;
+    assert!(check_peer_refusal_events([spatial(5), spatial(4)], actor, 4, &look(0)).is_err());
 
     check_peer_refusal_events([mapping(2, 0)], actor, 4, &look(0))?;
     for addon in [1, 2] {

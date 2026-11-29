@@ -44,6 +44,7 @@ fn gallery_navigation_uses_catalogue_and_never_changes_confirmed_selection()
     let mut panel = Panel {
         selected: true,
         catalogue: Some(Catalogue {
+            content_revision: None,
             context: Context {
                 content_generation: [1; 32],
                 cosmetics_digest: [2; 32],
@@ -109,6 +110,7 @@ fn palette_and_addon_selectors_stay_inside_the_server_catalogue() {
     let mut panel = Panel {
         selected: true,
         catalogue: Some(Catalogue {
+            content_revision: None,
             context: Context {
                 content_generation: [1; 32],
                 cosmetics_digest: [2; 32],

@@ -8,9 +8,10 @@ fn panel() -> Panel {
             "0".into(),
             String::new(),
             "0,0,0,0".into(),
-            "revision".into(),
+            String::new(),
         ],
         catalogue: Some(Catalogue {
+            content_revision: Some("active-catalogue".into()),
             context: Context {
                 content_generation: [1; 32],
                 cosmetics_digest: [2; 32],
@@ -88,6 +89,7 @@ fn outfit_ok_sends_intent() -> Result<(), Box<dyn std::error::Error>> {
         .map_err(|e| format!("{e:?}"))?;
     assert_eq!(change.selection.outfit_key, "knight");
     assert_eq!(change.selection.colours, [0; 4]);
+    assert_eq!(change.content_revision, "active-catalogue");
     send(&link, &Kind::Ok);
     assert!(receiver.try_recv().is_err());
     Ok(())
@@ -97,7 +99,9 @@ fn outfit_apply_explains_missing_server_content_revision_without_sending()
 -> Result<(), Box<dyn std::error::Error>> {
     let (link, mut receiver, outbox) = crate::play::play_channel();
     let mut value = panel();
-    value.fields[4].clear();
+    if let Some(catalogue) = &mut value.catalogue {
+        catalogue.content_revision = None;
+    }
     outbox.bevy_outfit_test_panel(value.clone());
     send(&link, &Kind::Colour(0, 132));
     send(&link, &Kind::Ok);

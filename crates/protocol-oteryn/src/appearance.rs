@@ -57,6 +57,7 @@ pub struct OutfitOption {
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Catalogue {
+    pub content_revision: Option<String>,
     pub context: Context,
     pub root_revision: u64,
     pub selected: Option<Selected>,

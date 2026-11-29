@@ -42,6 +42,7 @@ message Catalogue {
   bytes palette = 5; // RGB triples, at most 256
   repeated OutfitOption outfits = 6; // at most 256
   repeated string mounts = 7; // at most 256
+  optional string content_revision = 8; // active cosmetics revision, distinct from selection provenance
 }
 message EntityRef { bytes identity = 1; uint64 generation = 2; }
 message Look {

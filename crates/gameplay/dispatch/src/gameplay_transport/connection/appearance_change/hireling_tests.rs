@@ -40,6 +40,7 @@ fn observation(
     Observation {
         skipped: Vec::new(),
         catalogue: wire::Catalogue {
+            content_revision: None,
             context,
             root_revision: 1,
             selected: None,

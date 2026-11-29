@@ -3,7 +3,7 @@ use super::*;
 use crate::combat_input::PlayCommand;
 use oteryn_client_runtime::raw_feature::CommandStatus;
 
-fn submit(panel: Panel, fields: [String; 5]) -> Result<(Panel, Option<FeatureCommand>), String> {
+fn submit(panel: Panel, fields: [String; 4]) -> Result<(Panel, Option<FeatureCommand>), String> {
     let (link, mut commands, outbox) = crate::play::mailbox::play_channel();
     lock(&outbox.0).properties.appearance = panel;
     link.appearance_open();
@@ -114,6 +114,7 @@ fn e2e_s06_outfit_commit_and_unearned_refusal_replay() -> Result<(), String> {
     };
 
     let before = wire::Snapshot::decode(&read("s06-before.bin")?).map_err(|e| format!("{e:?}"))?;
+    assert!(before.catalogue.content_revision.is_some());
     let outfit = "oteryn:content.outfit.citizen_outfits";
     let mut panel = Panel {
         selected: true,
@@ -147,7 +148,6 @@ fn e2e_s06_outfit_commit_and_unearned_refusal_replay() -> Result<(), String> {
             "0".into(),
             String::new(),
             format!("{head},{body},{legs},{feet}"),
-            decoded.content_revision.clone(),
         ];
         let (mut applying, change) = submit(panel.clone(), fields)?;
         let change = change.ok_or("appearance control did not send the live command")?;
@@ -258,7 +258,7 @@ fn e2e_s06_outfit_commit_and_unearned_refusal_replay() -> Result<(), String> {
         let mut expected_change = control_request.clone();
         expected_change.selection.addons = addon;
         assert_eq!(refused, expected_change);
-        let mut fields = applying.fields.clone();
+        let mut fields = std::array::from_fn(|index| applying.fields[index].clone());
         let [head, body, legs, feet] = control_request.selection.colours;
         fields[3] = format!("{head},{body},{legs},{feet}");
         fields[1] = addon.to_string();
@@ -280,6 +280,7 @@ fn e2e_s06_outfit_commit_and_unearned_refusal_replay() -> Result<(), String> {
             Ok(wire::ChangeResult::AddonNotAuthorized(addon))
         );
         assert!(refusal.command_id > last_id && refusal.server_sequence > last_sequence);
+        assert_invalid_replies(&applying, &probe, &refusal);
         last_id = refusal.command_id;
         last_sequence = refusal.server_sequence;
         assert_refused(

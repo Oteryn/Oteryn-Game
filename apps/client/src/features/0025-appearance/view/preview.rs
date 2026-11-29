@@ -1,8 +1,8 @@
 //! Pixel previews from the same pinned asset store as live play; no ownership is granted here.
+use crate::appearance_mount_binding as mount_binding;
 use oteryn_client_assets::{AppearanceIndex, AssetStore, Catalog, SpriteSheets};
 use oteryn_client_ui::appearance::Panel;
 use std::{collections::BTreeMap, path::Path};
-use crate::appearance_mount_binding as mount_binding;
 
 pub(super) struct Image {
     pub(super) rgba: Vec<u8>,
@@ -25,10 +25,9 @@ impl PreviewAssets {
         let catalog = Catalog::load(&store).map_err(|error| error.to_string())?;
         let index = AppearanceIndex::load(&store, &catalog).map_err(|error| error.to_string())?;
         let metadata = mount_binding::load(root).ok();
-        let (cosmetics_digest, mounts) = metadata
-            .map_or((None, BTreeMap::new()), |metadata| {
-                (Some(metadata.digest), metadata.mounts)
-            });
+        let (cosmetics_digest, mounts) = metadata.map_or((None, BTreeMap::new()), |metadata| {
+            (Some(metadata.digest), metadata.mounts)
+        });
         Ok(Self {
             index,
             sheets: SpriteSheets::new(store, catalog),
@@ -103,6 +102,7 @@ mod tests {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let mut assets = PreviewAssets::load(&root)?;
         let catalogue = Catalogue {
+            content_revision: None,
             context: Context {
                 content_generation: [1; 32],
                 cosmetics_digest: assets.cosmetics_digest.ok_or("cosmetics digest")?,

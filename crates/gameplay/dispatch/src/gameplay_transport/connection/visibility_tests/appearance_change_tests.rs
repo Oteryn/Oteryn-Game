@@ -127,6 +127,7 @@ impl FreshAdmissionAuthority for AppearanceChannel {
         Some(Observation {
             skipped: Vec::new(),
             catalogue: appearance::Catalogue {
+                content_revision: None,
                 context,
                 root_revision: self.revision.get(),
                 selected: None,
