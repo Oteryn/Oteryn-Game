@@ -907,7 +907,22 @@ impl ChannelSpellStates {
             return None;
         }
         let publish = cycle.publish_vitals;
+        #[cfg(feature = "qualification-cast-evidence")]
+        let health_before = state.vitals().health;
         *state = cycle.next;
+        #[cfg(feature = "qualification-cast-evidence")]
+        if publish && state.vitals().health > health_before {
+            let session = session
+                .as_bytes()
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>();
+            eprintln!(
+                "C01_HEAL session={session} vitals={} {health_before} {}",
+                state.revision(),
+                state.vitals().health,
+            );
+        }
         publish.then(|| (state.revision(), state.vitals()))
     }
 

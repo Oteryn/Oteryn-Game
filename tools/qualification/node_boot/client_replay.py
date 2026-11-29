@@ -139,10 +139,24 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
     if not package or not server:
         return "replay-not-run"
 
+    if row == "C01":
+        if server != [("e2e_capture", "CAPTURED")]:
+            return "server-failed"
+        try:
+            head = subprocess.check_output(["git", "rev-parse", "--verify", "HEAD"],
+                                           cwd=ROOT, text=True).strip()
+            tracked_changes = subprocess.check_output(
+                ["git", "status", "--porcelain", "--untracked-files=no"], cwd=ROOT)
+            capture_head = (captures / "c01-head.txt").read_text()
+        except (OSError, ValueError, subprocess.CalledProcessError):
+            return "capture-stale"
+        if tracked_changes or os.environ.get("E2E_ALL_CAPTURE_HEAD") != head or capture_head != head:
+            return "capture-stale"
+
     try:
         result = subprocess.run(
             [os.environ.get("CARGO", "cargo"), "test", "--locked", "-p", package,
-             "--lib", test, "--", "--nocapture"],
+             "--lib", test, "--", "--nocapture", *(["--ignored"] if row == "C01" else [])],
             cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
     except OSError:

@@ -29,6 +29,7 @@ pub(super) struct ReplayRetention {
     pub(super) appearance_deltas: VecDeque<RawReplayDelta>,
     pub(super) combat_admission_snapshot: Option<Arc<GatedSnapshot>>,
     pub(super) combat_deltas: VecDeque<RawReplayDelta>,
+    pub(super) analyser_deltas: Option<VecDeque<RawReplayDelta>>,
 }
 
 pub(super) fn retain_delta(
@@ -69,6 +70,25 @@ impl<S> Session<S> {
     /// Most recent applied combat deltas, oldest first, up to [`REPLAY_DELTA_LIMIT`].
     pub fn raw_combat_deltas(&self) -> &VecDeque<RawReplayDelta> {
         &self.replay.combat_deltas
+    }
+
+    /// Retain incoming analyser frames independently of event queue drains.
+    /// Returns the live revision immediately before retention begins.
+    pub fn retain_analyser_replay(&mut self) -> Option<u64> {
+        let revision = self
+            .gated_revisions
+            .iter()
+            .find(|(domain, _)| {
+                *domain == oteryn_protocol_oteryn::analyser::STATE_DOMAIN_ACTOR_ANALYSER
+            })?
+            .1;
+        self.replay.analyser_deltas = Some(VecDeque::new());
+        Some(revision)
+    }
+
+    /// The most recent retained analyser frames, oldest first.
+    pub fn raw_analyser_deltas(&self) -> Option<&VecDeque<RawReplayDelta>> {
+        self.replay.analyser_deltas.as_ref()
     }
 }
 

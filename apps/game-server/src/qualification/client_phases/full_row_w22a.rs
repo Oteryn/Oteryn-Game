@@ -84,7 +84,7 @@ fn evidence_token(error: &str) -> String {
         .collect()
 }
 
-fn rat_ranges() -> TestResult<BTreeMap<u32, (u32, u32)>> {
+pub(super) fn rat_ranges() -> TestResult<BTreeMap<u32, (u32, u32)>> {
     let index = provisioning::item_index()?;
     [("oteryn:item.tibia.i3607", 1, 1), ("oteryn:item.tibia.i3031", 1, 4)]
         .into_iter()

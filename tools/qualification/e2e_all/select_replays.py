@@ -47,21 +47,28 @@ def select(log, captures, ignored, listing):
             yield name
 
 
-def verify_passes(logs):
+def verify_passes(logs, node_log=None):
     registered = registrations()
     expected = expected_writers(registered)
+    # Node boot already ran this live-only replay through its freshness gate.
     passed = {
         registered.get(name.rsplit("::", 1)[-1])
         for log in logs if log.is_file()
         for name in re.findall(r"(?m)^test (\S+) \.\.\. ok$", log.read_text())
     }
+    if node_log is not None and re.search(r"(?m)^SEAM_EVIDENCE e2e_all scenario=C01.client status=PASS "
+                 r"seconds=0\.000 evidence=replay:e2e_c01_replays_server_combat_state_and_rejects_invalid_delta$",
+                 node_log.read_text()):
+        passed.add("C01.client")
     if missing := expected - passed:
         raise SystemExit("\n".join(f"{row}: no passing capture replay" for row in sorted(missing)))
 
 
 if __name__ == "__main__":
     if sys.argv[1] == "--verify-passes":
-        verify_passes(map(Path, sys.argv[2:]))
+        files = sys.argv[2:]
+        node_log = Path(files[1]) if files[:1] == ["--node-log"] else None
+        verify_passes(map(Path, files[2:] if node_log else files), node_log)
     else:
         for test in select(*map(Path, sys.argv[1:])):
             print(test)

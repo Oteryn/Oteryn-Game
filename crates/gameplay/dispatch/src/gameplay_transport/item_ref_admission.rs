@@ -201,10 +201,23 @@ pub(super) async fn observe_item_target(
             target: UseItemTarget::Gone,
         });
     };
-    let Some(entries) = admission
-        .root
-        .read_corpse_contents(admission.character, corpse.item.item_instance_id)
+    let budget = super::AdmissionRetryBudget::for_command(admission.root);
+    let Some(entries) = budget
+        .retry_holder(
+            async || {
+                admission
+                    .root
+                    .read_corpse_contents(admission.character, corpse.item.item_instance_id)
+                    .await
+            },
+            corpse_read_holder_busy,
+        )
         .await
+        .inspect_err(|error| {
+            super::operator_event(&format!(
+                "event=corpse_contents_unavailable error={error:?}"
+            ));
+        })
         .ok()?
     else {
         return Some(ItemTargetObservation {
@@ -235,6 +248,13 @@ pub(super) async fn observe_item_target(
             contents,
         },
     })
+}
+
+fn corpse_read_holder_busy(error: &ItemTransferError) -> bool {
+    matches!(
+        error,
+        ItemTransferError::Unavailable(crate::durability::DurabilityError::RootUnavailable)
+    )
 }
 
 /// D1211: resolve every locked carried definition from this exact admitted native generation.
@@ -348,11 +368,20 @@ pub(super) async fn take_corpse_entry(
     let fence = command.item_fence.ok_or_else(rejected)?;
     let command_id = crate::foundation::CommandId::new(command.command_id)
         .map_err(|_| GroundPickupError::Transfer(ItemTransferError::InvalidInput))?;
-    let contents = admission
-        .root
-        .read_corpse_contents(admission.character, corpse)
+    let budget = super::AdmissionRetryBudget::for_command(admission.root);
+    let contents = budget
+        .retry_holder(
+            async || {
+                admission
+                    .root
+                    .read_corpse_contents(admission.character, corpse)
+                    .await
+            },
+            corpse_read_holder_busy,
+        )
         .await?
         .ok_or(GroundPickupError::SourceMismatch)?;
+    drop(budget);
     let source = contents
         .into_iter()
         .find(|candidate| candidate.item.item_instance_id == entry_id)

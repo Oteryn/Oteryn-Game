@@ -298,6 +298,26 @@ impl<S: SessionStream> Session<S> {
         self.poison_on_error(outcome)
     }
 
+    /// Sends one terminal LOGOUT with the normal command id allocation and exposes the
+    /// transport for a caller that must inspect the exact frames in the logout tail.
+    /// The typed session is retired even if the server refuses logout.
+    pub async fn begin_terminal_logout(&mut self) -> Result<(u64, &mut S), SessionError> {
+        self.ensure_usable()?;
+        if !self.is_selected(logout::CAPABILITY_LOGOUT_V1) {
+            return Err(SessionError::CapabilityNotSelected {
+                capability: logout::CAPABILITY_LOGOUT_V1,
+            });
+        }
+        self.unusable = true;
+        let id = self
+            .send_next_command(
+                logout::COMMAND_TYPE_LOGOUT_INTENT,
+                &logout::encode_logout_intent(),
+            )
+            .await?;
+        Ok((id, &mut self.stream))
+    }
+
     pub(super) async fn exchange_logout(&mut self) -> Result<LogoutOutcome, SessionError> {
         let result = self
             .send_and_read_result(

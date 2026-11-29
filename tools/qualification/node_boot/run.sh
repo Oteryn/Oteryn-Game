@@ -48,7 +48,7 @@ readonly FRESH_KEY_ID=node-boot-fresh-key-1
 readonly RECOVERY_KEY_ID=node-boot-recovery-key-1
 readonly WORLD_ID=01934f10-7c02-7001-805b-3b1122334401
 readonly CHANNEL_ID=01934f10-7c03-7001-805b-3b1122334401
-readonly INTENT_OPERATIONS=(01934f10-7c04-7001-805b-3b1122334401 01934f10-7c04-7002-805b-3b1122334402 01934f10-7c04-7003-805b-3b1122334403 01934f10-7c04-7004-805b-3b1122334404 01934f10-7c04-7007-805b-3b1122334407 01934f10-7c04-7008-805b-3b1122334408 01934f10-7c04-7009-805b-3b1122334409 01934f10-7c04-700a-805b-3b112233440a 01934f10-7c04-700b-805b-3b112233440b 01934f10-7c04-700c-805b-3b112233440c 01934f10-7c04-700d-805b-3b112233440d 01934f10-7c04-700e-805b-3b112233440e 01934f10-7c04-700f-805b-3b112233440f 01934f10-7c04-7010-805b-3b1122334410 01934f10-7c04-7011-805b-3b1122334411 01934f10-7c04-7012-805b-3b1122334412 01934f10-7c04-7013-805b-3b1122334413 01934f10-7c04-7014-805b-3b1122334414 01934f10-7c04-7015-805b-3b1122334415 01934f10-7c04-7016-805b-3b1122334416 01934f10-7c04-7017-805b-3b1122334417 01934f10-7c04-7019-805b-3b1122334419 01934f10-7c04-701a-805b-3b112233441a 01934f10-7c04-701b-805b-3b112233441b 01934f10-7c04-701c-805b-3b112233441c 01934f10-7c04-701d-805b-3b112233441d 01934f10-7c04-701e-805b-3b112233441e 01934f10-7c04-701f-805b-3b112233441f 01934f10-7c04-7020-805b-3b1122334420 01934f10-7c04-7021-805b-3b1122334421 01934f10-7c04-7022-805b-3b1122334422 01934f10-7c04-7023-805b-3b1122334423 01934f10-7c04-7018-805b-3b1122334418 01934f10-7c04-7019-805b-3b1122334419 01934f10-7c04-701a-805b-3b112233441a 01934f10-7c04-701b-805b-3b112233441b)
+readonly INTENT_OPERATIONS=(01934f10-7c04-7001-805b-3b1122334401 01934f10-7c04-7002-805b-3b1122334402 01934f10-7c04-7003-805b-3b1122334403 01934f10-7c04-7004-805b-3b1122334404 01934f10-7c04-7007-805b-3b1122334407 01934f10-7c04-7008-805b-3b1122334408 01934f10-7c04-7009-805b-3b1122334409 01934f10-7c04-700a-805b-3b112233440a 01934f10-7c04-700b-805b-3b112233440b 01934f10-7c04-700c-805b-3b112233440c 01934f10-7c04-700d-805b-3b112233440d 01934f10-7c04-700e-805b-3b112233440e 01934f10-7c04-700f-805b-3b112233440f 01934f10-7c04-7010-805b-3b1122334410 01934f10-7c04-7011-805b-3b1122334411 01934f10-7c04-7012-805b-3b1122334412 01934f10-7c04-7013-805b-3b1122334413 01934f10-7c04-7014-805b-3b1122334414 01934f10-7c04-7015-805b-3b1122334415 01934f10-7c04-7016-805b-3b1122334416 01934f10-7c04-7017-805b-3b1122334417 01934f10-7c04-7019-805b-3b1122334419 01934f10-7c04-701a-805b-3b112233441a 01934f10-7c04-701b-805b-3b112233441b 01934f10-7c04-701c-805b-3b112233441c 01934f10-7c04-701d-805b-3b112233441d 01934f10-7c04-701e-805b-3b112233441e 01934f10-7c04-701f-805b-3b112233441f 01934f10-7c04-7020-805b-3b1122334420 01934f10-7c04-7021-805b-3b1122334421 01934f10-7c04-7022-805b-3b1122334422 01934f10-7c04-7023-805b-3b1122334423 01934f10-7c04-7024-805b-3b1122334424 01934f10-7c04-7025-805b-3b1122334425 01934f10-7c04-7026-805b-3b1122334426 01934f10-7c04-7027-805b-3b1122334427)
 # The v4 bootstrap intent explicitly binds name, sex and vocation.
 readonly INTENT_NAMES=("Qualification One" "Qualification Two" "Packet One" "Packet Two" "Party One" "Party Two" "Party Three" "Party Four" "Sweep One" "Sweep Two" "Light Caster" "Locate Caster" "Haste Caster" "Illusion Caster" "Summon Caster" "Aim Caster" "Challenge Knight" "Oressa Candidate" "Wheel Knight" "Augment Monk" "Party Caster" "Seasonal Bundle Buyer" "Locate Target" "Party Spell Peer" "Rune Caster" "Rune Refusal Target" "House Transfer Player" "Armored Rat Hunter" "Soul Full Caster" "Soul Client Caster" "Temple Replay" "Starter Kit Replay" "Primal Knight" "Rat Caster" "Returner Reward Player" "House Control Player")
 # Runtime build writers bind to the shipped training formula's content revision,
@@ -236,6 +236,8 @@ if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 ]]; then
   done
 fi
 
+NODE_BOOT_GAME_HEAD=$(git -C "$GAME_SOURCE" rev-parse --verify HEAD) || blocked game_head_unavailable
+readonly NODE_BOOT_GAME_HEAD
 if [[ "$NODE_BOOT_REUSE_STACK" == 0 ]]; then
   node_boot_ports="$(python3 "$GAME_SOURCE/tools/qualification/game_platform/prepare.py" --select-ports)" \
     || blocked listener_port_allocation_failed
@@ -612,7 +614,7 @@ openssl genpkey -algorithm ed25519 -out "$WP5_PKI/recovery-signing.pem" >/dev/nu
 RECOVERY_PUBLIC_HEX="$(openssl pkey -in "$WP5_PKI/recovery-signing.pem" -pubout -outform DER | raw_hex)"
 RECOVERY_SEED_HEX="$(openssl pkey -in "$WP5_PKI/recovery-signing.pem" -outform DER | raw_hex)"
 [[ ${#RECOVERY_PUBLIC_HEX} == 64 && ${#RECOVERY_SEED_HEX} == 64 ]]
-evidence "pins platform=$NODE_BOOT_PLATFORM_PIN topology=$NODE_BOOT_TOPOLOGY game=$(git rev-parse HEAD)"
+evidence "pins platform=$NODE_BOOT_PLATFORM_PIN topology=$NODE_BOOT_TOPOLOGY game=$NODE_BOOT_GAME_HEAD"
 
 # TLS-verified PostgreSQL 18.6 for the Game durability root. It always logs lock waits
 # (after 200 ms), deadlocks and statements of 500 ms or more without parameter values,
@@ -1236,7 +1238,7 @@ stage() { # name prerequisite... -- function
   if [[ "$name" == seam_stages && ${STATUS[pvp_world_ready]:-} == PASS ]]; then
     start_runtime_diagnostics "${name}_pvp" "$WORK/pvp-node.log"
   fi
-  local groups=",${NODE_BOOT_E2E_ONLY:-}," row_capture_dir="" capture_started=""
+  local groups=",${NODE_BOOT_E2E_ONLY:-}," row_capture_dir="" capture_started="" capture_head=""
   groups=${groups//[[:space:]]/}
   if [[ "$name" == seam_stages && "$NODE_BOOT_WORLD" == 1 ]] &&
     [[ "$groups" == *,rows,* || "$groups" == ,, ]]; then
@@ -1244,6 +1246,7 @@ stage() { # name prerequisite... -- function
     if [[ -z "$row_capture_dir" ]]; then
       row_capture_dir=$(mktemp -d "$WORK/row-captures.XXXXXX")
     fi
+    capture_head=${NODE_BOOT_GAME_HEAD:-}
     capture_started=$(mktemp "$WORK/capture-start.XXXXXX")
   fi
   set +e
@@ -1251,7 +1254,7 @@ stage() { # name prerequisite... -- function
     set -Eeuo pipefail
     source "$VARS"
     if [[ -n "$row_capture_dir" ]]; then
-      export E2E_ALL_CAPTURE_DIR="$row_capture_dir"
+      export E2E_ALL_CAPTURE_DIR="$row_capture_dir" E2E_ALL_CAPTURE_HEAD="$capture_head"
     fi
     "$@"
   ) 2>&1 | tee "$WORK/stage-$name.log" |
@@ -1269,7 +1272,7 @@ stage() { # name prerequisite... -- function
   if [[ $rc == 0 ]]; then
     STATUS[$name]=PASS
     if [[ -n "$row_capture_dir" ]]; then
-      E2E_ALL_CAPTURE_DIR="$row_capture_dir" python3 "$GAME_SOURCE/tools/qualification/node_boot/client_replay.py" \
+      E2E_ALL_CAPTURE_DIR="$row_capture_dir" E2E_ALL_CAPTURE_HEAD="$capture_head" python3 "$GAME_SOURCE/tools/qualification/node_boot/client_replay.py" \
         --started "$capture_started" "$WORK/stage-$name.log" | tee -a "$WORK/stage-$name.log" ||
         STATUS[$name]="FAIL(row batch)"
     fi

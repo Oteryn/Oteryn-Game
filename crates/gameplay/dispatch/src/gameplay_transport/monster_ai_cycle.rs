@@ -1056,6 +1056,36 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     };
                     let received_damage = match dispatch {
                         Dispatch::Bite(Ok(applied)) => {
+                            #[cfg(feature = "qualification-cast-evidence")]
+                            if race_key == "oteryn:creature.bear" {
+                                let session = session
+                                    .as_bytes()
+                                    .iter()
+                                    .map(|byte| format!("{byte:02x}"))
+                                    .collect::<String>();
+                                let source = actor
+                                    .placement_identity()
+                                    .iter()
+                                    .map(|byte| format!("{byte:02x}"))
+                                    .collect::<String>();
+                                // A zero-HP-impact bite does not advance the vitals
+                                // revision and never qualifies as an applied receipt.
+                                let tag = if applied.damage.applied == 0 {
+                                    "C01_BITE_BLOCKED"
+                                } else {
+                                    "C01_BITE"
+                                };
+                                eprintln!(
+                                    "{tag} session={session} vitals={} {source} {} {} {} {} {} {}",
+                                    applied.vitals_revision,
+                                    actor.actor_local_generation(),
+                                    applied.requested,
+                                    applied.damage.applied,
+                                    applied.damage.health_after,
+                                    applied.defence_reduction,
+                                    applied.armor_reduction
+                                );
+                            }
                             if applied.damage.applied > 0 {
                                 attack.kills().boss_damage_received(
                                     &runtime,
