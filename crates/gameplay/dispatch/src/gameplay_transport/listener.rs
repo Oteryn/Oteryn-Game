@@ -433,6 +433,13 @@ where
             ),
         },
     };
+    // A serve-loop exit may have written no terminal frame. Close the TLS
+    // write half before loss reconciliation, bounded as other transport writes.
+    let _ = tokio::time::timeout(
+        IDLE_LIVENESS.interval,
+        tokio::io::AsyncWriteExt::shutdown(&mut stream),
+    )
+    .await;
     report_transport_close(&end, served, admit_started.elapsed(), trace);
     if let ConnectionEnd::AdmittedThenClosed(session, _)
     | ConnectionEnd::AdmittedThenDisconnected(session)

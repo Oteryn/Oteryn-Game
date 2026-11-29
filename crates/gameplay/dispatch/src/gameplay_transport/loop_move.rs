@@ -747,9 +747,12 @@ pub(super) async fn projection_read<T, E>(
     read: impl AsyncFnMut() -> Result<T, E>,
     busy: impl Fn(&E) -> bool,
 ) -> Option<T> {
-    let budget =
-        super::AdmissionRetryBudget::for_holder_window(root, std::time::Duration::from_secs(10));
+    let budget = ground_projection_budget(root);
     projection_read_with_budget(&budget, read, busy).await
+}
+
+fn ground_projection_budget(root: &super::DurabilityRoot) -> super::AdmissionRetryBudget<'_> {
+    super::AdmissionRetryBudget::for_holder_window(root, std::time::Duration::from_secs(10))
 }
 
 async fn projection_read_with_budget<T, E>(
@@ -757,10 +760,23 @@ async fn projection_read_with_budget<T, E>(
     read: impl AsyncFnMut() -> Result<T, E>,
     busy: impl Fn(&E) -> bool,
 ) -> Option<T> {
+    try_projection_read(budget, read, busy).await.ok()
+}
+
+enum ProjectionReadError<E> {
+    Deadline,
+    Read(E),
+}
+
+async fn try_projection_read<T, E>(
+    budget: &super::AdmissionRetryBudget<'_>,
+    read: impl AsyncFnMut() -> Result<T, E>,
+    busy: impl Fn(&E) -> bool,
+) -> Result<T, ProjectionReadError<E>> {
     tokio::time::timeout_at(budget.deadline, budget.retry_holder(read, busy))
         .await
-        .ok()?
-        .ok()
+        .map_err(|_| ProjectionReadError::Deadline)?
+        .map_err(ProjectionReadError::Read)
 }
 
 /// Movement shares the runtime's static collision index with Ground USE-WITH.
@@ -845,6 +861,41 @@ pub async fn loop_ground(
     base: &Arc<WorldBase>,
     index: Option<&ItemDefinitionIndex>,
 ) -> Option<Arc<LoopGroundOverlay>> {
+    loop_ground_projection(admission, base, index).await.ok()
+}
+
+pub(super) enum GroundProjectionError {
+    ReadUnavailable {
+        projection: &'static str,
+        reason: &'static str,
+    },
+    Invalid,
+}
+
+fn ground_read_failure(
+    projection: &'static str,
+    error: ProjectionReadError<crate::durability::DurabilityError>,
+) -> GroundProjectionError {
+    use crate::durability::DurabilityError;
+    let reason = match error {
+        ProjectionReadError::Deadline
+        | ProjectionReadError::Read(DurabilityError::RootPassDeadlineExceeded) => "deadline",
+        ProjectionReadError::Read(
+            DurabilityError::RootUnavailable | DurabilityError::HolderBusy,
+        ) => "holder_unavailable",
+        ProjectionReadError::Read(DurabilityError::Database(_)) => "database_read_failed",
+        _ => return GroundProjectionError::Invalid,
+    };
+    GroundProjectionError::ReadUnavailable { projection, reason }
+}
+
+pub(super) async fn loop_ground_projection(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    base: &Arc<WorldBase>,
+    index: Option<&ItemDefinitionIndex>,
+) -> Result<Arc<LoopGroundOverlay>, GroundProjectionError> {
+    use crate::durability::map_item_mint::MapItemMintError;
+
     let (scope, field_pin) = {
         let runtime = admission.runtime.lock().await;
         (
@@ -862,11 +913,11 @@ pub async fn loop_ground(
             && cached.overlay.runtime_scope() == scope
             && cached.overlay.base().digest() == base.digest()
     }) {
-        return Some(cached);
+        return Ok(cached);
     }
-    let index = index?;
-    let items = projection_read(
-        admission.root,
+    let index = index.ok_or(GroundProjectionError::Invalid)?;
+    let items = try_projection_read(
+        &ground_projection_budget(admission.root),
         || async {
             if synchronize_sculpture {
                 admission
@@ -879,14 +930,15 @@ pub async fn loop_ground(
         },
         super::root_holder_busy,
     )
-    .await?;
+    .await
+    .map_err(|error| ground_read_failure("ground_items", error))?;
     let taken = if let crate::foundation::RuntimeScopeRefV1::Channel {
         world_id,
         channel_id,
     } = scope
     {
-        projection_read(
-            admission.root,
+        try_projection_read(
+            &ground_projection_budget(admission.root),
             async || {
                 admission
                     .root
@@ -908,7 +960,17 @@ pub async fn loop_ground(
                 )
             },
         )
-        .await?
+        .await
+        .map_err(|error| {
+            let error = match error {
+                ProjectionReadError::Deadline => ProjectionReadError::Deadline,
+                ProjectionReadError::Read(MapItemMintError::Unavailable(error)) => {
+                    ProjectionReadError::Read(error)
+                }
+                _ => return GroundProjectionError::Invalid,
+            };
+            ground_read_failure("mint_placements", error)
+        })?
     } else {
         Vec::new()
     };
@@ -929,7 +991,7 @@ pub async fn loop_ground(
                 .is_some_and(|map| map.facts.captured_map_item(key).is_some())
     };
     if taken.iter().any(|(key, _)| !valid_source(*key)) {
-        return None;
+        return Err(GroundProjectionError::Invalid);
     }
     if taken.iter().any(|(_, retired_cask)| *retired_cask) {
         let runtime = admission.runtime.lock().await;
@@ -937,15 +999,17 @@ pub async fn loop_ground(
             || runtime.binding().runtime_scope() != scope
             || runtime.binding().scope_generation().get() != field_pin.2
         {
-            return None;
+            return Err(GroundProjectionError::Invalid);
         }
-        let map = admission.bundle_map()?;
+        let map = admission
+            .bundle_map()
+            .ok_or(GroundProjectionError::Invalid)?;
         if map.overlay.base().digest() != base.digest() {
-            return None;
+            return Err(GroundProjectionError::Invalid);
         }
         for &(key, retired_cask) in &taken {
             if retired_cask {
-                map_sources::hide_retired_cask(map, key)?;
+                map_sources::hide_retired_cask(map, key).ok_or(GroundProjectionError::Invalid)?;
             }
         }
     }
@@ -957,26 +1021,28 @@ pub async fn loop_ground(
         .map(|(key, _)| key)
         .filter(|key| map_sources::is_top_level(base, *key))
         .collect();
-    crate::map::overlay::pickup::rehide_taken_origins(&mut built.overlay, &roots).ok()?;
+    crate::map::overlay::pickup::rehide_taken_origins(&mut built.overlay, &roots)
+        .map_err(|_| GroundProjectionError::Invalid)?;
     let pending: Vec<_> = admission
         .states
         .loop_ground
         .state
         .lock()
-        .ok()?
+        .map_err(|_| GroundProjectionError::Invalid)?
         .pending_origins
         .keys()
         .copied()
         .collect();
     if pending.iter().any(|key| !valid_source(*key)) {
-        return None;
+        return Err(GroundProjectionError::Invalid);
     }
     built.taken_sources.extend(pending.iter().copied());
     let roots: Vec<_> = pending
         .into_iter()
         .filter(|key| map_sources::is_top_level(base, *key))
         .collect();
-    crate::map::overlay::pickup::rehide_taken_origins(&mut built.overlay, &roots).ok()?;
+    crate::map::overlay::pickup::rehide_taken_origins(&mut built.overlay, &roots)
+        .map_err(|_| GroundProjectionError::Invalid)?;
     {
         let runtime = admission.runtime.lock().await;
         super::echo_warden::append_portals(
@@ -988,7 +1054,7 @@ pub async fn loop_ground(
     }
     let built = Arc::new(built);
     admission.states.loop_ground.store(epoch, &built);
-    Some(built)
+    Ok(built)
 }
 /// The loop item receipt of command 9's CommandRef. A session without an item fence has none.
 pub(super) async fn committed_loop_move(

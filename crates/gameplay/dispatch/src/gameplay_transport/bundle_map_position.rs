@@ -110,7 +110,17 @@ pub(super) async fn observe(
         )
     };
     // ITEM-LOOP-1: the dropped items, read after the runtime lock is released.
-    let ground = loop_move::loop_ground(admission, at.map.overlay.base(), index).await?;
+    let ground =
+        match loop_move::loop_ground_projection(admission, at.map.overlay.base(), index).await {
+            Ok(ground) => ground,
+            Err(loop_move::GroundProjectionError::ReadUnavailable { projection, reason }) => {
+                return Some(Err(world_map::MapViewError::ReadUnavailable {
+                    projection,
+                    reason,
+                }));
+            }
+            Err(loop_move::GroundProjectionError::Invalid) => return None,
+        };
     let training_statues = if view.training_statues_enabled() {
         index
             .zip(admission.states.training.config.as_deref())

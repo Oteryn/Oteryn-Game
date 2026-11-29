@@ -85,6 +85,11 @@ impl<F: MapFacts> MapViewSource<'_, F> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MapViewError {
+    /// A durable read could not produce a map update within its existing budget.
+    ReadUnavailable {
+        projection: &'static str,
+        reason: &'static str,
+    },
     /// The actor is not at a native map position.
     Position,
     View(ViewError),

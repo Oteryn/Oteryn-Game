@@ -1464,8 +1464,8 @@ async fn record_actor_step<A: FreshAdmissionAuthority>(
 }
 
 /// MAP-WIRE-2: the domain 17 update at the sequence after `sequence`, `Some(None)` when
-/// unchanged, or `None` when the map is unserved or cannot encode. A replacement uses the same
-/// snapshot producer as admission. Callers write all frames before any later sequenced output,
+/// unchanged or a live read is deferred. `None` means the map is unserved or cannot encode.
+/// A replacement uses the admission snapshot producer. Callers write all frames before any later sequenced output,
 /// preserving the FND-02 §16 publication barrier and the current connection generation.
 async fn world_map_frames<A: FreshAdmissionAuthority>(
     authority: &A,
@@ -1498,6 +1498,14 @@ async fn world_map_frames<A: FreshAdmissionAuthority>(
             )
             .ok()?;
             Some(Some((target, frames)))
+        }
+        Err(MapViewError::ReadUnavailable { projection, reason }) => {
+            // A joined observer already has a map baseline. Leave its view and
+            // item cursors in place for the next visibility refresh.
+            super::transport_diagnostic(&format!(
+                "world_map_refresh_deferred projection={projection} reason={reason}"
+            ));
+            Some(None)
         }
         Err(_) => None,
     }

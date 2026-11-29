@@ -496,6 +496,62 @@ fn resource_handshake_units_bound_concurrent_admission() -> Result<(), Box<dyn E
 }
 
 #[test]
+fn c02_walk_admitted_transport_sends_tls_close_notify() -> Result<(), Box<dyn Error>> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> Result<(), String> {
+            let test = || -> Result<(), Box<dyn Error>> {
+                runtime()?.block_on(async {
+                    let material = material()?;
+                    let listener = TcpListener::bind("127.0.0.1:0").await?;
+                    let address = listener.local_addr()?;
+                    let limits =
+                        ListenerLimits::new(1, 1, Duration::from_secs(5)).ok_or("limits")?;
+                    let authority = GatedAuthority::new(true);
+                    let observer = Ends::default();
+                    let shutdown = CancellationToken::new();
+                    let serve = serve_listener(
+                        &listener,
+                        &material.server,
+                        limits,
+                        &authority,
+                        &SecureIdentifiers,
+                        &observer,
+                        &shutdown,
+                    );
+                    let peer = async {
+                        let mut stream = material
+                            .client
+                            .connect(
+                                ServerName::try_from("localhost")?,
+                                TcpStream::connect(address).await?,
+                            )
+                            .await?;
+                        stream.write_all(&bootstrap_frame()).await?;
+                        let accepted = tcp_tls::read_frame(&mut stream).await?;
+                        assert_eq!(
+                            decode_wire_envelope(&accepted)?.message_type(),
+                            MessageType::ServerAccepted
+                        );
+                        shutdown.cancel();
+                        let mut bytes = [0; 1];
+                        let received = stream.read(&mut bytes).await?;
+                        assert_eq!(received, 0, "TLS must provide a clean EOF");
+                        Ok::<_, Box<dyn Error>>(())
+                    };
+                    let ((), result) =
+                        tokio::time::timeout(Duration::from_secs(10), join(serve, peer)).await?;
+                    result
+                })
+            };
+            test().map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "admitted TLS close test panicked")?
+        .map_err(Into::into)
+}
+
+#[test]
 fn shutdown_completes_admission_in_flight_and_cancels_entry_work() -> Result<(), Box<dyn Error>> {
     runtime()?.block_on(async {
         let material = material()?;
