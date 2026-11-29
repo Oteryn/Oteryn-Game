@@ -1,11 +1,9 @@
 //! The location phrase of Find Person and Find Fiend, `locate_message`
 //! (`docs/architecture/OTERYN_SPELL_NATIVE_BEHAVIOURS_CANDIDATE_V1.md` part B.3 P7, owner S27).
 //!
-//! A pure rule over the offset from the target to the caster. The spells that use it are not
-//! admitted: Find Person needs the player-name parameter (no V1 cast-wire field) and Find Fiend the
-//! Forge fiendish-monster registry (no owner). Bands follow F/TibiaMaps (5, 101, 251 tiles; QP2).
+//! A pure rule over the offset from the target to the caster.
 
-/// Distance band (`bands_tiles [5, 101, 251]`).
+/// Distance band.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LocateDistance {
     Beside,
@@ -66,11 +64,20 @@ const TANGENT_WIDE: i64 = 24_142;
 /// Locate a target from `dx, dy, dz` = caster position minus target position (P7). `x` grows to the
 /// east, `y` to the south and `z` downwards, so `dz > 0` means the target is higher.
 pub fn locate(dx: i32, dy: i32, dz: i32) -> Located {
+    locate_with_far_limit(dx, dy, dz, 250)
+}
+
+/// Find Fiend's far band extends through 275 tiles (TibiaWiki BR).
+pub fn locate_fiend(dx: i32, dy: i32, dz: i32) -> Located {
+    locate_with_far_limit(dx, dy, dz, 275)
+}
+
+fn locate_with_far_limit(dx: i32, dy: i32, dz: i32, far_limit: i64) -> Located {
     let (dx, dy) = (i64::from(dx), i64::from(dy));
     let distance = match dx.abs().max(dy.abs()) {
         0..=4 => LocateDistance::Beside,
         5..=100 => LocateDistance::Close,
-        101..=250 => LocateDistance::Far,
+        distance if distance <= far_limit => LocateDistance::Far,
         _ => LocateDistance::VeryFar,
     };
     let level = match dz {
