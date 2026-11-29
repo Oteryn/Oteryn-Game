@@ -362,6 +362,27 @@ fn tile_at(tile: &MapTile, position: TilePos) -> bool {
         }
 }
 
+pub(super) fn require_committed_tool_reply(
+    reply: &oteryn_dev_client::native_session::GatedCommandResult,
+    appearance: u16,
+) -> TestResult {
+    let identity = || {
+        format!(
+            "step=use-{appearance} status={:?} command_id={} server_sequence={} payload_len={}",
+            reply.status, reply.command_id, reply.server_sequence, reply.payload.len()
+        )
+    };
+    if reply.status != CommandStatus::Accepted {
+        return Err(identity().into());
+    }
+    let disposition = decode_use_result(&reply.payload)
+        .map_err(|error| format!("{} decode_error={error:?}", identity()))?;
+    if disposition != UseDisposition::Committed {
+        return Err(format!("{} disposition={disposition:?} need=Committed", identity()).into());
+    }
+    Ok(())
+}
+
 async fn use_tool(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -381,15 +402,7 @@ async fn use_tool(
         .session_mut()
         .world_context_use(&payload)
         .await?;
-    let disposition =
-        decode_use_result(&reply.payload).map_err(|e| format!("tool-result:{e:?}"))?;
-    if reply.status != CommandStatus::Accepted || disposition != UseDisposition::Committed {
-        return Err(format!(
-            "step=use-{} observed=status:{:?},reply:{disposition:?} need=Committed",
-            object.appearance, reply.status
-        )
-        .into());
-    }
+    require_committed_tool_reply(&reply, object.appearance)?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
         let events = client.take_events();
@@ -455,6 +468,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     )?;
     let objects = objects(&bytes)?;
     let mut client = connect_world(clients, 0xd8).await?;
+    // Provision a spending budget through live gameplay before traveling to the shops.
+    // This is a funding floor. Individual purchases still use their live quoted prices.
+    full_e2ef7::earn_gold(&mut client, world, 600).await?;
     let mut pick = None;
     for (name, id, before, after) in CASES {
         let item = buy(&mut client, world, &metadata.npcs, id).await?;
@@ -521,6 +537,24 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn terrain_use_refusal_preserves_wire_status_and_identity() -> TestResult {
+        let reply = oteryn_dev_client::native_session::GatedCommandResult {
+            command_id: 132,
+            status: CommandStatus::Rejected,
+            server_sequence: 412,
+            payload: Vec::new(),
+        };
+        let Err(error) = require_committed_tool_reply(&reply, 593) else {
+            return Err("empty refusal passed the terrain-use assertion".into());
+        };
+        assert_eq!(
+            error.to_string(),
+            "step=use-593 status=Rejected command_id=132 server_sequence=412 payload_len=0"
+        );
+        Ok(())
+    }
+
     #[test]
     fn crowbar_route_uses_the_ape_city_action_id() {
         assert!(!matches_terrain_action(4848, None));
