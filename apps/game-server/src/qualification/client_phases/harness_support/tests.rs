@@ -476,3 +476,74 @@ fn recovery_evidence_requires_the_exact_session_and_event() {
         None
     );
 }
+
+#[test]
+fn damage_oracle_requires_exact_correlation_and_value() -> TestResult {
+    let key = DamageKey {
+        target: EntityRef {
+            identity: [4; 16],
+            generation: 3,
+        },
+        command_id: 18,
+        server_sequence: 40,
+    };
+    let value = DamageValue::Hp {
+        before: 100,
+        after: 88,
+    };
+    let record = ServerDamageEvidence { key, value };
+    server_damage_oracle(key, value, &[record])?;
+    assert!(server_damage_oracle(key, value, &[record, record]).is_err());
+    assert!(server_damage_oracle(key, DamageValue::Hit(12), &[record]).is_err());
+    for wrong in [
+        DamageKey {
+            command_id: 19,
+            ..key
+        },
+        DamageKey {
+            server_sequence: 41,
+            ..key
+        },
+        DamageKey {
+            target: EntityRef {
+                generation: 4,
+                ..key.target
+            },
+            ..key
+        },
+    ] {
+        assert!(server_damage_oracle(wrong, value, &[record]).is_err());
+    }
+    Ok(())
+}
+
+#[path = "audit_inventory.rs"]
+mod audit_inventory;
+
+#[tokio::test]
+async fn production_replay_rejects_empty_or_malformed_capture_before_ui() -> TestResult {
+    use oteryn_dev_client::native_session::{Admission, CharacterId};
+    // Unit-test metadata only. The replay helper takes the live admission parameters
+    // from its caller and never generates an identity.
+    let character = [1, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, 16];
+    let admission = Admission {
+        appearance_items: None,
+        schema_revision: 1,
+        character_id: CharacterId::decode(&character)?,
+        admission_material: b"unit-test",
+        client_build_id: "unit-test",
+        supported_capabilities: &[],
+        deadline: Duration::from_secs(1),
+    };
+    let mut calls = 0;
+    for wire in [&[][..], &[0, 0, 0, 0][..]] {
+        let result = replay_production_path(wire, &[1], admission, async |_| {
+            calls += 1;
+            Ok(())
+        })
+        .await;
+        assert!(result.is_err());
+    }
+    assert_eq!(calls, 0);
+    Ok(())
+}
