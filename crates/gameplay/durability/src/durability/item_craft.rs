@@ -1,7 +1,7 @@
 //! CRAFT-1: one fenced, receipt-keyed consume/mint transaction. Basic fixed cooking and
 //! REWARD-CHEST-WIRE-1 reward bags, gathering and gem enchanting.
 use super::character_authority::ReconciledCharacterAuthority;
-use super::character_equipment::assert_current_equipment_in_transaction;
+use super::character_equipment::{EquipmentError, assert_current_equipment_in_transaction};
 use super::db::begin_type2_transaction;
 use super::item_loop_move::{ItemLoopContent, carried_weight};
 use super::item_mint::TypedDefinitionRef;
@@ -162,8 +162,11 @@ impl DurabilityRoot {
                 return Ok(Some(result));
             }
             if probe { tx.commit(deadline).await?; return Ok(None); }
-            if assert_current_equipment_in_transaction(&mut tx, &record, &node, &fence, Some(request.command), context.1.loop_content_digest()).await.is_err() {
-                return Ok(Some(UseDisposition::Rejected));
+            match assert_current_equipment_in_transaction(&mut tx, &record, &node, &fence, Some(request.command), context.1.loop_content_digest()).await {
+                Ok(_) => {}
+                Err(EquipmentError::Rejected(_)) => return Ok(Some(UseDisposition::Rejected)),
+                Err(EquipmentError::Database(error)) => return Err(error.into()),
+                Err(EquipmentError::Durability(error)) => return Err(error),
             }
             // Historical receipts and probes above need no fresh write authority.
             // A new craft must retain the real outer permit or its live window.
