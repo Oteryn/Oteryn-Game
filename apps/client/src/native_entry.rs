@@ -63,10 +63,18 @@ pub(crate) async fn admit_qualification(
     let character_id = CharacterId::decode(&character)?;
     let capabilities = gameplay_capabilities(character_id, Some(preferences));
     let traffic = std::sync::Arc::new(crate::traffic::Traffic::default());
-    let session = oteryn_session_tcp::connection::admit_detailed_optimized_wrapped(
-        &address.ip().to_string(),
-        address.port(),
-        "localhost",
+    let stream = oteryn_session_tcp::connect(oteryn_session_tcp::TcpConnect {
+        address,
+        server_name: "localhost",
+        root_certificate: &root,
+        deadline: CONNECT_DEADLINE,
+    })
+    .await
+    .map_err(|error| format!("desktop TLS connection failed: {error:?}"))?;
+    // Qualification needs the original failure, including a transport close
+    // before any admission reply. The login adapter reduces it to None.
+    let session = oteryn_session::Session::admit(
+        crate::traffic::Counting::new(stream, traffic.clone()),
         Admission {
             appearance_items: None,
             schema_revision: SCHEMA_REVISION,
@@ -76,12 +84,9 @@ pub(crate) async fn admit_qualification(
             supported_capabilities: &capabilities,
             deadline: CONNECT_DEADLINE,
         },
-        &root,
-        false,
-        |stream| crate::traffic::Counting::new(stream, traffic.clone()),
     )
     .await
-    .map_err(|refusal| format!("desktop admission failed: {refusal:?}"))?;
+    .map_err(|error| format!("desktop session admission failed: {error:?}"))?;
     Ok(AdmittedSession {
         character_id: character.iter().map(|byte| format!("{byte:02x}")).collect(),
         preference_character_id: character_id,
