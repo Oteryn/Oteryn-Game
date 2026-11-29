@@ -925,6 +925,9 @@ async fn take_entry(
         .ok_or("step=take missing-browse-page")?
         .total = u16::try_from(refreshed.entries.len())?;
 
+    let target = field.browse.ok_or("step=take missing-browse-page")?.position;
+    let position = tile(client.world_spatial().actor_position)?;
+    let map = client.world_map_snapshot().ok_or("step=take missing map baseline")?;
     client.take_events();
     let moved = client
         .move_item(&ItemMoveIntent {
@@ -968,7 +971,7 @@ async fn take_entry(
                     verify_pickup_refresh(update.value, &refreshed)?;
                     emptied = true;
                 }
-                _ => {}
+                event => verify_pickup_collateral(&event, position, &map, target)?,
             }
         }
         if credited && emptied {
@@ -982,6 +985,42 @@ async fn take_entry(
         }
         client.service_liveness(Duration::from_millis(20)).await?;
     }
+}
+
+fn verify_pickup_collateral(
+    event: &SessionEvent,
+    position: TilePos,
+    map: &oteryn_protocol_oteryn::world_map::WorldMapViewSnapshot,
+    target: WorldTilePosition,
+) -> TestResult {
+    let is_target = |at: ActorPosition| {
+        (at.x, at.y, at.floor) == (target.x, target.y, target.floor)
+    };
+    let changed = match event {
+        SessionEvent::WorldMap(delta) => {
+            let delta = &delta.value;
+            delta.header != map.header
+                || delta.cleared.iter().any(|at| {
+                    !is_target(*at) && map.tiles.iter().any(|tile| tile.position == *at)
+                })
+                || delta.tiles.iter().any(|tile| {
+                    !is_target(tile.position) && !map.tiles.contains(tile)
+                })
+        }
+        SessionEvent::WorldSpatialEntities(_) => refusal_changed_state(event, position),
+        SessionEvent::WorldSpatial(_)
+        | SessionEvent::OpenContainer(_)
+        | SessionEvent::PlayerTrade(_)
+        | SessionEvent::NpcTradeWindow(_)
+        | SessionEvent::WorldObjectOverlay(_)
+        | SessionEvent::WorldObjectOverlaySnapshot(_) => true,
+        SessionEvent::WorldMapSnapshot(snapshot) => &snapshot.value != map,
+        _ => false,
+    };
+    if changed {
+        return Err(format!("step=take observed=collateral-update event={event:?}").into());
+    }
+    Ok(())
 }
 
 fn verify_pickup_refresh(
@@ -1902,6 +1941,12 @@ fn browse_audit_distinguishes_paired_advisory_frames_from_movement() -> TestResu
             cleared: vec![neighbor],
         },
     });
+    assert!(verify_pickup_collateral(
+        &cleared,
+        distant,
+        &map,
+        WorldTilePosition { x: position.x, y: position.y, floor: position.floor },
+    ).is_err());
     assert!(verify_browse_tail_events(vec![cleared], Default::default(), distant, &map, None).is_err());
     assert!(positions.is_empty());
     Ok(())
