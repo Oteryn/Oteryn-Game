@@ -37,6 +37,16 @@ where
     if session.inventory_capacity == Some(capacity) {
         return Ok(());
     }
+    #[cfg(feature = "qualification-cast-evidence")]
+    if let Some(sequence) = session.sequence.checked_add(1) {
+        let id = crate::gameplay_transport::format_connection_trace(
+            *session.admitted.game_session_id.as_bytes(),
+        );
+        operator_event(&format!(
+            "event=inventory_capacity_read session={id} sequence={sequence} capacity={} free={}",
+            capacity.capacity, capacity.free,
+        ));
+    }
     super::sidecar::write(stream, session, &DeltaSidecar::InventoryCapacity(capacity)).await?;
     session.inventory_capacity = Some(capacity);
     Ok(())

@@ -318,7 +318,6 @@ impl<S: SessionStream> Session<S> {
         let mut first = [0_u8; 1];
         match tokio::time::timeout(deadline, self.stream.read(&mut first)).await {
             Ok(Ok(0)) => Ok(()),
-            Ok(Err(error)) if error.kind() == io::ErrorKind::UnexpectedEof => Ok(()),
             Ok(Err(error)) => Err(error.into()),
             Ok(Ok(_)) => Err(io::Error::new(
                 io::ErrorKind::InvalidData,

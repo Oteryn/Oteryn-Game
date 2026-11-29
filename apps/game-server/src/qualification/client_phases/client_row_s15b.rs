@@ -388,6 +388,29 @@ impl Collateral {
     ) -> TestResult<Vec<oteryn_dev_client::SessionEvent>> {
         let events = client.take_events();
         for event in &events {
+            if let oteryn_dev_client::SessionEvent::InventoryCapacity(delta) = event {
+                let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+                let committed = format!(
+                    "event=inventory_capacity_read session={session} sequence={} capacity={} free={}",
+                    delta.server_sequence, delta.value.capacity, delta.value.free,
+                );
+                let log = std::fs::read_to_string(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
+                // The structured logger may interleave the connection trace with these fields.
+                if log
+                    .lines()
+                    .filter(|line| {
+                        committed.split_whitespace().all(|expected| {
+                            line.split_whitespace().any(|actual| actual == expected)
+                        })
+                    })
+                    .count()
+                    != 1
+                {
+                    return Err(
+                        format!("missing unique committed capacity evidence: {committed}").into(),
+                    );
+                }
+            }
             self.check(event)?;
         }
         Ok(events)

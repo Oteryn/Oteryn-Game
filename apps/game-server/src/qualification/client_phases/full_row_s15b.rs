@@ -70,9 +70,9 @@ fn compact(value: &str) -> String {
 }
 
 const COMBAT_STATE_OBSERVATION: Duration = Duration::from_secs(2);
-// The live two-second expiry probe ended at unchanged HP despite cardinal adjacency.
-// Allow the Rat to retarget and complete three authored two-second swing intervals.
-const EXPIRY_OBSERVATION: Duration = Duration::from_secs(6);
+// Canary's one-second think (monster-ai/src/ai_think.rs:50) plus the two-second
+// Rat melee interval (content/test-packs/spells/r25/creature_profiles.json:1).
+const EXPIRY_OBSERVATION: Duration = Duration::from_millis(1_000 + 2_000);
 fn reconnect_quiet_window() -> Duration {
     Duration::from_secs(4)
 }
@@ -149,15 +149,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     evidence(&format!(
         "S15B_TARGET step=4 reentry-expiry actor={actor:?} rat={target:?} distance=1"
     ));
-    require_damage(
+    require_owner_protection_evidence(
         &mut collateral,
         &mut client,
         monster,
-        deadline.saturating_duration_since(tokio::time::Instant::now()),
-        "step=4 reentry expiry",
+        deadline,
+        "reentry_protection",
+        4_000_000,
+        false,
     )
     .await?;
-    require_owner_protection_evidence(&client, monster, "reentry_protection", 4_000_000, false)?;
     evidence("S15B_CHECK step=3 reentry-refusal-and-monster-suppression PASS");
 
     player_commands(&mut client, monster, AttackIntentDisposition::Ok).await?;
@@ -223,34 +224,36 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         "step=5 fresh-login protection",
     )
     .await?;
-    require_expiry_damage(
+    let deadline = admitted_at + fresh_quiet_budget(Duration::ZERO) + EXPIRY_OBSERVATION;
+    tokio::time::timeout_at(
+        deadline,
+        approach_exact_rat(&mut collateral, &mut fresh, world, monster),
+    )
+    .await??;
+    require_owner_protection_evidence(
         &mut collateral,
         &mut fresh,
-        world,
         monster,
-        admitted_at + fresh_quiet_budget(Duration::ZERO) + EXPIRY_OBSERVATION,
-        "step=5 fresh-login expiry",
-    )
-    .await?;
-    require_owner_protection_evidence(
-        &fresh,
-        monster,
+        deadline,
         "fresh_login_protection",
         oteryn_gameplay_entities::carrier::runtime_actor_reentry::FRESH_LOGIN_PROTECTION_MICROS,
         true,
-    )?;
+    )
+    .await?;
     evidence("S15B_CHECK step=5 fresh-admission-window-not-reentry-epoch PASS");
     retreat_and_logout(&mut collateral, &mut fresh, world).await
 }
 
-fn require_owner_protection_evidence(
-    client: &DevClientSession,
+async fn require_owner_protection_evidence(
+    collateral: &mut Collateral,
+    client: &mut DevClientSession,
     rat: EntityRef,
+    deadline: tokio::time::Instant,
     protection_event: &str,
     duration_us: u64,
     expiry_inclusive: bool,
 ) -> TestResult {
-    let log = std::fs::read_to_string(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
+    let path = required("NODE_BOOT_CAST_EVIDENCE_LOG")?;
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     let attacker = uuid_text(&rat.identity);
     let generation = rat.generation.to_string();
@@ -259,45 +262,80 @@ fn require_owner_protection_evidence(
             .filter_map(|token| token.split_once('='))
             .find_map(|(key, value)| (key == name).then_some(value))
     }
-    let lines = || {
-        log.lines()
-            .filter(|line| field(line, "session") == Some(session.as_str()))
-    };
-    let mut windows = lines().filter(|line| field(line, "event") == Some(protection_event));
-    let window = windows
-        .next()
-        .ok_or_else(|| format!("missing owner interval for {protection_event}"))?;
-    let number = |line: &str, key| -> TestResult<u64> { Ok(field(line, key).ok_or(key)?.parse()?) };
-    let start = number(window, "start_us")?;
-    let expiry = number(window, "expiry_us")?;
-    if windows.next().is_some()
-        || field(window, "trace").is_none()
-        || expiry.checked_sub(start) != Some(duration_us)
-    {
-        return Err(format!("invalid {protection_event} interval: {window}").into());
-    }
-    let mut after_expiry = false;
-    for hit in lines().filter(|line| {
-        field(line, "event") == Some("monster_melee_damage")
-            && field(line, "attacker") == Some(attacker.as_str())
-            && field(line, "generation") == Some(generation.as_str())
-    }) {
-        let owner_us = number(hit, "owner_us")?;
-        if (start..expiry).contains(&owner_us) || (expiry_inclusive && owner_us == expiry) {
-            return Err(format!("{protection_event} Rat damaged protected player: {hit}").into());
-        }
-        if let Some(elapsed) = owner_us.checked_sub(expiry)
-            && u128::from(elapsed) <= EXPIRY_OBSERVATION.as_micros()
-            && number(hit, "damage")? > 0
+    loop {
+        collateral.take_checked_events(client)?;
+        let log = std::fs::read_to_string(&path)?;
+        let lines = || {
+            log.lines()
+                .filter(|line| field(line, "session") == Some(session.as_str()))
+        };
+        let mut windows = lines().filter(|line| field(line, "event") == Some(protection_event));
+        let window = windows
+            .next()
+            .ok_or_else(|| format!("missing owner interval for {protection_event}"))?;
+        let number =
+            |line: &str, key| -> TestResult<u64> { Ok(field(line, key).ok_or(key)?.parse()?) };
+        let start = number(window, "start_us")?;
+        let expiry = number(window, "expiry_us")?;
+        if windows.next().is_some()
+            || field(window, "trace").is_none()
+            || expiry.checked_sub(start) != Some(duration_us)
         {
-            after_expiry = true;
+            return Err(format!("invalid {protection_event} interval: {window}").into());
         }
+        let mut first = None;
+        let mut attempts = Vec::new();
+        for swing in lines().filter(|line| {
+            field(line, "event") == Some("monster_melee_swing")
+                && field(line, "attacker") == Some(attacker.as_str())
+                && field(line, "generation") == Some(generation.as_str())
+        }) {
+            let owner_us = number(swing, "owner_us")?;
+            if owner_us < start {
+                continue;
+            }
+            attempts.push(swing);
+            if owner_us < expiry || (expiry_inclusive && owner_us == expiry) {
+                return Err(format!(
+                    "{protection_event} Rat swung at the protected player: {swing}"
+                )
+                .into());
+            }
+            if first.is_none_or(|(previous, _)| owner_us < previous) {
+                first = Some((owner_us, swing));
+            }
+        }
+        if let Some((owner_us, swing)) = first
+            && u128::from(owner_us - expiry) <= EXPIRY_OBSERVATION.as_micros()
+        {
+            if !matches!(
+                field(swing, "outcome"),
+                Some("zero_roll" | "blocked_or_miss" | "hit")
+            ) {
+                return Err(format!("first Rat swing failed to resolve: {swing}").into());
+            }
+            evidence(&format!("S15B_OWNER_PROTECTION {window}"));
+            for attempt in attempts {
+                evidence(&format!("S15B_SWING {attempt}"));
+            }
+            return Ok(());
+        }
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if first.is_some() || remaining.is_zero() {
+            evidence(&format!("S15B_OWNER_PROTECTION {window}"));
+            for attempt in attempts {
+                evidence(&format!("S15B_SWING {attempt}"));
+            }
+            return Err(format!(
+                "BLOCKER-SERVER no exact Rat swing within {}ms of expiry: {window}",
+                EXPIRY_OBSERVATION.as_millis()
+            )
+            .into());
+        }
+        client
+            .service_liveness(remaining.min(Duration::from_millis(25)))
+            .await?;
     }
-    if !after_expiry {
-        return Err(format!("no owner-timestamped Rat damage after expiry: {window}").into());
-    }
-    evidence(&format!("S15B_OWNER_PROTECTION {window}"));
-    Ok(())
 }
 
 async fn stow_equipment(client: &mut DevClientSession) -> TestResult {
@@ -349,6 +387,9 @@ async fn approach_rat(
         .await
         .map_err(|error| format!("step=setup Rat fixture refused: {error}"))?;
     let rat = parse_spawned_entity(&spawn)?;
+    evidence(&format!(
+        "mechanic=S15b.full fixture=FIXTURE_PLACEMENT creature=oteryn:creature.rat entity={rat:?}"
+    ));
     let visible_by = tokio::time::Instant::now() + Duration::from_secs(5);
     while !client
         .world_entities()
@@ -393,37 +434,6 @@ async fn approach_exact_rat(
         walk_s15b(collateral, client, world, &[*direction]).await?;
     }
     Err("S15b rat moved away from every cardinal approach".into())
-}
-
-async fn require_expiry_damage(
-    collateral: &mut Collateral,
-    client: &mut DevClientSession,
-    world: &BundleWorld,
-    rat: EntityRef,
-    deadline: tokio::time::Instant,
-    step: &str,
-) -> TestResult {
-    let latest_expiry = deadline - EXPIRY_OBSERVATION;
-    client
-        .service_liveness(latest_expiry.saturating_duration_since(tokio::time::Instant::now()))
-        .await?;
-    collateral.take_checked_events(client)?;
-    // Recheck adjacency to the same live Rat within the damage deadline.
-    let (actor, target) =
-        tokio::time::timeout_at(deadline, approach_exact_rat(collateral, client, world, rat))
-            .await
-            .map_err(|_| format!("{step} need=cardinal-rat-approach-before-damage-deadline"))??;
-    evidence(&format!(
-        "S15B_TARGET step={step} actor={actor:?} rat={target:?} distance=1"
-    ));
-    require_damage(
-        collateral,
-        client,
-        rat,
-        deadline.saturating_duration_since(tokio::time::Instant::now()),
-        step,
-    )
-    .await
 }
 
 fn cardinal_neighbor(at: TilePos, x: u16, y: u16, floor: i8) -> bool {
@@ -749,6 +759,6 @@ fn reconnect_observation_covers_the_last_second() {
 }
 
 #[test]
-fn expiry_observation_is_bounded_to_three_rat_attack_intervals() {
-    assert_eq!(EXPIRY_OBSERVATION, Duration::from_secs(6));
+fn expiry_observation_is_bounded_to_one_think_plus_one_rat_melee_interval() {
+    assert_eq!(EXPIRY_OBSERVATION, Duration::from_secs(3));
 }
