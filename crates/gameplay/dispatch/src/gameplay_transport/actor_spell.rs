@@ -1144,10 +1144,24 @@ impl ChannelSpellStates {
         occurrence: PlayerDeathOccurrence,
         now: SemanticTimeMicros,
     ) -> Option<(u64, ActorVitals)> {
+        self.respawn_with_level(runtime, actor, game_session_id, occurrence, now, None)
+    }
+
+    pub(super) fn respawn_with_level(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        game_session_id: GameSessionId,
+        occurrence: PlayerDeathOccurrence,
+        now: SemanticTimeMicros,
+        level: Option<crate::spell::cast::CharacterCastFacts>,
+    ) -> Option<(u64, ActorVitals)> {
         let death = self.deaths.iter().position(|(dead, session, death)| {
             *dead == actor && *session == game_session_id && death.occurrence == occurrence
         })?;
-        let next = self.get(runtime, actor, game_session_id)?.respawned(now)?;
+        let next = self
+            .get(runtime, actor, game_session_id)?
+            .respawned_with_level(now, level)?;
         let vitals = (next.revision(), next.vitals());
         if !self.commit(runtime, actor, game_session_id, next) {
             return None;

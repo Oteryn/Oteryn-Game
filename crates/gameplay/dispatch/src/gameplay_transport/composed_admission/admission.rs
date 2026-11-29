@@ -648,13 +648,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         reservation: PlayerActorReservation,
     ) -> Result<ExactActorRef, AdmissionRefusal> {
+        use oteryn_gameplay_entities::runtime_actor_carrier::runtime_actor_reentry::FRESH_LOGIN_PROTECTION_MICROS;
         let mut runtime = self.runtime.lock().await;
         let now = self.owner_now().get();
+        let started_unix_ms = oteryn_error_codes::unix_ms();
         let actor = runtime
             .commit_fresh_session_at(reservation, now)
             .map_err(|_| AdmissionRefusal::Unavailable)?;
         drop(runtime);
-        log_monster_target_protection_start("fresh_login", now);
+        super::super::log_monster_target_protection_start("fresh_login", now);
+        super::super::protection_window(
+            "fresh_login",
+            now,
+            started_unix_ms,
+            FRESH_LOGIN_PROTECTION_MICROS,
+        );
         Ok(actor)
     }
 
