@@ -4478,7 +4478,7 @@ const C16D_CLIENT_TARGET: u32 = 3003;
 // Frozen representation of i3003 in the protocol's sorted Item key namespace.
 const C16D_ROPE_REF: u32 = 17_492;
 
-type C16dCapture = [(&'static str, Vec<u8>); 8];
+type C16dCapture = [(&'static str, Vec<u8>); 9];
 
 pub(super) async fn tile_item_client_capture(
     clients: &SeamClients<'_>,
@@ -4966,6 +4966,7 @@ async fn tile_items(
         .checked_abs()
         .filter(|floor| *floor <= 15)
         .ok_or("C16d invalid ground floor")?;
+    let drop_boundary = drop_wire.received_len()?;
     let move_command = client.session_mut().next_command_id();
     let moved = client
         .session_mut()
@@ -5051,6 +5052,7 @@ async fn tile_items(
         .ok_or("C16d Chameleon vitals absent")?;
     let expected_chameleon_inventory = tile_rune_debit(client, chameleon_ref)?;
     let started = tokio::time::Instant::now();
+    let chameleon_boundary = chameleon_wire.received_len()?;
     let (cast_sequence, chameleon_left) =
         c16d_cast(client, chameleon_ref, at).await?;
     let expected = Look::Item {
@@ -5102,6 +5104,7 @@ async fn tile_items(
         .copied()
         .ok_or("C16d Disintegrate vitals absent")?;
     let expected_disintegrate_inventory = tile_rune_debit(client, disintegrate_ref)?;
+    let removal_boundary = removal_wire.received_len()?;
     let (cast_sequence, remaining) =
         c16d_cast(client, disintegrate_ref, at).await?;
     let (sequence, removed) = tile_item_frame(client, at, target_ref, false, cast_sequence).await?;
@@ -5178,9 +5181,14 @@ async fn tile_items(
     }
     row.pass("chameleon-natural-expiry", expiry_sequence);
     row.pass("expiry-fresh-admission", client.last_server_sequence());
+    let mut boundaries = Vec::new();
+    for boundary in [drop_boundary, chameleon_boundary, removal_boundary] {
+        boundaries.extend_from_slice(&u64::try_from(boundary)?.to_le_bytes());
+    }
     Ok([
         ("c16d-admission.bin", wire),
         ("c16d-character.bin", character.to_vec()),
+        ("c16d-boundaries.bin", boundaries),
         ("drop-server.bin", drop_frames),
         ("drop-client.bin", drop_commands),
         ("chameleon-server.bin", chameleon_frames),

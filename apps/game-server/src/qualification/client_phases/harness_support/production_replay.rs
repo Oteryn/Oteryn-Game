@@ -51,27 +51,33 @@ impl AsyncWrite for ReplayStream<'_> {
 pub(crate) async fn replay_production_path<R>(
     server_wire: &[u8],
     expected_commands: &[u8],
+    command_boundary: usize,
     admission: Admission<'_>,
     drive_ui: impl AsyncFnOnce(Session<ReplayStream<'_>>) -> Result<R, ReplayError>,
 ) -> Result<R, ReplayError> {
     if server_wire.is_empty() {
         return Err("production replay requires captured server frames".into());
     }
-    let mut scan = server_wire;
-    let mut boundary = server_wire.len();
-    let mut results = 0;
-    while !scan.is_empty() {
-        let offset = server_wire.len() - scan.len();
-        let frame = read_frame(&mut scan).await?;
-        if decode_wire_envelope(&frame)?.message_type() == MessageType::CommandResult {
-            results += 1;
-            boundary = offset;
+    let (prefix, response) = server_wire
+        .split_at_checked(command_boundary)
+        .ok_or("production replay command boundary exceeds the inbound capture")?;
+    // A capture may have pushes between submission and the result. Preserve
+    // those bytes after the gesture gate and require a single terminal reply.
+    for (mut group, count) in [
+        (prefix, 0),
+        (response, usize::from(!expected_commands.is_empty())),
+    ] {
+        let mut results = 0;
+        while !group.is_empty() {
+            let frame = read_frame(&mut group).await?;
+            if decode_wire_envelope(&frame)?.message_type() == MessageType::CommandResult {
+                results += 1;
+            }
+        }
+        if results != count {
+            return Err("production replay requires one captured result per gesture".into());
         }
     }
-    if results != usize::from(!expected_commands.is_empty()) {
-        return Err("production replay requires one captured result per gesture".into());
-    }
-    let (prefix, response) = server_wire.split_at(boundary);
     let (client, mut peer) = tokio::io::duplex(64 * 1024);
     let (done, finished) = tokio::sync::oneshot::channel();
     let driver = async {
@@ -124,7 +130,7 @@ pub(crate) async fn replay_production_path<R>(
     };
     let received = AtomicUsize::new(0);
     let ui = async {
-        let session = Session::admit(
+        let mut session = Session::admit(
             ReplayStream {
                 stream: client,
                 received: &received,
@@ -132,6 +138,11 @@ pub(crate) async fn replay_production_path<R>(
             admission,
         )
         .await?;
+        while received.load(Ordering::Relaxed) < command_boundary {
+            session
+                .service_liveness(std::time::Duration::from_millis(20))
+                .await?;
+        }
         let result = drive_ui(session).await?;
         done.send(())
             .map_err(|_| "production replay peer ended early")?;

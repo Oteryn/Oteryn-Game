@@ -39,11 +39,16 @@ fn e2e_c16d_native_drag_cast_and_render() -> TestResult {
 
 async fn replay(directory: &Path) -> TestResult {
     let character = CharacterId::decode(&std::fs::read(directory.join("c16d-character.bin"))?)?;
-    for (action, item) in [
-        ("drop", ROPE),
-        ("chameleon", CHAMELEON),
-        ("disintegrate", DISINTEGRATE),
-        ("relog", ROPE),
+    let boundaries = std::fs::read(directory.join("c16d-boundaries.bin"))?;
+    let (boundaries, remainder) = boundaries.as_chunks::<8>();
+    if boundaries.len() != 3 || !remainder.is_empty() {
+        return Err("C16d capture has invalid command boundaries".into());
+    }
+    for (action, item, boundary) in [
+        ("drop", ROPE, Some(boundaries[0])),
+        ("chameleon", CHAMELEON, Some(boundaries[1])),
+        ("disintegrate", DISINTEGRATE, Some(boundaries[2])),
+        ("relog", ROPE, None),
     ] {
         let (server, commands) = if action == "relog" {
             (
@@ -62,6 +67,11 @@ async fn replay(directory: &Path) -> TestResult {
         harness_support::replay_production_path(
             &server,
             &commands,
+            boundary
+                .map(u64::from_le_bytes)
+                .map(usize::try_from)
+                .transpose()?
+                .unwrap_or(server.len()),
             Admission {
                 character_id: character,
                 schema_revision: 1,
@@ -101,6 +111,7 @@ async fn replay(directory: &Path) -> TestResult {
                         .map(|row| u64::from(row.count.get()))
                         .sum::<u64>()
                 };
+                let mut expected_inventory = None;
                 if action != "relog" {
                     if count() != 2 {
                         return Err(format!("C16d {action}: expected two displayed items").into());
@@ -111,6 +122,21 @@ async fn replay(directory: &Path) -> TestResult {
                         .into_iter()
                         .find(|row| row.item_definition_ref.get() == item)
                         .ok_or("C16d control item unavailable")?;
+                    let mut expected = link
+                        .inventory_panel()
+                        .inventory
+                        .ok_or("C16d displayed inventory unavailable")?;
+                    let index = expected
+                        .entries
+                        .iter()
+                        .position(|entry| entry.handle == row.handle)
+                        .ok_or("C16d gesture item is not a carried bag entry")?;
+                    if let Some(count) = std::num::NonZeroU32::new(row.count.get() - 1) {
+                        expected.entries[index].count = count;
+                    } else {
+                        expected.entries.remove(index);
+                    }
+                    expected_inventory = Some(expected);
                     if action == "drop" {
                         if row.count.get() != 1
                             || !link.item_drag_begin(DragItem {
@@ -151,6 +177,13 @@ async fn replay(directory: &Path) -> TestResult {
                     session.service_liveness(Duration::from_millis(100)).await?;
                     publish(&mut session, &outbox, &mut held);
                     present(&mut view, &link)?;
+                }
+                if let Some(expected) = expected_inventory
+                    && link.inventory_panel().inventory.as_ref() != Some(&expected)
+                {
+                    return Err(
+                        format!("C16d {action}: unexpected displayed inventory change").into(),
+                    );
                 }
                 let position = oteryn_session::ActorPosition {
                     x: tile.x,

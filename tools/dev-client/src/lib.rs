@@ -322,6 +322,15 @@ impl fmt::Debug for ServerCapture {
 }
 
 impl ServerCapture {
+    /// The exact inbound byte boundary before the driver submits its gesture.
+    pub fn received_len(&self) -> std::io::Result<usize> {
+        self.0.lock()
+            .map_err(|_| std::io::Error::other("server capture lock poisoned"))?
+            .as_ref()
+            .map(Vec::len)
+            .ok_or_else(|| std::io::Error::other("server capture inactive"))
+    }
+
     pub fn finish_commands(&self) -> std::io::Result<Vec<u8>> {
         self.1.lock()
             .map_err(|_| std::io::Error::other("command capture lock poisoned"))?
