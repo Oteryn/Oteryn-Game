@@ -331,6 +331,10 @@ fn visible_actor_at(client: &DevClientSession, landing: TilePos) -> Option<Entit
     })
 }
 
+fn require_blocking_actor(actor: Option<EntityRef>, landing: TilePos) -> TestResult<EntityRef> {
+    actor.ok_or_else(|| format!("S02 blocked on an empty landing {landing:?}").into())
+}
+
 pub(super) async fn walk_s02(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -341,7 +345,6 @@ pub(super) async fn walk_s02(
 
     let mut remaining = VecDeque::from_iter(path.iter().copied());
     let mut recoveries = 0;
-    let mut blocked_tiles = BTreeSet::new();
     let mut attempts = Vec::new();
     while let Some(direction) = remaining.pop_front() {
         let from = tile(client.world_spatial().actor_position)?;
@@ -349,7 +352,7 @@ pub(super) async fn walk_s02(
         client.service_liveness(Duration::from_millis(25)).await?;
         check_pending_events(client)?;
         let blocker = if let Some(actor) = visible_actor_at(client, expected) {
-            Some(actor)
+            actor
         } else {
             let reply = client.step(direction).await?;
             let actual = tile(client.world_spatial().actor_position)?;
@@ -382,13 +385,7 @@ pub(super) async fn walk_s02(
             }
             client.service_liveness(Duration::from_millis(100)).await?;
             check_pending_events(client)?;
-            let observed = visible_actor_at(client, expected);
-            if observed.is_none() {
-                // BLOCKED also covers static collisions. Keep the failed landing out of this
-                // walk's route and preserve the receipt without attributing it to an actor.
-                blocked_tiles.insert(expected);
-            }
-            observed
+            require_blocking_actor(visible_actor_at(client, expected), expected)?
         };
 
         recoveries += 1;
@@ -409,7 +406,7 @@ pub(super) async fn walk_s02(
             from,
             expected,
             &remaining,
-            |at| !occupied.contains(&at) && !blocked_tiles.contains(&at),
+            |at| !occupied.contains(&at),
             |at, step| destination(world, at, step),
         );
         if let Some(detour) = detour.filter(|path| path.len() <= remaining.len() + MAX_EXTRA_STEPS)
@@ -418,16 +415,12 @@ pub(super) async fn walk_s02(
                 "S02_MOVE detour actor={blocker:?} landing={expected:?} recovery={recoveries}/{MAX_MOVEMENT_RECOVERIES} path={detour:?}"
             ));
             remaining = detour.into();
-        } else if let Some(actor) = blocker {
-            wait_for_actor_to_clear(client, actor, expected).await?;
+        } else {
+            wait_for_actor_to_clear(client, blocker, expected).await?;
             if tile(client.world_spatial().actor_position)? != from {
                 return Err("S02 player moved while waiting for the blocker".into());
             }
             remaining.push_front(direction);
-        } else {
-            return Err(
-                format!("S02 no bounded detour around refused landing {expected:?}").into(),
-            );
         }
     }
     Ok(attempts)
@@ -1158,6 +1151,21 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn blocked_empty_landing_cannot_be_recovered() {
+        let landing = TilePos {
+            x: 10,
+            y: 20,
+            floor: -7,
+        };
+        let actor = EntityRef {
+            identity: [42; 16],
+            generation: 2,
+        };
+        assert!(require_blocking_actor(None, landing).is_err());
+        assert_eq!(require_blocking_actor(Some(actor), landing).unwrap(), actor);
+    }
+
     #[test]
     fn guard_must_retain_the_invitation_that_was_refused() {
         let mut view = PartyResult::refused(PartyDisposition::Ok);

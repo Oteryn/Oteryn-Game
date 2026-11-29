@@ -132,6 +132,35 @@ async fn party(
     Ok(operation)
 }
 
+fn require_joined_roster(
+    operation: &runtime::party::PartyResult,
+    leader: (EntityRef, &str),
+    peer: (EntityRef, &str),
+) -> TestResult {
+    if operation.disposition != runtime::party::PartyDisposition::Ok
+        || operation.shared_xp_enabled
+        || !operation.invitations.is_empty()
+        || operation.members.len() != 2
+        || operation.members[0].handle == 0
+        || operation.members[1].handle == 0
+        || operation.members[0].handle == operation.members[1].handle
+        || ![(leader, true), (peer, false)]
+            .into_iter()
+            .all(|((entity, name), is_leader)| {
+                operation.members.iter().any(|member| {
+                    member.name == name
+                        && member.leader == is_leader
+                        && member.expires_at == 0
+                        && matches!(member.list.as_slice(), [entry]
+                        if entry.entity == entity && entry.name == name && !entry.summon)
+                })
+            })
+    {
+        return Err(format!("S02 incorrect accepted join membership: {operation:?}").into());
+    }
+    Ok(())
+}
+
 fn check_icons(icons: &[party_skull::PartyIcon], expected: [(EntityRef, u8); 2]) -> TestResult {
     if icons.len() != expected.len()
         || !expected.into_iter().all(|(entity, shield)| {
@@ -341,7 +370,20 @@ async fn journey(clients: &SeamClients<'_>, captures: &Path) -> TestResult {
         .first()
         .ok_or("peer lacks the invitation")?
         .handle;
-    party(&mut peer, Some(PartyIntent::Accept(handle))).await?;
+    let live_name = |entity| {
+        leader
+            .world_entities()
+            .and_then(|entities| entities.iter().find(|entry| entry.entity == entity))
+            .and_then(|entry| entry.display_name.as_ref())
+            .ok_or("S02 named player absent from the live world view")?
+            .as_str()
+            .map(str::to_owned)
+            .map_err(|_| "S02 invalid player name in the live world view")
+    };
+    let leader_name = live_name(leader_ref)?;
+    let peer_name = live_name(peer_ref)?;
+    let joined = party(&mut peer, Some(PartyIntent::Accept(handle))).await?;
+    require_joined_roster(&joined, (leader_ref, &leader_name), (peer_ref, &peer_name))?;
     let (member_bytes, peer_shield, peer_skull, member_rows, member_receipt) = icon(
         &mut leader,
         peer_ref,
@@ -452,6 +494,59 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn accepted_join_rejects_incorrect_members_even_with_correct_icons() {
+        let leader = EntityRef {
+            identity: [1; 16],
+            generation: 2,
+        };
+        let peer = EntityRef {
+            identity: [2; 16],
+            generation: 3,
+        };
+        let member = |entity, name: &str, leader, handle| runtime::party::PartyEntry {
+            handle,
+            name: name.into(),
+            leader,
+            expires_at: 0,
+            party_spell_remaining_ms: None,
+            channel: None,
+            list: vec![oteryn_protocol_oteryn::party::PartyListEntity {
+                entity,
+                name: name.into(),
+                vocation: 0,
+                summon: false,
+                distance: 1,
+                health_percent: Some(100),
+                mana_percent: Some(100),
+                skull: None,
+                portrait: None,
+                portrait_colours: [[0; 3]; 4],
+            }],
+        };
+        let mut joined = runtime::party::PartyResult::refused(runtime::party::PartyDisposition::Ok);
+        let check = |result: &runtime::party::PartyResult| {
+            require_joined_roster(result, (leader, "Leader"), (peer, "Peer"))
+        };
+        assert!(check(&joined).is_err());
+        joined.members = vec![
+            member(leader, "Leader", true, 1),
+            member(peer, "Peer", false, 2),
+        ];
+        assert!(check(&joined).is_ok());
+        let mut wrong = joined.clone();
+        wrong.members[1].list[0].entity.generation -= 1;
+        assert!(check(&wrong).is_err());
+        let mut wrong = joined.clone();
+        wrong.members[1].leader = true;
+        assert!(check(&wrong).is_err());
+        let mut wrong = joined.clone();
+        wrong.members[1] = wrong.members[0].clone();
+        assert!(check(&wrong).is_err());
+        joined.invitations.push(joined.members[1].clone());
+        assert!(check(&joined).is_err());
+    }
 
     #[test]
     fn duplicate_and_rejected_party_replies_are_not_fresh() {

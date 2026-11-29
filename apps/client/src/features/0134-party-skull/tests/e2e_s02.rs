@@ -212,6 +212,9 @@ fn replay_party_shields_and_skulls(replay: &Replay) -> Result<(), Error> {
     assert_ne!(leader_receipt.0, member.0);
     assert!(invited.1 < member.1 && invited.2 < member.2);
 
+    // The inviter's second reply must replace the already displayed invitation.
+    let inviter_mailbox = SharedMailbox::default();
+    let invitee_mailbox = SharedMailbox::default();
     for (view, bytes, who, expected_shield) in [
         ("invited", &replay.invited, peer, 2),
         ("member", &replay.member, peer, 3),
@@ -236,10 +239,14 @@ fn replay_party_shields_and_skulls(replay: &Replay) -> Result<(), Error> {
             CommandStatus::Accepted as u32,
             "{view} receipt status"
         );
-        let mailbox = SharedMailbox::default();
+        let mailbox = if session == invited.0 {
+            &inviter_mailbox
+        } else {
+            &invitee_mailbox
+        };
         let (commands, mut requests) = tokio::sync::mpsc::unbounded_channel();
         {
-            let mut shared = lock(&mailbox);
+            let mut shared = lock(mailbox);
             shared.properties.party_skull.selected = true;
             input::submit(&mut shared, &commands, Intent::Query);
             assert!(shared.properties.party_skull.pending);
@@ -261,7 +268,7 @@ fn replay_party_shields_and_skulls(replay: &Replay) -> Result<(), Error> {
                 payload: bytes.to_vec(),
             },
         );
-        let shared = lock(&mailbox);
+        let shared = lock(mailbox);
         let panel = &shared.properties.party_skull;
         assert!(!panel.pending);
         assert_eq!(panel.feedback, "Party icons updated");
