@@ -140,9 +140,11 @@ def replay_cause(row, package, test, names, captures, server, log):
         return "replay-not-run"
 
     selector = test
+    cargo_options = []
     options = ["--nocapture"]
     if row == "C17b":
-        selector = f"tests::e2e_c17b::{test}"
+        selector = f"play::e2e_c17b::{test}"
+        cargo_options.extend(["--features", "bevy-shell"])
         options.extend(["--exact", "--ignored"])
         marker = re.compile(r"^SEAM_EVIDENCE C17B_CAPTURE run=(\S+) file=(\S+) sha256=([0-9a-f]{64})$", re.MULTILINE)
         marked = marker.findall(log.read_text(errors="replace"))
@@ -158,7 +160,7 @@ def replay_cause(row, package, test, names, captures, server, log):
     try:
         result = subprocess.run(
             [os.environ.get("CARGO", "cargo"), "test", "--locked", "-p", package,
-             "--lib", selector, "--", *options],
+             "--lib", *cargo_options, selector, "--", *options],
             cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
     except OSError:

@@ -112,9 +112,11 @@ async fn journey(clients: &SeamClients<'_>, caster_capture: &oteryn_session::tes
         .spoken("utana vid")
         .ok_or("C17b.client spell absent")?
         .spell;
+    let admission_capture = oteryn_session::test_support::WireCapture::default();
     let mut caster =
-        full_row_c17b::seeded_caster(&caster_clients, "C17b.client", 0xc1, spell).await?;
-    let mut observer = capture.observe(connect_character(clients, 0xc2, 0)).await?;
+        full_row_c17b::seeded_caster(&caster_clients, "C17b.client", 0xc1, spell, &admission_capture).await?;
+    let (caster_admission, _) = admission_capture.take();
+    let mut observer = capture.observe(full_row_c17b::connect_with_capacity(clients, 0xc2, 0)).await?;
     full_row_c17b::Staging::new(world, &metadata.spawns)
         .encounter(&mut caster, &mut observer, capture)
         .await?;
@@ -125,7 +127,7 @@ async fn journey(clients: &SeamClients<'_>, caster_capture: &oteryn_session::tes
             capture
                 .observe(observer.service_liveness(Duration::from_millis(25)))
                 .await?;
-            observer.take_events();
+            full_row_c17b::require_no_inventory_changes(&observer.take_events())?;
             Ok(())
         },
     )
@@ -137,7 +139,7 @@ async fn journey(clients: &SeamClients<'_>, caster_capture: &oteryn_session::tes
     if entities.get(&caster_ref).is_none() {
         return Err("C17b.client caster was not initially visible".into());
     }
-    observer.take_events();
+    full_row_c17b::require_no_inventory_changes(&observer.take_events())?;
     if full_row_c17b::invisibility_remaining(&mut caster)
         .await?
         .is_some()
@@ -150,9 +152,11 @@ async fn journey(clients: &SeamClients<'_>, caster_capture: &oteryn_session::tes
     if vitals_before.mana < 460 {
         return Err("C17b lacks mana for both Invisibility and the 20-mana Support probe".into());
     }
-    let attempts = full_row_c17b::cast_invisible(&mut caster, spell).await?;
+    let cast_wire = oteryn_session::test_support::WireCapture::default();
+    let caster_before_sequence = caster.last_server_sequence();
+    let attempts = cast_wire.observe(full_row_c17b::cast_invisible(&mut caster, spell)).await?;
+    let (caster_frames, caster_commands) = cast_wire.take();
     let accepted = attempts.last().ok_or("C17b missing accepted cast attempt")?;
-    let cast_sent = accepted.sent;
     let cast = &accepted.outcome;
     require_mechanic_acceptance(cast.status, "C17b.client Invisibility")?;
     if cast.disposition != SpellCastDisposition::Cast {
@@ -167,7 +171,8 @@ async fn journey(clients: &SeamClients<'_>, caster_capture: &oteryn_session::tes
     let observer_session = uuid_text(observer.join_snapshot().game_session_id.as_bytes());
     let (received, commands) = capture.take();
     write_capture(clients, caster_ref, cast, &accepted.frames, caster_session.clone(),
-        observer_sequence, observer_session, received, commands)?;
+        observer_sequence, observer_session, received, commands, caster_admission,
+        caster_before_sequence, caster_frames, caster_commands)?;
 
     let group = group?;
     let paid = cast.actor_vitals_delta.as_ref().ok_or("C17b cast has no mana delta")?;
@@ -187,33 +192,49 @@ async fn journey(clients: &SeamClients<'_>, caster_capture: &oteryn_session::tes
             SessionEvent::ActorCooldowns(delta) if delta.server_sequence > cast.result_server_sequence => Some(&delta.value),
             _ => None,
         }) {
-            break verify_cooldown_projection(projection, spell.get(), support, committed_us)?;
+            let expiry = verify_cooldown_projection(projection, spell.get(), support, committed_us)?;
+            break (expiry, projection.server_now_ms);
         }
         if tokio::time::Instant::now() >= deadline {
             return Err("C17b missing Invisible spell cooldown projection".into());
         }
         caster.service_liveness(Duration::from_millis(25)).await?;
     };
-    let mut expired = false;
-    let expiry_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    while !expired {
-        expired = verify_cooldown_expiry(&events, cast.result_server_sequence, spell.get(), support, expiry_ms)?;
-        if expired {
-            break;
-        }
-        if tokio::time::Instant::now() >= expiry_deadline {
-            return Err("C17b no cooldown expiry publication before the next command".into());
-        }
+    // Project only the remaining interval advertised by the server. Anchoring
+    // at receipt is conservative even when the publication took time to arrive.
+    let (expiry_ms, server_now_ms) = expiry_ms;
+    let ready_at = tokio::time::Instant::now()
+        + Duration::from_millis(expiry_ms.checked_sub(server_now_ms).ok_or("C17b invalid cooldown deadline")?);
+    while tokio::time::Instant::now() < ready_at {
         caster.service_liveness(Duration::from_millis(25)).await?;
         events.extend(caster.take_events());
         verify_no_rat_hit(&events, rat, cast.result_server_sequence)?;
+        verify_cooldown_expiry(&events, cast.result_server_sequence, spell.get(), support, expiry_ms)?;
     }
-    use tokio::time::Instant;
-    let initial_sent = Instant::now();
-    let (initial, initial_sequence) = full_row_c17b::invisibility_sample(&mut caster).await?;
-    let initial_received = Instant::now();
-    let initial = initial.ok_or("C17b cast did not install Invisible")?;
-    verify_timer("Invisible", u64::try_from(initial)?, 200_000, 195_000, cast_sent.elapsed())?;
+    evidence(&format!("C17B_CLIENT_COOLDOWN_ELAPSED published_ms={server_now_ms} expiry_ms={expiry_ms}"));
+    let light_before = *caster.actor_vitals().ok_or("C17b missing vitals before the expired-cooldown probe")?;
+    let light_cast = caster.cast_spell(light, SpellTarget::None, false).await?;
+    let light_paid = light_cast.actor_vitals_delta.as_ref().ok_or_else(|| {
+        format!("C17b post-deadline Light had no vitals: session={caster_session} expiry_ms={expiry_ms} outcome={light_cast:?}")
+    })?;
+    require_mechanic_acceptance(light_cast.status, "C17b post-deadline Light")?;
+    // Global Light (utevo lux) costs 20 mana and must not debit Soul.
+    if light_cast.disposition != SpellCastDisposition::Cast
+        || light_before.mana.checked_sub(20) != Some(light_paid.value.mana)
+        || (oteryn_protocol_oteryn::actor_spell::ActorVitals { mana: light_before.mana, ..light_paid.value }) != light_before
+    {
+        return Err(format!("C17b post-deadline Light cast or debit mismatch: {light_cast:?}, before={light_before:?}").into());
+    }
+    let light_committed_us = full_row_c17b::server_clock(
+        &caster_session, light_cast.command_id, "c17b_light_clock", "committed_us",
+    )?;
+    if light_committed_us < committed_us.checked_add(2_000_000).ok_or("C17b cooldown deadline overflow")? {
+        return Err("C17b Light committed before the exact Support cooldown deadline".into());
+    }
+    evidence(&format!("C17B_CLIENT_EXPIRED_PROBE session={caster_session} command={} sequence={} expiry_ms={expiry_ms} committed_us={light_committed_us} debit=20",
+        light_cast.command_id, light_cast.result_server_sequence));
+    let (initial, initial_sequence) =
+        full_row_c17b::require_online_invisibility(&mut caster).await?;
     verify_no_rat_hit(&caster.take_events(), rat, cast.result_server_sequence)?;
     full_row_c17b::require_rat_stops(&mut caster, rat).await?;
     capture
@@ -230,44 +251,35 @@ async fn journey(clients: &SeamClients<'_>, caster_capture: &oteryn_session::tes
         caster_capture.observe(wait_for_combat_end_without_rat_hits(&mut caster, rat, cast.result_server_sequence)),
     )).await?;
     verdict::Harness::global().progress("c17b-combat-ended");
-    let before_sent = Instant::now();
     let (before, before_sequence) = capture.observe(full_e2ef5::with_observer_liveness(
         &mut observer,
-        caster_capture.observe(full_row_c17b::invisibility_sample(&mut caster)),
+        caster_capture.observe(full_row_c17b::require_online_invisibility(&mut caster)),
     )).await?;
-    let before_received = Instant::now();
     verify_no_rat_hit(&caster.take_events(), rat, cast.result_server_sequence)?;
-    let before = before.ok_or("C17b Invisible absent before logout")?;
-    if before_sequence <= initial_sequence {
-        return Err("C17b pre-logout condition sample did not advance sequence".into());
+    if before_sequence <= initial_sequence || before >= initial {
+        return Err("C17b online condition did not advance".into());
     }
-    let online_min = before_sent - initial_received;
-    let online_max = before_received - initial_sent;
-    evidence(&format!("C17B_CLIENT_ONLINE initial_sequence={initial_sequence} before_sequence={before_sequence} initial_ms={initial} before_ms={before} online_min_us={} online_max_us={}", online_min.as_micros(), online_max.as_micros()));
-    verify_elapsed_condition(initial, before, online_min, online_max)?;
     if observer.take_events().into_iter().any(|event| matches!(event,
         SessionEvent::WorldSpatialEntities(delta) if delta.value.leave.iter().any(|entity| entity.identity == caster_ref.identity)))
         || observer.world_entities().is_none_or(|view| view.get(&caster_ref).is_none()) {
         return Err("C17b caster left the observer view before logout was sent".into());
     }
-    let (durable_vitals, logout_sent, logout_received, logout_sequence) =
+    let (durable_vitals, logout_sequence) =
         capture.observe(full_e2ef5::with_observer_liveness(&mut observer, caster_capture.observe(async {
             let vitals = caster.actor_vitals().ok_or("C17b logout vitals absent")?;
             let durable = *vitals;
-            if durable != paid.value {
-                return Err(format!("C17b pre-logout mana/Soul differed from paid cast: expected={:?} actual={durable:?}", paid.value).into());
+            if durable != light_paid.value {
+                return Err(format!("C17b pre-logout mana/Soul differed from paid cast: expected={:?} actual={durable:?}", light_paid.value).into());
             }
-            let logout_sent = Instant::now();
-            harness_support::asserted_logout(&mut caster, clients.url).await?;
-            let logout_received = Instant::now();
+            full_row_c17b::logout_with_capacity(&mut caster, clients.url).await?;
             verify_no_rat_hit(&caster.take_events(), rat, cast.result_server_sequence)?;
             let sequence = caster.last_server_sequence();
             if sequence <= before_sequence {
                 return Err(format!("C17b first logout did not advance condition sequence {before_sequence}").into());
             }
-            Ok((durable, logout_sent, logout_received, sequence))
+            Ok((durable, sequence))
         }))).await?;
-    let committed_timer = full_row_c17b::persisted_invisibility(&caster_clients, position, durable_vitals).await?;
+    let committed_timer = full_row_c17b::persisted_invisibility(&caster_clients, position, durable_vitals, true).await?;
     capture.observe(full_row_c17b::wait_visible(&mut observer, caster_ref, false)).await?;
     verdict::Harness::global().progress("c17b-logout-observed");
     // Keep the character definitely offline long enough to distinguish a
@@ -276,29 +288,21 @@ async fn journey(clients: &SeamClients<'_>, caster_capture: &oteryn_session::tes
         tokio::time::sleep(std::time::Duration::from_secs(20)).await;
         Ok(())
     }))).await?;
-    let login_sent = Instant::now();
     caster = capture.observe(full_e2ef5::with_observer_liveness(
         &mut observer,
-        caster_capture.observe(connect_character(&caster_clients, 0xc3, 0)),
+        caster_capture.observe(full_row_c17b::connect_with_capacity(&caster_clients, 0xc3, 0)),
     )).await?;
-    let login_received = Instant::now();
     let admission_sequence = caster.last_server_sequence();
     let relog_session = uuid_text(caster.join_snapshot().game_session_id.as_bytes());
     let admission_position = caster.world_spatial().actor_position;
     let admission_vitals = caster.actor_vitals().copied();
     let fresh_ref = own(&caster)?;
     evidence(&format!("C17B_CLIENT_ADMISSION old_session={caster_session} new_session={relog_session} old_entity={caster_ref:?} new_entity={fresh_ref:?} expected_position={position:?} actual_position={admission_position:?} expected_mana_soul={durable_vitals:?} actual_mana_soul={admission_vitals:?} sequence={admission_sequence}"));
-    let after_sent = Instant::now();
-    let (remaining, after_sequence) = full_row_c17b::invisibility_sample(&mut caster).await?;
-    let after_received = Instant::now();
-    let online_min = (logout_sent - before_received) + (after_sent - login_received);
-    let online_max = (logout_received - before_sent) + (after_received - login_sent);
-    let offline_min = login_sent - logout_received;
-    let remaining = remaining.ok_or("C17b Invisible missing after relog")?;
-    evidence(&format!("C17B_CLIENT_CONDITION before_sequence={before_sequence} logout_sequence={logout_sequence} admission_sequence={admission_sequence} after_sequence={after_sequence} before_ms={before} after_ms={remaining} online_min_us={} online_max_us={} offline_min_us={}", online_min.as_micros(), online_max.as_micros(), offline_min.as_micros()));
-    verify_condition_pause(before, remaining, online_min, online_max, offline_min)?;
-    if full_row_c17b::persisted_invisibility(&caster_clients, position, durable_vitals).await? != committed_timer
-        || !(remaining..=before).contains(&committed_timer)
+    let (remaining, after_sequence) =
+        full_row_c17b::require_invisibility_lifetime(&mut caster, committed_timer).await?;
+    evidence(&format!("C17B_CLIENT_CONDITION before_sequence={before_sequence} logout_sequence={logout_sequence} admission_sequence={admission_sequence} after_sequence={after_sequence} before_ms={before} after_ms={remaining} committed_us={committed_timer}"));
+    if full_row_c17b::persisted_invisibility(&caster_clients, position, durable_vitals, true).await? != committed_timer
+        || remaining > before
     {
         return Err("C17b client Invisible timer disagrees with committed readback".into());
     }
@@ -312,8 +316,8 @@ async fn journey(clients: &SeamClients<'_>, caster_capture: &oteryn_session::tes
         "C17B_CLIENT_RELOG fresh_session=true paid_mana={} invisible_before_ms={initial} remaining_ms={remaining}",
         paid.value.mana
     ));
-    harness_support::asserted_logout(&mut caster, clients.url).await?;
-    harness_support::asserted_logout(&mut observer, clients.url).await?;
+    full_row_c17b::logout_with_capacity(&mut caster, clients.url).await?;
+    full_row_c17b::logout_with_capacity(&mut observer, clients.url).await?;
     Ok(())
 }
 
@@ -327,6 +331,10 @@ fn write_capture(
     observer_session: String,
     received: Vec<Vec<u8>>,
     commands: Vec<Vec<u8>>,
+    caster_admission: Vec<Vec<u8>>,
+    caster_before_sequence: u64,
+    caster_frames: Vec<Vec<u8>>,
+    caster_commands: Vec<Vec<u8>>,
 ) -> TestResult {
     use oteryn_protocol_oteryn::{decode_command_result, decode_wire_envelope};
     let [frame] = frames else {
@@ -351,6 +359,8 @@ fn write_capture(
         "observer_sequence": observer_sequence, "identity": caster_ref.identity,
         "generation": caster_ref.generation, "observer_character": clients.characters[0],
         "received": received, "commands": commands,
+        "caster_admission": caster_admission, "caster_before_sequence": caster_before_sequence,
+        "caster_frames": caster_frames, "caster_commands": caster_commands,
     });
     use sha2::{Digest as _, Sha256};
     for (name, bytes) in [
@@ -374,6 +384,7 @@ fn write_capture(
 }
 
 fn verify_no_rat_hit(events: &[SessionEvent], rat: oteryn_dev_client::EntityRef, after: u64) -> TestResult {
+    full_row_c17b::require_no_inventory_changes(events)?;
     use oteryn_protocol_oteryn::analyser::{AnalyserDamageSource, AnalyserFact};
     for event in events {
         if let SessionEvent::AnalyserAttributedFacts(delta) = event
@@ -417,16 +428,7 @@ fn support_group_ordinal() -> TestResult<u32> {
 }
 
 fn cast_commit_clock(session: &str, command: u64) -> TestResult<u64> {
-    let path = required("NODE_BOOT_CAST_EVIDENCE_LOG")?;
-    let session = session.replace('-', "");
-    let prefix = format!("SEAM_EVIDENCE c17b_cast_clock session={session} command={command} committed_us=");
-    let log = std::fs::read_to_string(path)?;
-    let mut matches = log.lines().filter_map(|line| line.strip_prefix(&prefix));
-    let stamp = matches.next().ok_or("C17b missing authoritative cast commit clock")?.parse()?;
-    if matches.next().is_some() {
-        return Err("C17b duplicate authoritative cast commit clock".into());
-    }
-    Ok(stamp)
+    full_row_c17b::server_clock(session, command, "c17b_cast_clock", "committed_us")
 }
 
 fn verify_cooldown_projection(
@@ -489,6 +491,7 @@ fn verify_cooldown_expiry(
     Ok(expired)
 }
 
+#[cfg(test)]
 fn verify_timer(label: &str, remaining: u64, duration: u64, floor: u64, elapsed: std::time::Duration) -> TestResult {
     let elapsed_ms = u64::try_from(elapsed.as_micros().div_ceil(1_000))?;
     let min = floor.max(duration.saturating_sub(elapsed_ms));
@@ -510,6 +513,7 @@ fn verify_cast_cost(
     Ok(())
 }
 
+#[cfg(test)]
 fn verify_elapsed_condition(
     before: i64,
     after: i64,
@@ -525,6 +529,7 @@ fn verify_elapsed_condition(
     Ok(())
 }
 
+#[cfg(test)]
 fn verify_condition_pause(
     before: i64,
     after: i64,

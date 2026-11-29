@@ -141,7 +141,16 @@ pub(super) fn snapshot(
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    #[cfg(test)]
     pub(super) async fn condition_status_page(&self, admitted: AdmittedSession) -> Option<Vec<u8>> {
+        self.condition_status_observation(admitted, 0).await
+    }
+
+    pub(super) async fn condition_status_observation(
+        &self,
+        admitted: AdmittedSession,
+        _command_id: u64,
+    ) -> Option<Vec<u8>> {
         if !admitted
             .continuity
             .selected_capabilities
@@ -166,14 +175,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         }
         let states = self.states.spell_states.try_lock().ok()?;
-        snapshot(
-            &runtime,
-            &states,
-            actor,
-            admitted.game_session_id,
-            self.owner_now().get(),
-        )?
-        .encode()
+        let now = self.owner_now().get();
+        let payload = snapshot(&runtime, &states, actor, admitted.game_session_id, now)?.encode()?;
+        #[cfg(feature = "qualification-cast-evidence")]
+        if _command_id != 0 {
+            let session = admitted.game_session_id.as_bytes().iter()
+                .map(|byte| format!("{byte:02x}")).collect::<String>();
+            eprintln!("SEAM_EVIDENCE c17b_condition_clock session={session} command={_command_id} sampled_us={now}");
+            if let Some(condition) = states.get(&runtime, actor, admitted.game_session_id)
+                .and_then(|state| state.owned_conditions().instances().iter()
+                    .find(|condition| condition.definition().condition_type() == ConditionType::Invisible))
+            {
+                eprintln!("SEAM_EVIDENCE c17b_condition_start session={session} command={_command_id} started_us={}", condition.started_at());
+            }
+        }
+        Some(payload)
     }
 }
 macro_rules! composed_methods {
@@ -188,7 +204,7 @@ macro_rules! composed_methods {
             admitted: connection::AdmittedSession,
             _command_id: u64,
         ) -> Option<Vec<u8>> {
-            self.condition_status_page(admitted).await
+            self.condition_status_observation(admitted, _command_id).await
         }
     };
 }

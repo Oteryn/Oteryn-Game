@@ -105,6 +105,9 @@ pub struct PlayView {
 
 mod construction;
 
+#[cfg(all(test, bevy_shell))]
+mod e2e_c17b;
+
 mod activity_scope;
 #[cfg(test)]
 pub(crate) mod capture_test_support;

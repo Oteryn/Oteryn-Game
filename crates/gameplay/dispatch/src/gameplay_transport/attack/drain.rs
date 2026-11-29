@@ -1116,6 +1116,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     );
                 }
                 if let Some(loss) = result.committed_health_loss() {
+                    #[cfg(feature = "qualification-cast-evidence")]
+                    {
+                        let session = u128::from_be_bytes(*entry.session.as_bytes());
+                        let victim = u128::from_be_bytes(target.placement_identity());
+                        let command = swing.lineage.command_id().get();
+                        let generation = target.actor_local_generation();
+                        let damage = result.health_before - result.health_after;
+                        eprintln!("SEAM_EVIDENCE c17b_swing session={session:032x} command={command} target={victim:032x}/{generation} damage={damage}");
+                    }
                     states
                         .sounds
                         .record_damage(&runtime, entry.actor, target, loss);

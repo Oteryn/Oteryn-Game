@@ -183,6 +183,33 @@ async fn retry_busy_observed(
     }
 }
 
+/// Send one asserted step and retain every command result captured during it.
+pub(super) async fn route_step(
+    client: &mut DevClientSession,
+    direction: oteryn_protocol_oteryn::world_spatial::StepDirection,
+) -> TestResult<(oteryn_dev_client::StepOutcome, Vec<Vec<u8>>)> {
+    use oteryn_dev_client::native_session::test_support::capture_command_results;
+    let (outcome, frames) = capture_command_results(client.step(direction)).await;
+    for frame in &frames {
+        let envelope = decode_wire_envelope(frame)?;
+        let reply = decode_command_result(envelope.payload())?;
+        super::evidence(&format!(
+            "ROUTE_STEP direction={direction:?} command={} sequence={} status={:?} payload={:02x?}",
+            reply.command_id, envelope.server_sequence(), reply.status, reply.payload,
+        ));
+    }
+    let outcome = outcome?;
+    let [frame] = frames.as_slice() else {
+        return Err("route step requires exactly one command result".into());
+    };
+    let envelope = decode_wire_envelope(frame)?;
+    let reply = decode_command_result(envelope.payload())?;
+    if reply.command_id != outcome.command_id || envelope.server_sequence() != outcome.result_server_sequence {
+        return Err("route step reply did not match the asserted command".into());
+    }
+    Ok((outcome, frames))
+}
+
 /// A stationary Blocked step can detour only around an identified live occupant.
 pub(super) fn route_occupant(
     stationary: bool,
@@ -311,6 +338,15 @@ impl CapacityAssertions {
         let Some(DeltaSidecar::InventoryCapacity(current)) = sidecar else {
             return Ok(());
         };
+        self.observe_capacity(current, sequence, expected_change)
+    }
+
+    pub(in crate::qualification) fn observe_capacity(
+        &mut self,
+        current: InventoryCapacity,
+        sequence: u64,
+        expected_change: &mut Option<CapacityChange>,
+    ) -> TestResult<()> {
         match self.last {
             None => {
                 if current != self.committed_at_admission || sequence != self.initial_sequence {

@@ -3266,10 +3266,11 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 (attempt,batch,published_at)
             };
             #[cfg(feature = "qualification-cast-evidence")]
-            if batch.applied && spell.key == "candidate:spell/invisibility" {
+            if batch.applied && matches!(spell.key.as_str(), "candidate:spell/invisibility" | "candidate:spell/light") {
+                let marker = if spell.key == "candidate:spell/light" { "c17b_light_clock" } else { "c17b_cast_clock" };
                 let session_id = session.as_bytes().iter()
                     .map(|byte| format!("{byte:02x}")).collect::<String>();
-                eprintln!("SEAM_EVIDENCE c17b_cast_clock session={session_id} command={} committed_us={}",
+                eprintln!("SEAM_EVIDENCE {marker} session={session_id} command={} committed_us={}",
                     attempt.prepared.batch().command.command_id().get(), published_at.get());
             }
             #[cfg(not(feature = "qualification-cast-evidence"))]

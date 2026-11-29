@@ -22,6 +22,8 @@ pub struct RawReplayDelta {
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct ReplayRetention {
+    #[cfg(feature = "test-support")]
+    pub(super) capacity_audit: Option<(u64, Vec<(u64, inventory_capacity::InventoryCapacity)>)>,
     pub(super) world_snapshot: Option<Arc<GatedSnapshot>>,
     pub(super) world_sequence: u64,
     pub(super) world_deltas: VecDeque<RawReplayDelta>,
@@ -47,6 +49,18 @@ pub(super) fn retain_delta(
 }
 
 impl<S> Session<S> {
+    /// Start retaining capacity publications immediately after the admission snapshot.
+    #[cfg(feature = "test-support")]
+    pub fn begin_capacity_audit(&mut self) {
+        self.replay.capacity_audit = Some((self.last_server_sequence, Vec::new()));
+    }
+
+    /// Inspect every capacity publication observed on this audited connection.
+    #[cfg(feature = "test-support")]
+    pub fn capacity_audit(&self) -> Option<(u64, &[(u64, inventory_capacity::InventoryCapacity)])> {
+        self.replay.capacity_audit.as_ref().map(|(sequence, records)| (*sequence, records.as_slice()))
+    }
+
     /// Most recent applied world entity deltas, oldest first, since the latest world snapshot.
     /// The oldest entries are evicted at [`REPLAY_DELTA_LIMIT`].
     pub fn raw_world_entity_deltas(&self) -> &VecDeque<RawReplayDelta> {

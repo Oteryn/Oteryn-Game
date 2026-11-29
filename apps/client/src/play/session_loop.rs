@@ -17,6 +17,21 @@ mod scope_transition;
 use scope_transition::{initialize, publish_scope_transition, query_initial_returner, reset_modal};
 
 /// Initializes the live map, sends commands and services session liveness.
+pub(super) async fn dispatch_step<T: Stepper>(
+    session: &mut T,
+    outbox: &Outbox,
+    held: &mut Vec<oteryn_session::WorldSpatialEntity>,
+    direction: crate::input::StepDir,
+) -> Result<(), oteryn_session::SessionError> {
+    let started = std::time::Instant::now();
+    let outcome = session.step(step_direction(direction)).await?;
+    outbox.performance_command_result(started.elapsed());
+    outbox.action_feedback(session.refusal_detail().map(|detail| detail.reference_message()));
+    outbox.stepped(outcome);
+    publish(session, outbox, held);
+    Ok(())
+}
+
 pub async fn run_session<T: Stepper>(
     session: T,
     commands: UnboundedReceiver<PlayCommand>,
@@ -410,15 +425,8 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 }
             }
             Ok(PlayCommand::Step(direction)) => {
-                let started = std::time::Instant::now();
-                match session.step(step_direction(direction)).await {
-                    Ok(outcome) => {
-                        outbox.performance_command_result(started.elapsed());
-                        outbox.action_feedback(session.refusal_detail().map(|detail| detail.reference_message()));
-                        outbox.stepped(outcome);
-                        publish(&mut session, &outbox, &mut held);
-                        continue;
-                    }
+                match dispatch_step(&mut session, &outbox, &mut held, direction).await {
+                    Ok(()) => continue,
                     Err(error) => error,
                 }
             }

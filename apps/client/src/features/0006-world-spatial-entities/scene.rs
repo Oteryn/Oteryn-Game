@@ -75,6 +75,11 @@ impl Scene {
             .filter(|d| d.iter().all(|cell| cell.cell != MARKER_CELL))
             .unwrap_or_default()
     }
+    #[cfg(all(test, bevy_shell))]
+    pub(crate) fn has_rendered_actor_label(&self, target: oteryn_session::EntityRef) -> bool {
+        self.name_entities.contains(&target)
+    }
+
     pub fn name_count(&self) -> usize {
         self.names.len()
     }

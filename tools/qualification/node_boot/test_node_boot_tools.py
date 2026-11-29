@@ -977,7 +977,7 @@ class CloudRunSummaryTests(unittest.TestCase):
             (captures / names[0]).write_bytes(b'{}')
             test = 'e2e_c17b_invisibility_keeps_player_visible_and_rejects_duplicate_frame'
             result = subprocess.CompletedProcess([], 0, stdout=(
-                f'test tests::e2e_c17b::{test} ... ok\n'
+                f'test play::e2e_c17b::{test} ... ok\n'
                 'test result: ok. 1 passed; 0 failed; 0 ignored\n'
             ))
             with patch.dict(os.environ, {'E2E_ALL_CAPTURE_DIR': tmp, 'CARGO': 'cargo'}), \
@@ -992,8 +992,8 @@ class CloudRunSummaryTests(unittest.TestCase):
                 (captures / names[1]).write_bytes(b'{}')
                 self.assertEqual(replay.main(log, '106:1'), 0)
                 cargo.assert_called_once_with(
-                    ['cargo', 'test', '--locked', '-p', 'oteryn-session',
-                     '--lib', f'tests::e2e_c17b::{test}', '--', '--nocapture', '--exact', '--ignored'],
+                    ['cargo', 'test', '--locked', '-p', 'oteryn-client',
+                     '--lib', '--features', 'bevy-shell', f'play::e2e_c17b::{test}', '--', '--nocapture', '--exact', '--ignored'],
                     cwd=replay.ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                 )
 

@@ -169,7 +169,47 @@ pub(super) async fn invisibility_remaining(
 }
 
 pub(super) async fn invisibility_sample(client: &mut DevClientSession) -> TestResult<(Option<i64>, u64)> {
+    let (remaining, sequence, _, _) = condition_sample(client).await?;
+    Ok((remaining, sequence))
+}
+
+pub(super) fn server_clock(session: &str, command: u64, marker: &str, field: &str) -> TestResult<u64> {
+    let session = session.replace('-', "");
+    let prefix = format!("SEAM_EVIDENCE {marker} session={session} command={command} {field}=");
+    let log = std::fs::read_to_string(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
+    let mut matches = log.lines().filter_map(|line| line.strip_prefix(&prefix));
+    let clock = matches.next().ok_or_else(|| format!("C17b missing clock marker {prefix}"))?.parse()?;
+    if matches.next().is_some() {
+        return Err(format!("C17b duplicate clock marker {prefix}").into());
+    }
+    Ok(clock)
+}
+
+pub(super) async fn require_online_invisibility(client: &mut DevClientSession) -> TestResult<(i64, u64)> {
+    // Global Invisible lasts 3 minutes and 20 seconds.
+    require_invisibility_lifetime(client, 200_000_000).await
+}
+
+pub(super) async fn require_invisibility_lifetime(
+    client: &mut DevClientSession,
+    lifetime_us: u64,
+) -> TestResult<(i64, u64)> {
+    let (remaining, sequence, sampled_us, started_us) = condition_sample(client).await?;
+    let started_us = started_us.ok_or("C17b missing authoritative Invisible start")?;
+    let deadline = started_us.checked_add(lifetime_us).ok_or("C17b condition deadline overflow")?;
+    if sampled_us < started_us || sampled_us >= deadline {
+        return Err(format!("C17b condition sample {sampled_us} outside {started_us}..{deadline}").into());
+    }
+    let expected = i64::try_from((deadline - sampled_us).div_ceil(1_000))?;
+    if remaining != Some(expected) {
+        return Err(format!("C17b condition deadline {deadline} sampled at {sampled_us}: expected {expected}ms, got {remaining:?}").into());
+    }
+    Ok((expected, sequence))
+}
+
+async fn condition_sample(client: &mut DevClientSession) -> TestResult<(Option<i64>, u64, u64, Option<u64>)> {
     use oteryn_protocol_oteryn::condition_status as wire;
+    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     let reply = client
         .session_mut()
         .gated_command(
@@ -179,13 +219,86 @@ pub(super) async fn invisibility_sample(client: &mut DevClientSession) -> TestRe
         )
         .await?;
     require_mechanic_acceptance(reply.status, "C17b condition status")?;
-    let state =
-        wire::ConditionStatus::decode(&reply.payload).ok_or("C17b malformed condition status")?;
-    Ok((state
-        .conditions
-        .iter()
-        .find(|condition| condition.icon == 9)
-        .map(|condition| condition.remaining_ms), reply.server_sequence))
+    let state = wire::ConditionStatus::decode(&reply.payload).ok_or("C17b malformed condition status")?;
+    let mut invisible = state.conditions.iter().filter(|condition| condition.icon == 9);
+    let remaining = invisible.next().map(|condition| condition.remaining_ms);
+    if invisible.next().is_some() {
+        return Err("C17b duplicate Invisible condition".into());
+    }
+    let sampled_us = server_clock(&session, reply.command_id, "c17b_condition_clock", "sampled_us")?;
+    let started_us = remaining.map(|_| server_clock(
+        &session, reply.command_id, "c17b_condition_start", "started_us",
+    )).transpose()?;
+    Ok((remaining, reply.server_sequence, sampled_us, started_us))
+}
+
+pub(super) async fn connect_with_capacity(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    index: usize,
+) -> TestResult<DevClientSession> {
+    let mut client = connect_character(clients, tag, index).await?;
+    client.session_mut().begin_capacity_audit();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        if client.session_mut().capacity_audit().is_some_and(|(_, records)| !records.is_empty()) {
+            verify_capacity(&mut client)?;
+            return Ok(client);
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("C17b missing first capacity publication after admission".into());
+        }
+        client.service_liveness(Duration::from_millis(25)).await?;
+    }
+}
+
+pub(super) async fn logout_with_capacity(client: &mut DevClientSession, url: &str) -> TestResult {
+    harness_support::asserted_logout(client, url).await?;
+    verify_capacity(client)
+}
+
+fn verify_capacity(client: &mut DevClientSession) -> TestResult {
+    use harness_support::CapacityAssertions;
+    use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
+    let session = u128::from_be_bytes(*client.join_snapshot().game_session_id.as_bytes());
+    let prefix = format!("SEAM_EVIDENCE capacity_committed session={session:032x} capacity=");
+    let log = std::fs::read_to_string(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
+    let (capacity, carried) = log.lines().find_map(|line| line.strip_prefix(&prefix))
+        .and_then(|record| record.split_once(" carried="))
+        .ok_or("C17b missing committed admission capacity")?;
+    let capacity = capacity.parse::<u64>()?;
+    let carried = carried.parse::<u64>()?;
+    let committed = InventoryCapacity::from_carried(capacity, carried)
+        .ok_or("C17b invalid committed admission capacity")?;
+    let session = client.session_mut();
+    let (admission, records) = session.capacity_audit()
+        .ok_or("C17b missing connection capacity audit")?;
+    if records.is_empty() {
+        return Err("C17b missing admission capacity publication".into());
+    }
+    let mut assertions = CapacityAssertions::new(
+        session.selected_capabilities(), committed, carried, admission.checked_add(1).ok_or("capacity sequence overflow")?,
+    )?;
+    for &(sequence, capacity) in records {
+        assertions.observe_capacity(capacity, sequence, &mut None)?;
+    }
+    evidence(&format!("C17B_CAPACITY admission={admission} records={records:?}"));
+    Ok(())
+}
+
+pub(super) fn require_no_inventory_changes(events: &[SessionEvent]) -> TestResult {
+    for event in events {
+        if matches!(
+            event,
+            SessionEvent::Inventory(_)
+                | SessionEvent::ContainerViews(_)
+                | SessionEvent::OpenContainer(_)
+                | SessionEvent::GatedSnapshotReplaced(_)
+        ) {
+            return Err(format!("C17b unexpected publication without an item command: {event:?}").into());
+        }
+    }
+    Ok(())
 }
 
 pub(super) async fn wait_rat_combat_end(caster: &mut DevClientSession) -> TestResult<(u32, u32)> {
@@ -204,10 +317,8 @@ pub(super) async fn wait_rat_combat_end(caster: &mut DevClientSession) -> TestRe
         if tokio::time::Instant::now() >= deadline {
             return Err("C17b combat protection did not clear before first logout".into());
         }
-        caster
-            .session_mut()
-            .service_liveness_discarding_events(Duration::from_millis(100))
-            .await?;
+        caster.service_liveness(Duration::from_millis(100)).await?;
+        require_no_inventory_changes(&caster.take_events())?;
     }
 }
 
@@ -215,7 +326,8 @@ pub(super) async fn persisted_invisibility(
     clients: &SeamClients<'_>,
     position: ActorPosition,
     vitals: oteryn_protocol_oteryn::actor_spell::ActorVitals,
-) -> TestResult<i64> {
+    light_expected: bool,
+) -> TestResult<u64> {
     use sqlx::Connection;
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
     let (x, y, floor, health, mana, soul, snapshot): (i32, i32, i16, i32, i32, i32, serde_json::Value) =
@@ -236,14 +348,35 @@ pub(super) async fn persisted_invisibility(
         ).into());
     }
     let entries = snapshot["conditions"].as_array().ok_or("C17b invalid persisted conditions")?;
-    let [entry] = entries.as_slice() else {
-        return Err(format!("C17b expected exactly one persisted condition, got {}", entries.len()).into());
-    };
+    let expected_count = 1 + usize::from(light_expected);
+    if entries.len() != expected_count {
+        return Err(format!("C17b expected {expected_count} persisted conditions, got {}", entries.len()).into());
+    }
+    let mut invisible = entries.iter().filter(|entry| entry["definition"]["values"].get("Invisible").is_some());
+    let entry = invisible.next().ok_or("C17b missing persisted Invisible")?;
+    if invisible.next().is_some() {
+        return Err("C17b duplicate persisted Invisible".into());
+    }
+    if light_expected {
+        let light = entries.iter().find(|entry| entry["definition"]["values"].get("SpellLight").is_some())
+            .ok_or("C17b missing persisted Light from the cooldown probe")?;
+        if light["definition"]["values"]["SpellLight"]["duration_ms"] != 370_000
+            || light["ends_at"].as_u64().filter(|time| *time != 0)
+                .and_then(|remaining| remaining.checked_add(light["elapsed_before_start"].as_u64()?)) != Some(370_000_000)
+        {
+            return Err(format!("C17b invalid persisted Light: {light}").into());
+        }
+    }
     if snapshot["schema"] != 1 || entry["definition"]["values"]["Invisible"]["duration_ms"] != 200_000 {
         return Err(format!("C17b wrong persisted condition: {entry}").into());
     }
-    entry["ends_at"].as_i64().filter(|value| (1..=200_000).contains(value))
-        .ok_or_else(|| "C17b invalid persisted Invisible time".into())
+    let remaining = entry["ends_at"].as_u64()
+        .filter(|value| *value != 0).ok_or("C17b invalid persisted Invisible time")?;
+    let elapsed = entry["elapsed_before_start"].as_u64().ok_or("C17b missing persisted Invisible age")?;
+    if remaining.checked_add(elapsed) != Some(200_000_000) {
+        return Err(format!("C17b persisted Invisible remaining={remaining}us elapsed={elapsed}us").into());
+    }
+    Ok(remaining)
 }
 
 pub(super) async fn seeded_caster(
@@ -251,8 +384,9 @@ pub(super) async fn seeded_caster(
     row: &str,
     tag: u8,
     spell: &crate::spell::SpellDefinition,
+    admission_capture: &oteryn_dev_client::native_session::test_support::WireCapture,
 ) -> TestResult<DevClientSession> {
-    prepare_caster(clients, row, tag, spell, None).await
+    prepare_caster(clients, row, tag, spell, None, Some(admission_capture)).await
 }
 
 const SPEAR: u32 = 3277;
@@ -264,9 +398,10 @@ async fn prepare_caster(
     tag: u8,
     spell: &crate::spell::SpellDefinition,
     weapon: Option<(u32, u32)>,
+    admission_capture: Option<&oteryn_dev_client::native_session::test_support::WireCapture>,
 ) -> TestResult<DevClientSession> {
     character_prep::declare_seeded(row, "sorcerer-level-35", "Invisibility cast prerequisites");
-    let mut initial = connect_character(clients, tag, 0).await?;
+    let mut initial = connect_with_capacity(clients, tag, 0).await?;
     let previous = initial.join_snapshot().game_session_id;
     request_fixture_control(
         uuid_text(previous.as_bytes()),
@@ -276,10 +411,18 @@ async fn prepare_caster(
     .await?;
     if let Some((id, count)) = weapon {
         character_prep::grant_item(&initial, id, count).await?;
+        evidence(&format!(
+            "FIXTURE row={row} source=item-profile session={} item={id} quantity={count}",
+            uuid_text(previous.as_bytes())
+        ));
     }
-    harness_support::asserted_logout(&mut initial, clients.url).await?;
+    logout_with_capacity(&mut initial, clients.url).await?;
     drop(initial);
-    let mut caster = connect_character(clients, tag, 0).await?;
+    let connect = connect_with_capacity(clients, tag, 0);
+    let mut caster = match admission_capture {
+        Some(wire) => wire.observe(connect).await?,
+        None => connect.await?,
+    };
     if caster.join_snapshot().game_session_id == previous {
         return Err("C17b caster preparation reused the original session".into());
     }
@@ -400,12 +543,7 @@ impl<'a> Staging<'a> {
             let expected =
                 destination(self.world, from, direction).ok_or("C17b planned landing absent")?;
             Self::wait_for_free_landing(client, expected).await?;
-            let (outcome, replies) =
-                oteryn_dev_client::native_session::test_support::capture_command_results(
-                    client.step(direction),
-                )
-                .await;
-            let outcome = outcome?;
+            let (outcome, _attempts) = harness_support::route_step(client, direction).await?;
             let actual = tile(client.world_spatial().actor_position)?;
             if outcome.status != oteryn_protocol_oteryn::CommandStatus::Accepted
                 || outcome.disposition != StepDisposition::Moved
@@ -436,24 +574,6 @@ impl<'a> Staging<'a> {
                     ground.as_ref().is_some_and(|tile| tile.no_logout()),
                     ground.as_ref().is_some_and(|tile| tile.protection_zone())
                 ));
-                for reply in replies {
-                    let Some(sequence) = oteryn_protocol_oteryn::decode_wire_envelope(&reply)
-                        .ok()
-                        .map(|frame| frame.server_sequence())
-                    else {
-                        continue;
-                    };
-                    if sequence == outcome.result_server_sequence {
-                        let hex = reply
-                            .iter()
-                            .map(|byte| format!("{byte:02x}"))
-                            .collect::<String>();
-                        evidence(&format!(
-                            "C17B_FIRST_STEP_FRAME sequence={sequence} command={} frame={hex}",
-                            outcome.command_id
-                        ));
-                    }
-                }
                 if outcome.disposition == StepDisposition::Blocked {
                     harness_support::route_occupant(
                         actual == from,
@@ -465,13 +585,9 @@ impl<'a> Staging<'a> {
                 ).into());
             }
             verdict::Harness::global().progress("walk");
-            client.take_events();
-            client
-                .session_mut()
-                .service_liveness_discarding_events(Duration::from_millis(u64::from(
-                    outcome.step_wait_ms,
-                )))
-                .await?;
+            require_no_inventory_changes(&client.take_events())?;
+            client.service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms))).await?;
+            require_no_inventory_changes(&client.take_events())?;
         }
         Ok(())
     }
@@ -541,7 +657,7 @@ impl<'a> Staging<'a> {
             capture
                 .observe(observer.service_liveness(Duration::from_millis(25)))
                 .await?;
-            observer.take_events();
+            require_no_inventory_changes(&observer.take_events())?;
             Ok(())
         })
         .await??;
@@ -662,7 +778,7 @@ pub(super) async fn wait_for_rat_hit(
         return Err("FIXTURE C17b requires analyser hit attribution capability 486".into());
     }
     let caster_tile = tile(caster.world_spatial().actor_position)?;
-    caster.take_events();
+    require_no_inventory_changes(&caster.take_events())?;
     let visible_health = caster
         .actor_vitals()
         .ok_or("C17b visible caster vitals absent")?
@@ -777,7 +893,6 @@ async fn full_caster_loadout(caster: &mut DevClientSession) -> TestResult<Defenc
 
 // Global base Sorcerer, including a Premium character without promotion:
 pub(super) struct InvisibleCastAttempt {
-    pub(super) sent: tokio::time::Instant,
     pub(super) outcome: oteryn_dev_client::CastOutcome,
     pub(super) frames: Vec<Vec<u8>>,
 }
@@ -794,7 +909,6 @@ pub(super) async fn cast_invisible(
     let session = uuid_text(caster.join_snapshot().game_session_id.as_bytes()).replace('-', "");
     let mut attempts = Vec::<InvisibleCastAttempt>::new();
     for attempt in 1..=MAX_ATTEMPTS {
-        let sent = tokio::time::Instant::now();
         let (outcome, frames) = oteryn_dev_client::native_session::test_support::capture_command_results(
             caster.cast_spell(spell, SpellTarget::None, false),
         ).await;
@@ -815,7 +929,7 @@ pub(super) async fn cast_invisible(
             return Err("C17b cast receipt or fresh command ID mismatch".into());
         }
         if outcome.status == CommandStatus::Accepted && outcome.disposition == SpellCastDisposition::Cast {
-            attempts.push(InvisibleCastAttempt { sent, outcome, frames });
+            attempts.push(InvisibleCastAttempt { outcome, frames });
             return Ok(attempts);
         }
         if outcome.status != CommandStatus::Rejected || outcome.disposition != SpellCastDisposition::Rejected {
@@ -843,7 +957,7 @@ pub(super) async fn cast_invisible(
         }
         evidence(&format!("C17B_CAST_NOT_STARTED attempt={attempt} command={} sequence={} server_us={stamp}",
             outcome.command_id, outcome.result_server_sequence));
-        attempts.push(InvisibleCastAttempt { sent, outcome, frames });
+        attempts.push(InvisibleCastAttempt { outcome, frames });
         if attempt < MAX_ATTEMPTS {
             evidence(&format!("C17B_CAST_RETRY after_attempt={attempt} server_us={stamp}"));
             tokio::time::sleep(Duration::from_millis(100)).await;
@@ -940,23 +1054,27 @@ fn verify_unchanged_recast(
     Ok(())
 }
 
-fn verify_relog_timer(
-    before: i64,
-    after: i64,
-    online_min: Duration,
-    online_max: Duration,
-    offline_min: Duration,
+fn verify_rat_damage(
+    caster: &DevClientSession,
+    rat: oteryn_dev_client::EntityRef,
+    command_id: u64,
+    command_sequence: u64,
+    amount: u64,
 ) -> TestResult {
-    let min = i64::try_from(online_min.as_millis())?.saturating_sub(1).max(0);
-    let max = i64::try_from(online_max.as_micros().div_ceil(1_000))? + 1;
-    if i64::try_from(offline_min.as_millis())? <= max - min {
-        return Err("C17b offline interval cannot distinguish a paused timer".into());
-    }
-    let lost = before.checked_sub(after).ok_or("C17b condition loss overflow")?;
-    if after <= 0 || !(min..=max).contains(&lost) {
-        return Err(format!("C17b condition lost {lost}ms with only {min}..={max}ms online").into());
-    }
-    Ok(())
+    use harness_support::{DamageKey, DamageValue, ServerDamageEvidence};
+    let session = u128::from_be_bytes(*caster.join_snapshot().game_session_id.as_bytes());
+    let target = u128::from_be_bytes(rat.identity);
+    let generation = rat.generation;
+    let prefix = format!("SEAM_EVIDENCE c17b_swing session={session:032x} command={command_id} target={target:032x}/{generation} damage=");
+    let key = DamageKey { target: rat, command_id, server_sequence: command_sequence };
+    let log = std::fs::read_to_string(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
+    let receipts = log.lines().filter_map(|line| line.strip_prefix(&prefix))
+        .map(|value| value.parse::<u64>().map(|damage| ServerDamageEvidence {
+            key,
+            value: DamageValue::Hit(damage),
+        }))
+        .collect::<Result<Vec<_>, _>>()?;
+    harness_support::server_damage_oracle(key, DamageValue::Hit(amount), &receipts)
 }
 
 fn live_rat_tile(
@@ -995,11 +1113,11 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     if cost != 440 {
         return Err(format!("C17b served mana cost={cost} expected=440 per Global Tibia").into());
     }
-    let mut caster = prepare_caster(&caster_clients, "C17b.full", 0xb1, spell, Some((SPEAR, SPEAR_COUNT)))
+    let mut caster = prepare_caster(&caster_clients, "C17b.full", 0xb1, spell, Some((SPEAR, SPEAR_COUNT)), None)
         .await
         .map_err(|error| format!("step=invisibility-access spell=utana vid: {error}"))?;
     let defence = full_caster_loadout(&mut caster).await?;
-    let mut observer = connect_character(clients, 0xb2, 0).await?;
+    let mut observer = connect_with_capacity(clients, 0xb2, 0).await?;
     let staging = Staging::new(world, &metadata.spawns);
     let capture = oteryn_dev_client::native_session::test_support::WireCapture::default();
     staging.encounter(&mut caster, &mut observer, &capture).await?;
@@ -1023,8 +1141,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         .actor_vitals()
         .copied()
         .ok_or("step=cast observed=vitals-absent")?;
-    caster.take_events();
-    observer.take_events();
+    require_no_inventory_changes(&caster.take_events())?;
+    require_no_inventory_changes(&observer.take_events())?;
     let invisible = spell_index(&book)?;
     let light = super::client_spell_journey::spell_index(&book, "utevo lux")?;
     if before.mana < 460 {
@@ -1032,7 +1150,6 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     let attempts = cast_invisible(&mut caster, invisible).await?;
     let accepted = attempts.last().ok_or("C17b missing accepted cast attempt")?;
-    let cast_sent = accepted.sent;
     let cast = &accepted.outcome;
     require_mechanic_acceptance(cast.status, "C17b.full Invisibility")?;
     if cast.disposition != SpellCastDisposition::Cast
@@ -1049,16 +1166,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let support = caster.cast_spell(light, SpellTarget::None, false).await?;
     verify_unchanged_recast(&mut caster, &support, paid.value, paid.server_sequence)?;
     row.pass("cooldown-no-cost", support.result_server_sequence)?;
-    let active = invisibility_remaining(&mut caster)
-        .await?
-        .ok_or("C17b active condition absent after cast")?;
-    let elapsed_ms = i64::try_from(cast_sent.elapsed().as_micros().div_ceil(1_000))?;
-    let minimum = 195_000.max(200_000 - elapsed_ms);
-    if !(minimum..=200_000).contains(&active) {
-        return Err(
-            format!("C17b initial invisibility duration {active}ms outside Global range").into(),
-        );
-    }
+    let (active, _) = require_online_invisibility(&mut caster).await?;
     require_rat_stops(&mut caster, rat).await?;
     row.pass("monster-drops-invisible", cast.result_server_sequence)?;
     observer
@@ -1090,12 +1198,12 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     {
         return Err(format!("C17b exact Rat moved out of melee reach: caster={caster_tile:?} rat={current_rat_tile:?}").into());
     }
-    caster.take_events();
+    require_no_inventory_changes(&caster.take_events())?;
     let selected = caster.session_mut().attack_target(Some(&rat)).await?;
     if selected.disposition != AttackIntentDisposition::Ok {
         return Err(format!("C17b Rat target refused: {selected:?}").into());
     }
-    let (damage, killed) = full_e2ef5::with_observer_liveness(&mut observer, async {
+    let (damage, amount, killed) = full_e2ef5::with_observer_liveness(&mut observer, async {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
         let mut hit = None;
         let mut rat_left = false;
@@ -1134,10 +1242,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
                 // Rat's departure and the server-driven target clear.
                 if amount == 20 {
                     if rat_left && last_target == Some(None) {
-                        return Ok((sequence, true));
+                        return Ok((sequence, amount, true));
                     }
                 } else if amount < 20 && !rat_left && last_target == Some(Some(rat)) {
-                    return Ok((sequence, false));
+                    return Ok((sequence, amount, false));
                 } else if amount > 20 || rat_left || last_target == Some(None) {
                     return Err(format!("C17b inconsistent Rat damage {amount}, departure={rat_left}, target={last_target:?}").into());
                 }
@@ -1146,6 +1254,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             caster.service_liveness(Duration::from_millis(100)).await?;
         }
     }).await?;
+    verify_rat_damage(&caster, rat, selected.command_id, selected.result_server_sequence, amount)?;
     if !killed {
         full_e2ef5::with_observer_liveness(&mut observer, async {
             if caster.session_mut().combat_state().is_none_or(|state| state.target != Some(rat)) {
@@ -1183,13 +1292,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     row.pass("caster-damages-rat", damage)?;
     let session = caster.join_snapshot().game_session_id;
     full_e2ef5::with_observer_liveness(&mut observer, wait_rat_combat_end(&mut caster)).await?;
-    use tokio::time::Instant;
-    let pre_sent = Instant::now();
     let (pre_logout, pre_sequence) = full_e2ef5::with_observer_liveness(
-        &mut observer, invisibility_sample(&mut caster)
+        &mut observer, require_online_invisibility(&mut caster)
     ).await?;
-    let pre_received = Instant::now();
-    let pre_logout = pre_logout.ok_or("C17b missing pre-logout Invisible timer")?;
     require_continuous_visibility(&mut observer, caster_ref)?;
     let position = caster.world_spatial().actor_position;
     let vitals = caster.actor_vitals().ok_or("C17b pre-logout vitals missing")?;
@@ -1197,22 +1302,18 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     if durable_vitals != paid.value {
         return Err(format!("C17b pre-logout resources disagree with paid cast: mana={} soul={}", durable_vitals.mana, durable_vitals.soul).into());
     }
-    let logout_sent = Instant::now();
-    full_e2ef5::with_observer_liveness(&mut observer, harness_support::asserted_logout(&mut caster, clients.url)).await?;
-    let logout_received = Instant::now();
-    let committed_timer = persisted_invisibility(&caster_clients, position, durable_vitals).await?;
+    full_e2ef5::with_observer_liveness(&mut observer, logout_with_capacity(&mut caster, clients.url)).await?;
+    let committed_timer = persisted_invisibility(&caster_clients, position, durable_vitals, false).await?;
     wait_visible(&mut observer, caster_ref, false).await?;
     full_e2ef5::with_observer_liveness(&mut observer, async {
         tokio::time::sleep(Duration::from_secs(20)).await;
         Ok(())
     }).await?;
-    let login_sent = Instant::now();
     caster = full_e2ef5::with_observer_liveness(
         &mut observer,
-        connect_character(&caster_clients, 0xb3, 0),
+        connect_with_capacity(&caster_clients, 0xb3, 0),
     )
     .await?;
-    let login_received = Instant::now();
     if caster.join_snapshot().game_session_id == session {
         return Err("C17b fresh admission reused the original session".into());
     }
@@ -1226,47 +1327,30 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     if fresh_ref == caster_ref {
         return Err("C17b fresh admission reused entity incarnation".into());
     }
-    let post_sent = Instant::now();
     let (post_login, post_sequence) = full_e2ef5::with_observer_liveness(
-        &mut observer, invisibility_sample(&mut caster)
+        &mut observer, require_invisibility_lifetime(&mut caster, committed_timer)
     ).await?;
-    let post_received = Instant::now();
-    let post_login = post_login.ok_or("C17b missing post-login Invisible timer")?;
-    if persisted_invisibility(&caster_clients, position, durable_vitals).await? != committed_timer
-        || !(post_login..=pre_logout).contains(&committed_timer)
+    if persisted_invisibility(&caster_clients, position, durable_vitals, false).await? != committed_timer
+        || post_login > pre_logout
     {
         return Err("C17b committed Invisible timer disagrees with logout or fresh admission".into());
     }
-    let online_min = (logout_sent - pre_received) + (post_sent - login_received);
-    let online_max = (logout_received - pre_sent) + (post_received - login_sent);
-    let offline_min = login_sent - logout_received;
-    evidence(&format!("C17B_FULL_TIMER pre_sequence={pre_sequence} post_sequence={post_sequence} before_ms={pre_logout} after_ms={post_login} online_min_us={} online_max_us={} offline_min_us={}", online_min.as_micros(), online_max.as_micros(), offline_min.as_micros()));
-    verify_relog_timer(pre_logout, post_login, online_min, online_max, offline_min)?;
+    evidence(&format!("C17B_FULL_TIMER pre_sequence={pre_sequence} post_sequence={post_sequence} before_ms={pre_logout} after_ms={post_login} committed_us={committed_timer}"));
     if pre_logout >= active {
         return Err("C17b Invisible timer did not decrease during the online encounter".into());
     }
     let enter_sequence = wait_visible(&mut observer, fresh_ref, true).await?;
     row.pass("fresh-admission-condition", enter_sequence)?;
     provisioning::with_peer_liveness(&mut observer, staging.return_to_town(&mut caster)).await?;
-    harness_support::asserted_logout(&mut caster, clients.url).await?;
+    logout_with_capacity(&mut caster, clients.url).await?;
     staging.return_to_town(&mut observer).await?;
-    harness_support::asserted_logout(&mut observer, clients.url).await?;
+    logout_with_capacity(&mut observer, clients.url).await?;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn relog_timer_rejects_offline_decay_and_reset() -> TestResult {
-        let min = Duration::from_secs(2);
-        let max = Duration::from_secs(3);
-        let offline = Duration::from_secs(20);
-        verify_relog_timer(140_000, 137_500, min, max, offline)?;
-        assert!(verify_relog_timer(140_000, 117_500, min, max, offline).is_err());
-        assert!(verify_relog_timer(140_000, 199_000, min, max, offline).is_err());
-        Ok(())
-    }
     #[test]
     fn recast_regeneration_rejects_a_charge_and_unproved_credits() -> TestResult {
         use oteryn_protocol_oteryn::actor_spell::ActorVitals;

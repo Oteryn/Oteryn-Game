@@ -212,6 +212,13 @@ impl<S: SessionStream> Session<S> {
                     )));
                 }
                 if let Some(capacity) = capacity {
+                    #[cfg(feature = "test-support")]
+                    if let Some((_, records)) = &mut self.replay.capacity_audit {
+                        if records.len() >= 64 {
+                            return Err(SessionError::EventQueueOverflow { limit: 64 });
+                        }
+                        records.push((server_sequence, capacity));
+                    }
                     return Ok(SessionEvent::InventoryCapacity(applied(
                         server_sequence,
                         base_revision,

@@ -388,13 +388,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let state = states.get(&runtime, actor, session)?;
         if !crate::spell::actor_conditions::has_periodic_damage(state) {
-            return states.tick_in_environment(
+            #[cfg(feature = "qualification-cast-evidence")]
+            let before = (state.vitals().mana, state.owned_conditions().instances().iter().any(|condition| {
+                condition.definition().condition_type() ==
+                    oteryn_gameplay_domain::domain::condition::ConditionType::FoodRegeneration
+            }));
+            let update = states.tick_in_environment(
                 &mut runtime,
                 self.movement_cells(),
                 actor,
                 session,
                 now,
             );
+            #[cfg(feature = "qualification-cast-evidence")]
+            if let Some((_, vitals)) = &update
+                && vitals.mana > before.0
+            {
+                let session = u128::from_be_bytes(*session.as_bytes());
+                eprintln!("SEAM_EVIDENCE c17b_periodic_mana session={session:032x} now_us={} food={} mana_before={} mana_after={}",
+                    now.get(), before.1, before.0, vitals.mana);
+            }
+            return update;
         }
         // COND-1c: a bundle World has no fixture qualified room; its periodic player damage
         // reads the same bundle view as combat (BUNDLE-COMBAT-ENABLE-1).
