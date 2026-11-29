@@ -89,11 +89,7 @@ fn e2e_s04c_public_channels_and_mute_replay() -> TestResult {
                 std::env::var_os("S04C_REPLAY_DIR").ok_or("S04C_REPLAY_DIR is required")?,
             );
             let character = std::fs::read(root.join("character"))?;
-            let character = crate::foundation::CharacterId::decode(
-                &character
-                    .try_into()
-                    .map_err(|_| "invalid captured character identity length")?,
-            )?;
+            let character = crate::foundation::CharacterId::decode(&character)?;
             let admission = native::Admission {
                 appearance_items: None,
                 schema_revision: 1,
