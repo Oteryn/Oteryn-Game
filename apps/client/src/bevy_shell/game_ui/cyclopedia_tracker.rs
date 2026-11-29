@@ -22,6 +22,8 @@ use oteryn_client_ui::{
     task_board::creature_name,
 };
 use oteryn_client_ui_bevy as source;
+#[cfg(test)]
+pub(crate) use tests::TrackerReplayWindow;
 
 #[derive(Clone, PartialEq, Eq)]
 enum Action {

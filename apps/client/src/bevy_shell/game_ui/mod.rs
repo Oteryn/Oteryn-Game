@@ -15,6 +15,8 @@ mod cyclopedia_navigation;
 #[path = "cyclopedia/tests.rs"]
 mod cyclopedia_tests;
 mod cyclopedia_tracker;
+#[cfg(test)]
+pub(crate) use cyclopedia_tracker::TrackerReplayWindow;
 pub(super) use cyclopedia_tracker::toggle as toggle_cyclopedia_tracker;
 #[path = "hud/art.rs"]
 pub(in crate::bevy_shell) mod art;

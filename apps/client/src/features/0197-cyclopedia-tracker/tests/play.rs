@@ -150,12 +150,13 @@ fn repeated_admission_snapshot_does_not_replace_a_newer_tracker_reply() {
 
 #[test]
 #[ignore = "requires the fresh P22d capture from the live node-boot wrapper"]
+#[cfg(bevy_shell)]
 fn p22d_replays_live_tracker_widget() -> Result<(), Box<dyn std::error::Error>> {
-    use crate::combat_input::PlayCommand;
     use crate::play::{
         play_channel, session_initialize::initialize_admission, session_loop::exchange_feature,
         session_stepper::publish,
     };
+    use crate::{bevy_shell::TrackerReplayWindow, combat_input::PlayCommand};
     use oteryn_client_ui::cyclopedia_tracker::bestiary_rows;
     use oteryn_protocol_oteryn::{
         MessageType, actor_spell, attack, cyclopedia_character as character,
@@ -257,8 +258,8 @@ fn p22d_replays_live_tracker_widget() -> Result<(), Box<dyn std::error::Error>> 
         supported_capabilities: &offered,
         deadline: Duration::from_secs(1),
     };
-    let rat_rows = |link: &crate::play::PlayLink| {
-        bestiary_rows(&link.cyclopedia_tracker_panel())
+    let rat_rows = |panel: &CyclopediaTrackerPanel| {
+        bestiary_rows(panel)
             .into_iter()
             .map(|row| (row.creature_key.clone(), row.kill_count))
             .collect::<Vec<_>>()
@@ -288,13 +289,14 @@ fn p22d_replays_live_tracker_widget() -> Result<(), Box<dyn std::error::Error>> 
             publish(&mut session, &outbox, &mut held);
             assert!(link.cyclopedia_tracker_panel().selected);
             assert_eq!(
-                rat_rows(&link),
+                rat_rows(&link.cyclopedia_tracker_panel()),
                 if relog {
                     vec![(RAT.to_owned(), 1)]
                 } else {
                     vec![]
                 }
             );
+            let mut window = TrackerReplayWindow::new(link)?;
             let mut captured = client.as_slice();
             let mut tracker_commands = 0;
             while !captured.is_empty() {
@@ -311,7 +313,7 @@ fn p22d_replays_live_tracker_widget() -> Result<(), Box<dyn std::error::Error>> 
                         tracker_commands += 1;
                         let request = match (relog, tracker_commands) {
                             (false, 2) => {
-                                link.cyclopedia_tracker_change(false, Intent::Add, RAT);
+                                window.add(RAT)?;
                                 let PlayCommand::Feature(request) = commands.try_recv()? else {
                                     return Err(
                                         "tracker Add did not enqueue a feature command".into()
@@ -320,8 +322,8 @@ fn p22d_replays_live_tracker_widget() -> Result<(), Box<dyn std::error::Error>> 
                                 request
                             }
                             (false, 1 | 3) | (true, 1) => {
-                                link.cyclopedia_tracker_widget_toggle(false);
-                                assert!(link.cyclopedia_tracker_panel().bestiary_widget_open);
+                                window.open()?;
+                                assert!(window.panel().bestiary_widget_open);
                                 let PlayCommand::Feature(request) = commands.try_recv()? else {
                                     return Err(
                                         "opening tracker did not enqueue a Read command".into()
@@ -336,15 +338,11 @@ fn p22d_replays_live_tracker_widget() -> Result<(), Box<dyn std::error::Error>> 
                         let reply = exchange_feature(&mut session, &outbox, &request).await?;
                         assert_eq!(reply.command_id, command.command_id);
                         assert_eq!(reply.status, CommandStatus::Accepted);
-                        if !relog && tracker_commands == 1 {
-                            link.cyclopedia_tracker_widget_toggle(false);
-                            assert!(!link.cyclopedia_tracker_panel().bestiary_widget_open);
-                        }
                         if !relog && tracker_commands == 2 {
                             assert_eq!(reply.server_sequence, add_sequence);
                         }
                         assert_eq!(
-                            rat_rows(&link),
+                            rat_rows(&window.panel()),
                             if relog {
                                 vec![(RAT.to_owned(), 1)]
                             } else if tracker_commands == 1 {
@@ -353,6 +351,16 @@ fn p22d_replays_live_tracker_widget() -> Result<(), Box<dyn std::error::Error>> 
                                 vec![(RAT.to_owned(), 0)]
                             },
                         );
+                        window.assert_rat_count(if relog {
+                            Some(1)
+                        } else if tracker_commands == 1 {
+                            None
+                        } else {
+                            Some(0)
+                        });
+                        if !relog && tracker_commands == 2 {
+                            window.close()?;
+                        }
                     }
                     character::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB => {
                         session
@@ -406,8 +414,9 @@ fn p22d_replays_live_tracker_widget() -> Result<(), Box<dyn std::error::Error>> 
             assert_eq!(tracker_commands, if relog { 1 } else { 3 });
             session.service_liveness(Duration::from_millis(100)).await?;
             publish(&mut session, &outbox, &mut held);
-            assert_eq!(rat_rows(&link), [(RAT.to_owned(), 1)]);
-            assert!(link.cyclopedia_tracker_panel().bestiary_widget_open);
+            assert_eq!(rat_rows(&window.panel()), [(RAT.to_owned(), 1)]);
+            assert!(window.panel().bestiary_widget_open);
+            window.assert_rat_count(Some(1));
             if relog {
                 assert!(session.last_server_sequence() >= relog_sequence);
                 assert!(session.raw_cyclopedia_tracker_delta().is_none());

@@ -5,7 +5,7 @@ use crate::{
         ui::{Control as ToolbarControl, toolbar::open_toolbar},
     },
     combat_input::PlayCommand,
-    play::{Outbox, PlayView, play_channel},
+    play::{Outbox, PlayLink, PlayView, play_channel},
 };
 use oteryn_client_runtime::{
     cyclopedia_tracker::{
@@ -30,11 +30,20 @@ fn fixture_with(
 }
 fn fixture_app(
     prepare: impl FnOnce(&mut HostOwner),
-    mut app: App,
+    app: App,
 ) -> Result<Fixture, Box<dyn std::error::Error>> {
     let (link, commands, outbox) = play_channel();
-    link.use_shared_frontend();
     outbox.bevy_cyclopedia_tracker_initialize();
+    let app = tracker_app(prepare, app, link)?;
+    Ok((app, commands, outbox))
+}
+
+fn tracker_app(
+    prepare: impl FnOnce(&mut HostOwner),
+    mut app: App,
+    link: PlayLink,
+) -> Result<App, Box<dyn std::error::Error>> {
+    link.use_shared_frontend();
     let mut owner = HostOwner::new(None)?;
     prepare(&mut owner);
     let mut view = PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
@@ -68,7 +77,7 @@ fn fixture_app(
         );
     install(&mut app);
     app.update();
-    Ok((app, commands, outbox))
+    Ok(app)
 }
 fn toolbar(app: &mut App, id: &'static str) -> TestResult {
     let opened = {
@@ -145,6 +154,78 @@ fn texts(app: &mut App) -> Vec<String> {
 }
 fn shows(app: &mut App, wanted: &str) -> bool {
     texts(app).iter().any(|text| text == wanted)
+}
+
+pub(crate) struct TrackerReplayWindow(App);
+
+impl TrackerReplayWindow {
+    pub(crate) fn new(link: PlayLink) -> Result<Self, Box<dyn std::error::Error>> {
+        Ok(Self(tracker_app(|_| {}, App::new(), link)?))
+    }
+
+    pub(crate) fn panel(&self) -> CyclopediaTrackerPanel {
+        self.0
+            .world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .expect("active tracker replay")
+            .link
+            .cyclopedia_tracker_panel()
+    }
+
+    pub(crate) fn open(&mut self) -> TestResult {
+        toolbar(&mut self.0, "bestiary_tracker")
+    }
+
+    pub(crate) fn add(&mut self, key: &str) -> TestResult {
+        let app = &mut self.0;
+        let field = app
+            .world_mut()
+            .query::<(Entity, &KeyField)>()
+            .iter(app.world())
+            .find_map(|(entity, field)| (!field.0).then_some(entity))
+            .ok_or("Bestiary Tracker key field is absent")?;
+        app.world_mut()
+            .entity_mut(field)
+            .insert(EditableText::new(key.to_owned()));
+        click(app, false, &Action::Track)
+    }
+
+    pub(crate) fn close(&mut self) -> TestResult {
+        click(&mut self.0, false, &Action::Close)?;
+        assert!(window_texts(&mut self.0, false).is_empty());
+        Ok(())
+    }
+
+    pub(crate) fn assert_rat_count(&mut self, kills: Option<u32>) {
+        self.0.update();
+        let texts = window_texts(&mut self.0, false);
+        assert_eq!(
+            texts
+                .iter()
+                .filter(|text| *text == "Bestiary Tracker")
+                .count(),
+            1
+        );
+        let rows: Vec<_> = texts
+            .iter()
+            .filter(|text| text.ends_with(" kills"))
+            .collect();
+        match kills {
+            Some(count) => assert_eq!(rows, [&format!("rat: {count}/250 kills")]),
+            None => {
+                assert!(rows.is_empty(), "{texts:?}");
+                assert_eq!(
+                    texts
+                        .iter()
+                        .filter(|text| *text == "No tracked creatures")
+                        .count(),
+                    1
+                );
+            }
+        }
+    }
 }
 
 #[test]
