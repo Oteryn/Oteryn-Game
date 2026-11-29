@@ -461,6 +461,26 @@ class StageDumpTests(unittest.TestCase):
         failed = self.run_stage('false')
         self.assertRegex(failed, r'PG_OBSERVE dump --stage sample --dir \S+ --activity \S+activity.log --verbose')
 
+    def test_c19b_batch_requires_both_verdicts_exactly_once(self):
+        with tempfile.TemporaryDirectory() as temp:
+            script = function('assert_selected_row_verdicts') + '\n' + textwrap.dedent(f'''\
+                set -euo pipefail
+                fail() {{ printf '%s\n' "$*"; return 1; }}
+                NODE_BOOT_E2E_ONLY=rows
+                log={temp}/rows.log
+                : > "$log"
+                ! OTERYN_E2E_ROW_BATCH=269:0 assert_selected_row_verdicts "$log"
+                ! OTERYN_E2E_ROW_BATCH=269:1 assert_selected_row_verdicts "$log"
+                echo 'SEAM_EVIDENCE e2e_all scenario=C19b.full status=PASS' >> "$log"
+                ! OTERYN_E2E_ROW_BATCH=269:1 assert_selected_row_verdicts "$log"
+                echo 'SEAM_EVIDENCE e2e_all scenario=C19b.client status=PASS' >> "$log"
+                OTERYN_E2E_ROW_BATCH=269:1 assert_selected_row_verdicts "$log"
+                echo 'SEAM_EVIDENCE e2e_all scenario=C19b.client status=PASS' >> "$log"
+                ! OTERYN_E2E_ROW_BATCH=269:1 assert_selected_row_verdicts "$log"
+                ''')
+            result = bash(script)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_unexpected_row_failure_preserves_first_node_log(self):
         with tempfile.TemporaryDirectory() as temp:
             script = textwrap.dedent(f'''\

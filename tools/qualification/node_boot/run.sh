@@ -1145,6 +1145,28 @@ stage_rows() { grep -oE "e2e_all scenario=[^ ]+ status=$2( |$)" "$1" | sed -E 's
 # Row ids listed in the known-failure file (first field, comments skipped); a missing file lists none.
 known_rows() { [[ -f $1 ]] && grep -vE '^[[:space:]]*(#|$)' "$1" | awk '{print $1}' || true; }
 
+# Indexed qualification requires evidence that the selected row actually ran.
+assert_selected_row_verdicts() {
+  local log=$1 groups=${NODE_BOOT_E2E_ONLY:-} batch=${OTERYN_E2E_ROW_BATCH-0:15}
+  groups=${groups//[[:space:]]/}
+  [[ -z "$groups" || ",$groups," == *,rows,* ]] || return 0
+  if [[ "$batch" != all ]]; then
+    [[ "$batch" =~ ^(0|[1-9][0-9]{0,8}):(0|[1-9][0-9]{0,8})$ ]] \
+      || { fail "invalid indexed row batch: $batch"; return 1; }
+    local start=${BASH_REMATCH[1]} count=${BASH_REMATCH[2]}
+    (( count > 0 )) || { fail "empty indexed row batch: $batch"; return 1; }
+    (( start <= 269 && 269 - start < count )) || return 0
+  fi
+  local row
+  for row in C19b.full C19b.client; do
+    if [[ $(awk -v row="$row" '$3 == "scenario=" row && $4 == "status=PASS" {n++} END {print n+0}' "$log") != 1 ]]; then
+      fail "expected one PASS verdict for $row in indexed batch $batch"
+      return 1
+    fi
+  done
+}
+
+
 stage() { # name prerequisite... -- function
   local name=$1; shift
   local prerequisites=()
@@ -1170,6 +1192,9 @@ stage() { # name prerequisite... -- function
   set +e
   ( set -Eeuo pipefail; source "$VARS"; "$@" ) 2>&1 | tee "$WORK/stage-$name.log"
   local rc=${PIPESTATUS[0]}
+  if [[ $rc == 0 && "$name" == seam_stages && "$NODE_BOOT_WORLD" == 1 ]]; then
+    assert_selected_row_verdicts "$WORK/stage-$name.log" || rc=1
+  fi
   stop_runtime_diagnostics
   pg_observability_dump "$name" "$rc"
   set -e
