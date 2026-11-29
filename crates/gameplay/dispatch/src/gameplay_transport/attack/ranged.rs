@@ -243,6 +243,7 @@ pub(super) struct RangedLoadout {
     pub(super) equipment: EquipmentSnapshot,
     pub(super) weapon: EquippedItem,
     pub(super) projectile: Option<EquippedItem>,
+    pub(super) ammunition_selection_level: Option<u32>,
     ammunition_minimum_level: Option<u16>,
     pub(super) range: u8,
     consumption: Consumption,
@@ -433,6 +434,11 @@ pub(super) fn loadout(
                 equipment: equipment.clone(),
                 weapon: weapon.clone(),
                 projectile,
+                ammunition_selection_level: matches!(
+                    profile,
+                    ProjectV2RangedWeapon::Distance { .. }
+                )
+                .then_some(level),
                 ammunition_minimum_level,
                 range,
                 consumption: match profile {

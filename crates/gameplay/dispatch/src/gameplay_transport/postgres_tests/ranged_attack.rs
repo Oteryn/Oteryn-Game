@@ -131,7 +131,7 @@ fn ammunition_minimum_level_is_enforced() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("ammunition-minimum-level", || {
         for (level, spent) in [(149, None), (150, Some(71))] {
             ranged_scenario(
-                3350, 3, true, 100, false, false, None, (35901, false), Some((level, spent)),
+                3350, 3, true, 100, false, false, None, (35901, false), Some(AmmunitionCheck::Spend(level, spent)),
             )?;
         }
         Ok(())
@@ -142,7 +142,7 @@ fn ammunition_minimum_level_is_enforced() -> TestResult {
 fn ammunition_without_level_requirement_fires() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("ammunition-without-level", || {
         ranged_scenario(
-            3350, 3, true, 100, false, false, None, (3447, false), Some((149, Some(71))),
+            3350, 3, true, 100, false, false, None, (3447, false), Some(AmmunitionCheck::Spend(149, Some(71))),
         )
     })
 }
@@ -151,7 +151,7 @@ fn ammunition_without_level_requirement_fires() -> TestResult {
 fn ammunition_level_skips_diamond_arrow_for_shield_quiver_arrow() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("ammunition-next-quiver", || {
         ranged_scenario(
-            3350, 3, true, 100, false, false, Some(10), (35901, false), Some((149, Some(76))),
+            3350, 3, true, 100, false, false, Some(10), (35901, false), Some(AmmunitionCheck::Spend(149, Some(76))),
         )
     })
 }
@@ -160,9 +160,34 @@ fn ammunition_level_skips_diamond_arrow_for_shield_quiver_arrow() -> TestResult 
 fn ammunition_level_skips_spectral_bolt_for_legacy_slot_bolt() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("ammunition-legacy-slot", || {
         ranged_scenario(
-            3349, 3, true, 100, false, false, Some(6), (35902, false), Some((149, Some(73))),
+            3349, 3, true, 100, false, false, Some(6), (35902, false), Some(AmmunitionCheck::Spend(149, Some(73))),
         )
     })
+}
+
+#[test]
+fn ranged_refresh_discards_ammunition_selected_before_level_up() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("ranged-level-change", || {
+        ranged_scenario(
+            3350, 3, true, 100, false, false, Some(10), (35901, false), Some(AmmunitionCheck::LevelUp),
+        )
+    })
+}
+
+#[test]
+fn ranged_refresh_leaves_positions_available_while_spell_state_is_busy() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("ranged-refresh-contention", || {
+        ranged_scenario(
+            3350, 3, true, 100, false, false, None, (3447, false), Some(AmmunitionCheck::BusySpellState),
+        )
+    })
+}
+
+#[derive(Clone, Copy)]
+enum AmmunitionCheck {
+    Spend(u32, Option<u8>),
+    LevelUp,
+    BusySpellState,
 }
 
 #[test]
@@ -201,16 +226,17 @@ fn ranged_scenario(
     reconcile: bool,
     quiver_slot: Option<i16>,
     (projectile, black): (u32, bool),
-    ammunition_check: Option<(u32, Option<u8>)>,
+    ammunition_check: Option<AmmunitionCheck>,
 ) -> TestResult {
     // The crossbow fixture puts its ordinary bolt in the legacy Extra slot.
     let legacy_bolt = weapon == 3349 && quiver_slot == Some(6);
     let scripted = matches!(projectile, 3448 | 3449 | 35901);
-    let level = ammunition_check.map(|(level, _)| level).unwrap_or(if scripted {
-        150
-    } else {
-        crate::gameplay_transport::actor_spell::tests::FACTS.level
-    });
+    let level = match ammunition_check {
+        Some(AmmunitionCheck::Spend(level, _)) => level,
+        Some(AmmunitionCheck::LevelUp | AmmunitionCheck::BusySpellState) => 149,
+        None if scripted => 150,
+        None => crate::gameplay_transport::actor_spell::tests::FACTS.level,
+    };
     let starter_element = match weapon {
         21348 => Some(("fire", ProjectV2RangedElement::Fire)),
         21350 => Some(("ice", ProjectV2RangedElement::Ice)),
@@ -740,18 +766,54 @@ fn ranged_scenario(
                 "direct quiver entries"
             );
         }
-        if let Some((_, spent)) = ammunition_check {
-            owner.refresh_attack_weapon(actor, session).await;
-            owner.drain_auto_attacks().await;
+        if let Some(check) = ammunition_check {
+            let now = owner.owner_now();
+            let spent = match check {
+                AmmunitionCheck::Spend(_, spent) => spent,
+                AmmunitionCheck::LevelUp => {
+                    owner.refresh_attack_weapon_at(actor, session, now).await;
+                    {
+                        let runtime = owner.runtime.lock().await;
+                        let mut states = owner.states.spell_states.lock().await;
+                        let state = states.get_mut(&runtime, actor, session).ok_or("player")?;
+                        // Model delayed live publication after the equipment read.
+                        *state = state
+                            .after_level_up(crate::spell::cast::CharacterCastFacts {
+                                level: 150,
+                                ..state.character_facts()
+                            })
+                            .ok_or("publish level-up")?;
+                    }
+                    owner.drain_auto_attacks_at(now).await;
+                    assert_eq!(
+                        ammunition_quantity(&harness, 76).await?,
+                        i64::from(initial_ammo),
+                        "a swing at level 150 must not spend the cached fallback"
+                    );
+                    Some(71)
+                }
+                AmmunitionCheck::BusySpellState => {
+                    use std::task::Poll;
+
+                    let _states = owner.states.spell_states.lock().await;
+                    let mut refresh = std::pin::pin!(owner.refresh_attack_weapon(actor, session));
+                    tokio::time::timeout(PASS, std::future::poll_fn(|cx| {
+                        let refreshed = refresh.as_mut().poll(cx);
+                        let mut position = std::pin::pin!(owner.observe_actor_position(actor));
+                        assert!(
+                            matches!(position.as_mut().poll(cx), Poll::Ready(Some(_))),
+                            "a weapon refresh must leave position reads available"
+                        );
+                        refreshed
+                    })).await?;
+                    Some(71)
+                }
+            };
+            owner.refresh_attack_weapon_at(actor, session, now).await;
+            owner.drain_auto_attacks_at(now).await;
             for seed in std::iter::once(71).chain(spent.filter(|&seed| seed != 71)) {
-                let quantity: i64 = sqlx::query_scalar(
-                    "SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
-                )
-                .bind(id(seed).as_slice())
-                .fetch_one(&harness.pool)
-                .await?;
                 assert_eq!(
-                    quantity,
+                    ammunition_quantity(&harness, seed).await?,
                     i64::from(initial_ammo) - i64::from(spent == Some(seed)),
                     "ammunition {projectile} at level {level}: remaining quantity for stack {seed}"
                 );
@@ -1046,4 +1108,13 @@ fn ranged_scenario(
         drop(seal);
         harness.cleanup().await
     })
+}
+
+async fn ammunition_quantity(harness: &Harness, seed: u8) -> TestResult<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
+    )
+    .bind(id(seed).as_slice())
+    .fetch_one(&harness.pool)
+    .await?)
 }

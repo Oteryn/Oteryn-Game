@@ -2269,17 +2269,18 @@ pub(super) fn select_swing(
     }
     // ATTACK-2: a swing waits for a swing weapon read under this pin within one attack
     // interval; the attacker's own connection refreshes it (`refresh_attack_weapon`).
+    let mut character_facts = player.character_facts();
     let weapon = entry
         .weapon
         .as_ref()
         .filter(|facts| {
             facts.content_digest == digest
+                && facts.matches_level(character_facts.level)
                 && now
                     .elapsed_since(facts.read_at)
                     .is_ok_and(|age| age <= constants.attack_interval_micros())
         })
         .cloned()?;
-    let mut character_facts = player.character_facts();
     character_facts.magic_level = player.owned_effective_magic_level(now.get()).ok()?;
     // MELEE-SKILL-1: the swing reads the attacker's live skill of the swung weapon (fist for
     // fists) and live shielding, before the swing is taken, so an unresolved skill takes none.

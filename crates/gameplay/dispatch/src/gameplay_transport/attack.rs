@@ -194,6 +194,15 @@ struct WeaponFacts {
     read_at: SemanticTimeMicros,
 }
 
+impl WeaponFacts {
+    fn matches_level(&self, level: u32) -> bool {
+        self.ranged
+            .as_ref()
+            .and_then(|ranged| ranged.ammunition_selection_level)
+            .is_none_or(|selected| selected == level)
+    }
+}
+
 /// The swing weapon of equipped hands, resolved by the pure Combat Rules owner.
 pub fn swing_weapon(content: &NativeGameplayState, items: &[EquippedItem]) -> Option<SwingWeapon> {
     oteryn_gameplay_combat_rules::resolution::swing_weapon(content, |slot| {
@@ -533,20 +542,21 @@ impl ChannelAttackStates {
             .retain(|(creature, _)| runtime.contains_live_creature(*creature));
     }
 
-    /// The equipment epoch of `actor` when it holds a target whose swing weapon is missing,
-    /// read under another digest or older than [`WEAPON_REFRESH_MICROS`]; `None` when no read
-    /// is due.
+    /// The equipment epoch of `actor` when it holds a target and its swing weapon needs a read.
+    /// A read is due after a content change, a level change affecting ammunition, or expiry.
     fn weapon_read_due(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
         digest: &[u8; 32],
+        level: u32,
         now: SemanticTimeMicros,
     ) -> Option<u64> {
         let entry = &self.entries[self.index(actor, session)?];
         entry.state.target()?;
         let fresh = entry.weapon.as_ref().is_some_and(|facts| {
             &facts.content_digest == digest
+                && facts.matches_level(level)
                 && now
                     .elapsed_since(facts.read_at)
                     .is_ok_and(|age| age < WEAPON_REFRESH_MICROS)
@@ -1320,19 +1330,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return;
         };
         let requested_at = now.unwrap_or_else(|| self.owner_now());
-        let digest = self
-            .runtime
-            .lock()
-            .await
-            .content_pin()
-            .server_artifact_digest();
-        let Some(epoch) =
-            self.states
-                .attack
-                .lock()
-                .await
-                .weapon_read_due(actor, session, &digest, requested_at)
-        else {
+        let (digest, level) = {
+            let runtime = self.runtime.lock().await;
+            // Defer the refresh while spell state is busy so other runtime readers can proceed.
+            let Ok(states) = self.states.spell_states.try_lock() else {
+                return;
+            };
+            let Some(state) = states.get(&runtime, actor, session) else {
+                return;
+            };
+            (
+                runtime.content_pin().server_artifact_digest(),
+                state.character_facts().level,
+            )
+        };
+        let Some(epoch) = self.states.attack.lock().await.weapon_read_due(
+            actor,
+            session,
+            &digest,
+            level,
+            requested_at,
+        ) else {
             return;
         };
         let Some(equipment) = super::equipment_move::read_current_equipment(self, session).await
@@ -1379,14 +1397,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             entries
         } else {
             Vec::new()
-        };
-        let level = {
-            let runtime = self.runtime.lock().await;
-            let states = self.states.spell_states.lock().await;
-            let Some(state) = states.get(&runtime, actor, session) else {
-                return;
-            };
-            state.character_facts().level
         };
         let Some(ranged) = ranged::loadout(content, &equipment, &quiver_entries, level) else {
             return;
