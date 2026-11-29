@@ -269,6 +269,8 @@ include!("full_row_g15_mount.rs");
 include!("full_row_g16_mount.rs");
 include!("full_row_g17_mount.rs");
 include!("full_row_g18_mount.rs");
+#[path = "harness_support.rs"]
+mod harness_support;
 include!("full_row_g19_mount.rs");
 include!("full_row_g20_mount.rs");
 include!("full_row_g21_mount.rs");
