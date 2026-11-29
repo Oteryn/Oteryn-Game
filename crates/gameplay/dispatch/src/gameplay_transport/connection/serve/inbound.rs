@@ -3,6 +3,66 @@
 use super::*;
 
 use super::poll::Next;
+use oteryn_protocol_oteryn::{read_varint, skip_field};
+use std::{fmt::Write, io};
+use tokio_rustls::rustls;
+
+fn frame_read_error_event(frames: &FrameReader, error: &io::Error) -> String {
+    let (bytes_read, body) = frames.partial_frame();
+    let tls = error
+        .get_ref()
+        .and_then(|source| source.downcast_ref::<rustls::Error>());
+    let (kind, closed_by) = match (error.kind(), tls) {
+        (_, Some(rustls::Error::AlertReceived(_))) => ("tls_alert", "peer_tls_alert"),
+        (_, Some(_)) => ("decode", "local_refusal"),
+        (io::ErrorKind::UnexpectedEof, _) => ("eof", "peer_eof"),
+        (io::ErrorKind::ConnectionReset, _) => ("reset", "peer_reset"),
+        // A full prefix without a body means the reader refused the frame length.
+        (io::ErrorKind::InvalidData, _) if bytes_read == 4 && body.is_none() => {
+            ("length_limit", "local_refusal")
+        }
+        _ => ("unknown", "unknown"),
+    };
+    frame_error_event(kind, closed_by, bytes_read, body)
+}
+
+fn frame_decode_error_event(body: &[u8], error: FoundationProtocolError) -> String {
+    let kind = match error {
+        FoundationProtocolError::UnknownMessageType => "unknown_frame_type",
+        FoundationProtocolError::BootstrapLimitExceeded
+        | FoundationProtocolError::PayloadLimitExceeded
+        | FoundationProtocolError::SnapshotLimitExceeded => "length_limit",
+        _ => "decode",
+    };
+    frame_error_event(kind, "local_refusal", 4 + body.len(), Some(body))
+}
+
+fn frame_error_event(
+    kind: &str,
+    closed_by: &str,
+    bytes_read: usize,
+    body: Option<&[u8]>,
+) -> String {
+    let mut event =
+        format!("event=frame_error kind={kind} closed_by={closed_by} bytes_read={bytes_read}");
+    if let Some(frame_type) = body.and_then(frame_type) {
+        let _ = write!(event, " frame_type={frame_type}");
+    }
+    event
+}
+
+// Read only the envelope's message_type field. The rest can be absent or truncated.
+fn frame_type(body: &[u8]) -> Option<u32> {
+    let mut cursor = 0;
+    while cursor < body.len() {
+        let key = read_varint(body, &mut cursor).ok()?;
+        if key == 8 {
+            return u32::try_from(read_varint(body, &mut cursor).ok()?).ok();
+        }
+        skip_field(body, &mut cursor, (key & 7) as u8).ok()?;
+    }
+    None
+}
 
 pub(super) struct Input {
     pub(super) frame: Vec<u8>,
@@ -54,7 +114,12 @@ where
         match command_session_matches(frame, session.admitted, session.require_session_binding) {
             Ok(false) => return Ok(None),
             Ok(true) => {}
-            Err(error) => return Err(close(stream, session.admitted, error).await),
+            Err(error) => {
+                if matches!(&next, Next::Frame(Ok(_))) {
+                    operator_event(&frame_decode_error_event(frame, error));
+                }
+                return Err(close(stream, session.admitted, error).await);
+            }
         }
     }
     let buffered_original = matches!(&next, Next::StepDue);
@@ -152,7 +217,8 @@ where
             }
         }
         Next::Frame(Ok(frame)) => (frame, false, tokio::time::Instant::now()),
-        Next::Frame(Err(_)) => {
+        Next::Frame(Err(error)) => {
+            operator_event(&frame_read_error_event(&session.frames, &error));
             return Err(ServeEnd::Disconnected);
         }
         Next::Probe => {
