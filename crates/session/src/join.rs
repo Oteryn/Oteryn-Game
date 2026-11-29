@@ -2,6 +2,7 @@
 use super::*;
 
 pub(super) struct JoinAcceptance {
+    pub(super) connection_trace: Option<[u8; 16]>,
     pub(super) game_session_id: GameSessionId,
     pub(super) world_id: [u8; 16],
     pub(super) activity_scope: Option<activity_scope::ActivityScopeSnapshot>,
@@ -179,6 +180,7 @@ impl<S: SessionStream> Session<S> {
         }
         Ok(Self {
             bulletin: None,
+            connection_trace: accepted_fields.connection_trace,
             stream,
             deadline,
             last_received: tokio::time::Instant::now(),

@@ -399,10 +399,11 @@
         "session",
         "command_id",
         "release_committed_ns",
-        "result_server_sequence"
+        "result_server_sequence",
+        "result_sampled_ns"
       ],
       "codes": [],
-      "note": "Disposable qualification trace. The monotonic timestamp records durable release confirmation. The server sequence identifies the encoded Accepted logout result."
+      "note": "Disposable qualification trace. The monotonic timestamps record durable release confirmation and the witness sample before the Accepted result is written. The server sequence identifies that result."
     },
     {
       "event": "qualification_step_moved",

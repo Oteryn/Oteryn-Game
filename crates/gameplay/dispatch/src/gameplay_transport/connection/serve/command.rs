@@ -154,8 +154,10 @@ where
     let mut input_permit = authority
         .enter_input(session.admitted.game_session_id)
         .await;
-    let guard_deferred =
-        input_permit.is_some() && !guards(authority, &mut session.admitted, command).await?;
+    let guard_deferred = input_permit.is_some()
+        && guards(authority, &mut session.admitted, command)
+            .await?
+            .is_some();
     if guard_deferred && !session.reconcile_original_bank {
         drop(input_permit.take());
     }
@@ -542,12 +544,26 @@ where
     )
 }
 
+pub(super) enum GuardDeferral {
+    HolderBusy,
+    Deadline,
+}
+
+impl GuardDeferral {
+    fn token(&self) -> &'static str {
+        match self {
+            Self::HolderBusy => "holder_busy",
+            Self::Deadline => "deadline",
+        }
+    }
+}
+
 /// Keep holder contention distinct from lost authority in both command loops.
 pub(super) async fn guards<A: FreshAdmissionAuthority>(
     authority: &A,
     admitted: &mut AdmittedSession,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
-) -> Result<bool, ServeEnd> {
+) -> Result<Option<GuardDeferral>, ServeEnd> {
     let generation = admitted.continuity.connection_generation;
     let logout = command.command_type == COMMAND_TYPE_LOGOUT_INTENT
         && admitted
@@ -572,7 +588,7 @@ async fn input_guards<A: FreshAdmissionAuthority>(
     authority: &A,
     admitted: &mut AdmittedSession,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
-) -> Result<bool, ServeEnd> {
+) -> Result<Option<GuardDeferral>, ServeEnd> {
     let house_input = match admitted.continuity.house_input_pending {
         Some(false) => Ok(()),
         pending => {
@@ -592,11 +608,11 @@ async fn input_guards<A: FreshAdmissionAuthority>(
             .map(|error| ("activity_transfer_input", error)),
     };
     let Some((guard, error)) = failure else {
-        return Ok(true);
+        return Ok(None);
     };
     let kind = match error {
-        crate::durability::DurabilityError::RootUnavailable => "holder_busy",
-        crate::durability::DurabilityError::RootPassDeadlineExceeded => "deadline",
+        crate::durability::DurabilityError::RootUnavailable => GuardDeferral::HolderBusy,
+        crate::durability::DurabilityError::RootPassDeadlineExceeded => GuardDeferral::Deadline,
         _ => {
             operator_event(&format!(
                 "event=command_guard_failed guard={guard} command_type={} command_id={}",
@@ -606,8 +622,10 @@ async fn input_guards<A: FreshAdmissionAuthority>(
         }
     };
     operator_event(&format!(
-        "event=command_guard_deferred guard={guard} kind={kind} command_type={} command_id={}",
-        command.command_type, command.command_id,
+        "event=command_guard_deferred guard={guard} kind={} command_type={} command_id={}",
+        kind.token(),
+        command.command_type,
+        command.command_id,
     ));
-    Ok(false)
+    Ok(Some(kind))
 }

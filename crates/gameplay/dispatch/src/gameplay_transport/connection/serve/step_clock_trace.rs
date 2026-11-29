@@ -87,8 +87,9 @@ pub(super) fn logout_released(
             *admitted.game_session_id.as_bytes(),
         );
         operator_event(&format!(
-            "event=qualification_logout_release session={id} command_id={command_id} release_committed_ns={} result_server_sequence={result_server_sequence}",
+            "event=qualification_logout_release session={id} command_id={command_id} release_committed_ns={} result_server_sequence={result_server_sequence} result_sampled_ns={}",
             timestamp(at),
+            timestamp(Instant::now()),
         ));
     }
 }

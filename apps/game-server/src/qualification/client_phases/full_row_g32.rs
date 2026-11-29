@@ -18,6 +18,7 @@ const COMMENT: &str = "G32 bug report: the depot chest closed by itself";
 const EARLIER_COMMENT: &str = "G32 earlier bug report: the map marker disappeared";
 const LEATHER_BOOTS: u32 = 3552;
 const ROPE: u32 = 3003;
+const SHOVEL: &str = "oteryn:item.tibia.i3457";
 const SHRINE_ITEM: u16 = 25_061;
 const SHRINE: TilePos = TilePos {
     x: 32369,
@@ -73,9 +74,8 @@ type Row = (i64, Json<Value>);
 async fn rows(clients: &SeamClients<'_>) -> TestResult<Vec<Row>> {
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let rows = sqlx::query_as(
-        "SELECT report_no, to_jsonb(report) FROM game_player_reports AS report WHERE reporter_character_id = encode($1, 'hex')::uuid ORDER BY report_no",
+        "SELECT report_no, to_jsonb(report) FROM game_player_reports AS report ORDER BY report_no",
     )
-    .bind(clients.characters[1].as_slice())
     .fetch_all(&mut database)
     .await?;
     database.close().await?;
@@ -106,11 +106,136 @@ fn request(category: u8, map: (u16, u16, u8)) -> wire::PlayerReportRequest {
 }
 
 async fn logout(client: &mut oteryn_dev_client::DevClientSession) -> TestResult {
-    let (result, observed, _, _) = logout_once(client).await?;
-    if result != Some(LogoutResult::Accepted) {
-        return Err(format!("step=logout observed={observed}").into());
+    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+    let trace = uuid_text(
+        &client
+            .session_mut()
+            .connection_trace()
+            .ok_or("step=logout missing-wire-trace")?,
+    );
+    // One wire command. Server-side fence recovery must complete within this command.
+    let outcome =
+        client.session_mut().logout().await.map_err(|error| {
+            format!("step=logout trace={trace} cause=transport observed={error}")
+        })?;
+    evidence(&format!(
+        "g32_logout_wire trace={trace} session={session} outcome={outcome:?}"
+    ));
+    let log = std::fs::read_to_string(required("NODE_BOOT_STEP_CLOCK_LOG")?)?;
+    let command = outcome.command_id.to_string();
+    let records: Vec<_> = log
+        .lines()
+        .filter(|line| {
+            log_field(line, "trace") == Some(trace.as_str())
+                && log_field(line, "command_id") == Some(command.as_str())
+                && matches!(
+                    log_field(line, "event"),
+                    Some(
+                        "qualification_logout_release"
+                            | "logout_fence_recovered"
+                            | "logout_fence_exhausted"
+                            | "holder_checkout_retry"
+                    )
+                )
+        })
+        .collect();
+    for line in &records {
+        evidence(&format!("g32_logout_server {line}"));
     }
-    Ok(())
+    if outcome.status != CommandStatus::Accepted || outcome.result != Some(LogoutResult::Accepted) {
+        for line in log.lines().filter(|line| {
+            log_field(line, "trace") == Some(trace.as_str())
+                && matches!(
+                    log_field(line, "event"),
+                    Some("logout_busy" | "logout_unknown" | "command_guard_deferred")
+                )
+        }) {
+            evidence(&format!("g32_logout_server {line}"));
+        }
+        let code = match outcome.result {
+            Some(LogoutResult::Busy) => 3,
+            Some(LogoutResult::InFight { .. }) => 2,
+            _ => 0,
+        };
+        return Err(verdict::HarnessError::boxed(
+            verdict::Cause::ServerRefused { code },
+            format!("step=logout trace={trace} session={session} observed={outcome:?}"),
+        ));
+    }
+    // Read and verify the emitted witness before returning to the caller. The witness's
+    // server-clock sample precedes the wire result, and the next connect_world can only
+    // start after this check. Neither wall-clock sync nor the admission wait proves release.
+    verify_logout_release(&records, &session, outcome.result_server_sequence).map_err(|error| {
+        format!(
+            "step=logout cause=release-witness trace={trace} command_id={} {error}",
+            outcome.command_id
+        )
+        .into()
+    })
+}
+
+fn log_field<'a>(line: &'a str, name: &str) -> Option<&'a str> {
+    line.split_ascii_whitespace()
+        .filter_map(|token| token.split_once('='))
+        .find_map(|(key, value)| (key == name).then_some(value))
+}
+
+fn verify_logout_release(records: &[&str], session: &str, expected_sequence: u64) -> TestResult {
+    let mut confirmed = false;
+    let mut checkout_pending = false;
+    for line in records {
+        let record = oteryn_error_codes::parse_line(line)
+            .map_err(|error| format!("invalid-server-record={error:?}"))?;
+        let field = |name| {
+            record
+                .fields
+                .iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value.as_str())
+        };
+        if record.module != "gameplay_transport" || confirmed {
+            return Err("duplicate or out-of-order logout record".into());
+        }
+        match record.event.as_str() {
+            "holder_checkout_retry" => checkout_pending = true,
+            "logout_fence_recovered"
+                if field("attempts")
+                    .and_then(|value| value.parse::<u64>().ok())
+                    .is_some_and(|attempts| attempts > 1) =>
+            {
+                checkout_pending = false
+            }
+            "qualification_logout_release" => {
+                if checkout_pending {
+                    return Err("logout holder retry has no recovery witness".into());
+                }
+                if field("session") != Some(session)
+                    || field("result_server_sequence").and_then(|value| value.parse().ok())
+                        != Some(expected_sequence)
+                {
+                    return Err(
+                        "logout witness does not match the accepted session and sequence".into(),
+                    );
+                }
+                let release = field("release_committed_ns")
+                    .ok_or("missing release clock")?
+                    .parse::<i128>()?;
+                let sampled = field("result_sampled_ns")
+                    .ok_or("missing result clock")?
+                    .parse::<i128>()?;
+                if release > sampled {
+                    return Err("durable release follows result sample".into());
+                }
+                confirmed = true;
+            }
+            _ => return Err(format!("unexpected logout fence record {}", record.event).into()),
+        }
+    }
+    if confirmed {
+        Ok(())
+    } else {
+        Err("missing qualification_logout_release".into())
+    }
 }
 
 async fn append_report(
@@ -181,6 +306,7 @@ async fn bug_leg(clients: &SeamClients<'_>) -> TestResult<()> {
     {
         return Err("step=admit observed=capability-76-not-selected".into());
     }
+    let global_baseline = global_report_totals(clients).await?;
     let before = rows(clients).await?;
     // Put a genuine report with a different comment in the predecessor snapshot.
     let earlier = wire::PlayerReportRequest {
@@ -209,6 +335,9 @@ async fn bug_leg(clients: &SeamClients<'_>) -> TestResult<()> {
     // The bounded wire codec can send an unknown category. The server's report owner
     // must decode the request and produce the semantic refusal.
     let global_before = global_report_totals(clients).await?;
+    if global_before.0 != global_baseline.0 + 2 {
+        return Err(format!("step=valid-reports expected=two-global-additions baseline={global_baseline:?} observed={global_before:?}").into());
+    }
     let refused = report(&mut client, &request(wire::MAX_BUG_CATEGORY + 1, (0, 0, 0))).await?;
     let global_after = global_report_totals(clients).await?;
     if refused
@@ -230,7 +359,10 @@ async fn bug_leg(clients: &SeamClients<'_>) -> TestResult<()> {
     logout(&mut client).await?;
     drop(client);
     let mut fresh = connect_world(clients, 0xdd).await?;
-    if fresh.join_snapshot().game_session_id == previous || rows(clients).await? != stored {
+    if fresh.join_snapshot().game_session_id == previous
+        || rows(clients).await? != stored
+        || global_report_totals(clients).await? != global_before
+    {
         return Err("step=fresh expected=new-admission-with-unchanged-queue".into());
     }
     logout(&mut fresh).await
@@ -404,6 +536,47 @@ async fn backpack(clients: &SeamClients<'_>) -> TestResult<Vec<BackpackStack>> {
         return Err("step=backpack missing-durable-main-backpack".into());
     }
     Ok(stacks)
+}
+
+async fn durable_inventory(clients: &SeamClients<'_>) -> TestResult<Json<Value>> {
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let snapshot = sqlx::query_scalar(
+        "WITH RECURSIVE custody(item_instance_id, world_id, kind, placement) AS (
+           SELECT item_instance_id, world_id, 'backpack', to_jsonb(s)
+           FROM game_item_container_slots s WHERE character_id = $1::uuid AND world_id = $2::uuid
+           UNION ALL
+           SELECT item_instance_id, world_id, 'backpack_entry', to_jsonb(e)
+           FROM game_item_container_entries e WHERE character_id = $1::uuid AND world_id = $2::uuid
+           UNION ALL
+           SELECT item_instance_id, world_id, 'equipment', to_jsonb(e)
+           FROM game_character_equipment_slots e WHERE character_id = $1::uuid AND world_id = $2::uuid
+           UNION ALL
+           SELECT item_instance_id, world_id, 'inbox', to_jsonb(e)
+           FROM game_item_character_inbox_locations e WHERE character_id = $1::uuid AND world_id = $2::uuid
+           UNION ALL
+           SELECT item_instance_id, world_id, 'depot', to_jsonb(e)
+           FROM game_item_character_depot_locations e WHERE character_id = $1::uuid AND world_id = $2::uuid
+           UNION ALL
+           SELECT n.item_instance_id, n.world_id, 'nested', to_jsonb(n)
+           FROM custody c JOIN game_item_nested_entries n
+             ON n.parent_item_instance_id = c.item_instance_id AND n.world_id = c.world_id
+         )
+         SELECT jsonb_build_object(
+           'items', COALESCE((
+             SELECT jsonb_agg(jsonb_build_array(c.kind, c.placement, to_jsonb(i),
+               COALESCE((SELECT jsonb_agg(to_jsonb(m) ORDER BY m.slot)
+                         FROM game_item_imbuements m WHERE m.item_instance_id = i.item_instance_id), '[]'))
+               ORDER BY i.item_instance_id, c.kind)
+             FROM custody c JOIN game_item_instances i USING (item_instance_id, world_id)), '[]'),
+           'stash', COALESCE((SELECT jsonb_agg(to_jsonb(s) ORDER BY definition_key, definition_revision)
+             FROM game_character_stash_balances s WHERE character_id = $1::uuid AND world_id = $2::uuid), '[]'))",
+    )
+    .bind(uuid_text(&clients.characters[1]))
+    .bind(uuid_text(&clients.world))
+    .fetch_one(&mut database)
+    .await?;
+    database.close().await?;
+    Ok(snapshot)
 }
 
 fn near_shrine(at: TilePos) -> bool {
@@ -582,8 +755,12 @@ async fn walk_to_shrine(
     client: &mut oteryn_dev_client::DevClientSession,
     world: &BundleWorld,
 ) -> TestResult<()> {
-    use oteryn_dev_client::native_session::STEP_RETRY_ATTEMPTS;
-
+    let trace = uuid_text(
+        &client
+            .session_mut()
+            .connection_trace()
+            .ok_or("step=walk missing-wire-trace")?,
+    );
     let start = tile(client.world_spatial().actor_position)?;
     let path =
         route(world, start, near_shrine).ok_or("step=shrine-route no-route-to-exact-shrine")?;
@@ -592,54 +769,53 @@ async fn walk_to_shrine(
         let from = tile(client.world_spatial().actor_position)?;
         let expected =
             destination(world, from, direction).ok_or("step=shrine-route missing-landing")?;
-        for attempt in 1..=STEP_RETRY_ATTEMPTS {
-            let before = harness_support::StepState {
-                position: client.world_spatial().actor_position,
-                sequence: client.last_server_sequence(),
-            };
-            let outcome = client.session_mut().step_observed(direction, |command_id, server_sequence, status, payload| {
-                evidence(&format!("g32_step_frame attempt={attempt} command_id={command_id} server_sequence={server_sequence} status={status:?} payload={payload:02x?}"));
-            }).await?;
-            let landed = tile(client.world_spatial().actor_position)?;
-            match (outcome.status, outcome.disposition) {
-                (CommandStatus::Accepted, StepDisposition::Moved)
-                    if landed == expected && outcome.world_spatial_delta.is_some() =>
-                {
-                    last_step = Some(outcome.command_id);
-                    break;
-                }
-                (CommandStatus::Rejected, StepDisposition::TooEarly)
-                    if attempt < STEP_RETRY_ATTEMPTS =>
-                {
-                    let after = harness_support::StepState {
-                        position: client.world_spatial().actor_position,
-                        sequence: client.last_server_sequence(),
-                    };
-                    let log = required("NODE_BOOT_STEP_CLOCK_LOG")?;
-                    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
-                    let clock = harness_support::RefusedStepClock::read(
-                        Path::new(&log),
-                        &session,
-                        last_step.ok_or("TooEarly arrived before a committed step")?,
-                        outcome.command_id,
-                    )?;
-                    harness_support::verify_too_early(
-                        before,
-                        after,
-                        outcome.result_server_sequence,
-                        clock,
-                    )?;
-                    tokio::time::sleep(Duration::from_millis(u64::from(outcome.step_wait_ms)))
-                        .await;
-                }
-                _ => {
-                    return Err(format!(
-                        "step=shrine-route from={from:?} expected={expected:?} observed={outcome:?}"
-                    )
-                    .into());
-                }
-            }
+        let before = harness_support::StepState {
+            position: client.world_spatial().actor_position,
+            sequence: client.last_server_sequence(),
+        };
+        let outcome = client.session_mut().step_observed(direction, |command_id, server_sequence, status, payload| {
+            evidence(&format!("g32_step_frame trace={trace} attempt=1 command_id={command_id} server_sequence={server_sequence} status={status:?} payload={payload:02x?}"));
+        }).await?;
+        if outcome.disposition == StepDisposition::TooEarly {
+            let observed = (|| -> TestResult {
+                let log = required("NODE_BOOT_STEP_CLOCK_LOG")?;
+                let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+                let clock = harness_support::RefusedStepClock::read(
+                    Path::new(&log),
+                    &session,
+                    last_step.ok_or("TooEarly arrived before a committed step")?,
+                    outcome.command_id,
+                )?;
+                let after = harness_support::StepState {
+                    position: client.world_spatial().actor_position,
+                    sequence: client.last_server_sequence(),
+                };
+                harness_support::verify_too_early(
+                    before,
+                    after,
+                    outcome.result_server_sequence,
+                    clock,
+                )
+            })();
+            // The wire permits TooEarly only when another step occupies the buffer.
+            // This loop awaits each result before sending the next step.
+            return Err(verdict::HarnessError::boxed(
+                verdict::Cause::ServerRefused {
+                    code: StepDisposition::TooEarly as u32,
+                },
+                format!(
+                    "step=shrine-route sole-step-refused trace={trace} observed={outcome:?} clock_check={observed:?}"
+                ),
+            ));
         }
+        if outcome.status != CommandStatus::Accepted
+            || outcome.disposition != StepDisposition::Moved
+            || tile(client.world_spatial().actor_position)? != expected
+            || outcome.world_spatial_delta.is_none()
+        {
+            return Err(format!("step=shrine-route trace={trace} from={from:?} expected={expected:?} observed={outcome:?}").into());
+        }
+        last_step = Some(outcome.command_id);
         verdict::Harness::global().progress("walk");
         client.take_events();
     }
@@ -679,13 +855,38 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
         )
         .into());
     }
+    let mut shovels = restored.iter().filter(|stack| stack.2 == SHOVEL);
+    if shovels.next().is_none_or(|stack| stack.4 != 1) || shovels.next().is_some() {
+        return Err("step=shrine-relog missing-single-starter-shovel".into());
+    }
+    let pre_quote = durable_inventory(clients).await?;
+    let wire_before = fresh
+        .inventory()
+        .cloned()
+        .ok_or("step=shrine-relog missing-inventory")?;
+    fresh.take_events();
     if use_shrine(&mut fresh, world, shrine, boots, rope).await? != first {
         return Err("step=shrine-relog quote-changed".into());
     }
+    let post_quote = durable_inventory(clients).await?;
     require_boot_instance(clients, &instance).await?;
     logout(&mut fresh).await?;
+    // The quote is read-only. Observe through the terminal result so a trailing
+    // inventory update cannot hide behind the quote's command result.
+    let inventory_deltas = fresh
+        .take_events()
+        .iter()
+        .filter(|event| matches!(event, oteryn_dev_client::SessionEvent::Inventory(_)))
+        .count();
+    if post_quote != pre_quote
+        || durable_inventory(clients).await? != pre_quote
+        || inventory_deltas != 0
+        || fresh.inventory() != Some(&wire_before)
+    {
+        return Err(format!("step=shrine-relog read-only-quote-changed-inventory inventory_deltas={inventory_deltas}").into());
+    }
     Ok(format!(
-        "bug-report=durable-invalid=Invalid-global-count-and-max=unchanged-map=32369,32241,6 shrine=32369,32241,-6 shrine-id={SHRINE_ITEM} uses=2 rope=NotAllowed boots-instance={instance} backpack-stacks={} offers=Swiftness,Vibrancy fees=7500,60000,250000 success=100,100,100,100,100,100 quotes=2 relog=verified",
+        "bug-report=durable-global-valid-additions=2-invalid=Invalid-global-count-and-max=unchanged-map=32369,32241,6 shrine=32369,32241,-6 shrine-id={SHRINE_ITEM} uses=2 rope=NotAllowed boots-instance={instance} backpack-stacks={} offers=Swiftness,Vibrancy fees=7500,60000,250000 success=100,100,100,100,100,100 quotes=2 relog=verified logout-witnesses=4 post-quote-custody=unchanged inventory-deltas={inventory_deltas}",
         before.len() - 1,
     ))
 }
@@ -704,5 +905,24 @@ mod tests {
             Err(wire::PlayerReportCode::Invalid)
         );
         assert_eq!(token("a  b"), "a-b");
+    }
+
+    #[test]
+    fn logout_requires_the_accepted_sequence_after_durable_release() -> TestResult {
+        let retry = "oteryn-game-server ts=1 level=warn module=gameplay_transport event=holder_checkout_retry command_id=4 attempt=1";
+        let recovered = "oteryn-game-server ts=1 level=warn module=gameplay_transport event=logout_fence_recovered command_id=4 attempts=2";
+        let released = "oteryn-game-server ts=1 level=warn module=gameplay_transport event=qualification_logout_release session=session-1 command_id=4 release_committed_ns=10 result_server_sequence=7 result_sampled_ns=11";
+        verify_logout_release(&[recovered, released], "session-1", 7)?;
+        verify_logout_release(&[retry, recovered, released], "session-1", 7)?;
+        verify_logout_release(&[released], "session-1", 7)?;
+        assert!(verify_logout_release(&[retry, released], "session-1", 7).is_err());
+        assert!(verify_logout_release(&[recovered], "session-1", 7).is_err());
+        assert!(verify_logout_release(&[released, recovered], "session-1", 7).is_err());
+        assert!(verify_logout_release(&[released, released], "session-1", 7).is_err());
+        assert!(verify_logout_release(&[released], "session-2", 7).is_err());
+        assert!(verify_logout_release(&[released], "session-1", 8).is_err());
+        let late = released.replace("release_committed_ns=10", "release_committed_ns=12");
+        assert!(verify_logout_release(&[&late], "session-1", 7).is_err());
+        Ok(())
     }
 }

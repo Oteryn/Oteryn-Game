@@ -369,6 +369,7 @@ pub struct GatedDelta {
 #[derive(Debug)]
 pub struct Session<S> {
     bulletin: Option<String>,
+    connection_trace: Option<[u8; 16]>,
     stream: S,
     deadline: Duration,
     last_received: tokio::time::Instant,
