@@ -27,6 +27,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     let Ok(intent) = decode_browse_field_intent(command.payload) else {
         return Some(Dispatch::Unregistered);
     };
+    let before = views.containers();
     let decided = match views.plan_browse(intent) {
         ContainerPlan::Decided(outcome, delta) => Ok((outcome, delta)),
         ContainerPlan::Observe(pending) => {
@@ -36,5 +37,8 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     };
     admitted.continuity.item_view = view.continuity();
     let (outcome, delta) = decided.ok()?;
+    if delta.is_some() {
+        super::container_view::notify_removed_sources(authority, *admitted, before, views)?;
+    }
     Some(Dispatch::ContainerView(outcome, delta))
 }

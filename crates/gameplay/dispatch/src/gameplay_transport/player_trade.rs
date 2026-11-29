@@ -255,16 +255,22 @@ impl Book {
         self.records.insert(record.sessions[0], record.clone());
         Some(())
     }
+    fn is_current(&self, record: &Record) -> bool {
+        self.records.get(&record.sessions[0]).is_some_and(|current| {
+            current.sessions == record.sessions && current.commands[0] == record.commands[0]
+        })
+    }
+    fn update(&mut self, record: &Record) -> Option<bool> {
+        // A source close can retire the record while counter-offer or accept awaits I/O.
+        if !self.is_current(record) {
+            return Some(false);
+        }
+        self.publish(record)?;
+        Some(true)
+    }
     fn close(&mut self, record: &Record, result: ResultCode) -> Option<()> {
-        // A disconnect may close a copied record while its observation awaits I/O.
-        // The first closure wins; an old snapshot also cannot close a successor trade.
-        if !self
-            .records
-            .get(&record.sessions[0])
-            .is_some_and(|current| {
-                current.sessions == record.sessions && current.commands[0] == record.commands[0]
-            })
-        {
+        // The first closure wins even if another observer copied the record before I/O.
+        if !self.is_current(record) {
             return Some(());
         }
         #[cfg(test)]

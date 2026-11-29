@@ -914,37 +914,86 @@ async fn scenario(
                 .phase,
             1
         );
+        let move_selection = item_view::ItemMoveSelection {
+            equip_drop: contents,
+            container_tree: contents,
+            world_interaction: false,
+            manual_sort: false,
+        };
+        for (source, destination) in [
+            (u64::MAX, item_view::ItemMoveDestination::MainBackpack),
+            (handle_a, item_view::ItemMoveDestination::Container(
+                std::num::NonZeroU64::MAX, None,
+            )),
+        ].into_iter().take(1 + usize::from(contents)) {
+            let payload = item_view::encode_item_move_intent_for(
+                &item_view::ItemMoveIntent {
+                    source: std::num::NonZeroU64::new(source).ok_or("move source")?,
+                    destination,
+                },
+                move_selection,
+            ).map_err(debug)?;
+            let result = a.command(9, &payload).await?;
+            assert_eq!(
+                item_view::decode_item_move_result(&result).map_err(debug)?,
+                item_view::ItemMoveOutcome::Stale,
+            );
+            assert!(owner.states.player_trades.open(admitted[0].game_session_id),
+                "invalid move must preserve the offer");
+        }
         let payload = item_view::encode_item_move_intent(&item_view::ItemMoveIntent {
             source: std::num::NonZeroU64::new(handle_a).ok_or("handle")?,
             destination: item_view::ItemMoveDestination::MainBackpack,
         })
         .map_err(debug)?;
         let move_result = a.command(9, &payload).await?;
-        assert_ne!(
+        assert_eq!(
             item_view::decode_item_move_result(&move_result).map_err(debug)?,
             item_view::ItemMoveOutcome::Moved
         );
+        assert!(!owner.states.player_trades.open(admitted[0].game_session_id));
         assert_eq!(a.trade(offer_a).await?, ResultCode::Offered.payload());
         if contents {
             let bag = std::num::NonZeroU64::new(handle_a).ok_or("offered bag")?;
+            let equip = item_view::encode_item_move_intent_for(
+                &item_view::ItemMoveIntent {
+                    source: bag,
+                    destination: item_view::ItemMoveDestination::Equipment(item_view::EquipmentSlot::Head),
+                },
+                move_selection,
+            ).map_err(debug)?;
+            let result = a.command(9, &equip).await?;
+            assert_eq!(
+                item_view::decode_item_move_result_for(&result, move_selection).map_err(debug)?,
+                item_view::ItemMoveOutcome::SlotMismatch,
+            );
+            assert!(owner.states.player_trades.open(admitted[0].game_session_id));
             let (offered_view, nested) = a.open_container(bag).await?;
             let (_, leaf) = a.open_container(nested).await?;
-            let mut payload = item_view::encode_item_move_intent(&item_view::ItemMoveIntent {
-                source: leaf,
-                destination: item_view::ItemMoveDestination::MainBackpack,
-            }).map_err(debug)?;
+            let mut payload = item_view::encode_item_move_intent_for(
+                &item_view::ItemMoveIntent {
+                    source: leaf,
+                    destination: item_view::ItemMoveDestination::Container(bag, None),
+                },
+                move_selection,
+            ).map_err(debug)?;
             // Command 9 field 6: split one unit from the offered bag's nested stack.
             payload.extend([0x30, 1]);
             let result = a.command(9, &payload).await?;
-            assert_eq!(item_view::decode_item_move_result(&result).map_err(debug)?, item_view::ItemMoveOutcome::Rejected);
+            assert_eq!(item_view::decode_item_move_result(&result).map_err(debug)?, item_view::ItemMoveOutcome::Moved);
+            assert!(!owner.states.player_trades.open(admitted[0].game_session_id));
             let quantity: i64 = sqlx::query_scalar("SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid")
                 .bind(id(153).as_slice()).fetch_one(&h.pool).await?;
-            assert_eq!(quantity, 3, "offered descendant stack cannot be split");
+            assert_eq!(quantity, 2, "moving a split withdraws the offered subtree");
             assert_eq!(a.trade(offer_a).await?, ResultCode::Offered.payload());
             let backpack = a.last_inventory.as_ref().and_then(|inventory| inventory.main_backpack)
                 .ok_or("trade source backpack")?.handle;
             let (source_view, _) = a.open_container(backpack).await?;
-            a.close_container(offered_view).await?;
+            // Model a visibility observation holding the runtime while awaiting storage.
+            let runtime_guard = runtime.lock().await;
+            tokio::time::timeout(std::time::Duration::from_secs(1), a.close_container(offered_view))
+                .await.map_err(|_| "unrelated close waited for the channel runtime")??;
+            drop(runtime_guard);
             let (_, open, _) = owner.trade_observation(admitted[0].game_session_id)
                 .await.ok_or("trade after closing the offered bag's view")?;
             assert_eq!(open.phase, 1);
@@ -1210,10 +1259,14 @@ async fn read_priority_case(
         .await?,
         ResultCode::Offered,
     );
-    let (_, state, _) = owner
-        .trade_observation(admitted[0].game_session_id)
-        .await
-        .ok_or("ready trade")?;
+    let mut observation = std::pin::pin!(owner.trade_observation(admitted[0].game_session_id));
+    let first = std::future::poll_fn(|cx| {
+        std::task::Poll::Ready(std::future::Future::poll(observation.as_mut(), cx))
+    })
+    .await;
+    assert!(first.is_pending(), "observation must reach its database read");
+    assert!(owner.runtime.try_lock().is_ok(), "database read held the channel runtime");
+    let (_, state, _) = observation.await.ok_or("ready trade")?;
     assert_eq!(state.phase, 2);
     let trade_id = state.trade_id.ok_or("trade id")?;
     assert_eq!(
@@ -1536,7 +1589,19 @@ impl Peer {
             .map_err(debug)?;
         let reply = self.command(tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT, &payload).await?;
         assert_eq!(tree::decode_container_view_result(&reply).map_err(debug)?, tree::ContainerViewOutcome::Closed);
-        Ok(())
+        loop {
+            let frame = self.read().await?;
+            let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+            if envelope.message_type() == MessageType::StateDelta {
+                let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
+                if delta.domain_id == tree::STATE_DOMAIN_CONTAINER_VIEWS {
+                    let views = tree::decode_container_views(delta.payload).map_err(debug)?;
+                    assert!(views.views.iter().all(|view| view.view_id != view_id));
+                    return Ok(());
+                }
+            }
+            self.capture(&frame)?;
+        }
     }
 
     async fn trade(&mut self, intent: Intent) -> TestResult<Vec<u8>> {

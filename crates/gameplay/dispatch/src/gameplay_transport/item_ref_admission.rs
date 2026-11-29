@@ -327,11 +327,8 @@ pub(super) async fn take_corpse_entry(
             crate::durability::DurabilityError::Unavailable,
         )));
     };
-    if !admission
-        .states
-        .player_trades
-        .physical(command.game_session_id, None)
-    {
+    let trades = &admission.states.player_trades;
+    if trades.transitioning(command.game_session_id) {
         return Err(rejected());
     }
     let (corpse, entry_id, native) = {
@@ -393,7 +390,7 @@ pub(super) async fn take_corpse_entry(
             &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
         )
         .await?;
-    Ok(admission
+    let outcome = admission
         .root
         .commit_item_transfer(
             &permit,
@@ -403,7 +400,11 @@ pub(super) async fn take_corpse_entry(
             &mut candidate,
             &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
         )
-        .await?)
+        .await?;
+    if matches!(outcome, ItemTransferOutcome::Committed(_)) {
+        trades.cancel(command.game_session_id);
+    }
+    Ok(outcome)
 }
 
 pub(super) async fn observe_character_inventory(

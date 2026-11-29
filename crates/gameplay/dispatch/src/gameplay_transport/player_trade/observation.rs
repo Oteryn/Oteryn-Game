@@ -64,13 +64,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         fences.try_into().map_err(|_| ResultCode::Rejected.into())
     }
 
-    pub(super) async fn trade_pair(
+    pub(super) async fn trade_pair_local(
         &self,
-        permit: &SpellLanePermit,
         runtime: &ChannelRuntimeV1,
         lives: &[Live; 2],
-        command: CommandRef,
-    ) -> Result<(), CheckError> {
+    ) -> Result<[crate::foundation::MovementLocalPosition; 2], CheckError> {
         let states = self.states.spell_states.lock().await;
         for live in lives {
             let facts = runtime
@@ -166,76 +164,116 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Err(ResultCode::Rejected.into());
             }
         }
-        let fences = self.trade_fences(lives).await?;
-        for fence in fences {
-            if fence.runtime_scope != runtime.binding().runtime_scope()
-                || fence.scope_ownership_generation != runtime.binding().scope_generation()
-            {
-                return Err(ResultCode::Stale.into());
-            }
-        }
-        let digest = runtime.content_pin().server_artifact_digest();
         pinned_index(runtime, self.active_generation).ok_or(ResultCode::Rejected)?;
+        Ok([a, b])
+    }
+
+    pub(super) fn prepare_trade_sight(
+        &self,
+        room: &crate::content::QualifiedNativeEntryRoom,
+        runtime: &ChannelRuntimeV1,
+        objects: &crate::world_runtime::LocalObjectRuntime,
+        [a, b]: [crate::foundation::MovementLocalPosition; 2],
+    ) -> Result<
+        Vec<(
+            crate::durability::native_world_read::PreparedProjectileTileRead,
+            bool,
+        )>,
+        CheckError,
+    > {
+        use crate::durability::native_world_read::PreparedProjectileTileRead;
+        let between = crate::spell::world_execution::source_sight_steps(a, b)
+            .map_err(|_| ResultCode::Rejected)?;
+        // The occupied endpoints still require a qualified tile read.
+        [(a, true), (b, true)]
+            .into_iter()
+            .chain(between)
+            .map(|(position, exempt)| {
+                let tile = PreparedProjectileTileRead::prepare(room, runtime, objects, position)
+                    .map_err(|_| CheckError::from(DurabilityError::Unavailable))?;
+                Ok((tile, exempt))
+            })
+            .collect()
+    }
+
+    pub(super) async fn trade_pair(
+        &self,
+        permit: &SpellLanePermit,
+        runtime: &ChannelRuntimeV1,
+        lives: &[Live; 2],
+        command: CommandRef,
+    ) -> Result<(), CheckError> {
+        let positions = self.trade_pair_local(runtime, lives).await?;
+        let fences = self.trade_fences(lives).await?;
+        self.check_trade_scope(runtime.binding(), fences)?;
         let room = self
             .rooms()
             .gate_attack_target()
             .ok_or(ResultCode::Rejected)?;
         let objects = self.door.lock().await;
-        let mut context = (self, permit, runtime, &*objects, room);
+        let tiles = self.prepare_trade_sight(room, runtime, &objects, positions)?;
+        let digest = runtime.content_pin().server_artifact_digest();
+        self.read_trade_sight(permit, room, &tiles, fences, command, digest)
+            .await
+    }
+
+    pub(super) fn check_trade_scope(
+        &self,
+        binding: ChannelRuntimeAssignmentBinding,
+        fences: [CurrentCharacterItemFence; 2],
+    ) -> Result<(), CheckError> {
+        if fences.iter().any(|fence| {
+            fence.runtime_scope != binding.runtime_scope()
+                || fence.scope_ownership_generation != binding.scope_generation()
+        }) {
+            return Err(ResultCode::Stale.into());
+        }
+        Ok(())
+    }
+
+    pub(super) async fn read_trade_sight(
+        &self,
+        permit: &SpellLanePermit,
+        room: &crate::content::QualifiedNativeEntryRoom,
+        tiles: &[(
+            crate::durability::native_world_read::PreparedProjectileTileRead,
+            bool,
+        )],
+        fences: [CurrentCharacterItemFence; 2],
+        command: CommandRef,
+        digest: [u8; 32],
+    ) -> Result<(), CheckError> {
+        let fence = fences
+            .into_iter()
+            .find(|fence| fence.game_session_id == command.game_session_id())
+            .ok_or(ResultCode::Stale)?;
+        let mut context = (self, permit, room, tiles);
         let sight = self
             .root
             .try_issue_semantic_pass()
             .map_err(CheckError::from)?
             .run_with_context(&mut context, move |holder, deadline, ctx| {
                 Box::pin(async move {
-                    let (owner, permit, runtime, objects, room) = ctx;
+                    let (owner, permit, room, tiles) = ctx;
                     let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
-                    let side =
-                        usize::from(command.game_session_id() == lives[1].admitted.game_session_id);
                     let authority = item_tx::assert_spell_item_authority_in_transaction(
                         &mut tx,
                         permit,
                         owner.root,
                         owner.character,
                         owner.holder,
-                        &fences[side],
+                        &fence,
                         command,
                         digest,
                     )
                     .await
                     .map_err(|_| DurabilityError::Unavailable)?;
-                    let from = crate::spell::chain::TilePosition {
-                        x: a.x,
-                        y: a.y,
-                        floor: a.floor,
-                    };
-                    let to = crate::spell::chain::TilePosition {
-                        x: b.x,
-                        y: b.y,
-                        floor: b.floor,
-                    };
-                    // Occupied endpoints still need a qualified current map read, including
-                    // the same-cell case whose endpoint-exclusive sight path is empty.
-                    for p in [from, to] {
-                        let flags = super::super::actor_spell::native_combat_cast::read_tile(
-                            &mut tx, &authority, room, runtime, objects, p,
-                        )
-                        .await
-                        .map_err(|_| DurabilityError::Unavailable)?;
-                        if !flags.present {
-                            return Ok(false);
-                        }
-                    }
-                    for (p, exempt) in
-                        super::super::actor_spell::native_combat_cast::sight_steps(from, to)
-                            .map_err(|_| DurabilityError::Unavailable)?
-                    {
-                        let flags = super::super::actor_spell::native_combat_cast::read_tile(
-                            &mut tx, &authority, room, runtime, objects, p,
-                        )
-                        .await
-                        .map_err(|_| DurabilityError::Unavailable)?;
-                        if !flags.present || (!exempt && flags.projectile) {
+                    for (tile, exempt) in *tiles {
+                        let blocked = tile
+                            .read(&mut tx, &authority, room)
+                            .await
+                            .map_err(|_| DurabilityError::Unavailable)?;
+                        if !blocked.is_some_and(|blocked| *exempt || !blocked) {
                             return Ok(false);
                         }
                     }

@@ -245,6 +245,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return Some(ResultCode::Rejected.into());
                 };
                 let mut book = self.states.player_trades.0.lock().ok()?;
+                if !book.is_current(&record) {
+                    return Some(ResultCode::Stale.into());
+                }
                 let live = book.live.get_mut(&admitted.game_session_id)?;
                 live.revision = live.revision.checked_add(1)?;
                 live.state.look = text;
@@ -386,6 +389,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .ok_or(ResultCode::NoBackpack)?;
             backpacks.push(Some(backpack));
         }
+        let updating = prior.is_some();
         let record = if let Some(mut old) = prior {
             self.trade_unchanged(&old, [fences[1], fences[0]]).await?;
             old.lifecycle
@@ -433,7 +437,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .0
             .lock()
             .map_err(|_| CheckError::Caused(CommandOutcome::rejected("book_poisoned")))?;
-        book.publish(&record).ok_or(ResultCode::Rejected)?;
+        if updating {
+            if !book.update(&record).ok_or(ResultCode::Rejected)? {
+                return Err(ResultCode::Stale.into());
+            }
+        } else {
+            book.publish(&record).ok_or(ResultCode::Rejected)?;
+        }
         Ok(ResultCode::Offered)
     }
 
@@ -550,7 +560,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Accept::First => {
                 // Installed only in CommandIngress::terminalize's mutation closure.
                 record.staged = Some((side, participant));
-                self.states.player_trades.0.lock().ok()?.publish(&record)?;
+                if !self.states.player_trades.0.lock().ok()?.update(&record)? {
+                    return Some(ResultCode::Stale.into());
+                }
                 Some(ResultCode::Accepted.into())
             }
             Accept::Repeated => Some(ResultCode::Accepted.into()),
@@ -584,7 +596,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 record.accepts[side] = Some(request.participants[1].clone());
                 record.request = Some(request.clone());
-                self.states.player_trades.0.lock().ok()?.publish(&record)?;
+                if !self.states.player_trades.0.lock().ok()?.update(&record)? {
+                    return Some(ResultCode::Stale.into());
+                }
                 // Freeze in the owner before the first storage await. Cancellation leaves
                 // both actor indexes and the identical request available to the lane resolver.
                 let native = self.active_generation?.native_gameplay()?;

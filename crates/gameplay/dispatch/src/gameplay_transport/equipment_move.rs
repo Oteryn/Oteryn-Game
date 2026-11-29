@@ -579,23 +579,22 @@ async fn move_equipment_inner(
     let Some(_permit) = permit else {
         return EquipmentMoveResult::Unknown;
     };
+    let trades = &admission.states.player_trades;
     let trade_ready = match &request {
-        MoveRequest::Hotkey { .. } => admission
-            .states
-            .player_trades
-            .physical_service(command.game_session_id),
-        MoveRequest::Exact(request) => {
+        MoveRequest::Hotkey { .. } => trades.physical_service(session),
+        MoveRequest::Exact(request) if hotkey => {
             let key = match request {
                 EquipmentMove::Equip { item, .. } | EquipmentMove::Unequip { item, .. } => item,
             };
-            admission.states.player_trades.physical(
-                command.game_session_id,
+            trades.physical(
+                session,
                 match key {
                     ItemKey::Instance(id) => Some(*id),
                     _ => None,
                 },
             )
         }
+        MoveRequest::Exact(_) => !trades.transitioning(session),
     };
     if !trade_ready {
         return refused(RejectionStage::EquipmentTrade);
@@ -713,6 +712,9 @@ async fn move_equipment_inner(
             }
         }
     };
+    if !hotkey && matches!(committed, Ok(Ok(_))) {
+        trades.cancel(session);
+    }
     // ATTACK-2: the swing weapon read before this move is no longer the equipment's, whatever
     // the outcome; the next swing waits for a fresh read.
     admission

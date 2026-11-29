@@ -107,3 +107,73 @@ pub async fn read_prepared_creature_tile_in_transaction(
         items,
     })
 }
+
+/// Qualified projectile-read inputs detached from the runtime and LocalObject locks.
+#[derive(PartialEq, Eq)]
+pub struct PreparedProjectileTileRead {
+    binding: oteryn_gameplay_entities::carrier::ChannelRuntimeAssignmentBinding,
+    position: MovementLocalPosition,
+    digest: [u8; 32],
+    target: SpellGroundTarget,
+}
+
+impl PreparedProjectileTileRead {
+    pub fn prepare<O: NativeWorldObjectRead + ?Sized>(
+        room: &crate::content::QualifiedNativeEntryRoom,
+        runtime: &ChannelRuntimeV1,
+        objects: &O,
+        position: MovementLocalPosition,
+    ) -> Result<Self, NativeWorldReadError<O::Error>> {
+        let owner = qualified_static_owner(room, runtime, objects)?;
+        if matches!(owner, WorldStaticOwnerBorrow::Entry(_)) && owner.blocks_movement(position) {
+            return Err(NativeWorldReadError::MissingDynamicProjectileFlags);
+        }
+        let target = SpellGroundTarget::for_native_tile_read(room, runtime, position)
+            .map_err(NativeWorldReadError::GroundAddress)?;
+        Ok(Self {
+            binding: runtime.binding(),
+            position,
+            digest: runtime.content_pin().server_artifact_digest(),
+            target,
+        })
+    }
+
+    /// The same initialized-tile and locked Item reads used by the live projectile reader.
+    pub async fn read(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        authority: &crate::durability::spell_item_transaction::SpellItemAuthority,
+        room: &crate::content::QualifiedNativeEntryRoom,
+    ) -> Result<Option<bool>, NativeWorldReadError<std::convert::Infallible>> {
+        use crate::durability::spell_item_transaction::{
+            check_transaction, read_spell_tile_in_transaction,
+        };
+        if authority.runtime_scope() != self.binding.runtime_scope()
+            || authority.scope_generation() != self.binding.scope_generation().get()
+            || authority.compatible_content_digest() != self.digest
+            || room.compiled().server_digest() != self.digest
+        {
+            return Err(NativeWorldReadError::AuthorityMismatch);
+        }
+        check_transaction(tx, authority)
+            .await
+            .map_err(NativeWorldReadError::Items)?;
+        let tile = match tile(room, self.position) {
+            Ok(tile) => tile,
+            Err(NativeWorldReadError::MissingTileMetadata) => {
+                initialized_mutable_tile(tx, room, self.binding, self.position, &self.target)
+                    .await?
+            }
+            Err(error) => return Err(error),
+        };
+        let Some(tile) = tile.filter(|tile| tile.ground_present()) else {
+            return Ok(None);
+        };
+        let actual = read_spell_tile_in_transaction(tx, authority, &self.target)
+            .await
+            .map_err(NativeWorldReadError::Items)?;
+        Ok(Some(
+            tile.flags().block_projectile || actual.items.iter().any(|i| i.blocks_projectile),
+        ))
+    }
+}

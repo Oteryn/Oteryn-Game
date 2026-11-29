@@ -1,8 +1,8 @@
 //! Container view command body; predicate and connection control flow stay in `connection.rs`.
 
 use super::super::{
-    AdmittedSession, ContainerPlan, ContainerViewOutcome, ContainerViewState, ExactActorRef, FreshAdmissionAuthority,
-    SessionItemView, decode_container_view_intent,
+    AdmittedSession, ContainerPlan, ContainerViewState, ExactActorRef, FreshAdmissionAuthority,
+    ItemKey, SessionItemView, decode_container_view_intent,
 };
 use super::Dispatch;
 use oteryn_protocol_oteryn::{ClientCommandView, CommandStatus, container_tree as wire};
@@ -43,10 +43,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             decode_container_view_intent(command.payload),
         ) {
             (Some(views), Some(view), Ok(intent)) => {
-                let closing = match intent {
-                    wire::ContainerViewIntent::Close { view_id } => views.container_for_view(view_id),
-                    _ => None,
-                };
+                let before = views.containers();
                 let decided = match views.plan(view, intent) {
                     Ok(ContainerPlan::Decided(outcome, delta)) => Ok((outcome, delta)),
                     Ok(ContainerPlan::Observe(pending)) => {
@@ -61,16 +58,30 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 let Ok((outcome, delta)) = decided else {
                     return None;
                 };
-                if outcome == ContainerViewOutcome::Closed
-                    && let Some(source) = closing
-                {
-                    authority.player_trade_source_closed(*admitted, source).await?;
+                if delta.is_some() {
+                    notify_removed_sources(authority, *admitted, before, views)?;
                 }
                 Dispatch::ContainerView(outcome, delta)
             }
             _ => Dispatch::Unregistered,
         }
     })
+}
+
+pub(super) fn notify_removed_sources<A: FreshAdmissionAuthority>(
+    authority: &A,
+    admitted: AdmittedSession,
+    before: Vec<ItemKey>,
+    views: &ContainerViewState,
+) -> Option<()> {
+    // A container moved to another view is still visible.
+    let retained = views.containers();
+    for source in before {
+        if matches!(source, ItemKey::Instance(_)) && !retained.contains(&source) {
+            authority.player_trade_source_closed(admitted, source)?;
+        }
+    }
+    Some(())
 }
 
 async fn seek_page<A: FreshAdmissionAuthority>(

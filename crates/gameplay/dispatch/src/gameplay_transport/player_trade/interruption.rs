@@ -1,7 +1,7 @@
 use super::*;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(in crate::gameplay_transport) async fn trade_source_closed(
+    pub(in crate::gameplay_transport) fn trade_source_closed(
         &self,
         admitted: AdmittedSession,
         source: ItemKey,
@@ -18,7 +18,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let session = admitted.game_session_id;
         let trades = &self.states.player_trades;
-        let runtime = self.runtime.lock().await;
+        // This only withdraws a live offer. The book serializes cancellation
+        // with publication of a frozen request, independently of runtime reads.
         let mut book = trades.0.lock().ok()?;
         let Some(record) = book.record_ref(session) else {
             return Some(());
@@ -38,11 +39,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             || live.admitted.item_fence != admitted.item_fence
             || live.admitted.continuity.connection_generation
                 != admitted.continuity.connection_generation
-            || record.binding != runtime.binding()
-            || runtime.owner_fence().is_err()
-            || !runtime
-                .player_control_facts(live.actor, session)
-                .is_ok_and(|facts| facts.control_loss.is_none())
+            || !admitted.item_fence.is_some_and(|fence| {
+                fence.runtime_scope == record.binding.runtime_scope()
+                    && fence.scope_ownership_generation == record.binding.scope_generation()
+            })
         {
             return Some(());
         }

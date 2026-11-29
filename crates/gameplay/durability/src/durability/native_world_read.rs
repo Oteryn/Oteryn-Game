@@ -3,8 +3,8 @@ mod prepared;
 use crate::content::{CollisionClass, LogicalCell};
 use crate::foundation::{ChannelRuntimeV1, MovementLocalPosition};
 pub use prepared::{
-    PreparedCreatureTileRead, ReadCreatureTile, prepare_creature_tile_read,
-    read_prepared_creature_tile_in_transaction,
+    PreparedCreatureTileRead, PreparedProjectileTileRead, ReadCreatureTile,
+    prepare_creature_tile_read, read_prepared_creature_tile_in_transaction,
 };
 
 /// Borrow the actual WorldObject owner; implementations preserve its scope/content checks.
@@ -191,21 +191,33 @@ async fn initialized_tile_in_transaction<'owner, E>(
     Option<std::borrow::Cow<'owner, crate::content::QualifiedSpellTile>>,
     NativeWorldReadError<E>,
 > {
-    use sqlx::Row;
     match tile(room, position) {
         Ok(tile) => return Ok(tile),
         Err(NativeWorldReadError::MissingTileMetadata) => {}
         Err(error) => return Err(error),
     }
-    let world = room
-        .source_world()
-        .ok_or(NativeWorldReadError::MissingTileMetadata)?;
     let target = crate::durability::native_world_items::SpellGroundTarget::for_native_tile_read(
         room, runtime, position,
     )
     .map_err(NativeWorldReadError::GroundAddress)?;
-    let channel = runtime
-        .binding()
+    initialized_mutable_tile(tx, room, runtime.binding(), position, &target).await
+}
+
+async fn initialized_mutable_tile<'owner, E>(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    room: &'owner crate::content::QualifiedNativeEntryRoom,
+    binding: oteryn_gameplay_entities::carrier::ChannelRuntimeAssignmentBinding,
+    position: MovementLocalPosition,
+    target: &crate::durability::native_world_items::SpellGroundTarget,
+) -> Result<
+    Option<std::borrow::Cow<'owner, crate::content::QualifiedSpellTile>>,
+    NativeWorldReadError<E>,
+> {
+    use sqlx::Row;
+    let world = room
+        .source_world()
+        .ok_or(NativeWorldReadError::MissingTileMetadata)?;
+    let channel = binding
         .channel_id()
         .ok_or(NativeWorldReadError::MissingTileMetadata)?;
     let mut count = 0;
@@ -232,7 +244,7 @@ async fn initialized_tile_in_transaction<'owner, E>(
             placement.ordinal()
         );
         let row=sqlx::query("SELECT r.source_binding,r.spatial_position,r.map_revision,r.content_revision,r.placement_context,COALESCE((SELECT MAX(ad.ownership_generation) FROM game_native_map_scope_adoptions ad WHERE ad.source_transaction_id=r.transaction_id),r.scope_generation)::text FROM game_native_map_item_receipts r JOIN game_native_map_item_audit a USING(transaction_id) JOIN game_item_instances i ON i.item_instance_id=r.item_instance_id WHERE r.world_id=encode($1,'hex')::uuid AND r.channel_id=encode($2,'hex')::uuid AND r.content_digest=$3 AND r.placement_key=$4 AND a.envelope=r.source_intent FOR SHARE OF i")
-            .bind(runtime.binding().world_id().as_bytes().as_slice()).bind(channel.as_bytes().as_slice()).bind(runtime.content_pin().server_artifact_digest().as_slice()).bind(key).fetch_optional(&mut **tx).await.map_err(crate::durability::spell_item_transaction::SpellItemError::from).map_err(NativeWorldReadError::Items)?
+            .bind(binding.world_id().as_bytes().as_slice()).bind(channel.as_bytes().as_slice()).bind(room.compiled().server_digest().as_slice()).bind(key).fetch_optional(&mut **tx).await.map_err(crate::durability::spell_item_transaction::SpellItemError::from).map_err(NativeWorldReadError::Items)?
             .ok_or(NativeWorldReadError::MissingTileMetadata)?;
         let expected = serde_json::to_vec(placement.binding())
             .map_err(|_| NativeWorldReadError::AuthorityMismatch)?;
@@ -242,8 +254,7 @@ async fn initialized_tile_in_transaction<'owner, E>(
                 && row.try_get::<String, _>(2)? == target.map_revision
                 && row.try_get::<String, _>(3)? == target.content_revision
                 && row.try_get::<Vec<u8>, _>(4)? == target.placement_context
-                && row.try_get::<String, _>(5)?
-                    == runtime.binding().scope_generation().get().to_string())
+                && row.try_get::<String, _>(5)? == binding.scope_generation().get().to_string())
         };
         if !matches()
             .map_err(crate::durability::spell_item_transaction::SpellItemError::from)

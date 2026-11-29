@@ -571,6 +571,10 @@ mod connection {
             requires: &[14, 49],
         },
         OfferedCapability {
+            id: oteryn_protocol_oteryn::browse_field::CAPABILITY_BROWSE_FIELD_V1,
+            requires: &[4, 14],
+        },
+        OfferedCapability {
             id: 606,
             requires: &[4, 14],
         },
@@ -656,11 +660,7 @@ mod connection {
             Some(Vec::new())
         }
 
-        async fn player_trade_source_closed(
-            &self,
-            _: AdmittedSession,
-            source: ItemKey,
-        ) -> Option<()> {
+        fn player_trade_source_closed(&self, _: AdmittedSession, source: ItemKey) -> Option<()> {
             self.closed_sources.borrow_mut().push(source);
             Some(())
         }
@@ -1028,6 +1028,95 @@ mod connection {
             .map_err(|error| error.to_string())?
             .join()
             .map_err(|_| "container close scenario panicked".to_owned())?
+    }
+
+    #[test]
+    fn trade_source_removal_by_view_replacement() -> Result<(), String> {
+        trade_source_removal(false)
+    }
+
+    #[test]
+    fn trade_source_removal_by_browse_collision() -> Result<(), String> {
+        trade_source_removal(true)
+    }
+
+    fn trade_source_removal(browse: bool) -> Result<(), String> {
+        use oteryn_protocol_oteryn::browse_field::{
+            BrowseFieldIntent, CAPABILITY_BROWSE_FIELD_V1, COMMAND_TYPE_BROWSE_FIELD_INTENT,
+            encode_browse_field_intent,
+        };
+
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(move || {
+                run(async {
+                    let (view, _) = mirror(true);
+                    let backpack = handle_of(&view, instance(0));
+                    let bag = handle_of(&view, instance(1));
+                    let mut frames = Vec::new();
+                    let mut observations = Vec::new();
+                    let position = WorldTilePosition {
+                        x: HERE.x + 1,
+                        y: HERE.y,
+                        floor: HERE.floor,
+                    };
+                    frames.push(view_command(1, open(backpack))?);
+                    observations.push(Some(container(None, &[1, 2])));
+                    if browse {
+                        // Move the source into a Browse slot using an in-place open.
+                        let source_id = browse_rules::dummy_view_id(
+                            u16::try_from(position.x)?,
+                            u16::try_from(position.y)?,
+                        );
+                        let payload =
+                            encode_browse_field_intent(&BrowseFieldIntent::Open { position })
+                                .map_err(|error| format!("{error:?}"))?;
+                        frames.push(command(2, COMMAND_TYPE_BROWSE_FIELD_INTENT, &payload)?);
+                        observations.push(Some(ContainerObservation::BrowseField {
+                            position,
+                            entries: Vec::new(),
+                            lease: None,
+                        }));
+                        frames.push(view_command(
+                            3,
+                            ContainerViewIntent::Open {
+                                handle: backpack,
+                                replace_view: Some(source_id),
+                            },
+                        )?);
+                        observations.push(Some(container(None, &[1, 2])));
+                        frames.push(command(4, COMMAND_TYPE_BROWSE_FIELD_INTENT, &payload)?);
+                        observations.push(Some(ContainerObservation::BrowseField {
+                            position,
+                            entries: Vec::new(),
+                            lease: None,
+                        }));
+                    } else {
+                        let replace = ContainerViewIntent::Open {
+                            handle: bag,
+                            replace_view: Some(0),
+                        };
+                        frames.push(view_command(2, replace)?);
+                        observations.push(Some(ContainerObservation::TooFar));
+                        frames.push(view_command(3, replace)?);
+                        observations.push(Some(container(Some(instance(0)), &[])));
+                    }
+                    let authority = TreeAuthority::new(observations);
+                    let (end, _) = serve(
+                        &authority,
+                        session(&[4, 6, 12, 14, CAPABILITY_BROWSE_FIELD_V1])?,
+                        &frames,
+                    )
+                    .await?;
+                    ended(end)?;
+                    assert_eq!(*authority.closed_sources.borrow(), [instance(0)]);
+                    Ok(())
+                })
+                .map_err(|error| error.to_string())
+            })
+            .map_err(|error| error.to_string())?
+            .join()
+            .map_err(|_| "container replacement scenario panicked".to_owned())?
     }
 
     #[test]
