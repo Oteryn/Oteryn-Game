@@ -4807,7 +4807,7 @@ async fn strike_effect(client: &mut DevClientSession) -> TestResult<i64> {
         .get(character::combat::CombatStat::CriticalChanceImbuement)
         .ok_or_else(|| "server combat tab reports imbuement critical chance unknown".into())
 }
-pub(super) async fn shrine(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
+pub(super) fn shrine_positions() -> TestResult<BTreeSet<TilePos>> {
     // Shrine locations come from the production bundle's item palette and sectors.
     let bytes = fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let mut positions = BTreeSet::new();
@@ -4835,6 +4835,10 @@ pub(super) async fn shrine(client: &mut DevClientSession, world: &BundleWorld) -
         }
         Ok(())
     })?;
+    Ok(positions)
+}
+pub(super) async fn shrine(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
+    let positions = shrine_positions()?;
     let path=route(world,tile(client.world_spatial().actor_position)?,|at|positions.iter().any(|p|p.floor==at.floor && p.x.abs_diff(at.x).max(p.y.abs_diff(at.y))<=1)).ok_or_else(||format!("shrine-prerequisite-blocked:compiled-shrines={};none reachable within town route budget",positions.len()))?;
     walk(client, world, &path).await
 }

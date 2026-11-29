@@ -67,6 +67,7 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     imbuement::CAPABILITY_IMBUE_V1,
     task_board::CAPABILITY_TASK_BOARD_V1,
     oteryn_protocol_oteryn::server_save_countdown::CAPABILITY_SERVER_SAVE_COUNTDOWN_V1,
+    oteryn_protocol_oteryn::player_report::CAPABILITY_PLAYER_REPORT_V1,
     // CL26s1: private-channel prerequisite of public channels (259); ids stay ascending.
     chat::private_channel::CAPABILITY_CHAT_PRIVATE_CHANNEL_V1,
     oteryn_protocol_oteryn::npc_shop::CAPABILITY_NPC_SHOP_V1,
@@ -246,6 +247,7 @@ const CLIENT_GATED_CAPABILITIES: &[u32] = &[
     imbuement::CAPABILITY_IMBUE_V1,
     task_board::CAPABILITY_TASK_BOARD_V1,
     oteryn_protocol_oteryn::server_save_countdown::CAPABILITY_SERVER_SAVE_COUNTDOWN_V1,
+    oteryn_protocol_oteryn::player_report::CAPABILITY_PLAYER_REPORT_V1,
     oteryn_protocol_oteryn::npc_shop::CAPABILITY_NPC_SHOP_V1,
     oteryn_protocol_oteryn::creature_push::CAPABILITY_CREATURE_PUSH_V1,
     oteryn_protocol_oteryn::channel_list::CAPABILITY_CHANNEL_LIST_V1,
@@ -339,6 +341,19 @@ pub(super) fn capability_of_domain(domain_id: u32) -> Option<u32> {
     gated_routes()
         .find(|(_, _, domains)| domains.contains(&domain_id))
         .map(|(capability, _, _)| capability)
+}
+
+#[cfg(test)]
+#[test]
+fn player_report_is_advertised_once_and_has_its_gated_command() {
+    assert_eq!(
+        CLIENT_SUPPORTED_CAPABILITIES
+            .iter()
+            .filter(|&&id| id == 76)
+            .count(),
+        1
+    );
+    assert!(gated_routes().any(|(id, commands, _)| id == 76 && commands == [93]));
 }
 
 #[cfg(test)]
@@ -443,12 +458,13 @@ mod native_advertisement_tests {
             client_build_id: "native-advertisement-regression",
             supported_capabilities: CLIENT_SUPPORTED_CAPABILITIES,
         })?;
+        let envelope = decode_wire_envelope(&bootstrap)?;
+        let advertised = envelope.client_bootstrap()?;
         assert_eq!(
-            decode_wire_envelope(&bootstrap)?
-                .client_bootstrap()?
-                .supported_capabilities,
+            advertised.supported_capabilities,
             CLIENT_SUPPORTED_CAPABILITIES
         );
+        assert!(advertised.supported_capabilities.binary_search(&76).is_ok());
         // The real acceptance encoder additionally checks registration and every
         // transitive registry prerequisite when the full advertisement is selected.
         encode_server_accepted(&ServerAcceptedValue {
