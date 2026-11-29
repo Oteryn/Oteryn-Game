@@ -445,12 +445,12 @@ fn route_occupant_rejects_empty_tile_and_unexpected_motion() -> TestResult {
 #[test]
 fn i18b_keeps_shared_logout_capacity_and_replay_assertions() {
     let row = include_str!("../full_row_i18b.rs");
-    assert_eq!(row.matches("harness_support::asserted_logout(").count(), 1);
     assert_eq!(
-        row.matches("asserted_logout(&mut client, clients.url)")
+        row.matches("harness_support::asserted_logout(&mut client, clients.url)")
             .count(),
         3
     );
+    assert_eq!(row.matches("FIXTURE I18b admission").count(), 1);
     assert!(!row.contains(".logout().await"));
     assert!(row.contains("CapacityAssertions::new("));
     let replay =

@@ -63,12 +63,6 @@ fn verify_no_item_changes(events: Vec<SessionEvent>) -> TestResult {
     Ok(())
 }
 
-async fn asserted_logout(client: &mut DevClientSession, url: &str) -> TestResult {
-    verify_no_item_changes(client.take_events())?;
-    harness_support::asserted_logout(client, url).await?;
-    verify_no_item_changes(client.take_events())
-}
-
 use oteryn_dev_client::native_session::item_movement::MoveRequest;
 use oteryn_protocol_oteryn::{
     CommandStatus, browse_field as browse, container_tree as tree,
@@ -1062,6 +1056,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .cloned()
         .ok_or("starter inventory absent")?;
 
+    evidence(&format!(
+        "FIXTURE I18b admission account={} character={} world={} channel={} tile={at:?} starter_kit={durable_before:?} carried_centi_oz={carried}",
+        clients.accounts[1],
+        uuid_text(character),
+        uuid_text(&clients.world),
+        uuid_text(&clients.channel),
+    ));
+
     let (field, opened) = browse_open(&mut client, at).await?;
     rope_on_tile(&field, at, rope, 0)?;
     capture_view(&mut client, "before-drop", &opened, field.view_id, rope)?;
@@ -1120,7 +1122,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let reopened_shovel =
         rope_on_tile(&reopened, at, shovel, 1)?.ok_or("reopened shovel absent")?;
     pick_up_rope(&mut client, &reopened, at, shovel, reopened_shovel).await?;
-    asserted_logout(&mut client, clients.url).await?;
+    verify_no_item_changes(client.take_events())?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
+    verify_no_item_changes(client.take_events())?;
     assert_captured_capacity(
         &client,
         &wire,
@@ -1169,7 +1173,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     pick_up_rope(&mut client, &field, at, rope, persisted).await?;
 
-    asserted_logout(&mut client, clients.url).await?;
+    verify_no_item_changes(client.take_events())?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
+    verify_no_item_changes(client.take_events())?;
     assert_captured_capacity(
         &client,
         &wire,
@@ -1215,7 +1221,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     ));
     let (field, _) = browse_open(&mut client, at).await?;
     rope_on_tile(&field, at, rope, 0)?;
-    asserted_logout(&mut client, clients.url).await?;
+    verify_no_item_changes(client.take_events())?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
+    verify_no_item_changes(client.take_events())?;
     assert_captured_capacity(&client, &wire, admission_sequence, carried, &[]).await?;
     Ok("starter-rope;ground-drop=2;browse-pickup=2;virtual-deposit-refused;occupied-slot-reorder-refused;refusals-preserve-full-inventory-and-views;ground-relog=backpack-0,tile-1;pickup-relog=backpack-1,tile-0".to_owned())
 }
