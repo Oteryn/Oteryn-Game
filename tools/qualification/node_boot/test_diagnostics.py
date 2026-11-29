@@ -501,6 +501,7 @@ class RuntimeEvidenceTests(unittest.TestCase):
                     "pg_observability_dump",
                     "interrupted",
                     "cleanup",
+                    "row_capture_directory",
                     "stage",
                 ]
             )
