@@ -172,8 +172,7 @@ fn auction_is_open(ends_ms: Option<u64>, now_ms: u64) -> bool {
     ends_ms.is_some_and(|deadline| deadline > now_ms)
 }
 
-/// Populate the disposable World through the control database, as G01 does for
-/// settled ownership. An authored House is only metadata until a property exists.
+/// Open auctions for two unowned properties in the disposable World catalogue.
 async fn prepare_open_auctions(clients: &SeamClients<'_>) -> TestResult<Vec<String>> {
     let catalogue: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../../content/houses/houses-00000-00499.json"
@@ -196,20 +195,18 @@ async fn prepare_open_auctions(clients: &SeamClients<'_>) -> TestResult<Vec<Stri
     let mut tx = database.begin().await?;
     // One hour is the existing PG fixture's observation window. The fixture is
     // initialized after activation so the query sees the exact live digest.
-    sqlx::query(
+    let opened = sqlx::query(
         "WITH activation AS (
              SELECT world_id,server_artifact_digest FROM game_content_activations
               WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid
               ORDER BY activation_sequence DESC LIMIT 1
          ), properties AS (
-             INSERT INTO game_house_properties(world_id,house_key,kind,state,rent_gold,content_digest)
-             SELECT a.world_id,h.key,'private_house',2,h.rent,a.server_artifact_digest
-             FROM activation a CROSS JOIN unnest($3::text[],$4::bigint[]) AS h(key,rent)
-             ON CONFLICT(world_id,house_key) DO NOTHING
-             RETURNING world_id,house_key,rent_gold,ownership_generation
-         ), anchors AS (
-             INSERT INTO game_house_ownership(world_id,house_key,ownership_revision,acquisition_receipt_ref)
-             SELECT world_id,house_key,ownership_generation,game_character_uuid_v7() FROM properties
+             UPDATE game_house_properties AS p SET state=2,revision=p.revision+1
+             FROM activation AS a CROSS JOIN unnest($3::text[],$4::bigint[]) AS h(key,rent)
+             WHERE p.world_id=a.world_id AND p.house_key=h.key
+               AND p.kind='private_house' AND p.state=1 AND p.rent_gold=h.rent
+               AND p.content_digest=a.server_artifact_digest
+             RETURNING p.world_id,p.house_key,p.rent_gold
          )
          INSERT INTO game_house_auctions(auction_id,world_id,house_key,first_rent,ends_at)
          SELECT game_character_uuid_v7(),world_id,house_key,rent_gold,statement_timestamp()+interval '1 hour'
@@ -221,7 +218,18 @@ async fn prepare_open_auctions(clients: &SeamClients<'_>) -> TestResult<Vec<Stri
     .bind([*first_rent, *second_rent].as_slice())
     .execute(&mut *tx)
     .await?;
+    if opened.rows_affected() != 2 {
+        return Err(format!(
+            "W18 auction fixture expected two available properties, opened {}",
+            opened.rows_affected()
+        )
+        .into());
+    }
     tx.commit().await?;
+    evidence(&format!(
+        "FIXTURE row=W18.full kind=open_auctions houses={} rents={first_rent},{second_rent} duration_ms=3600000",
+        keys.join(",")
+    ));
     Ok(keys)
 }
 
