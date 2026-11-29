@@ -1345,7 +1345,7 @@ impl DurabilityRoot {
         self.try_issue_semantic_pass()?
             .run(move |holder, deadline| {
                 Box::pin(async move {
-                    let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
+                    let mut tx = super::db::begin_background_read_transaction(holder, deadline).await?;
                     let authority = assert_current_equipment_in_transaction(
                         &mut tx,
                         &record,

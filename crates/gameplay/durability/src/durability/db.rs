@@ -2119,6 +2119,19 @@ pub async fn begin_semantic_transaction<'a>(
     begin_transaction(holder, deadline, None).await
 }
 
+/// Detached reads in scheduled work yield on SQL locks while retaining their fences.
+pub(super) async fn begin_background_read_transaction<'a>(
+    holder: &'a mut PoolConnection<Postgres>,
+    deadline: TokioInstant,
+) -> Result<Transaction<'a, Postgres>, DurabilityError> {
+    let transaction = begin_semantic_transaction(holder, deadline);
+    if holder_queue::is_background() {
+        PERIODIC_LOCK_BUDGET.scope((), transaction).await
+    } else {
+        transaction.await
+    }
+}
+
 /// Scheduled owners can defer on a contended PostgreSQL lock and free the holder
 /// for admission. The same transaction keeps its ordinary budget on a player turn.
 pub(super) async fn begin_background_sensitive_transaction<'a>(

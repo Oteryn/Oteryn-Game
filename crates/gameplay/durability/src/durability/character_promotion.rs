@@ -2,7 +2,8 @@
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_progression::{CharacterProgressionError, assert_item_only_fence};
 use super::db::{
-    begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
+    begin_background_read_transaction, begin_semantic_transaction, commit_semantic_transaction,
+    lock_admission_relations,
 };
 use super::item_transfer::CurrentCharacterItemFence;
 use super::npc_purchase::PurchaseReceipt;
@@ -81,7 +82,7 @@ impl DurabilityRoot {
         self.try_issue_semantic_pass()?
             .run(move |holder, deadline| {
                 Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    let mut tx = begin_background_read_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     lock_admission_relations(&mut tx).await?;
                     if let Err(error) = assert_item_only_fence(&mut tx, &fence, &node).await? {
