@@ -95,7 +95,7 @@ fn spell_build(profile: &str) -> Option<(&'static str, u32)> {
         "f5-c18a" => Some(("sorcerer", 1)),
         "f5-c17d" => Some(("knight", 20)),
         "p11-companion-knight" => Some(("knight", 100)),
-        "p11-corridor-knight" => Some(("knight", 32_000)),
+        "p11-corridor-knight" => Some(("knight", 2_000)),
         _ => None,
     }
 }
@@ -2593,7 +2593,7 @@ mod tests {
             crate::content::qualify_native_entry_room_from_gameplay_manifest(world, &manifest)?;
         let native = crate::content::qualified_native_gameplay_test_state(room.compiled())?;
         let index = native.item_index().ok_or("Item index")?;
-        for id in [3276, 3003, 3457, 39546, 43895, 6506, 11444, 3264] {
+        for id in [3276, 3003, 3457, 39546, 43895, 6506, 11444, 3264, 28723] {
             let key = format!("oteryn:item.tibia.i{id}");
             let definition = crate::durability::item_mint::TypedDefinitionRef {
                 family: "Item".into(),

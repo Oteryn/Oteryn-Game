@@ -184,10 +184,10 @@ async fn wait_for_lever_arrival(
 }
 
 const CORRIDOR_Y: u16 = 31659;
-const WEAPON_ID: u32 = 30398; // Cobra Sword, knight level 220.
-// At level 32,000 the melee level contribution is 2,119 before mitigation.
-// The level-2,000 fixture did not kill an 8,200 HP Angry Demon in 150 seconds.
-const LEADER_LEVEL: u32 = 32_000;
+// Global: https://www.tibiawiki.com.br/wiki/Falcon_Longsword
+// Two-handed, attack 56, knight level 300.
+const WEAPON_ID: u32 = 28723;
+const LEADER_LEVEL: u32 = 2_000;
 const ANGRY_DEMON_HP: u64 = 8200;
 const REWARD_ID: u32 = 3388;
 
@@ -1183,7 +1183,7 @@ async fn leave_reward_room(
 
 async fn prepare_knight(clients: &SeamClients<'_>, index: usize, leader: bool) -> TestResult {
     let (level, profile) = if leader {
-        ("knight-level-32000", "p11-corridor-knight")
+        ("knight-level-2000", "p11-corridor-knight")
     } else {
         ("knight-level-100", "p11-companion-knight")
     };
