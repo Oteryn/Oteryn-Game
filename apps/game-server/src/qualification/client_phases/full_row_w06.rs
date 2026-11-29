@@ -36,8 +36,10 @@ const CORPSE_ITEM: u32 = 5964;
 // Rat has one Bestiary star, so the first Warden kill awards two major Charm Points.
 const POINTS: u32 = 2;
 const READ_ATTEMPTS: u8 = 3;
-// Interim Crystal qualification until Server unit b45-ewgl lands.
-const COMPANIONS: usize = 7;
+// Tibia Global news 8996 defines the formation, empowered damage, and forge dust.
+const COMPANIONS: usize = 4;
+const EMPOWERED_DAMAGE_PERCENT: u16 = 120;
+const WARDEN_FORGE_DUST: u32 = 50;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
@@ -105,7 +107,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     .await?;
     evidence("FIXTURE row=W06 profile=w06 vocation=knight level=100");
     evidence(&format!(
-        "FIXTURE rng=forced row=W06 portal_roll=1 warden_roll=1 companion_roll={COMPANIONS}"
+        "FIXTURE rng=forced row=W06 portal_roll=1 warden_outcome=forced expected_companions={COMPANIONS} expected_empowered_damage_percent={EMPOWERED_DAMAGE_PERCENT} expected_warden_forge_dust={WARDEN_FORGE_DUST}"
     ));
     let open = |at: TilePos| {
         world

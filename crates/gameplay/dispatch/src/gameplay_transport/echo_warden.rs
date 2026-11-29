@@ -7,7 +7,7 @@ use crate::map::view::{EntryFacts, appearance_id};
 use crate::monster_owner_cycle::respawn_job::RespawnExit;
 use oteryn_foundation::CancellationToken;
 use oteryn_gameplay_domain::domain::echo_warden::{
-    EchoRaidPlan, PORTAL_ITEM_ID, SPAWN_STEP_MS, WARDEN_ADDS_MAX, WARDEN_ADDS_MIN,
+    EchoRaidPlan, PORTAL_ITEM_ID, SPAWN_STEP_MS, WARDEN_ADDS,
 };
 use oteryn_protocol_oteryn::world_map::MapDefinition;
 use oteryn_simulation_determinism::{
@@ -138,7 +138,7 @@ pub(super) async fn step_in(
     #[cfg(not(any(test, feature = "qualification-clock")))]
     let forced = false;
     let Some(plan) = (if forced {
-        EchoRaidPlan::new(WARDEN_ADDS_MIN).ok()
+        EchoRaidPlan::new(WARDEN_ADDS).ok()
     } else {
         ordinary_raid_plan(&runtime, occurrence, completed)
     }) else {
@@ -162,20 +162,12 @@ fn ordinary_raid_plan(
     occurrence: [u8; 16],
     completed: bool,
 ) -> Option<EchoRaidPlan> {
-    let minions = draw(
-        runtime,
-        occurrence,
-        "ECHO_WARDEN_ADDS",
-        u32::from(WARDEN_ADDS_MIN),
-        u32::from(WARDEN_ADDS_MAX),
-    )
-    .and_then(|count| u8::try_from(count).ok())?;
     let warden_roll = draw(runtime, occurrence, "ECHO_WARDEN_OUTCOME", 1, 100)
         .and_then(|roll| u8::try_from(roll).ok())?;
     // Equal non-Warden family weights are an explicit SV16 assumption: the wiki
     // documents both families and their counts, but does not publish their split.
     let family = draw(runtime, occurrence, "ECHO_RAID_FAMILY", 0, 1)?;
-    EchoRaidPlan::select(warden_roll, completed, family == 1, minions).ok()
+    EchoRaidPlan::select(warden_roll, completed, family == 1, WARDEN_ADDS).ok()
 }
 
 /// Portals are volatile encounter objects. They never create a carried Item or custody row.

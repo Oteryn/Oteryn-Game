@@ -15,7 +15,7 @@ use crate::gameplay_transport::connection::{
 use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
 use oteryn_dev_client::native_session::{self, Session};
 use oteryn_gameplay_domain::domain::echo_warden::{
-    EchoRaidPlan, PORTAL_DELAY_MS, PORTAL_ITEM_ID, WARDEN_ADDS_MIN, first_species_charm_points,
+    EchoRaidPlan, PORTAL_DELAY_MS, PORTAL_ITEM_ID, WARDEN_ADDS, first_species_charm_points,
 };
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_protocol_oteryn::attack::{AttackIntentDisposition, FightMode, FightModes};
@@ -109,7 +109,7 @@ async fn journey(h: &Harness, check_busy_charm_read: bool) -> TestResult {
         room.map_revision_digest(),
         (start.x.into(), start.y.into(), i16::from(-start.floor)),
     );
-    let raid_size = usize::from(EchoRaidPlan::new(WARDEN_ADDS_MIN)?.spawn_count());
+    let raid_size = usize::from(EchoRaidPlan::new(WARDEN_ADDS)?.spawn_count());
     let mut deps = Dependencies::with_content_and_capacity(
         channel_pin,
         room.clone(),
