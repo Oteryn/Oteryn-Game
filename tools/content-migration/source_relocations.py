@@ -175,12 +175,13 @@ RELOCATIONS = {
     ),
     # Numeric17 reuses the Mantra/Bond compiler's source readers. Their behavior
     # is unchanged by the exact Global overlay check on live Mantra/Bond rows.
+    # Content train 7a pins the v11 Mantra/Bond qualification proof and its digest.
     (
         "tools/content-schema/item-authoring/lower_mantra_bond_modifier_packet.py",
         "70b2a00b1fd6512a7ec02b6f0b6ecc4548a29d06bd093a93df607626df05cbea",
     ): (
         "tools/content-schema/item-authoring/lower_mantra_bond_modifier_packet.py",
-        "b56128eee9602582a3020db96e9dd003f733773921b532b2af89be3d3889a30e",
+        "66a571ee5d9d4cf96e661b5e95429c9f2624b49d3c0b1b04d1c896c89883be48",
     ),
     # The closed139 name packet changes only terrain fingerprints. Its Rust
     # consumer changes only that packet's digest; qualification and rows are exact.

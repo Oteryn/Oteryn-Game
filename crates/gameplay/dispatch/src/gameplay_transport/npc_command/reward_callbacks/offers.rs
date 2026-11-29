@@ -4,8 +4,8 @@ use super::*;
 use std::borrow::Cow;
 use std::sync::OnceLock;
 
-// The embedded catalogue registers 663 offers. Leave room for the bounded fixture overlay.
-const MAX_OFFERS: usize = 676;
+// The embedded catalogue registers 675 offers. Leave room for the bounded fixture overlay.
+const MAX_OFFERS: usize = 688;
 const SHARED_OFFERS: &str =
     include_str!("../../../../../../../content/quests/shared-reward-offers.json");
 const SOURCES: &[&str] = &[

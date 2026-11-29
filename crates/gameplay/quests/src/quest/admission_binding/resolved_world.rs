@@ -152,7 +152,8 @@ mod tests {
         let bindings = catalogue.authored_bindings().ok_or("authored bindings")?;
         let callbacks = world_callbacks::load_for(catalogue)?;
         assert_eq!(base.len(), 1_365 + 5 + 8);
-        assert_eq!(bindings.world_callbacks().count(), 97);
+        // Main's Threatened Dreams journey adds 12 authored world callbacks.
+        assert_eq!(bindings.world_callbacks().count(), 109);
         assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
         assert!(bindings.world_callbacks().next().is_some());
         assert_eq!(
