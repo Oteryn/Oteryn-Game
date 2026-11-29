@@ -335,6 +335,260 @@ const GOAL: ActorPosition = ActorPosition {
 };
 
 #[test]
+fn keypad_diagonal_cancels_client_walk_goal() -> Result<(), Box<dyn std::error::Error + Send + Sync>>
+{
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?;
+            runtime.block_on(async {
+                tokio::time::timeout(
+                    std::time::Duration::from_secs(5),
+                    keypad_diagonal_walk_scenario(),
+                )
+                .await?
+            })
+        })?
+        .join()
+        .map_err(|_| "keypad diagonal scenario panicked")?
+}
+
+async fn keypad_diagonal_walk_scenario() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    use crate::combat_input::PlayCommand;
+    use oteryn_client_runtime::target_move::WalkDisposition;
+    use oteryn_protocol_oteryn::world_spatial_entities as entities;
+    use oteryn_protocol_oteryn::{self as wire, target_move, world_object, world_spatial};
+    use oteryn_session::{Admission, Session, read_frame, write_frame};
+
+    let id = |marker| {
+        let mut bytes = [marker; 16];
+        bytes[6] = 0x70;
+        bytes[8] = 0x80;
+        bytes
+    };
+    let caps = &[
+        entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
+        world_spatial::CAPABILITY_PACED_MOVEMENT_V1,
+        target_move::CAPABILITY_TARGET_MOVE_V1,
+        world_spatial::CAPABILITY_DIAGONAL_MOVEMENT_V1,
+    ];
+    let mut view = view()?;
+    let origin = ActorPosition {
+        x: view.own().x,
+        y: view.own().y,
+        floor: GOAL.floor,
+    };
+    let actor = entities::WorldSpatialEntity {
+        motion: None,
+        display_name: None,
+        kind: entities::EntityKind::Player,
+        entity: EntityRef {
+            identity: id(5),
+            generation: 1,
+        },
+        position: origin,
+        detail: entities::EntityDetail::Actor {
+            direction: StepDirection::South,
+            appearance_ref: 1,
+            health_percent: 100,
+        },
+    };
+    let content_generation = [1; 32];
+    let moved = ActorPosition {
+        x: origin.x - 1,
+        y: origin.y - 1,
+        ..origin
+    };
+    let (client, mut peer) = tokio::io::duplex(64 * 1024);
+    let server = async {
+        read_frame(&mut peer).await?;
+        write_frame(
+            &mut peer,
+            &wire::encode_server_accepted(&wire::ServerAcceptedValue {
+                game_session_id: wire::GameSessionId::decode(&id(1))?,
+                world_id: wire::WorldId::decode(&id(2))?,
+                channel_id: wire::ChannelId::decode(&id(3))?,
+                connection_generation: 1,
+                current_server_sequence: 0,
+                next_command_id: 1,
+                schema_revision: 1,
+                selected_capabilities: caps,
+            })?,
+        )
+        .await?;
+        let spatial = entities::encode_world_spatial_entities_snapshot(
+            &entities::WorldSpatialEntitiesSnapshot {
+                content_generation,
+                actor_position: origin,
+                own_identity: actor.entity.identity,
+                entities: vec![actor],
+            },
+        )
+        .map_err(|error| format!("spatial snapshot: {error:?}"))?;
+        let overlay = world_object::encode_world_object_overlay_snapshot(&[])
+            .map_err(|error| format!("overlay snapshot: {error:?}"))?;
+        for frame in wire::encode_single_chunk_snapshot(
+            1,
+            1,
+            0,
+            &[
+                wire::DomainSnapshot {
+                    domain_id: world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+                    revision: 1,
+                    snapshot_type: entities::SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2,
+                    payload: &spatial,
+                },
+                wire::DomainSnapshot {
+                    domain_id: world_object::STATE_DOMAIN_WORLD_OBJECT_OVERLAY,
+                    revision: 1,
+                    snapshot_type: world_object::SNAPSHOT_TYPE_WORLD_OBJECT_OVERLAY_V1,
+                    payload: &overlay,
+                },
+            ],
+        )? {
+            write_frame(&mut peer, &frame).await?;
+        }
+        let frame = read_frame(&mut peer).await?;
+        let walk = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+        assert_eq!(
+            walk.command_type,
+            target_move::COMMAND_TYPE_TARGET_MOVE_INTENT
+        );
+        assert_eq!(
+            target_move::decode_target_move_intent(walk.payload),
+            Ok(target_move::TargetMoveIntent::Walk(GOAL))
+        );
+        write_frame(
+            &mut peer,
+            &wire::encode_command_result(1, 1, walk.command_id, CommandStatus::Accepted, &[8, 1])?,
+        )
+        .await?;
+
+        let frame = read_frame(&mut peer).await?;
+        let step = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+        assert_eq!(
+            step.command_type,
+            world_spatial::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
+        );
+        assert_eq!(
+            world_spatial::decode_step_intent_selected(caps, step.payload),
+            Ok(StepDirection::NorthWest)
+        );
+        write_frame(
+            &mut peer,
+            &wire::encode_command_result(
+                1,
+                2,
+                step.command_id,
+                CommandStatus::Accepted,
+                &world_spatial::encode_step_result(world_spatial::StepDisposition::Moved),
+            )?,
+        )
+        .await?;
+        let delta =
+            entities::encode_world_spatial_entities_delta(&entities::WorldSpatialEntitiesDelta {
+                content_generation,
+                actor_position: moved,
+                enter: vec![],
+                update: vec![entities::WorldSpatialEntity {
+                    position: moved,
+                    ..actor
+                }],
+                leave: vec![],
+            })
+            .map_err(|error| format!("spatial delta: {error:?}"))?;
+        write_frame(
+            &mut peer,
+            &wire::encode_state_delta(
+                1,
+                3,
+                world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+                1,
+                2,
+                entities::DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2,
+                &delta,
+            )?,
+        )
+        .await?;
+        Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
+    };
+    let play = async {
+        let mut session = Session::admit(
+            client,
+            Admission {
+                appearance_items: None,
+                schema_revision: 1,
+                character_id: wire::CharacterId::decode(&id(4))?,
+                admission_material: b"grant",
+                client_build_id: "keypad-walk-test",
+                supported_capabilities: caps,
+                deadline: std::time::Duration::from_secs(5),
+            },
+        )
+        .await?;
+        let (link, mut commands, outbox) = play_channel();
+        crate::play::session_initialize::initialize_admission(&session, &outbox)?;
+        view.click(TileCoord::new(GOAL.x, GOAL.y))?;
+        assert_eq!(view.tick(&link), Ok(()));
+        let PlayCommand::TargetWalk(goal) = commands.try_recv()? else {
+            return Err("ground click did not request a walk".into());
+        };
+        outbox.target_walk_run(&mut session, goal).await?;
+        assert_eq!(link.target_walk_state().goal, Some(GOAL));
+        assert_eq!(
+            link.target_walk_state()
+                .response
+                .and_then(|response| response.disposition),
+            Some(WalkDisposition::Accepted)
+        );
+        assert_eq!(view.tick(&link), Ok(()));
+        let mark_stalled = || {
+            let stalled = std::time::Instant::now()
+                .checked_sub(oteryn_client_ui::target_move::WALK_STALL)
+                .ok_or("clock")?;
+            super::super::mailbox::lock(&outbox.0)
+                .target_walk
+                .last_progress = Some(stalled);
+            Ok::<(), &str>(())
+        };
+        // The tick checks for a walk retry before sending queued steps.
+        mark_stalled()?;
+        let keypad = [NormalizedInputEvent::Key {
+            code: KeyCode::new(95)?, // Numpad 7
+            modifiers: Modifiers::NONE,
+            state: ButtonState::Pressed,
+            repeat: false,
+        }];
+        assert!(!view.target_move_input(&link, &keypad));
+        assert!(view.diagonal_movement_input(&link, &keypad));
+        assert_eq!(
+            link.target_walk_state().goal,
+            None,
+            "keypad press left the click goal active"
+        );
+        assert_eq!(view.tick(&link), Ok(()));
+        let PlayCommand::Step(direction) = commands.try_recv()? else {
+            return Err("keypad press did not request a step".into());
+        };
+        outbox.stepped(session.step(crate::play::step_direction(direction)).await?);
+        assert_eq!(view.tick(&link), Ok(()));
+        assert_eq!(view.own(), TileCoord::new(moved.x, moved.y));
+
+        mark_stalled()?;
+        assert_eq!(view.tick(&link), Ok(()));
+        assert_eq!(
+            commands.try_recv(),
+            Err(tokio::sync::mpsc::error::TryRecvError::Empty)
+        );
+        Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
+    };
+    tokio::try_join!(server, play)?;
+    Ok(())
+}
+
+#[test]
 fn t14_click_walk_re_requests_the_same_goal_after_a_blocked_step_until_arrival()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::combat_input::PlayCommand;

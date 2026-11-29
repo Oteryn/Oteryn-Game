@@ -3,7 +3,9 @@ use super::*;
 use std::{
     io::{self, Read},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, mpsc},
+    sync::{Arc, Mutex, OnceLock, mpsc},
+    thread::JoinHandle,
+    time::{Duration, Instant},
 };
 
 struct Request {
@@ -21,7 +23,8 @@ struct Reply {
 struct Worker {
     pending: Arc<Mutex<Vec<Request>>>,
     wake: Option<mpsc::SyncSender<()>>,
-    done: mpsc::Receiver<()>,
+    shutdown_deadline: Arc<OnceLock<Instant>>,
+    thread: Option<JoinHandle<()>>,
     replies: Mutex<mpsc::Receiver<Reply>>,
 }
 impl Worker {
@@ -30,8 +33,9 @@ impl Worker {
         let pending = Arc::new(Mutex::new(Vec::<Request>::new()));
         let queued = Arc::clone(&pending);
         let (finished, replies) = mpsc::channel();
-        let (stopped, done) = mpsc::channel();
-        std::thread::Builder::new()
+        let shutdown_deadline = Arc::new(OnceLock::new());
+        let deadline = Arc::clone(&shutdown_deadline);
+        let thread = std::thread::Builder::new()
             .name("analyser-highs".into())
             .spawn(move || {
                 let mut persisted = std::collections::BTreeMap::new();
@@ -39,9 +43,12 @@ impl Worker {
                     let batch =
                         std::mem::take(&mut *queued.lock().unwrap_or_else(|e| e.into_inner()));
                     for request in batch {
+                        if deadline.get().is_some_and(|&at| Instant::now() >= at) {
+                            return;
+                        }
                         let epoch = (request.generation, request.revision);
                         let reset = request.reset && persisted.get(&request.path) != Some(&epoch);
-                        let result = update(&request.path, request.values, reset);
+                        let result = update(&request.path, request.values, reset, &deadline);
                         if result.is_ok() {
                             persisted.insert(request.path, epoch);
                         }
@@ -52,12 +59,12 @@ impl Worker {
                         });
                     }
                 }
-                let _ = stopped.send(());
             })?;
         Ok(Self {
             pending,
             wake: Some(wake),
-            done,
+            shutdown_deadline,
+            thread: Some(thread),
             replies: Mutex::new(replies),
         })
     }
@@ -84,14 +91,30 @@ impl Worker {
 }
 impl Drop for Worker {
     fn drop(&mut self) {
+        // Closing the channel lets the worker drain its buffered wake and batch.
+        // A blocked filesystem call can outlive the deadline, so only wait for
+        // the worker while there is time left and let the handle detach on drop.
+        let deadline = Instant::now() + Duration::from_millis(100);
+        let _ = self.shutdown_deadline.set(deadline);
         self.wake.take();
-        let _ = self
-            .done
-            .recv_timeout(std::time::Duration::from_millis(100));
+        if let Some(thread) = self.thread.take() {
+            while !thread.is_finished() {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    break;
+                }
+                std::thread::sleep(remaining.min(Duration::from_millis(1)));
+            }
+        }
     }
 }
 
-fn update(path: &Path, mut values: [u64; 2], reset: bool) -> io::Result<[u64; 2]> {
+fn update(
+    path: &Path,
+    mut values: [u64; 2],
+    reset: bool,
+    shutdown_deadline: &OnceLock<Instant>,
+) -> io::Result<[u64; 2]> {
     let directory = path
         .parent()
         .ok_or_else(|| io::Error::other("Missing profile directory"))?;
@@ -103,15 +126,18 @@ fn update(path: &Path, mut values: [u64; 2], reset: bool) -> io::Result<[u64; 2]
         .truncate(false)
         .open(path.with_extension("lock"))?;
     // Another client using this character can briefly own the same profile lock.
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    let deadline = Instant::now() + Duration::from_secs(2);
     loop {
         match fs2::FileExt::try_lock_exclusive(&lock) {
             Ok(()) => break,
             Err(error)
                 if error.kind() == io::ErrorKind::WouldBlock
-                    && std::time::Instant::now() < deadline =>
+                    && Instant::now() < deadline
+                    && shutdown_deadline
+                        .get()
+                        .is_none_or(|&at| Instant::now() < at) =>
             {
-                std::thread::sleep(std::time::Duration::from_millis(10));
+                std::thread::sleep(Duration::from_millis(10));
             }
             Err(error) => return Err(error),
         }
@@ -271,5 +297,61 @@ fn shutdown_preserves_resets_and_highs_for_each_character() -> io::Result<()> {
     drop(worker);
     assert_eq!(std::fs::read_to_string(first)?, "[6,7]");
     assert_eq!(std::fs::read_to_string(second)?, "[21,34]");
+    Ok(())
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn blocked_highs_file_open_has_bounded_shutdown() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("highs.json");
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&path)
+            .status()?
+            .success()
+    );
+    let worker = Worker::start()?;
+    assert!(worker.submit(Request {
+        path: path.clone(),
+        generation: 1,
+        revision: 0,
+        values: [1, 0],
+        reset: false,
+    }));
+    // Wait for the writer to hold the profile lock while opening the FIFO.
+    let lock = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path.with_extension("lock"))?;
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        match fs2::FileExt::try_lock_exclusive(&lock) {
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+            Err(error) => return Err(error),
+            Ok(()) => fs2::FileExt::unlock(&lock)?,
+        }
+        assert!(
+            Instant::now() < deadline,
+            "worker never reached the blocked write"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+
+    let (finished, shutdown) = mpsc::channel();
+    std::thread::spawn(move || {
+        drop(worker);
+        let _ = finished.send(());
+    });
+    let result = shutdown.recv_timeout(Duration::from_millis(500));
+
+    // Release the FIFO after measuring shutdown. Opening both ends avoids an
+    // unbounded cleanup wait even if the test fails.
+    let fifo = std::fs::File::options().read(true).write(true).open(path)?;
+    serde_json::to_writer(&fifo, &[0, 0])?;
+    drop(fifo);
+    assert!(result.is_ok(), "shutdown waited for the blocked FIFO");
     Ok(())
 }
