@@ -1570,6 +1570,7 @@ def build():
         ],
     )
     callbacks[-1]["msg_contains"] = True
+    callbacks[-1]["exclude_keywords"] = ["eleonore", "mission", "mermaid"]
     sabre = pirate + "pirate_sabre_addon"
     start = [
         storage(sabre, -1, 1, 0),

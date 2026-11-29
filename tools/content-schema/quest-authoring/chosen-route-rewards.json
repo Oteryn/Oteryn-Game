@@ -1148,6 +1148,18 @@
           "minimum": -1,
           "maximum": 0,
           "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission05",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 3
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/teleport_access/zlak",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1
         }
       ],
       "take": [],
@@ -1453,6 +1465,18 @@
           "minimum": -1,
           "maximum": 22,
           "set": 23
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission05",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 3
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/teleport_access/zlak",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1
         }
       ],
       "take": [],
@@ -1618,23 +1642,6 @@
       "sources": [
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/zizzle.lua",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/wrath_of_the_emperor/actions_mission09_the_sleeping_dragon_mixture.lua"
-      ],
-      "requires": [
-        {
-          "track": "oteryn:quest-progress/chosen/wrath/stage",
-          "minimum": 6,
-          "maximum": 6
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
-          "minimum": 27,
-          "maximum": 27
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission09",
-          "minimum": 1,
-          "maximum": 1
-        }
       ],
       "carried_item": "oteryn:item.tibia.i11372",
       "msg_contains": true,
