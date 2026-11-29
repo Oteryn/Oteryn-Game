@@ -580,7 +580,7 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
 
 async fn input_guards<A: FreshAdmissionAuthority>(
     authority: &A,
-    admitted: &mut AdmittedSession,
+    admitted: AdmittedSession,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
 ) -> Result<bool, ServeEnd> {
     let failure = match authority.house_transfer_input(admitted).await {
