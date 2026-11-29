@@ -150,6 +150,18 @@ impl<S: SessionStream> Session<S> {
         self.selected_capabilities.contains(&capability)
     }
 
+    /// The original payload and wire metadata for a domain in the current admission snapshot.
+    ///
+    /// Admission, resume, and activity or house handoff each establish a new baseline. A domain
+    /// absent from that baseline returns `None`. In-session replacements and deltas leave the
+    /// baseline intact.
+    pub fn admission_snapshot(&self, domain_id: u32) -> Option<&GatedSnapshot> {
+        self.admission_snapshots
+            .as_deref()?
+            .iter()
+            .find(|snapshot| snapshot.domain_id == domain_id)
+    }
+
     /// Read and apply exactly one pushed state update, answering any intervening liveness probes.
     pub async fn read_pushed_event(&mut self) -> Result<SessionEvent, SessionError> {
         self.ensure_usable()?;
@@ -275,6 +287,11 @@ impl<S: SessionStream> Session<S> {
         self.inventory.as_ref()
     }
 
+    /// Purchase command IDs covered by the currently applied inventory view.
+    pub fn inventory_npc_purchase_command_ids(&self) -> &[u64] {
+        &self.inventory_npc_purchase_ids
+    }
+
     /// The open corpse after every delta applied so far (the default means nothing is open);
     /// `Some` exactly when capability 4 is selected.
     pub fn open_container(&self) -> Option<&OpenContainer> {
@@ -315,6 +332,11 @@ impl<S: SessionStream> Session<S> {
     /// Returns (and clears) the duplicate-status results received while reading command results.
     pub fn take_duplicate_outcomes(&mut self) -> Vec<DuplicateOutcome> {
         std::mem::take(&mut self.duplicates)
+    }
+
+    /// The cooldown snapshot and the instant it was decoded.
+    pub fn actor_cooldown_snapshot(&self) -> Option<&ActorCooldownUpdate> {
+        self.actor_cooldown_snapshot.as_ref()
     }
 
     /// Returns (and clears) the pushed deltas applied since the last call, in order.
@@ -407,7 +429,9 @@ impl<S: SessionStream> Session<S> {
                 MessageType::SnapshotBegin => self.replace_snapshot(envelope.payload()).await?,
                 MessageType::StateDelta => {
                     let server_sequence = self.next_sequence(&envelope)?;
-                    let event = self.apply_state_delta(server_sequence, envelope.payload())?;
+                    let event = self
+                        .apply_pushed_delta(server_sequence, envelope.payload())
+                        .await?;
                     self.queue_event(event)?;
                 }
                 actual => {

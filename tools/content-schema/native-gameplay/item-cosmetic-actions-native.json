@@ -70,12 +70,26 @@
       "identity_source": "data/XML/mounts.xml:213"
     },
     {
+      "key": "oteryn:item-grant.mount.194",
+      "kind": "mount",
+      "mount_id": 194,
+      "look_type": 1459,
+      "donor": "https://tibia.fandom.com/wiki/Gloothomotive"
+    },
+    {
       "key": "oteryn:item-grant.mount.217",
       "kind": "mount",
       "mount_id": 217,
       "look_type": 1682,
       "donor": "data/scripts/actions/items/usable_spirit_of_purity_items.lua:1",
       "identity_source": "data/XML/mounts.xml:246"
+    },
+    {
+      "key": "oteryn:item-grant.mount.227",
+      "kind": "mount",
+      "mount_id": 227,
+      "look_type": 1730,
+      "donor": "https://tibia.fandom.com/wiki/Special:PermanentLink/1194180"
     },
     {
       "key": "oteryn:item-grant.mount.23",
@@ -92,6 +106,13 @@
       "look_type": 1810,
       "donor": "data/scripts/actions/items/usable_mount_items.lua:6",
       "identity_source": "data/XML/mounts.xml:261"
+    },
+    {
+      "key": "oteryn:item-grant.mount.239",
+      "kind": "mount",
+      "mount_id": 239,
+      "look_type": 1827,
+      "donor": "https://tibia.fandom.com/wiki/Demon_in_a_Golden_Box"
     },
     {
       "key": "oteryn:item-grant.mount.24",
@@ -1057,6 +1078,16 @@
       "donor": "data/scripts/actions/items/usable_outfit_items.lua:38"
     },
     {
+      "key": "oteryn:item-grant.outfit.1597-1598.base",
+      "kind": "outfit",
+      "look_types": [
+        1597,
+        1598
+      ],
+      "addon": 0,
+      "donor": "wiki:101463:1045728"
+    },
+    {
       "key": "oteryn:item-grant.outfit.1662-1663.addon1",
       "kind": "addon",
       "look_types": [
@@ -1085,6 +1116,66 @@
       ],
       "addon": 0,
       "donor": "data/scripts/actions/items/usable_outfit_items.lua:30"
+    },
+    {
+      "key": "oteryn:item-grant.outfit.1722-1723.addon1",
+      "kind": "addon",
+      "look_types": [
+        1722,
+        1723
+      ],
+      "addon": 1,
+      "donor": "wiki:104371:1046106"
+    },
+    {
+      "key": "oteryn:item-grant.outfit.1722-1723.addon2",
+      "kind": "addon",
+      "look_types": [
+        1722,
+        1723
+      ],
+      "addon": 2,
+      "donor": "wiki:104371:1046106"
+    },
+    {
+      "key": "oteryn:item-grant.outfit.1722-1723.base",
+      "kind": "outfit",
+      "look_types": [
+        1722,
+        1723
+      ],
+      "addon": 0,
+      "donor": "wiki:104371:1046106"
+    },
+    {
+      "key": "oteryn:item-grant.outfit.1774-1775.addon1",
+      "kind": "addon",
+      "look_types": [
+        1774,
+        1775
+      ],
+      "addon": 1,
+      "donor": "wiki:107079:1065255"
+    },
+    {
+      "key": "oteryn:item-grant.outfit.1774-1775.addon2",
+      "kind": "addon",
+      "look_types": [
+        1774,
+        1775
+      ],
+      "addon": 2,
+      "donor": "wiki:107079:1065255"
+    },
+    {
+      "key": "oteryn:item-grant.outfit.1774-1775.base",
+      "kind": "outfit",
+      "look_types": [
+        1774,
+        1775
+      ],
+      "addon": 0,
+      "donor": "wiki:107079:1065255"
     },
     {
       "key": "oteryn:item-grant.outfit.1808-1809.addon1",
@@ -4402,6 +4493,32 @@
       "progress_key": "fiery-horseshoe"
     },
     {
+      "item_id": 37397,
+      "donor": "https://tibia.fandom.com/wiki/Gloothomotive",
+      "mode": "pieces",
+      "premium": false,
+      "target_item_id": 37398,
+      "required_items": [
+        37397,
+        37398
+      ],
+      "choices": [
+        {
+          "grants": [
+            "oteryn:item-grant.mount.194"
+          ],
+          "owned": "oteryn:item-grant.mount.194",
+          "required": [],
+          "cues": [],
+          "feedback": "You wind the small locomotive up. It starts to move ... and grows!",
+          "achievements": [
+            "oteryn:achievement/engine_driver",
+            "oteryn:achievement/natural_born_cowboy"
+          ]
+        }
+      ]
+    },
+    {
       "item_id": 37604,
       "donor": "data/scripts/actions/items/usable_outfit_items.lua:52",
       "mode": "direct",
@@ -5039,6 +5156,22 @@
       ]
     },
     {
+      "item_id": 40578,
+      "donor": "wiki:101463:1045728",
+      "mode": "direct",
+      "premium": true,
+      "choices": [
+        {
+          "grants": [
+            "oteryn:item-grant.outfit.1597-1598.base"
+          ],
+          "owned": "oteryn:item-grant.outfit.1597-1598.base",
+          "required": [],
+          "cues": []
+        }
+      ]
+    },
+    {
       "item_id": 43899,
       "donor": "data/scripts/actions/items/usable_outfit_items.lua:30",
       "mode": "direct",
@@ -5128,6 +5261,97 @@
       "progress_key": "spiritual-horseshoe"
     },
     {
+      "item_id": 44753,
+      "donor": "wiki:104371:1046106",
+      "mode": "direct",
+      "premium": true,
+      "choices": [
+        {
+          "grants": [
+            "oteryn:item-grant.outfit.1722-1723.addon2"
+          ],
+          "owned": "oteryn:item-grant.outfit.1722-1723.addon2",
+          "required": [
+            "oteryn:item-grant.outfit.1722-1723.base"
+          ],
+          "cues": []
+        }
+      ]
+    },
+    {
+      "item_id": 44754,
+      "donor": "wiki:104371:1046106",
+      "mode": "direct",
+      "premium": true,
+      "choices": [
+        {
+          "grants": [
+            "oteryn:item-grant.outfit.1722-1723.addon1"
+          ],
+          "owned": "oteryn:item-grant.outfit.1722-1723.addon1",
+          "required": [
+            "oteryn:item-grant.outfit.1722-1723.base"
+          ],
+          "cues": []
+        }
+      ]
+    },
+    {
+      "item_id": 48424,
+      "donor": "https://tibia.fandom.com/wiki/Special:PermanentLink/1194180",
+      "mode": "direct",
+      "premium": false,
+      "choices": [
+        {
+          "grants": [
+            "oteryn:item-grant.mount.227"
+          ],
+          "owned": "oteryn:item-grant.mount.227",
+          "required": [],
+          "cues": [],
+          "achievements": [
+            "oteryn:achievement/i_wanna_fly_away"
+          ]
+        }
+      ]
+    },
+    {
+      "item_id": 48514,
+      "donor": "wiki:107079:1065255",
+      "mode": "direct",
+      "premium": true,
+      "choices": [
+        {
+          "grants": [
+            "oteryn:item-grant.outfit.1774-1775.addon1"
+          ],
+          "owned": "oteryn:item-grant.outfit.1774-1775.addon1",
+          "required": [
+            "oteryn:item-grant.outfit.1774-1775.base"
+          ],
+          "cues": []
+        }
+      ]
+    },
+    {
+      "item_id": 48515,
+      "donor": "wiki:107079:1065255",
+      "mode": "direct",
+      "premium": true,
+      "choices": [
+        {
+          "grants": [
+            "oteryn:item-grant.outfit.1774-1775.addon2"
+          ],
+          "owned": "oteryn:item-grant.outfit.1774-1775.addon2",
+          "required": [
+            "oteryn:item-grant.outfit.1774-1775.base"
+          ],
+          "cues": []
+        }
+      ]
+    },
+    {
       "item_id": 50060,
       "donor": "data/scripts/actions/items/usable_outfit_items.lua:43",
       "mode": "direct",
@@ -5184,6 +5408,26 @@
       ]
     },
     {
+      "item_id": 50063,
+      "donor": "https://tibia.fandom.com/wiki/Demon_in_a_Golden_Box",
+      "mode": "direct",
+      "premium": false,
+      "choices": [
+        {
+          "grants": [
+            "oteryn:item-grant.mount.239"
+          ],
+          "owned": "oteryn:item-grant.mount.239",
+          "required": [],
+          "cues": [],
+          "achievements": [
+            "oteryn:achievement/alpha_rider",
+            "oteryn:achievement/natural_born_cowboy"
+          ]
+        }
+      ]
+    },
+    {
       "item_id": 50064,
       "donor": "data/scripts/actions/items/usable_mount_items.lua:6",
       "mode": "direct",
@@ -5198,7 +5442,8 @@
           "cues": [],
           "speech": "Bound by ancient magic, the primal demonic beast bows to the will of the boxes owner ... for now.",
           "achievements": [
-            "oteryn:achievement/natural_born_cowboy"
+            "oteryn:achievement/natural_born_cowboy",
+            "oteryn:achievement/fiend_rider"
           ]
         }
       ]

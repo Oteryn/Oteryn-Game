@@ -48,14 +48,17 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
-    if !session.selected_capabilities.contains(CAPABILITY_INVENTORY_CAPACITY_V1)
+    if !session
+        .selected_capabilities
+        .contains(CAPABILITY_INVENTORY_CAPACITY_V1)
         || session.visibility.is_none()
     {
         return Ok(());
     }
-    let capacity = authority.observe_inventory_capacity(session.admitted).await.ok_or_else(|| {
-        command::disconnected("capacity.npc_commit.observe", "unavailable")
-    })?;
+    let capacity = authority
+        .observe_inventory_capacity(session.admitted)
+        .await
+        .ok_or_else(|| command::disconnected("capacity.npc_commit.observe", "unavailable"))?;
     publish(stream, session, capacity).await
 }
 
