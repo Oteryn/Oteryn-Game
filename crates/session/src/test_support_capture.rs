@@ -87,6 +87,18 @@ pub(crate) fn record(prefix: &[u8; 4], body: &[u8]) -> io::Result<()> {
 type ReplayError = Box<dyn std::error::Error + Send + Sync>;
 pub type CapturedVitalsSession<'a> = Session<tokio::io::Join<Cursor<&'a [u8]>, Vec<u8>>>;
 
+/// Original command bytes and the last inbound sequence observed before writing them.
+pub struct CapturedCast<'a> {
+    pub after_sequence: u64,
+    pub wire: &'a [u8],
+}
+
+enum ReplayMode<'a> {
+    Vitals,
+    Relog,
+    CastAndRelog(CapturedCast<'a>),
+}
+
 pub async fn replay_vitals(
     bytes: &[u8],
     admission: Admission<'_>,
@@ -98,8 +110,7 @@ pub async fn replay_vitals(
         admission,
         game_session_id,
         checkpoints,
-        false,
-        None,
+        ReplayMode::Vitals,
         async |_, _| Ok(()),
         |_, _, _, _, _| Ok(()),
     )
@@ -124,8 +135,7 @@ pub async fn replay_vitals_with_events(
         admission,
         game_session_id,
         checkpoints,
-        true,
-        None,
+        ReplayMode::Relog,
         async |_, _| Ok(()),
         |_, seq, vitals, events, catalog| observe(seq, vitals, events, catalog),
     )
@@ -139,8 +149,7 @@ pub async fn replay_vitals_with_cast(
     admission: Admission<'_>,
     game_session_id: GameSessionId,
     checkpoints: &[(u64, ActorVitals)],
-    cast_after_sequence: u64,
-    cast_wire: &[u8],
+    captured: CapturedCast<'_>,
     cast: impl AsyncFnOnce(&mut CapturedVitalsSession<'_>, &[u8]) -> Result<(), ReplayError>,
     observe: impl FnMut(
         &mut CapturedVitalsSession<'_>,
@@ -150,7 +159,7 @@ pub async fn replay_vitals_with_cast(
         Option<&[u8]>,
     ) -> Result<(), ReplayError>,
 ) -> Result<(), ReplayError> {
-    if cast_after_sequence == 0 || cast_wire.is_empty() {
+    if captured.after_sequence == 0 || captured.wire.is_empty() {
         return Err("C08 replay requires the captured cast and its exact boundary".into());
     }
     replay_vitals_inner(
@@ -158,8 +167,7 @@ pub async fn replay_vitals_with_cast(
         admission,
         game_session_id,
         checkpoints,
-        true,
-        Some((cast_after_sequence, cast_wire)),
+        ReplayMode::CastAndRelog(captured),
         cast,
         observe,
     )
@@ -171,8 +179,7 @@ async fn replay_vitals_inner(
     admission: Admission<'_>,
     game_session_id: GameSessionId,
     checkpoints: &[(u64, ActorVitals)],
-    require_relog: bool,
-    cast_capture: Option<(u64, &[u8])>,
+    mode: ReplayMode<'_>,
     cast: impl AsyncFnOnce(&mut CapturedVitalsSession<'_>, &[u8]) -> Result<(), ReplayError>,
     mut observe: impl FnMut(
         &mut CapturedVitalsSession<'_>,
@@ -210,11 +217,15 @@ async fn replay_vitals_inner(
     session.take_events();
     let mut relog_start = None;
     let mut cast = Some(cast);
+    let require_relog = !matches!(mode, ReplayMode::Vitals);
+    let mut cast_capture = match mode {
+        ReplayMode::CastAndRelog(captured) => Some(captured),
+        ReplayMode::Vitals | ReplayMode::Relog => None,
+    };
     let verify_spatial_state = cast_capture.is_some();
-    let mut cast_capture = cast_capture;
     while (session.stream.reader().position() as usize) < recording.len() {
-        if let Some((boundary, expected)) = cast_capture
-            && session.last_server_sequence() == boundary
+        if let Some(captured) = &cast_capture
+            && session.last_server_sequence() == captured.after_sequence
         {
             let original_wire_start = session.stream.writer().len();
             let catalog = session
@@ -226,7 +237,7 @@ async fn replay_vitals_inner(
                 .clone();
             cast.take().ok_or("C08 replay attempted a second cast")?(&mut session, &catalog)
                 .await?;
-            if session.stream.writer().get(original_wire_start..) != Some(expected) {
+            if session.stream.writer().get(original_wire_start..) != Some(captured.wire) {
                 return Err("C08 physical spell control emitted different command bytes".into());
             }
             cast_capture = None;

@@ -603,7 +603,7 @@ fn on_session_test_thread(test: fn() -> Result<(), String>) -> Result<(), String
 #[test]
 #[ignore = "requires the live C08 server capture"]
 fn e2e_c08_replays_live_poison_and_cure() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    use oteryn_session::test_support::{replay_vitals_with_cast, wire};
+    use oteryn_session::test_support::{CapturedCast, replay_vitals_with_cast, wire};
     use wire::actor_spell::decode_actor_vitals;
 
     let directory = std::path::PathBuf::from(
@@ -650,8 +650,10 @@ fn e2e_c08_replays_live_poison_and_cure() -> Result<(), Box<dyn std::error::Erro
             },
             wire::GameSessionId::decode(&session)?,
             &checkpoints,
-            cast_after_sequence,
-            &cast_wire,
+            CapturedCast {
+                after_sequence: cast_after_sequence,
+                wire: &cast_wire,
+            },
             async |session, catalog| {
                 use crate::spell::{SpellFeedback, cast_selected};
                 let entries = wire::actor_spell_catalog::decode_catalog(catalog)
