@@ -34,6 +34,34 @@ where
     let Some(capacity) = authority.observe_inventory_capacity(session.admitted).await else {
         return Ok(());
     };
+    publish(stream, session, capacity).await
+}
+
+/// Publish the committed NPC inventory effect before the conversation reply.
+/// Its capacity publication is independent of periodic map/visibility refresh.
+pub(super) async fn publish_npc_commit<S, A>(
+    stream: &mut S,
+    authority: &A,
+    session: &mut ServeState,
+) -> Result<(), ServeEnd>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
+    if !session.selected_capabilities.contains(CAPABILITY_INVENTORY_CAPACITY_V1) {
+        return Ok(());
+    }
+    let capacity = authority.observe_inventory_capacity(session.admitted).await.ok_or_else(|| {
+        command::disconnected("capacity.npc_commit.observe", "unavailable")
+    })?;
+    publish(stream, session, capacity).await
+}
+
+async fn publish<S: AsyncWrite + Unpin>(
+    stream: &mut S,
+    session: &mut ServeState,
+    capacity: oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity,
+) -> Result<(), ServeEnd> {
     if session.inventory_capacity == Some(capacity) {
         return Ok(());
     }

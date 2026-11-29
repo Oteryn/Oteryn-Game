@@ -546,18 +546,8 @@ impl ExchangeProof {
         require_dialogue(&reply, actor, expected)?;
         let published_capacity = self.check_publications(client, usize::from(!unchanged_coins))?;
         let changed_weight = self.coins.iter().sum::<u64>() != coins.iter().sum::<u64>();
-        if changed_weight && !published_capacity {
-            // Await the resulting capacity publication before any later command can explain it.
-            let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-            loop {
-                client.service_liveness(Duration::from_millis(50)).await?;
-                if self.check_publications(client, 0)? {
-                    break;
-                }
-                if tokio::time::Instant::now() >= deadline {
-                    return Err(format!("E02 confirmation {confirmation} did not publish capacity").into());
-                }
-            }
+        if changed_weight != published_capacity {
+            return Err(format!("E02 confirmation {confirmation} unexpected capacity publication: expected={changed_weight} observed={published_capacity}").into());
         }
         self.coins = coins;
         self.bank = bank;

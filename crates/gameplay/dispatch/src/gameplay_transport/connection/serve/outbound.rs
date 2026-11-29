@@ -515,6 +515,11 @@ where
         // NPC-CMD-1a: the whole domain 7 payload, then the domain 8 window (NPC-CMD-1b-read),
         // follow the result, to the speaker alone.
         Dispatch::NpcTrade(_, update, deltas) | Dispatch::NpcShop(_, _, update, deltas) => {
+            if command.command_type == oteryn_protocol_oteryn::npc_service::COMMAND_TYPE_NPC_TALK_INTENT
+                && !deltas.is_empty()
+            {
+                inventory_capacity::publish_npc_commit(stream, authority, session).await?;
+            }
             effects::npc_trade(authority, stream, session, update, deltas).await?;
         }
         Dispatch::Npc(_, update, _) => {

@@ -99,7 +99,7 @@ pub async fn write_frame<S: AsyncWrite + Unpin>(
     stream.write_all(body).await?;
     stream.flush().await?;
     #[cfg(feature = "test-support")]
-    if decode_wire_envelope(body).is_ok_and(|frame| frame.message_type() != MessageType::ClientBootstrap) {
+    if decode_wire_envelope(body).is_ok_and(|frame| matches!(frame.message_type(), MessageType::ClientCommand | MessageType::LivenessAck | MessageType::ResyncRequest)) {
         let _ = CLIENT_CAPTURE.try_with(|capture| {
             let mut capture = capture.borrow_mut();
             if let Some(frames) = capture.as_mut() {
