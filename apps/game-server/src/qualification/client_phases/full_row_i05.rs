@@ -179,12 +179,11 @@ const STALE_PROBE_ACTION: timed::TimedAction = timed::TimedAction::Use;
 fn has_paused_budget(
     first: &timed::TimedItemResult,
     later: &timed::TimedItemResult,
-    previous_ms: u64,
+    expected_ms: u64,
 ) -> bool {
     first.disposition == timed::TimedDisposition::Ok
-        && first
-            .remaining_ms
-            .is_some_and(|ms| (1..=previous_ms).contains(&ms))
+        && expected_ms > 0
+        && first.remaining_ms == Some(expected_ms)
         && first == later
 }
 
@@ -533,8 +532,9 @@ async fn wait_for_expiry(
 
 fn ring_absent(view: &items::CharacterInventory, base: NonZeroU32, active: NonZeroU32) -> bool {
     !view
-        .entries
+        .main_backpack
         .iter()
+        .chain(&view.entries)
         .chain(view.equipment.iter().map(|slot| &slot.item))
         .any(|item| item.item_definition_ref == base || item.item_definition_ref == active)
         && !view
@@ -619,9 +619,13 @@ async fn journey(row: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
             return Err("i05-equipped-durable-inventory-changed-on-relog".into());
         }
         row.passed(5, "fresh-session+same-durable-uuid+exact-committed-budget");
+        let pause_session = client.join_snapshot().game_session_id;
         let moved = super::client_row_i05::move_ring(
             client.session_mut(), durable_handle, items::ItemMoveDestination::MainBackpack,
         ).await?;
+        let (resumed_at, paused_at) = owner_clock(pause_session, &instance, false)?;
+        let pause_elapsed = paused_at.checked_sub(resumed_at).ok_or("i05-pause-clock-moved-backward")?;
+        let expected_pause = last_equipped_ms.checked_sub(pause_elapsed).ok_or("i05-pause-budget-underflow")?;
         let paused_handle = verify_move_custody(&moved.value, base, active, false, durable_handle)?;
         let paused = timed_command(&mut client, timed::TimedAction::Inspect, paused_handle, 0).await?;
         let stored_pause = durable_inventory(&mut database, clients.characters[0]).await?;
@@ -629,7 +633,7 @@ async fn journey(row: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
         verify_timer_readback(durable_ring(&stored_pause, ENERGY_RING, false)?, paused)?;
         client.service_liveness(Duration::from_secs(2)).await?;
         let later = timed_command(&mut client, timed::TimedAction::Inspect, paused_handle, paused.revision).await?;
-        if !has_paused_budget(&paused, &later, last_equipped_ms) {
+        if !has_paused_budget(&paused, &later, expected_pause) {
             return Err(format!("i05-paused-budget-changed:before={paused:?}:after={later:?}").into());
         }
         let paused_session = client.join_snapshot().game_session_id;
@@ -750,7 +754,8 @@ mod tests {
             remaining_ms: Some(49),
             ..paused
         };
-        assert!(has_paused_budget(&paused, &paused, 60));
+        assert!(has_paused_budget(&paused, &paused, 50));
+        assert!(!has_paused_budget(&paused, &paused, 60));
         assert!(!has_paused_budget(&paused, &countdown, 60));
         assert!(!has_paused_budget(&paused, &paused, 40));
     }
