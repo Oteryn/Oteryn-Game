@@ -15,7 +15,8 @@ class C20bNavigationTests(unittest.TestCase):
         self.assertNotIn("travel_to_spawn(", source)
         self.assertNotIn("step_retrying(", source)
         self.assertEqual(source.count("client.step(direction).await?"), 1)
-        self.assertIn("let attacker = approach_poison_spider(", source)
+        self.assertIn("let site = approach_encounter(", source)
+        self.assertIn("let attacker = parse_spawned_entity(", source)
 
 
 if __name__ == "__main__":

@@ -72,7 +72,8 @@ mod journey {
             y: home.y,
             floor: home.floor,
         });
-        client = protected_death(client, clients, world, spawns, npcs, temple).await?;
+        let (mut client, protected_site) =
+            protected_death(client, clients, world, spawns, npcs, temple).await?;
         require_level(&mut client, 10).await?;
         let replacement = provisioning::item_reference(&provisioning::item_index()?, 2853)?;
         let initial = client
@@ -107,7 +108,9 @@ mod journey {
                 })
         };
 
-        observe_death(&mut client, clients, world, spawns, temple, effects).await?;
+        observe_death(
+            &mut client, clients, world, spawns, temple, Some(protected_site), effects,
+        ).await?;
         let settled = client
             .inventory()
             .ok_or("C20b respawn inventory missing")?
@@ -198,7 +201,7 @@ mod journey {
         spawns: &oteryn_world_bundle::spawn::Table,
         npcs: &oteryn_world_bundle::npc::Table,
         temple: ActorPosition,
-    ) -> TestResult<oteryn_dev_client::DevClientSession> {
+    ) -> TestResult<(oteryn_dev_client::DevClientSession, TilePos)> {
         use oteryn_protocol_oteryn::item_view as items;
 
         let seller = npcs.npcs.iter().find(|npc| npc.key == "oteryn:npc.eremo")
@@ -296,7 +299,7 @@ mod journey {
         .bind(clients.characters[0].as_slice())
         .fetch_one(&mut database)
         .await?;
-        observe_death(&mut client, clients, world, spawns, temple, effects).await?;
+        let site = observe_death(&mut client, clients, world, spawns, temple, None, effects).await?;
         let settled = client.inventory().ok_or("C20b protected respawn inventory missing")?.clone();
         open_backpack(&mut client, &settled.entries).await?;
         let previous = client.join_snapshot().game_session_id;
@@ -334,7 +337,7 @@ mod journey {
         let entries = fresh.inventory().ok_or("C20b protected relog inventory missing")?.entries.clone();
         open_backpack(&mut fresh, &entries).await?;
         evidence(&format!("C20b protected death consumed the equipped amulet and retained {expected:?}"));
-        Ok(fresh)
+        Ok((fresh, site))
     }
 
     async fn relocate_setup(
@@ -366,9 +369,10 @@ mod journey {
         world: &BundleWorld,
         spawns: &oteryn_world_bundle::spawn::Table,
         temple: ActorPosition,
+        previous_site: Option<TilePos>,
         effects: impl Fn(&oteryn_dev_client::CharacterInventory) -> bool,
-    ) -> TestResult {
-        let attacker = approach_poison_spider(client, world, spawns).await?;
+    ) -> TestResult<TilePos> {
+        let site = approach_encounter(client, world, spawns, previous_site).await?;
         let encounter = client.world_spatial().actor_position;
         if encounter == temple {
             return Err("C20b lethal encounter coincides with temple".into());
@@ -378,6 +382,13 @@ mod journey {
             .ok_or("C20b encounter vitals missing")?
             .health;
         client.take_events();
+        let attacker = parse_spawned_entity(
+            &request_spawn(
+                uuid_text(client.join_snapshot().game_session_id.as_bytes()),
+                "oteryn:creature.cyclops".to_owned(),
+            ).await?,
+        )?;
+        let mut visible_attacker = false;
         let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
         verdict::Harness::global().bounded_wait(deadline, "C20b lethal encounter");
         let mut damaged = false;
@@ -385,6 +396,12 @@ mod journey {
         let mut replacement_seen = false;
         loop {
             client.service_liveness(Duration::from_millis(100)).await?;
+            if let Some(entities) = client.world_entities()
+                && entities.get(&attacker).is_some()
+            {
+                harness_support::exact_visible_actor(entities.iter(), attacker, "Cyclops")?;
+                visible_attacker = true;
+            }
             for event in client.take_events() {
                 match event {
                     oteryn_dev_client::SessionEvent::ActorVitals(delta) => {
@@ -443,6 +460,7 @@ mod journey {
                 }
             }
             if damaged
+                && visible_attacker
                 && damage == health
                 && replacement_seen
                 && client.world_spatial().actor_position == temple
@@ -470,86 +488,49 @@ mod journey {
             }
         }
 
-        Ok(())
+        Ok(site)
     }
 
-    async fn approach_poison_spider(
+    async fn approach_encounter(
         client: &mut oteryn_dev_client::DevClientSession,
         world: &BundleWorld,
         spawns: &oteryn_world_bundle::spawn::Table,
-    ) -> TestResult<oteryn_protocol_oteryn::world_spatial_entities::EntityRef> {
-        let points: Vec<_> = spawns
-            .sources
-            .iter()
-            .flat_map(|source| source.points.iter().map(move |point| (source.floor, point)))
-            .filter(|(_, point)| {
-                spawns
-                    .creatures
-                    .get(point.creature as usize)
-                    .is_some_and(|creature| creature.key == "oteryn:creature.poison_spider")
-            })
-            .collect();
-        let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
-            world
-                .base()
-                .tile(at.x, at.y, at.floor)
-                .is_some_and(|tile| !tile.protection_zone())
-                && points.iter().any(|(floor, point)| {
-                    at.floor == *floor && at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) <= 1
+        previous_site: Option<TilePos>,
+    ) -> TestResult<TilePos> {
+        let start = tile(client.world_spatial().actor_position)?;
+        let outside_protection = |at: TilePos| {
+            world.base().tile(at.x, at.y, at.floor).is_some_and(|tile| !tile.protection_zone())
+        };
+        let near = |a: TilePos, b: TilePos| {
+            a.floor == b.floor && a.x.abs_diff(b.x).max(a.y.abs_diff(b.y)) <= 18
+        };
+        let path = route(world, start, |at| {
+            at != start
+                && outside_protection(at)
+                && previous_site.is_none_or(|previous| !near(at, previous))
+                && [(0, -1), (1, 0), (0, 1), (-1, 0)].into_iter().any(|(dx, dy)| {
+                    at.x.checked_add_signed(dx).zip(at.y.checked_add_signed(dy)).is_some_and(|(x, y)| {
+                        let neighbor = TilePos { x, y, floor: at.floor };
+                        world.enterable(neighbor) && outside_protection(neighbor)
+                    })
                 })
-        })
-        .ok_or("C20b authored Poison Spider spawn is unreachable")?;
+                && !spawns.sources.iter().any(|source| {
+                    source.points.iter().any(|point| {
+                        near(at, TilePos { x: point.x, y: point.y, floor: source.floor })
+                    })
+                })
+        }).ok_or("C20b no isolated walkable encounter tile")?;
         for direction in path {
             encounter_step(client, world, direction).await?;
         }
-
-        let here = client.world_spatial().actor_position;
-        let target = client
-            .world_entities()
-            .and_then(|entities| {
-                entities
-                    .iter()
-                    .filter(|entity| {
-                        entity.kind == oteryn_dev_client::EntityKind::Creature
-                            && entity.position.floor == here.floor
-                            && entity
-                                .display_name
-                                .is_some_and(|name| name.as_str() == Ok("Poison Spider"))
-                    })
-                    .min_by_key(|entity| {
-                        entity
-                            .position
-                            .x
-                            .abs_diff(here.x)
-                            .max(entity.position.y.abs_diff(here.y))
-                    })
-            })
-            .ok_or("C20b authored encounter has no visible Poison Spider")?
-            .entity;
-        for _ in 0..32 {
-            let from = tile(client.world_spatial().actor_position)?;
-            let entities = client
-                .world_entities()
-                .ok_or("C20b encounter entity projection missing")?;
-            let target_position =
-                harness_support::exact_visible_actor(entities.iter(), target, "Poison Spider")?
-                    .position;
-            let target_tile = tile(target_position)?;
-            let path = route(world, from, |at| {
-                at.floor == target_tile.floor
-                    && at
-                        .x
-                        .abs_diff(target_tile.x)
-                        .max(at.y.abs_diff(target_tile.y))
-                        <= 1
-            })
-            .ok_or("C20b bound Poison Spider is unreachable")?;
-            let Some(&direction) = path.first() else {
-                return Ok(target);
-            };
-            encounter_step(client, world, direction).await?;
+        let site = tile(client.world_spatial().actor_position)?;
+        if client.world_entities().is_none_or(|entities| {
+            entities.iter().any(|actor| actor.kind == oteryn_dev_client::EntityKind::Creature)
+        }) {
+            return Err("C20b encounter site already has a visible creature".into());
         }
-        Err("C20b bound Poison Spider exceeded the approach budget".into())
+        evidence(&format!("FIXTURE_PLACEMENT row=C20b purpose=single-melee-attacker tile={site:?}"));
+        Ok(site)
     }
 
     async fn encounter_step(
