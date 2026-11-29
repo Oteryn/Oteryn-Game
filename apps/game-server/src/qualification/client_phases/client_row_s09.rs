@@ -112,8 +112,20 @@ async fn establish_combat(
     })
     .ok_or("S09 has no route outside protection")?;
     walk_s09(client, world, &outside).await?;
+    audit_frames(client, Some(false))?;
+    if client
+        .session_mut()
+        .combat_state()
+        .is_none_or(|state| state.in_fight || state.target.is_some())
+    {
+        return Err("S09 requires a published clear combat state before placing the Rat".into());
+    }
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     let rat = parse_spawned_entity(&request_spawn(session, "oteryn:creature.rat".into()).await?)?;
+    evidence(&format!(
+        "FIXTURE_PLACEMENT scenario=S09.client session={:?} creature=oteryn:creature.rat entity={rat:?}",
+        client.join_snapshot().game_session_id
+    ));
     let visible_by = tokio::time::Instant::now() + Duration::from_secs(5);
     let position = loop {
         if let Some(entity) = client.world_entities().and_then(|view| view.get(&rat)) {
@@ -128,8 +140,7 @@ async fn establish_combat(
         client.service_liveness(Duration::from_millis(25)).await?;
     };
     evidence(&format!(
-        "FIXTURE_PLACEMENT scenario=S09.client session={:?} creature=oteryn:creature.rat entity={rat:?} tile={position:?}",
-        client.join_snapshot().game_session_id
+        "S09_PLACEMENT_OBSERVED creature=oteryn:creature.rat entity={rat:?} tile={position:?}"
     ));
     let approach = route_avoiding(
         world,
@@ -161,6 +172,8 @@ async fn establish_combat(
         }
         client.service_liveness(Duration::from_millis(50)).await?;
     }
+    // Check publications from the attack separately from the subsequent logout sequence.
+    audit_frames(client, None)?;
     let clear = client.session_mut().attack_target(None).await?;
     if clear.disposition != AttackIntentDisposition::Ok {
         return Err(format!("step=clear-rat observed={clear:?}").into());
@@ -170,7 +183,7 @@ async fn establish_combat(
 
 fn audit_frames(
     client: &mut oteryn_dev_client::DevClientSession,
-    require_locked: bool,
+    expected_lock: Option<bool>,
 ) -> TestResult {
     let session = client.session_mut();
     let duplicates = session.take_duplicate_outcomes();
@@ -179,10 +192,12 @@ fn audit_frames(
     }
     for event in session.take_events() {
         match event {
-            SessionEvent::ActorCombatState(delta) if require_locked && !delta.value.in_fight => {
+            SessionEvent::ActorCombatState(delta)
+                if expected_lock.is_some_and(|expected| delta.value.in_fight != expected) =>
+            {
                 return Err(format!(
-                    "S09 combat lock cleared at server sequence {}",
-                    delta.server_sequence
+                    "S09 combat lock expected={expected_lock:?} observed={} server_sequence={}",
+                    delta.value.in_fight, delta.server_sequence
                 )
                 .into());
             }
@@ -272,7 +287,7 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
         return Err("S09 started on the logout tile".into());
     }
     establish_combat(&mut client, world).await?;
-    audit_frames(&mut client, false)?;
+    audit_frames(&mut client, Some(true))?;
     let outside = tile(client.world_spatial().actor_position)?;
     if !world
         .base()
@@ -334,7 +349,7 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
             .combat_state()
             .is_some_and(|state| state.in_fight),
     )?;
-    audit_frames(&mut client, true)?;
+    audit_frames(&mut client, Some(true))?;
     let lease = terminal_lease(clients, &mut db, session.as_bytes()).await?;
     let saved = saved_position(clients, &mut db).await?;
     require_logout_save(expected, &lease, &before, &saved)?;
@@ -351,8 +366,8 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
         .into());
     }
     let fresh_session = fresh.join_snapshot().game_session_id;
-    // TibiaWiki Protection Zone, revision 2021-07-07: the PZ status bar hides Logout Block. Inspect the populated combat
-    // state on fresh admission so a missing publication cannot satisfy the check.
+    // Tibia Fandom, Protection Zone (2021-07-07), documents that entering PZ hides
+    // the icon even with a lock. Read the fresh session's populated combat state.
     let fresh_combat = fresh
         .session_mut()
         .combat_state()
@@ -362,8 +377,11 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
             format!("step=relog expected clear Logout Block observed={fresh_combat:?}").into(),
         );
     }
+    evidence(&format!(
+        "S09_RELOG session={fresh_session:?} tile={target:?} logout_block=clear target=none"
+    ));
     harness_support::asserted_logout(&mut fresh, clients.url).await?;
-    audit_frames(&mut fresh, false)?;
+    audit_frames(&mut fresh, Some(false))?;
     terminal_lease(clients, &mut db, fresh_session.as_bytes()).await?;
 
     let batch = std::env::var("OTERYN_E2E_ROW_BATCH")?;
