@@ -137,7 +137,12 @@ pub(super) async fn connect_c08(
     let clients = account.clients(scope);
     let mut initial = connect_character(&clients, tag, 0).await?;
     let session = initial.join_snapshot().game_session_id;
-    request_fixture_control(uuid_text(session.as_bytes()), "--profile", PROFILE.to_owned()).await?;
+    request_fixture_control(
+        uuid_text(session.as_bytes()),
+        "--profile",
+        PROFILE.to_owned(),
+    )
+    .await?;
     evidence(&format!(
         "FIXTURE profile={PROFILE} level={LEVEL} session={}",
         uuid_text(session.as_bytes())
