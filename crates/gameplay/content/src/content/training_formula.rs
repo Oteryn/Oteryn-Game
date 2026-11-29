@@ -95,6 +95,7 @@ impl CompiledTrainingFormula {
         let digest = Sha256::new()
             .chain_update(b"oteryn:build-training:v1\0")
             .chain_update(b"global-monk-formulae-1205374\0")
+            .chain_update(b"tibiawiki-magic-level-table-209576\0")
             .chain_update(bytes)
             .chain_update(content_revision.as_bytes())
             .finalize()
@@ -113,28 +114,33 @@ impl CompiledTrainingFormula {
 impl BuildFormula for CompiledTrainingFormula {
     fn required(&self, vocation: &str, family: usize, level: u16) -> Option<u64> {
         let v = self.profile.vocations.iter().find(|v| v.key == vocation)?;
+        let base = base_vocation(vocation);
         if family == 0 {
             if !(1..=MAX_BUILD_LEVEL).contains(&level) {
                 return None;
             }
-            // Source stores the XML literal in float, then promotes it to double.
-            let multiplier = f64::from(v.mana_multiplier.parse::<f32>().ok()?);
-            let value = f64::from(self.profile.magic_base) * multiplier.powf(f64::from(level - 1));
-            (value.is_finite() && value < 9_223_372_036_854_775_808.0)
-                .then_some(value.floor() as u64)
+            if let Some(required) = published_magic_threshold(base, level) {
+                return Some(required);
+            }
+            // TibiaWiki Formulae r1205374 uses decimal vocation factors.
+            let multiplier = match base {
+                "monk" => 1.25,
+                "none" => 3.0,
+                _ => v.mana_multiplier.parse::<f64>().ok()?,
+            };
+            let value = (f64::from(self.profile.magic_base)
+                * multiplier.powf(f64::from(level - 1)))
+            .round();
+            (value.is_finite() && value < 9_223_372_036_854_775_808.0).then_some(value as u64)
         } else {
             // SKILLS-0 §2: a promoted vocation trains skills with its base vocation's row (the
             // pinned elite_knight row swaps fist and distance, a Canary data error).
-            let v = self
-                .profile
-                .vocations
-                .iter()
-                .find(|row| row.key == skill_vocation(vocation))?;
+            let v = self.profile.vocations.iter().find(|row| row.key == base)?;
             let index = family.checked_sub(1)?;
             // C11PKG owner decision 2026-10-30, TibiaWiki Formulae r1205374.
             // Preserve the pinned Canary extraction and its binary32 storage semantics;
             // Global supersedes only the monk skill row, for both promotions.
-            let multiplier = if skill_vocation(vocation) == "monk" {
+            let multiplier = if base == "monk" {
                 *[1.1_f32, 1.4, 1.4, 1.4, 1.5, 1.15, 1.1].get(index)?
             } else {
                 v.skill_multipliers.get(index)?.parse::<f32>().ok()?
@@ -154,8 +160,54 @@ impl BuildFormula for CompiledTrainingFormula {
     }
 }
 
-/// The base vocation whose skill multipliers a promoted vocation uses (SKILLS-0 §2).
-fn skill_vocation(vocation: &str) -> &str {
+/// High-level entries in TibiaWiki BR Magic Level Table r209576 differ from
+/// rounding the formula to the nearest integer. None shares the Knight factor.
+fn published_magic_threshold(vocation: &str, level: u16) -> Option<u64> {
+    const KNIGHT: [u64; 5] = [
+        109_808_603_783_813_000,
+        329_425_811_351_438_000,
+        988_277_434_054_315_000,
+        2_964_832_302_162_950_000,
+        8_894_496_906_488_840_000,
+    ];
+    const PALADIN: [u64; 24] = [
+        204_103_613_764_485,
+        285_745_059_270_279,
+        400_043_082_978_390,
+        560_060_316_169_746,
+        784_084_442_637_645,
+        1_097_718_219_692_700,
+        1_536_805_507_569_780,
+        2_151_527_710_597_700,
+        3_012_138_794_836_780,
+        4_216_994_312_771_490,
+        5_903_792_037_880_080,
+        8_265_308_853_032_110,
+        11_571_432_394_245_000,
+        16_200_005_351_942_900,
+        22_680_007_492_720_100,
+        31_752_010_489_808_200,
+        44_452_814_685_731_400,
+        62_233_940_560_024_000,
+        87_127_516_784_033_500,
+        121_978_523_497_647_000,
+        170_769_932_896_706_000,
+        239_077_906_055_388_000,
+        334_709_068_477_543_000,
+        468_592_695_868_560_000,
+    ];
+    let (first, thresholds): (u16, &[u64]) = match vocation {
+        "knight" | "none" => (30, &KNIGHT),
+        "paladin" => (77, &PALADIN),
+        _ => return None,
+    };
+    thresholds
+        .get(usize::from(level.checked_sub(first)?))
+        .copied()
+}
+
+/// The base vocation used to look up shared training rules for promotions.
+fn base_vocation(vocation: &str) -> &str {
     match vocation {
         "elder_druid" => "druid",
         "elite_knight" => "knight",
@@ -169,6 +221,81 @@ fn skill_vocation(vocation: &str) -> &str {
 #[cfg(test)]
 mod monk_training_tests {
     use super::*;
+    #[test]
+    fn magic_level_thresholds_match_tibiawiki_table() -> Result<(), Box<dyn std::error::Error>> {
+        let formula = CompiledTrainingFormula::from_profile(
+            include_bytes!(
+                "../../../../../tools/content-schema/native-gameplay/build-training.json"
+            ),
+            "content-1",
+        )
+        .map_err(|error| format!("{error:?}"))?;
+        // TibiaWiki BR Magic Level Table, revision 209576, in target level order.
+        // The Knight column exceeds the signed progress bound from level 35 onward.
+        for (vocations, column) in [
+            (
+                ["druid", "elder_druid", "sorcerer", "master_sorcerer"].as_slice(),
+                "
+                1600 1760 1936 2130 2343 2577 2834 3118 3430 3773 4150 4565 5021 5524 6076 6684 7352
+                8087 8896 9785 10764 11840 13024 14327 15760 17336 19069 20976 23074 25381 27919
+                30711 33782 37160 40876 44964 49460 54406 59847 65832 72415 79656 87622 96384 106023
+                116625 128287 141116 155228 170750 187825 206608 227269 249996 274995 302495 332744
+                366018 402620 442882 487171 535888 589476 648424 713267 784593 863052 949358 1044293
+                1148723 1263595 1389955 1528950 1681845 1850030 2035033 2238536 2462389 2708628
+                2979491 3277440 3605184 3965703 4362273 4798500 5278350 5806185 6386804 7025484
+                7728033 8500836 9350920 10286012 11314613 12446074 13690682 15059750 16565725
+                18222297 20044527
+            ",
+            ),
+            (
+                &["knight", "elite_knight"],
+                "
+                1600 4800 14400 43200 129600 388800 1166400 3499200 10497600 31492800 94478400
+                283435200 850305600 2550916800 7652750400 22958251200 68874753600 206624260800
+                619872782400 1859618347200 5578855041600 16736565124800 50209695374400
+                150629086123200 451887258369600 1355661775108800 4066985325326400 12200955975979200
+                36602867927937600 109808603783813000 329425811351438000 988277434054315000
+                2964832302162950000 8894496906488840000
+            ",
+            ),
+            (
+                &["paladin", "royal_paladin"],
+                "
+                1600 2240 3136 4390 6147 8605 12047 16866 23613 33058 46281 64793 90710 126994
+                177792 248909 348473 487862 683006 956209 1338692 1874169 2623836 3673371 5142720
+                7199807 10079730 14111622 19756271 27658780 38722292 54211208 75895692 106253969
+                148755556 208257778 291560890 408185246 571459344 800043082 1120060315 1568084440
+                2195318217 3073445503 4302823704 6023953186 8433534461 11806948245 16529727543
+                23141618560 32398265984 45357572377 63500601328 88900841859 124461178603
+                174245650044 243943910061 341521474086 478130063720 669382089208 937134924891
+                1311988894848 1836784452787 2571498233902 3600097527463 5040136538448 7056191153827
+                9878667615357 13830134661500 19362188526101 27107063936541 37949889511157
+                53129845315620 74381783441868 104134496818615 145788295546061 204103613764485
+                285745059270279 400043082978390 560060316169746 784084442637645 1097718219692700
+                1536805507569780 2151527710597700 3012138794836780 4216994312771490 5903792037880080
+                8265308853032110 11571432394245000 16200005351942900 22680007492720100
+                31752010489808200 44452814685731400 62233940560024000 87127516784033500
+                121978523497647000 170769932896706000 239077906055388000 334709068477543000
+                468592695868560000
+            ",
+            ),
+        ] {
+            let mut values = column.split_whitespace();
+            for level in 1..=100 {
+                let expected = values.next().map(str::parse::<u64>).transpose()?;
+                for vocation in vocations {
+                    assert_eq!(
+                        formula.required(vocation, 0, level),
+                        expected,
+                        "{vocation} magic level {level}",
+                    );
+                }
+            }
+            assert_eq!(values.next(), None);
+        }
+        Ok(())
+    }
+
     #[test]
     fn global_monk_skill_tries_use_formulae_1205374_for_both_promotions()
     -> Result<(), TrainingError> {

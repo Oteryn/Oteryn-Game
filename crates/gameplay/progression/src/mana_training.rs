@@ -79,12 +79,30 @@ mod tests {
         .unwrap()
     }
     #[test]
-    fn source_float_storage_and_all_vocations_are_preserved() {
+    fn magic_level_thresholds_monk_and_none() {
+        let formula = formula();
+        // Formulae r1205374: Monk and Exalted Monk use 1.25, and None uses 3.0.
+        for (vocation, threshold) in [("monk", 2000), ("exalted_monk", 2000), ("none", 4800)] {
+            assert_eq!(
+                advance(&formula, vocation, 0, (1, 0), threshold),
+                (2, 0),
+                "{vocation}"
+            );
+            assert_eq!(
+                advance(&formula, vocation, 0, (1, 0), threshold - 1),
+                (1, threshold - 1),
+                "{vocation}",
+            );
+        }
+    }
+
+    #[test]
+    fn source_skill_float_storage_and_all_vocations_are_preserved() {
         let f = formula();
         assert_eq!(f.required("druid", 0, 1), Some(1600));
         assert_eq!(f.required("druid", 0, 2), Some(1760));
         assert_eq!(f.required("knight", 0, 2), Some(4800));
-        assert_eq!(f.required("none", 0, 2), Some(6400));
+        assert_eq!(f.required("none", 0, 2), Some(4800));
         assert_eq!(f.required("missing", 0, 1), None);
         assert_eq!(f.required("druid", 7, 11), Some(20));
         // SKILLS-0 §2: the elite knight trains skills on the knight row, not the swapped one.
