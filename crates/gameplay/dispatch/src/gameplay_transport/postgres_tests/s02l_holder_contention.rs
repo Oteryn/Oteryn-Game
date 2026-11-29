@@ -99,7 +99,7 @@ fn party_icon_query_retries_and_returns_typed_busy_until_holder_returns() -> Tes
         }];
 
         let held = h.root.try_issue_semantic_pass()?;
-        let read = owner.observe_party_icons(admitted);
+        let read = owner.query_party_icons(admitted);
         tokio::pin!(read);
         assert!(
             poll_fn(|cx| Poll::Ready(read.as_mut().poll(cx))).await.is_pending(),

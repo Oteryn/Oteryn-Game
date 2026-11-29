@@ -1226,6 +1226,14 @@ pub trait FreshAdmissionAuthority {
         std::future::ready(None)
     }
 
+    /// Foreground icon queries distinguish holder contention from unavailable facts.
+    async fn query_party_icons(
+        &self,
+        admitted: AdmittedSession,
+    ) -> Result<Vec<oteryn_protocol_oteryn::party_skull::PartyIcon>, crate::durability::DurabilityError> {
+        self.observe_party_icons(admitted).await.ok_or(crate::durability::DurabilityError::Unavailable)
+    }
+
     /// The sidecar skips a busy observation and can refresh on the next turn.
     async fn push_party_icons(
         &self,
