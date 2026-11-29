@@ -1745,6 +1745,7 @@ fn browse_audit_rejects_hidden_sidecar_excursions() -> TestResult {
         (509, DeltaSidecar::GuildEmblems(Vec::new())),
     ] {
         let mut observer = SpatialFrames {
+            armed: true,
             fields: Some(EntityFields::selected(&[6, capability])),
             ..SpatialFrames::default()
         };
