@@ -1100,7 +1100,7 @@ pub(super) async fn die_to_isolated_spider(
     temple: TilePos,
 ) -> TestResult {
     approach_isolated_spider(client, world).await?;
-    observe_temple_respawn(client, temple).await
+    observe_temple_respawn(client, temple, None).await
 }
 
 pub(super) async fn approach_isolated_spider(
@@ -1161,24 +1161,55 @@ pub(super) async fn approach_isolated_spider(
     Ok(())
 }
 
-pub(super) async fn observe_temple_respawn(client: &mut DevClientSession, temple: TilePos) -> TestResult {
-    let custody = StableCustody::begin(client);
-    let cancel = client.session_mut().attack_target(None).await?;
-    if cancel.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {
-        return Err(format!("P12c spider encounter could not clear its target: {cancel:?}").into());
+async fn select_encounter_target(
+    client: &mut DevClientSession,
+    target: Option<&oteryn_dev_client::EntityRef>,
+) -> TestResult {
+    let outcome = client.session_mut().attack_target(target).await?;
+    if outcome.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {
+        return Err(format!("P12c spider encounter target {target:?} refused: {outcome:?}").into());
     }
+    Ok(())
+}
+
+fn creature_health_percent(
+    client: &DevClientSession,
+    target: &oteryn_dev_client::EntityRef,
+) -> TestResult<u8> {
+    use oteryn_protocol_oteryn::world_spatial_entities::EntityDetail;
+
+    match client.world_entities().and_then(|view| view.get(target)) {
+        Some(actor) => match actor.detail {
+            EntityDetail::Actor { health_percent, .. }
+            | EntityDetail::ActorWithIcons { health_percent, .. } => Ok(health_percent),
+            _ => Err("P12c encounter target has no creature health".into()),
+        },
+        None => Err(format!("P12c encounter target {target:?} left visibility").into()),
+    }
+}
+
+pub(super) async fn observe_temple_respawn(
+    client: &mut DevClientSession,
+    temple: TilePos,
+    target: Option<oteryn_dev_client::EntityRef>,
+) -> TestResult {
+    let custody = StableCustody::begin(client);
     let encounter = client.world_spatial().actor_position;
     if tile(encounter)? == temple {
         return Err("P12c lethal encounter started on the temple tile".into());
     }
-    if client
+    let health = client
         .actor_vitals()
-        .is_none_or(|vitals| vitals.health == 0)
-    {
-        return Err("P12c encounter requires a living character".into());
-    }
+        .filter(|vitals| vitals.health != 0)
+        .ok_or("P12c encounter requires a living character")?
+        .health;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
+    let mut engagement = target
+        .map(|target| creature_health_percent(client, &target).map(|percent| (target, percent)))
+        .transpose()?;
+    select_encounter_target(client, target.as_ref()).await?;
+
     let mut lethal_sequence = None;
     loop {
         client.service_liveness(Duration::from_millis(50)).await?;
@@ -1187,6 +1218,19 @@ pub(super) async fn observe_temple_respawn(client: &mut DevClientSession, temple
                 && delta.value.health == 0
             {
                 lethal_sequence = Some(delta.server_sequence);
+            }
+        }
+        if let Some((target, starting_percent)) = engagement
+            && lethal_sequence.is_none()
+        {
+            let percent = creature_health_percent(client, &target)?;
+            let current = client.actor_vitals().ok_or("missing encounter vitals")?.health;
+            if percent < starting_percent || current < health {
+                select_encounter_target(client, None).await?;
+                evidence(&format!(
+                    "P12C_ENGAGEMENT entity={target:?} player_health={health}->{current} creature_percent={starting_percent}->{percent}"
+                ));
+                engagement = None;
             }
         }
         if let Some(sequence) = lethal_sequence

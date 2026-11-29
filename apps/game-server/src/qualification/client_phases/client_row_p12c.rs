@@ -192,7 +192,10 @@ fn confirm_summary(
     Ok(())
 }
 
-async fn place_encounter_spider(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
+async fn place_encounter_spider(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+) -> TestResult<oteryn_dev_client::EntityRef> {
     let clearing = TilePos {
         x: 32369,
         y: 32230,
@@ -240,7 +243,7 @@ async fn place_encounter_spider(client: &mut DevClientSession, world: &BundleWor
             evidence(&format!(
                 "P12C_FIXTURE kind=placement creature=Poison_Spider entity={spider:?} tile={position:?}"
             ));
-            return Ok(());
+            return Ok(spider);
         }
         if tokio::time::Instant::now() >= deadline {
             return Err("P12c placement did not publish the exact spider".into());
@@ -254,6 +257,7 @@ struct Encounter {
     client: DevClientSession,
     temple: TilePos,
     target_summary: String,
+    spider: oteryn_dev_client::EntityRef,
 }
 
 async fn prepare_encounter(clients: &SeamClients<'_>) -> TestResult<Encounter> {
@@ -285,11 +289,12 @@ async fn prepare_encounter(clients: &SeamClients<'_>) -> TestResult<Encounter> {
     let world = full_e2ef7::qualification_world(clients)?;
     let temple = full_row_p12c::expected_home_temple(clients, world, clients.characters[0]).await?;
     full_row_p12c::stow_combat_equipment(&mut client).await?;
-    place_encounter_spider(&mut client, world).await?;
+    let spider = place_encounter_spider(&mut client, world).await?;
     Ok(Encounter {
         client,
         temple,
         target_summary,
+        spider,
     })
 }
 
@@ -298,13 +303,14 @@ async fn finish_journey(clients: &SeamClients<'_>, encounter: Encounter) -> Test
         mut client,
         temple,
         target_summary,
+        spider,
     } = encounter;
     let target = clients.characters[1];
     let session_id = client.join_snapshot().game_session_id;
     let session = uuid_text(session_id.as_bytes());
     let self_query =
         info::CharacterInfoOperation::QuerySelf(info::PageRequest::new(0, 50).ok_or("full page")?);
-    full_row_p12c::observe_temple_respawn(&mut client, temple).await?;
+    full_row_p12c::observe_temple_respawn(&mut client, temple, Some(spider)).await?;
     let death_at = full_row_p12c::death_timestamp(clients, clients.characters[0]).await?;
     full_row_p12c::verify_spider_death(&mut client, death_at, 1).await?;
 
