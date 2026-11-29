@@ -20,11 +20,32 @@ pub(super) async fn provision_at_level(
 }
 
 pub(in crate::qualification) async fn provision_profile(
+    client: oteryn_dev_client::DevClientSession,
+    clients: &SeamClients<'_>,
+    index: usize,
+    expected_level: u32,
+    profile: &str,
+) -> TestResult<oteryn_dev_client::DevClientSession> {
+    provision_profile_with_logout(client, clients, index, expected_level, profile, false).await
+}
+
+pub(in crate::qualification) async fn provision_profile_once(
+    client: oteryn_dev_client::DevClientSession,
+    clients: &SeamClients<'_>,
+    index: usize,
+    expected_level: u32,
+    profile: &str,
+) -> TestResult<oteryn_dev_client::DevClientSession> {
+    provision_profile_with_logout(client, clients, index, expected_level, profile, true).await
+}
+
+async fn provision_profile_with_logout(
     mut client: oteryn_dev_client::DevClientSession,
     clients: &SeamClients<'_>,
     index: usize,
     expected_level: u32,
     profile: &str,
+    assert_first_logout: bool,
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
     let socket = required("NODE_BOOT_CONTROL_SOCKET")?;
     let vocation = match profile {
@@ -61,10 +82,18 @@ pub(in crate::qualification) async fn provision_profile(
     if !status.success() {
         return Err("node-boot fenced build provisioning failed".into());
     }
-    let (result, logout, attempts, busy_timed_out) =
-        client_world::logout_retrying_busy(&mut client).await?;
-    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("fixture setup logout refused: {logout}; attempts={attempts}; busy_timed_out={busy_timed_out}").into());
+    use oteryn_protocol_oteryn::logout::LogoutResult;
+    if assert_first_logout {
+        let reply = client.session_mut().logout().await?;
+        if reply.status != CommandStatus::Accepted || reply.result != Some(LogoutResult::Accepted) {
+            return Err(format!("fixture setup logout refused: {reply:?}").into());
+        }
+    } else {
+        let (result, logout, attempts, busy_timed_out) =
+            client_world::logout_retrying_busy(&mut client).await?;
+        if result != Some(LogoutResult::Accepted) {
+            return Err(format!("fixture setup logout refused: {logout}; attempts={attempts}; busy_timed_out={busy_timed_out}").into());
+        }
     }
     drop(client);
     let mut client = connect_character(clients, 0x70, index).await?;

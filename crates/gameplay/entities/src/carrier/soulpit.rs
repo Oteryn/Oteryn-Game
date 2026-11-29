@@ -1000,7 +1000,19 @@ impl ChannelRuntimeV1 {
         if let Some(tag) = self.soulpit_variant(actor) {
             return tag.outgoing_damage(raw, critical_roll);
         }
-        let scaled = u128::from(raw) * u128::from(self.echo_attack_percent(actor)) / 100;
+        let forge_percent = self
+            .carrier
+            .validate_summon_actor(&self.continuity, actor)
+            .ok()
+            .and_then(|index| match &self.carrier.slots[index] {
+                Slot::CreatureOccupied { spell_combat, .. } => spell_combat.forge,
+                _ => None,
+            })
+            .map_or(100, |kind| kind.attack_percent());
+        let scaled = u128::from(raw)
+            * u128::from(self.echo_attack_percent(actor))
+            * u128::from(forge_percent)
+            / 10_000;
         Ok((
             u64::try_from(scaled).map_err(|_| CarrierError::DamageOverflow)?,
             false,

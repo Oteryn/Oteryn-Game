@@ -101,7 +101,8 @@ async fn prove(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
     let client = connect_character(clients, 0x19, OWNER).await?;
     evidence("FIXTURE row=P19 profile=sorcerer level=100 starting_items=3276,3003,3457");
     let mut client =
-        provisioning::provision_profile(client, clients, OWNER, FIXTURE_LEVEL, "sorcerer").await?;
+        provisioning::provision_profile_once(client, clients, OWNER, FIXTURE_LEVEL, "sorcerer")
+            .await?;
     if !client
         .selected_capabilities()
         .contains(&CAPABILITY_FORGE_CREATURE_V1)
@@ -116,7 +117,7 @@ async fn prove(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
             .is_some_and(|tile| !tile.protection_zone())
     })
     .ok_or("P19 has no route outside the protection zone")?;
-    walk(&mut client, world, &outside).await?;
+    walk_once(&mut client, world, &outside).await?;
     let mana = client
         .actor_vitals()
         .ok_or("P19 summon vitals missing")?
@@ -246,7 +247,7 @@ async fn prove(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
             .ok_or_else(|| {
                 format!("P19 live population has no reachable creature with {stacks} stacks")
             })?;
-        walk(&mut client, world, &path).await?;
+        walk_once(&mut client, world, &path).await?;
         let mut reported_missing = false;
         let first = 'mapping: loop {
             for event in client.take_events() {
@@ -325,6 +326,45 @@ async fn prove(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
         return Err("P19 fresh admission did not resume the saved observation position".into());
     }
     logout(&mut fresh).await
+}
+
+async fn walk_once(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    path: &[StepDirection],
+) -> TestResult {
+    for &direction in path {
+        let before = tile(client.world_spatial().actor_position)?;
+        let landing = destination(world, before, direction).ok_or("P19 route landing absent")?;
+        let reply = client.step(direction).await?;
+        if reply.status != CommandStatus::Accepted || reply.disposition != StepDisposition::Moved {
+            let occupant = client.world_entities().and_then(|entities| {
+                entities
+                    .iter()
+                    .find(|entity| {
+                        matches!(
+                            entity.kind,
+                            EntityKind::Creature | EntityKind::Npc | EntityKind::Player
+                        ) && tile(entity.position).ok() == Some(landing)
+                    })
+                    .map(|entity| entity.entity)
+            });
+            return Err(format!(
+                "P19 STEP refused landing={landing:?} occupant={occupant:?}: {reply:?}"
+            )
+            .into());
+        }
+        if reply.world_spatial_delta.is_none()
+            || tile(client.world_spatial().actor_position)? != landing
+        {
+            return Err(format!("P19 STEP missed planned landing {landing:?}: {reply:?}").into());
+        }
+        verdict::Harness::global().progress("walk");
+        client
+            .service_liveness(Duration::from_millis(u64::from(reply.step_wait_ms)))
+            .await?;
+    }
+    Ok(())
 }
 
 async fn logout(client: &mut DevClientSession) -> TestResult {

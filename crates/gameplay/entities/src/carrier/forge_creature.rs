@@ -285,6 +285,9 @@ mod tests {
             })
             .collect();
         assert_eq!(fiends.len(), 4);
+        for &actor in &fiends {
+            assert_eq!(current.encounter_source_damage(actor, 20, 0).unwrap(), (55, false));
+        }
         let influenced: Vec<_> = current
             .spawn_point_creatures()
             .into_iter()
@@ -302,6 +305,17 @@ mod tests {
             assert_eq!(snapshot.maximum_health, i64::from(kind.health_percent()));
             assert_eq!(snapshot.health, snapshot.maximum_health);
         }
+        let influenced = current.spawn_point_creatures().into_iter()
+            .filter_map(|(_, _, actor)| actor)
+            .find_map(|actor| match current.companion_snapshot(actor).ok()?.forge? {
+                ForgeCreature::Influenced(stacks) => Some((actor, stacks)),
+                ForgeCreature::Fiendish => None,
+            }).unwrap();
+        let expected = [27, 29, 31, 33, 35][usize::from(influenced.1 - 1)];
+        assert_eq!(
+            current.encounter_source_damage(influenced.0, 20, 0).unwrap(),
+            (expected, false)
+        );
         let actor = fiends[0];
         let before = current.companion_snapshot(actor).unwrap();
         assert_eq!((before.health, before.maximum_health), (360, 360));

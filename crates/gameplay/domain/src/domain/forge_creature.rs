@@ -133,6 +133,12 @@ impl ForgeCreature {
         135 + self.reward_stacks() as u16 * 15
     }
 
+    /// Global Forge damage is +25% plus 10 percentage points per stack.
+    #[must_use]
+    pub const fn attack_percent(self) -> u16 {
+        125 + self.reward_stacks() as u16 * 10
+    }
+
     /// Exact pinned OTS arithmetic. Both operands of `(stack + 10) / 10` are integers there,
     /// so influenced stacks retain the base award and the fiendish stack doubles it.
     #[must_use]
@@ -156,6 +162,15 @@ impl ForgeCreature {
 #[cfg(test)]
 mod tests {
     use super::{ForgeCreature, ForgeRecipientFacts};
+
+    #[test]
+    fn outgoing_damage_matches_global_stack_table() {
+        assert_eq!(
+            [1, 2, 3, 4, 5].map(|stacks| ForgeCreature::Influenced(stacks).attack_percent()),
+            [135, 145, 155, 165, 175]
+        );
+        assert_eq!(ForgeCreature::Fiendish.attack_percent(), 275);
+    }
 
     #[test]
     fn global_stack_health_and_dust_bounds() {
