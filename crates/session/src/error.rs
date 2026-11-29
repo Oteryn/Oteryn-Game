@@ -7,6 +7,8 @@ pub enum SessionError {
     Io(io::Error),
     /// EOF after the peer began a length-prefixed frame.
     PartialFrame,
+    /// The byte stream ended at a frame boundary without a read error.
+    OrderlyEof,
     /// A `LivenessProbe`'s `probe_id` did not strictly exceed the last one this session acked
     /// (FND-02 §17: probe ids are monotonic and never reused within a connection generation).
     ProbeIdNotAdvancing {
@@ -187,6 +189,7 @@ impl fmt::Display for SessionError {
                 write!(formatter, "activity scope changed; source request canceled")
             }
             Self::Io(error) => write!(formatter, "transport I/O failed: {error}"),
+            Self::OrderlyEof => formatter.write_str("transport closed at a frame boundary"),
             Self::PartialFrame => formatter.write_str("transport closed inside a frame"),
             Self::Protocol(error) => write!(formatter, "FND-02 protocol error: {error}"),
             Self::ServerProtocolError {

@@ -99,11 +99,13 @@ selected_p14_replay() {
   [[ "$1" == rows ]] || return 1
   local batch=${OTERYN_E2E_ROW_BATCH:-} first length
   [[ "$batch" != all ]] || return 0
-  [[ "$batch" =~ ^([0-9]{1,7}):([0-9]{1,7})$ ]] || return 1
+  [[ "$batch" =~ ^[+]?0*([0-9]{1,3}):[+]?0*([0-9]+)$ ]] || return 1
   first=$((10#${BASH_REMATCH[1]}))
-  length=$((10#${BASH_REMATCH[2]}))
+  length=${BASH_REMATCH[2]}
   local training_row=170 # client_phases/world.rs, P14.client
-  (( first <= training_row && training_row < first + length ))
+  (( first <= training_row )) || return 1
+  # Any length with four significant digits covers row 170 once the start is in range.
+  [[ ${#length} -gt 3 ]] || (( training_row - first < 10#$length ))
 }
 
 replay_p14_capture() {

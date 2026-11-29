@@ -55,9 +55,7 @@ fn matches_short_offline_pool(seconds: u32, fresh_minutes: u16) -> bool {
 fn server_closed_transport(error: &DevClientError) -> bool {
     match error {
         DevClientError::Context { source, .. } => server_closed_transport(source),
-        DevClientError::Session(oteryn_dev_client::SessionError::Io(error)) => {
-            error.kind() == std::io::ErrorKind::UnexpectedEof
-        }
+        DevClientError::Session(oteryn_dev_client::SessionError::OrderlyEof) => true,
         _ => false,
     }
 }
@@ -95,7 +93,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .cloned()
         .ok_or("missing initial inventory")?;
     let mut collateral = TrainingCollateral::default();
-    collateral.begin(&mut client)?;
+    collateral.require_baseline(&mut client).await?;
     let refused = training(&mut client, NonZeroU64::MAX, CommandStatus::Rejected).await?;
     if !offered
         || refused != TrainingResult::REFUSED
@@ -110,7 +108,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
-    verify_no_training_collateral(&mut client, before_position, &mut collateral)?;
+    verify_no_training_collateral(&mut client, before_position)?;
     evidence("P14_CHECK step=1 status=PASS observed=capability-54");
     evidence("P14_CHECK step=2 status=PASS observed=rejected-frame,disposition-4,no-pool-delta");
 
@@ -152,7 +150,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
-    let ended = verify_statue_close(&mut client, position, &mut collateral).await?;
+    let ended = verify_statue_close(&mut client, position).await?;
     evidence(&format!(
         "P14_CHECK step=3 status=PASS observed=walked,statue-handle-{},disposition-3,revision-{},pool-seconds-{},server-ended-session-{ended}",
         statue.get(),
@@ -174,6 +172,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         "P14_CHECK step=4 status=PASS observed=fresh-session,durable-pool-minutes-{fresh_pool}"
     ));
     let mut relog_collateral = TrainingCollateral::default();
+    relog_collateral.require_baseline(&mut fresh).await?;
     let book = probe_training_book(&mut fresh, world, &bytes, &index, &mut relog_collateral).await;
     verify_cleanup_logout(&mut fresh, &mut relog_collateral).await?;
     book
@@ -190,7 +189,7 @@ pub(super) async fn verify_cleanup_logout(
     {
         return Err("step=final-logout observed=refused need=accepted-ordinary-logout".into());
     }
-    verify_no_training_collateral(client, position, collateral)
+    verify_no_training_collateral(client, position)
 }
 
 pub(super) async fn verify_training_relog(
@@ -226,7 +225,66 @@ pub(super) async fn verify_training_relog(
         )
         .into());
     }
+    verify_fresh_settlement(
+        database_url,
+        character,
+        &before_session,
+        fresh.join_snapshot().game_session_id.as_bytes(),
+        selected.pool_seconds,
+    )
+    .await?;
     Ok((fresh_pool, selected_skill))
+}
+
+async fn verify_fresh_settlement(
+    database_url: &str,
+    character: &[u8; 16],
+    previous_session: &[u8; 16],
+    fresh_session: &[u8; 16],
+    pool: u32,
+) -> TestResult {
+    use sqlx::Connection;
+    let mut database = sqlx::PgConnection::connect(database_url).await?;
+    let proof = sqlx::query_as::<_, (bool, bool, bool)>(
+        "SELECT m.committed_at_us >= prior.committed_at_us
+                AND m.committed_at_us - prior.committed_at_us < 600000000,
+                (b.offline_pool_s_before, b.offline_pool_s_after, b.offline_skill_before, b.offline_skill_after,
+                 live.offline_pool_s, live.offline_skill) = ($4,$4,5,-1,$4,-1),
+                (b.distance_level_before, b.distance_tries_before, b.distance_level_after, b.distance_tries_after,
+                 live.distance_level, live.distance_tries,
+                 b.shielding_level_before, b.shielding_tries_before, b.shielding_level_after, b.shielding_tries_after,
+                 live.shielding_level, live.shielding_tries) =
+                (old.distance_level_after, old.distance_tries_after, old.distance_level_after, old.distance_tries_after,
+                 old.distance_level_after, old.distance_tries_after,
+                 old.shielding_level_after, old.shielding_tries_after, old.shielding_level_after, old.shielding_tries_after,
+                 old.shielding_level_after, old.shielding_tries_after)
+         FROM game_character_training_markers m
+         JOIN game_character_build_receipts b USING (build_occurrence_id)
+         JOIN game_character_build_state live ON live.character_id=m.character_id
+         JOIN game_character_training_markers prior ON prior.character_id=m.character_id
+         JOIN game_character_build_receipts old ON old.build_occurrence_id=prior.build_occurrence_id
+         WHERE m.character_id=encode($1,'hex')::uuid
+           AND prior.game_session_id=encode($2,'hex')::uuid AND prior.cause='logout'
+           AND m.game_session_id=encode($3,'hex')::uuid AND m.cause='offline_settlement'
+           AND b.cause='offline_settlement' AND m.selected_skill=-1",
+    )
+    .bind(character.as_slice())
+    .bind(previous_session.as_slice())
+    .bind(fresh_session.as_slice())
+    .bind(i32::try_from(pool)?)
+    .fetch_optional(&mut database)
+    .await?;
+    validate_settlement(proof)
+}
+
+fn validate_settlement(proof: Option<(bool, bool, bool)>) -> TestResult {
+    if proof != Some((true, true, true)) {
+        return Err(format!(
+            "P14 fresh settlement (short interval, pool/selection, Distance/Shielding): {proof:?}"
+        )
+        .into());
+    }
+    Ok(())
 }
 
 type TrainingReceipt = (String, i32, i16, i16, i16);
@@ -297,7 +355,7 @@ async fn probe_training_book(
         )
         .into());
     }
-    verify_no_training_collateral(client, position, collateral)?;
+    verify_no_training_collateral(client, position)?;
     evidence("P14_CHECK step=5 status=PASS observed=book-training-instructions");
     Ok(())
 }
@@ -371,18 +429,41 @@ pub(super) struct TrainingCollateral {
 impl TrainingCollateral {
     // The advisory sidecar is first published asynchronously after admission.
     // A second publication in the same session would change the baseline.
-    fn observe_capacity(&mut self) -> TestResult {
+    fn observe_capacity(
+        &mut self,
+        capacity: oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity,
+    ) -> TestResult {
+        if (capacity.capacity, capacity.free) != (60_000, 37_730) {
+            return Err(format!("P14 starter capacity differs from fixture: {capacity:?}").into());
+        }
         if std::mem::replace(&mut self.capacity_seen, true) {
             return Err("P14 received another inventory capacity publication".into());
         }
         Ok(())
     }
 
+    pub(super) async fn require_baseline(&mut self, client: &mut DevClientSession) -> TestResult {
+        let until = tokio::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            self.begin(client)?;
+            if self.capacity_seen {
+                return Ok(());
+            }
+            let remaining = until.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
+                return Err("P14 missing pre-exchange inventory capacity".into());
+            }
+            client
+                .service_liveness(remaining.min(Duration::from_millis(250)))
+                .await?;
+        }
+    }
+
     pub(super) fn begin(&mut self, client: &mut DevClientSession) -> TestResult {
         use oteryn_dev_client::native_session::SessionEvent;
         for event in client.take_events() {
-            if matches!(event, SessionEvent::InventoryCapacity(_)) {
-                self.observe_capacity()?;
+            if let SessionEvent::InventoryCapacity(delta) = event {
+                self.observe_capacity(delta.value)?;
             }
         }
         if !client.take_duplicate_outcomes().is_empty() {
@@ -395,7 +476,6 @@ impl TrainingCollateral {
 pub(super) async fn verify_statue_close(
     client: &mut DevClientSession,
     position: ActorPosition,
-    collateral: &mut TrainingCollateral,
 ) -> TestResult<String> {
     let ended = match client.service_liveness(Duration::from_secs(5)).await {
         Err(error) if server_closed_transport(&error) => error.to_string(),
@@ -406,24 +486,20 @@ pub(super) async fn verify_statue_close(
             .into());
         }
     };
-    verify_no_training_collateral(client, position, collateral)?;
+    verify_no_training_collateral(client, position)?;
     Ok(ended)
 }
 
 pub(super) fn verify_no_training_collateral(
     client: &mut DevClientSession,
     position: ActorPosition,
-    collateral: &mut TrainingCollateral,
 ) -> TestResult {
     use oteryn_dev_client::native_session::SessionEvent;
     for event in client.take_events() {
         let changed = match &event {
             SessionEvent::WorldSpatial(delta) => delta.value.actor_position != position,
             SessionEvent::WorldSpatialEntities(delta) => delta.value.actor_position != position,
-            SessionEvent::InventoryCapacity(_) => {
-                collateral.observe_capacity()?;
-                false
-            }
+            SessionEvent::InventoryCapacity(_) => true,
             SessionEvent::Inventory(_)
             | SessionEvent::OpenContainer(_)
             | SessionEvent::ContainerViews(_)
@@ -672,8 +748,22 @@ mod tests {
     #[test]
     fn collateral_accepts_a_delayed_initial_capacity_only_once() -> super::TestResult {
         let mut collateral = super::TrainingCollateral::default();
-        collateral.observe_capacity()?;
-        assert!(collateral.observe_capacity().is_err());
+        let capacity = oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity {
+            capacity: 60_000,
+            free: 37_730,
+        };
+        assert!(
+            collateral
+                .observe_capacity(
+                    oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity {
+                        free: 37_729,
+                        ..capacity
+                    }
+                )
+                .is_err()
+        );
+        collateral.observe_capacity(capacity)?;
+        assert!(collateral.observe_capacity(capacity).is_err());
         Ok(())
     }
 
@@ -698,6 +788,19 @@ mod tests {
         dialog.message = "Sell your items.".into();
         assert!(!super::instructional_dialog(&Reply::Dialog(dialog)));
         assert!(!super::instructional_dialog(&Reply::None));
+    }
+
+    #[test]
+    fn fresh_settlement_rejects_missing_receipt_and_each_invalid_field() {
+        assert!(validate_settlement(None).is_err());
+        for invalid in [
+            (false, true, true),
+            (true, false, true),
+            (true, true, false),
+        ] {
+            assert!(validate_settlement(Some(invalid)).is_err());
+        }
+        assert!(validate_settlement(Some((true, true, true))).is_ok());
     }
 
     #[test]
@@ -727,7 +830,10 @@ mod tests {
                 oteryn_dev_client::SessionError::Io(kind.into()),
             )),
         };
-        assert!(server_closed_transport(&error(
+        assert!(server_closed_transport(&DevClientError::Session(
+            oteryn_dev_client::SessionError::OrderlyEof
+        )));
+        assert!(!server_closed_transport(&error(
             std::io::ErrorKind::UnexpectedEof
         )));
         assert!(!server_closed_transport(&error(

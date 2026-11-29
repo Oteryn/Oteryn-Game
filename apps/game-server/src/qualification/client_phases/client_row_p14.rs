@@ -184,7 +184,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             }
             let inventory = client.session_mut().inventory().cloned().ok_or("missing initial inventory")?;
             let mut collateral = TrainingCollateral::default();
-            collateral.begin(&mut client)?;
+            collateral.require_baseline(&mut client).await?;
             let refused_request = offline_payload(NonZeroU64::MAX);
             let (refused_frame, refused, refused_envelope) =
                 offline(&mut client, &refused_request, CommandStatus::Rejected).await?;
@@ -202,7 +202,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
                     "unknown handle changed session, inventory, or exact training state: {before_training:?}->{after_training:?}"
                 ).into());
             }
-            verify_no_training_collateral(&mut client, before_position, &mut collateral)?;
+            verify_no_training_collateral(&mut client, before_position)?;
             capture(capture_dir, "p14-refused.bin", &refused_envelope)?;
 
             let from = tile(client.world_spatial().actor_position)?;
@@ -226,7 +226,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             {
                 return Err(format!("statue reply={selected:?}").into());
             }
-            verify_statue_close(&mut client, statue_position, &mut collateral).await?;
+            verify_statue_close(&mut client, statue_position).await?;
             capture(capture_dir, "p14-selected.bin", &selected_envelope)?;
             Ok::<_, Box<dyn std::error::Error>>((
                 before_session, refused_frame, refused_request, refused_envelope, selected_frame,
@@ -245,8 +245,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         )
         .await?;
         verify_pinned_skill(relog_skill)?;
-        super::full_row_p14::verify_cleanup_logout(&mut fresh, &mut TrainingCollateral::default())
-            .await?;
+        let mut collateral = TrainingCollateral::default();
+        collateral.require_baseline(&mut fresh).await?;
+        super::full_row_p14::verify_cleanup_logout(&mut fresh, &mut collateral).await?;
         Ok::<_, Box<dyn std::error::Error>>(relog_pool)
     })
     .await

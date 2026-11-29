@@ -355,7 +355,7 @@ impl<S: SessionStream> Session<S> {
                 }
                 Err(_elapsed) => return Ok(()),
                 Ok(Err(error)) => return Err(error.into()),
-                Ok(Ok(0)) => return Err(io::Error::from(io::ErrorKind::UnexpectedEof).into()),
+                Ok(Ok(0)) => return Err(SessionError::OrderlyEof),
                 Ok(Ok(_)) => {}
             }
             let frame = bounded(
