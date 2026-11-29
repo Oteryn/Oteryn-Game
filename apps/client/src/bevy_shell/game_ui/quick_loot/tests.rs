@@ -118,19 +118,7 @@ pub(crate) fn click_corpse_tile(
     );
     Ok(())
 }
-pub(crate) fn prepare_filter_picker(
-    app: &mut App,
-    outbox: &Outbox,
-    inventory: oteryn_session::CharacterInventory,
-) {
-    outbox.push(vec![oteryn_session::SessionEvent::Inventory(
-        oteryn_session::AppliedDelta {
-            server_sequence: 1,
-            base_revision: 0,
-            new_revision: 1,
-            value: inventory,
-        },
-    )]);
+pub(crate) fn install_filter_picker(app: &mut App) {
     super::super::install::install_scroll_memory(app);
 }
 

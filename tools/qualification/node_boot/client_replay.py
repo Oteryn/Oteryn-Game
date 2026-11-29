@@ -133,7 +133,9 @@ def replay_targets():
     targets["e2e_i07"] = [(
         "oteryn-client", "e2e_i07_real_replies_replay_through_play_outbox",
         {"i07-expected.txt", "i07-restore.json", "i07-restore-request.bin",
-         "i07-relog-server.wire", "i07-relog-client.wire", "i07-relog-character.bin"}
+         "i07-relog-character.bin"}
+        | {f"i07-{phase}-{side}.wire" for phase in ("loot", "relog", "readback")
+           for side in ("server", "client")}
         | {f"i07-{key}{suffix}" for key in range(1, 21) for suffix in (".json", "-request.bin")},
     )]
     return targets

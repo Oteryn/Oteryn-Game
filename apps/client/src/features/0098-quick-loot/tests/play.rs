@@ -517,7 +517,7 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
     use crate::bevy_shell::quick_loot_replay as ui;
     use oteryn_client_ui::chat::NoticeScope;
     use oteryn_client_ui::quick_loot::*;
-    use oteryn_session::{CommandStatus, GatedCommandResult};
+    use oteryn_session::CommandStatus;
 
     #[derive(serde::Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -751,7 +751,8 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
             | EntityDetail::ObjectWithAppearance { item_handle: Some(handle), .. }
             if handle == container
     ));
-    let mut corpse_wire = corpse_wire::CorpseWire::open(&directory)?;
+    let mut corpse_wire = corpse_wire::CapturedSession::open(&directory, "relog")?;
+    corpse_wire.require_session(&relog.game_session_id)?;
     corpse_wire.advance_to(opened.server_sequence, &menu_outbox)?;
     use crate::bevy_shell::corpse_menu_replay as menu;
     let mut menu_app = menu::corpse_menu_app(menu_link)?;
@@ -786,30 +787,8 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
 
     assert_eq!(menu::rendered_corpse_items(&mut menu_app), vec![sibling]);
 
-    // Replay the captured stale receipt against the obsolete action. The rendered
-    // menu has already removed that row and correctly refuses to submit it again.
-    assert!(menu::corpse_menu_link(&menu_app)?.quick_loot_action(click.clone()));
-    let crate::combat_input::PlayCommand::ServerMechanic(command) = menu_commands.try_recv()?
-    else {
-        return Err("I07 stale replay dispatched a different command".into());
-    };
-    assert_eq!((command.capability, command.command_type), (98, 114));
-    assert_eq!(
-        command.payload,
-        std::fs::read(directory.join("i07-20-request.bin"))?
-    );
-    let delivered = corpse_wire.click(&command, &menu_outbox, stale.server_sequence)?;
-    assert_eq!(delivered.command_id, stale.command_id);
-    assert_eq!(delivered.status, CommandStatus::Rejected);
-    assert_eq!(delivered.payload, stale.payload);
-    assert_eq!(
-        menu::corpse_menu_link(&menu_app)?
-            .corpse_loot_view()
-            .feedback,
-        Some("Item is no longer available")
-    );
-    menu_app.update();
-    assert_eq!(menu::rendered_corpse_items(&mut menu_app), vec![sibling]);
+    assert!(menu_commands.try_recv().is_err());
+    corpse_wire.advance_to(stale.server_sequence, &menu_outbox)?;
     let foreign_view = expected.foreign_view.decode()?;
     let [foreign_item] = foreign_view.value.entries.as_slice() else {
         return Err("I07 foreign corpse capture must expose its live item".into());
@@ -836,38 +815,15 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
     );
     assert_ne!(foreign_handle, selected);
     assert_ne!(foreign_handle, sibling);
-    assert!(
-        menu::corpse_menu_link(&menu_app)?.quick_loot_action(Action::CorpseItem {
-            corpse: expected.corpse,
-            item: foreign_handle,
-        })
-    );
-    let crate::combat_input::PlayCommand::ServerMechanic(command) = menu_commands.try_recv()?
-    else {
-        return Err("I07 foreign-handle replay dispatched a different command".into());
-    };
-    assert_eq!((command.capability, command.command_type), (98, 114));
-    assert_eq!(
-        command.payload,
-        std::fs::read(directory.join("i07-25-request.bin"))?
-    );
-    let delivered = corpse_wire.click(&command, &menu_outbox, foreign.server_sequence)?;
-    assert_eq!(delivered.command_id, foreign.command_id);
-    assert_eq!(delivered.status, CommandStatus::Rejected);
-    assert_eq!(delivered.payload, foreign.payload);
-    // The refusal is keyed to the requested corpse. It must not leak into the
-    // foreign corpse pane now on screen.
-    let menu_link = menu::corpse_menu_link(&menu_app)?;
-    assert_eq!(
-        menu_link.discovery_panel().loot.item_feedback,
-        Some((expected.corpse, "Item is no longer available"))
-    );
-    assert_eq!(menu_link.corpse_loot_view().feedback, None);
-    menu_app.update();
-    assert_eq!(
-        menu::rendered_corpse_items(&mut menu_app),
-        vec![foreign_handle]
-    );
+    // The foreign response was produced by the live server's invalid-handle probe.
+    // The shipped menu never submits that cross-corpse action.
+    assert!(!menu::corpse_menu_link(&menu_app)?.quick_loot_corpse_item(
+        container,
+        expected.corpse,
+        foreign_handle,
+    ));
+    corpse_wire.advance_to(foreign.server_sequence, &menu_outbox)?;
+    assert_eq!(menu::corpse_menu_link(&menu_app)?.corpse_loot_view().feedback, None);
     assert!(menu_commands.try_recv().is_err());
     let skip = QuickLootFilterMode::Skip;
     let accept = QuickLootFilterMode::Accept;
@@ -1023,7 +979,11 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
         .local_preferences
         .game_window
         .loot_messages = true;
-    outbox.discovery_initialize(&Selected(true));
+    let mut loot_wire = corpse_wire::CapturedSession::open(&directory, "loot")?;
+    let mut relog_wire = corpse_wire::CapturedSession::open(&directory, "relog")?;
+    loot_wire.require_session(&first.game_session_id)?;
+    relog_wire.require_session(&relog.game_session_id)?;
+    loot_wire.initialize(&outbox)?;
     #[derive(serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     struct PickerInventory {
@@ -1042,13 +1002,15 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
         true,
     )
     .map_err(|error| format!("I07 captured picker inventory: {error:?}"))?;
-    ui::prepare_filter_picker(&mut app, &outbox, picker_inventory.clone());
+    assert_eq!(loot_wire.inventory(), Some(&picker_inventory));
+    ui::install_filter_picker(&mut app);
     ui::open(&mut app)?;
     let replay_inbox =
         |app: &mut bevy::app::App,
          commands: &mut tokio::sync::mpsc::UnboundedReceiver<crate::combat_input::PlayCommand>,
          label,
-         session: &str|
+         session: &str,
+         tape: &mut corpse_wire::CapturedSession|
          -> Result<(u64, u64), Box<dyn std::error::Error>> {
             use oteryn_client_runtime::cui3::store as store_wire;
             outbox.bevy_store_initialize();
@@ -1079,23 +1041,20 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
             )?)?;
             assert_eq!(inbox.game_session_id, session);
             assert_eq!(inbox.status, CommandStatus::Accepted as u32);
-            crate::play::session_loop::route_server_mechanic_reply(
-                &outbox,
-                &inbox_command,
-                &GatedCommandResult {
-                    command_id: inbox.command_id,
-                    server_sequence: inbox.server_sequence,
-                    status: CommandStatus::Accepted,
-                    payload: inbox.payload,
-                },
-            );
+            tape.setup_before(inbox.command_id, &outbox)?;
+            let response = tape.click(&inbox_command, &outbox, inbox.server_sequence)?;
+            assert_eq!(response.command_id, inbox.command_id);
+            assert_eq!(response.status, CommandStatus::Accepted);
+            assert_eq!(response.payload, inbox.payload);
             assert_eq!(
                 ui::link(app)?.quick_loot_inbox().0,
                 Some(expected.fulfilment)
             );
             Ok((inbox.command_id, inbox.server_sequence))
         };
-    let first_inbox = replay_inbox(&mut app, &mut commands, "inbox", &first.game_session_id)?;
+    let first_inbox = replay_inbox(
+        &mut app, &mut commands, "inbox", &first.game_session_id, &mut loot_wire,
+    )?;
     let mut sessions = [String::new(), String::new()];
     let mut previous = first_inbox;
     let mut probes: Vec<_> = (1..=20).zip(steps).collect();
@@ -1213,28 +1172,17 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
             assert_eq!(restore.game_session_id, reply.game_session_id);
             assert_ne!(restore.game_session_id, sessions[0]);
             assert_eq!(restore.status, CommandStatus::Accepted as u32);
+            relog_wire.initialize(&outbox)?;
             let inbox = replay_inbox(
                 &mut app,
                 &mut commands,
                 "relog-inbox",
                 &reply.game_session_id,
+                &mut relog_wire,
             )?;
             assert!(inbox.0 < restore.command_id && inbox.1 < restore.server_sequence);
             previous = (restore.command_id, restore.server_sequence);
-            peer::restore_active_capture(
-                &outbox,
-                ui::link(&app)?,
-                peer::Exchange {
-                    command: oteryn_client_runtime::server_mechanic::ServerMechanicCommand {
-                        capability: CAPABILITY_QUICK_LOOT_DESTINATIONS_V1,
-                        command_type: COMMAND_TYPE_QUICK_LOOT_DESTINATIONS,
-                        payload: std::fs::read(directory.join("i07-relog-restore-request.bin"))?,
-                    },
-                    payload: restore.payload,
-                    status: CommandStatus::Accepted,
-                },
-                previous,
-            )?;
+            relog_wire.restore(restore.command_id, restore.server_sequence, &outbox)?;
             let panel = ui::link(&app)?.quick_loot_panel();
             assert_eq!(panel.filter_mode, Some(accept));
             assert_eq!(panel.skipped, [expected.skip].into_iter().collect());
@@ -1275,7 +1223,16 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
             reply.game_session_id, sessions[session_index],
             "I07 probe {key}"
         );
+        let tape = if session_index == 0 { &mut loot_wire } else { &mut relog_wire };
+        tape.setup_before(reply.command_id, &outbox)?;
         if matches!(key, 13 | 20) {
+            tape.advance_to(reply.server_sequence, &outbox)?;
+            continue;
+        }
+        if key == 19 {
+            ui::require_pouch_not_offered(&mut app, expected.backpack)?;
+            assert!(commands.try_recv().is_err());
+            tape.advance_to(reply.server_sequence, &outbox)?;
             continue;
         }
         let dispatched = if matches!(key, 6 | 29) {
@@ -1294,7 +1251,8 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
                 (reply.command_id, reply.server_sequence)
             );
             assert!(tile.wire.through < reply.server_sequence);
-            let entities = tile.wire.decode()?;
+            tape.advance_to(tile.wire.through, &outbox)?;
+            let entities = tape.entities().ok_or("I07 transport omitted live map entities")?;
             let actor = entities
                 .iter()
                 .find(|entity| &entity.entity.identity == entities.own_identity())
@@ -1363,12 +1321,11 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
                     "I07 probe {key} visible top corpse"
                 );
             }
-            outbox.entities(entities.others().copied().collect());
             let origin = oteryn_renderer::TileCoord::new(actor.x, actor.y);
             let click = oteryn_renderer::TileCoord::new(tile.x, actor.y);
             ui::click_corpse_tile(&mut app, origin, click, actor.floor)?;
             true
-        } else if matches!(&action, Action::Select(_) | Action::Destination { .. }) && key != 19 {
+        } else if matches!(&action, Action::Select(_) | Action::Destination { .. }) {
             let control = format!("{action:?}");
             ui::click_action(&mut app, action)
                 .map_err(|error| format!("I07 probe {key} control {control}: {error}"))?;
@@ -1384,35 +1341,6 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
                         .handle;
                     ui::add_filter_item(&mut app, mode == skip, handle)?;
                     true
-                }
-                Action::Destination {
-                    category,
-                    recipient,
-                    id,
-                    fallback,
-                } => {
-                    assert_eq!(key, 19, "only the invalid wire probe bypasses the picker");
-                    ui::require_pouch_not_offered(&mut app, expected.backpack)?;
-                    let id = id
-                        .map(|id| {
-                            id.iter()
-                                .map(|byte| format!("{byte:02x}"))
-                                .collect::<String>()
-                        })
-                        .unwrap_or_default();
-                    ui::link(&app)?.discovery_action(
-                        98,
-                        6,
-                        &[
-                            String::new(),
-                            String::new(),
-                            category.map_or(0, |category| category as u8).to_string(),
-                            u8::from(fallback).to_string(),
-                            (recipient as u8).to_string(),
-                            id,
-                        ],
-                        0,
-                    )
                 }
                 _ => return Err("unexpected I07 replay action".into()),
             }
@@ -1449,16 +1377,10 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
         };
         let before = notices();
         let before_panel = link.discovery_panel().loot;
-        crate::play::session_loop::route_server_mechanic_reply(
-            &outbox,
-            &command,
-            &GatedCommandResult {
-                command_id: reply.command_id,
-                server_sequence: reply.server_sequence,
-                status,
-                payload: reply.payload,
-            },
-        );
+        let response = tape.click(&command, &outbox, reply.server_sequence)?;
+        assert_eq!(response.command_id, reply.command_id);
+        assert_eq!(response.status, status);
+        assert_eq!(response.payload, reply.payload);
         let panel = link.discovery_panel().loot;
         assert_eq!(panel.pending, None);
         if matches!(key, 19 | 20 | 27) {
@@ -1522,18 +1444,11 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
     assert_ne!(restored.command_id, 0);
     assert_ne!(restored.server_sequence, 0);
     assert_eq!(restored.status, CommandStatus::Accepted as u32);
-    let panel = peer::restore_capture(
-        peer::Exchange {
-            command: oteryn_client_runtime::server_mechanic::ServerMechanicCommand {
-                capability: CAPABILITY_QUICK_LOOT_DESTINATIONS_V1,
-                command_type: COMMAND_TYPE_QUICK_LOOT_DESTINATIONS,
-                payload: std::fs::read(directory.join("i07-restore-request.bin"))?,
-            },
-            payload: restored.payload,
-            status: CommandStatus::Accepted,
-        },
-        (restored.command_id, restored.server_sequence),
-    )?;
+    let mut readback = corpse_wire::CapturedSession::open(&directory, "readback")?;
+    readback.require_session(&restored.game_session_id)?;
+    readback.initialize(&outbox)?;
+    readback.restore(restored.command_id, restored.server_sequence, &outbox)?;
+    let panel = ui::link(&app)?.quick_loot_panel();
     assert_eq!(panel.filter_mode, Some(skip));
     assert_eq!(panel.skipped, [expected.skip].into_iter().collect());
     assert_eq!(

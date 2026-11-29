@@ -46,7 +46,7 @@ struct RecordedCommand {
     reply_sequence: u64,
 }
 
-pub(super) struct CorpseWire {
+pub(super) struct CapturedSession {
     session: Session<Join<Tape, Vec<u8>>>,
     limit: Arc<AtomicUsize>,
     offsets: BTreeMap<u64, usize>,
@@ -55,10 +55,10 @@ pub(super) struct CorpseWire {
     visible: Vec<oteryn_session::WorldSpatialEntity>,
 }
 
-impl CorpseWire {
-    pub(super) fn open(directory: &Path) -> Result<Self> {
-        let server = std::fs::read(directory.join("i07-relog-server.wire"))?;
-        let outgoing = std::fs::read(directory.join("i07-relog-client.wire"))?;
+impl CapturedSession {
+    pub(super) fn open(directory: &Path, label: &str) -> Result<Self> {
+        let server = std::fs::read(directory.join(format!("i07-{label}-server.wire")))?;
+        let outgoing = std::fs::read(directory.join(format!("i07-{label}-client.wire")))?;
         let character = std::fs::read(directory.join("i07-relog-character.bin"))?;
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_time()
@@ -147,6 +147,82 @@ impl CorpseWire {
             runtime,
             visible: Vec::new(),
         })
+    }
+
+    pub(super) fn require_session(&self, expected: &str) -> Result<()> {
+        let bytes = self.session.join_snapshot().game_session_id.as_bytes();
+        let mut actual = String::with_capacity(36);
+        use std::fmt::Write as _;
+        for (index, byte) in bytes.iter().enumerate() {
+            if matches!(index, 4 | 6 | 8 | 10) {
+                actual.push('-');
+            }
+            write!(&mut actual, "{byte:02x}")?;
+        }
+        if actual != expected {
+            return Err("replay capture session differs from the live probe".into());
+        }
+        Ok(())
+    }
+
+    pub(super) fn inventory(&self) -> Option<&oteryn_session::CharacterInventory> {
+        self.session.inventory()
+    }
+
+    pub(super) fn entities(&self) -> Option<&oteryn_session::WorldEntities> {
+        self.session.world_entities()
+    }
+
+    pub(super) fn initialize(&mut self, outbox: &crate::play::Outbox) -> Result<()> {
+        let _runtime = self.runtime.enter();
+        crate::play::session_initialize::initialize(&self.session, outbox)?;
+        crate::play::session_stepper::publish(&mut self.session, outbox, &mut self.visible);
+        Ok(())
+    }
+
+    pub(super) fn setup_before(
+        &mut self,
+        command_id: u64,
+        outbox: &crate::play::Outbox,
+    ) -> Result<()> {
+        if let Some(sequence) = self
+            .commands
+            .iter()
+            .take_while(|command| command.id < command_id)
+            .last()
+            .map(|command| command.reply_sequence)
+        {
+            self.advance_to(sequence, outbox)?;
+        }
+        if self.commands.front().map(|command| command.id) != Some(command_id) {
+            return Err(format!("captured replay missing next command {command_id}").into());
+        }
+        Ok(())
+    }
+
+    pub(super) fn restore(
+        &mut self,
+        command_id: u64,
+        sequence: u64,
+        outbox: &crate::play::Outbox,
+    ) -> Result<()> {
+        self.setup_before(command_id, outbox)?;
+        let command = self
+            .commands
+            .pop_front()
+            .ok_or("capture omitted restore command")?;
+        if command.reply_sequence != sequence {
+            return Err("capture restore sequence mismatch".into());
+        }
+        self.set_limit(sequence)?;
+        self.runtime
+            .block_on(outbox.restore_quick_loot(&mut self.session))?;
+        if self.session.last_server_sequence() != sequence
+            || self.session.next_command_id() != command_id + 1
+        {
+            return Err("native restore did not consume the captured result".into());
+        }
+        Ok(())
     }
 
     pub(super) fn advance_to(&mut self, sequence: u64, outbox: &crate::play::Outbox) -> Result<()> {

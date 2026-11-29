@@ -147,6 +147,17 @@ fn write_capture(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     Ok(())
 }
 
+fn write_session_wire(
+    directory: &Path,
+    label: &str,
+    capture: oteryn_dev_client::WireCapture,
+) -> TestResult {
+    let (server, client) = capture.finish()?;
+    write_capture(&directory.join(format!("i07-{label}-server.wire")), &server)?;
+    write_capture(&directory.join(format!("i07-{label}-client.wire")), &client)?;
+    Ok(())
+}
+
 fn capture_envelope(
     session: &[u8; 16],
     command_id: u64,
@@ -1353,7 +1364,8 @@ async fn run_journey(
         place_released_picker_at_locker(&mut database, clients, &inbox_world, picker_seed_position)
             .await?;
     timing.enter("loot_admission");
-    let mut client = connect_world(clients, 0x07).await?;
+    let loot_wire = oteryn_dev_client::WireCapture::default();
+    let mut client = connect_character_with_capture(clients, 0x07, 1, Some(&loot_wire)).await?;
     if !client
         .selected_capabilities()
         .contains(&CAPABILITY_QUICK_LOOT_CORPSE_COUNT_V1)
@@ -1968,6 +1980,7 @@ async fn run_journey(
     timing.enter("loot_logout");
     require_logout(&mut client, &mut database, &capture.capacity).await?;
     drop(client);
+    write_session_wire(capture_dir, "loot", loot_wire)?;
     timing.enter("relog_admission");
     let relog_wire = oteryn_dev_client::WireCapture::default();
     let mut fresh = connect_character_with_capture(clients, 0x07, 1, Some(&relog_wire)).await?;
@@ -2701,15 +2714,15 @@ async fn run_journey(
         capture.previous,
     )?;
     drop(fresh);
-    let (server_wire, client_wire) = relog_wire.finish()?;
-    write_capture(&capture_dir.join("i07-relog-server.wire"), &server_wire)?;
-    write_capture(&capture_dir.join("i07-relog-client.wire"), &client_wire)?;
+    write_session_wire(capture_dir, "relog", relog_wire)?;
     write_capture(&capture_dir.join("i07-relog-character.bin"), character)?;
     timing.enter("readback_admission");
     // Asserted logout has already observed durable release and TLS close.
     // Bound the fresh join and its initial capacity separately from loot commands.
     budget.begin_setup();
-    let mut readback = connect_world(clients, 0x07).await?;
+    let readback_wire = oteryn_dev_client::WireCapture::default();
+    let mut readback =
+        connect_character_with_capture(clients, 0x07, 1, Some(&readback_wire)).await?;
     readback.session_mut().enable_extended_world_entity_replay();
     let readback_capacity =
         CapacityAudit::at_admission(&mut database, character, maximum_capacity).await?;
@@ -2848,6 +2861,8 @@ async fn run_journey(
     require_open_backpack(&mut readback, backpack_entry).await?;
     timing.enter("final_logout");
     require_logout(&mut readback, &mut database, &readback_capacity).await?;
+    drop(readback);
+    write_session_wire(capture_dir, "readback", readback_wire)?;
     timing.record("complete");
     evidence(
         "I07_LOOT_CUSTODY final_relog=true exact_ids_counts_slots=true pouch=inbox backpack=equipped click_sibling=retained skip_listed=retained",
