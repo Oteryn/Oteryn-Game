@@ -376,16 +376,23 @@ fn finish(
         let next_topic = match completion {
             Completion::Committed => {
                 if let QuestCause::Command(original) = pending.request.cause
-                    && !pending.local_chat
                     && !pending.reply.is_empty()
                 {
-                    state.quest_dialogue.undelivered_replies.insert(
-                        original.command_id().get(),
-                        RetainedReply {
-                            lines: pending.reply,
-                            sent_at: None,
-                        },
-                    );
+                    if pending.local_chat {
+                        admission.states.chat.retain_local_greeting(
+                            session,
+                            original.command_id().get(),
+                            pending.reply,
+                        );
+                    } else {
+                        state.quest_dialogue.undelivered_replies.insert(
+                            original.command_id().get(),
+                            RetainedReply {
+                                lines: pending.reply,
+                                sent_at: None,
+                            },
+                        );
+                    }
                 }
                 pending.next_topic
             }

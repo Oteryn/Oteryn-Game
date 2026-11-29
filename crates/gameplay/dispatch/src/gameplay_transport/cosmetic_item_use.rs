@@ -505,10 +505,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .flat_map(|bag| bag.entries.iter().map(|entry| &entry.item))
             .chain(inventory.nested.iter().map(|(_, entry)| &entry.item))
             .chain(inventory.equipment.iter().filter(|item| {
-                matches!(
-                    intent.target,
-                    oteryn_protocol_oteryn::world_object::UseTarget::ItemByDefinition(_)
-                ) && intent.use_with_map_item.is_some()
+                intent.use_with_map_item.is_some()
                     && item.definition.production_key == "oteryn:item.tibia.i7532"
             }))
             .find(|item| item.item_instance_id == source)

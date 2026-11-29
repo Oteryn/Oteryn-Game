@@ -1077,25 +1077,32 @@ pub(super) async fn npc_bank_talk(
             .npc_talk()
             .and_then(|book| book.get("oteryn:npc.jimmy"))
             .is_some_and(|entry| entry.matches_greeting(&intent.text))
-        && let Some(remaining) = admission
+    {
+        drop(runtime);
+        let states;
+        (runtime, states) = super::lock_runtime_and_spell_states(
+            &admission.runtime,
+            &admission.states.spell_states,
+        )
+        .await;
+        if states.is_dead(actor)
+            || conversations.current_npc(&admission.states.chat, &runtime, actor, session, &intent)
+                != context
+        {
+            return NpcTalkOutcome::only(NpcIntentDisposition::Rejected);
+        }
+        if let Some(remaining) = admission
             .states
             .quest_sessions
             .lock()
             .ok()
             .and_then(|sessions| jimmy::remaining(sessions.get(&session)?.copy.as_ref()?.tracks()))
-    {
-        if admission
-            .states
-            .spell_states
-            .try_lock()
-            .map_or(true, |states| states.is_dead(actor))
         {
-            return NpcTalkOutcome::only(NpcIntentDisposition::Rejected);
+            return match jimmy::greet(admission, &mut runtime, remaining) {
+                Ok(line) => NpcConversations::bank_reply(&intent, line.into()),
+                Err(disposition) => NpcTalkOutcome::only(disposition),
+            };
         }
-        return match jimmy::greet(admission, &mut runtime, remaining) {
-            Ok(line) => NpcConversations::bank_reply(&intent, line.into()),
-            Err(disposition) => NpcTalkOutcome::only(disposition),
-        };
     }
     let alternate_opening = context
         .as_ref()

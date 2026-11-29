@@ -294,6 +294,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .iter()
             .flat_map(|bag| bag.entries.iter().map(|entry| &entry.item))
             .chain(inventory.nested.iter().map(|(_, entry)| &entry.item))
+            .chain(inventory.equipment.iter().filter(|item| {
+                corpse.is_some() && item.definition.production_key == "oteryn:item.tibia.i7532"
+            }))
             .find(|item| item.item_instance_id == source)
         else {
             return Ok(None);
@@ -517,6 +520,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             result,
             QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_)
         ) {
+            if matches!(result, QuestTransitionOutcome::Committed(_)) {
+                for line in &callback.reply {
+                    self.states
+                        .chat
+                        .push_quest_feedback(command.game_session_id, line);
+                }
+            }
             if samples_corpse {
                 self.states.loop_ground.invalidate();
             }

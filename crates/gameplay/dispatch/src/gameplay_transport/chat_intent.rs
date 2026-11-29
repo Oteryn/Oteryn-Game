@@ -56,6 +56,7 @@ const fn result(disposition: ChatDisposition) -> ChatIntentResult {
 mod mount_voices;
 
 struct ChatSession {
+    pending_greeting: Option<PendingLocalGreeting>,
     last_mount_voice: Option<u64>,
     mount_sounds: bool,
     name: String,
@@ -197,6 +198,7 @@ impl ChatRuntime {
         self.private_world.forget(session);
         if let Ok(mut sessions) = self.sessions.lock() {
             let entry = sessions.entry(session).or_insert_with(|| ChatSession {
+                pending_greeting: None,
                 last_mount_voice: None,
                 mount_sounds: false,
                 name: name.to_owned(),
@@ -352,6 +354,26 @@ impl ChatRuntime {
     }
 
     /// A reconnect of a known session: drops undelivered lines, keeps the name and limiter.
+    pub(super) fn retain_local_greeting(
+        &self,
+        session: GameSessionId,
+        command: u64,
+        lines: Vec<String>,
+    ) {
+        if let Ok(mut sessions) = self.sessions.lock()
+            && let Some(entry) = sessions.get_mut(&session)
+            && let Some(pending) = &mut entry.pending_greeting
+            && pending.command == command
+        {
+            pending.committed = lines
+                .into_iter()
+                .map(|line| {
+                    oteryn_gameplay_npc::quest_greetings::render_player_name(&line, &entry.name)
+                })
+                .collect();
+        }
+    }
+
     pub fn refresh(&self, session: GameSessionId) {
         self.guild.forget(session);
         self.party.forget(session);
@@ -365,6 +387,16 @@ impl ChatRuntime {
             entry.engaged = None;
             entry.walked_away.clear();
             entry.npc_service = false;
+            if let Some(pending) = entry.pending_greeting.take() {
+                deliver_npc_lines(
+                    &mut sessions,
+                    pending.speaker,
+                    &pending.npc_name,
+                    pending.position,
+                    &[(session, pending.position)],
+                    pending.committed,
+                );
+            }
         }
     }
 
@@ -1100,6 +1132,14 @@ fn npc_answer<R: std::ops::Deref<Target = ChannelRuntimeV1>>(
     );
 }
 
+struct PendingLocalGreeting {
+    command: u64,
+    speaker: ChatSpeaker,
+    npc_name: String,
+    position: ChatPosition,
+    committed: Vec<String>,
+}
+
 struct IrianaGreeting {
     joined: u64,
     intent: oteryn_protocol_oteryn::npc_service::NpcTalkIntent,
@@ -1331,6 +1371,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(greeting) = iriana else {
             return outcome;
         };
+        if let Ok(mut sessions) = self.states.chat.sessions.lock()
+            && let Some(entry) = sessions.get_mut(&session)
+        {
+            entry.pending_greeting = Some(PendingLocalGreeting {
+                command: command_id,
+                speaker: greeting.speaker,
+                npc_name: greeting.npc_name.clone(),
+                position: greeting.position,
+                committed: Vec::new(),
+            });
+        }
         drop(states);
         drop(runtime);
         let lines = match super::npc_command::reward_callbacks::local_iriana_greeting(
@@ -1368,6 +1419,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             &listeners,
             lines,
         );
+        if let Some(entry) = sessions.get_mut(&session) {
+            entry.pending_greeting = None;
+        }
         outcome
     }
 

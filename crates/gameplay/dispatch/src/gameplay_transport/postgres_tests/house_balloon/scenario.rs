@@ -674,7 +674,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
             cue_revision = revision;
             if lights && attempt == 0 {
                 assert!(
-                    matches!(lines.as_slice(), [oteryn_protocol_oteryn::chat::ChatLine::System { text }] if text.starts_with("The lantern"))
+                    matches!(lines.as_slice(), [oteryn_protocol_oteryn::chat::ChatLine::Private { speaker_name, text }] if speaker_name == "Game" && text.starts_with("The lantern"))
                 );
                 assert_eq!(cues.len(), 1);
                 assert!(matches!(

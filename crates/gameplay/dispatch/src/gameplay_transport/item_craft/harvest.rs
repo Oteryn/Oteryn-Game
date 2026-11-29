@@ -142,7 +142,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .player_control_facts(actor, command.game_session_id)
                 .is_ok_and(|facts| facts.control_loss.is_none())
                 || states.is_dead(actor)
-                || !states.spell_idle(&runtime, actor, command.game_session_id)
                 || pinned_index(&runtime, self.active_generation).is_none()
             {
                 return Ok(Some(outcome(UseDisposition::Rejected)));
@@ -222,6 +221,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let watch = super::super::novelty_item_use::is_watch_id(before.appearance_id);
             if plan.is_none() && !watch {
                 return Ok(None);
+            }
+            if !watch && !states.spell_idle(&runtime, actor, command.game_session_id) {
+                return Ok(Some(outcome(UseDisposition::Rejected)));
             }
             // This route probes ordinary world USE before its actual owner.
             // Only a matching harvest can invalidate an open Trade.

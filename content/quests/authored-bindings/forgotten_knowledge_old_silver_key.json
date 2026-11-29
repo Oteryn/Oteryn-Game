@@ -3,6 +3,10 @@
   "quests": [
     {
       "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "admission": {
+        "minimum_level": 0,
+        "premium": true
+      },
       "recipe_sha256": "e3485057149af6f810dd07b6e1ad2be2552f309aab9077e2ab06146647584752",
       "sources": [
         "crystalserver:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/actions_girl_picture.lua:2-13",

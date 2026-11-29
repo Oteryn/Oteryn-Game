@@ -879,9 +879,17 @@ const TIBIA_TALES_TRAIN_SUCCESSOR: DefinitionHash =
 const TIBIA_TALES_WITHOUT_ARITO_REFERRAL: DefinitionHash =
     hash(b"3e47096ea96ec29008c3666724672aeea3489bcd8e02ce3131c5be0a2837f05f");
 
+const FORGOTTEN_KNOWLEDGE_PREMIUM: DefinitionHash =
+    hash(b"574ac9da5dbd660644de67c2c22bd2c21e4314612322b3b2c1c4e942878bbd3d");
+
 // Exact successors captured from the integrated production loader. The unit
 // hashes remain valid predecessors for their own quest.
 const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
+    (
+        "oteryn:quest.forgotten_knowledge_quest",
+        hash(b"cbc0d3c2dfe847aa97daad45f4d322331ea90416ed774d5dddfc4cc7b4567281"),
+        FORGOTTEN_KNOWLEDGE_PREMIUM,
+    ),
     (
         "oteryn:quest.hero_of_rathleton_quest",
         HERO_OF_RATHLETON_PRE_NPC,
@@ -985,16 +993,25 @@ fn is_successor(quest: &str, current: DefinitionHash, active: Option<DefinitionH
 }
 
 // Canonical loader output for the stable Farmine topic and its prior routes.
-const AUTHORED_GAMEPLAY_PREDECESSORS: &[(&str, DefinitionHash, &[DefinitionHash])] = &[(
-    "oteryn:quest.the_new_frontier_quest",
-    NEW_FRONTIER_AUTHORED_PIN,
-    &[
-        hash(b"f419510de4813df96a8270dcd2f648101981daa98ef1fe46fade5dab4d636984"),
-        hash(b"78161561d1fda5955ac5783020a521447d1924558bd69fad889b1bf8ba39a4d6"),
-        hash(b"af6dcf481c46b3e06577bd6ba47cb37fa06aca9e37b48b21c36b6159b3b4d462"),
-        hash(b"cb5d7d7008e10821fc65677dec2475d278235b7f5c82ac1f99a2e615873b9e1c"),
-    ],
-)];
+const AUTHORED_GAMEPLAY_PREDECESSORS: &[(&str, DefinitionHash, &[DefinitionHash])] = &[
+    (
+        "oteryn:quest.forgotten_knowledge_quest",
+        FORGOTTEN_KNOWLEDGE_PREMIUM,
+        &[hash(
+            b"7c8fb4db0fb8337f76845628b63801630f184e1f98105d1269b39adb9261015f",
+        )],
+    ),
+    (
+        "oteryn:quest.the_new_frontier_quest",
+        NEW_FRONTIER_AUTHORED_PIN,
+        &[
+            hash(b"f419510de4813df96a8270dcd2f648101981daa98ef1fe46fade5dab4d636984"),
+            hash(b"78161561d1fda5955ac5783020a521447d1924558bd69fad889b1bf8ba39a4d6"),
+            hash(b"af6dcf481c46b3e06577bd6ba47cb37fa06aca9e37b48b21c36b6159b3b4d462"),
+            hash(b"cb5d7d7008e10821fc65677dec2475d278235b7f5c82ac1f99a2e615873b9e1c"),
+        ],
+    ),
+];
 
 pub(super) fn published_hash(quest: &str, current: DefinitionHash) -> DefinitionHash {
     CITATION_REFRESHES
