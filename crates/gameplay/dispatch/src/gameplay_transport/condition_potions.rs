@@ -257,6 +257,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // The actual actor is reserved. Cancellation anywhere after this point retains the
         // whole immutable application; only the receipt resolver can prove it uncommitted.
         window.mark_already_committed();
+        drop(states);
+        drop(runtime);
         #[cfg(test)]
         if take_fault(1) {
             return Err(UseDisposition::Rejected);
@@ -272,10 +274,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 attempt.application.clone(),
             )
             .await;
+        if matches!(result, Err(ItemUseError::Unavailable(_))) {
+            return Err(UseDisposition::Rejected);
+        }
+        let mut runtime = self.runtime.lock().await;
+        let mut states = self.states.spell_states.lock().await;
         match result {
             Ok(_) => {
                 #[cfg(test)]
                 if take_fault(2) {
+                    return Err(UseDisposition::Rejected);
+                }
+                if runtime.bound_attacker_lease(actor, session) != Ok(lease)
+                    || !states.current_cooldown_transport(
+                        actor,
+                        session,
+                        fence.connection_generation.get(),
+                    )
+                {
                     return Err(UseDisposition::Rejected);
                 }
                 let checked = check_owner_batch(
@@ -307,7 +323,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 Ok(UseDisposition::Committed)
             }
-            Err(ItemUseError::Unavailable(_)) => Err(UseDisposition::Rejected),
             Err(error) => {
                 let disposition = if matches!(error, ItemUseError::StaleState) {
                     UseDisposition::StaleState

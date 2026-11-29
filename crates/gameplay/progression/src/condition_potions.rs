@@ -119,7 +119,7 @@ impl PotionCondition {
         match self {
             Self::Skill(_) => DURATION_MS,
             Self::Antidote => 0,
-            Self::MagicShield => 180_000,
+            Self::MagicShield => 60_000,
         }
     }
 

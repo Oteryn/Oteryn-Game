@@ -6,17 +6,18 @@ use super::srx3_native_source_cast_fixtures::NativeOwnerClock;
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session, reset};
 use crate::domain::condition::{ConflictKey, DotElement};
-use crate::foundation::ChannelContentPin;
+use crate::foundation::{ChannelContentPin, GameSessionId};
 use crate::foundation::{
     ApplicationFacts, ConditionDefinition, ConditionSourceKind, ConditionValues,
 };
+use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
 use oteryn_protocol_oteryn::CommandStatus;
 use oteryn_protocol_oteryn::world_object::{
     UseDisposition, UseIntent, UseTarget, decode_use_result, encode_item_use_intent,
 };
-use std::num::NonZeroU64;
+use std::{future::Future, num::NonZeroU64, time::Duration};
 
 #[test]
 fn antidote_potion_postgres_use_cures_poison_flask_cooldown_replay() -> TestResult {
@@ -58,6 +59,67 @@ async fn inventory_fingerprint(h: &Harness) -> TestResult<String> {
 async fn potion_progress(h: &Harness) -> TestResult<i64> {
     Ok(sqlx::query_scalar("SELECT COALESCE((SELECT progress FROM game_character_achievement_progress WHERE character_id=encode($1,'hex')::uuid AND achievement_key='oteryn:achievement/potion_addict'),0)")
         .bind(id(41).as_slice()).fetch_one(&h.pool).await?)
+}
+
+async fn observe_peer_during_potion_commit<T>(
+    h: &Harness,
+    deps: &Dependencies,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    potion_use: impl Future<Output = TestResult<T>>,
+) -> TestResult<T> {
+    let peer_session = GameSessionId::decode(&id(51)).map_err(debug)?;
+    let peer = {
+        let mut runtime = deps.runtime.lock().await;
+        let reservation = runtime.reserve_fresh_session(peer_session).map_err(debug)?;
+        runtime.commit_fresh_session(reservation).map_err(debug)?
+    };
+    deps.initialize_player(owner, peer, peer_session).await;
+    {
+        let runtime = deps.runtime.lock().await;
+        let mut states = owner.states.spell_states.lock().await;
+        let state = states
+            .get_mut(&runtime, peer, peer_session)
+            .ok_or("peer state")?;
+        assert!(state.restore_wheel_gift(0, owner.owner_now().get()));
+        crate::gameplay_transport::pvp_live::lock_mut(&mut states, peer, peer_session);
+    }
+
+    // The potion commit checks the active Content pin after reserving the actor.
+    // Hold that check in PostgreSQL while reading the peer's cached vitals.
+    let mut blocker = h.pool.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:content-activation:' || encode($1::bytea, 'hex')::uuid::text || ':' || encode($2::bytea, 'hex')::uuid::text, 0))")
+        .bind(deps.admitted.world_id.as_bytes().as_slice())
+        .bind(deps.admitted.channel_id.as_bytes().as_slice())
+        .execute(&mut *blocker).await?;
+    let blocker_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *blocker)
+        .await?;
+    let observe = async {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let waiting: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid)))")
+                    .bind(blocker_pid).fetch_one(&h.pool).await?;
+                if waiting {
+                    return Ok::<_, sqlx::Error>(());
+                }
+                tokio::task::yield_now().await;
+            }
+        }).await??;
+        let observed = tokio::time::timeout(Duration::from_millis(250), async {
+            let vitals = owner.observe_actor_vitals(peer, peer_session).await;
+            let reserved = deps.runtime.lock().await.actor_spell_reserved(deps.actor);
+            (vitals, reserved)
+        })
+        .await;
+        blocker.rollback().await?;
+        Ok::<_, Box<dyn std::error::Error>>(observed)
+    };
+    let (outcome, observed) = tokio::try_join!(potion_use, observe)?;
+    assert!(
+        matches!(observed, Ok((Some(_), true))),
+        "peer vitals must remain readable while the potion waits with its actor reserved"
+    );
+    Ok(outcome)
 }
 
 fn scenario(item: u32, vocation: &'static str, level: u32) -> TestResult {
@@ -272,8 +334,12 @@ fn scenario(item: u32, vocation: &'static str, level: u32) -> TestResult {
         })
         .map_err(debug)?;
         let before = inventory_fingerprint(&h).await?;
-        let (next, status, result, committed_payload) =
-            exchange(&owner, admitted, 1, &payload, reference(&key), None).await?;
+        let use_potion = exchange(&owner, admitted, 1, &payload, reference(&key), None);
+        let (next, status, result, committed_payload) = if item == 35563 && vocation == "druid" && level >= 14 {
+            observe_peer_during_potion_commit(&h, &deps, &owner, use_potion).await?
+        } else {
+            use_potion.await?
+        };
         admitted = next;
         assert_eq!(status, CommandStatus::Accepted);
         if item == 35563 && (level < 14 || vocation == "knight") {
@@ -308,7 +374,7 @@ fn scenario(item: u32, vocation: &'static str, level: u32) -> TestResult {
             .bind(&key).fetch_one(&h.pool).await?;
         let applied: u64 = applied.parse()?;
         let expires: u64 = expires.parse()?;
-        let expected_duration_ms = if item == 35563 { 180_000 } else { 0 };
+        let expected_duration_ms = if item == 35563 { 60_000 } else { 0 };
         assert_eq!(expires - applied, expected_duration_ms * 1_000);
         super::cl6_status_fixtures::check_timer(
             &owner,
