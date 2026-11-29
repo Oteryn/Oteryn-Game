@@ -20,6 +20,7 @@
 //! commit and the placement never loses the recorded respawn (Reference first
 //! player death §4.5, DEATH-RESTART-SAFETY-1).
 
+use crate::durability::db::commit_semantic_read;
 use super::character_authority::{
     CharacterAuthorityError, ReconciledCharacterAuthority, assert_recovery_fence,
 };
@@ -544,7 +545,7 @@ impl DurabilityRoot {
                         .as_ref()
                         .map(decode_receipt)
                         .transpose()?;
-                    commit_semantic_transaction(tx, deadline).await?;
+                    commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(record))
                 })
             })
@@ -2454,6 +2455,7 @@ mod death_build_postgres {
                         lease_generation: current.character_lease_generation,
                         content_digest: [7; 32],
                         conditions: conditions.persistent_snapshot(0).map_err(debug)?,
+                        pve_logout_deadline: None,
                     };
                     h.root
                         .save_character_conditions(

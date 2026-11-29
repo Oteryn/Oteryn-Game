@@ -4,7 +4,7 @@ use crate::gameplay_transport::house_podium::Approach;
 use crate::gameplay_transport::raid_notices::ServerMessageConnection;
 use oteryn_protocol_oteryn::house_podium::{COMMAND_PROJECTION, COMMAND_QUERY, decode_item};
 use oteryn_protocol_oteryn::house_transfer::{
-    COMMAND_TYPE_HOUSE_TRANSFER, STATE_DOMAIN_HOUSE_SCOPE,
+    COMMAND_TYPE_HOUSE_TRANSFER, HouseTransferRefusal, STATE_DOMAIN_HOUSE_SCOPE,
 };
 use oteryn_protocol_oteryn::zones_nologout::{
     CAPABILITY_ZONES_NOLOGOUT_V1, SERVER_MESSAGES_EMPTY_SNAPSHOT, STATE_DOMAIN_SERVER_MESSAGES,
@@ -12,6 +12,27 @@ use oteryn_protocol_oteryn::zones_nologout::{
 use std::collections::VecDeque;
 use std::time::Duration;
 use tokio::time::Instant;
+
+/// Fill rejections produced before the transfer owner runs, or by an authority
+/// that still returns the original empty refusal.
+pub(super) fn refusal_payload(
+    command_type: u32,
+    selected: bool,
+    status: CommandStatus,
+    payload: &[u8],
+) -> Option<[u8; 2]> {
+    (command_type == COMMAND_TYPE_HOUSE_TRANSFER
+        && status == CommandStatus::Rejected
+        && payload.is_empty())
+    .then(|| {
+        if selected {
+            HouseTransferRefusal::Unavailable
+        } else {
+            HouseTransferRefusal::CapabilityRequired
+        }
+        .encode()
+    })
+}
 
 pub(super) async fn execute<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
     stream: &mut S,
@@ -31,16 +52,21 @@ pub(super) async fn execute<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
         .sequence
         .checked_add(1)
         .ok_or(ServeEnd::Disconnected)?;
+    let status = if next.is_some() {
+        CommandStatus::Accepted
+    } else {
+        CommandStatus::Rejected
+    };
+    let fallback = refusal_payload(command.command_type, true, status, &payload);
+    let payload = fallback
+        .as_ref()
+        .map_or(payload.as_slice(), |bytes| bytes.as_slice());
     let result = encode_command_result(
         session.generation,
         sequence,
         command.command_id,
-        if next.is_some() {
-            CommandStatus::Accepted
-        } else {
-            CommandStatus::Rejected
-        },
-        &payload,
+        status,
+        payload,
     )
     .map_err(|_| ServeEnd::Disconnected)?;
     session
@@ -99,8 +125,14 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             .ok_or(ServeEnd::Disconnected)?;
         let actor = admitted.runtime_actor.ok_or(ServeEnd::Disconnected)?;
         let selected = admitted.continuity.selected_capabilities;
-        let (mut services, item_domains) =
+        let (mut services, mut item_domains) =
             house_hireling::State::prepare(authority, actor, &mut admitted).await?;
+        super::cooldowns::snapshot(
+            authority,
+            &admitted,
+            services.cooldowns.as_mut(),
+            &mut item_domains,
+        )?;
         let mut domains = vec![DomainSnapshot {
             domain_id: STATE_DOMAIN_HOUSE_SCOPE,
             revision: 1,
@@ -334,10 +366,10 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             let mut permit = if limited {
                 None
             } else {
-                authority.enter_input(admitted.game_session_id).await
+                super::command::enter_command_input(authority, admitted, command).await?
             };
-            let guard_deferred =
-                permit.is_some() && !super::command::guards(authority, admitted, command).await?;
+            let guard_deferred = permit.is_some()
+                && !super::command::guards(authority, &mut admitted, command).await?;
             if guard_deferred {
                 drop(permit.take());
                 if command.command_type == COMMAND_PROJECTION
@@ -482,13 +514,32 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 (None, Vec::new(), CommandStatus::Rejected)
             };
             drop(permit);
+            let cooldown_frames = if next.is_none() {
+                super::cooldowns::frames(
+                    authority,
+                    services.cooldowns.as_ref(),
+                    &mut admitted.continuity,
+                    None,
+                )?
+            } else {
+                Vec::new()
+            };
             let sequence = admitted
                 .continuity
                 .server_sequence
                 .checked_add(1)
                 .ok_or(ServeEnd::Disconnected)?;
+            let fallback = refusal_payload(
+                command.command_type,
+                selected.command_selected(command.command_type),
+                status,
+                &payload,
+            );
+            let reply = fallback
+                .as_ref()
+                .map_or(payload.as_slice(), |bytes| bytes.as_slice());
             let result =
-                encode_command_result(generation, sequence, command.command_id, status, &payload)
+                encode_command_result(generation, sequence, command.command_id, status, reply)
                     .map_err(|_| ServeEnd::Disconnected)?;
             commands
                 .terminalize_with(command.command_id, &result, || {})
@@ -515,7 +566,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             ) {
                 // The native release already committed. A failed final write
                 // remains a logout, never a second control-loss transition.
-                if write_frame(stream, &result).await.is_ok()
+                if super::cooldowns::write_batch(stream, &cooldown_frames, Some(&result))
+                    .await
+                    .is_ok()
                     && (!second_logout
                         || send_error(
                             stream,
@@ -533,9 +586,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 }
                 return Err(ServeEnd::LoggedOut);
             }
-            write_frame(stream, &result)
-                .await
-                .map_err(|_| ServeEnd::Disconnected)?;
+            super::cooldowns::write_batch(stream, &cooldown_frames, Some(&result)).await?;
             if second_logout {
                 return Err(close(
                     stream,
@@ -547,7 +598,12 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             if lost_while_logging_out {
                 return Err(ServeEnd::Disconnected);
             }
-            if command.command_type == oteryn_protocol_oteryn::house_wrap::COMMAND_WRAP
+            if routing::store::is_committed_claim(command.command_type, status, &payload) {
+                services.invalidate_capacity();
+                services
+                    .refresh_inventory(stream, authority, &mut admitted)
+                    .await?;
+            } else if command.command_type == oteryn_protocol_oteryn::house_wrap::COMMAND_WRAP
                 && matches!(
                     oteryn_protocol_oteryn::house_wrap::Reply::decode(&payload),
                     Some(oteryn_protocol_oteryn::house_wrap::Reply::Committed(_))
@@ -561,7 +617,10 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             {
                 services.inventory(stream, authority, &mut admitted).await?;
             }
-            if let Some(effects) = effects {
+            // House Store replies use the claim-specific inventory refresh above.
+            if let Some(effects) =
+                effects.filter(|_| !routing::store::handles_command(command.command_type))
+            {
                 services
                     .effects(stream, authority, &mut admitted, effects)
                     .await?;

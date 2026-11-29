@@ -17,7 +17,10 @@ use oteryn_protocol_oteryn::loop_training::{
     CAPABILITY_OFFLINE_TRAINING_CHOICE_V1, CAPABILITY_TRAINING_V1, OfflineTrainingSkills,
     TrainingResult,
 };
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::{BTreeSet, HashMap},
+    sync::{Arc, LazyLock},
+};
 use tokio::sync::Mutex;
 
 #[cfg(test)]
@@ -33,6 +36,7 @@ pub(in crate::gameplay_transport) struct TrainingRuntime {
 #[derive(Default)]
 struct Session {
     selected: Option<(CurrentCharacterItemFence, usize)>,
+    exercise_start: Arc<Mutex<()>>,
     exercise: Option<exercise::Run>,
     ready_at_us: u64,
     last_weapon: Option<crate::durability::exercise_training::TrainingWeapon>,
@@ -42,16 +46,31 @@ impl TrainingRuntime {
         self.sessions.lock().await.remove(&session);
     }
 }
+static TRAINING_RATES: LazyLock<Option<Arc<TrainingRates>>> = LazyLock::new(|| {
+    TrainingRates::from_json(include_bytes!(
+        "../../../../../../rulesets/training/crystal-201189f-v1.json"
+    ))
+    .ok()
+    .filter(|rates| rates.enabled)
+    .map(Arc::new)
+});
+
+pub(super) fn is_exercise_dummy_appearance(appearance: u16) -> bool {
+    static DUMMIES: LazyLock<BTreeSet<u16>> = LazyLock::new(|| {
+        TRAINING_RATES
+            .iter()
+            .flat_map(|rates| rates.dummies.keys())
+            .map(|key| crate::map::view::appearance_id(key, None))
+            .filter(|appearance| *appearance != 0)
+            .collect()
+    });
+    DUMMIES.contains(&appearance)
+}
+
 impl Default for TrainingRuntime {
     fn default() -> Self {
-        let config = TrainingRates::from_json(include_bytes!(
-            "../../../../../../rulesets/training/crystal-201189f-v1.json"
-        ))
-        .ok()
-        .filter(|rates| rates.enabled)
-        .map(Arc::new);
         Self {
-            config,
+            config: TRAINING_RATES.clone(),
             sessions: Mutex::new(HashMap::new()),
         }
     }
@@ -118,30 +137,56 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         expected: CurrentCharacterItemFence,
     ) -> Result<Option<CurrentCharacterGameplayFence>, crate::durability::DurabilityError> {
+        self.read_training_fence(expected, false).await
+    }
+
+    async fn read_training_fence(
+        &self,
+        expected: CurrentCharacterItemFence,
+        logout: bool,
+    ) -> Result<Option<CurrentCharacterGameplayFence>, crate::durability::DurabilityError> {
         use crate::durability::character_authority::CharacterAuthorityError;
-        let current = FreshAdmissionStore::from_root(self.root.clone())
-            .current_session(expected.game_session_id)
-            .await?;
+        let session = expected.game_session_id;
+        let store = FreshAdmissionStore::from_root(self.root.clone());
+        let read_session = || store.current_session(session);
+        let current = if logout {
+            AdmissionRetryBudget::for_root(&session, self.root)
+                .retry_durability("offline_training", read_session)
+                .await?
+        } else {
+            read_session().await?
+        };
         if current.session_state() == crate::foundation::GameSessionState::Terminal
             || super::item_fence_of(current) != Some(expected)
         {
             return Ok(None);
         }
-        let revision = self
-            .root
-            .read_current_character(self.character, expected.character_id)
-            .await
-            .map_err(|error| match error {
-                CharacterAuthorityError::Unavailable(error) => error,
-                CharacterAuthorityError::Rejected
-                | CharacterAuthorityError::Conflict
-                | CharacterAuthorityError::NameUnavailable => {
-                    crate::durability::DurabilityError::CommitRejected
-                }
-            })?
-            .revision;
+        let read_character = async || {
+            self.root
+                .read_current_character(self.character, expected.character_id)
+                .await
+                .map_err(|error| match error {
+                    CharacterAuthorityError::Unavailable(error) => error,
+                    CharacterAuthorityError::Rejected
+                    | CharacterAuthorityError::Conflict
+                    | CharacterAuthorityError::NameUnavailable => {
+                        crate::durability::DurabilityError::CommitRejected
+                    }
+                })
+        };
+        let character = if logout {
+            #[cfg(test)]
+            super::logout::pause_logout_checkout("offline_training_revision").await;
+            // A busy second checkout must not replay the session read or spend
+            // only the time left by that earlier read's retry window.
+            AdmissionRetryBudget::for_root(&session, self.root)
+                .retry_durability("offline_training", read_character)
+                .await?
+        } else {
+            read_character().await?
+        };
         Ok(Some(CurrentCharacterGameplayFence {
-            expected_character_revision: revision,
+            expected_character_revision: character.revision,
             character_id: expected.character_id,
             game_session_id: expected.game_session_id,
             connection_generation: expected.connection_generation,
@@ -264,13 +309,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             barrier.0.notify_one();
             barrier.1.notified().await;
         }
+        #[cfg(test)]
+        super::logout::pause_logout_checkout("offline_training").await;
         // These reads prepare the release but write nothing. A busy holder
         // can recover within the command budget without repeating any save.
-        let fence = AdmissionRetryBudget::for_command(self.root)
-            .retry_durability("offline_training", || self.training_fence_durable(item))
-            .await
-            .ok()
-            .flatten()?;
+        let fence = self.read_training_fence(item, true).await.ok().flatten()?;
         let selected = selected.map(|(_, skill)| skill);
         let house = if let Some(actor) = admitted.runtime_actor {
             let runtime = self.runtime.lock().await;
@@ -342,18 +385,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let index = super::item_ref_admission::pinned_index(&runtime, self.active_generation)?;
         let at = super::bundle_map_position(&mut runtime, self.movement_cells(), actor)?;
-        let ItemKey::MapBase {
-            bundle_digest,
+        let source = super::world_map::MapViewSource {
+            overlay: &at.map.overlay,
+            facts: &at.map.facts,
+            content_generation: at.content_generation,
+            reset_epoch: self.reset_epoch,
+        };
+        let super::world_map::MapHandleTarget::Base {
+            pos,
+            ordinal,
             placement_key,
-            reset_epoch,
-        } = key
+        } = super::world_map::resolve_map_handle(&source, key).ok()?
         else {
             return None;
         };
-        if bundle_digest != at.map.overlay.base().digest() || reset_epoch != self.reset_epoch {
-            return None;
-        }
-        let (pos, ordinal) = crate::map::view::placement_of(placement_key)?;
+        let bundle_digest = at.map.overlay.base().digest();
+        let reset_epoch = self.reset_epoch;
         let player = crate::map::overlay::TilePos {
             x: u16::try_from(at.at.x).ok()?,
             y: u16::try_from(at.at.y).ok()?,

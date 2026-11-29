@@ -1,12 +1,17 @@
 //! NBREL3: the real durable guards refuse contention without ending a command stream.
 use super::*;
 use crate::gameplay_transport::connection::{
-    AdmissionRefusal, FreshAdmissionAttempt, FreshAdmissionAuthority,
+    AdmissionRefusal, FreshAdmissionAttempt, FreshAdmissionAuthority, LogoutReply, UseCommand,
 };
+use crate::gameplay_transport::item_view::{InventoryItems, ViewItem};
 use crate::gameplay_transport::world_spatial::StepDirection;
 use crate::gameplay_transport::{StepOutcome, WorldSpatialObservation};
 use oteryn_protocol_oteryn::{
     CommandStatus, MessageType, decode_command_result, decode_wire_envelope,
+    hotkey_equip,
+    item_view::{
+        CAPABILITY_ITEM_EQUIP_DROP_V1, CAPABILITY_ITEM_VIEW_MOVE_V1, EquipmentSlot, ItemMoveOutcome,
+    },
     world_spatial::{StepDisposition, decode_step_result},
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -17,6 +22,21 @@ struct GuardProbe<'a, A> {
     steps: Cell<usize>,
     activity_busy: Cell<bool>,
     commands: crate::gameplay_transport::session_ingress::SessionCommands,
+    deferred: Option<&'a tokio::sync::Notify>,
+}
+
+impl<A> GuardProbe<'_, A> {
+    fn report_guard(
+        &self,
+        result: Result<(), crate::durability::DurabilityError>,
+    ) -> Result<(), crate::durability::DurabilityError> {
+        if matches!(result, Err(crate::durability::DurabilityError::RootUnavailable))
+            && let Some(deferred) = self.deferred
+        {
+            deferred.notify_one();
+        }
+        result
+    }
 }
 
 impl<A: FreshAdmissionAuthority> FreshAdmissionAuthority for GuardProbe<'_, A> {
@@ -36,7 +56,7 @@ impl<A: FreshAdmissionAuthority> FreshAdmissionAuthority for GuardProbe<'_, A> {
         &self,
         _: AdmittedSession,
     ) -> Result<(), crate::durability::DurabilityError> {
-        self.owner.house_transfer_input(self.admitted).await
+        self.report_guard(self.owner.house_transfer_input(self.admitted).await)
     }
     async fn activity_transfer_input(
         &self,
@@ -46,7 +66,10 @@ impl<A: FreshAdmissionAuthority> FreshAdmissionAuthority for GuardProbe<'_, A> {
         if matches!(outcome, Err(crate::durability::DurabilityError::HolderBusy)) {
             self.activity_busy.set(true);
         }
-        outcome
+        self.report_guard(outcome)
+    }
+    async fn logout_command(&self, _: AdmittedSession, command: u64) -> LogoutReply {
+        self.owner.logout_command(self.admitted, command).await
     }
     async fn observe(&self, _: ExactActorRef) -> Option<WorldSpatialObservation> {
         Some(WorldSpatialObservation {
@@ -64,6 +87,31 @@ impl<A: FreshAdmissionAuthority> FreshAdmissionAuthority for GuardProbe<'_, A> {
             disposition: crate::gameplay_transport::world_spatial::StepDisposition::Blocked,
             moved_to: None,
         }
+    }
+
+    async fn observe_character_inventory(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+    ) -> Option<InventoryItems> {
+        Some(InventoryItems::default())
+    }
+
+    async fn observe_character_equipment(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+    ) -> Option<Vec<(EquipmentSlot, ViewItem)>> {
+        Some(Vec::new())
+    }
+
+    async fn hotkey_equip(
+        &self,
+        _: ExactActorRef,
+        _: UseCommand,
+        _: hotkey_equip::Request,
+    ) -> Option<ItemMoveOutcome> {
+        Some(ItemMoveOutcome::SlotMismatch)
     }
 }
 
@@ -155,6 +203,7 @@ fn busy_guard_scenario(admin: Option<String>) -> TestResult {
                     steps: Cell::new(0),
                     activity_busy: Cell::new(false),
                     commands: Default::default(),
+                    deferred: None,
                 };
                 let mut transport = admitted;
                 // Only durable guard calls are delegated. Snapshot/step fixtures keep
@@ -225,5 +274,174 @@ fn busy_guard_scenario(admin: Option<String>) -> TestResult {
         } else {
             run(scenario)
         }
+    })
+}
+
+#[test]
+fn i17c_hotkey_equip_retries_busy_activity_transfer_guard_postgres() -> TestResult {
+    use crate::gameplay_transport::capabilities::{OfferedCapability, SelectedCapabilities};
+
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    drop(admin);
+    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
+        let h =
+            Harness::create_with_admission_seed(admin, "hotkey_activity_guard", true, false)
+                .await?;
+        prepare_current_session(&h).await?;
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+        let deps = Dependencies::new()?;
+        let owner = deps.owner(&h, &authority);
+        let mut admitted = deps.admitted;
+        let store = FreshAdmissionStore::from_root(h.root.clone());
+        admitted.item_fence = crate::gameplay_transport::item_fence_of(
+            store.current_session(admitted.game_session_id).await?,
+        );
+        admitted.continuity = SessionContinuity::FRESH;
+        // This fixture serves its own inventory snapshot without a visibility owner.
+        let selected = [
+            CAPABILITY_ITEM_VIEW_MOVE_V1,
+            CAPABILITY_ITEM_EQUIP_DROP_V1,
+            oteryn_protocol_oteryn::container_tree::CAPABILITY_CONTAINER_TREE_V1,
+            hotkey_equip::CAPABILITY_HOTKEY_EQUIP_V1,
+            oteryn_protocol_oteryn::boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1,
+        ];
+        let offered = selected.map(|id| OfferedCapability { id, requires: &[] });
+        admitted.continuity.selected_capabilities =
+            SelectedCapabilities::select(&offered, &selected).ok_or("hotkey and guard capabilities")?;
+        admitted.first_entry = FirstEntryOutcome::Positioned;
+        let deferred = tokio::sync::Notify::new();
+        let probe = GuardProbe {
+            owner: &owner,
+            admitted,
+            steps: Cell::new(0),
+            activity_busy: Cell::new(false),
+            commands: Default::default(),
+            deferred: Some(&deferred),
+        };
+        let held = h.root.try_issue_semantic_pass()?;
+        let (mut server, mut client) = tokio::io::duplex(1 << 20);
+        let serving = crate::gameplay_transport::connection::serve_admitted(
+            &mut server,
+            admitted,
+            &probe,
+            crate::gameplay_transport::connection::IDLE_LIVENESS,
+        );
+        let client_work = async {
+            let payload = hotkey_equip::Request {
+                definition: std::num::NonZeroU32::MIN,
+            }
+            .encode();
+            let frame = oteryn_protocol_oteryn::encode_client_command(
+                1,
+                &oteryn_protocol_oteryn::ClientCommandValue {
+                    command_id: 1,
+                    command_type: hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP,
+                    payload: &payload,
+                },
+            )?;
+            client.write_u32(frame.len() as u32).await?;
+            client.write_all(&frame).await?;
+            // The real guard already exhausted its original window. Return the holder
+            // while the transport still owns this command, with no second client press.
+            deferred.notified().await;
+            held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+            let (status, payload) = result(&mut client).await?;
+            assert_eq!(
+                status,
+                CommandStatus::Accepted,
+                "contention must not reject the hotkey before dispatch"
+            );
+            assert_eq!(
+                hotkey_equip::decode_reply(&payload).map_err(debug)?,
+                ItemMoveOutcome::SlotMismatch
+            );
+            client.shutdown().await?;
+            TestResult::Ok(())
+        };
+        let (_, client_result) = tokio::time::timeout(Duration::from_secs(15), async {
+            tokio::join!(serving, client_work)
+        })
+        .await?;
+        client_result?;
+        drop(owner);
+        drop(seal);
+        h.cleanup().await
+    })
+}
+
+#[test]
+fn logout_retries_busy_house_input_guard_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    drop(admin);
+    logout_after_guard_busy(oteryn_protocol_oteryn::house_transfer::CAPABILITY_HOUSE_TRANSFER_V1)
+}
+
+#[test]
+fn logout_retries_busy_activity_input_guard_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    drop(admin);
+    logout_after_guard_busy(oteryn_protocol_oteryn::boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1)
+}
+
+fn logout_after_guard_busy(capability: u32) -> TestResult {
+    use crate::gameplay_transport::capabilities::{OfferedCapability, SelectedCapabilities};
+    use oteryn_protocol_oteryn::logout::{CAPABILITY_LOGOUT_V1, COMMAND_TYPE_LOGOUT_INTENT, LogoutResult, decode_logout_result};
+
+    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async move |admin| {
+        let h = Harness::create_with_admission_seed(admin, "logout_guard_busy", true, false).await?;
+        prepare_current_session(&h).await?;
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+        let deps = Dependencies::new()?;
+        let owner = deps.owner(&h, &authority);
+        deps.initialize(&owner).await;
+        owner.runtime.lock().await.initialize_first_entry_position(deps.actor).map_err(debug)?;
+        track(&owner, &deps)?;
+        let store = FreshAdmissionStore::from_root(h.root.clone());
+        let mut admitted = deps.admitted;
+        admitted.item_fence = crate::gameplay_transport::item_fence_of(store.current_session(admitted.game_session_id).await?);
+        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+            &[OfferedCapability { id: capability, requires: &[] }], &[capability],
+        ).ok_or("guard capability")?;
+        let deferred = tokio::sync::Notify::new();
+        let probe = GuardProbe { owner: &owner, admitted, steps: Cell::new(0), activity_busy: Cell::new(false), commands: Default::default(), deferred: Some(&deferred) };
+        let mut transport = admitted;
+        transport.continuity = SessionContinuity::FRESH;
+        transport.continuity.selected_capabilities = SelectedCapabilities::select(
+            &[OfferedCapability { id: CAPABILITY_LOGOUT_V1, requires: &[] }], &[CAPABILITY_LOGOUT_V1],
+        ).ok_or("logout capability")?;
+        transport.first_entry = FirstEntryOutcome::Positioned;
+        let (mut server, mut client) = tokio::io::duplex(1 << 20);
+        let held = h.root.try_issue_semantic_pass()?;
+        let serving = crate::gameplay_transport::connection::serve_admitted(
+            &mut server, transport, &probe, crate::gameplay_transport::connection::IDLE_LIVENESS,
+        );
+        let client_work = async {
+            let logout = oteryn_protocol_oteryn::encode_client_command(
+                1, &oteryn_protocol_oteryn::ClientCommandValue { command_id: 1, command_type: COMMAND_TYPE_LOGOUT_INTENT, payload: &[] },
+            )?;
+            client.write_u32(logout.len() as u32).await?;
+            client.write_all(&logout).await?;
+            deferred.notified().await;
+            held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+            let (status, payload) = result(&mut client).await?;
+            assert_eq!(status, CommandStatus::Accepted, "a busy ingress guard must not reject logout");
+            assert_eq!(decode_logout_result(&payload).map_err(debug)?, LogoutResult::Accepted);
+            TestResult::Ok(())
+        };
+        let (end, client_result) = tokio::time::timeout(Duration::from_secs(15), async { tokio::join!(serving, client_work) }).await?;
+        client_result?;
+        assert!(matches!(end, crate::gameplay_transport::connection::ConnectionEnd::AdmittedThenLoggedOut(_)));
+        assert_eq!(store.current_session(admitted.game_session_id).await?.session_state(), crate::foundation::GameSessionState::Terminal);
+        drop(owner);
+        drop(seal);
+        h.cleanup().await
     })
 }

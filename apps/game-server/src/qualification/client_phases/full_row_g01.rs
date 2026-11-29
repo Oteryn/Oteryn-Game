@@ -73,6 +73,21 @@ async fn catalogue(
 pub(super) const HOUSE: &str = "oteryn:content.house.upper_swamp_lane_4";
 const AUCTION: &str = "01934f10-7c04-7021-805b-3b1122334491";
 
+pub(super) fn authored_house() -> TestResult<serde_json::Value> {
+    let catalogue: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../content/houses/houses-00500-00994.json"
+    ))?;
+    let house = catalogue["houses"]
+        .as_array()
+        .and_then(|houses| {
+            houses
+                .iter()
+                .find(|house| house["identity"]["key"] == HOUSE)
+        })
+        .ok_or("house fixture authored property missing")?;
+    Ok(house.clone())
+}
+
 async fn seed_auction(clients: &SeamClients<'_>) -> TestResult {
     let catalogue: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../../content/houses/houses-00500-00994.json"
@@ -163,7 +178,7 @@ pub(super) async fn prepare_owned_house(
         request_fixture_control(
             uuid_text(prepared.join_snapshot().game_session_id.as_bytes()),
             "--profile",
-            "house-g01".into(),
+            "house-g01".to_owned(),
         )
         .await?;
         catalogue(&mut prepared, &mut panel).await?;
@@ -184,6 +199,7 @@ pub(super) async fn prepare_owned_house(
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
+    let guest = *clients.characters.first().ok_or("G01 guest character")?;
     character_prep::declare_seeded(
         "G01",
         "level 20 and ended authored auction",
@@ -198,57 +214,59 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let world = WorldId::decode(&clients.world)?;
     let mut panel = panel_ui::Panel::default();
     panel.admitted(*world.as_bytes(), client.selected_capabilities());
-    let town = catalogue(&mut client, &mut panel).await?;
-    let rows = panel.page.rows.clone();
-    let owned = rows.iter().position(|row| row.house == HOUSE && row.owned);
-    let auction = rows.iter().position(|row| row.ends.is_some());
-    let mut observed = format!("rows={}", rows.len());
-    let mut revision_after = None;
-    if let (Some(index), Some(town)) = (owned, town.as_ref()) {
-        panel.index = index;
-        let before = rows[index].acl_revision;
-        let reply = send(
-            &mut client,
-            &mut panel,
-            Some(&Action::Guests(Vec::new())),
-            false,
-        )
-        .await?;
-        let (disposition, _) = house::result(&reply.payload)?;
-        if reply.status != CommandStatus::Accepted
-            || disposition != oteryn_protocol_oteryn::house::HouseDisposition::Ok as u64
-        {
-            return Err(format!("step=set-guests observed={:?}/{disposition}", reply.status).into());
-        }
-        evidence("G01_CHECK step=set-guests status=PASS");
-        panel.town.clone_from(town);
-        send(&mut client, &mut panel, None, false).await?;
-        let after = panel.page.rows.get(index).map(|row| row.acl_revision);
-        observed.push_str(&format!(";acl:{disposition}:{before}->{after:?}"));
-        revision_after = after.filter(|after| *after > before);
-    } else if let Some(index) = auction {
-        panel.index = index;
-        let reply = send(&mut client, &mut panel, Some(&Action::Bid(1)), false).await?;
-        let (disposition, revision) = house::result(&reply.payload)?;
-        observed.push_str(&format!(";bid:{disposition}:rev{revision}"));
+    let authored = authored_house()?;
+    let town = authored["town"]["key"]
+        .as_str()
+        .ok_or("house fixture town")?;
+    panel.town = town.into();
+    let query = send(&mut client, &mut panel, None, false).await?;
+    if query.status != CommandStatus::Accepted {
+        return Err(format!("step=catalogue observed={:?}", query.status).into());
     }
-    let logout = client.session_mut().logout().await?;
-    if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err("step=logout observed=refused".into());
-    }
-    if owned.is_none() {
+    panel.index = panel
+        .page
+        .rows
+        .iter()
+        .position(|row| row.house == HOUSE && row.owned)
+        .ok_or("step=catalogue observed=authored-house-not-served-as-owned")?;
+    let before = panel.page.rows[panel.index].acl_revision;
+    evidence("G01_CHECK step=served-ownership status=PASS");
+    let reply = send(
+        &mut client,
+        &mut panel,
+        Some(&Action::Guests(vec![guest])),
+        false,
+    )
+    .await?;
+    let (disposition, revision) = house::result(&reply.payload)?;
+    if reply.status != CommandStatus::Accepted
+        || disposition != oteryn_protocol_oteryn::house::HouseDisposition::Ok as u64
+        || before.checked_add(1) != Some(revision)
+    {
         return Err(format!(
-            "step=house-controls observed={observed};needed=owned-house;settlement-only:crates/gameplay/durability/src/durability/house_ownership/settlement.rs"
+            "step=set-guests observed={:?}/{disposition}:revision:{before}->{revision}",
+            reply.status
         )
         .into());
     }
-    let Some(revision) = revision_after else {
-        return Err(format!("step=acl observed={observed};needed=acl-revision-advance").into());
-    };
+    send(&mut client, &mut panel, None, false).await?;
+    if !panel
+        .page
+        .rows
+        .iter()
+        .any(|row| row.house == HOUSE && row.owned && row.acl_revision == revision)
+    {
+        return Err("step=set-guests observed=acl-revision-missing-from-catalogue".into());
+    }
+    let (result, detail, _, _) = logout_retrying_busy(&mut client).await?;
+    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("step=logout observed={detail}").into());
+    }
+    drop(client);
     let mut fresh = connect_character(clients, 0xc2, 0).await?;
     let mut again = panel_ui::Panel::default();
     again.admitted(*world.as_bytes(), fresh.selected_capabilities());
-    again.town = town.ok_or("step=fresh observed=no-town")?;
+    again.town = town.into();
     send(&mut fresh, &mut again, None, false).await?;
     let durable = again
         .page
@@ -256,9 +274,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .iter()
         .find(|row| row.house == HOUSE && row.owned)
         .map(|row| row.acl_revision);
-    let out = fresh.session_mut().logout().await?;
-    if out.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err("step=logout observed=refused".into());
+    let (result, detail, _, _) = logout_retrying_busy(&mut fresh).await?;
+    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("step=logout observed={detail}").into());
     }
     if durable != Some(revision) {
         return Err(format!("step=fresh observed=acl:{durable:?};needed={revision}").into());

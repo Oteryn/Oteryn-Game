@@ -116,8 +116,10 @@ fn a_dropped_pass_and_its_waiter_carry_the_issuing_connection_trace() -> Result<
             }
             let owner = PassOwner::checked_out(&slot, waiter, Instant::now());
             assert!(
-                slot.lock()
-                    .is_ok_and(|held| held.is_some_and(|(_, _, trace)| trace == Some(TRACE)))
+                slot.lock().is_ok_and(|held| {
+                    held.and_then(|(_, _, context)| context.and_then(|context| context.trace))
+                        == Some(TRACE)
+                })
             );
             drop(owner);
         }));
@@ -134,16 +136,64 @@ fn a_dropped_pass_and_its_waiter_carry_the_issuing_connection_trace() -> Result<
 }
 
 #[test]
-fn a_root_task_inherits_the_trace_of_the_task_that_spawned_it() -> Result<(), Box<dyn std::error::Error>> {
+fn a_root_task_inherits_the_holder_context_of_the_task_that_spawned_it()
+-> Result<(), Box<dyn std::error::Error>> {
     let runtime = current_thread()?;
     runtime.block_on(async {
         // Lazy: the fixture establishes no connection.
         let root = DurabilityRoot::connect_test_runtime("postgres://oteryn@127.0.0.1:1/oteryn")?;
-        let traced =
-            with_holder_trace(TRACE, async { root.spawn_task(async { holder_trace() }).await })
-                .await?;
-        assert_eq!(traced, Some(TRACE));
-        assert_eq!(root.spawn_task(async { holder_trace() }).await?, None);
+        let context = with_holder_trace(TRACE, async {
+            set_holder_session_generations(7, Some(11));
+            root.spawn_task(async { holder_context() }).await
+        })
+        .await?
+        .ok_or("holder context did not follow the root task")?;
+        assert_eq!(context.trace, Some(TRACE));
+        assert_eq!(context.connection_generation, Some(7));
+        assert_eq!(context.lease_generation, Some(11));
+        assert!(root.spawn_task(async { holder_context() }).await?.is_none());
+        Ok(())
+    })
+}
+
+#[test]
+fn checkout_refusal_retains_the_other_owners_generations_after_the_pass_drops()
+-> Result<(), Box<dyn std::error::Error>> {
+    current_thread()?.block_on(async {
+        let slot = Arc::new(StdMutex::new(None));
+        let caller = site();
+        let waiter = site();
+        let issued = Instant::now() - Duration::from_secs(3);
+        let pass = with_holder_trace(TRACE, async {
+            set_holder_session_generations(7, Some(11));
+            PassOwner::checked_out(&slot, caller, issued)
+        })
+        .await;
+        let ((), refusal) = with_holder_trace([2; 16], async {
+            set_holder_session_generations(22, Some(33));
+            observe_holder_checkout_refusal(async {
+                record_refused_checkout(&slot, waiter);
+                drop(pass);
+            })
+            .await
+        })
+        .await;
+        let refusal = refusal.ok_or("refusal evidence was lost when the holder returned")?;
+        assert_eq!(refusal.waiter, waiter);
+        let owner = refusal.owner.ok_or("refusal omitted its holder")?;
+        assert_eq!(owner.caller, caller);
+        assert!(owner.held >= Duration::from_secs(3));
+        assert_eq!(owner.trace, Some(TRACE));
+        assert_eq!(owner.connection_generation, Some(7));
+        assert_eq!(owner.lease_generation, Some(11));
+
+        let ((), recovered) = observe_holder_checkout_refusal(async {
+            record_refused_checkout(&slot, waiter);
+            let mut recovered = PassOwner::checked_out(&slot, waiter, Instant::now());
+            recovered.finished = true;
+        })
+        .await;
+        assert!(recovered.is_none(), "a successful retry clears the refusal");
         Ok(())
     })
 }

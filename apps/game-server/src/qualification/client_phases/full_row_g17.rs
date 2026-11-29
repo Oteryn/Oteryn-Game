@@ -1,5 +1,5 @@
 //! G17 returner reward query and claim (capability 182, commands 6124 and 6125).
-//! 1. Admit the node-boot character; query the returner state (6124).
+//! 1. Admit and log out a dedicated character, then age its terminal history in the disposable database.
 //! 2. With no entitlement (state 0) a claim for an unknown identity must be refused and leave
 //!    the inventory and the state unchanged; the row then fails naming the precondition,
 //!    because an entitlement needs twelve months of inactivity evidence no player route makes.
@@ -14,6 +14,7 @@ use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::CommandStatus;
 use oteryn_protocol_oteryn::daily_reward::{self as daily, returner};
+use sqlx::Connection;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
@@ -77,10 +78,9 @@ async fn accepted(
 }
 
 async fn finish(client: &mut DevClientSession) -> TestResult {
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step=logout observed=refused".into());
+    let (result, detail, _, _) = logout_retrying_busy(client).await?;
+    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("step=logout observed={detail}").into());
     }
     Ok(())
 }
@@ -107,7 +107,6 @@ fn claim_reply_matches(payload: &[u8], disposition: u8, id: Option<[u8; 16]>) ->
 
 /// Whether the durable claim receipt for `offer` joins a minted item instance (read-only).
 async fn receipt_exists(clients: &SeamClients<'_>, offer: &[u8; 16]) -> TestResult<bool> {
-    use sqlx::Connection;
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let count: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_returner_reward_claims c \
@@ -198,8 +197,13 @@ async fn verify(
 }
 
 /// Age the dedicated character's real terminal predecessor, keeping admission and end
-/// evidence from the normal session owner. This transaction changes timestamps only.
-async fn seed_history(clients: &SeamClients<'_>, session: &[u8; 16]) -> TestResult {
+/// evidence from the normal session owner. The next admission follows this session even
+/// if this session itself has a training predecessor from a previous qualification run.
+async fn seed_history(
+    clients: &SeamClients<'_>,
+    session: &[u8; 16],
+    pending: Option<[u8; 16]>,
+) -> TestResult {
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let mut tx = sqlx::Connection::begin(&mut database).await?;
     sqlx::raw_sql(
@@ -210,6 +214,35 @@ async fn seed_history(clients: &SeamClients<'_>, session: &[u8; 16]) -> TestResu
     )
     .execute(&mut *tx)
     .await?;
+    if let Some(offer) = pending {
+        // A retained offer can belong to an earlier session. Reset it so the claim
+        // session creates its own offer and can still prove the state-2 transition.
+        sqlx::query(
+            "ALTER TABLE game_returner_reward_entitlements DISABLE TRIGGER returner_entitlement_immutable",
+        )
+        .execute(&mut *tx)
+        .await?;
+        let removed = sqlx::query(
+            "DELETE FROM game_returner_reward_entitlements e
+             WHERE e.offer_id=encode($1,'hex')::uuid AND e.character_id=encode($2,'hex')::uuid
+               AND e.world_id=encode($3,'hex')::uuid AND e.account_id=$4::text::uuid
+               AND NOT EXISTS (SELECT 1 FROM game_returner_reward_claims c WHERE c.offer_id=e.offer_id)",
+        )
+        .bind(offer.as_slice())
+        .bind(clients.characters[0].as_slice())
+        .bind(clients.world.as_slice())
+        .bind(&clients.accounts[0])
+        .execute(&mut *tx)
+        .await?;
+        if removed.rows_affected() != 1 {
+            return Err("G17 expected one unclaimed fixture entitlement to reset".into());
+        }
+        sqlx::query(
+            "ALTER TABLE game_returner_reward_entitlements ENABLE TRIGGER returner_entitlement_immutable",
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
     let updated = sqlx::query(
         "WITH predecessor AS (
             UPDATE game_durability_reconnect_sessions
@@ -217,7 +250,7 @@ async fn seed_history(clients: &SeamClients<'_>, session: &[u8; 16]) -> TestResu
                 extract(epoch FROM (clock_timestamp() - interval '13 months 1 day'))::bigint*1000000
             WHERE game_session_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid
               AND world_id=encode($3,'hex')::uuid AND account_id=$4::text::uuid
-              AND session_state=3 AND training_predecessor_session IS NULL
+              AND session_state=3
             RETURNING game_session_id,character_id,training_created_at_us
          )
          UPDATE game_character_session_ends e
@@ -243,17 +276,23 @@ async fn seed_history(clients: &SeamClients<'_>, session: &[u8; 16]) -> TestResu
     Ok(())
 }
 
+pub(crate) fn setup_pending(initial: returner::Reply) -> TestResult<Option<[u8; 16]>> {
+    match (initial.state, initial.id) {
+        (0, None) => Ok(None),
+        (1, Some(id)) => Ok(Some(id)),
+        _ => Err("G17 setup expected no entitlement or an unclaimed entitlement".into()),
+    }
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_G17_ACCOUNT").await?;
     let clients = &dedicated.clients(clients);
     let mut predecessor = connect_character(clients, 0x7c, 0).await?;
     let previous = *predecessor.join_snapshot().game_session_id.as_bytes();
-    if state(&mut predecessor).await?.state != 0 {
-        return Err("G17 unused account already reads a returner entitlement".into());
-    }
+    let pending = setup_pending(state(&mut predecessor).await?)?;
     finish(&mut predecessor).await?;
     drop(predecessor);
-    seed_history(clients, &previous).await?;
+    seed_history(clients, &previous, pending).await?;
     let mut client = connect_character(clients, 0x7c, 0).await?;
     let outcome = verdict::observe(body(&mut client, clients)).await;
     let closed = verdict::observe(finish(&mut client)).await;
