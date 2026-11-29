@@ -341,7 +341,7 @@ mod journey {
         let target = tile(actor.position)?;
         if speaker != adjacent || actor.kind != oteryn_dev_client::EntityKind::Npc
             || speaker.floor != target.floor
-            || speaker.x.abs_diff(target.x).max(speaker.y.abs_diff(target.y))
+            || u32::from(speaker.x.abs_diff(target.x).max(speaker.y.abs_diff(target.y)))
                 > oteryn_protocol_oteryn::npc_service::TALK_RANGE_TILES
         {
             return Err(format!("C20b exact Eremo {npc:?} outside greeting geometry: speaker={speaker:?} target={target:?}").into());
