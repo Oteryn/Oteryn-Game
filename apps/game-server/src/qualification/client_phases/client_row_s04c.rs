@@ -21,8 +21,11 @@ fn capture(root: &Path, bytes: &[u8]) -> TestResult {
 
 fn speaker(client: &DevClientSession, room: ChatRoom, text: &str) -> Option<String> {
     client.chat_log()?.lines().find_map(|line| match line {
-        ChatLine::Room { room: seen, speaker_name, text: seen_text }
-            if *seen == room && seen_text == text => Some(speaker_name.clone()),
+        ChatLine::Room {
+            room: seen,
+            speaker_name,
+            text: seen_text,
+        } if *seen == room && seen_text == text => Some(speaker_name.clone()),
         _ => None,
     })
 }
@@ -45,9 +48,17 @@ async fn say(
         return Err(format!("step=say {room:?} line already present").into());
     }
     let reply = client
-        .chat(&ChatIntent::Room { room, text: text.to_owned() })
+        .chat(&ChatIntent::Room {
+            room,
+            text: text.to_owned(),
+        })
         .await?;
-    if reply.disposition != expected {
+    if expected != ChatDisposition::Ok {
+        evidence(&format!(
+            "S04C_CHAT_REFUSAL step=client-send room={room:?} {reply:?}"
+        ));
+    }
+    if reply.status != CommandStatus::Accepted || reply.disposition != expected {
         return Err(format!("step=say {room:?} observed {reply:?}, expected {expected:?}").into());
     }
     if expected == ChatDisposition::Ok {
@@ -63,66 +74,156 @@ async fn say(
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let root = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("capture directory missing")?;
     let mut client = full_row_s04c::connect_speaker(clients, "S04c.client", 0x63, 1).await?;
+    let expected_speaker = full_row_s04c::speaker_name(&client)?;
     let mut expected = String::new();
-    let mut note = |step: &str, status: CommandStatus, disposition: ChatDisposition, wait: u32, who: &str| {
-        expected.push_str(&format!("{step}\t{status:?}\t{disposition:?}\t{wait}\t{who}\n"));
-    };
+    let mut note =
+        |step: &str, status: CommandStatus, disposition: ChatDisposition, wait: u32, who: &str| {
+            expected.push_str(&format!(
+                "{step}\t{status:?}\t{disposition:?}\t{wait}\t{who}\n"
+            ));
+        };
     for (step, intent, room) in [
-        ("open-world", ChatIntent::OpenRoom(ChatRoom::World), ChatRoom::World),
-        ("open-advertising", ChatIntent::OpenRoom(ChatRoom::Advertising), ChatRoom::Advertising),
+        (
+            "open-world",
+            ChatIntent::OpenRoom(ChatRoom::World),
+            ChatRoom::World,
+        ),
+        (
+            "open-advertising",
+            ChatIntent::OpenRoom(ChatRoom::Advertising),
+            ChatRoom::Advertising,
+        ),
     ] {
         let reply = client.chat(&intent).await?;
         if reply.disposition != ChatDisposition::Ok {
             return Err(format!("step={step} observed {reply:?}").into());
         }
         settle(&mut client).await?;
-        if !client.chat_log().is_some_and(|log| log.rooms().contains(room)) {
+        if !client
+            .chat_log()
+            .is_some_and(|log| log.rooms().contains(room))
+        {
             return Err(format!("step={step} room delta missing").into());
         }
-        note(step, reply.status, reply.disposition, reply.wait_seconds, "-");
+        note(
+            step,
+            reply.status,
+            reply.disposition,
+            reply.wait_seconds,
+            "-",
+        );
     }
-    let (status, wait) = say(&mut client, ChatRoom::World, "S04c-client world", ChatDisposition::Ok).await?;
-    let who = speaker(&client, ChatRoom::World, "S04c-client world").ok_or("step=line-world no CHAT line delta")?;
+    let (status, wait) = say(
+        &mut client,
+        ChatRoom::World,
+        "S04c-client world",
+        ChatDisposition::Ok,
+    )
+    .await?;
+    let who = speaker(&client, ChatRoom::World, "S04c-client world")
+        .ok_or("step=line-world no CHAT line delta")?;
+    if who != expected_speaker {
+        return Err(format!("step=line-world expected {expected_speaker:?}, got {who:?}").into());
+    }
     note("line-world", status, ChatDisposition::Ok, wait, &who);
-    let (status, wait) = say(&mut client, ChatRoom::Advertising, "S04c-client ad", ChatDisposition::Ok).await?;
-    let who = speaker(&client, ChatRoom::Advertising, "S04c-client ad").ok_or("step=line-advertising no CHAT line delta")?;
+    let (status, wait) = say(
+        &mut client,
+        ChatRoom::Advertising,
+        "S04c-client ad",
+        ChatDisposition::Ok,
+    )
+    .await?;
+    let who = speaker(&client, ChatRoom::Advertising, "S04c-client ad")
+        .ok_or("step=line-advertising no CHAT line delta")?;
+    if who != expected_speaker {
+        return Err(
+            format!("step=line-advertising expected {expected_speaker:?}, got {who:?}").into(),
+        );
+    }
     note("line-advertising", status, ChatDisposition::Ok, wait, &who);
-    let (status, wait) = say(&mut client, ChatRoom::Advertising, "S04c-client ad again", ChatDisposition::Exhausted).await?;
-    if wait == 0 || speaker(&client, ChatRoom::Advertising, "S04c-client ad again").is_some() {
+    let (status, wait) = say(
+        &mut client,
+        ChatRoom::Advertising,
+        "S04c-client ad again",
+        ChatDisposition::Exhausted,
+    )
+    .await?;
+    if wait != 120 || speaker(&client, ChatRoom::Advertising, "S04c-client ad again").is_some() {
         return Err("step=exhausted missing wait or produced a line".into());
     }
-    note("exhausted-advertising", status, ChatDisposition::Exhausted, wait, "-");
+    note(
+        "exhausted-advertising",
+        status,
+        ChatDisposition::Exhausted,
+        wait,
+        "-",
+    );
     let close = client.chat(&ChatIntent::CloseRoom(ChatRoom::World)).await?;
     settle(&mut client).await?;
-    if close.disposition != ChatDisposition::Ok || client.chat_log().is_some_and(|log| log.rooms().contains(ChatRoom::World)) {
+    if close.disposition != ChatDisposition::Ok
+        || client
+            .chat_log()
+            .is_some_and(|log| log.rooms().contains(ChatRoom::World))
+    {
         return Err(format!("step=close-world observed {close:?}").into());
     }
-    note("close-world", close.status, close.disposition, close.wait_seconds, "-");
-    let (status, wait) = say(&mut client, ChatRoom::World, "S04c-client closed", ChatDisposition::RoomNotOpen).await?;
-    note("closed-world", status, ChatDisposition::RoomNotOpen, wait, "-");
+    note(
+        "close-world",
+        close.status,
+        close.disposition,
+        close.wait_seconds,
+        "-",
+    );
+    let (status, wait) = say(
+        &mut client,
+        ChatRoom::World,
+        "S04c-client closed",
+        ChatDisposition::RoomNotOpen,
+    )
+    .await?;
+    note(
+        "closed-world",
+        status,
+        ChatDisposition::RoomNotOpen,
+        wait,
+        "-",
+    );
     let reopen = client.chat(&ChatIntent::OpenRoom(ChatRoom::World)).await?;
     settle(&mut client).await?;
     if reopen.disposition != ChatDisposition::Ok {
         return Err(format!("step=reopen-world observed {reopen:?}").into());
     }
     full_row_s04c::wait_for(&mut client, |client| {
-        client.chat_log().is_some_and(|log| log.rooms().contains(ChatRoom::World))
-    }).await?;
-    note("reopen-world", reopen.status, reopen.disposition, reopen.wait_seconds, "-");
+        client
+            .chat_log()
+            .is_some_and(|log| log.rooms().contains(ChatRoom::World))
+    })
+    .await?;
+    note(
+        "reopen-world",
+        reopen.status,
+        reopen.disposition,
+        reopen.wait_seconds,
+        "-",
+    );
     let mut muted = None;
     for index in 0..32 {
         let text = format!("S04c-client spam {index}");
         let reply = client
-            .chat(&ChatIntent::Room { room: ChatRoom::World, text: text.clone() })
+            .chat(&ChatIntent::Room {
+                room: ChatRoom::World,
+                text: text.clone(),
+            })
             .await?;
         settle(&mut client).await?;
         match reply.disposition {
             ChatDisposition::Ok => {
                 full_row_s04c::wait_for(&mut client, |client| {
                     speaker(client, ChatRoom::World, &text).is_some()
-                }).await?;
+                })
+                .await?;
             }
-            ChatDisposition::Muted if reply.wait_seconds > 0 => {
+            ChatDisposition::Muted if reply.wait_seconds == 5 => {
                 muted = Some((text, reply));
                 break;
             }
@@ -133,14 +234,47 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if speaker(&client, ChatRoom::World, &text).is_some() {
         return Err("step=muted refused line produced a CHAT delta".into());
     }
-    note("muted-world", reply.status, reply.disposition, reply.wait_seconds, "-");
-    let _ = client.session_mut().logout().await;
+    note(
+        "muted-world",
+        reply.status,
+        reply.disposition,
+        reply.wait_seconds,
+        "-",
+    );
+    let session = client.join_snapshot().game_session_id;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
+    drop(client);
+    let mut client = connect_character(clients, 0x64, 1).await?;
+    if client.join_snapshot().game_session_id == session {
+        return Err("client mute probe reused its original game session".into());
+    }
+    full_row_s04c::open(&mut client, ChatRoom::World).await?;
+    let (status, wait) = say(
+        &mut client,
+        ChatRoom::World,
+        "S04c-client relog mute probe",
+        ChatDisposition::Muted,
+    )
+    .await?;
+    if wait == 0 || wait > reply.wait_seconds {
+        return Err(format!("client relog mute wait {wait} contradicts {reply:?}").into());
+    }
+    note(
+        "muted-after-relog",
+        status,
+        ChatDisposition::Muted,
+        wait,
+        "-",
+    );
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     capture(Path::new(&root), expected.as_bytes())?;
     Ok(format!("steps={}", expected.lines().count()))
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await {
+    match verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients)))
+        .await
+    {
         Ok(Ok(observed)) => evidence(&format!(
             "e2e_all scenario=S04c.client status=CAPTURED evidence={observed}"
         )),
