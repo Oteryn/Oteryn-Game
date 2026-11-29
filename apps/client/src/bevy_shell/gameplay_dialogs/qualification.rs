@@ -312,11 +312,17 @@ async fn observe_rotation(
             rendered = frame::observe(&mut app, index, &textures.rotated, &textures.original)?;
         }
         if let Some(displayed_at) = rendered {
-            println!("I09_WINDOW_ASSERTION presented-chair=2359 source=x11-desktop");
             require_display_window(
                 feedback_at.ok_or("I09 feedback timestamp missing")?,
                 displayed_at,
             )?;
+            let frame = app.world().resource::<bevy::diagnostic::FrameCount>().0;
+            let captured_unix_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_millis();
+            println!(
+                "I09_WINDOW_ASSERTION presented-chair=2359 source=x11-desktop frame={frame} captured_unix_ms={captured_unix_ms}"
+            );
             let owner = app.world().non_send::<HostOwner>();
             let play = owner.play.as_ref().ok_or("I09 native play missing")?;
             let menu = original_menu.ok_or("I09 original native Rotate menu missing")?;
