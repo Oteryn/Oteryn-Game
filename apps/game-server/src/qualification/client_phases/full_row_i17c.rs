@@ -16,6 +16,11 @@ const ARROW: u32 = 3447;
 const STARTER_LEFT_HAND: u32 = 21400;
 const STARTER_RIGHT_HAND: u32 = 21348;
 const ARROWS: u32 = 10;
+const STARTER_BACKPACK: u32 = 2854;
+// Native Item profiles i2854 and i35848. The container view's advertised
+// capacity bounds its display and can differ from the durable item capacity.
+const BACKPACK_CAPACITY: usize = 20;
+const QUIVER_CAPACITY: usize = 6;
 const BACKPACK_FILLER: u32 = 3270;
 const QUIVER_FILLERS: [u32; 5] = [3446, 3448, 3449, 7363, 7364];
 const BLOCKED_AMMO: u32 = 7365;
@@ -366,7 +371,7 @@ async fn assert_build(client: &mut DevClientSession) -> TestResult<()> {
     Ok(())
 }
 
-async fn prepared_character(clients: &SeamClients<'_>) -> TestResult<(DevClientSession, usize)> {
+async fn prepared_character(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
     character_prep::declare_seeded(
         "I17c.full",
         "Paladin build, wooden shield, two-handed Espada, two-handed bow, blue quiver, ten arrows",
@@ -381,7 +386,9 @@ async fn prepared_character(clients: &SeamClients<'_>) -> TestResult<(DevClientS
     .await?;
     let initial = inventory(&client)?;
     let bag = initial.main_backpack.ok_or("missing starter backpack")?;
-    let capacity = usize::from(open_item_view(&mut client, bag.handle).await?.capacity);
+    if bag.item_definition_ref != reference(STARTER_BACKPACK)? {
+        return Err("I17c requires the native 20-slot starter backpack".into());
+    }
     for id in QUIVER_FILLERS.into_iter().chain([BLOCKED_AMMO]) {
         character_prep::grant_item(&client, id, 1).await?;
     }
@@ -401,7 +408,7 @@ async fn prepared_character(clients: &SeamClients<'_>) -> TestResult<(DevClientS
     .bind(uuid_text(&clients.characters[0]))
     .fetch_one(&mut connection)
     .await?;
-    let filler_count = capacity
+    let filler_count = BACKPACK_CAPACITY
         .checked_sub(usize::try_from(occupied)?)
         .filter(|count| *count > 0)
         .ok_or("starter backpack has no fixture filler space")?;
@@ -418,7 +425,7 @@ async fn prepared_character(clients: &SeamClients<'_>) -> TestResult<(DevClientS
             },
         )?;
     }
-    Ok((client, capacity))
+    Ok(client)
 }
 
 fn check_quiver_view(
@@ -738,7 +745,7 @@ async fn verify_full_quiver_refusal(
         return Err("expected only the quiver view".into());
     };
     if view.container_handle != handle
-        || view.entries.len() != usize::from(view.capacity)
+        || view.entries.len() != QUIVER_CAPACITY
         || view.entries.len() != fillers.len() + 1
         || fillers.iter().any(|definition| {
             view.entries
@@ -866,7 +873,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
     ];
     let starter_left = reference(STARTER_LEFT_HAND)?;
     let starter_right = reference(STARTER_RIGHT_HAND)?;
-    let (mut client, backpack_capacity) = prepared_character(clients).await?;
+    let mut client = prepared_character(clients).await?;
     let mut capture = Vec::new();
     let mut baseline = inventory(&client)?;
     check_step_frames(&mut client, &baseline, &[], None)?;
@@ -905,7 +912,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
     )?;
     baseline = inventory(&client)?;
     require_custody(&client, starter_right, weapon_hand)?;
-    if baseline.entries.len() != backpack_capacity {
+    if baseline.entries.len() != BACKPACK_CAPACITY {
         return Err("I17c needs an exactly full backpack for Espada refusal".into());
     }
     hotkey(&mut client, espada, ItemMoveOutcome::NoRoom, &mut capture).await?;
