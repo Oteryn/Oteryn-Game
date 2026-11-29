@@ -7,7 +7,6 @@ use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::cyclopedia as wire;
 use oteryn_protocol_oteryn::item_view::{CharacterInventory, ItemEntry};
-use std::collections::BTreeSet;
 
 #[derive(Debug)]
 struct Failure {

@@ -43,7 +43,7 @@ impl Seeded {
             socket_env,
             uuid_text(session.as_bytes()),
             "--profile",
-            self.profile.into(),
+            Some(self.profile.to_owned()),
         )
         .await
         .map_err(|error| format!("character preparation {} refused: {error}", self.profile))?;
