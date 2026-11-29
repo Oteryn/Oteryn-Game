@@ -74,7 +74,6 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
         };
         *character = id.as_slice().try_into()?;
     }
-    db.close().await?;
     let clients = &SeamClients {
         address: required("NODE_BOOT_PVP_ADDRESS")?.parse()?,
         url: &url,
@@ -241,6 +240,16 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
         );
     }
 
+    let backpack = durable_backpack(&mut db, &characters[1])
+        .await?
+        .ok_or("C20c pre-death backpack missing")?;
+    let nested_before_death = durable_basket(&mut db, &backpack).await?;
+    if !matches!(
+        nested_before_death.as_slice(),
+        [(_, Some(_), Some(definition), Some(1))] if definition == "oteryn:item.tibia.i3003"
+    ) {
+        return Err("C20c committed basket must contain exactly its purchased rope".into());
+    }
     let mut attacker = full_e2ef6::while_keeping_alive(
         &mut victim,
         prepare_level(clients, 0xc4, 0, "c20c-knight"),
@@ -322,6 +331,34 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
             "C20c relog mismatch: receipt_matches={receipt_matches} blessings={blessings:?} expected_blessing={SHIELDING} progression={progression:?} expected_progression={after:?} position={position:?} expected_position={restored_position:?} health={health:?} expected_health={restored_health}"
         ).into());
     }
+    let (xp_lost, dropped_backpack): (i64, Option<String>) = sqlx::query_as(
+        "SELECT receipt.experience_lost::bigint,
+                (SELECT item_instance_id::text FROM game_player_death_item_records item
+                  WHERE item.death_occurrence_id=receipt.death_occurrence_id
+                    AND item.character_id=receipt.character_id AND item.operation=1
+                    AND item.source_slot=9)
+           FROM game_character_death_receipts receipt
+          WHERE receipt.character_id=encode($1,'hex')::uuid
+            AND receipt.death_occurrence_id=encode($2,'hex')::uuid",
+    )
+    .bind(characters[1].as_slice())
+    .bind(live.occurrence.as_slice())
+    .fetch_one(&mut db)
+    .await?;
+    let held_backpack = durable_backpack(&mut db, &characters[1]).await?;
+    let expected_held = match dropped_backpack.as_deref() {
+        Some(dropped) if dropped == backpack => None,
+        None => Some(backpack.as_str()),
+        Some(_) => return Err("C20c death dropped a different backpack".into()),
+    };
+    if held_backpack.as_deref() != expected_held
+        || inventory_after_death.main_backpack.is_some() != expected_held.is_some()
+        || durable_basket(&mut db, &backpack).await? != nested_before_death
+        || u64::try_from(xp_lost)? != before.0 - after.0
+    {
+        return Err("C20c death changed unexpected custody, nested contents or experience".into());
+    }
+    evidence("C20c_CHECK post-death-custody PASS");
     let expected = live.consumed.join("\n");
     let session = uuid_text(victim.join_snapshot().game_session_id.as_bytes());
     let binding = format!(
@@ -917,15 +954,26 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
-fn inventory_contents(
-    client: &DevClientSession,
-) -> TestResult<(InventoryContents, EquippedContents)> {
+#[derive(PartialEq, Eq)]
+struct InventoryWitness {
+    main_backpack: Option<ItemContents>,
+    entries: Vec<ItemContents>,
+    equipped: EquippedContents,
+}
+
+type ItemContents = (u32, u32, u32);
+type EquippedContents = Vec<(
+    oteryn_protocol_oteryn::item_view::EquipmentSlot,
+    u32,
+    u32,
+    u32,
+)>;
+type DurableBasketEntry = (String, Option<String>, Option<String>, Option<i64>);
+
+fn inventory_contents(client: &DevClientSession) -> TestResult<InventoryWitness> {
     let inventory = client
         .inventory()
         .ok_or("C20c committed inventory missing")?;
-    let backpack = inventory
-        .main_backpack
-        .ok_or("C20c main backpack missing")?;
     let equipped = inventory
         .equipment
         .iter()
@@ -938,19 +986,51 @@ fn inventory_contents(
             )
         })
         .collect();
-    Ok((
-        item_contents(&[&[backpack], inventory.entries.as_slice()].concat()),
+    Ok(InventoryWitness {
+        main_backpack: inventory.main_backpack.map(|entry| {
+            (
+                entry.item_definition_ref.get(),
+                entry.count.get(),
+                entry.sub_type,
+            )
+        }),
+        entries: item_contents(&inventory.entries),
         equipped,
-    ))
+    })
 }
 
-type InventoryContents = Vec<(u32, u32, u32)>;
-type EquippedContents = Vec<(
-    oteryn_protocol_oteryn::item_view::EquipmentSlot,
-    u32,
-    u32,
-    u32,
-)>;
+async fn durable_backpack(
+    db: &mut sqlx::PgConnection,
+    character: &[u8; 16],
+) -> TestResult<Option<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT item_instance_id::text FROM game_item_container_slots
+          WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(character.as_slice())
+    .fetch_optional(db)
+    .await?)
+}
+
+async fn durable_basket(
+    db: &mut sqlx::PgConnection,
+    backpack: &str,
+) -> TestResult<Vec<DurableBasketEntry>> {
+    Ok(sqlx::query_as(
+        "SELECT basket.item_instance_id::text, child.item_instance_id::text,
+                child.definition_production_key, child.quantity::bigint
+           FROM game_item_nested_entries basket_location
+           JOIN game_item_instances basket ON basket.item_instance_id=basket_location.item_instance_id
+           LEFT JOIN game_item_nested_entries contents ON contents.parent_item_instance_id=basket.item_instance_id
+           LEFT JOIN game_item_instances child ON child.item_instance_id=contents.item_instance_id
+          WHERE basket_location.parent_item_instance_id=$1::uuid
+            AND basket.definition_production_key='oteryn:item.tibia.i2855'
+          ORDER BY basket.item_instance_id, child.item_instance_id",
+    )
+    .bind(backpack)
+    .fetch_all(db)
+    .await?)
+}
 
 async fn place_for_precondition(
     client: &mut DevClientSession,
