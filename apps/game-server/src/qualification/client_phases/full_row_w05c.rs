@@ -374,12 +374,47 @@ async fn walk_once(
     Ok(())
 }
 
+fn live_occupied(client: &DevClientSession) -> TestResult<std::collections::BTreeSet<TilePos>> {
+    Ok(client
+        .world_entities()
+        .ok_or("W05c route has no live entities")?
+        .others()
+        .filter_map(|entry| tile(entry.position).ok())
+        .collect())
+}
+
+async fn walk_to_anchor(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    target: TilePos,
+) -> TestResult {
+    let mut visited = std::collections::BTreeSet::new();
+    loop {
+        let here = tile(client.world_spatial().actor_position)?;
+        if rashid_wander_area(here, target) {
+            return Ok(());
+        }
+        if visited.len() >= 64 || !visited.insert(here) {
+            return Err(format!("W05c approach exhausted the route to {target:?}").into());
+        }
+        let occupied = live_occupied(client)?;
+        let direction = route_avoiding(
+            world,
+            here,
+            |at| rashid_wander_area(at, target),
+            |at| !visited.contains(&at) && !occupied.contains(&at),
+        )
+        .and_then(|path| path.first().copied())
+        .ok_or_else(|| format!("W05c no unoccupied route from {here:?} to {target:?}"))?;
+        walk_once(client, world, &[direction]).await?;
+    }
+}
+
 pub(super) async fn approach(
     client: &mut DevClientSession,
     world: &BundleWorld,
     target: TilePos,
 ) -> TestResult<EntityRef> {
-    let start = tile(client.world_spatial().actor_position)?;
     if world
         .base()
         .tile(target.x, target.y, target.floor)
@@ -389,10 +424,7 @@ pub(super) async fn approach(
             "step=walk-weekday-destination observed=Rashid-placement-outside-served-map to={target:?} source=tools/qualification/node_boot/run.sh:139"
         ).into());
     }
-    let path = full_route(world, start, target).ok_or_else(|| {
-        format!("step=walk-weekday-destination observed=no-route from={start:?} to={target:?} need=player-reachable-Rashid-placement")
-    })?;
-    walk_once(client, world, &path).await.map_err(|error| { verdict::record_error(verdict::IndexedError::as_error(&error)); verdict::context(format!(
+    walk_to_anchor(client, world, target).await.map_err(|error| { verdict::record_error(verdict::IndexedError::as_error(&error)); verdict::context(format!(
             "step=walk-weekday-destination observed={error} need=accepted-STEP-and-spatial-delta"
         ), error) })?;
     let id = {
@@ -419,8 +451,11 @@ pub(super) async fn approach(
         if rashid_wander_area(here, at) {
             return Ok(actor.entity);
         }
-        let path = full_route(world, here, at)
-            .ok_or("step=approach-Rashid observed=no-route-to-visible-actor")?;
+        let occupied = live_occupied(client)?;
+        let path = route_avoiding(
+            world, here, |cell| rashid_wander_area(cell, at), |cell| !occupied.contains(&cell),
+        )
+        .ok_or("step=approach-Rashid observed=no-route-to-visible-actor")?;
         let direction = path
             .first()
             .ok_or("step=approach-Rashid observed=no-approach-step")?;
@@ -523,12 +558,7 @@ async fn refusal(
         if visited.len() >= 64 || !visited.insert(refused_at) {
             return Err("step=leave-range observed=route-budget-exhausted".into());
         }
-        let occupied: std::collections::BTreeSet<_> = client
-            .world_entities()
-            .ok_or("step=leave-range observed=missing-live-entities")?
-            .others()
-            .filter_map(|entry| tile(entry.position).ok())
-            .collect();
+        let occupied = live_occupied(client)?;
         let path = route_avoiding(
             world,
             refused_at,
@@ -896,11 +926,7 @@ async fn observe_day_night_transition(
     };
 
     verdict::Harness::global().progress(DAY_NIGHT_ACTION);
-    let from = tile(client.world_spatial().actor_position)?;
-    let path = full_route(world, from, FITZMAURICE).ok_or_else(|| {
-        format!("step={DAY_NIGHT_ACTION} observed=no-walkable-route from={from:?} to={FITZMAURICE:?} need=player-access-to-Fitzmaurice source={DAY_NIGHT_OWNER}")
-    })?;
-    walk_once(client, world, &path).await?;
+    walk_to_anchor(client, world, FITZMAURICE).await?;
     if ![
         CAPABILITY_WORLD_LIGHT_V1,
         CAPABILITY_WORLD_SPATIAL_ENTITIES_V2,
