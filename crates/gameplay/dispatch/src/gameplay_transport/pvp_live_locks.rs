@@ -74,13 +74,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         session: crate::foundation::GameSessionId,
     ) -> bool {
-        self.refresh_pvp_locks_checked(actor, session).await.is_ok()
+        self.refresh_pvp_locks_for_transport(actor, session, None)
+            .await
+    }
+
+    pub(in crate::gameplay_transport) async fn refresh_pvp_locks_for_transport(
+        &self,
+        actor: ExactActorRef,
+        session: crate::foundation::GameSessionId,
+        generation: Option<u64>,
+    ) -> bool {
+        self.refresh_pvp_locks_checked(actor, session, generation)
+            .await
+            .is_ok()
     }
 
     pub(in crate::gameplay_transport) async fn refresh_pvp_locks_checked(
         &self,
         actor: ExactActorRef,
         session: crate::foundation::GameSessionId,
+        generation: Option<u64>,
     ) -> Result<(), PvpRefreshFailure> {
         // NODEBOOT-1: both reads go through the shared holder that background passes also
         // take, so a busy holder is retried briefly instead of refusing the command.
@@ -138,6 +151,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Err(PvpRefreshFailure::RuntimeBinding);
         }
         let mut states = self.states.spell_states.lock().await;
+        if generation.is_some_and(|generation| {
+            generation != fence.connection_generation.get()
+                || !states.current_cooldown_transport(actor, session, generation)
+        }) {
+            return Err(PvpRefreshFailure::RuntimeBinding);
+        }
         states.pvp_locks.retain(|(a, s, _)| {
             runtime.player_control_facts(*a, *s).is_ok()
                 || runtime.house_player_control_facts(*a, *s).is_ok()
@@ -167,6 +186,10 @@ pub(in crate::gameplay_transport) struct PvpBlocker<'a> {
     pub blocked: bool,
 }
 impl crate::map::floor::CellBlocker for PvpBlocker<'_> {
+    fn admits_door_entry(&self, requirement: crate::map::door::DoorEntryRequirement) -> bool {
+        self.inner.admits_door_entry(requirement)
+    }
+
     fn blocks(&self, cell: crate::content::LogicalCell) -> bool {
         self.inner.blocks(cell)
             || (self.blocked

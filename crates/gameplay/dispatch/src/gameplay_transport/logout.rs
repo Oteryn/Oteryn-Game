@@ -179,7 +179,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             operator_event("event=logout_busy stage=spell_reconcile");
             return Err(LogoutReply::Result(LogoutResult::Busy));
         }
-        if let Err(failure) = self.refresh_pvp_locks_checked(actor, session).await {
+        if let Err(failure) = self.refresh_pvp_locks_checked(actor, session, None).await {
             // Preflight has not started the terminal release. Keep the controller
             // and let the client retry once the combat state can be proved.
             operator_event(&format!(
@@ -331,6 +331,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             store
         };
         let release = TerminalRelease::Logout(controller.transport);
+        if !self.settle_paid_quest_callbacks(session).await {
+            return Ok(LogoutReply::Result(LogoutResult::Busy));
+        }
         let started = tokio::time::Instant::now();
         let mut budget = AdmissionRetryBudget::for_command(self.root);
         let mut wait = LogoutFenceWait::for_budget("logout_release", &budget);
@@ -342,6 +345,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let mut runtime = self.runtime.lock().await;
                 if attempts > 0 && budget.check_deadline().is_err() {
                     break;
+                }
+                if self.has_pending_paid_quest_callback(session) {
+                    return Ok(LogoutReply::Result(LogoutResult::Busy));
                 }
                 if channel_switch
                     && let Some(lock) = self.switch_encounter_lock(&runtime, actor, session)

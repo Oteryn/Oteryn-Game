@@ -47,6 +47,40 @@ use std::time::Instant;
 /// FND-02 `ClientBootstrap.schema_revision` this client sends.
 const SCHEMA_REVISION: u32 = 1;
 
+const fn rejected(class: PublicClass) -> GameplayEntryError {
+    GameplayEntryError::Rejected(class)
+}
+
+/// Any failure of the browser sign-in itself: the player starts the login again.
+fn retry_login<E>(_error: E) -> GameplayEntryError {
+    rejected(PublicClass::RetryLogin)
+}
+
+fn login_rejected(error: NativeLoginError) -> GameplayEntryError {
+    match error {
+        NativeLoginError::UpdateRequired(update) => {
+            let updater_started = crate::updater::start_login_update(&update).is_ok();
+            GameplayEntryError::ClientUpdateRequired {
+                manual_download_url: update.manual_download_url,
+                updater_started,
+            }
+        }
+        NativeLoginError::Maintenance { retry_at } => GameplayEntryError::Maintenance { retry_at },
+        error => rejected(error.public_class()),
+    }
+}
+
+const fn admission_class(class: AdmissionPublicClass) -> PublicClass {
+    match class {
+        AdmissionPublicClass::RetryLogin => PublicClass::RetryLogin,
+        AdmissionPublicClass::AuthenticationRequired => PublicClass::AuthenticationRequired,
+        AdmissionPublicClass::TemporarilyUnavailable => PublicClass::TemporarilyUnavailable,
+        AdmissionPublicClass::SessionUnavailable => PublicClass::SessionUnavailable,
+        AdmissionPublicClass::ClientUpdateRequired => PublicClass::ClientUpdateRequired,
+        AdmissionPublicClass::CharacterAlreadyActive => PublicClass::CharacterAlreadyActive,
+    }
+}
+
 /// The qualification harness supplies a fresh fixture grant so it can exercise
 /// gameplay admission without an interactive browser login.
 #[cfg(all(test, bevy_shell))]
@@ -109,41 +143,8 @@ fn gameplay_capabilities(
         preferences,
     );
     capabilities.extend([615, 616, 617]);
+    capabilities.sort_unstable();
     capabilities
-}
-
-const fn rejected(class: PublicClass) -> GameplayEntryError {
-    GameplayEntryError::Rejected(class)
-}
-
-/// Any failure of the browser sign-in itself: the player starts the login again.
-fn retry_login<E>(_error: E) -> GameplayEntryError {
-    rejected(PublicClass::RetryLogin)
-}
-
-fn login_rejected(error: NativeLoginError) -> GameplayEntryError {
-    match error {
-        NativeLoginError::UpdateRequired(update) => {
-            let updater_started = crate::updater::start_login_update(&update).is_ok();
-            GameplayEntryError::ClientUpdateRequired {
-                manual_download_url: update.manual_download_url,
-                updater_started,
-            }
-        }
-        NativeLoginError::Maintenance { retry_at } => GameplayEntryError::Maintenance { retry_at },
-        error => rejected(error.public_class()),
-    }
-}
-
-const fn admission_class(class: AdmissionPublicClass) -> PublicClass {
-    match class {
-        AdmissionPublicClass::RetryLogin => PublicClass::RetryLogin,
-        AdmissionPublicClass::AuthenticationRequired => PublicClass::AuthenticationRequired,
-        AdmissionPublicClass::TemporarilyUnavailable => PublicClass::TemporarilyUnavailable,
-        AdmissionPublicClass::SessionUnavailable => PublicClass::SessionUnavailable,
-        AdmissionPublicClass::ClientUpdateRequired => PublicClass::ClientUpdateRequired,
-        AdmissionPublicClass::CharacterAlreadyActive => PublicClass::CharacterAlreadyActive,
-    }
 }
 
 pub(crate) async fn enter(

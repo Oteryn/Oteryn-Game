@@ -8,7 +8,7 @@ const SETTINGS_TEST: &str = concat!(
     "e2e_n05_settings_export_import_backup_defaults_and_corrupt_file",
 );
 
-const DESKTOP_TRANSFER: &str = "bevy_shell::game_ui::options::transfer::tests::transfer_exports_resets_imports_and_restores_the_saved_options";
+const DESKTOP_TRANSFER: &str = "bevy_shell::game_ui::options::transfer::tests::captures_live_settings_export";
 const DESKTOP_REPLAY: &str =
     "bevy_shell::game_ui::options::transfer::tests::replays_live_settings_export_after_readmission";
 const DESKTOP_SHORTCUT: &str =
@@ -85,16 +85,21 @@ async fn client_settings(clients: &SeamClients<'_>) -> TestResult {
 
 async fn desktop_relog(clients: &SeamClients<'_>, root: &Path) -> TestResult {
     let character = uuid_text(&clients.characters[1]).replace('-', "");
-    let transfer_session = desktop_phase(clients, root, &character, "transfer", 0x75).await?;
+    let transfer_session = desktop_phase(clients, root, &character, "transfer", 0x75, None).await?;
     let capture = root.join("export.json");
     let exported = std::fs::read(&capture)?;
     if exported.is_empty() {
         return Err("G05 desktop export was empty".into());
     }
-    evidence(&format!("G05_CLIENT_CAPTURE path={}", capture.display()));
-    let result = desktop_phase(clients, root, &character, "reopen", 0x76).await;
+    evidence(&format!(
+        "G05_CLIENT_CAPTURE path={} origin={transfer_session}",
+        capture.display(),
+    ));
+    let result = desktop_phase(clients, root, &character, "reopen", 0x76, Some(transfer_session.clone())).await;
     let valid = match result {
-        Ok(session) if session != transfer_session && std::fs::read(&capture)? == exported => {
+        Ok(replay) if replay.split_once(':').map(|(session, _)| session)
+            != transfer_session.split_once(':').map(|(session, _)| session)
+            && std::fs::read(&capture)? == exported => {
             Ok(())
         }
         Ok(_) => Err("G05 replay reused a session or changed the capture".into()),
@@ -111,6 +116,7 @@ struct DesktopPhase {
     world: String,
     channel: String,
     material: String,
+    capture_origin: Option<String>,
 }
 
 async fn desktop_phase(
@@ -119,6 +125,7 @@ async fn desktop_phase(
     character: &str,
     phase: &'static str,
     tag: u8,
+    capture_origin: Option<String>,
 ) -> TestResult<String> {
     let material = row_admission_material(clients, tag, 1).await?;
     run_client_test(
@@ -135,14 +142,28 @@ async fn desktop_phase(
             world: uuid_text(&clients.world),
             channel: uuid_text(&clients.channel),
             material,
+            capture_origin: capture_origin.clone(),
         }),
     )
     .await?;
     let marker = std::fs::read_to_string(root.join(format!("verified-{phase}")))?;
-    let session = marker
+    let origin = marker
         .strip_prefix(&format!("{phase}:{character}:"))
         .and_then(|line| line.strip_suffix('\n'))
         .ok_or("G05 live desktop marker mismatch")?;
+    let (session, fingerprints) = origin
+        .split_once(':')
+        .ok_or("G05 desktop marker is missing capture provenance")?;
+    let valid_digest = |digest: &str| {
+        digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
+    };
+    if !fingerprints.split_once(':').is_some_and(|(export, active)| {
+        valid_digest(export) && valid_digest(active)
+    }) || capture_origin.as_deref().is_some_and(|source| {
+        source.split_once(':').map(|(_, hashes)| hashes) != Some(fingerprints)
+    }) {
+        return Err("G05 capture fingerprints do not match".into());
+    }
     if session.len() != 32 || !session.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err("invalid G05 session identity".into());
     }
@@ -161,7 +182,7 @@ async fn desktop_phase(
     evidence(&format!(
         "G05_DESKTOP_PHASE_CHECK PASS phase={phase} character={character} session={session}"
     ));
-    Ok(session.to_owned())
+    Ok(origin.to_owned())
 }
 
 async fn run_client_test(test: &'static str, relog: Option<DesktopPhase>) -> TestResult {
@@ -213,8 +234,11 @@ async fn run_client_test(test: &'static str, relog: Option<DesktopPhase>) -> Tes
                 .env("OTERYN_G05_WORLD", phase.world)
                 .env("OTERYN_G05_CHANNEL", phase.channel)
                 .env("OTERYN_G05_ADMISSION_MATERIAL", phase.material);
+            if let Some(origin) = phase.capture_origin {
+                command.env("OTERYN_G05_CAPTURE_ORIGIN", origin);
+            }
         }
-        if test == DESKTOP_REPLAY {
+        if matches!(test, DESKTOP_TRANSFER | DESKTOP_REPLAY) {
             command.arg("--ignored");
         }
         command.output()

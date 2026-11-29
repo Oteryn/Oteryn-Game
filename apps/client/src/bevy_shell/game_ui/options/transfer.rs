@@ -330,11 +330,15 @@ mod tests {
 
     fn press_built(app: &mut App, id: &str) -> TestResult {
         let world = app.world_mut();
-        let button = world
-            .query::<(Entity, &Name)>()
+        let mut query = world.query::<(Entity, &Name)>();
+        let mut matches = query
             .iter(world)
-            .find_map(|(entity, name)| (name.as_str() == id).then_some(entity))
-            .ok_or("production transfer button missing")?;
+            .filter_map(|(entity, name)| (name.as_str() == id).then_some(entity));
+        let button = matches.next().ok_or("production transfer button missing")?;
+        assert!(
+            matches.next().is_none(),
+            "duplicate production control {id}"
+        );
         world
             .resource_mut::<bevy::input_focus::InputFocus>()
             .set(button, bevy::input_focus::FocusCause::Navigated);
@@ -351,6 +355,12 @@ mod tests {
     }
 
     fn finish_transfer(app: &mut App) -> TestResult {
+        let owner = app.world().non_send::<HostOwner>();
+        assert!(owner.settings.preference_transfer_pending());
+        assert_eq!(
+            owner.settings.feedback,
+            SettingsState::PREFERENCE_TRANSFER_PENDING
+        );
         wait_for_write(app, |owner| owner.settings.preference_transfer_pending())
     }
 
@@ -380,16 +390,22 @@ mod tests {
 
     #[test]
     fn transfer_exports_resets_imports_and_restores_the_saved_options() -> TestResult {
-        run_transfer(false)
+        run_transfer(None)
+    }
+
+    #[test]
+    #[ignore = "requires live G05 admission"]
+    fn captures_live_settings_export() -> TestResult {
+        run_transfer(Some("transfer"))
     }
 
     #[test]
     #[ignore = "requires a fresh live G05 export and admission"]
     fn replays_live_settings_export_after_readmission() -> TestResult {
-        run_transfer(true)
+        run_transfer(Some("reopen"))
     }
 
-    fn run_transfer(replay: bool) -> TestResult {
+    fn run_transfer(required_phase: Option<&str>) -> TestResult {
         bevy_tasks::IoTaskPool::get_or_init(|| {
             bevy_tasks::TaskPoolBuilder::new().num_threads(1).build()
         });
@@ -410,8 +426,8 @@ mod tests {
                 );
             }
         }
-        if replay != (phase.as_deref() == Some(std::ffi::OsStr::new("reopen"))) {
-            return Err("G05 replay requires the reopen phase and a live capture".into());
+        if phase.as_deref().and_then(std::ffi::OsStr::to_str) != required_phase {
+            return Err("G05 live test requires its exact admission phase".into());
         }
         let root = configured.as_deref().map_or(fixture.path(), Path::new);
         let character = if configured.is_some() {
@@ -428,7 +444,6 @@ mod tests {
         let path = root.join("preferences.json");
         let export = root.join("export.json");
         let active = PreferenceStore::character_path(&path, character);
-        let expected = root.join("expected-after-restore.json");
         let live = if configured.is_some() {
             let bootstrap = crate::ClientBootstrap::new()?.with_shared_frontend();
             let address = std::env::var("OTERYN_G05_ADDRESS")?.parse()?;
@@ -493,19 +508,25 @@ mod tests {
                 install_character(&mut owner, character, root)?;
                 None
             };
+            owner.settings.use_background_preferences();
             owner.open_graphics();
             live
         };
-        if phase.as_deref() == Some(std::ffi::OsStr::new("reopen")) {
-            let expected = PreferenceStore::read_transfer(&expected)?;
+        if required_phase == Some("reopen") {
+            let (_bootstrap, session) = live.ok_or("G05 replay requires live admission")?;
+            let origin = std::env::var("OTERYN_G05_CAPTURE_ORIGIN")?;
+            let (source_session, fingerprints) = origin
+                .split_once(':')
+                .ok_or("G05 replay is missing capture provenance")?;
+            assert_ne!(source_session, session);
+            let export_digest = fingerprint(&export)?;
+            let active_digest = fingerprint(&active)?;
+            assert_eq!(fingerprints, format!("{export_digest}:{active_digest}"));
+            let expected = PreferenceStore::read_transfer(&active)?;
             assert_eq!(expected.audio_device, "Desk");
             assert_eq!(expected.audio.master_volume, 81);
-            assert_eq!(PreferenceStore::read_transfer(&active)?, expected);
+            assert_bar(&expected, &format!("Desk {source_session}"), 20, true);
             holds_live(&app, &expected);
-            app.world_mut()
-                .non_send_mut::<HostOwner>()
-                .settings
-                .use_background_preferences();
             app.update();
             install_options_test_font(&mut app);
             press_built(&mut app, "options.page.Misc")?;
@@ -516,26 +537,30 @@ mod tests {
             let imported = PreferenceStore::read_transfer(&active)?;
             assert_eq!(imported.audio_device, "Headset");
             assert_eq!(imported.audio.master_volume, 37);
+            assert_bar(&imported, &format!("Headset {source_session}"), 9, false);
             assert_eq!(imported, PreferenceStore::read_transfer(&export)?);
+            assert_eq!(
+                PreferenceStore::read_transfer(&active.with_extension("backup.json"))?,
+                expected
+            );
             holds_live(&app, &imported);
-            let (_bootstrap, session) = live.ok_or("G05 replay requires live admission")?;
-            return record_live_logout(&mut app, root, "reopen", &session);
+            assert_eq!(fingerprint(&export)?, export_digest);
+            return record_live_logout(&mut app, root, "reopen", &session, fingerprints);
         }
-        save_device(&mut app, "Headset", 37);
+        app.update();
+        install_options_test_font(&mut app);
+        let bar_text = |device: &str| {
+            live.as_ref().map_or_else(
+                || device.to_owned(),
+                |(_, session)| format!("{device} {session}"),
+            )
+        };
+        save_device(&mut app, "Headset", 37, &bar_text("Headset"))?;
+        wait_for_write(&mut app, |owner| owner.settings.preference_save_pending())?;
         let exported = PreferenceStore::read_transfer(&active)?;
         assert_eq!(exported.audio_device, "Headset");
         assert_eq!(exported.audio.master_volume, 37);
-        assert_ne!(
-            exported.bar_layout,
-            ReferencePreferences::default().bar_layout
-        );
-        assert_eq!(
-            exported.bar_actions.0.get(&0),
-            Some(&crate::play::BarAction::Text {
-                text: "Headset".into(),
-                send_automatically: false,
-            })
-        );
+        assert_bar(&exported, &bar_text("Headset"), 9, false);
         {
             use oteryn_input_actions::{
                 ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent,
@@ -566,10 +591,7 @@ mod tests {
         assert_eq!(app.world().resource::<OptionsState>().page, Page::Misc);
         enter_text(&mut app, "")?;
         press_built(&mut app, "misc.transfer.export")?;
-        assert_eq!(
-            app.world().non_send::<HostOwner>().settings.feedback,
-            "Enter a file path"
-        );
+        assert_feedback(&mut app, "Enter a file path")?;
         assert!(!export.exists());
 
         enter_path(&mut app, &export)?;
@@ -583,6 +605,7 @@ mod tests {
         assert_eq!(device(&app)?, ("Unsaved draft".into(), "Headset".into()));
 
         let export_bytes = std::fs::read(&export)?;
+        let export_digest = fingerprint(&export)?;
         let saved_bytes = std::fs::read(&active)?;
         enter_path(&mut app, &export)?;
         press_built(&mut app, "misc.transfer.export")?;
@@ -593,22 +616,16 @@ mod tests {
             .err()
             .ok_or("existing export was unexpectedly absent")?;
         assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
-        assert_eq!(
-            app.world().non_send::<HostOwner>().settings.feedback,
-            error.to_string()
-        );
+        assert_feedback(&mut app, &error.to_string())?;
         assert_eq!(std::fs::read(&export)?, export_bytes);
         assert_eq!(std::fs::read(&active)?, saved_bytes);
         assert_eq!(device(&app)?, ("Unsaved draft".into(), "Headset".into()));
 
-        save_device(&mut app, "Speakers", 62);
+        save_device(&mut app, "Speakers", 62, &bar_text("Speakers"))?;
+        wait_for_write(&mut app, |owner| owner.settings.preference_save_pending())?;
         let reset_backup = PreferenceStore::read_transfer(&active)?;
         assert_ne!(reset_backup, exported);
         let expected_defaults = ReferencePreferences::default();
-        app.world_mut()
-            .non_send_mut::<HostOwner>()
-            .settings
-            .use_background_preferences();
         press_built(&mut app, "misc.transfer.defaults")?;
         finish_transfer(&mut app)?;
         assert_feedback(&mut app, "Applied and saved")?;
@@ -623,13 +640,13 @@ mod tests {
         assert_feedback(&mut app, "Applied and saved")?;
         assert_eq!(PreferenceStore::read_transfer(&active)?, reset_backup);
         holds_live(&app, &reset_backup);
-        save_device(&mut app, "Desk", 81);
+        save_device(&mut app, "Desk", 81, &bar_text("Desk"))?;
         wait_for_write(&mut app, |owner| owner.settings.preference_save_pending())?;
         let overwritten = PreferenceStore::read_transfer(&active)?;
         assert_eq!(overwritten.audio_device, "Desk");
         assert_eq!(overwritten.audio.master_volume, 81);
         assert_ne!(overwritten, exported);
-        assert_ne!(overwritten.bar_layout, exported.bar_layout);
+        assert_bar(&overwritten, &bar_text("Desk"), 20, true);
         assert_ne!(PreferenceStore::read_transfer(&backup)?, exported);
         let corrupt = root.join("corrupt.json");
         let invalid = b"{";
@@ -646,6 +663,7 @@ mod tests {
         let decode_error = PreferenceStore::read_transfer(&corrupt)
             .err()
             .ok_or("invalid preferences were decoded")?;
+        assert_eq!(decode_error.kind(), std::io::ErrorKind::InvalidData);
         assert_feedback(
             &mut app,
             &format!("Settings transfer failed: {decode_error}"),
@@ -670,8 +688,9 @@ mod tests {
         assert_eq!(PreferenceStore::read_transfer(&active)?, overwritten);
         holds_live(&app, &overwritten);
         if let Some((_bootstrap, session)) = live {
-            PreferenceStore::export_to(&overwritten, &expected)?;
-            return record_live_logout(&mut app, root, "transfer", &session);
+            assert_eq!(fingerprint(&export)?, export_digest);
+            let fingerprints = format!("{export_digest}:{}", fingerprint(&active)?);
+            return record_live_logout(&mut app, root, "transfer", &session, &fingerprints);
         }
         drop(app);
         let mut reopened = HostOwner::new(Some(path))?;
@@ -701,7 +720,34 @@ mod tests {
         assert_eq!(owner.preferences_draft(), Some(expected), "live draft");
     }
 
-    fn record_live_logout(app: &mut App, root: &Path, phase: &str, session: &str) -> TestResult {
+    fn assert_bar(preferences: &ReferencePreferences, text: &str, count: u8, locked: bool) {
+        assert_eq!(preferences.bar_layout.rows[0].count, count);
+        assert_eq!(preferences.bar_layout.rows[0].locked, locked);
+        assert_eq!(preferences.bar_actions.0.len(), 1);
+        assert_eq!(
+            preferences.bar_actions.0.get(&0),
+            Some(&crate::play::BarAction::Text {
+                text: text.into(),
+                send_automatically: false,
+            })
+        );
+    }
+
+    fn fingerprint(path: &Path) -> Result<String, std::io::Error> {
+        use sha2::{Digest, Sha256};
+        Ok(Sha256::digest(std::fs::read(path)?)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect())
+    }
+
+    fn record_live_logout(
+        app: &mut App,
+        root: &Path,
+        phase: &str,
+        session: &str,
+        fingerprints: &str,
+    ) -> TestResult {
         use std::io::Write;
         {
             let owner = app.world().non_send::<HostOwner>();
@@ -731,7 +777,7 @@ mod tests {
         }
         let character = std::env::var("OTERYN_G05_CHARACTER")?;
         let mut marker = std::fs::File::create_new(root.join(format!("verified-{phase}")))?;
-        writeln!(marker, "{phase}:{character}:{session}")?;
+        writeln!(marker, "{phase}:{character}:{session}:{fingerprints}")?;
         Ok(())
     }
 
@@ -748,21 +794,42 @@ mod tests {
         world
             .resource_mut::<InputFocus>()
             .set(field, bevy::input_focus::FocusCause::Navigated);
-        *world
-            .get_mut::<EditableText>(field)
-            .ok_or("production path field lacks EditableText")? = EditableText::new("");
-        if text.is_empty() {
-            return Ok(());
+        let (modifier, modifier_code) = if cfg!(target_os = "macos") {
+            (Key::Super, KeyCode::SuperLeft)
+        } else {
+            (Key::Control, KeyCode::ControlLeft)
+        };
+        let send_key = |app: &mut App, key_code, logical_key, state, text| {
+            app.world_mut().write_message(KeyboardInput {
+                key_code,
+                logical_key,
+                state,
+                text,
+                repeat: false,
+                window: Entity::PLACEHOLDER,
+            });
+            app.update();
+        };
+        use bevy::input::ButtonState::{Pressed, Released};
+        send_key(app, modifier_code, modifier.clone(), Pressed, None);
+        send_key(
+            app,
+            KeyCode::KeyA,
+            Key::Character("a".into()),
+            Pressed,
+            Some("a".into()),
+        );
+        send_key(app, modifier_code, modifier, Released, None);
+        send_key(app, KeyCode::Backspace, Key::Backspace, Pressed, None);
+        if !text.is_empty() {
+            send_key(
+                app,
+                KeyCode::KeyA,
+                Key::Character(text.into()),
+                Pressed,
+                Some(text.into()),
+            );
         }
-        app.world_mut().write_message(KeyboardInput {
-            key_code: KeyCode::KeyA,
-            logical_key: Key::Character(text.into()),
-            state: bevy::input::ButtonState::Pressed,
-            text: Some(text.into()),
-            repeat: false,
-            window: Entity::PLACEHOLDER,
-        });
-        app.update();
         assert_eq!(
             app.world()
                 .get::<EditableText>(field)
@@ -784,21 +851,24 @@ mod tests {
         Ok(())
     }
 
-    fn save_device(app: &mut App, device: &str, volume: u8) {
-        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
-        owner.edit_preferences(|draft| {
-            draft.audio_device = device.into();
-            draft.audio.master_volume = volume;
-            draft.bar_layout.rows[0].locked = volume >= 80;
-            draft.bar_layout.rows[0].count = volume / 4;
-            draft.bar_actions.0.insert(
-                0,
-                crate::play::BarAction::Text {
-                    text: device.to_owned(),
-                    send_automatically: false,
-                },
-            );
-        });
-        owner.apply(false);
+    fn save_device(app: &mut App, device: &str, volume: u8, text: &str) -> TestResult {
+        {
+            let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+            owner.edit_preferences(|draft| {
+                draft.audio_device = device.into();
+                draft.audio.master_volume = volume;
+                draft.bar_layout.rows[0].locked = volume >= 80;
+                draft.bar_layout.rows[0].count = volume / 4;
+                draft.bar_actions.0.insert(
+                    0,
+                    crate::play::BarAction::Text {
+                        text: text.to_owned(),
+                        send_automatically: false,
+                    },
+                );
+            });
+        }
+        println!("FIXTURE G05 preference-draft device={device} volume={volume} bar_text={text:?}");
+        press_built(app, "options.apply")
     }
 }
