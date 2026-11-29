@@ -31,10 +31,11 @@ fn capture(name: &str, bytes: &[u8]) -> TestResult {
         .create_new(true)
         .open(Path::new(&root).join(name))?
         .write_all(bytes)?;
-    evidence(&format!(
-        "N02_CAPTURE_DIGEST {:x}  {name}",
-        Sha256::digest(bytes)
-    ));
+    let digest: String = Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    evidence(&format!("N02_CAPTURE_DIGEST {digest}  {name}"));
     Ok(())
 }
 
