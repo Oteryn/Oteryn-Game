@@ -569,5 +569,18 @@
  "PvE": "PvE",
  "PvP": "PvP",
  "Speed": "Speed",
- "You are dead.\n{}\n{}\nExact skill and item losses are unavailable.": "You are dead.\n{}\n{}\nExact skill and item losses are unavailable."
+ "You are dead.\n{}\n{}\nExact skill and item losses are unavailable.": "You are dead.\n{}\n{}\nExact skill and item losses are unavailable.",
+ "Market prices": "Market prices",
+ "Leader prices": "Leader prices",
+ "Party interval {} | {} s | {source}\r": "Party interval {} | {} s | {source}\r",
+ "Set loot and supply prices, then select Use leader prices to apply the list.\r\n": "Set loot and supply prices, then select Use leader prices to apply the list.\r\n",
+ "No resolved loot items need NPC prices": "No resolved loot items need NPC prices",
+ "Reading NPC mean buy prices": "Reading NPC mean buy prices",
+ "NPC prices received. Request again if more items remain": "NPC prices received. Request again if more items remain",
+ "NPC prices unavailable. Previous quotes retained": "NPC prices unavailable. Previous quotes retained",
+ "unpriced (no NPC quote)": "unpriced (no NPC quote)",
+ "Use market prices": "Use market prices",
+ "Use leader prices": "Use leader prices",
+ "NPC mean buy prices": "NPC mean buy prices",
+ "Reset party interval": "Reset party interval"
 }

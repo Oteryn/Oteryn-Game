@@ -569,5 +569,18 @@
  "PvE": "PvE",
  "PvP": "PvP",
  "Speed": "Hastighet",
- "You are dead.\n{}\n{}\nExact skill and item losses are unavailable.": "Du är död.\n{}\n{}\nExakta förluster av färdigheter och föremål är inte tillgängliga."
+ "You are dead.\n{}\n{}\nExact skill and item losses are unavailable.": "Du är död.\n{}\n{}\nExakta förluster av färdigheter och föremål är inte tillgängliga.",
+ "Market prices": "Marknadspriser",
+ "Leader prices": "Ledarens priser",
+ "Party interval {} | {} s | {source}\r": "Gruppintervall {} | {} s | {source}\r",
+ "Set loot and supply prices, then select Use leader prices to apply the list.\r\n": "Ange priser för byte och förnödenheter och välj sedan Använd ledarens priser för att tillämpa listan.\r\n",
+ "No resolved loot items need NPC prices": "Inget identifierat byte behöver NPC-priser",
+ "Reading NPC mean buy prices": "Hämtar NPC:ers genomsnittliga inköpspriser",
+ "NPC prices received. Request again if more items remain": "NPC-priser mottagna. Begär igen om fler föremål återstår.",
+ "NPC prices unavailable. Previous quotes retained": "NPC-priser är inte tillgängliga. Tidigare priser behålls.",
+ "unpriced (no NPC quote)": "inget pris (inget NPC-bud)",
+ "Use market prices": "Använd marknadspriser",
+ "Use leader prices": "Använd ledarens priser",
+ "NPC mean buy prices": "NPC:ers genomsnittliga inköpspriser",
+ "Reset party interval": "Återställ gruppintervallet"
 }

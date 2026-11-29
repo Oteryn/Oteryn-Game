@@ -569,5 +569,18 @@
  "PvE": "PvE",
  "PvP": "PvP",
  "Speed": "Velocidade",
- "You are dead.\n{}\n{}\nExact skill and item losses are unavailable.": "Você morreu.\n{}\n{}\nAs perdas exatas de habilidades e itens não estão disponíveis."
+ "You are dead.\n{}\n{}\nExact skill and item losses are unavailable.": "Você morreu.\n{}\n{}\nAs perdas exatas de habilidades e itens não estão disponíveis.",
+ "Market prices": "Preços de mercado",
+ "Leader prices": "Preços do líder",
+ "Party interval {} | {} s | {source}\r": "Intervalo do grupo {} | {} s | {source}\r",
+ "Set loot and supply prices, then select Use leader prices to apply the list.\r\n": "Defina os preços do saque e dos suprimentos e selecione Usar preços do líder para aplicar a lista.\r\n",
+ "No resolved loot items need NPC prices": "Nenhum item de saque identificado precisa de preços de NPC",
+ "Reading NPC mean buy prices": "Consultando os preços médios de compra de NPC",
+ "NPC prices received. Request again if more items remain": "Preços de NPC recebidos. Consulte novamente se houver mais itens.",
+ "NPC prices unavailable. Previous quotes retained": "Preços de NPC indisponíveis. As cotações anteriores foram mantidas.",
+ "unpriced (no NPC quote)": "sem preço (sem oferta de NPC)",
+ "Use market prices": "Usar preços de mercado",
+ "Use leader prices": "Usar preços do líder",
+ "NPC mean buy prices": "Preços médios de compra de NPC",
+ "Reset party interval": "Reiniciar intervalo do grupo"
 }

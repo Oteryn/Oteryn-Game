@@ -569,5 +569,18 @@
  "PvE": "PvE",
  "PvP": "PvP",
  "Speed": "Prędkość",
- "You are dead.\n{}\n{}\nExact skill and item losses are unavailable.": "Nie żyjesz.\n{}\n{}\nDokładne straty umiejętności i przedmiotów są niedostępne."
+ "You are dead.\n{}\n{}\nExact skill and item losses are unavailable.": "Nie żyjesz.\n{}\n{}\nDokładne straty umiejętności i przedmiotów są niedostępne.",
+ "Market prices": "Ceny rynkowe",
+ "Leader prices": "Ceny lidera",
+ "Party interval {} | {} s | {source}\r": "Przedział grupy {} | {} s | {source}\r",
+ "Set loot and supply prices, then select Use leader prices to apply the list.\r\n": "Ustaw ceny łupów i zapasów, a następnie wybierz Użyj cen lidera, aby zastosować listę.\r\n",
+ "No resolved loot items need NPC prices": "Żaden rozpoznany łup nie wymaga cen NPC",
+ "Reading NPC mean buy prices": "Pobieranie średnich cen skupu NPC",
+ "NPC prices received. Request again if more items remain": "Odebrano ceny NPC. Ponów zapytanie, jeśli pozostały przedmioty.",
+ "NPC prices unavailable. Previous quotes retained": "Ceny NPC niedostępne. Zachowano poprzednie oferty.",
+ "unpriced (no NPC quote)": "bez ceny (brak oferty NPC)",
+ "Use market prices": "Użyj cen rynkowych",
+ "Use leader prices": "Użyj cen lidera",
+ "NPC mean buy prices": "Średnie ceny skupu NPC",
+ "Reset party interval": "Zresetuj przedział grupy"
 }

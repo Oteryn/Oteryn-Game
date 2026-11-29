@@ -81,6 +81,10 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (8, &[], &[13]),
         (9, &[14], &[]),
         (10, &[734, 735], &[15]),
+        // B21 Analyser: shared party intervals, party valuation and NPC mean buy prices.
+        (597, &[6357, 6358], &[]),
+        (598, &[6359], &[]),
+        (599, &[6360], &[]),
         // C12 enables the existing world-interaction and item-look command routes.
         (11, &[15, 31], &[]),
         (28, &[30], &[]),

@@ -42,7 +42,7 @@ pub(super) fn initialize<T: Stepper>(
         mailbox.party.typed_feedback = session.feature_selected(617);
     }
     outbox.properties_initialize(session);
-    outbox.analyser_initialize(session.feature_selected(10));
+    outbox.analyser_initialize_for_session(session);
     outbox
         .spell_catalog_initialize(session.feature_selected(287), session.feature_snapshot(100))?;
     outbox.battle_metadata_initialize(session.server_mechanic_selected(17));
