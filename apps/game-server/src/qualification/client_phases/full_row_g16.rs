@@ -151,10 +151,13 @@ type RewardLine = (String, i32, Option<i16>, bool);
 struct ClaimEvidence {
     transaction: [u8; 16],
     epoch: u64,
-    day: u8,
+    reset_day: i64,
+    jokers: u8,
 }
 
 const DAY: u8 = 1;
+const NEXT_DAY: u8 = 2;
+const CLAIMED_STREAK: u32 = 1;
 // TibiaWiki Daily Reward System, Free Account and Premium Account columns.
 const GLOBAL_CYCLE: [details::Day; 7] = [
     reward_day((2, 0, 0, 0), (4, 0, 0, 0)),
@@ -251,7 +254,7 @@ async fn delivery(clients: &SeamClients<'_>, data: &ClaimEvidence) -> TestResult
            AND c.lane_day=$5
          ORDER BY l.kind, l.line",
     ).bind(clients.characters[0].as_slice()).bind(clients.world.as_slice())
-        .bind(data.epoch.to_string()).bind(data.transaction.as_slice()).bind(i16::from(data.day))
+    .bind(data.epoch.to_string()).bind(data.transaction.as_slice()).bind(i16::from(DAY))
         .fetch_all(&mut connection).await?)
 }
 
@@ -268,12 +271,19 @@ async fn balances(clients: &SeamClients<'_>) -> TestResult<(i64, i64)> {
     .fetch_one(&mut connection).await?)
 }
 
-async fn verify_receipt(
-    clients: &SeamClients<'_>,
-    data: &ClaimEvidence,
-    wall: &daily::DailyRewardWall,
-    receipt: &details::Receipt,
-) -> TestResult<bool> {
+async fn committed_reset(clients: &SeamClients<'_>) -> TestResult<(u64, i64)> {
+    let mut connection = sqlx::PgConnection::connect(clients.url).await?;
+    let (epoch, day): (String, i64) = sqlx::query_as(
+        "SELECT reset_epoch::text, reset_day FROM game_world_reset_history
+         WHERE world_id=encode($1,'hex')::uuid ORDER BY reset_epoch DESC LIMIT 1",
+    )
+    .bind(clients.world.as_slice())
+    .fetch_one(&mut connection)
+    .await?;
+    Ok((epoch.parse()?, day))
+}
+
+async fn verify_receipt(clients: &SeamClients<'_>, data: &ClaimEvidence) -> TestResult<bool> {
     let mut connection = sqlx::PgConnection::connect(clients.url).await?;
     Ok(sqlx::query_scalar(
         "SELECT EXISTS (
@@ -297,9 +307,9 @@ async fn verify_receipt(
     .bind(clients.world.as_slice())
     .bind(data.transaction.as_slice())
     .bind(data.epoch.to_string())
-    .bind(receipt.reset_day)
-    .bind(i16::from(wall.lane_day))
-    .bind(i32::try_from(wall.streak)?)
+    .bind(data.reset_day)
+    .bind(i16::from(NEXT_DAY))
+    .bind(i32::try_from(CLAIMED_STREAK)?)
     .bind(i64::from(FREE_TIER.cosmetic_tokens))
     .fetch_one(&mut connection)
     .await?)
@@ -315,7 +325,7 @@ fn claim_result(payload: &[u8]) -> TestResult<daily::DailyRewardResult> {
     }
 }
 
-fn shrine_tile(world: &BundleWorld, start: TilePos) -> TestResult<TilePos> {
+fn shrine_tile(world: &BundleWorld, start: TilePos) -> TestResult<(TilePos, u8, u32)> {
     let content = crate::content::daily_reward::DailyRewardContent::catalogue()
         .ok_or("step=shrine observed=daily-catalogue-unavailable")?;
     let index = provisioning::item_index()?;
@@ -330,13 +340,19 @@ fn shrine_tile(world: &BundleWorld, start: TilePos) -> TestResult<TilePos> {
         if start.x.abs_diff(x) > 160 || start.y.abs_diff(y) > 160 {
             continue;
         }
-        let shrine = tile_data.ids().iter().zip(tile_data.depths())
-            .filter(|(_, depth)| **depth == 0).enumerate().any(|(ordinal, (id, _))| {
-                u8::try_from(ordinal).ok().and_then(|n| facts.base_entry(at, n, *id))
-                    .is_some_and(|entry| matches!(entry.definition, MapDefinition::Item(reference) if refs.contains(&reference)))
-            });
-        if shrine {
-            return Ok(at);
+        for (ordinal, (id, _)) in tile_data
+            .ids()
+            .iter()
+            .zip(tile_data.depths())
+            .filter(|(_, depth)| **depth == 0)
+            .enumerate()
+        {
+            let ordinal = u8::try_from(ordinal)?;
+            if let Some(entry) = facts.base_entry(at, ordinal, *id)
+                && matches!(entry.definition, MapDefinition::Item(reference) if refs.contains(&reference))
+            {
+                return Ok((at, ordinal, *id));
+            }
         }
     }
     Err("step=shrine observed=no-daily-shrine-in-town-window".into())
@@ -348,10 +364,10 @@ async fn walk_once(
     path: &[StepDirection],
     capacity: &mut harness_support::CapacityAssertions,
 ) -> TestResult {
+    let mut planned = tile(client.world_spatial().actor_position)?;
     for &direction in path {
-        let from = tile(client.world_spatial().actor_position)?;
-        let expected = destination(world, from, direction).ok_or("G16 invalid route step")?;
-        let step_wait_ms = harness_support::route_step(client, direction, expected).await?;
+        planned = destination(world, planned, direction).ok_or("G16 invalid route step")?;
+        let step_wait_ms = harness_support::route_step(client, direction, planned).await?;
         check_publications(client, capacity)?;
         verdict::Harness::global().progress("walk");
         if step_wait_ms > 0 {
@@ -366,7 +382,10 @@ async fn use_shrine(client: &mut DevClientSession) -> TestResult {
         .session_mut()
         .use_object(b"oteryn:placement/daily-reward-shrine", 0)
         .await?;
-    if opened.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed {
+    if opened.status != CommandStatus::Accepted
+        || opened.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
+        || opened.gate_message_id.is_some()
+    {
         evidence(&format!("G16_REFUSAL shrine={opened:?}"));
         return Err(format!("step=shrine observed={opened:?}").into());
     }
@@ -385,8 +404,10 @@ async fn body(
     check_publications(client, capacity)?;
     capacity.require_publication()?;
     verify_catalogue(&table)?;
+    let (epoch, reset_day) = committed_reset(clients).await?;
     let initial = wall(client).await?;
-    if initial.claimed
+    if table.epoch != epoch
+        || initial.claimed
         || initial.claim_enabled
         || initial.lane_day != DAY
         || initial.streak != 0
@@ -399,12 +420,22 @@ async fn body(
         .into());
     }
     let start = tile(client.world_spatial().actor_position)?;
-    let shrine = shrine_tile(world, start)?;
-    let path = route(world, start, |at| {
+    let (shrine, ordinal, static_id) = shrine_tile(world, start)?;
+    let in_reach = |at: TilePos| {
         at.floor == shrine.floor && at.x.abs_diff(shrine.x).max(at.y.abs_diff(shrine.y)) <= 1
-    })
-    .ok_or("step=shrine observed=no-route-to-selected-shrine")?;
+    };
+    let path =
+        route(world, start, in_reach).ok_or("step=shrine observed=no-route-to-selected-shrine")?;
     walk_once(client, world, &path, capacity).await?;
+    let landing = tile(client.world_spatial().actor_position)?;
+    if !in_reach(landing) {
+        return Err(
+            format!("step=shrine target={shrine:?} landing={landing:?} outside-reach").into(),
+        );
+    }
+    evidence(&format!(
+        "G16_SHRINE placement=oteryn:placement/daily-reward-shrine static_id={static_id} ordinal={ordinal} tile={shrine:?} actor={landing:?}"
+    ));
     if claim_count(clients).await? != 0
         || balances(clients).await? != (0, 0)
         || visible_balance(client).await? != 0
@@ -417,9 +448,18 @@ async fn body(
     if details::Details::decode(&ready_table)? != table {
         return Err("step=shrine observed=catalogue-changed-before-claim".into());
     }
-    if !ready.claim_enabled || ready.claimed || ready.lane_day != DAY {
+    if ready
+        != (daily::DailyRewardWall {
+            claim_enabled: true,
+            ..initial
+        })
+        || claim_count(clients).await? != 0
+        || balances(clients).await? != (0, 0)
+        || &collateral(clients).await? != baseline
+    {
         return Err(format!("step=shrine observed=wall:{ready:?}").into());
     }
+    check_publications(client, capacity)?;
     let reply = accepted(
         client,
         CAPABILITY,
@@ -436,8 +476,9 @@ async fn body(
         .ok_or("step=claim observed=no-transaction")?;
     let data = ClaimEvidence {
         transaction,
-        epoch: table.epoch,
-        day: DAY,
+        epoch,
+        reset_day,
+        jokers: initial.jokers,
     };
     let claimed = verify(client, clients, &data, true).await?;
     if &collateral(clients).await? != baseline {
@@ -453,8 +494,8 @@ async fn body(
     .await?;
     let duplicate = claim_result(&reply.payload)?;
     evidence(&format!(
-        "G16_REFUSAL duplicate={duplicate:?} command_id={} server_sequence={}",
-        reply.command_id, reply.server_sequence
+        "G16_REFUSAL duplicate={duplicate:?} command_id={} server_sequence={} status={:?}",
+        reply.command_id, reply.server_sequence, reply.status
     ));
     if reply.status != CommandStatus::Accepted
         || duplicate.disposition != 2
@@ -477,8 +518,10 @@ async fn body(
     .encode()
     .map_err(|error| format!("G16 Store browse: {error:?}"))?;
     let result = accepted(client, 154, browse::COMMAND_TYPE, &request).await?;
-    if result.is_empty() {
-        return Err("G16 Store browse returned an empty result".into());
+    let page = browse::Page::decode(&result)
+        .map_err(|error| format!("G16 Store browse reply: {error:?}"))?;
+    if page.categories.is_empty() {
+        return Err("G16 Store browse returned no categories".into());
     }
     Ok((data, claimed))
 }
@@ -515,20 +558,22 @@ async fn verify(
     let history_matches = history.next().is_none()
         && table.history[0] == Some(*receipt)
         && receipt.epoch == data.epoch
-        && receipt.lane_day == data.day
-        && receipt.streak == 1
+        && receipt.reset_day == data.reset_day
+        && receipt.lane_day == DAY
+        && receipt.streak == CLAIMED_STREAK
         && receipt.jokers_spent == 0
         && receipt.own_character;
     let lines = delivery(clients, data).await?;
     let expected = expected_lines(FREE_TIER);
     let delivered = balances(clients).await?;
-    let durable = verify_receipt(clients, data, &wall, receipt).await?;
+    let durable = verify_receipt(clients, data).await?;
     if claim_count(clients).await? != 1
         || credit != u64::from(FREE_TIER.cosmetic_tokens)
         || !history_matches
         || table.epoch != data.epoch
-        || wall.lane_day != DAY + 1
-        || wall.streak != 1
+        || wall.lane_day != NEXT_DAY
+        || wall.streak != CLAIMED_STREAK
+        || wall.jokers != data.jokers
         || !wall.claimed
         || wall.claim_enabled
         || !durable

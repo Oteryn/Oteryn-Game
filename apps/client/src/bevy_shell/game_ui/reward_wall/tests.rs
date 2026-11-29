@@ -441,7 +441,10 @@ async fn replay_g16() -> TestResult {
     use oteryn_client_runtime::{daily_reward as native, raw_feature};
     use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
     use oteryn_protocol_oteryn::{
-        CharacterId, MessageType, decode_server_accepted, decode_wire_envelope,
+        CharacterId, MessageType,
+        container_tree::STATE_DOMAIN_CONTAINER_VIEWS,
+        decode_server_accepted, decode_wire_envelope,
+        item_view::{STATE_DOMAIN_CHARACTER_INVENTORY, STATE_DOMAIN_OPEN_CONTAINER},
         store::{browse, cosmetic_tokens},
         world_spatial::{self, StepDisposition},
     };
@@ -537,7 +540,12 @@ async fn replay_g16() -> TestResult {
             session.step(direction).await?.disposition,
             StepDisposition::Moved
         );
-        session.take_events();
+        assert!(!session.take_events().into_iter().any(|event| matches!(
+            event.domain_id(),
+            STATE_DOMAIN_CHARACTER_INVENTORY
+                | STATE_DOMAIN_OPEN_CONTAINER
+                | STATE_DOMAIN_CONTAINER_VIEWS
+        )));
     }
     let (mut app, mut commands, outbox) = fixture_with_store(true)?;
     outbox.store_initialize(session.is_selected(154), false);
@@ -668,6 +676,7 @@ async fn replay_g16() -> TestResult {
     assert!(commands.try_recv().is_err());
 
     let duplicate = session.gated_command(capability, claim, &[]).await?;
+    assert_eq!(duplicate.status, CommandStatus::Accepted);
     let native::DailyRewardReply::Result(duplicate) =
         native::decode_reply(native::DailyRewardCommand::Claim, &duplicate.payload)?
     else {
@@ -703,7 +712,9 @@ async fn replay_g16() -> TestResult {
     );
     let catalogue = session.server_mechanic(&command).await?;
     assert_eq!(catalogue.status, CommandStatus::Accepted);
-    assert!(!catalogue.payload.is_empty());
+    let page = browse::Page::decode(&catalogue.payload)
+        .map_err(|error| format!("G16 Store browse reply: {error:?}"))?;
+    assert!(!page.categories.is_empty());
     outbox.store_result(&catalogue);
     app.update();
     let store = texts(&mut app);
