@@ -511,7 +511,7 @@ pub fn tick(
     now_ms: u64,
     facts: TickFacts,
 ) -> Result<Vec<ConditionTick<String>>, SpellCastDisposition> {
-    tick_inner(state, now_ms, facts, true).map(|(ticks, _)| ticks)
+    tick_inner(state, now_us(now_ms)?, facts, true).map(|(ticks, _)| ticks)
 }
 /// Run just this regeneration's ticks and expiry, leaving the other actor clocks alone.
 pub fn tick_spell_regeneration(
@@ -561,7 +561,7 @@ fn apply_spell_regeneration_pulse(state: &mut PlayerSpellState, health_gain: u32
 
 fn tick_inner(
     state: &mut PlayerSpellState,
-    now_ms: u64,
+    now: u64,
     facts: TickFacts,
     damage: bool,
 ) -> Result<
@@ -571,7 +571,6 @@ fn tick_inner(
     ),
     SpellCastDisposition,
 > {
-    let now = now_us(now_ms)?;
     if !state.conditions.accepts_time(now)
         || state.health > state.facts.max_health
         || state.mana > state.facts.max_mana
@@ -1813,7 +1812,14 @@ fn stage_cycle(
         next.tick(now).map_err(|_| SpellCastDisposition::Rejected)?;
     }
     let (combat_ticks, regeneration) = if let Some(facts) = facts {
-        tick_inner(&mut next, now.get() / 1000, facts, damage)?
+        // Source applications retain microsecond due times in the condition
+        // store. Quantize only the legacy solo path's millisecond cadence.
+        let elapsed = if legacy_solo {
+            now.get() / 1_000 * 1_000
+        } else {
+            now.get()
+        };
+        tick_inner(&mut next, elapsed, facts, damage)?
     } else {
         next.conditions
             .expire_non_ticking_checked(now.get())

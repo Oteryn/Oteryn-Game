@@ -1,17 +1,21 @@
 //! Actual Channel periodic turns join fenced tile reads to the existing player
 //! condition store. A historical field creator is never a current PvP grant.
-use super::super::ComposedFreshAdmission;
+use super::super::{ComposedFreshAdmission, corpse_transform_cycle::TimedWorkDeferral};
 use super::{ChannelSpellStates, qualified_protection_zone};
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::content::{ReferenceItemField, ReferenceItemType};
+use crate::durability::DurabilityError;
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::spell_item_transaction::StandingTileRead;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, GameSessionState};
+use oteryn_foundation::CancellationToken;
 use oteryn_gameplay_domain::domain::condition::DotElement;
 use oteryn_gameplay_durability::durability::native_world_items::SpellGroundTarget;
 use oteryn_gameplay_foundation::foundation::condition::TickFacts;
 use oteryn_protocol_oteryn::actor_spell::ActorVitals;
+use std::time::Duration;
+use tokio::time::Instant;
 
 fn standing_element(
     read: &StandingTileRead,
@@ -351,12 +355,108 @@ impl ChannelSpellStates {
     }
 }
 impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(in crate::gameplay_transport) async fn run_condition_damage_cycle(
+        &self,
+        stop: &CancellationToken,
+    ) {
+        // New effects can be installed between scans. Once a deadline is known,
+        // sleep to that time even when the connection's refresh is still pending.
+        const DISCOVER: Duration = Duration::from_millis(20);
+        loop {
+            let mut next = Vec::new();
+            if let (Ok(runtime), Ok(states)) =
+                (self.runtime.try_lock(), self.states.spell_states.try_lock())
+            {
+                if runtime.owner_fence().is_err() {
+                    return;
+                }
+                next.extend(states.actors.iter().filter_map(|(actor, session, state)| {
+                    let due = state.owned_conditions().next_damage_tick_at()?;
+                    if states.is_dead(*actor)
+                        || states.has_pending_spell_commit(*actor, *session)
+                        || runtime.house_actor_state(*actor, *session).is_ok()
+                        || !runtime
+                            .player_control_facts(*actor, *session)
+                            .is_ok_and(|facts| facts.control_loss.is_none())
+                    {
+                        return None;
+                    }
+                    Some((due, *actor, *session))
+                }));
+            }
+            let mut wake = Instant::now() + DISCOVER;
+            for (due, actor, session) in next {
+                if stop.is_cancelled() {
+                    return;
+                }
+                let now = self.owner_now().get();
+                if due > now {
+                    wake = wake.min(Instant::now() + Duration::from_micros(due - now));
+                    continue;
+                }
+                if !self
+                    .process_due_condition_damage(actor, session, stop)
+                    .await
+                {
+                    return;
+                }
+            }
+            tokio::select! {
+                () = stop.cancelled() => return,
+                () = tokio::time::sleep_until(wake) => {}
+            }
+        }
+    }
+
+    async fn process_due_condition_damage(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        stop: &CancellationToken,
+    ) -> bool {
+        const TICK: Duration = Duration::from_millis(50);
+        let mut waiter = None;
+        let mut _demand = None;
+        let mut retry = 0_u64;
+        loop {
+            // The same FIFO holder handoff as a due corpse stage. Eligibility
+            // is checked fresh after each return.
+            let Err(deferral) = self
+                .tick_spell_damage(actor, session, || self.owner_now(), true)
+                .await
+            else {
+                return true;
+            };
+            super::super::operator_event(&format!(
+                "event=periodic_condition_deferred reason={} retry={retry}",
+                deferral.reason(),
+            ));
+            if deferral != TimedWorkDeferral::Holder {
+                return true;
+            }
+            retry = retry.saturating_add(1);
+            if waiter.is_none() {
+                waiter = self.root.holder_waiter();
+                _demand = self.root.foreground_demand().ok();
+            }
+            let now = Instant::now();
+            tokio::select! {
+                () = stop.cancelled() => return false,
+                ready = self.root.wait_holder_turn(now, now + TICK) => {
+                    if !ready {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+
     pub(in crate::gameplay_transport) async fn tick_spell_periodic(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> Option<(u64, ActorVitals)> {
-        self.tick_spell_periodic_with_clock(actor, session, || self.owner_now())
+        self.tick_spell_periodic_with_clock(actor, session, || self.owner_now(), false)
             .await
     }
 
@@ -368,7 +468,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         now: oteryn_simulation_determinism::SemanticTimeMicros,
     ) -> Option<(u64, ActorVitals)> {
-        self.tick_spell_periodic_with_clock(actor, session, || now)
+        self.tick_spell_periodic_with_clock(actor, session, || now, true)
             .await
     }
 
@@ -376,11 +476,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
-        clock: impl FnOnce() -> oteryn_simulation_determinism::SemanticTimeMicros,
+        clock: impl Fn() -> oteryn_simulation_determinism::SemanticTimeMicros,
+        apply_damage: bool,
     ) -> Option<(u64, ActorVitals)> {
         let cake_deadline = self.cake_regeneration_deadline();
         // Lock order (§1.2): the lane before any Channel guard.
-        let mut permit = self.spell_lane_permit().await?;
+        let permit = self.spell_lane_permit().await?;
         let mut runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
         if states.has_pending_spell_commit(actor, session) {
@@ -408,7 +509,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             );
         }
         let state = states.get(&runtime, actor, session)?;
-        if !crate::spell::actor_conditions::has_periodic_damage(state) {
+        if !apply_damage || !crate::spell::actor_conditions::has_periodic_damage(state) {
             return states.tick_in_environment(
                 &mut runtime,
                 self.movement_cells(),
@@ -417,50 +518,113 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 now,
             );
         }
-        // COND-1c: a bundle World has no fixture qualified room; its periodic player damage
-        // reads the same bundle view as combat (BUNDLE-COMBAT-ENABLE-1).
-        let room = self.rooms().gate_periodic_damage()?;
-        let source = self.active_generation?.native_gameplay()?;
-        let position = runtime.borrow_movement_position().read(actor).ok()?;
-        let target =
-            SpellGroundTarget::from_native_owner(room, &runtime, position.position()).ok()?;
-        let content_digest = runtime.content_pin().server_artifact_digest();
-        let current = FreshAdmissionStore::from_root(self.root.clone())
-            .current_session_at(session)
+        drop(states);
+        drop(runtime);
+        drop(permit);
+        self.tick_spell_damage(actor, session, clock, false)
             .await
-            .ok()?
+            .ok()
+            .flatten()
+    }
+
+    async fn tick_spell_damage(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        clock: impl Fn() -> oteryn_simulation_determinism::SemanticTimeMicros,
+        scheduled: bool,
+    ) -> Result<Option<(u64, ActorVitals)>, TimedWorkDeferral> {
+        // This lookup only observes the session. Take no runtime or lane guard
+        // until the actual fenced tile read and damage application can use it.
+        let current = self
+            .root
+            .with_periodic_lock_budget(
+                FreshAdmissionStore::from_root(self.root.clone()).current_session_at(session),
+            )
+            .await?
             .0;
         if current.session_state() != GameSessionState::Active {
-            return None;
+            return Ok(None);
         }
-        let fence = CurrentCharacterItemFence {
-            character_id: crate::domain::CharacterId::from_bytes(
-                *current.commit().character_id().as_bytes(),
-            )
-            .ok()?,
-            game_session_id: session,
-            connection_generation: current.current_connection_generation(),
-            character_lease_generation: current.current_character_lease().generation(),
-            runtime_scope: current.current_runtime_scope(),
-            scope_ownership_generation: current.current_scope_generation(),
+        let Some(fence) = super::super::item_fence_of(current) else {
+            return Ok(None);
         };
-        if states
-            .get(&runtime, actor, session)?
-            .owned_conditions()
-            .instances()
-            .iter()
-            .any(|instance| {
-                instance.provenance().lineage.is_some()
-                    && (crate::gameplay_transport::pvp_live::is_poison_arrow(instance.provenance())
-                        || instance
-                            .provenance()
-                            .source
-                            .as_deref()
-                            .is_some_and(|source| source.starts_with("player:field:")))
-            })
+        let (mut permit, mut runtime, mut states) = if scheduled {
+            let permit = self.try_timed_spell_lane()?;
+            let runtime = self
+                .runtime
+                .try_lock()
+                .map_err(|_| TimedWorkDeferral::Other("runtime_busy"))?;
+            let states = self
+                .states
+                .spell_states
+                .try_lock()
+                .map_err(|_| TimedWorkDeferral::Other("spell_state_busy"))?;
+            self.assert_timed_spell_state(&states)?;
+            (permit, runtime, states)
+        } else {
+            let Some(permit) = self.spell_lane_permit().await else {
+                return Ok(None);
+            };
+            let runtime = self.runtime.lock().await;
+            let states = self.states.spell_states.lock().await;
+            (permit, runtime, states)
+        };
+        let Some(state) = states.get(&runtime, actor, session) else {
+            return Ok(None);
+        };
+        if runtime.owner_fence().is_err()
+            || (scheduled && runtime.house_actor_state(actor, session).is_ok())
+            || states.has_pending_spell_commit(actor, session)
+            || !runtime
+                .player_control_facts(actor, session)
+                .is_ok_and(|facts| facts.control_loss.is_none())
         {
+            return Ok(None);
+        }
+        let now = clock();
+        if scheduled
+            && !state
+                .owned_conditions()
+                .next_damage_tick_at()
+                .is_some_and(|due| due <= now.get())
+        {
+            return Ok(None);
+        }
+        // COND-1c: use the actual bundle view for current static/dynamic
+        // standing-field facts, including ticks from a departed creature.
+        let Some(room) = self.rooms().gate_periodic_damage() else {
+            return Ok(None);
+        };
+        let Some(source) = self
+            .active_generation
+            .and_then(|active| active.native_gameplay())
+        else {
+            return Ok(None);
+        };
+        if scheduled {
+            self.assert_timed_source_map(&runtime, &states, source)?;
+        }
+        let Ok(position) = runtime.borrow_movement_position().read(actor) else {
+            return Ok(None);
+        };
+        let Ok(target) = SpellGroundTarget::from_native_owner(room, &runtime, position.position())
+        else {
+            return Ok(None);
+        };
+        let content_digest = runtime.content_pin().server_artifact_digest();
+        if state.owned_conditions().instances().iter().any(|instance| {
+            instance.provenance().lineage.is_some()
+                && (crate::gameplay_transport::pvp_live::is_poison_arrow(instance.provenance())
+                    || instance
+                        .provenance()
+                        .source
+                        .as_deref()
+                        .is_some_and(|source| source.starts_with("player:field:")))
+        }) {
             return self
-                .tick_player_fields(
+                .root
+                .with_periodic_lock_budget(self.tick_player_fields(
                     &mut permit,
                     &mut runtime,
                     &mut states,
@@ -469,47 +633,50 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     now,
                     fence,
                     target,
-                )
-                .await;
+                    scheduled,
+                ))
+                .await
+                .map_err(TimedWorkDeferral::from);
         }
         let read = match self
             .root
-            .read_standing_player_tile(
+            .with_periodic_lock_budget(self.root.read_standing_player_tile(
                 &permit,
                 self.character,
                 self.holder,
                 fence,
                 content_digest,
                 target,
-            )
+            ))
             .await
         {
             Ok(read) => read,
+            Err(error) if scheduled => return Err(TimedWorkDeferral::from(error)),
             Err(_) => {
-                return states.tick_in_environment(
+                return Ok(states.tick_in_environment(
                     &mut runtime,
                     self.movement_cells(),
                     actor,
                     session,
                     now,
-                );
+                ));
             }
         };
-        // The live owner locks have stayed held; nevertheless compare the full
-        // position/context and every generation again before consuming ticks.
-        if runtime.borrow_movement_position().read(actor).ok()? != position {
-            return None;
+        // Compare the full position/context and every generation again before
+        // consuming ticks. Session and tile proofs are still enforced in SQL.
+        if runtime.borrow_movement_position().read(actor).ok() != Some(position) {
+            return Ok(None);
         }
-        states.tick_with_standing_read(
+        Ok(states.tick_with_standing_read(
             &mut runtime,
             self.movement_cells(),
             room,
             source,
             actor,
             session,
-            now,
+            clock(),
             &read,
-        )
+        ))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -523,14 +690,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         now: oteryn_simulation_determinism::SemanticTimeMicros,
         fence: CurrentCharacterItemFence,
         target: SpellGroundTarget,
-    ) -> Option<(u64, ActorVitals)> {
-        let source = self.active_generation?.native_gameplay()?;
-        let pass = self.root.try_issue_semantic_pass().ok()?;
+        scheduled: bool,
+    ) -> Result<Option<(u64, ActorVitals)>, DurabilityError> {
+        let source = self
+            .active_generation
+            .and_then(|active| active.native_gameplay())
+            .ok_or(DurabilityError::Unavailable)?;
+        let pass = self.root.try_issue_semantic_pass()?;
         let mut context = (self, runtime, states, permit);
         pass.run_with_context(&mut context,|holder,deadline,context|Box::pin(async move {
             let (owner,runtime,states,permit)=context;
             let mut tx=crate::durability::spell_item_transaction::begin_field_owner_transaction(holder,deadline).await?;
             let read=crate::durability::spell_item_transaction::read_standing_player_tile_in_transaction(&mut tx,permit,owner.root,owner.character,owner.holder,&fence,source.source_digest(),&target).await.map_err(|_|crate::durability::DurabilityError::Unavailable)?;
+            let now = if scheduled { owner.owner_now() } else { now };
             let position=runtime.read_actor_position(actor).map_err(|_|crate::durability::DurabilityError::Unavailable)?.position();
             let pz=qualified_protection_zone(runtime,owner.movement_cells(),actor).ok_or(crate::durability::DurabilityError::Unavailable)?;
             let static_tile=owner.movement_cells().spell_tiles().lookup(owner.movement_cells().scope(),crate::content::LogicalCell{x:position.x,y:position.y,z:i32::from(position.floor)}).ok();
@@ -550,7 +722,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if !window.attempt().matches_current(runtime,states) {return Err(crate::durability::DurabilityError::Unavailable)}
             window.install().install(runtime,states);
             Ok(states.get(runtime,actor,session).map(|state|(state.revision(),state.vitals())))
-        })).await.ok().flatten()
+        })).await
     }
 }
 
