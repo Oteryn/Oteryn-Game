@@ -132,7 +132,7 @@ pub(super) async fn route<A: FreshAdmissionAuthority>(
         }
     })
     .await
-    .map_err(|_| ServeEnd::Disconnected)?;
+    .map_err(|_| command::disconnected("target_move.route.timeout", "elapsed"))?;
     Ok(reply)
 }
 
@@ -277,7 +277,7 @@ async fn tick_with_deadline<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
         Some(outcome)
     })
     .await
-    .map_err(|_| ServeEnd::Disconnected)?;
+    .map_err(|_| command::disconnected("target_move.tick.timeout", "elapsed"))?;
     drop(input);
     if let Some(outcome) = result {
         effects::step(stream, authority, session, outcome).await?;
@@ -301,7 +301,7 @@ async fn no_way<S: AsyncWrite + Unpin>(
         ),
     )
     .await
-    .ok_or(ServeEnd::Disconnected)
+    .ok_or_else(|| command::disconnected("target_move.no_way.emit_notice", "none"))
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

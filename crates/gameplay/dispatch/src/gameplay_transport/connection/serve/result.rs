@@ -146,22 +146,27 @@ pub(super) fn encode(
             crate::gameplay_transport::server_modal::ServerModalOutcome::Unavailable
             | crate::gameplay_transport::server_modal::ServerModalOutcome::Receipt(_),
         ) => {
-            return Err(ServeEnd::Disconnected);
+            return Err(command::disconnected(
+                "result.encode.modal_unavailable",
+                "unavailable",
+            ));
         }
         Dispatch::Vip(Some(payload)) => (CommandStatus::Accepted, payload.clone()),
         Dispatch::Vip(None) => {
-            return Err(ServeEnd::Disconnected);
+            return Err(command::disconnected("result.encode.vip_none", "none"));
         }
         Dispatch::House(Some(payload)) => (CommandStatus::Accepted, payload.clone()),
         Dispatch::House(None) => {
-            return Err(ServeEnd::Disconnected);
+            return Err(command::disconnected("result.encode.house_none", "none"));
         }
         Dispatch::Training(result) => {
-            let Ok(payload) =
-                oteryn_protocol_oteryn::loop_training::encode_training_result(*result)
-            else {
-                return Err(ServeEnd::Disconnected);
-            };
+            let payload = oteryn_protocol_oteryn::loop_training::encode_training_result(*result)
+                .map_err(|error| {
+                    command::disconnected(
+                        "result.encode.training_payload",
+                        format_args!("{error:?}"),
+                    )
+                })?;
             (
                 if result.disposition == 4 {
                     CommandStatus::Rejected
@@ -173,10 +178,18 @@ pub(super) fn encode(
         }
         Dispatch::Appearance(Some(result)) => match appearance_change::result(*result) {
             Some(result) => result,
-            None => return Err(ServeEnd::Disconnected),
+            None => {
+                return Err(command::disconnected(
+                    "result.encode.appearance_payload",
+                    "none",
+                ));
+            }
         },
         Dispatch::Appearance(None) => {
-            return Err(ServeEnd::Disconnected);
+            return Err(command::disconnected(
+                "result.encode.appearance_none",
+                "none",
+            ));
         }
         Dispatch::Step(outcome, step_wait_ms) => {
             step_result(session, outcome.disposition, *step_wait_ms)
@@ -310,13 +323,14 @@ pub(super) fn encode(
         Dispatch::Stash(reply) => crate::gameplay_transport::stash::encode_command_reply(reply)
             .map_err(|_| ServeEnd::Disconnected)?,
         Dispatch::Depot(reply) => {
-            let Ok(payload) = oteryn_protocol_oteryn::depot::encode_depot_reply(reply) else {
-                return Err(ServeEnd::Disconnected);
-            };
+            let payload =
+                oteryn_protocol_oteryn::depot::encode_depot_reply(reply).map_err(|error| {
+                    command::disconnected("result.encode.depot_payload", format_args!("{error:?}"))
+                })?;
             (CommandStatus::Accepted, payload)
         }
         Dispatch::ItemMove(outcome, _, detail) => {
-            let Ok(payload) = encode_item_move_result_for(
+            let payload = encode_item_move_result_for(
                 *outcome,
                 ItemMoveSelection {
                     equip_drop: session
@@ -327,9 +341,10 @@ pub(super) fn encode(
                         .contains(CAPABILITY_WORLD_INTERACTION_V1),
                     ..ItemMoveSelection::default()
                 },
-            ) else {
-                return Err(ServeEnd::Disconnected);
-            };
+            )
+            .map_err(|error| {
+                command::disconnected("result.encode.item_move_payload", format_args!("{error:?}"))
+            })?;
             (
                 CommandStatus::Accepted,
                 detailed(
@@ -366,9 +381,9 @@ pub(super) fn encode(
         Dispatch::NpcShop(status, payload, _, _) => (*status, std::mem::take(payload)),
         Dispatch::QuestLog(_) => (CommandStatus::Accepted, Vec::new()),
         Dispatch::Chat(result, _) => {
-            let Ok(payload) = encode_chat_intent_result(result) else {
-                return Err(ServeEnd::Disconnected);
-            };
+            let payload = encode_chat_intent_result(result).map_err(|error| {
+                command::disconnected("result.encode.chat_payload", format_args!("{error:?}"))
+            })?;
             (
                 if result.disposition == oteryn_protocol_oteryn::chat::ChatDisposition::Rejected {
                     CommandStatus::Rejected
@@ -395,9 +410,9 @@ pub(super) fn encode(
             encode_attack_intent_result(*disposition),
         ),
         Dispatch::Logout(result) => {
-            let Ok(payload) = encode_logout_result(*result) else {
-                return Err(ServeEnd::Disconnected);
-            };
+            let payload = encode_logout_result(*result).map_err(|error| {
+                command::disconnected("result.encode.logout_payload", format_args!("{error:?}"))
+            })?;
             (
                 if result.is_rejected() {
                     CommandStatus::Rejected
@@ -409,7 +424,9 @@ pub(super) fn encode(
         }
         Dispatch::NoLogout => (
             CommandStatus::Rejected,
-            encode_logout_result(LogoutResult::Busy).map_err(|_| ServeEnd::Disconnected)?,
+            encode_logout_result(LogoutResult::Busy).map_err(|error| {
+                command::disconnected("result.encode.no_logout_payload", format_args!("{error:?}"))
+            })?,
         ),
         Dispatch::Achievements(AccountAchievementsReply::Page(payload)) => {
             // The page is written once; move it out instead of copying up to 32 KiB.
@@ -470,7 +487,12 @@ pub(super) fn encode(
                 oteryn_protocol_oteryn::appearance::ChangeResult::Rejected,
             ) {
                 Some(result) => result,
-                None => return Err(ServeEnd::Disconnected),
+                None => {
+                    return Err(command::disconnected(
+                        "result.encode.appearance_refusal",
+                        "none",
+                    ));
+                }
             }
         }
         Dispatch::Achievements(
@@ -517,9 +539,9 @@ pub(super) fn encode(
             payload,
         )
     };
-    let Ok(result) = result else {
-        return Err(ServeEnd::Disconnected);
-    };
+    let result = result.map_err(|error| {
+        command::disconnected("result.encode.command_result", format_args!("{error:?}"))
+    })?;
     Ok(result)
 }
 
