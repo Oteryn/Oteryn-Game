@@ -86,13 +86,19 @@ fn w05c_rashid_payloads_replay_into_service_panel() -> TestResult {
     let (link, _commands, outbox) = play_channel();
     link.use_shared_frontend();
     outbox.npc_shop_initialize(&selection);
+    outbox.dialogue_initialize(&selection);
     let initialized = link.npc_shop_panel();
     assert!(initialized.selected, "NPC Shop V1 was not initialized");
     assert!(
         initialized.live.selected,
         "NPC Service V1 was not initialized"
     );
+    let greeting = conversation.value.lines.clone();
     outbox.push(vec![SessionEvent::NpcConversation(conversation)]);
+    assert!(link.npc_dialogue_is_visible(), "Rashid's dialogue is hidden");
+    let dialogue = link.npc_dialogue_panel();
+    assert_eq!(dialogue.target, Some(actor));
+    assert_eq!(dialogue.lines, greeting);
     assert_eq!(link.npc_shop_panel().live.conversation, Some(actor));
 
     let expected = window.value.clone();

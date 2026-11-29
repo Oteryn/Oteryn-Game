@@ -35,6 +35,7 @@ selected_client_replays() {
       printf '%s %s %s\n' "$row" "$package" "$case_name"
     fi
   done <<'REPLAYS'
+37 W05c.full oteryn-client w05c_rashid_payloads_replay_into_service_panel
 190 W04.client oteryn-client e2e_w04_replays_raid_schedule_state_and_refusal
 192 W05c.client oteryn-client w05c_rashid_payloads_replay_into_service_panel
 193 W10.client oteryn-client-ui e2e_w10_replays_hazard_state_selection_and_locked_refusal
@@ -43,9 +44,11 @@ REPLAYS
 }
 
 node_boot_client_replays() {
-  local log=$1 row package case_name result=0
+  local log=$1 row package case_name captures result=0
   while read -r row package case_name; do
-    replay_client "$log" "$E2E_ALL_CAPTURE_DIR" "$row" "$package" "$case_name" || result=1
+    captures=$E2E_ALL_CAPTURE_DIR
+    [[ "$row" != W05c.full ]] || captures="$captures/w05c-full"
+    replay_client "$log" "$captures" "$row" "$package" "$case_name" || result=1
   done < <(selected_client_replays)
   return "$result"
 }

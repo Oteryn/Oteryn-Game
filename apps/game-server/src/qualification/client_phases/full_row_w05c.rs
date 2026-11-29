@@ -23,7 +23,7 @@ use oteryn_dev_client::{
     DevClientSession, EntityKind, EntityRef, SessionEvent, WorldSpatialEntity,
 };
 use oteryn_protocol_oteryn::npc_service as npc;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::BTreeMap;
 
 // Crystal 201189f8, data-global/scripts/world_changes/spawns_npc_by_time.lua:101-106.
 // The served clock-driven placement owner is bundle_npcs.rs:238.
@@ -32,9 +32,11 @@ const FITZMAURICE: TilePos = TilePos {
     y: 32_486,
     floor: -7,
 };
+const FITZMAURICE_NIGHT_START: u32 = 1080;
 const DAY_NIGHT_ACTION: &str = "day-night-spawn-transition";
 const DAY_NIGHT_OWNER: &str = "apps/game-server/src/node/serve/bundle_npcs.rs:238";
 const W05C_BUDGET_SECONDS: u64 = 3_600;
+const W05C_PREPARATION_SECONDS: u64 = 180;
 
 const ACTIONS: &[&str] = &[
     "walk-weekday-destination",
@@ -76,7 +78,10 @@ impl Row {
         if let Err(error) = result {
             self.failure = Some(error.to_string());
         }
-        let complete = self.is_complete();
+        if self.is_complete() {
+            evidence("e2e_capture scenario=W05c.full status=CAPTURED evidence=live-journey-complete");
+            return;
+        }
         if let Some(failure) = &self.failure {
             evidence(&format!("W05c_GAP {failure}"));
         }
@@ -86,8 +91,7 @@ impl Row {
             .map(|failure| format!(" evidence={}", compact(failure)))
             .unwrap_or_default();
         evidence(&format!(
-            "e2e_all scenario=W05c.full status={} seconds={:.3}{evidence_suffix}",
-            if complete { "PASS" } else { "FAIL" },
+            "e2e_all scenario=W05c.full status=FAIL seconds={:.3}{evidence_suffix}",
             self.started.elapsed().as_secs_f64(),
         ));
     }
@@ -109,13 +113,13 @@ fn compact(value: &str) -> String {
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let mut row = Row::new();
     let result = verdict::indexed_timeout(
-        Duration::from_secs(W05C_BUDGET_SECONDS),
+        Duration::from_secs(W05C_BUDGET_SECONDS + W05C_PREPARATION_SECONDS),
         verdict::observe(journey(&mut row, clients)),
     )
     .await;
     row.finish(match result {
         Ok(result) => result,
-        Err(_) => Err(format!("step=journey observed=timeout-{W05C_BUDGET_SECONDS}s").into()),
+        Err(_) => Err("step=journey observed=preparation-plus-clock-timeout".into()),
     });
 }
 
@@ -155,38 +159,6 @@ pub(super) async fn weekday_tile(clients: &SeamClients<'_>) -> TestResult<TilePo
         .get(usize::try_from(weekday - 1)?)
         .ok_or("W05c server time has no weekday")?;
     Ok(TilePos { x, y, floor })
-}
-
-fn full_route(world: &BundleWorld, from: TilePos, goal: TilePos) -> Option<Vec<StepDirection>> {
-    let mut queue = VecDeque::from([from]);
-    let mut parents = BTreeMap::from([(from, None)]);
-    while let Some(at) = queue.pop_front() {
-        if at.floor == goal.floor && at.x.abs_diff(goal.x).max(at.y.abs_diff(goal.y)) <= 3 {
-            let mut path = Vec::new();
-            let mut cursor = at;
-            while let Some(Some((previous, direction))) = parents.get(&cursor) {
-                path.push(*direction);
-                cursor = *previous;
-            }
-            path.reverse();
-            return Some(path);
-        }
-        for direction in [
-            StepDirection::North,
-            StepDirection::East,
-            StepDirection::South,
-            StepDirection::West,
-        ] {
-            let Some(next) = destination(world, at, direction) else {
-                continue;
-            };
-            if let std::collections::btree_map::Entry::Vacant(entry) = parents.entry(next) {
-                entry.insert(Some((at, direction)));
-                queue.push_back(next);
-            }
-        }
-    }
-    None
 }
 
 fn rashid_wander_area(at: TilePos, target: TilePos) -> bool {
@@ -931,17 +903,17 @@ struct NightTransitions {
 impl NightTransitions {
     fn observe(&mut self, minute: u32, position: Option<TilePos>) -> TestResult<bool> {
         use oteryn_gameplay_world::world_clock::{
-            MIN_DELTA_INTERVAL_MS, SUNRISE_START, SUNSET_START, TIBIAN_MINUTE_MS, in_world_time,
+            MIN_DELTA_INTERVAL_MS, SUNRISE_START, TIBIAN_MINUTE_MS, in_world_time,
         };
 
-        let day = in_world_time(minute, SUNRISE_START, SUNSET_START);
+        let day = in_world_time(minute, SUNRISE_START, FITZMAURICE_NIGHT_START);
         if day == position.is_some() {
             return Err(format!(
                 "step={DAY_NIGHT_ACTION} observed=phase-presence-mismatch minute={minute} position={position:?} source={DAY_NIGHT_OWNER}"
             ).into());
         }
         if self.previous.replace(day).is_some_and(|before| before != day) {
-            let boundary = if day { SUNRISE_START } else { SUNSET_START };
+            let boundary = if day { SUNRISE_START } else { FITZMAURICE_NIGHT_START };
             let wire_bound = u32::try_from(MIN_DELTA_INTERVAL_MS / TIBIAN_MINUTE_MS)?;
             if !(boundary..=boundary + wire_bound).contains(&minute)
                 || (!day && position != Some(FITZMAURICE))
@@ -1046,7 +1018,7 @@ async fn observe_day_night_transition(
         .map(|entity| (entity.entity, *entity))
         .collect();
     use oteryn_gameplay_world::world_clock::{
-        MIN_DELTA_INTERVAL_MS, SUNRISE_START, SUNSET_START, TIBIAN_MINUTE_MS, in_world_time,
+        MIN_DELTA_INTERVAL_MS, SUNRISE_START, TIBIAN_MINUTE_MS, in_world_time,
     };
     use oteryn_protocol_oteryn::world_clock::{STATE_DOMAIN_WORLD_CLOCK, decode_world_clock};
 
@@ -1055,7 +1027,7 @@ async fn observe_day_night_transition(
     let baseline = decode_world_clock(&snapshot.payload)
         .map_err(|error| format!("step=Fitzmaurice-approach invalid-admission-clock {error:?}"))?;
     let minute = u32::from(baseline.tibian_minute);
-    let day = in_world_time(minute, SUNRISE_START, SUNSET_START);
+    let day = in_world_time(minute, SUNRISE_START, FITZMAURICE_NIGHT_START);
     let observed = fitzmaurice_at(residents.values().copied())?;
     let mut transitions = NightTransitions {
         previous: (day != observed.is_some()).then_some(day),
@@ -1098,7 +1070,7 @@ async fn observe_day_night_transition(
                     }
                     let Some((minute, _)) = pending_edge else { continue };
                     let observed = fitzmaurice_at(residents.values().copied())?;
-                    if in_world_time(minute, SUNRISE_START, SUNSET_START) == observed.is_some() {
+                    if in_world_time(minute, SUNRISE_START, FITZMAURICE_NIGHT_START) == observed.is_some() {
                         continue;
                     }
                     pending_edge = None;
@@ -1110,8 +1082,8 @@ async fn observe_day_night_transition(
                     }
                     let minute = u32::from(delta.value.tibian_minute);
                     let observed = fitzmaurice_at(residents.values().copied())?;
-                    let day = in_world_time(minute, SUNRISE_START, SUNSET_START);
-                    let boundary = if day { SUNRISE_START } else { SUNSET_START };
+                    let day = in_world_time(minute, SUNRISE_START, FITZMAURICE_NIGHT_START);
+                    let boundary = if day { SUNRISE_START } else { FITZMAURICE_NIGHT_START };
                     let remaining = minute.checked_sub(boundary).and_then(|elapsed| {
                         MIN_DELTA_INTERVAL_MS.checked_sub(u64::from(elapsed) * TIBIAN_MINUTE_MS)
                     });
@@ -1149,20 +1121,25 @@ async fn observe_day_night_transition(
 
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let world = qualification_world(clients)?;
+    let capture_root = client_row_w05c::fresh_capture_directory(true)?;
+    let capture_root = capture_root.as_path();
+    let observer = character_prep::dedicated_character(clients, "NODE_BOOT_W05C_OBSERVER_ACCOUNT").await?;
+    let observer_clients = observer.clients(clients);
     let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_W05C_ACCOUNT").await?;
     let clients = &dedicated.clients(clients);
+    if observer_clients.characters[0] == clients.characters[0] {
+        return Err("step=Fitzmaurice-placement observed=observer-reuses-trader".into());
+    }
     let target = weekday_tile(clients).await?;
     let mut client = admit_weekday(clients, world, target, 0xe5).await?;
     let admitted_tile = tile(client.world_spatial().actor_position)?;
     let items = durable_items(clients).await?;
     let actor = approach(&mut client, world, target).await?;
     row.pass("walk-weekday-destination");
-    let greeting = talk(&mut client, actor, "hi").await?;
-    let delta = client.session_mut().read_gated_delta(npc::STATE_DOMAIN_NPC_CONVERSATION, 1).await?;
-    if delta.server_sequence <= greeting {
-        return Err("step=Rashid-greeting observed=stale-publication".into());
-    }
-    let conversation = npc::decode_npc_conversation(&delta.payload)
+    let (greeting_sequence, greeting) = client_row_w05c::talk(
+        &mut client, actor, "hi", npc::STATE_DOMAIN_NPC_CONVERSATION, capture_root, "w05c-conversation.bin",
+    ).await?;
+    let conversation = npc::decode_npc_conversation(&greeting)
         .map_err(|error| format!("Rashid greeting delta: {error:?}"))?;
     assert_global_greeting(clients, actor, &conversation).await?;
     check_events(&mut client, None)?;
@@ -1170,8 +1147,16 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     row.pass("unrecognized-trader-refusal");
     recognize_trader(clients, &mut client, actor).await?;
     let first_session = client.join_snapshot().game_session_id;
-    tokio::time::sleep(Duration::from_millis(260)).await;
-    trade_window(&mut client, actor).await?;
+    let (window_sequence, bytes) = client_row_w05c::talk(
+        &mut client, actor, "trade", npc::STATE_DOMAIN_NPC_TRADE_WINDOW, capture_root, "w05c-window.bin",
+    ).await?;
+    let window = client_row_w05c::captured_window(&mut client, capture_root, &bytes)?;
+    if window_sequence <= greeting_sequence
+        || window.open.map(|open| open.0) != Some(actor)
+    {
+        return Err("step=Rashid-window observed=stale-or-wrong-NPC".into());
+    }
+    check_events(&mut client, Some(window_sequence))?;
     row.pass("weekday-dialogue-trade");
     refusal(&mut client, world, actor, target, admitted_tile).await?;
     row.pass("out-of-range-refusal");
@@ -1202,28 +1187,34 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     if !recognized_trader(clients).await? {
         return Err("step=Rashid-quest-access observed=recognition-missing-after-relog".into());
     }
-    open_trade(clients, &mut fresh, actor).await?;
+    let reopened = open_trade(clients, &mut fresh, actor).await?;
+    client_row_w05c::assert_global_offers(&reopened)?;
     row.pass("fresh-admission-weekday-trade");
-    // The qualification bundle serves separate regional extracts. Stage the observer
-    // offline when the weekday extract has no walking connection to Bounac.
-    let from = tile(fresh.world_spatial().actor_position)?;
-    if full_route(world, from, FITZMAURICE).is_none() {
-        logout(&mut fresh).await?;
-        drop(fresh);
-        fresh = admit_staged(clients, fitzmaurice_staging_tile(world)?, FITZMAURICE, 0xe8).await?;
-        if !recognized_trader(clients).await? || durable_items(clients).await? != items {
-            return Err("step=Fitzmaurice-admission observed=quest-or-item-state-change".into());
-        }
-    }
-    let timed = observe_day_night_transition(&mut fresh, world).await;
-    let cleanup = logout(&mut fresh).await;
-    timed?;
-    row.pass(DAY_NIGHT_ACTION);
-    cleanup?;
+    logout(&mut fresh).await?;
     wait_character_released(clients, 0).await?;
-    if durable_items(clients).await? != items {
-        return Err("step=final-logout observed=durable-item-or-placement-change".into());
+    if durable_items(clients).await? != items
+        || recognition_receipts(clients).await? != 1
+        || recognition_achievements(clients).await? != 1
+    {
+        return Err("step=final-logout observed=durable-item-or-recognition-change".into());
     }
+
+    let mut initial = connect_character(&observer_clients, 0xe8, 0).await?;
+    logout(&mut initial).await?;
+    drop(initial);
+    let observer_items = durable_items(&observer_clients).await?;
+    let mut observer = admit_staged(
+        &observer_clients, fitzmaurice_staging_tile(world)?, FITZMAURICE, 0xe9,
+    ).await?;
+    let timed = observe_day_night_transition(&mut observer, world).await;
+    let cleanup = logout(&mut observer).await;
+    timed?;
+    cleanup?;
+    wait_character_released(&observer_clients, 0).await?;
+    if durable_items(&observer_clients).await? != observer_items {
+        return Err("step=Fitzmaurice-logout observed=durable-item-change".into());
+    }
+    row.pass(DAY_NIGHT_ACTION);
     Ok(())
 }
 
@@ -1247,20 +1238,23 @@ mod tests {
         let mut valid = start();
         assert!(!valid.observe(349, Some(FITZMAURICE))?);
         assert!(!valid.observe(360, None)?);
-        assert!(valid.observe(1050, Some(FITZMAURICE))?);
+        assert!(!valid.observe(1050, None)?);
+        assert!(!valid.observe(1079, None)?);
+        assert!(valid.observe(1080, Some(FITZMAURICE))?);
 
         let mut delayed = start();
-        delayed.observe(1040, None)?;
-        assert!(delayed.observe(1055, Some(FITZMAURICE)).is_err());
+        delayed.observe(1070, None)?;
+        assert!(delayed.observe(1085, Some(FITZMAURICE)).is_err());
 
         let mut displaced = start();
-        displaced.observe(1040, None)?;
+        displaced.observe(1070, None)?;
         let wrong = TilePos { x: FITZMAURICE.x + 1, ..FITZMAURICE };
-        assert!(displaced.observe(1050, Some(wrong)).is_err());
+        assert!(displaced.observe(1080, Some(wrong)).is_err());
 
         let mut early = start();
         early.observe(1040, None)?;
-        assert!(early.observe(1049, Some(FITZMAURICE)).is_err());
+        assert!(early.observe(1050, Some(FITZMAURICE)).is_err());
+        assert!(early.observe(1079, Some(FITZMAURICE)).is_err());
         Ok(())
     }
 

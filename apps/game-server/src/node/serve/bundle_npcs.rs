@@ -246,10 +246,16 @@ impl TimedNpcSpawns {
             oteryn_gameplay_world::world_clock::SUNRISE_START,
             oteryn_gameplay_world::world_clock::SUNSET_START,
         );
-        let wanted = |period: TimedPeriod| (period == TimedPeriod::Day) == day;
+        let wanted = |key: &str, period: TimedPeriod| {
+            if key == "oteryn:npc.fitzmaurice" {
+                // Global places Fitzmaurice at night, from 18:00 to 06:00.
+                return !oteryn_gameplay_world::world_clock::in_world_time(tibian_minute, 360, 1080);
+            }
+            (period == TimedPeriod::Day) == day
+        };
         let mut outcome = Ok(());
         for (index, (key, _, period)) in TIMED_NPCS.iter().enumerate() {
-            if self.admitted[index] && !wanted(*period) {
+            if self.admitted[index] && !wanted(key, *period) {
                 let removed = runtime.remove_dynamic_npc(key);
                 outcome = outcome.and(removed);
             }
@@ -261,7 +267,7 @@ impl TimedNpcSpawns {
             .filter_map(|npc| runtime.npc_key(npc.actor).map(str::to_owned))
             .collect();
         for (index, (key, (x, y, z), period)) in TIMED_NPCS.iter().enumerate() {
-            if self.admitted[index] && wanted(*period) && !present.contains(*key) {
+            if self.admitted[index] && wanted(key, *period) && !present.contains(*key) {
                 let placed = runtime.place_dynamic_npc(
                     key,
                     NpcPlacement {
@@ -1234,6 +1240,8 @@ pub(crate) mod tests {
             (360, &day),
             (1_049, &day),
             (1_050, &night),
+            (1_079, &night),
+            (1_080, &night),
             (1_439, &night),
             (1_440 + 360, &day),
         ] {
@@ -1241,7 +1249,10 @@ pub(crate) mod tests {
                 .tick(&mut runtime, at_minute(minute))
                 .expect("clock")
                 .expect("reconciled");
-            assert_eq!(&timed_keys(&runtime), expected, "minute {minute}");
+            let expected: Vec<_> = expected.iter().copied().filter(|key| {
+                *key != "oteryn:npc.fitzmaurice" || !(1050..1080).contains(&minute)
+            }).collect();
+            assert_eq!(timed_keys(&runtime), expected, "minute {minute}");
         }
         // Talila (night) and Valindara (day) share one cell: the swap frees it first.
         let valindara = runtime

@@ -14,7 +14,7 @@ fn capture(root: &Path, name: &str, bytes: &[u8]) -> TestResult {
     Ok(())
 }
 
-async fn talk(
+pub(super) async fn talk(
     client: &mut DevClientSession,
     npc: EntityRef,
     text: &str,
@@ -44,7 +44,7 @@ async fn talk(
 
 // TibiaWiki Brasil, Rashid, oldid 416625 (sell to Rashid, gold per item).
 // Item names are reconciled to their Tibia item IDs before resolving wire refs.
-fn assert_global_offers(window: &service::NpcTradeWindow) -> TestResult {
+pub(super) fn assert_global_offers(window: &service::NpcTradeWindow) -> TestResult {
     let index = provisioning::item_index()?;
     let mut expected = Vec::new();
     let mut actual = Vec::new();
@@ -82,20 +82,7 @@ fn assert_global_offers(window: &service::NpcTradeWindow) -> TestResult {
     Ok(())
 }
 
-async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
-    let capture_root = std::env::var_os("E2E_ALL_CAPTURE_DIR")
-        .ok_or("W05c client capture: E2E_ALL_CAPTURE_DIR is missing")?;
-    let capture_root = Path::new(&capture_root).join("w05c");
-    std::fs::create_dir(&capture_root)?;
-    let capture_root = capture_root.as_path();
-    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
-    let world = load_world(
-        bytes,
-        &pin,
-        WorldId::decode(&clients.world)?,
-        ChannelId::decode(&clients.channel)?,
-    )?;
+pub(super) fn fresh_capture_directory(full: bool) -> TestResult<std::path::PathBuf> {
     let batch = std::env::var("OTERYN_E2E_ROW_BATCH")?;
     if batch != "all"
         && !batch.split_once(':').is_some_and(|(start, length)| {
@@ -106,6 +93,51 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err("W05c client capture: batch spelling is unsupported by replay selector".into());
     }
+    let root = std::env::var_os("E2E_ALL_CAPTURE_DIR")
+        .ok_or("W05c capture: E2E_ALL_CAPTURE_DIR is missing")?;
+    let mut root = std::path::PathBuf::from(root);
+    if full {
+        root.push("w05c-full");
+        std::fs::create_dir(&root)?;
+    }
+    root.push("w05c");
+    std::fs::create_dir(&root)?;
+    Ok(root)
+}
+
+pub(super) fn captured_window(
+    client: &mut DevClientSession,
+    root: &Path,
+    bytes: &[u8],
+) -> TestResult<service::NpcTradeWindow> {
+    let selected: Vec<_> = [
+        service::CAPABILITY_NPC_SERVICE_V1,
+        oteryn_protocol_oteryn::npc_shop::CAPABILITY_NPC_SHOP_V1,
+        oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1,
+    ]
+    .into_iter()
+    .filter(|&capability| client.session_mut().is_selected(capability))
+    .collect();
+    capture(root, "w05c-capabilities.json", &serde_json::to_vec(&selected)?)?;
+    let trade_details =
+        selected.contains(&oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1);
+    let window = service::decode_npc_trade_window_for(bytes, trade_details)
+        .map_err(|error| format!("trade window payload: {error:?}"))?;
+    assert_global_offers(&window)?;
+    Ok(window)
+}
+
+async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
+    let capture_root = fresh_capture_directory(false)?;
+    let capture_root = capture_root.as_path();
+    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
+    let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
+    let world = load_world(
+        bytes,
+        &pin,
+        WorldId::decode(&clients.world)?,
+        ChannelId::decode(&clients.channel)?,
+    )?;
     let target = super::full_row_w05c::weekday_tile(clients).await?;
     let dedicated =
         character_prep::dedicated_character(clients, "NODE_BOOT_W05C_CLIENT_ACCOUNT").await?;
@@ -140,27 +172,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if conversation_sequence == 0 || window_sequence <= conversation_sequence {
         return Err("W05c client capture: invalid dialogue/window sequence".into());
     }
-    let selected: Vec<_> = [
-        service::CAPABILITY_NPC_SERVICE_V1,
-        oteryn_protocol_oteryn::npc_shop::CAPABILITY_NPC_SHOP_V1,
-        oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1,
-    ]
-    .into_iter()
-    .filter(|&capability| client.session_mut().is_selected(capability))
-    .collect();
-    capture(
-        capture_root,
-        "w05c-capabilities.json",
-        &serde_json::to_vec(&selected)?,
-    )?;
-    let trade_details =
-        selected.contains(&oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1);
-    let window = service::decode_npc_trade_window_for(&window_bytes, trade_details)
-        .map_err(|error| format!("trade window payload: {error:?}"))?;
-    if window.open.map(|open| open.0) != Some(actor) || window.offers.is_empty() {
-        return Err("W05c client capture: Rashid trade window empty".into());
+    let window = captured_window(&mut client, capture_root, &window_bytes)?;
+    if window.open.map(|open| open.0) != Some(actor) {
+        return Err("W05c client capture: trade window belongs to another NPC".into());
     }
-    assert_global_offers(&window)?;
     super::full_row_w05c::check_events(&mut client, Some(window_sequence))?;
     let first_session = client.join_snapshot().game_session_id;
     let saved = tile(client.world_spatial().actor_position)?;

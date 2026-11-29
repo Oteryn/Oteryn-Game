@@ -22,7 +22,7 @@ impl WeekdayNpcSpawns {
         let source = table.npcs.iter().find(|npc| npc.key == RASHID_NPC_KEY)?;
         let placements = std::array::from_fn(|day| {
             let day = i64::try_from(day).ok()?;
-            let expected = destination_at((4 + day) * 86_400_000).placement;
+            let expected = destination_at((4 + day) * 86_400_000 + 12 * 3_600_000).placement;
             source.placements.iter().copied().find(|p| *p == expected)
         });
         placements.iter().any(Option::is_some).then_some(Self {
@@ -36,17 +36,12 @@ impl WeekdayNpcSpawns {
         runtime: &mut ChannelRuntimeV1,
         unix_ms: i64,
     ) -> Result<(), NpcPlacementError> {
-        // Same UTC day convention as the existing trade-availability owner.
-        let day = match (unix_ms.div_euclid(86_400_000) + 3).rem_euclid(7) {
-            0 => 0,
-            1 => 1,
-            2 => 2,
-            3 => 3,
-            4 => 4,
-            5 => 5,
-            _ => 6,
-        };
-        reconcile(runtime, self.key, self.placements[day], unix_ms)
+        reconcile(runtime, self.key, self.wanted_at(unix_ms), unix_ms)
+    }
+
+    fn wanted_at(self, unix_ms: i64) -> Option<NpcPlacement> {
+        let expected = destination_at(unix_ms).placement;
+        self.placements.into_iter().flatten().find(|&placement| placement == expected)
     }
 }
 
@@ -77,4 +72,26 @@ fn reconcile(
         runtime.place_dynamic_npc(key, wanted)?;
     }
     Ok(())
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn weekday_placement_switches_at_server_save_in_winter_and_summer() {
+        let saturday = destination_at(2 * 86_400_000 + 12 * 3_600_000).placement;
+        let sunday = destination_at(3 * 86_400_000 + 12 * 3_600_000).placement;
+        let mut placements = [None; 7];
+        placements[5] = Some(saturday);
+        placements[6] = Some(sunday);
+        let spawns = WeekdayNpcSpawns { key: RASHID_NPC_KEY, placements };
+
+        // January 4, 1970, 09:00 UTC and July 5, 1970, 08:00 UTC.
+        for save in [3 * 86_400_000 + 9 * 3_600_000, 185 * 86_400_000 + 8 * 3_600_000] {
+            assert_eq!(spawns.wanted_at(save - 1), Some(saturday));
+            assert_eq!(spawns.wanted_at(save), Some(sunday));
+        }
+    }
 }
