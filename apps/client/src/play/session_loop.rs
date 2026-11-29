@@ -230,7 +230,8 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 let item_scope = outbox.bar_action_scope();
                 let started = std::time::Instant::now();
                 outbox.feature_sent(command.capability);
-                match session.feature(&command).await {
+                let (command, result) = super::session_stepper::exchange_feature(&mut session, &outbox, &mut held, command).await;
+                match result {
                 Ok(result) => {
                     outbox.performance_command_result(started.elapsed());
                     let mount_accepted = command.capability == 502 && result.status == oteryn_session::CommandStatus::Accepted;

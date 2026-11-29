@@ -54,7 +54,7 @@ fn load() -> Result<Replay, Error> {
                 own_rank: 1,
                 title: "Founder".into(),
                 message: "Welcome to the guild".into(),
-                ranks: vec!["Member".into(), "Leader".into(), "Vice-Leader".into()],
+                ranks: vec!["Leader".into(), "Vice Leader".into(), "Member".into()],
             },
         )))
         .map_err(|e| format!("own {e:?}"))?,
@@ -126,7 +126,12 @@ fn guild_replay_found_summary_roster_and_invitation() -> Result<(), Error> {
     assert_eq!(own.name, name);
     assert_eq!(own.ranks.len(), rank_count);
     assert_eq!(own.own_rank, own_rank);
-    let rank = own.ranks[usize::from(own_rank)].clone();
+    let rank = own
+        .ranks
+        .get(usize::from(
+            own_rank.checked_sub(1).ok_or("missing rank level")?,
+        ))
+        .ok_or("missing rank name")?;
     assert_eq!(
         panel_text(&panel).lines().next(),
         Some(format!("{name} — {}", own.title).as_str())
