@@ -133,6 +133,8 @@ fn fixture(skip: u32, accept: u32) -> Result<Capture, Error> {
         fallback_to_main: false,
         filter_mode: None,
         filter_definition_ref: None,
+        review_filters: false,
+        selected_item: None,
     };
     let add = |mode, definition| QuickLootRequest {
         action: QuickLootAction::FilterAdd,
