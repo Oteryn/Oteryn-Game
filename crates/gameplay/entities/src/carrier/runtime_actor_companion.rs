@@ -1886,9 +1886,16 @@ mod tests {
     }
     #[test]
     fn lowered_heal_batch_cures_both_creature_stores_atomically() {
+        assert_lowered_heal_cures_both_creature_stores(true);
+    }
+    #[test]
+    fn direct_spell_heal_cures_both_creature_stores_without_a_separate_effect() {
+        assert_lowered_heal_cures_both_creature_stores(false);
+    }
+    fn assert_lowered_heal_cures_both_creature_stores(explicit_dispel: bool) {
         use super::super::runtime_actor_spell_types::*;
         let (mut runtime, owner, session, creature) = paralyzed_creature();
-        let batch = OwnerCombatBatch {
+        let mut batch = OwnerCombatBatch {
             caster: owner,
             attacker: CharacterId::decode(&id(9)).unwrap(),
             current_lease_generation: 1,
@@ -1921,6 +1928,11 @@ mod tests {
                 },
             ],
         };
+        if !explicit_dispel {
+            batch
+                .effects
+                .retain(|effect| effect.change != OwnerCombatChange::DispelParalysis);
+        }
         let staged = runtime.stage_spell_batch(&batch).unwrap();
         assert_ne!(
             runtime

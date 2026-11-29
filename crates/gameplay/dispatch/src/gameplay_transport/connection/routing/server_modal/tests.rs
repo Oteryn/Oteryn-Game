@@ -3,7 +3,7 @@ use crate::gameplay_transport::{
     capabilities::{OfferedCapability, SelectedCapabilities},
     connection::{AdmissionRefusal, FirstEntryOutcome, FreshAdmissionAttempt, SessionContinuity},
     raid_notices::ServerMessageHub,
-    server_modal::ModalHub,
+    server_modal::{ModalHub, motd},
 };
 use oteryn_protocol_oteryn::server_modal::{
     Answer, CAPABILITY_SERVER_MODAL_V1, COMMAND_TYPE_SERVER_MODAL_ANSWER,
@@ -14,6 +14,7 @@ struct Authority {
     notices: ServerMessageHub,
     modals: ModalHub,
     calls: Cell<u32>,
+    motd: Cell<Option<&'static str>>,
 }
 impl FreshAdmissionAuthority for Authority {
     async fn admit(
@@ -39,20 +40,25 @@ impl FreshAdmissionAuthority for Authority {
                 root,
                 kind,
                 payload,
-                Some(Dialog {
-                    id: 1,
-                    title: "Server choice".into(),
-                    message: "Choose an entry".into(),
-                    choices: vec![(7, "First".into())],
-                    buttons: vec![(1, "Accept".into()), (2, "Cancel".into())],
-                    default_button: None,
-                    cancel_button: Some(2),
-                    image: Some(Image {
-                        width: 1,
-                        height: 1,
-                        rgba: vec![255, 0, 0, 255],
-                    }),
-                }),
+                self.motd.get().map_or_else(
+                    || {
+                        Some(Dialog {
+                            id: 1,
+                            title: "Server choice".into(),
+                            message: "Choose an entry".into(),
+                            choices: vec![(7, "First".into())],
+                            buttons: vec![(1, "Accept".into()), (2, "Cancel".into())],
+                            default_button: None,
+                            cancel_button: Some(2),
+                            image: Some(Image {
+                                width: 1,
+                                height: 1,
+                                rgba: vec![255, 0, 0, 255],
+                            }),
+                        })
+                    },
+                    motd::dialog,
+                ),
             )
             .map(crate::gameplay_transport::server_modal::ServerModalOutcome::Reply)
     }
@@ -83,6 +89,7 @@ fn server_modal_real_route_checks_capability_connection_ids_and_duplicate_answer
                         notices: Default::default(),
                         modals: Default::default(),
                         calls: Cell::new(0),
+                        motd: Cell::new(None),
                     };
                     assert!(authority.notices.join(session, 1));
                     let query = oteryn_protocol_oteryn::ClientCommandView {
@@ -220,6 +227,47 @@ fn server_modal_real_route_checks_capability_connection_ids_and_duplicate_answer
                         .await,
                         Dispatch::Reply(crate::foundation::CommandStatus::Rejected, _)
                     ));
+                    let motd = "Welcome today!";
+                    authority.motd.set(Some(motd));
+                    let Dispatch::Reply(crate::foundation::CommandStatus::Accepted, payload) =
+                        route(&authority, &admitted, query).await
+                    else {
+                        return Err("MOTD query reply".into());
+                    };
+                    let Reply::Dialog(notice) = Reply::decode(&payload)? else {
+                        return Err("MOTD dialog".into());
+                    };
+                    assert_eq!(notice.title, "Message of the day");
+                    assert_eq!(notice.message, motd);
+                    assert_eq!(notice.buttons, [(1, "Ok".into())]);
+                    assert_eq!(notice.cancel_button, Some(1));
+                    assert!(notice.choices.is_empty() && notice.image.is_none());
+                    let ack = Answer {
+                        dialog_id: notice.id,
+                        button_id: notice.buttons[0].0,
+                        choice_id: None,
+                    };
+                    let Dispatch::Reply(crate::foundation::CommandStatus::Accepted, payload) =
+                        route(
+                            &authority,
+                            &admitted,
+                            oteryn_protocol_oteryn::ClientCommandView {
+                                command_type: COMMAND_TYPE_SERVER_MODAL_ANSWER,
+                                payload: &ack.encode()?,
+                                ..query
+                            },
+                        )
+                        .await
+                    else {
+                        return Err("MOTD acknowledgement".into());
+                    };
+                    assert_eq!(Reply::decode(&payload)?, Reply::Answered(ack));
+                    let Dispatch::Reply(crate::foundation::CommandStatus::Accepted, payload) =
+                        route(&authority, &admitted, query).await
+                    else {
+                        return Err("post-acknowledgement query".into());
+                    };
+                    assert_eq!(Reply::decode(&payload)?, Reply::None);
                     Ok(())
                 })
         })?
