@@ -566,6 +566,7 @@ async fn approach_vendor(
     let [placement] = npc.placements.as_slice() else {
         return Err(format!("C20c requires one authored {seller} placement").into());
     };
+    verdict::Harness::global().progress("vendor-route");
     let path = full_e2ef6::spawn_clear_route(
         world,
         tile(client.world_spatial().actor_position)?,

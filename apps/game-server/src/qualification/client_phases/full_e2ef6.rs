@@ -2492,9 +2492,11 @@ pub(super) fn spawn_clear_route(
             }
         }
     }
-    route_avoiding(world, from, goal, |at| {
-        !occupied.contains(&(at.floor, at.x, at.y))
+    find_route(from, goal, |at, direction| {
+        destination(world, at, direction)
+            .filter(|next| !occupied.contains(&(next.floor, next.x, next.y)))
     })
+    .ok()
 }
 
 // Find an ordinary walkable PvP site away from every authored creature spawn.
