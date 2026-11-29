@@ -362,26 +362,50 @@ impl<S: SessionStream> Session<S> {
         }
     }
 
-    /// Process pushed frames up to a precise server-sequence boundary, using the
-    /// same dispatcher as the live idle loop.
+    /// Sequence and most recent acknowledged probe at a live input boundary.
+    pub fn frame_marker(&self) -> (u64, u64) {
+        (self.last_server_sequence, self.last_probe_id)
+    }
+
+    /// Process pushed frames through an exact server sequence using the live idle dispatcher.
     pub async fn service_through_sequence(&mut self, sequence: u64) -> Result<(), SessionError> {
+        self.service_to_marker(sequence, None).await
+    }
+
+    /// Process both pushed data and unsequenced probes before a recorded input.
+    pub async fn service_through_marker(
+        &mut self,
+        (sequence, probe): (u64, u64),
+    ) -> Result<(), SessionError> {
+        self.service_to_marker(sequence, Some(probe)).await
+    }
+
+    async fn service_to_marker(
+        &mut self,
+        sequence: u64,
+        probe: Option<u64>,
+    ) -> Result<(), SessionError> {
         self.ensure_usable()?;
         let deadline = tokio::time::Instant::now() + self.deadline;
         let outcome = tokio::time::timeout_at(deadline, async {
-            while self.last_server_sequence < sequence {
+            loop {
+                if self.last_server_sequence > sequence
+                    || probe.is_some_and(|target| self.last_probe_id > target)
+                {
+                    return Err(io::Error::other("passed the specified frame marker").into());
+                }
+                if self.last_server_sequence == sequence
+                    && probe.is_none_or(|target| self.last_probe_id == target)
+                {
+                    return Ok(());
+                }
                 let mut first = [0];
                 self.stream.read_exact(&mut first).await?;
                 self.apply_idle_frame(first[0]).await?;
             }
-            if self.last_server_sequence != sequence {
-                return Err(
-                    io::Error::other("did not stop at the specified server sequence").into(),
-                );
-            }
-            Ok(())
         })
         .await
-        .unwrap_or(Err(SessionError::Timeout("server sequence marker")));
+        .unwrap_or(Err(SessionError::Timeout("server frame marker")));
         self.poison_on_error(outcome)
     }
 

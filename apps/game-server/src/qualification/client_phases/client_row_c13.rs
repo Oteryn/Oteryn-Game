@@ -317,6 +317,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         }
         owner.service_liveness(Duration::from_millis(25)).await?;
     }
+    let owner_logout_marker = owner.session_mut().frame_marker();
     harness_support::asserted_logout(&mut owner, clients.url).await?;
     for event in owner.take_events() {
         reject_collateral(&event)?;
@@ -380,6 +381,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
 
     let mut fresh = fresh;
     harness_support::asserted_logout(&mut fresh, clients.url).await?;
+    let observer_logout_marker = observer.session_mut().frame_marker();
     harness_support::asserted_logout(&mut observer, clients.url).await?;
     for event in observer.take_events() {
         reject_collateral(&event)?;
@@ -404,6 +406,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         caster: (owner_entity.identity, owner_entity.generation),
         entered: spawn_sequence,
         ended: ended_sequence,
+        logout_marker: observer_logout_marker,
     };
     let wire = owner_capture.finish()?;
     let owner = OwnerReplay {
@@ -413,6 +416,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         path: path.iter().map(|direction| *direction as u8).collect(),
         mana_sequence,
         cast_command: reply.command_id,
+        logout_marker: owner_logout_marker,
     };
     tokio::task::spawn_blocking(move || {
         run_named_replay((owner, observer)).map_err(|error| error.to_string())
@@ -431,6 +435,7 @@ struct ObserverReplay {
     caster: ([u8; 16], u64),
     entered: u64,
     ended: u64,
+    logout_marker: (u64, u64),
 }
 
 fn run_named_replay(record: (OwnerReplay, ObserverReplay)) -> TestResult {
@@ -509,8 +514,12 @@ async fn c13_client_replays_original_wire() -> TestResult {
         return Err("C13 replay capture digest mismatch".into());
     }
     let (owner, observer) = serde_json::from_slice(&bytes)?;
-    replay_owner(owner).await?;
-    replay_observer(observer).await?;
+    replay_owner(owner)
+        .await
+        .map_err(|error| format!("C13 owner replay: {error}"))?;
+    replay_observer(observer)
+        .await
+        .map_err(|error| format!("C13 observer replay: {error}"))?;
     println!("\nC13_OBSERVER_REPLAY original-wire battle-panel=verified");
     Ok(())
 }
@@ -544,6 +553,7 @@ struct OwnerReplay {
     path: Vec<u8>,
     mana_sequence: u64,
     cast_command: u64,
+    logout_marker: (u64, u64),
 }
 
 async fn replay_owner(record: OwnerReplay) -> TestResult {
@@ -585,7 +595,7 @@ async fn replay_owner(record: OwnerReplay) -> TestResult {
             {
                 return Err("C13 replay summon did not debit exactly 200 mana".into());
             }
-            replay_logout(session).await
+            replay_logout(session, record.logout_marker).await
         },
     )
     .await
@@ -625,8 +635,12 @@ async fn replay_route(
     Ok(())
 }
 
-async fn replay_logout(session: &mut harness_support::ReplaySession<'_, '_>) -> TestResult {
+async fn replay_logout(
+    session: &mut harness_support::ReplaySession<'_, '_>,
+    marker: (u64, u64),
+) -> TestResult {
     use oteryn_protocol_oteryn::logout::LogoutResult;
+    session.service_through_marker(marker).await?;
     let outcome = session.logout().await?;
     if outcome.status != CommandStatus::Accepted || outcome.result != Some(LogoutResult::Accepted) {
         return Err(format!("C13 replay logout refused: {outcome:?}").into());
@@ -645,6 +659,7 @@ async fn replay_observer(record: ObserverReplay) -> TestResult {
         caster,
         entered,
         ended,
+        logout_marker,
     } = record;
     let rat = EntityRef {
         identity: rat.0,
@@ -687,7 +702,7 @@ async fn replay_observer(record: ObserverReplay) -> TestResult {
                 }
             }
 
-            replay_logout(session).await
+            replay_logout(session, logout_marker).await
         },
     )
     .await
