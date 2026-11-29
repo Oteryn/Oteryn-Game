@@ -563,21 +563,19 @@ pub(super) async fn talk_with_receipt(
         )
         .into());
     }
-    loop {
-        let delta = client
-            .session_mut()
-            .read_gated_delta(wire::STATE_DOMAIN_NPC_CONVERSATION, 1)
-            .await?;
-        if delta.server_sequence <= reply.server_sequence {
-            continue;
-        }
-        let conversation = wire::decode_npc_conversation(&delta.payload)
-            .map_err(|error| format!("NPC {text} conversation: {error:?}"))?;
-        if conversation.open.map(|(actor, _)| actor) != Some(npc) {
-            return Err(format!("NPC {text} conversation belongs to another actor").into());
-        }
-        return Ok((reply.command_id, conversation.lines, frame));
+    let delta = client
+        .session_mut()
+        .read_gated_delta(wire::STATE_DOMAIN_NPC_CONVERSATION, 1)
+        .await?;
+    if delta.server_sequence <= reply.server_sequence {
+        return Err(format!("NPC {text} conversation predates the command result").into());
     }
+    let conversation = wire::decode_npc_conversation(&delta.payload)
+        .map_err(|error| format!("NPC {text} conversation: {error:?}"))?;
+    if conversation.open.map(|(actor, _)| actor) != Some(npc) {
+        return Err(format!("NPC {text} conversation belongs to another actor").into());
+    }
+    Ok((reply.command_id, conversation.lines, frame))
 }
 
 async fn honour_shrine(
