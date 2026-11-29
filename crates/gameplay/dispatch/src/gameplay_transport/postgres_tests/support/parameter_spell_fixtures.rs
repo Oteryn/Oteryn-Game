@@ -425,6 +425,10 @@ async fn scenario_inner(admin: String, case: u8, world_type: Option<i16>) -> Tes
         (chat::COMMAND_TYPE_CHAT_INTENT, payload),
     ];
     if let Some((_, position)) = augment_target {
+        assert_eq!(
+            owner.states.attack.lock().await.in_fight_until(actor, session, owner.owner_now()),
+            None
+        );
         let index = (1..=deps.spells.source_len())
             .filter_map(|i| u32::try_from(i).ok().and_then(std::num::NonZeroU32::new))
             .find(|i| {
@@ -490,6 +494,11 @@ async fn scenario_inner(admin: String, case: u8, world_type: Option<i16>) -> Tes
             (i64::from(before) - 20 + real).min(i64::from(vitals.max_mana))
         );
         drop(runtime);
+        assert!(
+            owner.states.attack.lock().await
+                .in_fight_until(actor, session, owner.owner_now()).is_some(),
+            "the committed aggressive spell must start the fight window without a melee hit"
+        );
         if case == 6 {
             // Mana training checkpoints below its advance threshold; flush through the
             // production save owner, then prove the duplicate did not train twice.
