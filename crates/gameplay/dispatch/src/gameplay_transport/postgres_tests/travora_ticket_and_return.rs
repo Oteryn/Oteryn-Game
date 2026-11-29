@@ -151,7 +151,7 @@ async fn exercise_published_routes(h: &Harness, expire_inbound: bool) -> TestRes
     sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now())")
         .execute(&h.pool)
         .await?;
-    let starting_gold = if expire_inbound { 3000 } else { 2000 };
+    let starting_gold = if expire_inbound { 2000 } else { 1000 };
     super::guild_bank_fixtures::bank_seed::balance(h, id(40), id(41), starting_gold, 80).await?;
     owner.refresh_quest_session(session, true).await;
     use oteryn_gameplay_quests::quest::world_callbacks::Position;
@@ -302,7 +302,13 @@ async fn exercise_published_routes(h: &Harness, expire_inbound: bool) -> TestRes
     sqlx::query("UPDATE game_newhaven_travel_receipts SET arrived_at=clock_timestamp()-interval '4 seconds'")
         .execute(&h.pool).await?;
     // Age the purchased ticket in the fixture without changing the production clock.
-    age_ticket(h, stamp).await?;
+    let return_stamp = if expire_inbound {
+        age_ticket(h, stamp).await?;
+        stamp - 86_400
+    } else {
+        stamp
+    };
+    let inbound_fare = if expire_inbound { 1000 } else { 0 };
 
     let fence = owner
         .current_quest_fence(session)
@@ -310,9 +316,9 @@ async fn exercise_published_routes(h: &Harness, expire_inbound: bool) -> TestRes
         .map_err(|()| "fence")?
         .ok_or("fence")?;
     for (route, expected) in [
-        (inbound.clone(), Ok(1000)),
+        (inbound.clone(), Ok(inbound_fare)),
         (ankrahmun, Err(TravelRefusal::UnavailableRoute)),
-        (darashia, Ok(1000)),
+        (darashia, Ok(0)),
     ] {
         assert_eq!(
             h.root
@@ -338,18 +344,18 @@ async fn exercise_published_routes(h: &Harness, expire_inbound: bool) -> TestRes
         .map_err(debug)?
         .position();
     assert_eq!((returned.x, returned.y, returned.floor), (33289, 32480, 6));
-    let returned_stamp = assert_arrived_fare(h, 48104, starting_gold - 2000, 1000, stamp).await?;
+    let returned_stamp = assert_arrived_fare(h, 48104, starting_gold - 1000, 0, return_stamp).await?;
+    assert_eq!(returned_stamp, return_stamp, "the return never renews the ticket");
     sqlx::query("UPDATE game_newhaven_travel_receipts SET arrived_at=clock_timestamp()-interval '4 seconds'").execute(&h.pool).await?;
-    if expire_inbound {
-        age_ticket(h, returned_stamp).await?;
-    }
-    let inbound_fare = if expire_inbound { 1000 } else { 0 };
     talk(&mut owner, &deps.admitted, petros, 48105, "hi").await?;
     let offer = talk(&mut owner, &deps.admitted, petros, 48106, "travora").await?;
     let quoted_fare = format!("for {inbound_fare} gold");
     assert!(offer.iter().any(|line| line.contains(&quoted_fare)));
     talk(&mut owner, &deps.admitted, petros, 48107, "yes").await?;
-    assert_arrived_fare(h, 48107, 0, inbound_fare, returned_stamp).await?;
+    let inbound_stamp = assert_arrived_fare(h, 48107, 0, i64::try_from(inbound_fare)?, stamp).await?;
+    if !expire_inbound {
+        assert_eq!(inbound_stamp, stamp);
+    }
     sqlx::query("UPDATE game_newhaven_travel_receipts SET arrived_at=clock_timestamp()-interval '4 seconds'").execute(&h.pool).await?;
     talk(&mut owner, &deps.admitted, sharon, 48108, "hi").await?;
     let offer = talk(&mut owner, &deps.admitted, sharon, 48109, "check").await?;

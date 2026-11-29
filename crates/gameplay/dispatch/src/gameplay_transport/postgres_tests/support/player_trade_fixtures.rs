@@ -171,12 +171,15 @@ async fn scenario(
     .await?;
 
     if quest_hand_in {
-        // Hold one fish back for the separate final exchange.
+        // The carried inventory visits higher placement ordinals first. Offer the
+        // full stack and keep a single fish behind it for the final exchange.
         let mut tx = h.pool.begin().await?;
         sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+        sqlx::query("UPDATE game_item_container_entries SET placement_ordinal=2 WHERE item_instance_id=encode($1,'hex')::uuid")
+            .bind(id(91).as_slice()).execute(&mut *tx).await?;
         sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item','oteryn:item.tibia.i7158','definition-r1',1,1,encode($1,'hex')::uuid)")
             .bind(id(94).as_slice()).bind(id(WORLD).as_slice()).execute(&mut *tx).await?;
-        sqlx::query("INSERT INTO game_item_container_entries(character_id,world_id,parent_item_instance_id,item_instance_id,placement_ordinal,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,2,encode($4,'hex')::uuid)")
+        sqlx::query("INSERT INTO game_item_container_entries(character_id,world_id,parent_item_instance_id,item_instance_id,placement_ordinal,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,1,encode($4,'hex')::uuid)")
             .bind(currents[0].commit().character_id().as_bytes().as_slice()).bind(id(WORLD).as_slice()).bind(id(90).as_slice()).bind(id(94).as_slice()).execute(&mut *tx).await?;
         tx.commit().await?;
     }

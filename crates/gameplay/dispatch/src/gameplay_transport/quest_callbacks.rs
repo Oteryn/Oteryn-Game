@@ -811,6 +811,27 @@ async fn finish_quest_use(
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(super) async fn reconcile_reserved_uses_before_control_loss(
+        &self,
+        session: GameSessionId,
+    ) -> bool {
+        let tomb_reserved = self
+            .states
+            .quest_callbacks
+            .records
+            .lock()
+            .map_or(true, |records| {
+                records
+                    .get(&session)
+                    .is_some_and(|record| record.tomb.is_some())
+            });
+        if tomb_reserved {
+            self.reconcile_quest_callback_receipts(session).await
+        } else {
+            self.reconcile_ground_use_receipt(session).await
+        }
+    }
+
     /// Resolve a closed transport's reserved USE before the session stream can reopen.
     /// Historical receipt recovery does not grant player control or install a projection.
     pub(super) async fn reconcile_quest_callback_receipts(&self, session: GameSessionId) -> bool {
@@ -1727,6 +1748,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Some(f) => Some(self.revision_sequencer.acquire(f.character_id).await),
                 None => None,
             };
+            if callback.item_reward().is_some()
+                && let Ok(Some(claim)) = world_callbacks::legacy_world_claim(callback)
+            {
+                let Some(fence) = fence else { return UseDisposition::Rejected };
+                match self.root.reward_claimed_before_use(
+                    self.character,
+                    self.holder,
+                    fence.item_fence(),
+                    claim.key.clone(),
+                    Some(command.command_id),
+                ).await {
+                    Ok(false) => {}
+                    Ok(true) if callback.key == world_callbacks::OUTFOX_CACHE => {
+                        return UseDisposition::NothingToUse;
+                    }
+                    Ok(true) | Err(_) => return UseDisposition::Rejected,
+                }
+            }
             if callback.key == oteryn_gameplay_quests::quest::koshei_amulet::TOMB_ENTRY {
                 let Some(fence) = fence else { return UseDisposition::Rejected; };
                 if !self.prepare_tomb_quest_copy(fence).await {

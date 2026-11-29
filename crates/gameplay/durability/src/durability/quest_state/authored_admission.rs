@@ -22,10 +22,13 @@ pub(super) fn requires_premium(
     let Some(bindings) = catalogue.authored_bindings() else {
         return false;
     };
-    // Explorer Society's Crystal enrollment shares tracks with the Premium
-    // field course. Its independently registered NPC exchanges keep their own gates.
+    // These Premium routes share quest keys with independently registered
+    // exchanges, including Explorer enrollment and eating a Forbidden Fruit.
     if npc_reward
-        && transition.quest == "oteryn:quest.the_explorer_society_quest"
+        && matches!(
+            transition.quest.as_str(),
+            "oteryn:quest.the_explorer_society_quest" | "oteryn:quest.forgotten_knowledge_quest"
+        )
         && !bindings
             .reward_callbacks()
             .any(|callback| callback.key == transition.key)

@@ -9,6 +9,7 @@ use super::item_view::ItemKey;
 use super::spell_premium_coordinator::RegisteredSpellAccessOwner;
 use crate::durability::consume_transform::{ConsumeTransformRequest, GroundActionContext};
 use crate::durability::consume_transform_cosmetics::ItemCosmeticPremium;
+use crate::durability::reward_claim_mint::quest_creature::QuestCreatureRequest;
 use crate::foundation::{CommandId, CommandRef, ExactActorRef};
 use crate::gameplay_transport::actor_spell::NoveltyEffectRequest;
 use crate::gameplay_transport::spell_access_facts::CurrentSpellAccessOwner;
@@ -884,11 +885,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .ok_or(())?;
         let creature = match super::quest_tool_use::CreatureTurn::acquire(
             self,
-            actor,
-            fence,
-            command_ref,
-            &callback,
-            intent,
+            QuestCreatureRequest {
+                actor,
+                fence,
+                command: command_ref,
+                callback: &callback,
+                intent,
+            },
             match target {
                 Some(ItemKey::Instance(id)) => Some(id),
                 _ => None,

@@ -1,6 +1,6 @@
 //! Commandless owner events reserve the actual fixed slots, without inventing a cast command.
 use super::runtime_actor_spell::ActorCombatState;
-use super::{CarrierError, ChannelRuntimeV1, ExactActorRef, GameSessionId, Slot};
+use super::{CarrierError, ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId, Slot};
 use std::sync::Arc;
 pub mod source_reservation_seal {
     pub trait Sealed {}
@@ -13,6 +13,49 @@ pub trait SourceActorReservationProof: source_reservation_seal::Sealed {
     /// Independently current physical/source binding, excluding commercial re-grants.
     fn current_for(&self, runtime: &ChannelRuntimeV1) -> bool;
 }
+/// The exact reserved slots, independent of the lane-borrowing admission proof.
+pub struct QuestParticipantReservation {
+    participants: Proof,
+    reservation: SourceActorReservation,
+}
+impl QuestParticipantReservation {
+    pub fn acquire(
+        runtime: &mut ChannelRuntimeV1,
+        actor: ExactActorRef,
+        command: CommandRef,
+        target: Option<ExactActorRef>,
+        binding: [u8; 32],
+    ) -> Result<Self, CarrierError> {
+        let participants = Proof {
+            actor,
+            session: command.game_session_id(),
+            event: u128::from(command.command_id().get()).to_be_bytes(),
+            binding,
+            affected: target.into_iter().collect(),
+            source: ReservationSource::CharacterLease,
+        };
+        let mut reservation = runtime.prepare_source_actor_reservation(&participants)?;
+        runtime.reserve_source_actors(&mut reservation, &participants)?;
+        Ok(Self {
+            participants,
+            reservation,
+        })
+    }
+
+    pub fn release_if_current(self, runtime: &mut ChannelRuntimeV1) {
+        let actor = self.participants.owner().0;
+        if runtime.binding().runtime_scope() == actor.runtime_scope()
+            && runtime.binding().scope_generation() == actor.scope_generation()
+            && self.release(runtime).is_err()
+        {
+            runtime.retire_owner_cycle();
+        }
+    }
+    pub fn release(self, runtime: &mut ChannelRuntimeV1) -> Result<(), CarrierError> {
+        runtime.release_source_actors_after_observed_outcome(self.reservation, &self.participants)
+    }
+}
+
 /// A world callback owns an actual current scope, never a fabricated player/session.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum SourceReservationOwner {
@@ -777,17 +820,20 @@ impl ChannelRuntimeV1 {
     }
 }
 
-#[cfg(any(test, feature = "test-support"))]
+enum ReservationSource {
+    CharacterLease,
+    #[cfg(any(test, feature = "test-support"))]
+    Position(super::MovementPositionSnapshot),
+}
 struct Proof {
     actor: ExactActorRef,
     session: GameSessionId,
-    position: super::MovementPositionSnapshot,
+    source: ReservationSource,
+    binding: [u8; 32],
     affected: Vec<ExactActorRef>,
     event: [u8; 16],
 }
-#[cfg(any(test, feature = "test-support"))]
 impl source_reservation_seal::Sealed for Proof {}
-#[cfg(any(test, feature = "test-support"))]
 impl SourceActorReservationProof for Proof {
     fn owner(&self) -> (ExactActorRef, GameSessionId) {
         (self.actor, self.session)
@@ -796,17 +842,29 @@ impl SourceActorReservationProof for Proof {
         self.event
     }
     fn source_binding_digest(&self) -> [u8; 32] {
-        [8; 32]
+        self.binding
     }
     fn affected_actors(&self) -> &[ExactActorRef] {
         &self.affected
     }
     fn current_for(&self, runtime: &ChannelRuntimeV1) -> bool {
-        runtime.owner_fence().is_ok()
-            && runtime.read_actor_position(self.actor) == Ok(self.position)
-            && runtime
-                .player_control_facts(self.actor, self.session)
-                .is_ok_and(|p| p.control_loss.is_none())
+        match self.source {
+            ReservationSource::CharacterLease => {
+                runtime.binding().runtime_scope() == self.actor.runtime_scope()
+                    && runtime.binding().scope_generation() == self.actor.scope_generation()
+                    && runtime
+                        .bound_attacker_lease(self.actor, self.session)
+                        .is_ok()
+            }
+            #[cfg(any(test, feature = "test-support"))]
+            ReservationSource::Position(position) => {
+                runtime.owner_fence().is_ok()
+                    && runtime.read_actor_position(self.actor) == Ok(position)
+                    && runtime
+                        .player_control_facts(self.actor, self.session)
+                        .is_ok_and(|p| p.control_loss.is_none())
+            }
+        }
     }
 }
 
@@ -822,7 +880,8 @@ impl ChannelRuntimeV1 {
         Ok(Proof {
             actor,
             session,
-            position: self.read_actor_position(actor)?,
+            source: ReservationSource::Position(self.read_actor_position(actor)?),
+            binding: [8; 32],
             affected: Vec::new(),
             event,
         })
@@ -881,7 +940,8 @@ mod tests {
         let proof = Proof {
             actor,
             session,
-            position,
+            source: ReservationSource::Position(position),
+            binding: [8; 32],
             affected: vec![target],
             event: id(5),
         };
@@ -917,7 +977,8 @@ mod tests {
         let foreign = Proof {
             actor,
             session,
-            position,
+            source: ReservationSource::Position(position),
+            binding: [8; 32],
             affected: vec![target],
             event: id(6),
         };
@@ -967,7 +1028,8 @@ mod tests {
         let proof = Proof {
             actor,
             session,
-            position,
+            source: ReservationSource::Position(position),
+            binding: [8; 32],
             affected,
             event: id(5),
         };
@@ -1041,7 +1103,8 @@ mod tests {
         let proof = Proof {
             actor: player,
             session,
-            position,
+            source: ReservationSource::Position(position),
+            binding: [8; 32],
             affected: Vec::new(),
             event: id(5),
         };

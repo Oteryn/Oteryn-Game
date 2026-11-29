@@ -45,19 +45,19 @@ impl<'runtime> QuestCreatureUseProof<'runtime> {
         permit: &'runtime SpellLanePermit,
     ) -> Option<Self> {
         Self::snapshot_read_corpse(
-            runtime, actor, fence, command, callback, intent, operand, permit,
+            runtime,
+            QuestCreatureRequest { actor, fence, command, callback, intent },
+            operand,
+            permit,
         )
     }
     pub(super) fn snapshot_read_corpse(
         runtime: &ChannelRuntimeV1,
-        actor: ExactActorRef,
-        fence: CurrentCharacterGameplayFence,
-        command: CommandRef,
-        callback: &RewardCallback,
-        intent: &UseIntent,
+        request: QuestCreatureRequest<'_>,
         operand: QuestCorpseOperand,
         permit: &'runtime SpellLanePermit,
     ) -> Option<Self> {
+        let QuestCreatureRequest { actor, fence, command, callback, intent } = request;
         if !callback.fresh_corpse
             || callback.carried_item.is_none()
             || command.game_session_id() != fence.game_session_id

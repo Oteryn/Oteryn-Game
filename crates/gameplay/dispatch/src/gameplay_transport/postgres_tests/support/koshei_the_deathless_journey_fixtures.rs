@@ -861,6 +861,7 @@ pub(super) async fn exercise(
     {
         let permit = owner.spell_lane_permit().await.ok_or("corpse lane")?;
         let fence = admitted.item_fence.ok_or("corpse fence")?;
+        owner.root.await_ready().await?;
         let query = || owner.root.koshei_corpse_deadline(&permit, fence, corpse);
         let mut delayed = std::pin::pin!(query());
         std::future::poll_fn(|cx| {
@@ -869,6 +870,7 @@ pub(super) async fn exercise(
         }).await;
         tokio::time::sleep(std::time::Duration::from_millis(400)).await;
         let delayed = delayed.await.map_err(debug)?.ok_or("delayed expiry")?;
+        owner.root.await_ready().await?;
         let again = query().await.map_err(debug)?.ok_or("current expiry")?;
         assert!(delayed + std::time::Duration::from_millis(150) >= again,
             "time before the freshness statement shortened the USE deadline");

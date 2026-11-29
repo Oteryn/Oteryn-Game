@@ -6,6 +6,15 @@ use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef};
 use oteryn_protocol_oteryn::world_object::{MapUseTarget, UseIntent};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
+#[derive(Clone, Copy)]
+pub struct QuestCreatureRequest<'a> {
+    pub actor: ExactActorRef,
+    pub fence: CurrentCharacterGameplayFence,
+    pub command: CommandRef,
+    pub callback: &'a oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback,
+    pub intent: &'a UseIntent,
+}
+
 mod capture;
 mod reservation;
 pub use reservation::{QuestParticipantReservation, ReservedQuestCreature};
@@ -185,19 +194,19 @@ impl<'runtime> QuestCreatureUseProof<'runtime> {
         permit: &'runtime SpellLanePermit,
     ) -> Option<Self> {
         Self::snapshot_read_current_corpse(
-            runtime, actor, fence, command, callback, intent, corpse, permit,
+            runtime,
+            QuestCreatureRequest { actor, fence, command, callback, intent },
+            corpse,
+            permit,
         )
     }
     fn snapshot_read_current_corpse(
         runtime: &ChannelRuntimeV1,
-        actor: ExactActorRef,
-        fence: CurrentCharacterGameplayFence,
-        command: CommandRef,
-        callback: &oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback,
-        intent: &UseIntent,
+        request: QuestCreatureRequest<'_>,
         corpse: [u8; 16],
         permit: &'runtime SpellLanePermit,
     ) -> Option<Self> {
+        let QuestCreatureRequest { actor, fence, command, callback, intent } = request;
         let at = runtime.read_actor_position(actor).ok()?.position();
         // The durable corpse sample records actor positions in map coordinates.
         let position = [at.x, at.y, -i32::from(at.floor)];

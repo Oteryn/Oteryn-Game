@@ -7,6 +7,7 @@ use crate::content::{CollisionClass, LogicalCell};
 use crate::map::floor::{BundleDoors, Cell, CellBlocker, Ground, resolve_landing, table_of};
 use crate::map::overlay::TilePos;
 use crate::movement::CardinalStep;
+use oteryn_gameplay_quests::quest::top_of_the_city::JIMMY_DOOR as JIMMY_DOOR_POSITION;
 use oteryn_protocol_oteryn::world_object::{
     COMMAND_TYPE_USE_INTENT, UseDisposition, decode_use_result, encode_use_intent,
 };
@@ -21,7 +22,7 @@ const LADDER_UP: TilePos = TilePos {
     y: 31331,
     floor: -6,
 };
-const JIMMY_DOOR: TilePos = super::tile(oteryn_gameplay_quests::quest::top_of_the_city::JIMMY_DOOR);
+const JIMMY_DOOR: TilePos = super::tile(JIMMY_DOOR_POSITION);
 const DOOR_APPROACH: Cell = (32858, 31373, 6);
 pub(super) const JIMMY_STOP: Position = Position {
     x: 32858,
@@ -37,7 +38,7 @@ const UPPER_BRIDGES: [Cell; 6] = [
     (32820, 31346, 5),
     (32823, 31351, 5),
     (32827, 31363, 5),
-    (32835, 31360, 5),
+    (32834, 31360, 5),
     (32837, 31355, 5),
     (32843, 31359, 5),
 ];
@@ -235,14 +236,14 @@ pub(super) async fn enter_jimmy(
     admitted: &mut AdmittedSession,
     deadline: Instant,
 ) -> TestResult<Position> {
-    assert_eq!(actor_cell(owner, admitted).await?, DOOR_APPROACH);
+    assert_eq!(actor_cell(owner, admitted).await?, cell(JIMMY_DOOR_POSITION));
     step_to(
         owner,
         admitted,
         StepDirection::South,
         cell(Position {
             x: JIMMY_DOOR.x,
-            y: JIMMY_DOOR.y,
+            y: JIMMY_DOOR.y + 1,
             floor: JIMMY_DOOR.floor,
         }),
         deadline,
@@ -263,16 +264,19 @@ pub(super) async fn assert_guest_blocked(
 
     // The authorized player's StepOut closed the door. Reopen it from
     // Jimmy's side so the guest faces an open and unoccupied doorway.
-    let south = (
-        i32::from(JIMMY_DOOR.x),
-        i32::from(JIMMY_DOOR.y) + 1,
-        -i32::from(JIMMY_DOOR.floor),
-    );
-    walk_to(owner, admitted, south, deadline).await?;
+    let south = Position {
+        y: JIMMY_DOOR_POSITION.y + 1,
+        ..JIMMY_DOOR_POSITION
+    };
+    walk_to(owner, admitted, cell(south), deadline).await?;
     assert_eq!(
         use_jimmy_door(owner, admitted, deadline).await?,
         UseDisposition::Committed
     );
+
+    assert_eq!(actor_cell(owner, admitted).await?, cell(JIMMY_DOOR_POSITION));
+    // Clear the doorway without firing its StepOut close callback.
+    super::relocate_city(owner, admitted, south).await?;
 
     let base = owner
         .current_quest_fence(admitted.game_session_id)

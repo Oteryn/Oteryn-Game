@@ -575,7 +575,7 @@ fn item_shortcuts_resolve_production_rune_definitions() -> Result<(), Box<dyn st
                     assert_eq!(mailbox.world_context.rune_targeting, rune);
                     assert_eq!(
                         mailbox.world_context.targeting_action(),
-                        Some(action.clone())
+                        Some(action)
                     );
                     mailbox.world_context.clear_targeting();
                 }

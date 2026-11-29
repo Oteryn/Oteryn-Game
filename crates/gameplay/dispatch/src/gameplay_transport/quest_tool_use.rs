@@ -6,7 +6,7 @@ use super::{
     item_view::ItemKey,
 };
 use crate::durability::reward_claim_mint::quest_creature::{
-    QuestCreatureUseProof, QuestParticipantReservation, ReservedQuestCreature,
+    QuestCreatureRequest, QuestCreatureUseProof, QuestParticipantReservation, ReservedQuestCreature,
 };
 use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent};
@@ -23,15 +23,17 @@ pub(super) struct CreatureTurn<'a, 'lane> {
 impl<'a, 'lane> CreatureTurn<'a, 'lane> {
     pub(super) async fn acquire(
         owner: &'a ComposedFreshAdmission<'_, '_, '_>,
-        actor: ExactActorRef,
-        fence: crate::durability::character_progression::CurrentCharacterGameplayFence,
-        command: CommandRef,
-        callback: &oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback,
-        intent: &UseIntent,
+        request: QuestCreatureRequest<'_>,
         corpse: Option<[u8; 16]>,
         fresh: Option<crate::durability::reward_claim_mint::quest_creature::QuestCorpseOperand>,
         permit: &'lane crate::durability::spell_owner_commit::SpellLanePermit,
     ) -> Result<Option<Self>, UseDisposition> {
+        let QuestCreatureRequest {
+            actor,
+            fence,
+            callback,
+            ..
+        } = request;
         if callback.creature_target.is_none() && callback.self_target.is_none() {
             return Ok(None);
         }
@@ -69,18 +71,9 @@ impl<'a, 'lane> CreatureTurn<'a, 'lane> {
                 return Err(UseDisposition::TooFar);
             }
         }
-        let reservation = ReservedQuestCreature::acquire(
-            &mut runtime,
-            actor,
-            fence,
-            command,
-            callback,
-            intent,
-            corpse,
-            fresh,
-            permit,
-        )
-        .ok_or(UseDisposition::Rejected)?;
+        let reservation =
+            ReservedQuestCreature::acquire(&mut runtime, request, corpse, fresh, permit)
+                .ok_or(UseDisposition::Rejected)?;
         Ok(Some(Self {
             runtime: &owner.runtime,
             cleanup: &owner.states.quest_participant_cleanup,
@@ -463,11 +456,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .ok_or(())?;
         let creature = match CreatureTurn::acquire(
             self,
-            actor,
-            fence,
-            command_ref,
-            &callback,
-            intent,
+            QuestCreatureRequest {
+                actor,
+                fence,
+                command: command_ref,
+                callback: &callback,
+                intent,
+            },
             corpse,
             None,
             &permit,

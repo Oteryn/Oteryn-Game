@@ -101,17 +101,30 @@ pub(super) async fn talk(
     if (yes || fish_replay)
         && let Some(fence) = command.item_fence
     {
-        match admission
-            .root
-            .read_npc_trade(
-                admission.character,
-                fence.character_id,
-                reference,
-                occurrence,
-            )
+        let Ok(budget) =
+            crate::gameplay_transport::AdmissionRetryBudget::for_foreground_command(admission.root)
+        else {
+            return Some(unknown());
+        };
+        match budget
+            .retry_command_guard(async || {
+                match admission
+                    .root
+                    .read_npc_trade(
+                        admission.character,
+                        fence.character_id,
+                        reference,
+                        occurrence,
+                    )
+                    .await
+                {
+                    Err(NpcTradeError::Unavailable(error)) => Err(error),
+                    result => Ok(result),
+                }
+            })
             .await
         {
-            Ok(Some(receipt))
+            Ok(Ok(Some(receipt)))
                 if receipt.side == NpcTradeSide::Exchange
                     && if fish_replay {
                         receipt.npc_key == sinatuki_exchange::NPC
@@ -124,8 +137,8 @@ pub(super) async fn talk(
                     ..NpcTalkOutcome::only(NpcIntentDisposition::Ok)
                 });
             }
-            Ok(None) => {}
-            Err(NpcTradeError::Unavailable(_)) => return Some(unknown()),
+            Ok(Ok(None)) => {}
+            Err(_) => return Some(unknown()),
             _ => return Some(rejected()),
         }
     }

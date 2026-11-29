@@ -215,7 +215,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> npc_command::NpcTalkOutcome {
         let session = command.game_session_id;
         let text = intent.text.trim().to_ascii_lowercase();
-        let dead = self.states.spell_states.lock().await.is_dead(actor);
+
+        let dead = ordinary.disposition == NpcIntentDisposition::Ok
+            && !ordinary.unknown
+            && self.states.spell_states.lock().await.is_dead(actor);
         let (context, routes, fence, previous, source_confirmation) = {
             let runtime = self.runtime.lock().await;
             let previous = match self.states.newhaven_travel.paid_prompts.lock() {
