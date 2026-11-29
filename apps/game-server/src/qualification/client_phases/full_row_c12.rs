@@ -1412,7 +1412,7 @@ pub(super) async fn durable_purchase(
 ) -> TestResult<String> {
     use sqlx::Connection;
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
-    let gold = crate::qualification::npc_shop::gold(&mut database, clients).await?;
+    let gold = crate::qualification::client_npc_shop::gold(&mut database, clients).await?;
     if u64::try_from(gold)? != purchase_balance {
         return Err(
             format!("C12 durable purchase balance={gold}, expected={purchase_balance}").into(),
