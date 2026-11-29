@@ -95,7 +95,6 @@ mod e2ef1 {
             "M05",
             &["basic-door", "unlocked-key-door", "locked-refusal"],
         ),
-        ("M07", &["carried-rope", "rope-ascent", "relogin"]),
     ];
     const FLOOR_EXHAUST_SPELL: &str = "exevo infir flam hur";
     const DIRS: [StepDirection; 4] = [
@@ -160,7 +159,6 @@ mod e2ef1 {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     enum ObjectKind {
         Door(AuthoredClosedDoor),
-        Rope,
         Teleport(TilePos),
     }
 
@@ -197,18 +195,13 @@ mod e2ef1 {
                 })
             })
             .collect();
-        oteryn_world_bundle::bundle::visit(bytes, |manifest, sector| {
+        oteryn_world_bundle::bundle::visit(bytes, |_, sector| {
             for tile in sector.tiles {
                 let at = TilePos {
                     x: tile.x,
                     y: tile.y,
                     floor: sector.floor,
                 };
-                let ground = world
-                    .base()
-                    .tile(at.x, at.y, at.floor)
-                    .and_then(|tile| tile.ground())
-                    .map(|(ordinal, _)| ordinal);
                 for (ordinal, item) in tile.items.iter().filter(|item| item.depth == 0).enumerate()
                 {
                     let ordinal = u8::try_from(ordinal).map_err(|_| {
@@ -220,18 +213,6 @@ mod e2ef1 {
                         .filter(|_| item.attrs.teleport.is_some())
                     {
                         ObjectKind::Teleport(to)
-                    } else if ground.is_some()
-                        && crate::map::palette_appearance(
-                            &manifest.palette[item.palette as usize].key,
-                        )
-                        .is_some_and(|id| {
-                            crate::map::floor::is_rope_spot_item(
-                                u32::from(id),
-                                ground == Some(ordinal),
-                            )
-                        })
-                    {
-                        ObjectKind::Rope
                     } else {
                         continue;
                     };
@@ -1213,74 +1194,6 @@ mod e2ef1 {
         }
         Ok(())
     }
-    async fn m07(
-        client: &mut DevClientSession,
-        world: &BundleWorld,
-        objects: &[Object],
-        checks: &mut Checks,
-    ) -> TestResult {
-        use oteryn_protocol_oteryn::world_object::*;
-        let index = provisioning::item_index()?;
-        let reference = provisioning::item_reference(&index, 3003)?;
-        let rope = client.inventory().and_then(|i| i.entries.iter().find(|entry| entry.item_definition_ref == reference)).copied().ok_or("FAIL: ordinarily acquired rope content:oteryn:item.tibia.i3003 absent; starter_grant.rs grants only a backpack; fixture provisioning forbidden for full evidence")?;
-        checks.pass("carried-rope", rope);
-        let object = approach(
-            client,
-            world,
-            objects,
-            |o| o.kind == ObjectKind::Rope,
-            1,
-            |_, o| {
-                DIRS.into_iter().any(|direction| {
-                    let (dx, dy) = direction.delta();
-                    let (Some(x), Some(y)) = (
-                        o.at.x.checked_add_signed(dx as i16),
-                        o.at.y.checked_add_signed(dy as i16),
-                    ) else {
-                        return false;
-                    };
-                    let floor = o.at.floor + 1;
-                    world
-                        .base()
-                        .tile(x, y, floor)
-                        .is_some_and(|tile| tile.walkable())
-                        && world.enterable(TilePos { x, y, floor })
-                })
-            },
-        )
-        .await?;
-        let intent = UseIntent {
-            target: UseTarget::Item(rope.handle),
-            use_with: None,
-            use_with_map_item: Some(MapUseTarget::Object(target(world, object, 0)?)),
-            use_with_position: None,
-        };
-        let payload = encode_item_use_intent(&intent).map_err(|e| format!("rope intent: {e:?}"))?;
-        let result = client.session_mut().world_context_use(&payload).await?;
-        if result.status != CommandStatus::Accepted
-            || decode_use_result(&result.payload).map_err(|e| format!("rope result: {e:?}"))?
-                != UseDisposition::Committed
-        {
-            return Err(format!("rope ascent refused: {result:?}").into());
-        }
-        until(client, |c| {
-            tile(c.world_spatial().actor_position).is_ok_and(|at| {
-                at.floor == object.at.floor + 1
-                    && at.x.abs_diff(object.at.x).max(at.y.abs_diff(object.at.y)) == 1
-            })
-        })
-        .await?;
-        if !client.inventory().is_some_and(|i| {
-            i.entries
-                .iter()
-                .any(|e| e.item_definition_ref == reference && e.count == rope.count)
-        }) {
-            return Err("rope tool consumed or lost".into());
-        }
-        checks.pass("rope-ascent", (object, client.world_spatial()));
-        Ok(())
-    }
-
     type InventorySignature = Vec<(u32, u32, u32, u8)>;
 
     fn inventory_signature(client: &DevClientSession) -> TestResult<InventorySignature> {
@@ -1529,7 +1442,6 @@ mod e2ef1 {
                     )
                     .await
                 }
-                "M07" => m07(&mut client, world, &objects, &mut checks).await,
                 _ => unreachable!(),
             };
             if let Err(error) = &result {

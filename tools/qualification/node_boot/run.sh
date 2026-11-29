@@ -1202,14 +1202,16 @@ stage() { # name prerequisite... -- function
     # listed in known_fail_rows.txt (debt that every run prints).
     local known_fail="$GAME_SOURCE/tools/qualification/node_boot/known_fail_rows.txt" new_rows known_hit stale_rows
     new_rows=$(stage_rows "$WORK/stage-$name.log" FAIL | grep -vxFf <(known_rows "$known_fail") | paste -sd, - || true)
-    if [[ "$name" == seam_stages && -f "$WORK/m07-client-build.json" ]]; then
-      local m07_passes m07_replays
-      m07_passes=$(grep -cE 'e2e_all scenario=M07[.]client status=PASS( |$)' "$WORK/stage-$name.log" || true)
+    if [[ "$name" == seam_stages && -s "$WORK/m07-selected-rows" ]]; then
+      local m07_row m07_passes m07_replays
       m07_replays=$(grep -cF 'M07_REPLAY status=PASS test=play::e2e_m07::m07_rope_ascent_native_replay ' "$WORK/stage-$name.log" || true)
-      if [[ "$m07_passes" != 1 || "$m07_replays" != 1 ]]; then
-        STATUS[$name]="FAIL(M07.client evidence)"
-        echo "NODE_BOOT_STAGE_FAILED $name M07.client pass_count=$m07_passes replay_count=$m07_replays"
-      fi
+      while IFS= read -r m07_row; do
+        m07_passes=$(grep -Fc "e2e_all scenario=$m07_row status=PASS " "$WORK/stage-$name.log" || true)
+        if [[ "$m07_passes" != 1 || "$m07_replays" != 1 ]]; then
+          STATUS[$name]="FAIL($m07_row evidence)"
+          echo "NODE_BOOT_STAGE_FAILED $name $m07_row pass_count=$m07_passes replay_count=$m07_replays"
+        fi
+      done < "$WORK/m07-selected-rows"
     fi
     known_hit=$(stage_rows "$WORK/stage-$name.log" FAIL | grep -xFf <(known_rows "$known_fail") | paste -sd, - || true)
     stale_rows=$(stage_rows "$WORK/stage-$name.log" PASS | grep -xFf <(known_rows "$known_fail") | paste -sd, - || true)
@@ -1625,14 +1627,17 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   local groups=",${NODE_BOOT_E2E_ONLY:-}," batch="${OTERYN_E2E_ROW_BATCH:-0:15}"
   groups=${groups//[[:space:]]/}
   if [[ "$NODE_BOOT_WORLD" == 1 && ( "$groups" == ,, || "$groups" == *,rows,* ) ]] &&
-    python3 - "$batch" <<'PY_M07_SELECTED'
+    python3 - "$batch" > "$WORK/m07-selected-rows" <<'PY_M07_SELECTED' &&
 import re
 import sys
 
 batch = sys.argv[1]
 match = re.fullmatch(r"([0-9]+):([0-9]+)", batch)
-sys.exit(0 if batch == "all" or (match and int(match[1]) <= 134 < int(match[1]) + int(match[2])) else 1)
+for index, suffix in ((134, "client"), (307, "full")):
+    if batch == "all" or (match and int(match[1]) <= index < int(match[1]) + int(match[2])):
+        print(f"M07.{suffix}")
 PY_M07_SELECTED
+    [[ -s "$WORK/m07-selected-rows" ]]
   then
     local capture_dir replay_bin
     capture_dir="$(row_capture_directory "${E2E_ALL_CAPTURE_DIR:-}")" || return 1

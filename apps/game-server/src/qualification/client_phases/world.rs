@@ -2097,10 +2097,13 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
-            if e2e_row_selected(134) {
-                verdict::indexed("M07.client", async {
-                    client_row_m07::run_packet(clients).await;
-                    release_row_characters(clients).await
+            let m07_client = e2e_row_selected(134);
+            let m07_full = e2e_row_selected(307);
+            if m07_client || m07_full {
+                let scenario = if m07_full { "M07.full" } else { "M07.client" };
+                verdict::indexed(scenario, async {
+                    client_row_m07::run_packet(clients, m07_full, m07_client).await;
+                    Ok(())
                 })
                 .await;
             }

@@ -27,6 +27,7 @@ async fn replay() -> TestResult {
     let root = std::path::PathBuf::from(
         std::env::var_os("M07_REPLAY_CAPTURE").ok_or("M07 capture required")?,
     );
+    let expected_session: [u8; 16] = serde_json::from_str(&std::env::var("M07_REPLAY_SESSION")?)?;
     let server = std::fs::read(root.join("server.bin"))?;
     let client = std::fs::read(root.join("commands.bin"))?;
     let metadata: serde_json::Value =
@@ -100,6 +101,11 @@ async fn replay() -> TestResult {
         },
     )
     .await?;
+    assert_eq!(
+        session.join_snapshot().game_session_id.as_bytes(),
+        &expected_session,
+        "M07 replay belongs to a different live session"
+    );
     let intent =
         wire::world_object::decode_use_intent_target(session.selected_capabilities(), &payload)
             .map_err(|error| format!("M07 captured use: {error:?}"))?;
@@ -136,11 +142,15 @@ async fn replay() -> TestResult {
     session_stepper::publish(&mut session, &outbox, &mut held);
     view.tick(&link)
         .map_err(|error| format!("M07 inventory render: {error:?}"))?;
+    let panel_before = link.inventory_panel();
+    let rows_before = panel_before.rows();
+    let mut ropes = rows_before.iter().filter(|row| row.appearance_id == 3003);
+    let rope = ropes.next().ok_or("native inventory is missing the rope")?;
+    assert_eq!(rope.handle, handle);
+    assert_eq!(rope.count.get(), 1);
     assert!(
-        link.inventory_panel()
-            .rows()
-            .iter()
-            .any(|row| row.handle == handle)
+        ropes.next().is_none(),
+        "native inventory shows an extra rope"
     );
     assert!(link.inventory_select(handle));
     assert!(link.inventory_use_with());
@@ -167,12 +177,9 @@ async fn replay() -> TestResult {
         link.world_context_feedback().as_deref(),
         Some("Use with: completed")
     );
-    assert!(
-        link.inventory_panel()
-            .rows()
-            .iter()
-            .any(|row| row.handle == handle)
-    );
+    let panel_after = link.inventory_panel();
+    assert_eq!(panel_after.rows(), rows_before);
+    assert_eq!(panel_after.capacity, panel_before.capacity);
     release
         .send(())
         .map_err(|_| "M07 replay peer closed early")?;
