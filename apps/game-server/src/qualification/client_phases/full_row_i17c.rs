@@ -4,11 +4,12 @@ use oteryn_dev_client::{CharacterInventory, DevClientSession, ItemMoveOutcome, S
 use oteryn_protocol_oteryn::container_tree::{
     ContainerViewIntent, ContainerViewOutcome, ContainerViews,
 };
-use oteryn_protocol_oteryn::item_view::{EquipmentSlot, ItemHandle};
+use oteryn_protocol_oteryn::item_view::{EquipmentSlot, EquippedItem, ItemHandle};
 use oteryn_protocol_oteryn::logout::LogoutResult;
 use sqlx::Connection;
 
 const SHIELD: u32 = 3412;
+const ESPADA: u32 = 3265;
 const BOW: u32 = 3350;
 const QUIVER: u32 = 35848;
 const ARROW: u32 = 3447;
@@ -18,7 +19,13 @@ const ARROWS: u32 = 10;
 const LEVEL: u32 = 100;
 const VOCATION: &str = "paladin";
 const TAG: u8 = 0xe3;
-const INPUTS: [(u32, u32); 4] = [(SHIELD, 1), (BOW, 1), (QUIVER, 1), (ARROW, ARROWS)];
+const INPUTS: [(u32, u32); 5] = [
+    (SHIELD, 1),
+    (ESPADA, 1),
+    (BOW, 1),
+    (QUIVER, 1),
+    (ARROW, ARROWS),
+];
 
 const REPLAY_TEST: &str =
     "qualification::client_world::full_row_i17c::tests::replays_i17c_client_from_live_capture";
@@ -342,7 +349,7 @@ async fn assert_build(client: &mut DevClientSession) -> TestResult<()> {
 async fn prepared_character(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
     character_prep::declare_seeded(
         "I17c.full",
-        "Paladin build, wooden shield, two-handed bow, blue quiver, ten arrows",
+        "Paladin build, wooden shield, two-handed Espada, two-handed bow, blue quiver, ten arrows",
         "the worn quiver requires an eligible vocation and the row verifies equipment moves",
     );
     let mut client = connect_character(clients, TAG, 0).await?;
@@ -433,24 +440,81 @@ async fn await_quiver_view(
     }
 }
 
+// Predict each move from the inventory before the command.
+#[derive(Clone, Copy)]
+enum Destination {
+    Backpack,
+    Hand(EquipmentSlot),
+    Quiver,
+}
+
+fn expected_inventory(
+    before: &CharacterInventory,
+    moves: &[(std::num::NonZeroU32, Destination)],
+) -> TestResult<CharacterInventory> {
+    let mut expected = before.clone();
+    for &(definition, destination) in moves {
+        let item = if let Some(index) = expected
+            .entries
+            .iter()
+            .position(|item| item.item_definition_ref == definition)
+        {
+            expected.entries.remove(index)
+        } else if let Some(index) = expected
+            .equipment
+            .iter()
+            .position(|entry| entry.item.item_definition_ref == definition)
+        {
+            expected.equipment.remove(index).item
+        } else {
+            return Err(format!("I17c move input absent: {definition}").into());
+        };
+        match destination {
+            Destination::Backpack => expected.entries.push(item),
+            Destination::Hand(slot) => expected.equipment.push(EquippedItem { slot, item }),
+            Destination::Quiver => {}
+        }
+    }
+    expected.equipment.sort_by_key(|entry| entry.slot);
+    Ok(expected)
+}
+
+fn check_inventory_frame(
+    expected: &CharacterInventory,
+    observed: &CharacterInventory,
+    moves: &[(std::num::NonZeroU32, Destination)],
+) -> TestResult {
+    let mut observed = observed.clone();
+    // Displaced items may fill free positions among the existing backpack entries.
+    // Compare those items separately while retaining the order of existing entries.
+    for &(definition, destination) in moves {
+        if matches!(destination, Destination::Backpack)
+            && let Some(index) = observed
+                .entries
+                .iter()
+                .position(|item| item.item_definition_ref == definition)
+        {
+            let item = observed.entries.remove(index);
+            observed.entries.push(item);
+        }
+    }
+    if &observed != expected {
+        return Err(format!(
+            "I17c inventory custody mismatch: expected={expected:?}; observed={observed:?}"
+        )
+        .into());
+    }
+    Ok(())
+}
+
 // Consume all sequenced inventory and container frames received during this step.
 fn check_step_frames(
     client: &mut DevClientSession,
     before: &CharacterInventory,
-    affected: &[std::num::NonZeroU32],
+    moves: &[(std::num::NonZeroU32, Destination)],
     quiver: Option<(ItemHandle, std::num::NonZeroU32, &[u32])>,
 ) -> TestResult {
-    let unaffected = |inventory: &CharacterInventory| {
-        let mut inventory = inventory.clone();
-        inventory.entries.retain(|entry| !affected.contains(&entry.item_definition_ref));
-        inventory.equipment.retain(|entry| !affected.contains(&entry.item.item_definition_ref));
-        inventory
-    };
-    let expected = unaffected(before);
-    let transfer_arrow = quiver
-        .filter(|(_, _, counts)| *counts == [0, ARROWS])
-        .map(|(_, arrow, _)| arrow);
-    let mut previous_ammo = None;
+    let expected = expected_inventory(before, moves)?;
     let mut quiver_progress = 0;
     if !client.take_duplicate_outcomes().is_empty() {
         return Err("I17c received a duplicate command outcome".into());
@@ -458,34 +522,8 @@ fn check_step_frames(
     for event in client.take_events() {
         match event {
             SessionEvent::Inventory(delta) => {
-                let observed = unaffected(&delta.value);
-                if observed != expected {
-                    evidence(&format!(
-                        "I17C_INVENTORY_FRAME_MISMATCH sequence={} affected={affected:?} expected={expected:?} observed={observed:?}",
-                        delta.server_sequence
-                    ));
-                    return Err("I17c inventory frame changed unrelated custody".into());
-                }
-                for definition in affected {
-                    let count: u64 = delta.value.entries.iter()
-                        .chain(delta.value.equipment.iter().map(|entry| &entry.item))
-                        .filter(|entry| entry.item_definition_ref == *definition)
-                        .map(|entry| u64::from(entry.count.get())).sum();
-                    let prior: u64 = before.entries.iter()
-                        .chain(before.equipment.iter().map(|entry| &entry.item))
-                        .filter(|entry| entry.item_definition_ref == *definition)
-                        .map(|entry| u64::from(entry.count.get())).sum();
-                    if transfer_arrow == Some(*definition) {
-                        if (count != prior && count != 0)
-                            || previous_ammo.is_some_and(|previous| count > previous)
-                        {
-                            return Err("I17c inventory frame split or restored the transferred stack".into());
-                        }
-                        previous_ammo = Some(count);
-                    } else if count != prior {
-                        return Err("I17c inventory frame changed the total of an equipment input".into());
-                    }
-                }
+                check_inventory_frame(&expected, &delta.value, moves)
+                    .map_err(|error| format!("sequence={}: {error}", delta.server_sequence))?;
             }
             SessionEvent::ContainerViews(delta) => {
                 let allowed = match quiver {
@@ -512,10 +550,11 @@ fn check_step_frames(
             _ => {}
         }
     }
-    if client.inventory().is_none_or(|inventory| unaffected(inventory) != expected) {
-        return Err("I17c inventory snapshot changed unrelated custody".into());
-    }
-    Ok(())
+    check_inventory_frame(
+        &expected,
+        client.inventory().ok_or("I17c inventory absent")?,
+        moves,
+    )
 }
 
 fn inventory(client: &DevClientSession) -> TestResult<CharacterInventory> {
@@ -556,13 +595,15 @@ async fn quiver_arrows(clients: &SeamClients<'_>) -> TestResult<i64> {
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyReceipt>)> {
+    use Destination::{Backpack, Hand, Quiver};
     use EquipmentSlot::{LeftHand, RightHand};
     use ItemMoveOutcome::{Moved, SlotMismatch};
 
     let identity = character_prep::dedicated_character(clients, "NODE_BOOT_I17C_ACCOUNT").await?;
     let clients = &identity.clients(clients);
-    let [shield, bow, quiver, arrow] = [
+    let [shield, espada, bow, quiver, arrow] = [
         reference(SHIELD)?,
+        reference(ESPADA)?,
         reference(BOW)?,
         reference(QUIVER)?,
         reference(ARROW)?,
@@ -600,13 +641,39 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
     hotkey(&mut client, shield, Moved, &mut capture).await?;
     await_custody(&mut client, shield, off_hand).await?;
     await_custody(&mut client, starter_left, shield_carried).await?;
-    check_step_frames(&mut client, &baseline, &[shield, starter_left], None)?;
+    check_step_frames(
+        &mut client,
+        &baseline,
+        &[(shield, Hand(LeftHand)), (starter_left, Backpack)],
+        None,
+    )?;
+    baseline = inventory(&client)?;
+    require_custody(&client, starter_right, weapon_hand)?;
+    hotkey(&mut client, espada, Moved, &mut capture).await?;
+    await_custody(&mut client, espada, weapon_hand).await?;
+    await_custody(&mut client, shield, shield_carried).await?;
+    await_custody(&mut client, starter_right, shield_carried).await?;
+    check_step_frames(
+        &mut client,
+        &baseline,
+        &[
+            (espada, Hand(RightHand)),
+            (shield, Backpack),
+            (starter_right, Backpack),
+        ],
+        None,
+    )?;
+
     baseline = inventory(&client)?;
     hotkey(&mut client, bow, Moved, &mut capture).await?;
     await_custody(&mut client, bow, weapon_hand).await?;
-    await_custody(&mut client, shield, shield_carried).await?;
-    await_custody(&mut client, starter_right, shield_carried).await?;
-    check_step_frames(&mut client, &baseline, &[bow, shield, starter_right], None)?;
+    await_custody(&mut client, espada, shield_carried).await?;
+    check_step_frames(
+        &mut client,
+        &baseline,
+        &[(bow, Hand(RightHand)), (espada, Backpack)],
+        None,
+    )?;
 
     let before = client
         .inventory()
@@ -627,7 +694,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
     check_step_frames(
         &mut client,
         &before,
-        &[quiver],
+        &[(quiver, Hand(LeftHand))],
         Some((quiver_handle, arrow, &[0])),
     )?;
     if quiver_arrows(clients).await? != 0 {
@@ -641,7 +708,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
     check_step_frames(
         &mut client,
         &baseline,
-        &[arrow],
+        &[(arrow, Quiver)],
         Some((quiver_handle, arrow, &[0, ARROWS])),
     )?;
     let credited = quiver_arrows(clients).await?;
@@ -659,6 +726,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
     )?;
     for (item, expected) in [
         (shield, shield_carried),
+        (espada, shield_carried),
         (bow, weapon_hand),
         (quiver, off_hand),
         (arrow, arrows_nested),
@@ -690,7 +758,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
     )?;
     Ok((
         format!(
-            "shield-displaced;missing-quiver=SlotMismatch;quiver-wire-arrows={ARROWS};quiver-pg-arrows={reloaded};relog=verified"
+            "espada-displaced-shield-and-weapon;bow-displaced-espada;missing-quiver=SlotMismatch;quiver-wire-arrows={ARROWS};quiver-pg-arrows={reloaded};relog=verified"
         ),
         capture,
     ))
@@ -701,6 +769,72 @@ mod tests {
     use super::*;
     use oteryn_dev_client::native_session::LogoutOutcome;
     use oteryn_protocol_oteryn::{container_tree::ContainerView, item_view::ItemEntry};
+
+    #[test]
+    fn rejects_wrong_custody_even_when_the_next_frame_repairs_it() -> TestResult {
+        use Destination::{Backpack, Hand};
+        use EquipmentSlot::{LeftHand, RightHand};
+
+        let item = |id| -> TestResult<ItemEntry> {
+            Ok(ItemEntry {
+                appearance_id: 0,
+                handle: ItemHandle::new(u64::from(id)).ok_or("zero handle")?,
+                item_definition_ref: std::num::NonZeroU32::new(id).ok_or("zero definition")?,
+                count: std::num::NonZeroU32::MIN,
+                sub_type: 0,
+            })
+        };
+        let [shield, starter, espada, bow] = [
+            item(SHIELD)?,
+            item(STARTER_RIGHT_HAND)?,
+            item(ESPADA)?,
+            item(BOW)?,
+        ];
+        let before = CharacterInventory {
+            entries: vec![espada, bow],
+            equipment: vec![
+                EquippedItem {
+                    slot: LeftHand,
+                    item: shield,
+                },
+                EquippedItem {
+                    slot: RightHand,
+                    item: starter,
+                },
+            ],
+            ..Default::default()
+        };
+
+        let melee = [
+            (espada.item_definition_ref, Hand(RightHand)),
+            (shield.item_definition_ref, Backpack),
+            (starter.item_definition_ref, Backpack),
+        ];
+        let after_melee = expected_inventory(&before, &melee)?;
+        let shield_still_worn = expected_inventory(&before, &[melee[0], melee[2]])?;
+
+        let distance = [
+            (bow.item_definition_ref, Hand(RightHand)),
+            (espada.item_definition_ref, Backpack),
+        ];
+        let after_distance = expected_inventory(&after_melee, &distance)?;
+        let bow_still_carried = expected_inventory(&after_melee, &[distance[1]])?;
+
+        for (moves, wrong, repaired) in [
+            (&melee[..], shield_still_worn, after_melee),
+            (&distance[..], bow_still_carried, after_distance),
+        ] {
+            check_inventory_frame(&repaired, &repaired, moves)?;
+            assert!(
+                [&wrong, &repaired]
+                    .into_iter()
+                    .try_for_each(|frame| { check_inventory_frame(&repaired, frame, moves) })
+                    .is_err(),
+                "a repaired frame must not excuse an earlier custody error"
+            );
+        }
+        Ok(())
+    }
 
     #[test]
     #[ignore = "requires a fresh live I17c receipt capture"]
@@ -714,6 +848,7 @@ mod tests {
         let receipt: Vec<HotkeyReceipt> = serde_json::from_slice(&std::fs::read(path)?)?;
         let expected = [
             (SHIELD, Moved),
+            (ESPADA, Moved),
             (BOW, Moved),
             (ARROW, SlotMismatch),
             (QUIVER, Moved),
