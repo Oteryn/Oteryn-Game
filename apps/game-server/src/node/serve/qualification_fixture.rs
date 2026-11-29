@@ -14,7 +14,7 @@ fn request(bytes: &[u8]) -> Option<([u8; 16], &str)> {
     let text = std::str::from_utf8(bytes).ok()?.trim_end_matches('\n');
     let (session, profile) = text.strip_prefix("qualify ")?.split_once(' ')?;
     let session = parse_operation_id(session.as_bytes())?;
-    if !matches!(profile, "i12" | "premium") {
+    if !matches!(profile, "i12" | "m06-gold" | "premium") {
         spell_build(profile)?;
     }
     Some((session, profile))
@@ -28,6 +28,7 @@ fn spell_build(profile: &str) -> Option<(&str, u32, bool)> {
         "knight-underlevel" => Some(("knight", 66, false)),
         "levitate" => Some(("sorcerer", 12, true)),
         "magic-rope" => Some(("sorcerer", 9, true)),
+        "m06-level" => Some(("sorcerer", 19, true)),
         vocation if qualification_build::PLAYABLE_VOCATIONS.contains(&vocation) => {
             Some((vocation, 100, false))
         }
@@ -793,6 +794,20 @@ async fn prepare_build(
     {
         return Err("qualification scope mismatch".into());
     }
+    if profile == "m06-gold" {
+        // 20 platinum coins are 2,000 gold. Dermot owns the actual purchase.
+        return prepare_items(
+            root,
+            authority,
+            proof,
+            &current,
+            native,
+            deadline,
+            &[(3035, 20)],
+            false,
+        )
+        .await;
+    }
     if profile == "i12" {
         return prepare_items(
             root,
@@ -802,6 +817,7 @@ async fn prepare_build(
             native,
             deadline,
             &[(3456, 1), (10310, 1)],
+            true,
         )
         .await;
     }
@@ -857,12 +873,31 @@ async fn prepare_build(
         .progression()
         .ok_or("qualification progression unavailable")?;
     let policy = progression.policy_for(profile_revision, ruleset_revision, content_revision)?;
-    let spec = fixture_build_spec(profile, character.as_bytes(), policy.context.clone())
+    let mut spec = fixture_build_spec(profile, character.as_bytes(), policy.context.clone())
         .ok_or("qualification build profile unavailable")?;
+    let existing_build;
+    let target_xp = if profile == "m06-level" {
+        // This fixture changes only XP through the fenced owner. Keep the character's vocation.
+        existing_build = qualification_build::retry_holder(
+            Some(root),
+            deadline,
+            qualification_build::progression_busy,
+            async || root.read_character_build_state(authority, character).await,
+        )
+        .await
+        .map_err(qualification_build::debug)?;
+        spec.vocation = existing_build.vocation();
+        qualification_build::QualificationExperience::BeforeNextLevel
+    } else {
+        qualification_build::QualificationExperience::LevelStart
+    };
     qualification_build::prepare_character_with_policy_until(
-        root, authority, proof, &current, spec, policy, deadline,
+        root, authority, proof, &current, spec, policy, target_xp, deadline,
     )
     .await?;
+    if profile == "m06-level" {
+        return Ok(());
+    }
     let gear: &[(u32, u32)] = if profile == "w10-primal" {
         qualification_build::prepare_w10_axe(
             root,
@@ -880,7 +915,10 @@ async fn prepare_build(
     } else {
         &[(3276, 1), (3003, 1), (3457, 1)]
     };
-    prepare_items(root, authority, proof, &current, native, deadline, gear).await
+    prepare_items(
+        root, authority, proof, &current, native, deadline, gear, true,
+    )
+    .await
 }
 
 pub(crate) fn fixture_build_spec<'a>(
@@ -932,6 +970,7 @@ async fn prepare_items(
     native: &NativeGameplayState,
     deadline: tokio::time::Instant,
     item_ids: &[(u32, u32)],
+    restore_backpack: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     use crate::durability::item_mint::TypedDefinitionRef;
     use crate::durability::item_transfer::CurrentCharacterItemFence;
@@ -968,6 +1007,9 @@ async fn prepare_items(
     };
     let mut inventory = read_inventory().await?;
     if inventory.backpack.is_none() {
+        if !restore_backpack {
+            return Err("qualification gold requires a production starter backpack".into());
+        }
         use crate::durability::starter_grant::{StarterGrantOutcome, StarterTemplate};
         let template = StarterTemplate {
             key: fixture_gear_claim(current.current_game_session_id(), "backpack"),

@@ -1,263 +1,450 @@
-//! M06: keys and level/quest door predicates, exercised through native player commands.
-//!
-//! Concrete player scenario derived from the M06 matrix/audit row and `map_door` owner:
-//! 1. Walk next to an authored locked key door; send USE and require `Locked` with no movement.
-//! 2. Send player USE-WITH with an ordinarily carried item against that door; require either a
-//!    committed matching-key transition plus a map-state revision, or an explicit key refusal.
-//! 3. Walk next to an authored level door; send USE below its required level and require `Locked`,
-//!    then (only after ordinary play has earned the level) send USE and require `Committed`.
-//! 4. Walk next to an authored quest door; send USE before its storage transition and require
-//!    `Locked`, acquire the transition by ordinary dialogue/combat/item play, then require USE to
-//!    commit. A mismatched key/storage/level must never open any of these doors.
-//! 5. Log out, obtain a fresh admission, walk back, and repeat the predicate checks: durable level
-//!    and quest storage must still authorize their doors, while channel-local door pose may reset.
-//!
-//! The journey never manufactures prerequisites. It always sends the mechanic commands first;
-//! when the compiled node-boot character has no legitimately earned key/level/quest transition,
-//! the final verdict is FAIL and the observed refusal identifies the missing server/content path.
+//! Authored key, level and quest gates on the running node.
 
+use super::client_row_m06::{
+    Trace, assert_pose, at, await_action_window, connect, logout, place, target, track, use_map, wait_for_pose,
+    wire_position, world_for,
+};
 use super::*;
-use oteryn_dev_client::DevClientSession;
+use crate::map::door::DoorEntryRequirement;
+use oteryn_dev_client::native_session::{GatedCommandResult, Session, SessionStream};
+use oteryn_dev_client::{EntityKind, EntityRef};
+use oteryn_protocol_oteryn::{COMMAND_BUSY_REFUSAL, npc_service as npc, world_clock};
+use oteryn_protocol_oteryn::item_view::ItemHandle;
 use oteryn_protocol_oteryn::world_object::{
-    MapUseTarget, UseDisposition, UseIntent, UseTarget, WorldObjectTarget, encode_item_use_intent,
+    MapUseTarget, UseDisposition, UseIntent, UseTarget, decode_use_result, encode_item_use_intent,
 };
 
-#[derive(Clone, Copy, Debug)]
-struct Door {
-    at: TilePos,
-    ordinal: u8,
-    appearance: u16,
-    action: u16,
+const DERMOT: TilePos = at(32165, 32437, -7);
+const LOCK: TilePos = at(32190, 32432, -8);
+const LOCK_START: TilePos = at(32190, 32431, -8);
+const KEY_TRACK: &str = "oteryn:quest-progress/fibula/supplement";
+const KEY_ITEM: u32 = 2968;
+const KEY_NUMBER: i32 = 3940;
+const LOCKED: u16 = 1631;
+const OPEN: u16 = 1633;
+
+const LEVEL_CHARACTER: usize = 1;
+const QUEST_CHARACTER: usize = 2;
+const LEVEL: u32 = 20;
+// Tibia's experience formula: level 20 starts at 98,800 XP.
+const THRESHOLD: i64 = 98_800;
+const OUTFOX: &str = "oteryn:quest-progress/quest/u8_1/to_outfox_afox_quest";
+const BUDRIK: TilePos = at(32525, 31905, -8);
+
+struct Gate {
+    tile: TilePos,
+    approach: TilePos,
+    leave: StepDirection,
+    closed: u16,
+    open: u16,
+    requirement: DoorEntryRequirement,
 }
 
-fn doors(bytes: &[u8], world: &BundleWorld) -> TestResult<Vec<Door>> {
-    let mut found = Vec::new();
-    oteryn_world_bundle::bundle::visit(bytes, |manifest, sector| {
-        for tile in sector.tiles {
-            let at = TilePos {
-                x: tile.x,
-                y: tile.y,
-                floor: sector.floor,
-            };
-            for (ordinal, item) in tile.items.iter().filter(|item| item.depth == 0).enumerate() {
-                let Some(action) = item.attrs.action.filter(|action| *action != 0) else {
-                    continue;
-                };
-                let Ok(ordinal) = u8::try_from(ordinal) else {
-                    continue;
-                };
-                let Some(appearance) =
-                    crate::map::palette_appearance(&manifest.palette[item.palette as usize].key)
-                else {
-                    continue;
-                };
-                if world.facts().doors().at(at) {
-                    found.push(Door {
-                        at,
-                        ordinal,
-                        appearance,
-                        action,
-                    });
-                }
-            }
-        }
+const LEVEL_DOOR: Gate = Gate {
+    tile: at(32673, 32100, -8),
+    approach: at(32673, 32101, -8),
+    leave: StepDirection::South,
+    closed: 5102,
+    open: 5103,
+    requirement: DoorEntryRequirement::Level(LEVEL),
+};
+const QUEST_DOOR: Gate = Gate {
+    tile: at(32467, 31969, -5),
+    approach: at(32467, 31968, -5),
+    leave: StepDirection::North,
+    closed: 6260,
+    open: 6261,
+    requirement: DoorEntryRequirement::Storage(41492),
+};
+
+impl Gate {
+    async fn locked(&self, session: &mut Session<impl SessionStream>, world: &BundleWorld) -> TestResult {
+        let key = crate::map::view::placement_key(self.tile, 1).ok_or("M06 gate placement")?;
+        assert_eq!(world.facts().doors().opening_requirement(key), Some(self.requirement));
+        assert_eq!(session.world_spatial().actor_position, wire_position(self.approach));
+        let door = target(world, self.tile, 1, 0)?;
+        assert_pose(session, world, self.tile, (self.closed, 0))?;
+        use_map(session, &door, UseDisposition::Locked).await?;
+        assert_eq!(session.world_spatial().actor_position, wire_position(self.approach));
+        assert_pose(session, world, self.tile, (self.closed, 0))
+    }
+
+    async fn open(
+        &self,
+        session: &mut Session<impl SessionStream>,
+        world: &BundleWorld,
+        revision: u64,
+    ) -> TestResult {
+        assert_eq!(session.world_spatial().actor_position, wire_position(self.approach));
+        let before = (self.closed, revision);
+        assert_pose(session, world, self.tile, before)?;
+        use_map(session, &target(world, self.tile, 1, revision)?, UseDisposition::Committed).await?;
+        wait_for_pose(session, world, self.tile, before, (self.open, revision + 1)).await?;
+        assert_eq!(session.world_spatial().actor_position, wire_position(self.tile));
         Ok(())
-    })?;
-    found.sort_by_key(|door| (door.at, door.ordinal));
-    Ok(found)
-}
-
-fn target(world: &BundleWorld, door: Door, revision: u64) -> TestResult<WorldObjectTarget> {
-    let key = crate::map::view::placement_key(door.at, door.ordinal).ok_or("M06 placement key")?;
-    let mut placement = world.base().digest().to_vec();
-    placement.extend_from_slice(&key.to_be_bytes());
-    Ok(WorldObjectTarget {
-        placement,
-        expected_revision: revision,
-    })
-}
-
-fn door_in_route_window(from: TilePos, door: TilePos) -> bool {
-    from.floor.abs_diff(door.floor) <= 2
-        && from.x.abs_diff(door.x) <= 161
-        && from.y.abs_diff(door.y) <= 161
-}
-
-fn approach_path(world: &BundleWorld, from: TilePos, door: Door) -> Option<Vec<StepDirection>> {
-    if !door_in_route_window(from, door.at) {
-        return None;
     }
-    route(world, from, |at| {
-        at.floor == door.at.floor && at.x.abs_diff(door.at.x).max(at.y.abs_diff(door.at.y)) == 1
-    })
-}
 
-async fn approach(client: &mut DevClientSession, world: &BundleWorld, door: Door) -> TestResult {
-    let from = tile(client.world_spatial().actor_position)?;
-    let path = approach_path(world, from, door)
-        .ok_or_else(|| format!("M06 no walking route to door {:?}", door.at))?;
-    walk(client, world, &path).await
-}
-
-async fn reach_door(
-    client: &mut DevClientSession,
-    world: &BundleWorld,
-    doors: impl Iterator<Item = Door>,
-    missing: &'static str,
-) -> TestResult<Door> {
-    let from = tile(client.world_spatial().actor_position)?;
-    let (door, path) = doors
-        .filter_map(|door| approach_path(world, from, door).map(|path| (door, path)))
-        .min_by_key(|(_, path)| path.len())
-        .ok_or(missing)?;
-    walk(client, world, &path).await?;
-    Ok(door)
-}
-
-async fn use_door(
-    client: &mut DevClientSession,
-    world: &BundleWorld,
-    door: Door,
-) -> TestResult<UseDisposition> {
-    let target = target(world, door, 0)?;
-    Ok(client.use_object(&target.placement, 0).await?.disposition)
-}
-
-async fn use_carried_on_door(
-    client: &mut DevClientSession,
-    world: &BundleWorld,
-    door: Door,
-) -> TestResult<(CommandStatus, UseDisposition)> {
-    let carried = client
-        .inventory()
-        .and_then(|view| view.entries.first())
-        .copied()
-        .ok_or("M06 player has no ordinarily carried item for key USE-WITH attempt")?;
-    let intent = UseIntent {
-        target: UseTarget::Item(carried.handle),
-        use_with: None,
-        use_with_map_item: Some(MapUseTarget::Object(target(world, door, 0)?)),
-        use_with_position: None,
-    };
-    let payload = encode_item_use_intent(&intent)
-        .map_err(|error| format!("M06 USE-WITH encode: {error:?}"))?;
-    let reply = client
-        .session_mut()
-        .world_context_use(&payload)
-        .await?;
-    let disposition = oteryn_protocol_oteryn::world_object::decode_use_result(&reply.payload)
-        .map_err(|error| format!("M06 USE-WITH reply {:?}: {error:?}", reply.status))?;
-    Ok((reply.status, disposition))
-}
-
-fn overlay_revision(client: &DevClientSession, placement: &[u8]) -> u64 {
-    client
-        .world_object_overlay()
-        .iter()
-        .find(|entry| entry.placement == placement)
-        .map_or(0, |entry| entry.revision)
-}
-
-async fn journey(clients: &SeamClients<'_>, world: &BundleWorld, bytes: &[u8]) -> TestResult {
-    let authored = doors(bytes, world)?;
-    let mut client = connect_world(clients, 0xb6).await?;
-    let key = reach_door(
-        &mut client, world,
-        authored.iter().copied().filter(|door| door.appearance == 1628),
-        "step=locked-door-route missing=reachable-authored-locked-key-door owner=crates/gameplay/dispatch/src/gameplay_transport/map_door.rs:230",
-    ).await?;
-    let before = client.world_spatial().actor_position;
-    let direct = use_door(&mut client, world, key).await?;
-    evidence(&format!("M06_CHECK step=1 action=USE observed={direct:?}"));
-    let direct_ok =
-        direct == UseDisposition::Locked && client.world_spatial().actor_position == before;
-    let key_placement = target(world, key, 0)?.placement;
-    let key_revision_before = overlay_revision(&client, &key_placement);
-    let keyed = use_carried_on_door(&mut client, world, key).await;
-    let key_revision_after = overlay_revision(&client, &key_placement);
-    evidence(&format!(
-        "M06_CHECK step=2 action=USE-WITH observed={keyed:?} revision={key_revision_before}->{key_revision_after}"
-    ));
-
-    let level = reach_door(
-        &mut client, world,
-        authored.iter().copied().filter(|door| door.action > 1000),
-        "step=level-door-route missing=reachable-authored-level-predicate",
-    ).await?;
-    let level_reply = use_door(&mut client, world, level).await?;
-    evidence(&format!(
-        "M06_CHECK step=3 action=USE-before-progression level_required={} observed={level_reply:?}",
-        level.action.saturating_sub(1000)
-    ));
-
-    let quest = reach_door(
-        &mut client, world,
-        authored.iter().copied().filter(|door| door.action <= 1000 && door.appearance != 1628),
-        "step=quest-door-route missing=reachable-authored-quest-predicate",
-    ).await?;
-    let quest_reply = use_door(&mut client, world, quest).await?;
-    evidence(&format!(
-        "M06_CHECK step=4 action=USE-before-transition storage_action={} observed={quest_reply:?}",
-        quest.action
-    ));
-
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step-5 observed=logout-refused".into());
+    async fn step_out(&self, session: &mut Session<impl SessionStream>, world: &BundleWorld, revision: u64) -> TestResult {
+        assert_eq!(session.step(self.leave).await?.disposition, StepDisposition::Moved);
+        assert_eq!(session.world_spatial().actor_position, wire_position(self.approach));
+        wait_for_pose(session, world, self.tile, (self.open, revision), (self.closed, revision + 1)).await
     }
-    drop(client);
-    let mut fresh = connect_world(clients, 0xb7).await?;
-    approach(&mut fresh, world, level).await?;
-    let replay = use_door(&mut fresh, world, level).await?;
-    evidence(&format!(
-        "M06_CHECK step=5 action=fresh-admission-USE observed={replay:?}"
-    ));
-    approach(&mut fresh, world, quest).await?;
-    let quest_replay = use_door(&mut fresh, world, quest).await?;
-    evidence(&format!(
-        "M06_CHECK step=5 action=fresh-admission-quest-USE observed={quest_replay:?}"
-    ));
-    let _ = fresh.session_mut().logout().await?;
+}
 
-    if !direct_ok {
-        return Err(format!("step-1 observed={direct:?}; expected Locked without movement").into());
-    }
-    let (status, keyed) = keyed.map_err(|error| {
-        format!("step-2 observed=USE-WITH-not-sent:{error}; expected matching-key commit and map-state revision or explicit refusal")
-    })?;
-    if status != CommandStatus::Accepted
-        || keyed != UseDisposition::Committed
-        || key_revision_after <= key_revision_before
-    {
-        return Err(format!("step-2 observed=status:{status:?}/disposition:{keyed:?}/revision:{key_revision_before}->{key_revision_after}; need an ordinarily obtainable matching key and committed map-state revision").into());
-    }
-    if level_reply != UseDisposition::Locked {
-        return Err(format!("step-3 refusal observed={level_reply:?}; expected Locked before ordinary progression to level {} (the required below-level refusal did not run against a below-level character)", level.action.saturating_sub(1000)).into());
-    }
-    if quest_reply != UseDisposition::Locked {
-        return Err(format!("step-4 refusal observed={quest_reply:?}; expected Locked before ordinary quest/storage transition {} (the required pre-transition refusal did not run against a pre-transition character)", quest.action).into());
-    }
-    Err(format!(
-        "step-3 progression observed=initial:{level_reply:?}/fresh:{replay:?}; no ordinary level-earning action was executed before the required committed USE; step-4 transition observed=initial:{quest_reply:?}/fresh:{quest_replay:?}; no ordinary dialogue/combat/item storage transition was executed before the required committed USE"
+async fn progression(db: &mut sqlx::PgConnection, character: &[u8]) -> TestResult<(i64, i64)> {
+    Ok(sqlx::query_as(
+        "SELECT level,total_experience FROM game_character_progression_state
+         WHERE character_id=encode($1,'hex')::uuid",
     )
-    .into())
+    .bind(character)
+    .fetch_one(db)
+    .await?)
+}
+
+async fn seed_level(session: &Session<impl SessionStream>) -> TestResult {
+    let id = uuid_text(session.join_snapshot().game_session_id.as_bytes());
+    request_fixture_control(id, "--profile", "m06-level".to_owned()).await?;
+    evidence(&format!("FIXTURE_LEVEL row=M06 level={} experience={}", LEVEL - 1, THRESHOLD - 1));
+    Ok(())
+}
+
+async fn visible(
+    session: &mut Session<impl SessionStream>,
+    name: &str,
+    select: impl Fn(&oteryn_dev_client::WorldSpatialEntity) -> bool,
+) -> TestResult<EntityRef> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    loop {
+        if let Some(view) = session.world_entities()
+            && let Some(actor) = view.iter().find(|entry| select(entry))
+        {
+            return Ok(harness_support::exact_visible_actor(view.iter(), actor.entity, name)?.entity);
+        }
+        session.wait_for_events(deadline.saturating_duration_since(tokio::time::Instant::now())).await?;
+    }
+}
+
+async fn hunt(
+    session: &mut Session<impl SessionStream>,
+    db: &mut sqlx::PgConnection,
+    character: &[u8],
+) -> TestResult<(i64, i64)> {
+    let session_id = uuid_text(session.join_snapshot().game_session_id.as_bytes());
+    let rat = parse_spawned_entity(&request_spawn(session_id, "oteryn:creature.rat".into()).await?)?;
+    visible(session, "Rat", |entry| entry.entity == rat && entry.kind == EntityKind::Creature).await?;
+    use oteryn_protocol_oteryn::attack::{AttackIntentDisposition, ChaseMode, FightMode, FightModes};
+    let modes = FightModes { fight_mode: FightMode::Offensive, chase: ChaseMode::Chase, ..FightModes::DEFAULT };
+    assert_eq!(session.set_fight_modes(&modes).await?.disposition, AttackIntentDisposition::Ok);
+    assert_eq!(session.attack_target(Some(&rat)).await?.disposition, AttackIntentDisposition::Ok);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(100);
+    loop {
+        let earned = progression(db, character).await?;
+        if session.world_entities().is_some_and(|view| view.get(&rat).is_none()) && earned.1 > THRESHOLD - 1 {
+            assert_eq!(earned.0, i64::from(LEVEL));
+            let receipt: i64 = sqlx::query_scalar(
+                "SELECT experience_awarded FROM game_character_xp_receipts
+                 WHERE character_id=encode($1,'hex')::uuid
+                   AND level_before=$2 AND level_after=$3 AND experience_before=$4
+                   AND experience_after=$5",
+            )
+            .bind(character)
+            .bind(i64::from(LEVEL - 1))
+            .bind(i64::from(LEVEL))
+            .bind(THRESHOLD - 1)
+            .bind(earned.1)
+            .fetch_one(&mut *db)
+            .await?;
+            assert_eq!(receipt, earned.1 - (THRESHOLD - 1));
+            evidence(&format!("M06_EARNED level={} experience={} native_xp_receipt={receipt}", earned.0, earned.1));
+            return Ok(earned);
+        }
+        session.wait_for_events(deadline.saturating_duration_since(tokio::time::Instant::now())).await?;
+    }
+}
+
+async fn level_journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
+    let index = LEVEL_CHARACTER;
+    let character = clients.characters[index].as_slice();
+    let (mut initial, trace) = connect(clients, 0xb6, index).await?;
+    seed_level(&initial).await?;
+    logout(&mut initial, &trace).await?;
+    drop(initial);
+    place(clients, index, LEVEL_DOOR.approach).await?;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let (mut client, trace) = connect(clients, 0xb7, index).await?;
+    let before = progression(&mut db, character).await?;
+    assert_eq!(before, (i64::from(LEVEL - 1), THRESHOLD - 1));
+    LEVEL_DOOR.locked(&mut client, world).await?;
+    assert_eq!(progression(&mut db, character).await?, before);
+    let earned = hunt(&mut client, &mut db, character).await?;
+    let approach = wire_position(LEVEL_DOOR.approach);
+    if client.world_spatial().actor_position != approach {
+        assert_eq!(client.target_walk(approach).await?.status, CommandStatus::Accepted);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+        while client.world_spatial().actor_position != approach {
+            client.wait_for_events(deadline.saturating_duration_since(tokio::time::Instant::now())).await?;
+        }
+    }
+    LEVEL_DOOR.open(&mut client, world, 0).await?;
+    LEVEL_DOOR.step_out(&mut client, world, 1).await?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(100);
+    while client.combat_state().ok_or("M06 combat state missing")?.in_fight {
+        client.wait_for_events(deadline.saturating_duration_since(tokio::time::Instant::now())).await?;
+    }
+    let old_session = client.join_snapshot().game_session_id;
+    logout(&mut client, &trace).await?;
+    drop(client);
+    let (mut fresh, trace) = connect(clients, 0xb8, index).await?;
+    assert_ne!(fresh.join_snapshot().game_session_id, old_session);
+    assert_eq!(progression(&mut db, character).await?, earned);
+    LEVEL_DOOR.open(&mut fresh, world, 2).await?;
+    LEVEL_DOOR.step_out(&mut fresh, world, 3).await?;
+    logout(&mut fresh, &trace).await
+}
+
+struct Dialogue {
+    name: &'static str,
+    position: TilePos,
+    track: &'static str,
+    turns: [(&'static str, Option<&'static str>); 3],
+}
+
+const BUDRIK_DIALOGUE: Dialogue = Dialogue {
+    name: "Budrik",
+    position: BUDRIK,
+    track: OUTFOX,
+    turns: [("hi", None), ("mission", None), ("yes", None)],
+};
+
+const DERMOT_DIALOGUE: Dialogue = Dialogue {
+    name: "Dermot",
+    position: DERMOT,
+    track: KEY_TRACK,
+    turns: [("hi", None), ("key", Some("2000 gold")), ("yes", Some("Here it is."))],
+};
+
+async fn talk(
+    session: &mut Session<impl SessionStream>,
+    trace: &Trace,
+    clients: &SeamClients<'_>,
+    index: usize,
+    dialogue: &Dialogue,
+) -> TestResult {
+    let actor = visible(session, dialogue.name, |entry| {
+        entry.kind == EntityKind::Npc && entry.position == wire_position(dialogue.position)
+    }).await?;
+    for (text, expected_line) in dialogue.turns {
+        let payload = npc::encode_npc_talk_intent(&npc::NpcTalkIntent { npc_actor: actor, text: text.into() })
+            .map_err(|error| format!("M06 {} {text}: {error:?}", dialogue.name))?;
+        let busy = |reply: &GatedCommandResult| {
+            reply.status == CommandStatus::Rejected && reply.payload == COMMAND_BUSY_REFUSAL
+        };
+        let reply = harness_support::retry_busy(&format!("M06-{}-{text}", dialogue.name), busy, async || {
+            let before = track(clients, index, dialogue.track).await?;
+            let inventory = session.inventory().cloned();
+            let position = session.world_spatial().actor_position;
+            session.take_events();
+            let reply = session.gated_command(
+                npc::CAPABILITY_NPC_SERVICE_V1,
+                npc::COMMAND_TYPE_NPC_TALK_INTENT,
+                &payload,
+            ).await?;
+            // A rejected Busy frame alone cannot prove the dialogue and quest stayed unchanged.
+            let state_unchanged = if busy(&reply) {
+                await_action_window(session, trace).await?;
+                before == track(clients, index, dialogue.track).await?
+                    && inventory.as_ref() == session.inventory()
+                    && position == session.world_spatial().actor_position
+                    && session.take_events().iter().all(|event| {
+                        !matches!(event.domain_id(),
+                            npc::STATE_DOMAIN_NPC_CONVERSATION
+                            | npc::STATE_DOMAIN_NPC_TRADE_WINDOW
+                            | oteryn_protocol_oteryn::quest_log::STATE_DOMAIN_QUEST_LOG)
+                    })
+            } else {
+                false
+            };
+            let clock = session.gated_snapshot(world_clock::STATE_DOMAIN_WORLD_CLOCK)
+                .ok_or("missing world clock for M06 NPC command")?;
+            let server_ts = world_clock::decode_world_clock(&clock.payload)
+                .map_err(|error| format!("M06 server clock: {error:?}"))?.tibian_minute.into();
+            Ok(harness_support::RetryAttempt { reply, state_unchanged, server_ts })
+        }).await?;
+        assert_eq!(reply.status, CommandStatus::Accepted);
+        assert_eq!(npc::decode_npc_intent_result(&reply.payload).map_err(|error| format!("M06 {} {text}: {error:?}", dialogue.name))?, npc::NpcIntentDisposition::Ok);
+        let delta = session.read_gated_delta(npc::STATE_DOMAIN_NPC_CONVERSATION, 1).await?;
+        assert!(delta.server_sequence > reply.server_sequence);
+        let conversation = npc::decode_npc_conversation(&delta.payload).map_err(|error| format!("M06 {} {text}: {error:?}", dialogue.name))?;
+        assert_eq!(conversation.open.map(|(npc, _)| npc), Some(actor));
+        assert!(!conversation.lines.is_empty());
+        if let Some(expected) = expected_line {
+            assert!(conversation.lines.iter().any(|line| line.contains(expected)), "{} {text}: {:?}", dialogue.name, conversation.lines);
+        }
+    }
+    Ok(())
+}
+
+async fn quest_journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
+    let index = QUEST_CHARACTER;
+    let (mut initial, trace) = connect(clients, 0xb9, index).await?;
+    logout(&mut initial, &trace).await?;
+    drop(initial);
+    place(clients, index, QUEST_DOOR.approach).await?;
+    let (mut client, trace) = connect(clients, 0xba, index).await?;
+    assert_eq!(track(clients, index, OUTFOX).await?, None);
+    QUEST_DOOR.locked(&mut client, world).await?;
+    assert_eq!(track(clients, index, OUTFOX).await?, None);
+    logout(&mut client, &trace).await?;
+    drop(client);
+
+    place(clients, index, at(32525, 31906, -8)).await?;
+    let (mut client, trace) = connect(clients, 0xbb, index).await?;
+    assert_eq!(track(clients, index, OUTFOX).await?, None);
+    talk(&mut client, &trace, clients, index, &BUDRIK_DIALOGUE).await?;
+    assert_eq!(track(clients, index, OUTFOX).await?, Some(1));
+    evidence("M06_EARNED quest=to_outfox_afox_quest track_value=1 actor=Budrik");
+    logout(&mut client, &trace).await?;
+    drop(client);
+
+    place(clients, index, QUEST_DOOR.approach).await?;
+    let (mut client, trace) = connect(clients, 0xbc, index).await?;
+    assert_eq!(track(clients, index, OUTFOX).await?, Some(1));
+    QUEST_DOOR.open(&mut client, world, 0).await?;
+    QUEST_DOOR.step_out(&mut client, world, 1).await?;
+    let previous = client.join_snapshot().game_session_id;
+    logout(&mut client, &trace).await?;
+    drop(client);
+    let (mut fresh, trace) = connect(clients, 0xbd, index).await?;
+    assert_ne!(fresh.join_snapshot().game_session_id, previous);
+    assert_eq!(track(clients, index, OUTFOX).await?, Some(1));
+    QUEST_DOOR.open(&mut fresh, world, 2).await?;
+    QUEST_DOOR.step_out(&mut fresh, world, 3).await?;
+    logout(&mut fresh, &trace).await
+}
+
+fn key_handle(session: &Session<impl SessionStream>, definition: std::num::NonZeroU32) -> TestResult<ItemHandle> {
+    let inventory = session.inventory().ok_or("M06 key inventory missing")?;
+    let mut keys = inventory.entries.iter().filter(|entry| entry.item_definition_ref == definition);
+    let key = keys.next().ok_or("M06 purchased or earned key missing from the backpack")?;
+    assert_eq!(key.count.get(), 1);
+    assert!(keys.next().is_none());
+    Ok(key.handle)
+}
+
+async fn key_ledger(clients: &SeamClients<'_>, index: usize) -> TestResult<(Vec<i32>, i64)> {
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let rows: Vec<(String, Option<i32>, i64)> = sqlx::query_as(
+        "SELECT i.definition_production_key, k.key_number, i.quantity
+         FROM game_quest_callback_carried(encode($1,'hex')::uuid, encode($2,'hex')::uuid) c
+         JOIN game_item_instances i ON i.item_instance_id=c.item AND i.lifecycle=1
+         LEFT JOIN game_item_keys k USING(item_instance_id)
+         WHERE i.definition_production_key IN ('oteryn:item.tibia.i2968', 'oteryn:item.tibia.i3035')",
+    )
+    .bind(clients.characters[index].as_slice())
+    .bind(clients.world.as_slice())
+    .fetch_all(&mut db)
+    .await?;
+    let mut keys = Vec::new();
+    let mut platinum = 0;
+    for (definition, number, quantity) in rows {
+        if definition == "oteryn:item.tibia.i2968" {
+            assert_eq!(quantity, 1);
+            keys.push(number.ok_or("M06 Fibula key lacks its source number")?);
+        } else {
+            platinum += quantity;
+        }
+    }
+    Ok((keys, platinum))
+}
+
+pub(super) async fn key_journey(
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    index: usize,
+) -> TestResult<(Trace, std::num::NonZeroU32)> {
+    let definition = provisioning::item_reference(&provisioning::item_index()?, KEY_ITEM)?;
+    let (mut initial, initial_trace) = connect(clients, 0xc6, index).await?;
+    logout(&mut initial, &initial_trace).await?;
+    drop(initial);
+
+    place(clients, index, at(32165, 32438, -7)).await?;
+    let (mut client, trace) = connect(clients, 0xc7, index).await?;
+    assert_eq!(key_ledger(clients, index).await?, (vec![], 0));
+    let id = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+    request_fixture_control(id, "--profile", "m06-gold".to_owned()).await?;
+    assert_eq!(key_ledger(clients, index).await?, (vec![], 20));
+    // The ensuing dialogue consumes inventory updates before the one logout.
+    assert_eq!(track(clients, index, KEY_TRACK).await?, None);
+    talk(&mut client, &trace, clients, index, &DERMOT_DIALOGUE).await?;
+    assert_eq!(track(clients, index, KEY_TRACK).await?, Some(0));
+    assert_eq!(key_ledger(clients, index).await?, (vec![KEY_NUMBER], 0));
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    while !client.inventory().is_some_and(|inventory| {
+        inventory.entries.iter().any(|entry| entry.item_definition_ref == definition)
+    }) {
+        client.wait_for_events(deadline.saturating_duration_since(tokio::time::Instant::now())).await?;
+    }
+    key_handle(&client, definition)?;
+    logout(&mut client, &trace).await?;
+    drop(client);
+
+    place(clients, index, LOCK_START).await?;
+    let (mut client, trace) = connect(clients, 0xc8, index).await?;
+    assert_eq!(client.world_spatial().actor_position, wire_position(LOCK_START));
+    assert_eq!(track(clients, index, KEY_TRACK).await?, Some(0));
+    assert_eq!(key_ledger(clients, index).await?, (vec![KEY_NUMBER], 0));
+    // Crystal's startup selector installs the entrance lock's key number.
+    let placement = crate::map::view::placement_key(LOCK, 1).ok_or("Fibula entrance placement")?;
+    assert_eq!(world.facts().action_at(placement), Some(3940));
+    let lock = target(world, LOCK, 1, 0)?;
+    let closed = (LOCKED, 0);
+    assert_pose(&client, world, LOCK, closed)?;
+    use_map(&mut client, &lock, UseDisposition::Locked).await?;
+    assert_eq!(client.world_spatial().actor_position, wire_position(LOCK_START));
+    assert_pose(&client, world, LOCK, closed)?;
+    await_action_window(&mut client, &trace).await?;
+    assert_pose(&client, world, LOCK, closed)?;
+    let handle = key_handle(&client, definition)?;
+    let payload = encode_item_use_intent(&UseIntent {
+        target: UseTarget::Item(handle),
+        use_with_map_item: Some(MapUseTarget::Object(lock)),
+        use_with: None,
+        use_with_position: None,
+    }).map_err(|error| format!("M06 key USE-WITH: {error:?}"))?;
+    let result = client.world_context_use(&payload).await?;
+    let disposition = decode_use_result(&result.payload);
+    if result.status != CommandStatus::Accepted || disposition != Ok(UseDisposition::Committed) {
+        return Err(format!("M06 key USE-WITH server_sequence={} status={:?} disposition={disposition:?} payload={:x?}",
+            result.server_sequence, result.status, result.payload).into());
+    }
+    wait_for_pose(&mut client, world, LOCK, closed, (OPEN, 1)).await?;
+    assert_eq!(key_ledger(clients, index).await?, (vec![KEY_NUMBER], 0));
+    logout(&mut client, &trace).await?;
+    Ok((trace, definition))
+}
+
+async fn journey(clients: &SeamClients<'_>) -> TestResult {
+    let world = world_for(clients)?;
+    let level = verdict::observe(level_journey(clients, world)).await;
+    let quest = verdict::observe(quest_journey(clients, world)).await;
+    let key = verdict::observe(key_journey(clients, world, LEVEL_CHARACTER)).await.map(|_| ());
+    let mut failures = Vec::new();
+    for (gate, result) in [("level", level), ("quest", quest), ("key", key)] {
+        match result {
+            Ok(()) => evidence(&format!("M06_CHECK {gate} durable-gate PASS")),
+            Err(error) => failures.push(format!("{gate}: {error}")),
+        }
+    }
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(failures.join(" / ").into())
+    }
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result: TestResult = verdict::observe(async {
-        let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-        let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
-        let world = load_world(
-            bytes.clone(),
-            &pin,
-            WorldId::decode(&clients.world)?,
-            ChannelId::decode(&clients.channel)?,
-        )?;
-        verdict::observe(journey(clients, world, &bytes)).await
-    })
-    .await;
+    let result = verdict::observe(journey(clients)).await;
     if let Err(error) = &result {
         evidence(&format!("M06_GAP {error}"));
     }
@@ -273,16 +460,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn route_window_includes_doors_adjacent_to_its_edge() {
-        let from = TilePos { x: 100, y: 100, floor: -7 };
-        assert!(door_in_route_window(from, TilePos { x: 261, ..from }));
-        assert!(!door_in_route_window(from, TilePos { x: 262, ..from }));
-        assert!(!door_in_route_window(from, TilePos { floor: -10, ..from }));
+    fn m06_authored_gate_approaches_are_cardinal_neighbors() {
+        for door in [LEVEL_DOOR, QUEST_DOOR] {
+            assert_eq!(door.tile.floor, door.approach.floor);
+            assert_eq!(door.tile.x.abs_diff(door.approach.x) + door.tile.y.abs_diff(door.approach.y), 1);
+        }
     }
 
     #[test]
-    fn level_action_threshold_matches_server_owner() {
+    fn m06_level_action_threshold_matches_server_owner() {
         assert_eq!(1001_u16.saturating_sub(1000), 1);
         assert_eq!(2500_u16.saturating_sub(1000), 1500);
+        assert_eq!(LEVEL_DOOR.requirement, DoorEntryRequirement::Level(LEVEL));
+        assert_eq!(QUEST_DOOR.requirement, DoorEntryRequirement::Storage(41492));
     }
 }

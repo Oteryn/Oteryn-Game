@@ -1,160 +1,288 @@
-//! M06 live key USE-WITH. Bundle door poses are published in WORLD_MAP_VIEW.
+//! M06's real key acquisition and byte-for-byte node replay.
 
 use super::*;
+use oteryn_dev_client::native_session::{Admission, Session, SessionStream};
 use oteryn_protocol_oteryn::world_map::{MapOrigin, WorldMapViewSnapshot};
-use oteryn_protocol_oteryn::world_object::{
-    MapUseTarget, UseDisposition, UseIntent, UseTarget, WorldObjectTarget, encode_item_use_intent,
-};
+use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 use oteryn_protocol_oteryn::world_spatial::ActorPosition;
+use std::io;
+use std::pin::Pin;
+use std::sync::{Mutex, MutexGuard};
+use std::task::{Context, Poll};
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
-const LOCKED_APPEARANCE: u16 = 1628;
-const OPEN_APPEARANCE: u16 = 1629;
+const ACTOR: usize = 1;
 
-#[derive(Clone, Copy)]
-struct Door {
+pub(super) const fn at(x: u16, y: u16, floor: i8) -> TilePos {
+    TilePos { x, y, floor }
+}
+
+pub(super) fn world_for(clients: &SeamClients<'_>) -> TestResult<&'static BundleWorld> {
+    load_world(
+        std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?,
+        &serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?,
+        WorldId::decode(&clients.world)?,
+        ChannelId::decode(&clients.channel)?,
+    )
+}
+
+pub(super) fn target(
+    world: &BundleWorld,
     at: TilePos,
     ordinal: u8,
-}
-
-fn key_doors(bytes: &[u8], world: &BundleWorld) -> TestResult<Vec<Door>> {
-    let mut found = Vec::new();
-    oteryn_world_bundle::bundle::visit(bytes, |manifest, sector| {
-        for tile in sector.tiles {
-            let at = TilePos {
-                x: tile.x,
-                y: tile.y,
-                floor: sector.floor,
-            };
-            for (ordinal, item) in tile.items.iter().filter(|item| item.depth == 0).enumerate() {
-                let appearance =
-                    crate::map::palette_appearance(&manifest.palette[item.palette as usize].key);
-                if appearance == Some(LOCKED_APPEARANCE) && world.facts().doors().at(at) {
-                    found.push(Door {
-                        at,
-                        ordinal: u8::try_from(ordinal).map_err(|_| {
-                            oteryn_world_bundle::Error::Limit("M06 client ordinal".into())
-                        })?,
-                    });
-                }
-            }
-        }
-        Ok(())
-    })?;
-    Ok(found)
-}
-
-fn target(world: &BundleWorld, door: Door) -> TestResult<WorldObjectTarget> {
-    let key =
-        crate::map::view::placement_key(door.at, door.ordinal).ok_or("M06 client placement key")?;
-    let mut placement = world.base().digest().to_vec();
-    placement.extend_from_slice(&key.to_be_bytes());
+    revision: u64,
+) -> TestResult<WorldObjectTarget> {
+    let key = crate::map::view::placement_key(at, ordinal).ok_or("M06 placement key")?;
     Ok(WorldObjectTarget {
-        placement,
-        expected_revision: 0,
+        placement: [world.base().digest().as_slice(), &key.to_be_bytes()].concat(),
+        expected_revision: revision,
     })
 }
 
-fn door_pose(map: &WorldMapViewSnapshot, door: Door) -> TestResult<(u16, u64)> {
-    let position = ActorPosition {
-        x: i32::from(door.at.x),
-        y: i32::from(door.at.y),
-        floor: -i16::from(door.at.floor),
-    };
+pub(super) fn wire_position(at: TilePos) -> ActorPosition {
+    ActorPosition {
+        x: i32::from(at.x),
+        y: i32::from(at.y),
+        floor: -i16::from(at.floor),
+    }
+}
+
+fn pose(map: &WorldMapViewSnapshot, at: TilePos, ordinal: u8) -> TestResult<(u16, u64)> {
     map.tiles
         .iter()
-        .find(|tile| tile.position == position)
+        .find(|tile| tile.position == wire_position(at))
         .and_then(|tile| {
             tile.items.iter().find_map(|item| match item.origin {
-                MapOrigin::BaseOrdinal {
-                    ordinal,
-                    object_revision,
-                } if ordinal == door.ordinal => Some((item.appearance_id, object_revision)),
+                MapOrigin::BaseOrdinal { ordinal: index, object_revision } if index == ordinal => {
+                    Some((item.appearance_id, object_revision))
+                }
                 _ => None,
             })
         })
-        .ok_or_else(|| "M06 missing authored door in live map".into())
+        .ok_or_else(|| format!("M06 missing authored map placement {at:?}/{ordinal}").into())
 }
 
-async fn journey(clients: &SeamClients<'_>) -> TestResult {
-    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
-    let world = load_world(
-        bytes.clone(),
-        &pin,
-        WorldId::decode(&clients.world)?,
-        ChannelId::decode(&clients.channel)?,
-    )?;
-    let mut client = connect_world(clients, 0xc6).await?;
-    let from = tile(client.world_spatial().actor_position)?;
-    let (door, path) = key_doors(&bytes, world)?
-        .into_iter()
-        .find_map(|door| {
-            route(world, from, |at| {
-                at.floor == door.at.floor
-                    && at.x.abs_diff(door.at.x).max(at.y.abs_diff(door.at.y)) == 1
-            })
-            .map(|path| (door, path))
-        })
-        .ok_or("M06 client has no reachable authored key door")?;
-    walk(&mut client, world, &path).await?;
-    let before = client
-        .session_mut()
-        .world_map_snapshot()
-        .ok_or("M06 missing live map")?;
-    assert_eq!(before.header.bundle_digest, world.base().digest());
-    assert_eq!(door_pose(&before, door)?, (LOCKED_APPEARANCE, 0));
-    let _ = client.take_events();
-    let carried = client
-        .inventory()
-        .and_then(|inventory| inventory.entries.first())
-        .copied()
-        .ok_or("M06 client has no carried key candidate")?;
-    let intent = UseIntent {
-        target: UseTarget::Item(carried.handle),
-        use_with: None,
-        use_with_map_item: Some(MapUseTarget::Object(target(world, door)?)),
-        use_with_position: None,
-    };
-    let payload = encode_item_use_intent(&intent).map_err(|error| format!("{error:?}"))?;
-    let result = client.session_mut().world_context_use(&payload).await?;
-    let disposition = oteryn_protocol_oteryn::world_object::decode_use_result(&result.payload)
-        .map_err(|error| format!("{error:?}"))?;
-    if result.status != CommandStatus::Accepted || disposition != UseDisposition::Committed {
-        return Err(format!(
-            "M06 client key action observed={:?}/{disposition:?}; expected Accepted/Committed",
-            result.status
-        )
-        .into());
-    }
-    // The key-door registry's 1628/1629/1630 triple supplies the open pose.
-    // Observe the bound placement through the live Session's map reducer.
-    let session = client.session_mut();
-    tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        loop {
-            let map = session.world_map_snapshot().ok_or("M06 lost live map")?;
-            assert_eq!(map.header.bundle_digest, world.base().digest());
-            let pose = door_pose(&map, door)?;
-            if pose != (LOCKED_APPEARANCE, 0) {
-                assert_eq!(pose, (OPEN_APPEARANCE, 1));
-                return Ok::<_, Box<dyn std::error::Error>>(());
-            }
-            session
-                .wait_for_events(std::time::Duration::from_secs(5))
-                .await?;
-        }
-    })
-    .await??;
+pub(super) fn assert_pose(
+    session: &Session<impl SessionStream>,
+    world: &BundleWorld,
+    at: TilePos,
+    expected: (u16, u64),
+) -> TestResult {
+    let map = session.world_map_snapshot().ok_or("M06 missing map")?;
+    assert_eq!(map.header.bundle_digest, world.base().digest());
+    assert_eq!(pose(&map, at, 1)?, expected);
     Ok(())
 }
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    let result = verdict::observe(journey(clients)).await;
-    evidence(&format!(
-        "e2e_all scenario=M06.client status={}{}",
-        if result.is_ok() { "PASS" } else { "FAIL" },
+pub(super) async fn wait_for_pose(
+    session: &mut Session<impl SessionStream>,
+    world: &BundleWorld,
+    at: TilePos,
+    before: (u16, u64),
+    after: (u16, u64),
+) -> TestResult {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(12);
+    loop {
+        let map = session.world_map_snapshot().ok_or("M06 missing map")?;
+        if pose(&map, at, 1)? != before {
+            return assert_pose(session, world, at, after);
+        }
+        session.wait_for_events(deadline.saturating_duration_since(tokio::time::Instant::now())).await?;
+    }
+}
+
+pub(super) async fn use_map(
+    session: &mut Session<impl SessionStream>,
+    target: &WorldObjectTarget,
+    expected: UseDisposition,
+) -> TestResult {
+    let reply = session.use_object(&target.placement, target.expected_revision).await?;
+    assert_eq!(reply.status, CommandStatus::Accepted);
+    assert_eq!(reply.disposition, expected);
+    Ok(())
+}
+
+pub(super) async fn place(clients: &SeamClients<'_>, index: usize, at: TilePos) -> TestResult {
+    wait_character_released(clients, index).await?;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let position = wire_position(at);
+    let updated = sqlx::query(
+        "UPDATE game_character_last_positions
+         SET tile_x=$1, tile_y=$2, tile_floor=$3, write_sequence=write_sequence+1
+         WHERE character_id=encode($4,'hex')::uuid AND world_id=encode($5,'hex')::uuid",
+    )
+    .bind(position.x)
+    .bind(position.y)
+    .bind(position.floor)
+    .bind(clients.characters[index].as_slice())
+    .bind(clients.world.as_slice())
+    .execute(&mut db)
+    .await?;
+    assert_eq!(updated.rows_affected(), 1);
+    evidence(&format!("FIXTURE_PLACEMENT row=M06 fixture={index} tile={at:?}"));
+    Ok(())
+}
+
+pub(super) async fn track(
+    clients: &SeamClients<'_>,
+    index: usize,
+    key: &str,
+) -> TestResult<Option<i64>> {
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    Ok(sqlx::query_scalar(
+        "SELECT t.value FROM game_character_quest_tracks t JOIN game_character_roots r USING(character_id)
+         WHERE r.character_id=encode($1,'hex')::uuid AND r.world_id=encode($2,'hex')::uuid
+           AND t.track_key=$3",
+    )
+    .bind(clients.characters[index].as_slice())
+    .bind(clients.world.as_slice())
+    .bind(key)
+    .fetch_optional(&mut db)
+    .await?)
+}
+
+#[derive(Default, Clone)]
+pub(super) struct Trace(Arc<Mutex<Vec<u8>>>);
+
+impl Trace {
+    fn lock(&self) -> io::Result<MutexGuard<'_, Vec<u8>>> {
+        self.0.lock().map_err(|_| io::Error::other("M06 trace lock poisoned"))
+    }
+}
+
+struct Recorded<S> {
+    stream: S,
+    trace: Trace,
+}
+
+impl<S: AsyncRead + Unpin> AsyncRead for Recorded<S> {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        let start = buf.filled().len();
+        let result = Pin::new(&mut self.stream).poll_read(cx, buf);
+        if matches!(result, Poll::Ready(Ok(()))) {
+            self.trace.lock()?.extend_from_slice(&buf.filled()[start..]);
+        }
         result
-            .err()
-            .map(|error| format!(" evidence={}", error.to_string().replace(' ', "-")))
-            .unwrap_or_default()
-    ));
+    }
+}
+
+impl<S: AsyncWrite + Unpin> AsyncWrite for Recorded<S> {
+    fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
+        Pin::new(&mut self.stream).poll_write(cx, buf)
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.stream).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.stream).poll_shutdown(cx)
+    }
+}
+
+pub(super) async fn connect(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    index: usize,
+) -> TestResult<(Session<impl SessionStream>, Trace)> {
+    wait_character_released(clients, index).await?;
+    let generation = platform_generation(clients.descriptor, &clients.accounts[index]).await?;
+    let (nonce, attempt) = fresh_grant_material(tag)?;
+    let grant = sign_grant(
+        &Grant {
+            signing: clients.signing, key_id: clients.key_id,
+            account_id: &clients.accounts[index], character_id: clients.characters[index],
+            world_id: clients.world, channel_id: clients.channel,
+            security_generation: generation, scope_generation: clients.scope_generation,
+            nonce, attempt,
+        },
+        now_seconds()?,
+    );
+    let deadline = Duration::from_secs(20);
+    let connector = connector(clients.certificate, &EXACT)?;
+    let stream = tokio::time::timeout(deadline, async {
+        let tcp = TcpStream::connect(clients.address).await?;
+        Ok::<_, Box<dyn std::error::Error>>(connector.connect(ServerName::try_from("localhost")?, tcp).await?)
+    }).await??;
+    assert_eq!(stream.get_ref().1.alpn_protocol(), Some(oteryn_protocol_oteryn::ALPN_OTERYN_GAME_V1.as_bytes()));
+    let trace = Trace::default();
+    let session = Session::admit(
+        Recorded { stream, trace: trace.clone() },
+        Admission {
+            appearance_items: None,
+            schema_revision: 1,
+            character_id: CharacterId::decode(&clients.characters[index])?,
+            admission_material: grant.as_bytes(),
+            client_build_id: "oteryn-dev-client/m06",
+            supported_capabilities: oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES,
+            deadline,
+        },
+    ).await?;
+    verdict::Harness::global().progress("M06 admission");
+    Ok((session, trace))
+}
+
+pub(super) async fn logout(session: &mut Session<impl SessionStream>, trace: &Trace) -> TestResult {
+    let command = session.next_command_id();
+    let start = trace.lock()?.len();
+    let outcome = session.logout().await?;
+    assert_eq!(outcome.result, Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted));
+    // The expected tail has no late inventory, container, or quest publications.
+    let frames = trace.lock()?[start..].to_vec();
+    let mut tail = frames.as_slice();
+    harness_support::drain_through_logout(&mut tail, command, &[]).await?;
+    assert!(tail.is_empty(), "M06 has bytes beyond the logout reply");
+    Ok(())
+}
+
+// WORLDINT0-RL-02 starts a 200 ms action window even when USE is refused.
+// Observe a server probe across that window before sending the distinct USE-WITH.
+pub(super) async fn await_action_window(
+    session: &mut Session<impl SessionStream>,
+    trace: &Trace,
+) -> TestResult {
+    let start = trace.lock()?.len();
+    let ready = tokio::time::Instant::now() + Duration::from_millis(200);
+    let deadline = ready + Duration::from_secs(12);
+    loop {
+        if tokio::time::Instant::now() >= deadline {
+            return Err("M06 action window had no server liveness probe".into());
+        }
+        session.service_liveness(Duration::from_millis(250)).await?;
+        let frames = trace.lock()?[start..].to_vec();
+        let mut tail = frames.as_slice();
+        while !tail.is_empty() {
+            let frame = oteryn_dev_client::native_session::read_frame(&mut tail).await?;
+            let envelope = oteryn_protocol_oteryn::decode_wire_envelope(&frame)?;
+            if envelope.message_type() == MessageType::LivenessProbe
+                && tokio::time::Instant::now() >= ready
+            {
+                return Ok(());
+            }
+        }
+    }
+}
+
+async fn capture(clients: &SeamClients<'_>) -> TestResult<String> {
+    use sha2::{Digest as _, Sha256};
+    let dir = required("E2E_ALL_CAPTURE_DIR")?;
+    let run = required("NODE_BOOT_CAPTURE_RUN")?;
+    let world = world_for(clients)?;
+    let (trace, key) = super::full_row_m06::key_journey(clients, world, ACTOR).await?;
+    let bytes = trace.lock()?.clone();
+    std::fs::write(Path::new(&dir).join("m06-wire.bin"), &bytes)?;
+    std::fs::write(Path::new(&dir).join("m06-run.txt"), &run)?;
+    let hash: String = Sha256::digest(&bytes).iter().map(|byte| format!("{byte:02x}")).collect();
+    Ok(format!("run={run} wire_sha256={hash} key_definition_ref={key}"))
+}
+
+pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+    match verdict::observe(capture(clients)).await {
+        Ok(binding) => evidence(&format!("e2e_capture scenario=M06.client status=CAPTURED {binding}")),
+        Err(error) => evidence(&format!("e2e_all scenario=M06.client status=FAIL evidence={error}")),
+    }
 }

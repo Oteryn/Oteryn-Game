@@ -51,6 +51,7 @@ replay_m06() {
     local selected shard
     selected="$(python3 "$ROOT/tools/qualification/e2e_all/select_replays.py" --m06-selected)" || return 1
     [[ "$selected" == 1 ]] || return 0
+    python3 "$ROOT/tools/qualification/e2e_all/select_replays.py" --verify-m06-node "$RUN/node.log" || return 1
     if [[ -z "${OTERYN_TEST_POSTGRES_ADMIN_URL:-}" ]]; then
         printf 'M06.client requires routed PostgreSQL for both live dispatch replays\n' >&2
         return 1

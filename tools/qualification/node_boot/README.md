@@ -16,6 +16,13 @@ disposable baseline pass. Then it runs the World qualification with
 Regions `(126,125)` and `(126,126)` cover Thais and its outskirts, and
 `(127,127)` retains the default start for ordinary home respawns.
 
+For M06, set `NODE_BOOT_WORLD_PROFILE=m06` and run the row batches
+`OTERYN_E2E_ROW_BATCH=82:1` (full journey) and `133:1` (client replay).
+The profile includes Fibula, Budrik, the Mining Helmet door and the Desert
+Dungeon level door, together with the default home region. The M06 replay
+checks the run's Game commit, capture marker, compiled bundle pin and the
+wire SHA-256 emitted by the live row.
+
 For quest walk-in qualification that needs the other regions, set
 `NODE_BOOT_WORLD_PROFILE=quests` and select the relevant scenarios with the
 existing row or group selectors. The default `town` profile serves the ordinary
@@ -39,7 +46,7 @@ admission. The `quests` profile adds the following regions.
 | `(132,125)` | Isle of Ada landing and death binding |
 | `(133,123)`, `(133,124)`, `(128,126)` | Rotten Blood Blood Vestibule walk-in (landing `(34101,31679,-13)` is in `(133,123)`) |
 
-Both profiles use the production compiler's `compile-regions` equivalence
+All profiles use the production compiler's `compile-regions` equivalence
 proof and pass the generated qualification digest to the shipped `serve`
 command's `[world_bundle]` loader. First entry starts at Thais temple
 `(32369, 32238, -7)`. Each pass creates and cleans up its own preproduction

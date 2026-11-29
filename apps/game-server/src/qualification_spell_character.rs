@@ -19,8 +19,9 @@ use crate::durability::character_progression::{
 use crate::durability::character_revision_sequencer::CharacterRevisionSequencer;
 use crate::durability::runtime_scope_assignment::NodeIncarnationProof;
 use crate::foundation::{AuthenticatedTransportRefV1, GameSessionAuthoritySnapshot};
+use oteryn_simulation_determinism::ExactI64;
 #[cfg(test)]
-use oteryn_simulation_determinism::{ExactI64, RoundingMode};
+use oteryn_simulation_determinism::RoundingMode;
 
 pub(super) type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -192,11 +193,42 @@ pub(crate) async fn prepare_character_with_policy<const N: usize>(
         current,
         spec,
         policy,
+        QualificationExperience::LevelStart,
         tokio::time::Instant::now() + std::time::Duration::from_secs(15),
     )
     .await
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum QualificationExperience {
+    LevelStart,
+    BeforeNextLevel,
+}
+
+impl QualificationExperience {
+    fn target<const N: usize>(
+        self,
+        level: u32,
+        policy: &FiniteProgressionPolicy<String, N>,
+    ) -> TestResult<ExactI64> {
+        let threshold_level = match self {
+            Self::LevelStart => level,
+            Self::BeforeNextLevel => level + 1,
+        };
+        let threshold = policy
+            .thresholds
+            .iter()
+            .find(|threshold| threshold.level == threshold_level)
+            .ok_or("qualification level absent from the served progression policy")?;
+        let xp = threshold.minimum_experience.get();
+        Ok(ExactI64::new(match self {
+            Self::LevelStart => xp,
+            Self::BeforeNextLevel => xp - 1,
+        }))
+    }
+}
+
+#[allow(clippy::too_many_arguments)] // The target and deadline belong to the qualification caller.
 pub(super) async fn prepare_character_with_policy_until<const N: usize>(
     root: &DurabilityRoot,
     authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -204,6 +236,7 @@ pub(super) async fn prepare_character_with_policy_until<const N: usize>(
     current: &GameSessionAuthoritySnapshot<AuthenticatedTransportRefV1>,
     spec: QualificationBuildSpec<'_>,
     policy: FiniteProgressionPolicy<String, N>,
+    target_xp: QualificationExperience,
     deadline: tokio::time::Instant,
 ) -> TestResult {
     if !PLAYABLE_VOCATIONS.contains(&spec.vocation) || !(1..=1000).contains(&spec.level) {
@@ -237,12 +270,7 @@ pub(super) async fn prepare_character_with_policy_until<const N: usize>(
     })
     .await
     .map_err(debug)?;
-    let experience = policy
-        .thresholds
-        .iter()
-        .find(|threshold| threshold.level == level)
-        .ok_or("qualification level absent from the served progression policy")?
-        .minimum_experience;
+    let experience = target_xp.target(level, &policy)?;
     let classed = before.vocation() != NO_VOCATION;
     let requested_vocation_present = classed && before.vocation() == vocation;
     let xp_checkpoint = if level > 1

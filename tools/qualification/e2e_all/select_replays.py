@@ -8,6 +8,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "node_boot"))
 from row_selection import selected_rows
 
 
+NODE_BOOT_REPLAY = "e2e_m06_replays_current_node_key_door"
+
+
 def capture_writers(log):
     return set(re.findall(
         r"(?m)^SEAM_EVIDENCE (?:e2e_all|e2e_capture) scenario=(\S+) "
@@ -40,7 +43,10 @@ def select(log, captures, ignored, listing):
         if not line.endswith(": test") or line in excluded:
             continue
         name = line.removesuffix(": test")
-        writer = registered.get(name.rsplit("::", 1)[-1])
+        test = name.rsplit("::", 1)[-1]
+        if test == NODE_BOOT_REPLAY:
+            continue  # The shared gate holds this row's private run and compiler provenance.
+        writer = registered.get(test)
         if writer is None or writer in writers:
             yield name
         elif writer.startswith("file:") and (captures / writer[5:]).is_file():
@@ -49,7 +55,7 @@ def select(log, captures, ignored, listing):
 
 def verify_passes(logs):
     registered = registrations()
-    expected = expected_writers(registered)
+    expected = expected_writers(registered) - {"M06.client"}
     passed = {
         registered.get(name.rsplit("::", 1)[-1])
         for log in logs if log.is_file()
@@ -57,6 +63,15 @@ def verify_passes(logs):
     }
     if missing := expected - passed:
         raise SystemExit("\n".join(f"{row}: no passing capture replay" for row in sorted(missing)))
+
+
+def verify_m06_node(log):
+    verdict = re.compile(
+        rf"^SEAM_EVIDENCE e2e_all scenario=M06\.client status=PASS "
+        rf"seconds=0\.000 evidence=replay:{NODE_BOOT_REPLAY}$", re.MULTILINE,
+    )
+    if len(verdict.findall(log.read_text())) != 1:
+        raise SystemExit("M06.client: missing or duplicate shared replay verdict")
 
 
 def verify_m06(log):
@@ -73,6 +88,8 @@ def verify_m06(log):
 if __name__ == "__main__":
     if sys.argv[1] == "--m06-selected":
         print(int("M06.client" in selected_rows()))
+    elif sys.argv[1] == "--verify-m06-node":
+        verify_m06_node(Path(sys.argv[2]))
     elif sys.argv[1] == "--verify-m06":
         verify_m06(Path(sys.argv[2]))
     elif sys.argv[1] == "--verify-passes":

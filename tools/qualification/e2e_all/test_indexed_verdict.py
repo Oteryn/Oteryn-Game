@@ -168,6 +168,24 @@ class IndexedVerdictTests(unittest.TestCase):
                     result = invoke('--verify-passes', str(suite_log))
                     self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_m06_requires_one_passing_node_replay(self):
+        selector = ROOT / 'tools/qualification/e2e_all/select_replays.py'
+        capture = 'SEAM_EVIDENCE e2e_capture scenario=M06.client status=CAPTURED'
+        replay = ('SEAM_EVIDENCE e2e_all scenario=M06.client status=PASS '
+                  'seconds=0.000 evidence=replay:e2e_m06_replays_current_node_key_door')
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / 'node.log'
+            for lines, expected in [([capture], False), ([replay, replay], False),
+                                    ([capture, replay.replace('PASS', 'FAIL')], False),
+                                    ([capture, replay], True)]:
+                with self.subTest(lines=lines):
+                    log.write_text('\n'.join(lines) + '\n')
+                    result = subprocess.run(
+                        ['python3', str(selector), '--verify-m06-node', str(log)],
+                        capture_output=True, text=True, check=False, timeout=10,
+                    )
+                    self.assertEqual(result.returncode == 0, expected, result.stderr)
+
     def test_m06_requires_both_completed_live_replays(self):
         selector = ROOT / 'tools/qualification/e2e_all/select_replays.py'
         level = 'POSTGRES_CASE_COMPLETED m06_desert_level_door client_replays=4'
