@@ -147,6 +147,14 @@ impl RecoverySource {
         Self::start_at(h, None).await
     }
     pub(super) async fn start_at(h: &Harness, fixed_now: Option<u64>) -> TestResult<Self> {
+        Self::start_with_exchange_gate(h, fixed_now, None).await
+    }
+
+    pub(super) async fn start_with_exchange_gate(
+        h: &Harness,
+        fixed_now: Option<u64>,
+        gate: Option<(tokio::sync::oneshot::Sender<()>, tokio::sync::oneshot::Receiver<()>)>,
+    ) -> TestResult<Self> {
         Self::start_on(&h.root, &h.node, fixed_now).await
     }
 
@@ -219,6 +227,7 @@ impl RecoverySource {
         let task = tokio::spawn(async move {
             let mut pause = pause;
             let mut revision = 1_u64;
+            let mut gate = gate;
             loop {
                 let Ok((socket, _)) = listener.accept().await else {
                     return;
@@ -252,6 +261,10 @@ impl RecoverySource {
                 let Ok(input) = serde_json::from_slice::<serde_json::Value>(&body) else {
                     return;
                 };
+                if let Some((entered, proceed)) = gate.take() {
+                    let _ = entered.send(());
+                    let _ = proceed.await;
+                }
                 if input["operation"].as_str() == Some("ReadRecoveryAccountSecurityV2")
                     && let Some(pause) = pause.take()
                 {

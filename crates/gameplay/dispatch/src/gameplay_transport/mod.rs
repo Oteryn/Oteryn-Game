@@ -1589,6 +1589,13 @@ const HOLDER_RETRY_FLOOR: Duration = Duration::from_millis(50);
 /// The longest an ordinary command's gating reads wait for a busy holder (NODEBOOT-1).
 const COMMAND_HOLDER_WINDOW: Duration = Duration::from_secs(1);
 
+#[cfg(test)]
+tokio::task_local! {
+    static FIRST_ADMISSION_DEADLINE: std::cell::Cell<Option<
+        tokio::sync::oneshot::Sender<tokio::time::Instant>,
+    >>;
+}
+
 fn operation_deadline(window: Duration) -> tokio::time::Instant {
     crate::durability::holder_deadline().unwrap_or_else(|| tokio::time::Instant::now() + window)
 }
@@ -1980,6 +1987,34 @@ impl<'r> AdmissionRetryBudget<'r> {
             }
             return false;
         }
+        self.wait_before_retry(now, join_budget, on_retry).await
+    }
+
+    /// Evidence custody has confirmed a pre-SQL holder refusal. Keep its queue
+    /// place through the remaining window, including a partial final backoff.
+    async fn retries_holder_until_deadline(&self) -> bool {
+        if holder_wait_guarded() || crate::durability::holder_wait_forbidden() {
+            return false;
+        }
+        let now = tokio::time::Instant::now();
+        if now >= self.deadline {
+            if let Some(Some(waiter)) = self.waiter.get() {
+                waiter.stop_waiting();
+            }
+            return false;
+        }
+        let join_budget = crate::durability::holder_deadline().is_some();
+        self.wait_before_retry(now, join_budget, || {}).await
+    }
+
+    /// Waits one backoff (cut at the deadline) for the holder's return before a retry,
+    /// and reports whether the retry still starts within the window.
+    async fn wait_before_retry(
+        &self,
+        now: tokio::time::Instant,
+        join_budget: bool,
+        on_retry: impl FnOnce(),
+    ) -> bool {
         on_retry();
         match self.root {
             Some(root) => {

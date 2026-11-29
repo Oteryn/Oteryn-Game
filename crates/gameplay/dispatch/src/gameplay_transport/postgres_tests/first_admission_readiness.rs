@@ -232,3 +232,228 @@ fn admission_equipment_effects_phase_not_exhausted() -> TestResult {
         cleanup
     })
 }
+
+mod listener_path {
+    //! TLS accept through the real first admission, with S2 custody contending for the holder.
+    use super::super::fixture::{Harness, debug, id};
+    use super::super::house_transfer_fixtures::RecoverySource;
+    use super::super::kill_reward_e2e_fixtures::scenario_thread::run;
+    use super::super::{Dependencies, TestResult};
+    use crate::foundation::{CharacterId, MessageType, decode_wire_envelope};
+    use crate::gameplay_transport::{
+        FIRST_ADMISSION_DEADLINE, ListenerLimits, serve_listener, tcp_tls,
+    };
+    use oteryn_protocol_oteryn as wire;
+    use std::sync::Arc;
+    use std::time::Duration;
+    use tokio::net::{TcpListener, TcpStream};
+    use tokio::sync::oneshot;
+    use tokio::time::Instant;
+    use tokio_rustls::TlsConnector;
+    use tokio_rustls::rustls::{self, pki_types::PrivatePkcs8KeyDer};
+
+    use super::{Identifiers, return_holder};
+
+    #[test]
+    fn fresh_stack_first_admission_admits_after_ready() -> TestResult {
+        scenario(true)
+    }
+
+    #[test]
+    fn first_admission_refusal_names_unavailable_resource() -> TestResult {
+        scenario(false)
+    }
+
+    fn scenario(return_before_deadline: bool) -> TestResult {
+        run("first-admission-listener", move || {
+            let mut result = Ok(());
+            let lines = oteryn_error_codes::capture(|| {
+                result = super::super::fixture::run(async |admin| {
+                    let h = Harness::create_with_admission_seed(
+                        admin,
+                        "first_admission_live",
+                        true,
+                        false,
+                    )
+                    .await?;
+                    let result = admission(&h, return_before_deadline).await;
+                    let cleanup = h.cleanup().await;
+                    result?;
+                    cleanup
+                });
+            });
+            if result.is_err() {
+                for line in &lines {
+                    if line.contains("connection_admit_failed") || line.contains("holder_wait") {
+                        eprintln!("{line}");
+                    }
+                }
+            }
+            result?;
+            if !return_before_deadline
+                && std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_some()
+            {
+                let refusal = lines
+                    .iter()
+                    .find(|line| line.contains("event=connection_admit_failed"))
+                    .ok_or("missing listener refusal event")?;
+                assert!(refusal.contains("resource=postgres_holder"), "{refusal}");
+                assert!(refusal.contains("wait_ms="), "{refusal}");
+                eprintln!(
+                    "PG_EXECUTED first_admission_refusal_names_unavailable_resource {refusal}"
+                );
+            }
+            Ok(())
+        })
+    }
+
+    async fn admission(h: &Harness, return_before_deadline: bool) -> TestResult {
+        use crate::foundation::admission_authority_publication::{
+            AdmissionAuthorityGuardKeyV1, AdmissionAuthorityPublicationV1,
+        };
+
+        let (deadline, budget_end) = oneshot::channel::<Instant>();
+        let (entered, in_exchange) = oneshot::channel();
+        let (proceed, respond) = oneshot::channel();
+        let source =
+            RecoverySource::start_with_exchange_gate(h, None, Some((entered, respond))).await?;
+        let now = i64::try_from(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_secs(),
+        )?;
+        let mut runtime = super::super::fresh_fixture::fresh::Source::new(now)?;
+        runtime
+            .rows
+            .retain(|row| matches!(row.key, AdmissionAuthorityGuardKeyV1::Runtime(_)));
+        h.root
+            .publish_runtime_readiness(
+                &h.node,
+                &AdmissionAuthorityPublicationV1::prepare(&runtime, now).map_err(debug)?,
+            )
+            .await
+            .map_err(debug)?;
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = h
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        let deps = Dependencies::new()?;
+        let mut owner = deps.owner(h, &authority);
+        owner.evidence = &source.evidence;
+        let token = RecoverySource::fresh_token(91)?;
+        let frame = wire::encode_client_bootstrap(&wire::ClientBootstrapValue {
+            schema_revision: 1,
+            character_id: CharacterId::decode(&id(41)).map_err(debug)?,
+            admission_material: token.as_bytes(),
+            client_build_id: "first-admission-live-holder",
+            supported_capabilities: &[],
+        })
+        .map_err(debug)?;
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let address = listener.local_addr()?;
+        let certificate = rcgen::generate_simple_self_signed(vec!["localhost".into()])?;
+        let cert = certificate.cert.der().clone();
+        let key = PrivatePkcs8KeyDer::from(certificate.signing_key.serialize_der());
+        let server = tcp_tls::tls_config(vec![cert.clone()], key.into())?;
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add(cert)?;
+        let mut config = rustls::ClientConfig::builder_with_provider(Arc::new(
+            rustls::crypto::aws_lc_rs::default_provider(),
+        ))
+        .with_protocol_versions(&[&rustls::version::TLS13])?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+        config.alpn_protocols = vec![b"oteryn-game/1".to_vec()];
+        let client = TlsConnector::from(Arc::new(config));
+        let shutdown = oteryn_foundation::CancellationToken::new();
+        let limits = ListenerLimits::new(1, 1, Duration::from_secs(2)).ok_or("listener limits")?;
+
+        let drive_client = async {
+            let mut stream = client
+                .connect("localhost".try_into()?, TcpStream::connect(address).await?)
+                .await?;
+            tcp_tls::write_frame(&mut stream, &frame).await?;
+            let budget_end = budget_end.await?;
+            in_exchange.await?;
+            // S2 has started after the initial fenced Character read and released
+            // its pending-slot read. The competing pass now takes the one real holder.
+            h.root.maintain_ready_once().await?;
+            let mut held = h.root.try_acquire_ready()?;
+            assert!(!h.root.has_ready_demand());
+            assert!(!h.root.is_ready());
+            proceed.send(()).map_err(|_| "evidence peer closed")?;
+            let reply = if return_before_deadline {
+                // Wait for custody to ask for the occupied holder before advancing
+                // into the last backoff. Keep real time for the observed pool return.
+                while !h.root.has_ready_demand() {
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+                let final_backoff = budget_end - Duration::from_millis(175);
+                tokio::time::pause();
+                tokio::time::advance(final_backoff.saturating_duration_since(Instant::now())).await;
+                tokio::time::resume();
+                let release = budget_end - Duration::from_millis(85);
+                let premature =
+                    tokio::time::timeout_at(release, tcp_tls::read_frame(&mut stream)).await;
+                return_holder(&mut held).await?;
+                assert!(
+                    premature.is_err(),
+                    "first admission ended before the holder returned: {premature:?}"
+                );
+                tcp_tls::read_frame(&mut stream).await?
+            } else {
+                let reply = tcp_tls::read_frame(&mut stream).await;
+                assert!(!h.root.is_ready());
+                return_holder(&mut held).await?;
+                reply?
+            };
+            let reply = decode_wire_envelope(&reply).map_err(debug)?;
+            let receipts: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM game_durability_fresh_admission_receipts")
+                    .fetch_one(&h.pool)
+                    .await?;
+            if return_before_deadline {
+                assert_eq!(reply.message_type(), MessageType::ServerAccepted);
+                assert_eq!(
+                    wire::decode_server_accepted(reply.payload())
+                        .map_err(debug)?
+                        .connection_generation,
+                    1
+                );
+                assert_eq!(receipts, 1);
+                eprintln!(
+                    "PG_EXECUTED fresh_stack_first_admission_admits_after_ready receipts=1 generation=1"
+                );
+            } else {
+                assert_eq!(reply.message_type(), MessageType::ProtocolError);
+                assert_eq!(reply.connection_generation(), 0);
+                let error = wire::decode_protocol_error(reply.payload()).map_err(debug)?;
+                assert_eq!(error.error_code, 1119);
+                assert_eq!(
+                    wire::admission_refusal_class(error.error_code),
+                    Some((
+                        wire::AdmissionProgression::Retryable,
+                        wire::AdmissionPublicClass::TemporarilyUnavailable,
+                    ))
+                );
+                assert_eq!(receipts, 0);
+            }
+            Ok(())
+        };
+        let serve: std::pin::Pin<Box<dyn Future<Output = ()>>> = Box::pin(serve_listener(
+            &listener, &server, limits, &owner, &Identifiers, &(), &shutdown,
+        ));
+        let serve = FIRST_ADMISSION_DEADLINE.scope(std::cell::Cell::new(Some(deadline)), serve);
+        let (result, ()) = tokio::join!(
+            async {
+                let result = tokio::time::timeout(Duration::from_secs(20), drive_client).await;
+                shutdown.cancel();
+                result
+            },
+            serve
+        );
+        result?
+    }
+}
