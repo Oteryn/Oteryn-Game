@@ -841,6 +841,13 @@ mod atelier_tests {
                 }
             }
         }
+        // Global QTR7 (state slot 5) opens the third slot with the two green nodes.
+        points[4] = u16::try_from(
+            data.wheel()["topology"][4]["capacity"]
+                .as_u64()
+                .expect("capacity"),
+        )
+        .expect("bounded");
         let allocation = WheelAllocation {
             wheel_ruleset_revision: Some(data.revision().into()),
             wheel_revision: 1,
