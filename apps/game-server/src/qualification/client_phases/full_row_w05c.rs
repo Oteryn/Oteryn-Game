@@ -79,7 +79,6 @@ impl Row {
             self.failure = Some(error.to_string());
         }
         if self.is_complete() {
-            evidence("e2e_capture scenario=W05c.full status=CAPTURED evidence=live-journey-complete");
             return;
         }
         if let Some(failure) = &self.failure {
@@ -216,7 +215,6 @@ async fn admit_staged(
 ) -> TestResult<DevClientSession> {
     use sqlx::Connection as _;
 
-    wait_character_released(clients, 0).await?;
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
     let result = sqlx::query(
         "UPDATE game_character_last_positions AS p
@@ -239,7 +237,8 @@ async fn admit_staged(
     }
     db.close().await?;
     evidence(&format!(
-        "W05c_FIXTURE account=q_w05c tile={staged:?} target={target:?}"
+        "W05c_FIXTURE_PLACEMENT account={} tile={staged:?} target={target:?}",
+        clients.accounts[0]
     ));
     let client = connect_character(clients, tag, 0).await?;
     let observed = tile(client.world_spatial().actor_position)?;
@@ -584,8 +583,12 @@ async fn refusal(
             &payload,
         )
         .await?;
-    let disposition = npc::decode_npc_intent_result(&reply.payload)
-        .map_err(|error| format!("refusal reply: {error:?}"))?;
+    let disposition = npc::decode_npc_intent_result(&reply.payload);
+    evidence(&format!(
+        "W05c_REFUSAL rule=range actor={actor:?} command_id={} server_sequence={} status={:?} reply={disposition:?}",
+        reply.command_id, reply.server_sequence, reply.status
+    ));
+    let disposition = disposition.map_err(|error| format!("refusal reply: {error:?}"))?;
     if !range_refused(reply.status, disposition) {
         return Err(format!("step=out-of-range-refusal observed=status:{:?},reply:{disposition:?} need=Accepted/NotInRange", reply.status).into());
     }
@@ -643,6 +646,22 @@ fn check_publications(
 pub(super) async fn logout(client: &mut DevClientSession, database_url: &str) -> TestResult {
     super::harness_support::asserted_logout(client, database_url).await?;
     check_events(client, None)
+}
+
+/// Preserve slot, display order, type, count and appearance across new session handles.
+pub(super) fn inventory_contents(
+    client: &DevClientSession,
+) -> TestResult<oteryn_protocol_oteryn::item_view::CharacterInventory> {
+    let mut inventory = client.inventory().ok_or("W05c missing inventory snapshot")?.clone();
+    for entry in inventory
+        .main_backpack
+        .iter_mut()
+        .chain(inventory.entries.iter_mut())
+        .chain(inventory.equipment.iter_mut().map(|equipped| &mut equipped.item))
+    {
+        entry.handle = std::num::NonZeroU64::MIN;
+    }
+    Ok(inventory)
 }
 
 /// Compare durable placement and item facts, including descendants of closed bags.
@@ -719,6 +738,7 @@ pub(super) async fn assert_unrecognized_refusal(
         return Err("step=Rashid-quest-access observed=recognized-before-mission".into());
     }
     const GLOBAL_REFUSAL: &str = "Sorry, but you do not belong to my exclusive customers. I have to make sure that I can trust in the quality of your wares.";
+    let command_id = client.session_mut().next_command_id();
     let result = talk(client, actor, "trade").await?;
     client.service_liveness(Duration::from_secs(1)).await?;
     let mut refused = false;
@@ -736,7 +756,7 @@ pub(super) async fn assert_unrecognized_refusal(
     if !refused {
         return Err("step=Rashid-quest-access missing Global refusal".into());
     }
-    evidence(&format!("W05c_REFUSAL actor={actor:?} result_sequence={result}"));
+    evidence(&format!("W05c_REFUSAL rule=recognition actor={actor:?} command_id={command_id} server_sequence={result}"));
     Ok(())
 }
 
@@ -1209,6 +1229,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     start_trader_missions(clients, &mut client, actor).await?;
     recognize_trader(clients, &mut client, actor).await?;
     let items = durable_items(clients).await?;
+    let inventory = inventory_contents(&client)?;
     let first_session = client.join_snapshot().game_session_id;
     let (window_sequence, bytes) = client_row_w05c::talk(
         &mut client, actor, "trade", npc::STATE_DOMAIN_NPC_TRADE_WINDOW, capture_root, "w05c-window.bin",
@@ -1229,7 +1250,6 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     logout(&mut client, clients.url).await?;
     drop(client);
-    wait_character_released(clients, 0).await?;
 
     let mut fresh = connect_character(clients, 0xe6, 0).await?;
     if fresh.join_snapshot().game_session_id == first_session {
@@ -1242,8 +1262,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
-    if durable_items(clients).await? != items {
-        return Err("step=fresh-admission observed=durable-item-or-placement-change".into());
+    if durable_items(clients).await? != items || inventory_contents(&fresh)? != inventory {
+        return Err("step=fresh-admission observed=item-or-placement-change".into());
     }
     let fresh_target = weekday_tile(clients).await?;
     let actor = approach(&mut fresh, world, fresh_target).await?;
@@ -1254,7 +1274,6 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     client_row_w05c::assert_global_offers(&reopened)?;
     row.pass("fresh-admission-weekday-trade");
     logout(&mut fresh, clients.url).await?;
-    wait_character_released(clients, 0).await?;
     if durable_items(clients).await? != items
         || recognition_receipts(clients).await? != 1
         || recognition_achievements(clients).await? != 1
@@ -1273,12 +1292,14 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let cleanup = logout(&mut observer, observer_clients.url).await;
     timed?;
     cleanup?;
-    wait_character_released(&observer_clients, 0).await?;
     if durable_items(&observer_clients).await? != observer_items {
         return Err("step=Fitzmaurice-logout observed=durable-item-change".into());
     }
     row.pass(DAY_NIGHT_ACTION);
-    Ok(())
+    if !row.is_complete() {
+        return Err("W05c cannot publish an incomplete journey capture".into());
+    }
+    client_row_w05c::completed_capture(capture_root, "W05c.full")
 }
 
 #[cfg(test)]

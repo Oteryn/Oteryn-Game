@@ -2,6 +2,7 @@
 use super::*;
 use oteryn_dev_client::{DevClientSession, EntityRef};
 use oteryn_protocol_oteryn::npc_service as service;
+use sha2::{Digest, Sha256};
 
 fn capture(root: &Path, name: &str, bytes: &[u8]) -> TestResult {
     use std::io::Write;
@@ -23,6 +24,8 @@ pub(super) async fn talk(
     capture_name: &str,
 ) -> TestResult<(u64, Vec<u8>)> {
     tokio::time::sleep(Duration::from_millis(260)).await;
+    let command_id = client.session_mut().next_command_id();
+    let session = *client.join_snapshot().game_session_id.as_bytes();
     let result = super::full_row_w05c::talk(client, npc, text).await?;
     let delta = client.session_mut().read_gated_delta(domain, 1).await?;
     if delta.server_sequence <= result {
@@ -33,6 +36,8 @@ pub(super) async fn talk(
         capture_root,
         &format!("{capture_name}.json"),
         &serde_json::to_vec(&(
+            session,
+            command_id,
             result,
             delta.server_sequence,
             delta.base_revision,
@@ -105,6 +110,26 @@ pub(super) fn fresh_capture_directory(full: bool) -> TestResult<std::path::PathB
     Ok(root)
 }
 
+pub(super) fn completed_capture(root: &Path, row: &str) -> TestResult {
+    let mut digest = Sha256::new();
+    for name in [
+        "w05c-capabilities.json",
+        "w05c-conversation.bin.json",
+        "w05c-conversation.bin",
+        "w05c-window.bin.json",
+        "w05c-window.bin",
+    ] {
+        let bytes = std::fs::read(root.join(name))?;
+        digest.update((bytes.len() as u64).to_be_bytes());
+        digest.update(bytes);
+    }
+    evidence(&format!(
+        "e2e_capture scenario={row} status=CAPTURED sha256={:x}",
+        digest.finalize()
+    ));
+    Ok(())
+}
+
 pub(super) fn captured_window(
     client: &mut DevClientSession,
     root: &Path,
@@ -118,7 +143,11 @@ pub(super) fn captured_window(
     .into_iter()
     .filter(|&capability| client.session_mut().is_selected(capability))
     .collect();
-    capture(root, "w05c-capabilities.json", &serde_json::to_vec(&selected)?)?;
+    capture(
+        root,
+        "w05c-capabilities.json",
+        &serde_json::to_vec(&selected)?,
+    )?;
     let trade_details =
         selected.contains(&oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1);
     let window = service::decode_npc_trade_window_for(bytes, trade_details)
@@ -127,7 +156,7 @@ pub(super) fn captured_window(
     Ok(window)
 }
 
-async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
+async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let capture_root = fresh_capture_directory(false)?;
     let capture_root = capture_root.as_path();
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
@@ -162,6 +191,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     super::full_row_w05c::start_trader_missions(clients, &mut client, actor).await?;
     super::full_row_w05c::recognize_trader(clients, &mut client, actor).await?;
     let items = super::full_row_w05c::durable_items(clients).await?;
+    let inventory = super::full_row_w05c::inventory_contents(&client)?;
     let (window_sequence, window_bytes) = talk(
         &mut client,
         actor,
@@ -183,12 +213,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let saved = tile(client.world_spatial().actor_position)?;
     super::full_row_w05c::logout(&mut client, clients.url).await?;
     drop(client);
-    wait_character_released(clients, 0).await?;
     let mut fresh = connect_character(clients, 0x09, 0).await?;
     if fresh.join_snapshot().game_session_id == first_session
         || tile(fresh.world_spatial().actor_position)? != saved
         || !super::full_row_w05c::recognized_trader(clients).await?
         || super::full_row_w05c::durable_items(clients).await? != items
+        || super::full_row_w05c::inventory_contents(&fresh)? != inventory
     {
         return Err(
             "W05c client: relog changed position, trader recognition, or durable items".into(),
@@ -198,17 +228,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let reopened = super::full_row_w05c::open_trade(clients, &mut fresh, actor).await?;
     assert_global_offers(&reopened)?;
     super::full_row_w05c::logout(&mut fresh, clients.url).await?;
-    wait_character_released(clients, 0).await?;
     if super::full_row_w05c::durable_items(clients).await? != items
         || super::full_row_w05c::recognition_receipts(clients).await? != 1
         || super::full_row_w05c::recognition_achievements(clients).await? != 1
     {
         return Err("W05c client: final logout changed durable items or recognition grants".into());
     }
-    Ok(format!(
-        "session={:?} conversation_sequence={conversation_sequence} window_sequence={window_sequence}",
-        first_session,
-    ))
+    completed_capture(capture_root, "W05c.client")
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
@@ -218,9 +244,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     )
     .await
     {
-        Ok(Ok(expected)) => evidence(&format!(
-            "e2e_capture scenario=W05c.client status=CAPTURED evidence={expected:?}"
-        )),
+        Ok(Ok(())) => {}
         Ok(Err(error)) => evidence(&format!(
             "e2e_all scenario=W05c.client status=FAIL evidence={error}"
         )),

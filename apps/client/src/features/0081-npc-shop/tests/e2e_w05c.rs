@@ -3,27 +3,38 @@ use crate::combat_input::{CombatCommand, CombatReport};
 use crate::play::{Stepper, play_channel};
 use oteryn_session::{AppliedDelta, SessionEvent, npc_service};
 use oteryn_session::{LogoutResult, SessionError, StepDirection, StepOutcome};
+use sha2::{Digest, Sha256};
 use std::path::Path;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
+type CaptureStamp = ([u8; 16], u64, u64, u64, u64, u64);
+
+fn capture_bytes(root: &Path, name: &str, digest: &mut Sha256) -> TestResult<Vec<u8>> {
+    let bytes = std::fs::read(root.join(name))?;
+    digest.update((bytes.len() as u64).to_be_bytes());
+    digest.update(&bytes);
+    Ok(bytes)
+}
+
 fn captured<T>(
     root: &Path,
     name: &str,
+    digest: &mut Sha256,
     decode: impl FnOnce(&[u8]) -> TestResult<T>,
-) -> TestResult<AppliedDelta<T>> {
-    let (result, server_sequence, base_revision, new_revision) =
-        serde_json::from_slice::<(u64, u64, u64, u64)>(&std::fs::read(
-            root.join(format!("{name}.json")),
-        )?)?;
-    assert!(result > 0 && server_sequence > result);
+) -> TestResult<(CaptureStamp, AppliedDelta<T>)> {
+    let stamp: CaptureStamp =
+        serde_json::from_slice(&capture_bytes(root, &format!("{name}.json"), digest)?)?;
+    let (session, command, result, server_sequence, base_revision, new_revision) = stamp;
+    assert!(session != [0; 16] && command > 0 && result > 0 && server_sequence > result);
     assert_eq!(base_revision.checked_add(1), Some(new_revision));
-    Ok(AppliedDelta {
+    let delta = AppliedDelta {
         server_sequence,
         base_revision,
         new_revision,
-        value: decode(&std::fs::read(root.join(name))?)?,
-    })
+        value: decode(&capture_bytes(root, name, digest)?)?,
+    };
+    Ok((stamp, delta))
 }
 
 // Only the live capability selections are needed to initialize the panel.
@@ -65,18 +76,28 @@ fn w05c_rashid_payloads_replay_into_service_panel() -> TestResult {
         .ok_or("W05c replay requires E2E_ALL_CAPTURE_DIR with fresh live captures")?;
     let root = Path::new(&root).join("w05c");
     let root = root.as_path();
-    let selection = CapturedSelection(serde_json::from_slice(&std::fs::read(
-        root.join("w05c-capabilities.json"),
+    let mut digest = Sha256::new();
+    let selection = CapturedSelection(serde_json::from_slice(&capture_bytes(
+        root,
+        "w05c-capabilities.json",
+        &mut digest,
     )?)?);
     let details = selection
         .feature_selected(oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1);
-    let conversation = captured(root, "w05c-conversation.bin", |payload| {
-        npc_service::decode_npc_conversation(payload).map_err(|e| format!("{e:?}").into())
-    })?;
-    let window = captured(root, "w05c-window.bin", |payload| {
+    let (greeting_stamp, conversation) =
+        captured(root, "w05c-conversation.bin", &mut digest, |payload| {
+            npc_service::decode_npc_conversation(payload).map_err(|e| format!("{e:?}").into())
+        })?;
+    let (trade_stamp, window) = captured(root, "w05c-window.bin", &mut digest, |payload| {
         npc_service::decode_npc_trade_window_for(payload, details)
             .map_err(|e| format!("{e:?}").into())
     })?;
+    assert_eq!(
+        format!("{:x}", digest.finalize()),
+        std::env::var("W05C_CAPTURE_SHA256")?
+    );
+    assert_eq!(greeting_stamp.0, trade_stamp.0);
+    assert!(greeting_stamp.1 < trade_stamp.1 && greeting_stamp.3 < trade_stamp.2);
     let (actor, revision) = window.value.open.ok_or("captured window is closed")?;
     assert!(revision > 0 && !window.value.offers.is_empty());
     assert!(!conversation.value.lines.is_empty());
@@ -95,7 +116,10 @@ fn w05c_rashid_payloads_replay_into_service_panel() -> TestResult {
     );
     let greeting = conversation.value.lines.clone();
     outbox.push(vec![SessionEvent::NpcConversation(conversation)]);
-    assert!(link.npc_dialogue_is_visible(), "Rashid's dialogue is hidden");
+    assert!(
+        link.npc_dialogue_is_visible(),
+        "Rashid's dialogue is hidden"
+    );
     let dialogue = link.npc_dialogue_panel();
     assert_eq!(dialogue.target, Some(actor));
     assert_eq!(dialogue.lines, greeting);

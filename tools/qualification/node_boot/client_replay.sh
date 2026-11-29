@@ -1,6 +1,9 @@
 replay_client() {
   local log=$1 captures=$2 row=$3 package=$4 case_name=$5 started=$SECONDS
-  local status=FAIL
+  local status=FAIL capture_digest=
+  if [[ "$row" == W05c.* ]]; then
+    capture_digest=$(sed -n "s/^SEAM_EVIDENCE e2e_capture scenario=${row//./[.]} status=CAPTURED sha256=\([a-f0-9]\{64\}\)$/\1/p" "$log")
+  fi
   # The journey owns its failure verdict. A second result would invalidate
   # the evidence consumed by e2e_all's duplicate-scenario check.
   if grep -qF "e2e_all scenario=$row status=FAIL " "$log"; then
@@ -8,7 +11,9 @@ replay_client() {
   fi
   # The live journey and the exact client replay must both reach their assertions.
   if [[ $(grep -cF "e2e_capture scenario=$row status=CAPTURED " "$log") == 1 ]] \
-    && E2E_ALL_CAPTURE_DIR="$captures" "${CARGO:-cargo}" test --locked -p "$package" --lib "$case_name" \
+    && [[ "$row" != W05c.* || "$capture_digest" =~ ^[a-f0-9]{64}$ ]] \
+    && W05C_CAPTURE_SHA256="$capture_digest" E2E_ALL_CAPTURE_DIR="$captures" \
+      "${CARGO:-cargo}" test --locked -p "$package" --lib "$case_name" \
       > "$captures/$row.replay.log" 2>&1 \
     && grep -qE '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$captures/$row.replay.log"; then
     status=PASS
