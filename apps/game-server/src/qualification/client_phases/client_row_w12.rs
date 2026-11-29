@@ -2,6 +2,9 @@
 use super::*;
 use oteryn_dev_client::client_runtime::cyclopedia_map as wire;
 use oteryn_dev_client::{DevClientSession, SessionEvent};
+use oteryn_protocol_oteryn::inventory_capacity::{
+    CAPABILITY_INVENTORY_CAPACITY_V1, InventoryCapacity,
+};
 use oteryn_protocol_oteryn::item_view::CharacterInventory;
 use sqlx::Connection;
 use std::collections::BTreeSet;
@@ -24,6 +27,186 @@ const CLIENT_STAGE: TilePos = TilePos {
 const DISCOVERY_NOTICE: &str = "Subarea discovered! All seven points of interest found.";
 pub(super) const DONATION_GOAL: u32 = 10_000_000;
 
+pub(super) struct CheckedClient {
+    client: DevClientSession,
+    capacity: harness_support::CapacityAssertions,
+    expected_change: Option<InventoryCapacity>,
+}
+
+impl std::ops::Deref for CheckedClient {
+    type Target = DevClientSession;
+
+    fn deref(&self) -> &Self::Target {
+        &self.client
+    }
+}
+
+impl std::ops::DerefMut for CheckedClient {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.client
+    }
+}
+
+impl CheckedClient {
+    pub(super) async fn admit(clients: &SeamClients<'_>, tag: u8) -> TestResult<Self> {
+        let client = connect_character(clients, tag, 0).await?;
+        if !client
+            .selected_capabilities()
+            .contains(&CAPABILITY_INVENTORY_CAPACITY_V1)
+        {
+            return Err("W12 admission omitted inventory capacity capability".into());
+        }
+        let expected = committed_capacity(clients).await?;
+        let mut checked = Self {
+            capacity: harness_support::CapacityAssertions::new(
+                client.selected_capabilities(),
+                expected,
+            ),
+            client,
+            expected_change: None,
+        };
+        tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                check_events(&mut checked)?;
+                if checked.capacity.last().is_some() {
+                    return TestResult::Ok(());
+                }
+                checked.service_liveness(Duration::from_millis(100)).await?;
+            }
+        })
+        .await
+        .map_err(|_| "W12 missing first capacity frame")??;
+        evidence(&format!("W12_CAPACITY admission={expected:?}"));
+        Ok(checked)
+    }
+
+    pub(super) async fn expect_committed_capacity(
+        &mut self,
+        clients: &SeamClients<'_>,
+        command: &str,
+    ) -> TestResult<()> {
+        if self.expected_change.is_some() {
+            return Err("W12 prior capacity expectation remains unconsumed".into());
+        }
+        let expected = committed_capacity(clients).await?;
+        if self.capacity.last() != Some(expected) {
+            self.expected_change = Some(expected);
+        }
+        evidence(&format!(
+            "W12_CAPACITY cause={command} committed={expected:?}"
+        ));
+        Ok(())
+    }
+
+    pub(super) fn capacity_change_pending(&self) -> bool {
+        self.expected_change.is_some()
+    }
+}
+
+// Committed carried items and their custody path, including nested entries and pouch coins.
+pub(super) const CARRIED_ITEMS: &str = "
+WITH RECURSIVE carried(item, parent, ordinal, path) AS (
+    SELECT item_instance_id, NULL::uuid, NULL::numeric, ARRAY[item_instance_id]
+      FROM game_item_container_slots WHERE character_id=encode($1,'hex')::uuid
+    UNION ALL
+    SELECT item_instance_id, NULL::uuid, slot::numeric, ARRAY[item_instance_id]
+      FROM game_character_equipment_slots WHERE character_id=encode($1,'hex')::uuid
+    UNION ALL
+    SELECT n.item_instance_id, n.parent_item_instance_id, n.placement_ordinal,
+           ARRAY[n.parent_item_instance_id,n.item_instance_id]
+      FROM game_item_character_inbox_locations p
+      JOIN game_item_instances i ON i.item_instance_id=p.item_instance_id
+      JOIN game_item_nested_entries n ON n.parent_item_instance_id=p.item_instance_id
+     WHERE p.character_id=encode($1,'hex')::uuid
+       AND i.definition_production_key='oteryn:item.tibia.i23721'
+    UNION ALL
+    SELECT e.item, c.item, e.ordinal, c.path || e.item
+      FROM carried c JOIN (
+           SELECT item_instance_id AS item, parent_item_instance_id AS parent, placement_ordinal AS ordinal
+             FROM game_item_container_entries
+           UNION ALL
+           SELECT item_instance_id, parent_item_instance_id, placement_ordinal
+             FROM game_item_nested_entries
+      ) e ON e.parent=c.item
+     WHERE NOT (c.item = ANY(c.path[1:cardinality(c.path)-1]))
+)
+";
+
+async fn committed_capacity(clients: &SeamClients<'_>) -> TestResult<InventoryCapacity> {
+    use crate::content::{ReferenceItemField, native_gameplay::ItemProfilesDocument};
+    static ITEMS: std::sync::OnceLock<Result<ItemProfilesDocument, String>> =
+        std::sync::OnceLock::new();
+    let items = ITEMS
+        .get_or_init(|| {
+            let input = native_input().map_err(|error| error.to_string())?;
+            let data = input
+                .item_profiles
+                .as_ref()
+                .ok_or("missing item weight profiles")?;
+            serde_json::from_slice(&data.bytes).map_err(|error| error.to_string())
+        })
+        .as_ref()
+        .map_err(Clone::clone)?;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let mut tx = db.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        .execute(&mut *tx)
+        .await?;
+    let (level, vocation): (i64, String) = sqlx::query_as(
+        "SELECT p.level, COALESCE(b.vocation,'none') FROM game_character_progression_state p
+         LEFT JOIN game_character_build_state b USING(character_id)
+         WHERE p.character_id=encode($1,'hex')::uuid",
+    )
+    .bind(clients.characters[0].as_slice())
+    .fetch_one(&mut *tx)
+    .await?;
+    // Global Newhaven base and the accepted Formulae knight curve (D1199/D1230l).
+    let capacity = match (vocation.as_str(), level) {
+        ("knight", 8..) => 47_000 + 2_500 * level,
+        ("knight", 1..=7) => 59_000 + 1_000 * level,
+        ("none", 1..) => 56_000 + 2_000 * level,
+        _ => return Err(format!("unexpected W12 capacity build {vocation} level={level}").into()),
+    };
+    let rows: Vec<(String, String, String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{CARRIED_ITEMS}
+         SELECT i.item_instance_id::text, i.definition_production_key, i.definition_revision_ref,
+                i.quantity::bigint
+         FROM carried c JOIN game_item_instances i ON i.item_instance_id=c.item
+         WHERE i.lifecycle=1 LIMIT 257"
+    )))
+    .bind(clients.characters[0].as_slice())
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    let mut seen = BTreeSet::new();
+    let mut weight = 0_u64;
+    if rows.len() > 256 {
+        return Err("W12 carried inventory exceeds audit bound".into());
+    }
+    for (instance, key, revision, count) in rows {
+        if !seen.insert(instance) {
+            return Err("W12 repeated instance in committed carried tree".into());
+        }
+        let item = items
+            .records
+            .iter()
+            .find(|item| {
+                let definition = &item.production_definition;
+                definition.production_key == key && definition.revision_ref == revision
+            })
+            .ok_or_else(|| format!("missing W12 weight profile for {key}/{revision}"))?;
+        let ReferenceItemField::Known(ref physical) = item.semantics.physical else {
+            return Err(format!("missing physical profile for {key}").into());
+        };
+        let ReferenceItemField::Known(unit) = physical.weight else {
+            return Err(format!("missing weight for {key}").into());
+        };
+        weight += u64::from(unit) * u64::try_from(count)?;
+    }
+    InventoryCapacity::from_carried(u64::try_from(capacity)?, weight)
+        .ok_or_else(|| "W12 capacity outside wire range".into())
+}
+
 pub(super) async fn staged_character(
     clients: &SeamClients<'_>,
     world: &BundleWorld,
@@ -45,7 +228,7 @@ pub(super) async fn staged_character(
         character_prep::dedicated_named_character(clients, "NODE_BOOT_W12_ACCOUNT", Some(name))
             .await?;
     let scope = dedicated.clients(clients);
-    let mut initial = connect_character(&scope, 0xfa, 0).await?;
+    let mut initial = CheckedClient::admit(&scope, 0xfa).await?;
     if funded {
         let before = initial
             .session_mut()
@@ -59,12 +242,14 @@ pub(super) async fn staged_character(
         )
         .await
         .map_err(|reason| format!("W12 crystal-coin fixture refused: {reason}"))?;
-        require_logout(&mut initial, clients).await?;
-        let after = take_inventory_frame(&mut initial)?
-            .ok_or("W12 fixture logout did not expose the carried coin grant")?;
+        initial
+            .expect_committed_capacity(&scope, "fixture-gold")
+            .await?;
+        let after = observe_inventory_change(&mut initial).await?;
         check_funding_inventory(&before, &after)?;
+        logout_once(&mut initial, &scope).await?;
     } else {
-        logout_once(&mut initial, clients).await?;
+        logout_once(&mut initial, &scope).await?;
     }
     drop(initial);
     wait_character_released(&scope, 0).await?;
@@ -135,9 +320,7 @@ fn check_funding_inventory(before: &CharacterInventory, after: &CharacterInvento
     Ok(())
 }
 
-pub(super) fn take_inventory_frame(
-    client: &mut DevClientSession,
-) -> TestResult<Option<CharacterInventory>> {
+fn take_inventory_frame(client: &mut CheckedClient) -> TestResult<Option<CharacterInventory>> {
     reject_duplicate_replies(client)?;
     let mut observed = None;
     for event in client.take_events() {
@@ -149,10 +332,37 @@ pub(super) fn take_inventory_frame(
                     return Err("W12 duplicate or nonconsecutive inventory frame".into());
                 }
             }
-            event => drain_events([event], false)?,
+            event => drain_events(client, [event], false)?,
         }
     }
     Ok(observed)
+}
+
+pub(super) async fn observe_inventory_change(
+    client: &mut CheckedClient,
+) -> TestResult<CharacterInventory> {
+    let inventory = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Some(frame) = take_inventory_frame(client)? {
+                return TestResult::Ok(frame);
+            }
+            client.service_liveness(Duration::from_millis(100)).await?;
+        }
+    })
+    .await
+    .map_err(|_| "W12 missing committed inventory publication")??;
+    if client.capacity_change_pending() {
+        tokio::time::timeout(Duration::from_secs(20), async {
+            while client.capacity_change_pending() {
+                client.service_liveness(Duration::from_millis(100)).await?;
+                check_events(client)?;
+            }
+            TestResult::Ok(())
+        })
+        .await
+        .map_err(|_| "W12 missing committed capacity publication")??;
+    }
+    Ok(inventory)
 }
 
 fn reject_duplicate_replies(client: &mut DevClientSession) -> TestResult {
@@ -163,15 +373,17 @@ fn reject_duplicate_replies(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
-pub(super) fn check_events(client: &mut DevClientSession) -> TestResult {
+pub(super) fn check_events(client: &mut CheckedClient) -> TestResult {
     reject_duplicate_replies(client)?;
-    drain_events(client.take_events(), false)
+    let events = client.take_events();
+    drain_events(client, events, false)
 }
 
 fn drain_events(
+    client: &mut CheckedClient,
     events: impl IntoIterator<Item = SessionEvent>,
     discovered: bool,
- ) -> TestResult {
+) -> TestResult {
     use oteryn_protocol_oteryn::tutorial_notices::TutorialNotice;
     let mut notice = None;
     for event in events {
@@ -180,6 +392,11 @@ fn drain_events(
                 if !discovered || notice.replace(delta).is_some() {
                     return Err("W12 unexpected or duplicate discovery notice".into());
                 }
+            }
+            SessionEvent::InventoryCapacity(delta) => {
+                client
+                    .capacity
+                    .observe_capacity(delta.value, &mut client.expected_change)?;
             }
             SessionEvent::Inventory(_)
             | SessionEvent::ContainerViews(_)
@@ -197,11 +414,15 @@ fn drain_events(
 }
 
 pub(super) async fn logout_once(
-    client: &mut DevClientSession,
+    client: &mut CheckedClient,
     clients: &SeamClients<'_>,
 ) -> TestResult {
     require_logout(client, clients).await?;
-    check_events(client)
+    check_events(client)?;
+    if client.capacity_change_pending() {
+        return Err("W12 logout left an unobserved capacity change".into());
+    }
+    Ok(())
 }
 
 async fn require_logout(client: &mut DevClientSession, clients: &SeamClients<'_>) -> TestResult {
@@ -242,11 +463,20 @@ async fn require_logout(client: &mut DevClientSession, clients: &SeamClients<'_>
 
 type Reply = oteryn_dev_client::client_runtime::server_mechanic::ServerMechanicResponse;
 
-fn capture_reply(client: &mut DevClientSession, root: &Path, file: &str, reply: &Reply) -> TestResult {
-    let frame = client.session_mut().take_command_capture().ok_or("W12 missing command frame")?;
+fn capture_reply(
+    client: &mut DevClientSession,
+    root: &Path,
+    file: &str,
+    reply: &Reply,
+) -> TestResult {
+    let frame = client
+        .session_mut()
+        .take_command_capture()
+        .ok_or("W12 missing command frame")?;
     let envelope = oteryn_protocol_oteryn::decode_wire_envelope(&frame)?;
     let result = oteryn_protocol_oteryn::decode_command_result(envelope.payload())?;
-    if envelope.server_sequence() != reply.server_sequence || result.command_id != reply.command_id {
+    if envelope.server_sequence() != reply.server_sequence || result.command_id != reply.command_id
+    {
         return Err("W12 command frame does not match the asserted reply".into());
     }
     capture(root, file, &frame)
@@ -344,7 +574,10 @@ fn occupant(
     let entities = client.world_entities()?;
     let observed = entities.iter().find(|entity| {
         &entity.entity.identity != entities.own_identity()
-            && matches!(entity.kind, EntityKind::Creature | EntityKind::Npc | EntityKind::Player)
+            && matches!(
+                entity.kind,
+                EntityKind::Creature | EntityKind::Npc | EntityKind::Player
+            )
             && tile(entity.position).ok() == Some(at)
     })?;
     if observed.kind == EntityKind::Player {
@@ -357,7 +590,7 @@ fn occupant(
 }
 
 pub(super) async fn explore(
-    client: &mut DevClientSession,
+    client: &mut CheckedClient,
     world: &BundleWorld,
     subarea: u32,
     completion_percent: u8,
@@ -410,7 +643,11 @@ pub(super) async fn explore(
             .ok_or("W12 exploration planned an empty step")?;
         let expected =
             destination(world, from, direction).ok_or("W12 planned landing disappeared")?;
-        let stepped = client.session_mut().step(direction).await?;
+        let command = client.session_mut().next_command_id();
+        let sequence = client.session_mut().last_server_sequence();
+        let stepped = client.session_mut().step(direction).await.map_err(|error| {
+            format!("W12 STEP command={command} previous_sequence={sequence} from={from:?} direction={direction:?} planned={expected:?} found={}: {error}", observed.found)
+        })?;
         if stepped.disposition == StepDisposition::Blocked {
             let occupant = occupant(client, expected);
             let classification = if occupant.is_none() {
@@ -431,7 +668,11 @@ pub(super) async fn explore(
             .into());
         }
         verdict::Harness::global().progress("w12-exploration-step");
-        let (next, reply) = exchange(client, 0).await?;
+        let command = client.session_mut().next_command_id();
+        let sequence = client.session_mut().last_server_sequence();
+        let (next, reply) = exchange(client, 0).await.map_err(|error| {
+            format!("W12 QUERY command={command} previous_sequence={sequence} at={landed:?} prior_found={}: {error}", observed.found)
+        })?;
         // STEP and QUERY have applied these deltas to the session view. Consume the
         // event queue so a long survey cannot exhaust the session's envelope budget.
         let expected_found = observed.found + u8::from(known.remove(&landed));
@@ -445,7 +686,8 @@ pub(super) async fn explore(
             ).into());
         }
         reject_duplicate_replies(client)?;
-        drain_events(client.take_events(), next.discovered)?;
+        let events = client.take_events();
+        drain_events(client, events, next.discovered)?;
         if let Some(root) = capture_root
             && next.found == 6
             && observed.found == 5
@@ -469,7 +711,9 @@ pub(super) async fn explore(
             }
             if let Some(root) = capture_root {
                 capture_reply(client, root, "w12-complete.bin", &reply)?;
-                let notice = client.session_mut().take_tutorial_notice_capture()
+                let notice = client
+                    .session_mut()
+                    .take_tutorial_notice_capture()
                     .ok_or("W12 missing raw completion notice")?;
                 capture(root, "w12-notice.bin", &notice)?;
             }
@@ -511,7 +755,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     )?;
     let dedicated = staged_character(clients, world, false).await?;
     let clients = &dedicated.clients(clients);
-    let mut client = connect_character(clients, 0xfc, 0).await?;
+    let mut client = CheckedClient::admit(clients, 0xfc).await?;
     check_staged_position(&client, false)?;
     client.session_mut().enable_command_capture();
     let origin = tile(client.world_spatial().actor_position)?;
@@ -562,6 +806,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if start != expected_refusal {
         return Err(format!("legacy START did not refuse a completed area: {start:?}").into());
     }
+    evidence(&format!(
+        "W12_REFUSAL operation=START code={} command_id={} server_sequence={}",
+        start.code, start_reply.command_id, start_reply.server_sequence
+    ));
     capture_reply(&mut client, &root, "w12-start.bin", &start_reply)?;
     let refused = client
         .session_mut()
@@ -574,6 +822,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if refused.status != CommandStatus::Rejected || !refused.payload.is_empty() {
         return Err(format!("malformed intent was not refused: {refused:?}").into());
     }
+    evidence(&format!(
+        "W12_REFUSAL operation=malformed command_id={} server_sequence={} status={:?}",
+        refused.command_id, refused.server_sequence, refused.status
+    ));
     capture_reply(&mut client, &root, "w12-refused.bin", &refused)?;
     let (retained, _) = exchange(&mut client, 0).await?;
     if retained != complete {
@@ -583,7 +835,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let saved_position = tile(client.world_spatial().actor_position)?;
     logout_once(&mut client, clients).await?;
     drop(client);
-    let mut fresh = connect_character(clients, 0xfd, 0).await?;
+    let mut fresh = CheckedClient::admit(clients, 0xfd).await?;
     fresh.session_mut().enable_command_capture();
     let fresh_session = fresh.join_snapshot().game_session_id;
     let landed = tile(fresh.world_spatial().actor_position)?;

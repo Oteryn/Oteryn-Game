@@ -139,6 +139,18 @@ impl CapacityAssertions {
         let Some(DeltaSidecar::InventoryCapacity(current)) = sidecar else {
             return Ok(());
         };
+        self.observe_capacity(current, expected_change)
+    }
+
+    pub(in crate::qualification) fn last(&self) -> Option<InventoryCapacity> {
+        self.last
+    }
+
+    pub(in crate::qualification) fn observe_capacity(
+        &mut self,
+        current: InventoryCapacity,
+        expected_change: &mut Option<InventoryCapacity>,
+    ) -> TestResult<()> {
         match self.last {
             None if current != self.committed_at_admission => {
                 return Err(format!(

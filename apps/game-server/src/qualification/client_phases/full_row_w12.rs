@@ -4,6 +4,7 @@
 //! Read the server's speed contribution before and after donating, then after fresh
 //! admission at the saved tile, alongside discovery and donation readback.
 use super::*;
+use client_row_w12::CheckedClient;
 use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::cyclopedia as wire;
 use oteryn_protocol_oteryn::item_view::{CharacterInventory, ItemEntry};
@@ -108,8 +109,15 @@ async fn action(
     if reply.status != CommandStatus::Accepted {
         return Err(Failure::new(step, format!("command-reply={reply:?}")));
     }
-    wire::decode_result(&reply.payload)
-        .map_err(|error| Failure::new(step, format!("result-decode={error:?};reply={reply:?}")))
+    let outcome = wire::decode_result(&reply.payload)
+        .map_err(|error| Failure::new(step, format!("result-decode={error:?};reply={reply:?}")))?;
+    if outcome.code != 0 {
+        evidence(&format!(
+            "W12_REFUSAL operation={operation} code={} command_id={} server_sequence={}",
+            outcome.code, reply.command_id, reply.server_sequence
+        ));
+    }
+    Ok(outcome)
 }
 
 fn stable(before: &wire::MapResult, after: &wire::MapResult) -> bool {
@@ -121,7 +129,11 @@ fn stable(before: &wire::MapResult, after: &wire::MapResult) -> bool {
         && before.improved == after.improved
 }
 
-async fn logout(client: &mut DevClientSession, clients: &SeamClients<'_>, step: u8) -> Result<(), Box<Failure>> {
+async fn logout(
+    client: &mut CheckedClient,
+    clients: &SeamClients<'_>,
+    step: u8,
+) -> Result<(), Box<Failure>> {
     client_row_w12::logout_once(client, clients)
         .await
         .map_err(|error| Failure::new(step, error.to_string()))
@@ -143,7 +155,7 @@ fn membership(world: &BundleWorld, at: TilePos) -> Option<(u32, u32)> {
 }
 
 async fn paced_probe(
-    client: &mut DevClientSession,
+    client: &mut CheckedClient,
     direction: StepDirection,
     expected: ActorPosition,
     step: u8,
@@ -189,26 +201,25 @@ fn debit_matches(before: &Wallet, after: &Wallet, amount: u64) -> bool {
 async fn wallet(clients: &SeamClients<'_>, step: u8) -> Result<Wallet, Box<Failure>> {
     async fn read(clients: &SeamClients<'_>) -> TestResult<Wallet> {
         let mut db = sqlx::PgConnection::connect(clients.url).await?;
-        let (coins, non_coin_entries): (i64, Vec<String>) = sqlx::query_as(
-            "WITH carried AS (
-               SELECT i.item_instance_id, i.definition_production_key, i.quantity,
-                 i.state_revision, e.parent_item_instance_id, e.placement_ordinal,
-                 CASE i.definition_production_key WHEN 'oteryn:item.tibia.i3031' THEN 1
-                   WHEN 'oteryn:item.tibia.i3035' THEN 100
-                   WHEN 'oteryn:item.tibia.i3043' THEN 10000 ELSE 0 END AS coin_value
-               FROM game_item_container_entries e JOIN game_item_instances i USING(item_instance_id)
-               WHERE e.character_id=encode($1,'hex')::uuid AND i.lifecycle=1
-               ORDER BY i.item_instance_id LIMIT 257
-             )
-             SELECT COALESCE(sum(quantity*coin_value),0)::bigint,
-               COALESCE(array_agg(concat_ws('|',item_instance_id,definition_production_key,
-                 quantity,state_revision,parent_item_instance_id,placement_ordinal)
-                   ORDER BY item_instance_id) FILTER (WHERE coin_value=0),'{}'::text[])
-             FROM carried HAVING count(*)<257",
-        )
-        .bind(clients.characters[0].as_slice())
-        .fetch_one(&mut db)
-        .await?;
+        let (coins, non_coin_entries): (i64, Vec<String>) =
+            sqlx::query_as(sqlx::AssertSqlSafe(format!(
+                "{}
+             SELECT COALESCE(sum(i.quantity * CASE i.definition_production_key
+                       WHEN 'oteryn:item.tibia.i3031' THEN 1
+                       WHEN 'oteryn:item.tibia.i3035' THEN 100
+                       WHEN 'oteryn:item.tibia.i3043' THEN 10000 ELSE 0 END), 0)::bigint,
+               COALESCE(array_agg(concat_ws('|',i.item_instance_id,i.definition_production_key,
+                 i.definition_revision_ref,i.quantity,i.state_revision,c.parent,c.ordinal,c.path)
+                   ORDER BY i.item_instance_id) FILTER (WHERE i.definition_production_key NOT IN
+                  ('oteryn:item.tibia.i3031','oteryn:item.tibia.i3035','oteryn:item.tibia.i3043')),
+                  '{{}}'::text[])
+             FROM carried c JOIN game_item_instances i ON i.item_instance_id=c.item
+             WHERE i.lifecycle=1 HAVING count(*)<=256",
+                client_row_w12::CARRIED_ITEMS
+            )))
+            .bind(clients.characters[0].as_slice())
+            .fetch_one(&mut db)
+            .await?;
         Ok(Wallet {
             coins: u64::try_from(coins)?,
             bank: full_row_e06::bank_balance(clients, 0).await?,
@@ -235,20 +246,11 @@ fn projected_coins(inventory: &CharacterInventory) -> u64 {
 }
 
 async fn observe_donation_inventory(
-    client: &mut DevClientSession,
+    client: &mut CheckedClient,
     before: &CharacterInventory,
     expected_gold: u64,
 ) -> TestResult<CharacterInventory> {
-    let after = tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            if let Some(after) = client_row_w12::take_inventory_frame(client)? {
-                return TestResult::Ok(after);
-            }
-            client.service_liveness(Duration::from_millis(100)).await?;
-        }
-    })
-    .await
-    .map_err(|_| "W12 committed donation did not publish the inventory debit")??;
+    let after = client_row_w12::observe_inventory_change(client).await?;
     let before_non_coins = before.entries.iter().filter(|item| coin_value(item) == 0);
     let after_non_coins = after.entries.iter().filter(|item| coin_value(item) == 0);
     if after.main_backpack != before.main_backpack
@@ -271,7 +273,7 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
         .await
         .map_err(|error| Failure::new(1, error.to_string()))?;
     let clients = &dedicated.clients(clients);
-    let mut client = connect_character(clients, 0xb8, 0).await.map_err(|error| {
+    let mut client = CheckedClient::admit(clients, 0xb8).await.map_err(|error| {
         verdict::record_error(verdict::IndexedError::as_error(&error));
         let mut failure = Failure::new(1, format!("admission={error}"));
         failure.source = Some(error);
@@ -386,6 +388,7 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
             ),
         ));
     }
+    let donate_one_id = client.session_mut().next_command_id();
     let donated = action(&mut client, 5, 4, 1).await?;
     let donated_wallet = wallet(clients, 5).await?;
     if donated.code != 0 || donated.pool != 1 || !debit_matches(&before_wallet, &donated_wallet, 1)
@@ -397,10 +400,15 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
             ),
         ));
     }
+    client
+        .expect_committed_capacity(clients, &format!("donate-one command_id={donate_one_id}"))
+        .await
+        .map_err(|error| Failure::new(5, error.to_string()))?;
     let after_one =
         observe_donation_inventory(&mut client, &before_inventory, donated_wallet.coins)
             .await
             .map_err(|error| Failure::new(5, error.to_string()))?;
+    let donate_goal_id = client.session_mut().next_command_id();
     let goal = action(&mut client, 5, 4, goal_amount).await?;
     let goal_wallet = wallet(clients, 5).await?;
     if goal.code != 0
@@ -414,6 +422,10 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
             format!("goal-donation={goal:?};before={donated_wallet:?};after={goal_wallet:?}"),
         ));
     }
+    client
+        .expect_committed_capacity(clients, &format!("donate-goal command_id={donate_goal_id}"))
+        .await
+        .map_err(|error| Failure::new(5, error.to_string()))?;
     observe_donation_inventory(&mut client, &after_one, goal_wallet.coins)
         .await
         .map_err(|error| Failure::new(5, error.to_string()))?;
@@ -452,6 +464,10 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
         failure.source = Some(error);
         failure
     })?;
+    evidence(&format!(
+        "W12_REFUSAL operation=malformed command_id={} server_sequence={} status={:?}",
+        malformed.command_id, malformed.server_sequence, malformed.status
+    ));
     if malformed.status != CommandStatus::Rejected || !malformed.payload.is_empty() {
         return Err(Failure::new(6, format!("malformed-reply={malformed:?}")));
     }
@@ -516,7 +532,7 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
     logout(&mut client, clients, 7).await?;
     drop(client);
 
-    let mut fresh = connect_character(clients, 0xb9, 0).await.map_err(|error| {
+    let mut fresh = CheckedClient::admit(clients, 0xb9).await.map_err(|error| {
         verdict::record_error(verdict::IndexedError::as_error(&error));
         let mut failure = Failure::new(7, format!("fresh-admission={error}"));
         failure.source = Some(error);
