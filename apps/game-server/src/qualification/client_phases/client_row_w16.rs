@@ -83,13 +83,45 @@ async fn drive<S: oteryn_dev_client::native_session::SessionStream>(
         session.world_spatial().actor_position,
         APPROACH,
     )?;
-    let reply = session.target_walk(LANDING).await?;
-    super::full_row_w16::require_target_walk(NPC, reply.status, &reply.payload)?;
+    use oteryn_dev_client::{client_runtime, client_ui::target_move};
+    let mut walk = target_move::WalkState {
+        selected: true,
+        ..Default::default()
+    };
+    let goal = target_move::request(&mut walk, LANDING).ok_or("W16 walk control unavailable")?;
+    let command = session.next_command_id();
+    let reply = client_runtime::target_move::send(session, goal).await?;
+    target_move::apply(&mut walk, reply);
+    if reply.status != CommandStatus::Accepted
+        || reply.disposition != Some(target_move::WalkDisposition::Accepted)
+    {
+        return Err(format!(
+            "W16 walk command_id={command} server_sequence={} result={reply:?}",
+            session.last_server_sequence()
+        )
+        .into());
+    }
     tokio::time::timeout(Duration::from_secs(30), async {
         while session.world_spatial().actor_position == APPROACH {
-            session.service_liveness(Duration::from_millis(25)).await?;
+            for event in session
+                .wait_for_publication(Duration::from_secs(30))
+                .await?
+            {
+                if let SessionEvent::WorldSpatial(delta) = event {
+                    let next = delta.value.actor_position;
+                    if next != APPROACH && next != LANDING {
+                        return Err(format!("W16 unexpected route tile {next:?}").into());
+                    }
+                    target_move::progress(
+                        &mut walk,
+                        next,
+                        Duration::ZERO,
+                        std::time::Instant::now(),
+                    );
+                }
+            }
         }
-        Ok::<_, oteryn_dev_client::SessionError>(())
+        Ok::<_, Box<dyn std::error::Error>>(())
     })
     .await??;
     expect_position(
@@ -138,7 +170,7 @@ async fn drive<S: oteryn_dev_client::native_session::SessionStream>(
         let conversation = tokio::time::timeout(Duration::from_secs(5), async {
             loop {
                 let mut answer = None;
-                for event in session.wait_for_events(Duration::from_secs(5)).await? {
+                for event in session.wait_for_publication(Duration::from_secs(5)).await? {
                     match event {
                         SessionEvent::NpcConversation(delta) => {
                             if sequence.checked_add(1) != Some(delta.server_sequence)
