@@ -804,6 +804,7 @@ async fn prepare_fighter(
     logout(&mut initial, clients.url).await?;
     drop(initial);
     let mut fighter = connect_character(clients, tag, index).await?;
+    admission_capacity(&mut fighter, index, "seeded-admission", expected).await?;
     if fighter.join_snapshot().game_session_id == session {
         return Err("S02 preparation reused its original session".into());
     }
@@ -837,7 +838,6 @@ async fn prepare_fighter(
     evidence(&format!(
         "S02_CHECK step=seeded-level status=PASS player={index} level={level} vitals={vitals:?}"
     ));
-    admission_capacity(&mut fighter, index, "seeded-admission", expected).await?;
     Ok((fighter, expected))
 }
 

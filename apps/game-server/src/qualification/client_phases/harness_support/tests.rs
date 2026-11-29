@@ -443,28 +443,26 @@ fn route_occupant_rejects_empty_tile_and_unexpected_motion() -> TestResult {
 }
 
 #[test]
-fn migrated_rows_keep_shared_logout_and_route_assertions() {
-    for (source, expected) in [
-        (include_str!("../full_row_g01.rs"), 2),
-        (include_str!("../full_row_g07.rs"), 1),
-        (include_str!("../full_row_g17.rs"), 1),
-        (include_str!("../full_row_g27.rs"), 2),
-        (include_str!("../client_row_w10.rs"), 1),
-    ] {
-        assert_eq!(
-            source.matches("harness_support::asserted_logout(").count(),
-            expected
-        );
-        assert!(!source.contains(".logout().await"));
-    }
-    let world = include_str!("../world.rs");
-    let walk = world
-        .split("async fn walk_with_landing_budget(")
+fn s02_uses_shared_logout_route_capacity_and_damage_assertions() {
+    let source = include_str!("../full_row_s02.rs");
+    assert_eq!(
+        source.matches("harness_support::asserted_logout(").count(),
+        1
+    );
+    // The separate in-fight denial is the only direct logout call.
+    assert_eq!(source.matches(".logout().await").count(), 1);
+    assert!(source.contains("let in_fight = a.session_mut().logout().await"));
+    assert!(source.contains("harness_support::capacity_baseline("));
+    assert!(source.contains("harness_support::server_damage_oracle("));
+    let walk = source
+        .split("pub(super) async fn walk_s02(")
         .nth(1)
-        .and_then(|body| body.split("async fn ").next())
-        .unwrap_or_default();
-    assert!(walk.contains("harness_support::route_occupant("));
+        .and_then(|body| body.split("pub(super) fn ").next())
+        .expect("S02 exact walk");
+    assert!(walk.contains("harness_support::route_step("));
     assert!(!walk.contains("step_retrying("));
+    assert!(!walk.contains("route_around_occupant("));
+    assert!(source.contains("harness_support::route_occupant("));
 }
 
 #[tokio::test]
