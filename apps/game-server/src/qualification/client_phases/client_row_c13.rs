@@ -67,6 +67,18 @@ async fn next_delta(
             let SessionEvent::WorldSpatialEntities(delta) = event else {
                 continue;
             };
+            if delta
+                .value
+                .enter
+                .iter()
+                .any(|entity| is_rat(entity) && entity.entity != rat)
+            {
+                return Err(format!(
+                    "C13.client unrelated Rat enter at {}",
+                    delta.server_sequence
+                )
+                .into());
+            }
             let enters = delta.value.enter.iter().any(|entity| entity.entity == rat);
             let leaves = delta.value.leave.contains(&rat);
             if !enters && !leaves {
@@ -95,72 +107,68 @@ async fn walk_once(
     client: &mut oteryn_dev_client::DevClientSession,
     world: &BundleWorld,
     path: &[StepDirection],
-) -> TestResult {
+) -> TestResult<Vec<ReplayStep>> {
+    let mut steps = Vec::with_capacity(path.len());
     let mut ready = tokio::time::Instant::now();
     for &direction in path {
         tokio::time::sleep_until(ready).await;
         let before = tile(client.world_spatial().actor_position)?;
         let expected =
             destination(world, before, direction).ok_or("C13.client invalid planned step")?;
-        let reply = client.step(direction).await?;
-        let actual = tile(client.world_spatial().actor_position)?;
-        if reply.status != CommandStatus::Accepted || reply.disposition != StepDisposition::Moved {
-            evidence(&format!(
-                "C13_STEP_REFUSAL direction={direction:?} from={before:?} planned={expected:?} reply={reply:?}"
-            ));
-        }
-        if reply.disposition == StepDisposition::Blocked {
-            let occupants = client.world_entities().into_iter().flat_map(|entities| {
-                entities.iter().filter_map(|entry| {
-                    (tile(entry.position).ok() == Some(expected)).then_some(entry.entity)
-                })
-            });
-            let occupant = harness_support::route_occupant(actual == before, occupants)?;
-            return Err(format!("C13.client blocked planned step {direction:?} to {expected:?} by {occupant:?}: {reply:?}").into());
-        }
-        if reply.status != CommandStatus::Accepted
-            || reply.disposition != StepDisposition::Moved
-            || reply.world_spatial_delta.is_none()
-            || actual != expected
-        {
-            return Err(format!("C13.client first step {direction:?} from {before:?}: {reply:?}, expected {expected:?}, got {actual:?}").into());
-        }
+        let marker = client.session_mut().frame_marker();
+        let reply = harness_support::route_step(client, direction, before, expected).await?;
+        steps.push(ReplayStep {
+            direction: direction as u8,
+            marker,
+        });
         ready = tokio::time::Instant::now() + Duration::from_millis(u64::from(reply.step_wait_ms));
     }
-    Ok(())
+    Ok(steps)
 }
 
-type Custody = Vec<(String, String, i64, Option<String>)>;
+type Custody = Vec<(String, String, i64, String, String, bool)>;
 
 async fn committed_custody(
     db: &mut sqlx::PgConnection,
     character: &[u8; 16],
 ) -> TestResult<Custody> {
-    Ok(sqlx::query_as(
-        "WITH RECURSIVE carried(id, parent) AS (
-           SELECT item_instance_id, NULL::uuid FROM game_item_container_slots
-             WHERE character_id=encode($1,'hex')::uuid
-           UNION
-           SELECT item_instance_id, NULL::uuid FROM game_character_equipment_slots
-             WHERE character_id=encode($1,'hex')::uuid
-           UNION
-           SELECT n.item_instance_id, n.parent_item_instance_id FROM game_item_character_inbox_locations p
-             JOIN game_item_instances pouch ON pouch.item_instance_id=p.item_instance_id
-             JOIN game_item_nested_entries n ON n.parent_item_instance_id=p.item_instance_id
-             WHERE p.character_id=encode($1,'hex')::uuid AND pouch.definition_production_key='oteryn:item.tibia.i23721'
-           UNION
-           SELECT e.item_instance_id, e.parent_item_instance_id FROM carried c
-           JOIN (SELECT item_instance_id, parent_item_instance_id FROM game_item_container_entries
-                 UNION ALL SELECT item_instance_id, parent_item_instance_id FROM game_item_nested_entries) e
-             ON e.parent_item_instance_id=c.id
+    const MAX_CUSTODY: usize = 64;
+    let custody: Custody = sqlx::query_as(
+        "WITH RECURSIVE locations(id, path, carried, starter_pouch) AS (
+           SELECT item_instance_id, 'backpack'::text, true, false
+             FROM game_item_container_slots WHERE character_id=encode($1,'hex')::uuid
+           UNION ALL
+           SELECT item_instance_id, 'equipment/' || slot, true, false
+             FROM game_character_equipment_slots WHERE character_id=encode($1,'hex')::uuid
+           UNION ALL
+           SELECT p.item_instance_id, 'inbox/' || p.ordinal, false,
+                  i.definition_production_key='oteryn:item.tibia.i23721'
+             FROM game_item_character_inbox_locations p JOIN game_item_instances i USING (item_instance_id)
+             WHERE p.character_id=encode($1,'hex')::uuid
+           UNION ALL
+           SELECT e.item_instance_id, l.path || '/' || e.placement_ordinal,
+                  l.carried OR l.starter_pouch, false
+             FROM locations l
+             JOIN (SELECT item_instance_id, parent_item_instance_id, placement_ordinal
+                     FROM game_item_container_entries
+                   UNION ALL
+                   SELECT item_instance_id, parent_item_instance_id, placement_ordinal
+                     FROM game_item_nested_entries) e
+               ON e.parent_item_instance_id=l.id
          )
-         SELECT i.item_instance_id::text, i.definition_production_key, i.quantity, c.parent::text
-         FROM carried c JOIN game_item_instances i ON i.item_instance_id=c.id
-         WHERE i.lifecycle=1 ORDER BY i.item_instance_id LIMIT 16",
+         SELECT i.item_instance_id::text, i.definition_production_key, i.quantity,
+                l.path, i.state_revision::text, l.carried
+         FROM locations l JOIN game_item_instances i ON i.item_instance_id=l.id
+         WHERE i.lifecycle=1 ORDER BY i.item_instance_id LIMIT $2",
     )
     .bind(character.as_slice())
+    .bind(i64::try_from(MAX_CUSTODY + 1)?)
     .fetch_all(db)
-    .await?)
+    .await?;
+    if custody.len() > MAX_CUSTODY {
+        return Err("C13 custody exceeded the complete snapshot bound".into());
+    }
+    Ok(custody)
 }
 
 async fn committed_baseline(
@@ -203,7 +211,8 @@ async fn committed_baseline(
     ];
     let mut actual = custody
         .iter()
-        .map(|(_, key, count, _)| (key.clone(), *count))
+        .filter(|(_, _, _, _, _, carried)| *carried)
+        .map(|(_, key, count, _, _, _)| (key.clone(), *count))
         .collect::<Vec<_>>();
     let mut expected = KIT
         .iter()
@@ -241,6 +250,10 @@ async fn committed_baseline(
 }
 
 async fn capture(clients: &SeamClients<'_>) -> TestResult {
+    let parent = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("C13 capture directory required")?;
+    let dir = std::path::Path::new(&parent).join("c13");
+    std::fs::create_dir(&dir)?;
+
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
@@ -284,6 +297,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         i64::from(CASTER_LEVEL),
     )
     .await?;
+    let stats_marker = owner.session_mut().frame_marker();
     let level = full_e2ef7::player_level(&mut owner).await?;
     if level != CASTER_LEVEL {
         return Err(
@@ -309,7 +323,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
             .is_some_and(|entry| !entry.protection_zone())
     })
     .ok_or("C13.client has no route outside protection zone")?;
-    walk_once(&mut owner, world, &path).await?;
+    let owner_path = walk_once(&mut owner, world, &path).await?;
     let spot = tile(owner.world_spatial().actor_position)?;
     let near = |at: TilePos| {
         at != spot
@@ -318,7 +332,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     };
     let approach = route(world, tile(observer.world_spatial().actor_position)?, near)
         .ok_or("C13.client observer has no route next to the owner")?;
-    walk_once(&mut observer, world, &approach).await?;
+    let observer_path = walk_once(&mut observer, world, &approach).await?;
     owner.take_events();
     observer
         .service_liveness(Duration::from_millis(100))
@@ -346,6 +360,10 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         return Err("C13.client observer does not see the caster incarnation".into());
     }
     let baseline_entities: Vec<_> = before.iter().copied().collect();
+    let observer_inventory = observer
+        .inventory()
+        .cloned()
+        .ok_or("observer inventory absent")?;
     if baseline_entities.iter().any(is_rat) {
         return Err("C13.client observer already sees a Rat before casting".into());
     }
@@ -353,15 +371,21 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         .inventory()
         .cloned()
         .ok_or("caster inventory absent")?;
-    let mana_before = owner
+    let vitals_before = *owner
         .actor_vitals()
-        .ok_or("C13.client caster vitals absent")?
-        .mana;
+        .ok_or("C13.client caster vitals absent")?;
+    let mana_before = vitals_before.mana;
     let expected_mana = mana_before
         .checked_sub(RAT_SUMMON_MANA)
         .ok_or("C13.client caster lacks 200 mana")?;
+    let mut expected_vitals = vitals_before;
+    expected_vitals.mana = expected_mana;
+    let cast_marker = owner.session_mut().frame_marker();
     let reply = owner.chat(&summon_control()?).await?;
-    if reply.status != CommandStatus::Accepted || reply.disposition != ChatDisposition::Ok {
+    if reply.status != CommandStatus::Accepted
+        || reply.disposition != ChatDisposition::Ok
+        || reply.wait_seconds != 0
+    {
         return Err(format!("C13.client summon refused: {reply:?}").into());
     }
     let receipt: (Vec<u8>, String, i64, i64) = sqlx::query_as(
@@ -374,6 +398,8 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
            AND r.game_session_id = d.master_game_session_id
            AND r.command_id = $2::text::numeric
            AND d.master_placement_identity = encode($3, 'hex')::uuid
+           AND d.master_character_id = $4::uuid
+           AND d.master_actor_local_generation = $5::text::numeric
            AND d.creature_key = 'oteryn:creature.rat'
            AND d.source_kind = 1
            AND r.character_id = $4::uuid",
@@ -382,19 +408,32 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     .bind(reply.command_id.to_string())
     .bind(owner_entity.identity.as_slice())
     .bind(uuid_text(&owner_clients.characters[0]))
+    .bind(owner_entity.generation.to_string())
     .fetch_one(&mut db)
     .await?;
     let rat = EntityRef {
         identity: receipt.0.as_slice().try_into()?,
         generation: receipt.1.parse()?,
     };
+    evidence(&format!(
+        "C13_SUMMON command_id={} server_sequence={} caster={owner_entity:?} rat={rat:?}",
+        reply.command_id, reply.result_server_sequence
+    ));
     let spawn = next_delta(&mut observer, "the summon enter delta", rat, true).await?;
     let spawn_sequence = spawn.server_sequence;
     let spawn = spawn.value;
     let [entered] = spawn.enter.as_slice() else {
         return Err("C13.client summon enter includes unrelated entities".into());
     };
-    if rat.generation == 0 || !is_rat(entered) || !spawn.leave.is_empty() {
+    if rat.generation == 0
+        || !is_rat(entered)
+        || !spawn.leave.is_empty()
+        || spawn.update.iter().any(|updated| {
+            !baseline_entities
+                .iter()
+                .any(|entity| entity.entity == updated.entity)
+        })
+    {
         return Err("C13.client spawn delta is not an isolated summon enter".into());
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
@@ -408,7 +447,10 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
             _ => None,
         });
         if let Some(delta) = vitals.next() {
-            if vitals.next().is_some() || delta.value.mana != expected_mana {
+            if vitals.next().is_some()
+                || delta.value != expected_vitals
+                || reply.result_server_sequence.checked_add(1) != Some(delta.server_sequence)
+            {
                 return Err("C13.client unexpected vitals publication after cast".into());
             }
             break delta.server_sequence;
@@ -418,10 +460,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         }
         owner.service_liveness(Duration::from_millis(25)).await?;
     };
-    if owner
-        .actor_vitals()
-        .is_none_or(|vitals| vitals.mana != expected_mana)
-    {
+    if owner.actor_vitals() != Some(&expected_vitals) {
         return Err("C13.client cast did not debit exactly 200 mana".into());
     }
 
@@ -495,9 +534,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     }
     if fresh.inventory() != Some(&inventory_before)
         || fresh.join_snapshot().game_session_id == owner_session
-        || fresh
-            .actor_vitals()
-            .is_none_or(|vitals| vitals.mana != expected_mana)
+        || fresh.actor_vitals() != Some(&expected_vitals)
         || fresh
             .world_entities()
             .is_none_or(|entities| entities.iter().any(is_rat))
@@ -510,7 +547,18 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     }
 
     let mut fresh = fresh;
+    let fresh_logout_marker = fresh.session_mut().frame_marker();
     harness_support::asserted_logout(&mut fresh, clients.url).await?;
+    for event in fresh.take_events() {
+        if !matches!(event, SessionEvent::InventoryCapacity(_)) {
+            reject_collateral(&event)?;
+        }
+        if let SessionEvent::WorldSpatialEntities(delta) = event
+            && delta.value.enter.iter().any(is_rat)
+        {
+            return Err("C13 fresh session received a late Rat enter".into());
+        }
+    }
     let observer_logout_marker = observer.session_mut().frame_marker();
     harness_support::asserted_logout(&mut observer, clients.url).await?;
     for event in observer.take_events() {
@@ -525,13 +573,16 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
             .into());
         }
     }
+    if observer.inventory() != Some(&observer_inventory) {
+        return Err("C13 client observer inventory changed through logout".into());
+    }
     drop(observer);
     let wire = observer_capture.finish()?;
     let observer = ObserverReplay {
         server: wire.server,
         commands: wire.client_commands,
         character: clients.characters[0],
-        path: approach.iter().map(|direction| *direction as u8).collect(),
+        path: observer_path,
         rat: (rat.identity, rat.generation),
         caster: (owner_entity.identity, owner_entity.generation),
         entered: spawn_sequence,
@@ -543,7 +594,9 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         server: wire.server,
         commands: wire.client_commands,
         character: owner_clients.characters[0],
-        path: path.iter().map(|direction| *direction as u8).collect(),
+        path: owner_path,
+        stats_marker,
+        cast_marker,
         mana_sequence,
         cast_command: reply.command_id,
         logout_marker: owner_logout_marker,
@@ -566,7 +619,13 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         .await
         .map_err(|error| format!("C13 fresh caster: {error}"))?;
     tokio::task::spawn_blocking(move || {
-        run_named_replay((owner, observer)).map_err(|error| error.to_string())
+        let fresh = FreshReplay {
+            server: fresh_wire.server,
+            commands: fresh_wire.client_commands,
+            expected_mana,
+            logout_marker: fresh_logout_marker,
+        };
+        run_named_replay(&dir, (owner, observer, fresh)).map_err(|error| error.to_string())
     })
     .await??;
     Ok(())
@@ -577,7 +636,7 @@ struct ObserverReplay {
     server: Vec<u8>,
     commands: Vec<u8>,
     character: [u8; 16],
-    path: Vec<u8>,
+    path: Vec<ReplayStep>,
     rat: ([u8; 16], u64),
     caster: ([u8; 16], u64),
     entered: u64,
@@ -585,14 +644,21 @@ struct ObserverReplay {
     logout_marker: (u64, u64),
 }
 
-fn run_named_replay(record: (OwnerReplay, ObserverReplay)) -> TestResult {
+#[derive(serde::Serialize, serde::Deserialize)]
+struct FreshReplay {
+    server: Vec<u8>,
+    commands: Vec<u8>,
+    expected_mana: u32,
+    logout_marker: (u64, u64),
+}
+
+fn run_named_replay(
+    dir: &std::path::Path,
+    record: (OwnerReplay, ObserverReplay, FreshReplay),
+) -> TestResult {
     use std::io::Write;
     use std::process::{Command, Stdio};
 
-    let parent = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("C13 capture directory required")?;
-    let dir = std::path::Path::new(&parent).join("c13");
-    // A directory from another invocation is a hard error.
-    std::fs::create_dir(&dir)?;
     let test = module_path!()
         .split_once("::")
         .ok_or("C13 replay module path missing")?
@@ -600,9 +666,17 @@ fn run_named_replay(record: (OwnerReplay, ObserverReplay)) -> TestResult {
         .to_owned()
         + "::c13_client_replays_original_wire";
     let bytes = serde_json::to_vec(&record)?;
-    std::fs::write(dir.join("capture.sha256"), replay_digest(&bytes))?;
+    // Admission frames can carry recovery material. Retain only the digest and replay log.
+    let capture = dir.join("capture.sha256");
+    let digest = replay_digest(&bytes);
+    std::fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(&capture)?
+        .write_all(digest.as_bytes())?;
     let mut child = Command::new(std::env::current_exe()?)
         .args(["--exact", &test, "--ignored", "--nocapture"])
+        .env("C13_LIVE_CAPTURE_DIGEST", &digest)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -636,7 +710,7 @@ fn run_named_replay(record: (OwnerReplay, ObserverReplay)) -> TestResult {
     }
     evidence(&format!(
         "C13_OBSERVER_REPLAY test={test} status=PASS capture={} replay={}",
-        dir.join("capture.sha256").display(),
+        capture.display(),
         dir.join("replay.log").display()
     ));
     Ok(())
@@ -648,25 +722,44 @@ async fn c13_client_replays_original_wire() -> TestResult {
     use std::io::Read;
 
     let mut bytes = Vec::new();
-    const MAX_DOCUMENT_BYTES: u64 = 4 * 2 * 32 * 1024 * 1024 + 64 * 1024;
+    const MAX_DOCUMENT_BYTES: u64 = 4 * 3 * 32 * 1024 * 1024 + 64 * 1024;
     std::io::stdin()
         .take(MAX_DOCUMENT_BYTES + 1)
         .read_to_end(&mut bytes)?;
     if bytes.is_empty() || bytes.len() as u64 > MAX_DOCUMENT_BYTES {
         return Err("C13 live replay input missing or oversized".into());
     }
-    let parent = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("C13 capture directory required")?;
-    let digest = std::fs::read_to_string(std::path::Path::new(&parent).join("c13/capture.sha256"))?;
+    let digest = std::env::var("C13_LIVE_CAPTURE_DIGEST")?;
     if digest != replay_digest(&bytes) {
         return Err("C13 replay capture digest mismatch".into());
     }
-    let (owner, observer) = serde_json::from_slice(&bytes)?;
+    let (owner, observer, fresh): (OwnerReplay, ObserverReplay, FreshReplay) =
+        serde_json::from_slice(&bytes)?;
+    let character = owner.character;
     replay_owner(owner)
         .await
         .map_err(|error| format!("C13 owner replay: {error}"))?;
     replay_observer(observer)
         .await
         .map_err(|error| format!("C13 observer replay: {error}"))?;
+    harness_support::replay_production_path(
+        &fresh.server,
+        &fresh.commands,
+        replay_admission(&character)?,
+        async |session| {
+            if session
+                .actor_vitals()
+                .is_none_or(|vitals| vitals.mana != fresh.expected_mana)
+                || session
+                    .world_entities()
+                    .is_none_or(|entities| entities.iter().any(is_rat))
+            {
+                return Err("C13 replay fresh caster has the wrong mana or a visible Rat".into());
+            }
+            replay_logout(session, fresh.logout_marker).await
+        },
+    )
+    .await?;
     println!("\nC13_OBSERVER_REPLAY original-wire battle-panel=verified");
     Ok(())
 }
@@ -697,7 +790,9 @@ struct OwnerReplay {
     server: Vec<u8>,
     commands: Vec<u8>,
     character: [u8; 16],
-    path: Vec<u8>,
+    path: Vec<ReplayStep>,
+    stats_marker: (u64, u64),
+    cast_marker: (u64, u64),
     mana_sequence: u64,
     cast_command: u64,
     logout_marker: (u64, u64),
@@ -711,6 +806,7 @@ async fn replay_owner(record: OwnerReplay) -> TestResult {
         &record.commands,
         replay_admission(&record.character)?,
         async |session| {
+            session.service_through_marker(record.stats_marker).await?;
             let reply = session
                 .gated_command(
                     character::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
@@ -722,6 +818,7 @@ async fn replay_owner(record: OwnerReplay) -> TestResult {
                 return Err(format!("C13 replay GeneralStats refused: {reply:?}").into());
             }
             replay_route(session, record.path).await?;
+            session.service_through_marker(record.cast_marker).await?;
             let before = session
                 .actor_vitals()
                 .ok_or("C13 replay vitals missing")?
@@ -729,8 +826,9 @@ async fn replay_owner(record: OwnerReplay) -> TestResult {
             let outcome = session.chat(&summon_control()?).await?;
             if outcome.status != CommandStatus::Accepted
                 || outcome.disposition != ChatDisposition::Ok
+                || outcome.wait_seconds != 0
                 || outcome.command_id != record.cast_command
-                || outcome.result_server_sequence >= record.mana_sequence
+                || outcome.result_server_sequence.checked_add(1) != Some(record.mana_sequence)
             {
                 return Err(format!("C13 replay summon mismatch: {outcome:?}").into());
             }
@@ -762,11 +860,18 @@ fn replay_admission(
     })
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+struct ReplayStep {
+    direction: u8,
+    marker: (u64, u64),
+}
+
 async fn replay_route(
     session: &mut harness_support::ReplaySession<'_, '_>,
-    path: Vec<u8>,
+    path: Vec<ReplayStep>,
 ) -> TestResult {
-    for direction in path {
+    for ReplayStep { direction, marker } in path {
+        session.service_through_marker(marker).await?;
         let direction = oteryn_protocol_oteryn::world_spatial::decode_step_intent_profile(
             &[8, direction],
             true,
