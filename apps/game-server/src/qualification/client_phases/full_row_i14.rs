@@ -15,7 +15,9 @@
 //!    than turning a source inspection into a verdict.
 use super::*;
 use oteryn_dev_client::{DevClientSession, SessionEvent};
-use oteryn_protocol_oteryn::world_object::UseDisposition;
+use oteryn_protocol_oteryn::{
+    npc_service as wire, trade_details::CAPABILITY_TRADE_DETAILS_V1, world_object::UseDisposition,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 const REQUIRED: &[&str] = &[
@@ -117,7 +119,6 @@ pub(super) async fn acquire_from(
     expected: Option<(&str, u32)>,
 ) -> TestResult<u64> {
     use oteryn_dev_client::client_runtime::npc_shop as runtime;
-    use oteryn_protocol_oteryn::npc_service as wire;
     let index = provisioning::item_index()?;
     let reference = provisioning::item_reference(&index, id)?;
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -169,7 +170,7 @@ pub(super) async fn acquire_from(
         if reply != wire::NpcIntentDisposition::Ok { return Err(format!("NPC {text} reply={reply:?}").into()); }
     }
     let delta = client.session_mut().read_gated_delta(wire::STATE_DOMAIN_NPC_TRADE_WINDOW, 1).await?;
-    let window = wire::decode_npc_trade_window(&delta.payload).map_err(|error| format!("trade window decode: {error:?}"))?;
+    let window = decode_trade_window(&delta.payload, client.session_mut().selected_capabilities())?;
     let (offer_index, offer) = window.offers.iter().enumerate().find(|(_, offer)| offer.side == wire::NpcTradeSide::Buy && offer.item_definition_ref == reference.get()).ok_or("live seller omitted requested offer")?;
     if let Some((_, price)) = expected {
         if offer.unit_price != price || offer.count != 1 {
@@ -315,9 +316,55 @@ async fn refill_keg(
 fn quantities_match(expected: &[(std::num::NonZeroU32, u64)], count: impl Fn(std::num::NonZeroU32) -> u64) -> bool {
     expected.iter().all(|&(id, units)| count(id) == units)
 }
+fn decode_trade_window(payload: &[u8], selected: &[u32]) -> TestResult<wire::NpcTradeWindow> {
+    wire::decode_npc_trade_window_for(payload, selected.contains(&CAPABILITY_TRADE_DETAILS_V1))
+        .map_err(|error| format!("trade window decode: {error:?}").into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn trade_window_uses_negotiated_quote_details() -> TestResult {
+        let base = wire::NpcTradeWindow {
+            open: Some((
+                oteryn_protocol_oteryn::world_spatial_entities::EntityRef {
+                    identity: [1; 16],
+                    generation: 1,
+                },
+                9,
+            )),
+            offers: vec![wire::NpcOffer {
+                item_definition_ref: 42,
+                side: wire::NpcTradeSide::Buy,
+                count: 1,
+                unit_price: 950,
+            }],
+            details: Vec::new(),
+        };
+        let payload = wire::encode_npc_trade_window(&base).map_err(|error| format!("{error:?}"))?;
+        assert_eq!(decode_trade_window(&payload, &[])?, base);
+
+        let detailed = wire::NpcTradeWindow {
+            details: vec![oteryn_protocol_oteryn::trade_details::NpcQuoteDetails {
+                name: "Two Handed Sword".into(),
+                maximum_quantity: 4,
+            }],
+            ..base
+        };
+        let payload = wire::encode_npc_trade_window_for(&detailed, true)
+            .map_err(|error| format!("{error:?}"))?;
+        assert_eq!(
+            wire::decode_npc_trade_window(&payload),
+            Err(wire::NpcServiceWireError::Malformed)
+        );
+        assert_eq!(
+            decode_trade_window(&payload, &[CAPABILITY_TRADE_DETAILS_V1])?,
+            detailed
+        );
+        Ok(())
+    }
+
     #[test]
     fn review_second_refill_requires_both_legs_in_one_observation() -> TestResult {
         let flask = std::num::NonZeroU32::new(285).ok_or("flask id")?;
