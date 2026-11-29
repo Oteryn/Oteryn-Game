@@ -162,6 +162,9 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (87, &[103], &[52]),
         (507, &[6244, 6245], &[]),
         (511, &[6246], &[]),
+        // B14: Store Home and Character Name Change syntax validation.
+        (586, &[6335, 6336], &[]),
+        (587, &[6337], &[]),
         // B13: named rule violations and report conversation requests.
         (585, &[6333, 6334], &[]),
         // Character Reports: blessing holdings, death reports, and combat occurrences.

@@ -209,6 +209,8 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     highscores_catalogue::CAPABILITY_BATTLEYE,
     death_protection::CAPABILITY_DEATH_AND_BLESSINGS_V1,
     property_services::player_report::CAPABILITY_RULE_VIOLATION_V1,
+    oteryn_protocol_oteryn::store::browse::CAPABILITY_HOME_V1,
+    oteryn_protocol_oteryn::store::CAPABILITY_NAME_INPUT_V1,
     oteryn_protocol_oteryn::npc_shop::CAPABILITY_NPC_SHOP_OPTIONS_V1,
     player_trade::CAPABILITY_PLAYER_TRADE_ARTWORK_V1,
     party::CAPABILITY_PARTY_REVOKE_V1,
@@ -351,6 +353,8 @@ const CLIENT_GATED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::channel_switch::CAPABILITY_CHANNEL_SWITCH_V1,
     // chsw Channel on Party, VIP and Guild rows (513).
     oteryn_protocol_oteryn::channel_switch::CAPABILITY_SOCIAL_CHANNEL_V1,
+    oteryn_protocol_oteryn::store::browse::CAPABILITY_HOME_V1,
+    oteryn_protocol_oteryn::store::CAPABILITY_NAME_INPUT_V1,
     property_services::player_report::CAPABILITY_RULE_VIOLATION_V1,
     death_protection::CAPABILITY_DEATH_AND_BLESSINGS_V1,
     death_protection::CAPABILITY_COMBAT_OCCURRENCES_V1,

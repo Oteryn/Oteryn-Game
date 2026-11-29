@@ -204,6 +204,15 @@ pub(super) fn initialize<T: Stepper>(
         session.server_mechanic_selected(154),
         session.feature_selected(450),
     );
+    {
+        use oteryn_client_runtime::cui3::store::{
+            CAPABILITY_NAME_INPUT_V1, browse::CAPABILITY_HOME_V1,
+        };
+        outbox.store_extensions_initialize(
+            session.server_mechanic_selected(CAPABILITY_HOME_V1),
+            session.server_mechanic_selected(CAPABILITY_NAME_INPUT_V1),
+        );
+    }
     outbox.store_tokens_initialize(session.server_mechanic_selected(479));
     outbox.premium_game_initialize(session.feature_selected(97));
     outbox.vip_presence_initialize(session.feature_selected(258), session.feature_selected(513));
