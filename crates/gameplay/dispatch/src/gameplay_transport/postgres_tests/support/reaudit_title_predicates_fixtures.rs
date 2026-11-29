@@ -1,6 +1,8 @@
 use super::fixture::{Harness, id};
 
 use super::TestResult;
+use crate::durability::character_proficiency::ProficiencyDefinitions;
+use crate::gameplay_transport::weapon_proficiency::ProductionProficiencyCatalogue;
 
 pub(super) const MASTERY_WEAPON: &str = "oteryn:item.tibia.i10388";
 
@@ -10,8 +12,6 @@ pub(super) async fn seed_mastery(h: &Harness) -> TestResult {
 
 /// Seed the current native Mastery fact while retaining a complete proficiency receipt chain.
 pub(super) async fn seed_weapon_mastery(h: &Harness, weapon: &str) -> TestResult {
-    use crate::durability::character_proficiency::ProficiencyDefinitions;
-    use crate::gameplay_transport::weapon_proficiency::ProductionProficiencyCatalogue;
     let catalogue = ProductionProficiencyCatalogue::embedded().ok_or("proficiency catalogue")?;
     let definition = catalogue
         .resolve_weapon(weapon)

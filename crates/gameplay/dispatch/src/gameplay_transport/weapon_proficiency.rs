@@ -13,8 +13,8 @@ use crate::durability::character_proficiency::{
     ProficiencyDefinitions, ResolvedProficiencyDefinition,
 };
 use oteryn_gameplay_content::content::{
-    ImportedShapingUnit, ImportedWeaponProficiencyData, ProjectV2ExactRatio,
-    ProjectV2ProficiencyPerk, ProjectV2ProficiencyThresholdClass,
+    ImportedShapingUnit, ImportedWeaponProficiencyBinding, ImportedWeaponProficiencyData,
+    ProjectV2ExactRatio, ProjectV2ProficiencyPerk, ProjectV2ProficiencyThresholdClass,
     import_committed_weapon_proficiency_data,
 };
 use oteryn_gameplay_domain::domain::weapon_proficiency::{
@@ -203,6 +203,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
 #[derive(Debug)]
 pub struct ProductionProficiencyCatalogue {
     data: Arc<ImportedWeaponProficiencyData>,
+    bindings: Arc<BTreeMap<String, ImportedWeaponProficiencyBinding>>,
     digest: [u8; 32],
     content_revision: String,
 }
@@ -218,14 +219,13 @@ impl ProductionProficiencyCatalogue {
             PROFICIENCY_CATALOGUE_PAGE_SIZE, ProficiencyCatalogueEntry, ProficiencyCatalogueLevel,
             ProficiencyCataloguePage,
         };
-        let total = u32::try_from(self.data.bindings().len()).ok()?;
+        let total = u32::try_from(self.bindings.len()).ok()?;
         if offset > total {
             return None;
         }
         let mut entries = Vec::new();
         for (key, binding) in self
-            .data
-            .bindings()
+            .bindings
             .iter()
             .skip(usize::try_from(offset).ok()?)
             .take(PROFICIENCY_CATALOGUE_PAGE_SIZE)
@@ -278,12 +278,13 @@ impl ProductionProficiencyCatalogue {
     pub(super) fn for_content(&self, content_revision: &str) -> Arc<Self> {
         Arc::new(Self {
             data: Arc::clone(&self.data),
+            bindings: Arc::clone(&self.bindings),
             digest: self.digest,
             content_revision: content_revision.to_owned(),
         })
     }
     pub(super) fn weapon_keys(&self) -> impl Iterator<Item = &str> {
-        self.data.bindings().keys().map(String::as_str)
+        self.bindings.keys().map(String::as_str)
     }
     pub(super) fn empty_track(&self, item_key: &str) -> Option<LiveProficiencyTrack> {
         let shape = self.resolved(item_key)?.shape;
@@ -300,16 +301,18 @@ impl ProductionProficiencyCatalogue {
     }
     pub fn embedded() -> Option<Arc<Self>> {
         let data = import_committed_weapon_proficiency_data().ok()?;
+        let bindings = data.effective_bindings().ok()?;
         let encoded = serde_json::to_vec(&data).ok()?;
         Some(Arc::new(Self {
             data: Arc::new(data),
+            bindings: Arc::new(bindings),
             digest: Sha256::digest(encoded).into(),
             content_revision: "weapon-proficiency-progression-r1".to_owned(),
         }))
     }
 
     fn resolved(&self, item_key: &str) -> Option<ResolvedProficiencyDefinition> {
-        let binding = self.data.bindings().get(item_key)?;
+        let binding = self.bindings.get(item_key)?;
         let definition = self.data.definitions().get(&binding.profile_binding.key)?;
         let threshold = match binding.threshold_class {
             ProjectV2ProficiencyThresholdClass::Standard => ProficiencyThresholdClass::Standard,
@@ -515,7 +518,7 @@ impl ProficiencyDefinitions for ProductionProficiencyCatalogue {
     }
 
     fn active_weapon_count(&self) -> usize {
-        self.data.bindings().len()
+        self.bindings.len()
     }
 
     fn resolve_weapon(&self, item_key: &str) -> Option<ResolvedProficiencyDefinition> {
@@ -535,7 +538,7 @@ impl ProficiencyDefinitions for ProductionProficiencyCatalogue {
 }
 
 /// Exact aggregate of selected perks read by the existing combat/stat stages.
-/// Fractions use one denominator and are truncated once after summation.
+/// Fractions use one denominator and are summed before rounding each damage component.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ProficiencyAttackEffects {
     pub flat_attack: i64,
@@ -594,11 +597,13 @@ impl ProficiencyAttackEffects {
         if base_damage <= 0 || target_max_health == 0 {
             return base_damage;
         }
+        let scaled_health = u128::from(target_health) * 100;
+        let max_health = u128::from(target_max_health);
         let mut numerator = self.damage_numerator;
-        if u128::from(target_health) >= u128::from(target_max_health) * 95 / 100 {
+        if scaled_health > max_health * 95 {
             numerator = numerator.saturating_add(self.alpha_numerator);
         }
-        if u128::from(target_health) * 100 <= u128::from(target_max_health) * 30 {
+        if scaled_health < max_health * 30 {
             numerator = numerator.saturating_add(self.omega_numerator);
         }
         base_damage
@@ -775,7 +780,7 @@ mod tests {
     fn selected_source_defense_perks_reach_mitigation_projection_and_clear() {
         let catalogue = ProductionProficiencyCatalogue::embedded().expect("committed catalogue");
         let mut seen = [false; 2];
-        for binding in catalogue.data.bindings().values() {
+        for binding in catalogue.bindings.values() {
             let resolved = catalogue
                 .resolved(&binding.item.key)
                 .expect("source binding");
@@ -825,7 +830,7 @@ mod tests {
     #[test]
     fn production_catalogue_resolves_promoted_weapon_for_durable_writer() {
         let catalogue = ProductionProficiencyCatalogue::embedded().expect("committed catalogue");
-        let binding = catalogue.data.bindings().values().next().expect("binding");
+        let binding = catalogue.bindings.values().next().expect("binding");
         let resolved = catalogue
             .resolve_weapon(&binding.item.key)
             .expect("promoted definition");
@@ -1013,8 +1018,26 @@ mod tests {
         let mut owner = WeaponProficiencyDispatch::default();
         owner.install_track("weapon", track());
         assert_eq!(owner.dispatch_attack("weapon", 100, 96, 100), 117);
-        assert_eq!(owner.dispatch_attack("weapon", 100, 95, 100), 117);
+        assert_eq!(owner.dispatch_attack("weapon", 100, 95, 100), 107);
         assert_eq!(owner.dispatch_attack("weapon", 100, 29, 100), 127);
-        assert_eq!(owner.dispatch_attack("weapon", 100, 30, 100), 127);
+        assert_eq!(owner.dispatch_attack("weapon", 100, 30, 100), 107);
+        assert_eq!(owner.dispatch_attack("weapon", 100, 95, 101), 107);
+        assert_eq!(owner.dispatch_attack("weapon", 100, 96, 101), 117);
+        assert_eq!(owner.dispatch_attack("weapon", 100, 30, 101), 127);
+    }
+
+    #[test]
+    fn real_attack_dispatch_floors_each_strike_component() {
+        let mut track = track();
+        track.effects.damage_numerator = 0;
+        track.effects.flat_attack = 0;
+        let mut owner = WeaponProficiencyDispatch::default();
+        owner.install_track("weapon", track);
+        let components =
+            |health| [9, 19].map(|damage| owner.dispatch_attack("weapon", damage, health, 100));
+        assert_eq!(components(96), [9, 20]);
+        assert_eq!(components(95), [9, 19]);
+        assert_eq!(components(29), [10, 22]);
+        assert_eq!(components(30), [9, 19]);
     }
 }

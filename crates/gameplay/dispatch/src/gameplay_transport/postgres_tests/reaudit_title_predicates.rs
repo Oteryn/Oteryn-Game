@@ -196,7 +196,7 @@ fn mastery_scenario(weapon: &str, name: &str) -> TestResult {
             "{weapon} Mastery must qualify without combat skill 100"
         );
         eprintln!(
-            "POSTGRES_COMPLETED reaudit_title_predicates_mastery {:?}",
+            "POSTGRES_COMPLETED reaudit_title_predicates_mastery weapon={weapon} {:?}",
             started.elapsed()
         );
         Ok(())
