@@ -590,23 +590,24 @@ async fn age_award(scope: &SeamClients<'_>) -> TestResult {
     let before = stored_badges(clients).await?;
     expect(before.is_empty(), "age-badge-pre-admission", &before)?;
 
+    let before_ms = committed_time_ms(clients).await?;
     let mut client = connect_badge_character(clients, 0xc4, true).await?;
     let session = client.join_snapshot().game_session_id;
-    let before_request = stored_badges(clients).await?;
-    expect(
-        before_request.is_empty(),
-        "age-badge-pre-request",
-        &before_request,
-    )?;
-    let before_ms = committed_time_ms(clients).await?;
-    let reply = reply_badges(clients, &mut client, Some("p12b-age.bin")).await?;
-    expect(reply == [1], "fledgeling-hero-wire", &reply)?;
+    // Read once before any Cyclopedia command can grant a missing badge.
     let awarded = stored_badges(clients).await?;
     let after_ms = committed_time_ms(clients).await?;
     expect(
         matches!(awarded.as_slice(), [(1, at)] if (before_ms..=after_ms).contains(at)),
-        "fledgeling-hero-storage",
+        "fledgeling-hero-login-award-before-query",
         &awarded,
+    )?;
+    let reply = reply_badges(clients, &mut client, Some("p12b-age.bin")).await?;
+    expect(reply == [1], "fledgeling-hero-wire", &reply)?;
+    let after_request = stored_badges(clients).await?;
+    expect(
+        after_request == awarded,
+        "fledgeling-hero-query-preserves-award",
+        &after_request,
     )?;
     logout(clients, &mut client).await?;
     let offline = stored_badges(clients).await?;
