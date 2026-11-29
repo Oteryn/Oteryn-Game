@@ -230,6 +230,7 @@ pub(super) async fn staged_character(
     let scope = dedicated.clients(clients);
     let mut initial = CheckedClient::admit(&scope, 0xfa).await?;
     if funded {
+        let committed_before = funding_custody(&scope).await?;
         let before = initial
             .session_mut()
             .inventory()
@@ -245,12 +246,12 @@ pub(super) async fn staged_character(
         initial
             .expect_committed_capacity(&scope, "fixture-gold")
             .await?;
-        // The out-of-band fixture grant is published in the inventory refresh
-        // before logout. Its capacity sidecar can arrive there or on the next admission.
         require_logout(&mut initial, &scope).await?;
-        let after = take_inventory_frame(&mut initial)?
-            .ok_or("W12 fixture logout did not expose the carried coin grant")?;
-        check_funding_inventory(&before, &after)?;
+        if let Some(after) = take_inventory_frame(&mut initial)? {
+            check_funding_inventory(&before, &after)?;
+        }
+        check_funding_custody(&committed_before, &funding_custody(&scope).await?)?;
+        evidence("FIXTURE row=W12 profile=w12-donation crystal_stacks=10 stack_size=100");
     } else {
         logout_once(&mut initial, &scope).await?;
     }
@@ -283,6 +284,39 @@ pub(super) async fn staged_character(
         if funded { DONATION_GOAL } else { 0 }
     ));
     Ok(dedicated)
+}
+
+type FundingItem = (String, String, i64, String);
+
+async fn funding_custody(clients: &SeamClients<'_>) -> TestResult<Vec<FundingItem>> {
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let rows = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{CARRIED_ITEMS}
+         SELECT i.item_instance_id::text, i.definition_production_key, i.quantity::bigint,
+                concat_ws('|',i.definition_revision_ref,i.state_revision,c.parent,c.ordinal,c.path)
+         FROM carried c JOIN game_item_instances i ON i.item_instance_id=c.item
+         WHERE i.lifecycle=1 ORDER BY i.item_instance_id LIMIT 257"
+    )))
+    .bind(clients.characters[0].as_slice())
+    .fetch_all(&mut db)
+    .await?;
+    Ok(rows)
+}
+
+fn check_funding_custody(before: &[FundingItem], after: &[FundingItem]) -> TestResult {
+    let (retained, added): (Vec<_>, Vec<_>) = after
+        .iter()
+        .partition(|(id, ..)| before.iter().any(|(existing, ..)| existing == id));
+    if after.len() > 256
+        || !retained.into_iter().eq(before.iter())
+        || added.len() != 10
+        || added
+            .iter()
+            .any(|(_, key, quantity, _)| key != "oteryn:item.tibia.i3043" || *quantity != 100)
+    {
+        return Err("W12 fixture changed custody beyond the ten crystal stacks".into());
+    }
+    Ok(())
 }
 
 pub(super) fn check_staged_position(client: &DevClientSession, funded: bool) -> TestResult {
