@@ -120,19 +120,15 @@ async fn query(client: &mut DevClientSession) -> TestResult<Titles> {
     titles(&reply.payload)
 }
 
-// The session drains and validates wire frames while awaiting the one correlated
-// logout reply. Check the collected deltas and duplicate receipts across the journey.
-pub(super) async fn logout_once(client: &mut DevClientSession, step: &str) -> TestResult {
-    logout_and_check(client, step, false).await
-}
-
-async fn logout_and_check(
+// The session validates wire envelopes and result correlation while draining
+// through the one logout request. Inspect every queued delta and duplicate reply.
+pub(super) async fn logout_once(
     client: &mut DevClientSession,
     step: &str,
-    allow_level_capacity: bool,
+    capacity_publications: &mut u8,
 ) -> TestResult {
     let reply = client.session_mut().logout().await?;
-    check_queued_frames(client, step, allow_level_capacity)?;
+    check_queued_frames(client, step, capacity_publications)?;
     if reply.status != CommandStatus::Accepted
         || reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
     {
@@ -141,19 +137,24 @@ async fn logout_and_check(
     Ok(())
 }
 
-fn check_queued_frames(
+pub(super) fn check_queued_frames(
     client: &mut DevClientSession,
     step: &str,
-    allow_capacity: bool,
-) -> TestResult<bool> {
-    let mut saw_capacity = false;
+    capacity_publications: &mut u8,
+) -> TestResult {
     let duplicates = client.take_duplicate_outcomes();
     if !duplicates.is_empty() {
         return Err(format!("P12a {step} duplicate command replies: {duplicates:?}").into());
     }
     for event in client.take_events() {
-        if allow_capacity && !saw_capacity && matches!(event, SessionEvent::InventoryCapacity(_)) {
-            saw_capacity = true;
+        if let SessionEvent::InventoryCapacity(delta) = &event
+            && *capacity_publications > 0
+        {
+            *capacity_publications -= 1;
+            evidence(&format!(
+                "P12A_CAPACITY step={step:?} sequence={} value={:?}",
+                delta.server_sequence, delta.value
+            ));
             continue;
         }
         if matches!(
@@ -174,23 +175,40 @@ fn check_queued_frames(
             .into());
         }
     }
-    Ok(saw_capacity)
+    Ok(())
 }
 
-pub(super) async fn observe_opening_capacity(client: &mut DevClientSession) -> TestResult {
-    // Carrying capacity is first published by the visibility loop, after the
-    // admission snapshot. Establish it before sending any title command.
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-    verdict::Harness::global().bounded_wait(deadline, "opening-capacity");
-    loop {
-        if check_queued_frames(client, "opening capacity", true)? {
-            return Ok(());
-        }
-        if tokio::time::Instant::now() >= deadline {
-            return Err("P12a opening capacity was not published before title commands".into());
-        }
-        client.service_liveness(Duration::from_millis(250)).await?;
-    }
+/// Check the durable carried graph, including each item's exact parent and slot.
+pub(super) async fn carried_inventory(
+    database: &mut sqlx::PgConnection,
+    character: &[u8; 16],
+) -> TestResult<String> {
+    Ok(sqlx::query_scalar(
+        "WITH RECURSIVE carried(item_instance_id, placement) AS (
+             SELECT item_instance_id, to_jsonb(b)
+             FROM game_item_container_slots b WHERE character_id=encode($1,'hex')::uuid
+             UNION ALL
+             SELECT item_instance_id, to_jsonb(e)
+             FROM game_character_equipment_slots e WHERE character_id=encode($1,'hex')::uuid
+         ), edges AS (
+             SELECT item_instance_id,parent_item_instance_id,to_jsonb(e) AS placement
+             FROM game_item_container_entries e
+             UNION ALL
+             SELECT item_instance_id,parent_item_instance_id,to_jsonb(e)
+             FROM game_item_nested_entries e
+         ), items(item_instance_id, placement) AS (
+             SELECT item_instance_id,placement FROM carried
+             UNION
+             SELECT e.item_instance_id,e.placement FROM edges e
+             JOIN items i ON i.item_instance_id=e.parent_item_instance_id
+         )
+         SELECT COALESCE(jsonb_agg(jsonb_build_array(to_jsonb(t),i.placement)
+             ORDER BY i.item_instance_id,i.placement)::text, '[]')
+         FROM items i JOIN game_item_instances t USING (item_instance_id)",
+    )
+    .bind(character.as_slice())
+    .fetch_one(database)
+    .await?)
 }
 
 fn inert_refusal(
@@ -211,7 +229,6 @@ pub(super) async fn prepare_level_fixture(
     fresh_tag: u8,
 ) -> TestResult<DevClientSession> {
     let mut preparation = connect_world(clients, preparation_tag).await?;
-    observe_opening_capacity(&mut preparation).await?;
     let preparation_session = preparation.join_snapshot().game_session_id;
     request_fixture_control_at(
         "NODE_BOOT_CONTROL_SOCKET",
@@ -220,11 +237,10 @@ pub(super) async fn prepare_level_fixture(
         "p12a-level".into(),
     )
     .await?;
-    // The level gain can publish a new carrying capacity before fixture logout.
-    logout_and_check(&mut preparation, "level fixture", true).await?;
+    // The seed can publish both the opening capacity and its level adjustment.
+    logout_once(&mut preparation, "level fixture", &mut 2).await?;
     drop(preparation);
-    let mut client = connect_world(clients, fresh_tag).await?;
-    observe_opening_capacity(&mut client).await?;
+    let client = connect_world(clients, fresh_tag).await?;
     if client.join_snapshot().game_session_id == preparation_session {
         return Err("P12a preparation reused the old session".into());
     }
@@ -325,6 +341,9 @@ async fn rotation_boundary(client: &mut DevClientSession) -> TestResult<u32> {
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut client = prepare_title_inputs(clients).await?;
+    let character = clients.characters.get(1).ok_or("P12a character absent")?;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let inventory = carried_inventory(&mut database, character).await?;
     let initial_session = client.join_snapshot().game_session_id;
     let initial = query(&mut client).await?;
     let earned = CharacterTitle::Trolltrasher;
@@ -402,7 +421,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         }
     }
 
-    logout_once(&mut client, "selection").await?;
+    logout_once(&mut client, "selection", &mut 1).await?;
     drop(client);
     let mut fresh = connect_character_with_capabilities(
         clients,
@@ -414,7 +433,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if fresh.join_snapshot().game_session_id == initial_session {
         return Err("step 6 fresh admission reused prior game session".into());
     }
-    observe_opening_capacity(&mut fresh).await?;
+    let mut capacity_publications = 1;
+    if carried_inventory(&mut database, character).await? != inventory {
+        return Err("P12a durable carried inventory changed across selection and relog".into());
+    }
     let durable = query(&mut fresh).await?;
     if expiry_refusal.is_some() && durable != selected {
         return Err(format!(
@@ -423,7 +445,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .into());
     }
     if let Some(refusal) = expiry_refusal {
-        logout_once(&mut fresh, "fresh relog").await?;
+        logout_once(&mut fresh, "fresh relog", &mut capacity_publications).await?;
         return Err(refusal.into());
     }
     if durable.selected != Some(drome) || !durable.earned.contains(&drome) {
@@ -437,14 +459,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
     loop {
         if tokio::time::Instant::now() >= deadline {
-            logout_once(&mut fresh, "fresh relog").await?;
+            logout_once(&mut fresh, "fresh relog", &mut capacity_publications).await?;
             return Err(format!(
                 "step 5 expiry: server rotation boundary {boundary} did not advance within 120s"
             )
             .into());
         }
         fresh.service_liveness(Duration::from_secs(1)).await?;
-        check_queued_frames(&mut fresh, "rotation wait", false)?;
+        check_queued_frames(&mut fresh, "rotation wait", &mut capacity_publications)?;
         let next = rotation_boundary(&mut fresh).await?;
         if next > boundary {
             evidence(&format!(
@@ -454,10 +476,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         }
     }
     let expired = query(&mut fresh).await?;
+    if carried_inventory(&mut database, character).await? != inventory {
+        return Err("P12a durable carried inventory changed at expiry".into());
+    }
     if expired.selected.is_some() || expired.earned.contains(&drome) {
         return Err(format!("Drome title survived rotation: {expired:?}").into());
     }
-    logout_once(&mut fresh, "fresh relog").await?;
+    logout_once(&mut fresh, "fresh relog", &mut capacity_publications).await?;
     Ok(())
 }
 

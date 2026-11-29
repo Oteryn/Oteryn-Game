@@ -101,6 +101,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if level != 100 {
         return Err(format!("P12a persisted level={level}, expected 100").into());
     }
+    let inventory = full_row_p12a::carried_inventory(&mut database, character).await?;
     let initial = send(&mut client, info::CharacterInfoOperation::QuerySelf(page)).await?;
     let earned_title = info::CharacterTitle::Trolltrasher;
     let unearned = info::CharacterTitle::ReigningDromeChampion;
@@ -199,10 +200,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err(format!("P12a refusal changed same-session title state: {same:?}").into());
     }
-    full_row_p12a::logout_once(&mut client, "durability").await?;
+    full_row_p12a::logout_once(&mut client, "durability", &mut 1).await?;
     drop(client);
     let mut fresh = connect_world(clients, 0x31).await?;
-    full_row_p12a::observe_opening_capacity(&mut fresh).await?;
     let after_session = *fresh.join_snapshot().game_session_id.as_bytes();
     if after_session == session || durable_titles(&mut database, character).await? != durable {
         return Err("P12a relog did not preserve the original selection and earned rows".into());
@@ -214,7 +214,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err(format!("P12a relog query did not preserve titles: {after:?}").into());
     }
-    full_row_p12a::logout_once(&mut fresh, "fresh relog").await?;
+    if full_row_p12a::carried_inventory(&mut database, character).await? != inventory {
+        return Err("P12a durable carried inventory changed across selection and relog".into());
+    }
+    fresh.service_liveness(Duration::from_millis(250)).await?;
+    full_row_p12a::check_queued_frames(&mut fresh, "fresh relog", &mut 1)?;
     evidence(&format!(
         "P12A_CLIENT_DURABLE earned={expected_earned:?} selected={} revision={revision} unchanged_after_refusal_and_relog=true",
         earned_title.id()
