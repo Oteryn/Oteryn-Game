@@ -46,7 +46,16 @@ const PASS: Duration = Duration::from_secs(3);
 #[path = "../../kill_reward_postgres_fixture/scenario_thread.rs"]
 pub(super) mod scenario_thread;
 
+#[path = "kill_reward_e2e/melee.rs"]
+mod melee;
 use summer_settlement::qualify_summer_settlement;
+
+pub(super) fn melee_scenario(lethal: bool) -> TestResult {
+    scenario_with_creature_observed(
+        None, false, None, false, false, false, (None, None, None), false, None,
+        Some(lethal),
+    )
+}
 
 pub(super) fn scenario() -> TestResult {
     scenario_with_decay(None)
@@ -130,6 +139,7 @@ pub(super) fn scenario_with_creature_charmed(
         settings,
         false,
         None,
+        None,
     )
 }
 
@@ -143,6 +153,7 @@ pub(super) fn analyser_scenario() -> TestResult {
         false,
         (None, None, None),
         true,
+        None,
         None,
     )
 }
@@ -158,6 +169,7 @@ pub(super) fn dwarf_letter_scenario(creature: &str) -> TestResult {
         (None, None, None),
         false,
         Some(creature),
+        None,
     )
 }
 
@@ -190,6 +202,7 @@ fn scenario_with_rat_decay(drag: bool, successor: bool) -> TestResult {
         (None, None, None),
         false,
         None,
+        None,
     )
 }
 
@@ -207,10 +220,11 @@ fn scenario_with_creature_observed(
     settings: KillScenarioSettings<'_>,
     analyser: bool,
     letter_creature: Option<&str>,
+    melee_lethal: Option<bool>,
 ) -> TestResult {
-    let rat_bundle = matches!(decay_check, Some(CorpseDecayCheck::RatTransform { .. }));
+    let bundle = melee_lethal.is_some() || matches!(decay_check, Some(CorpseDecayCheck::RatTransform { .. }));
     let in_fixture_frame = |position: MovementLocalPosition| MovementLocalPosition {
-        floor: if rat_bundle { -position.floor } else { position.floor },
+        floor: if bundle { -position.floor } else { position.floor },
         ..position
     };
     let open_player = in_fixture_frame(OPEN_PLAYER);
@@ -250,7 +264,7 @@ fn scenario_with_creature_observed(
         let active = controller.active().expect("activated generation");
         let native = active.native_gameplay().expect("native gameplay state");
         let entry_room = pin.qualified_room();
-        let room = if rat_bundle {
+        let room = if bundle {
             // ITEM_MOVE needs the same bundle-backed coordinates as the corpse mint.
             let map = crate::map::spell_tiles::tests::movement_arena::world();
             entry_room
@@ -264,7 +278,7 @@ fn scenario_with_creature_observed(
                         floor: open_player.floor,
                     },
                 )
-                .ok_or("Rat floor move bundle room")?
+                .ok_or("combat bundle room")?
         } else {
             entry_room.clone()
         };
@@ -305,7 +319,7 @@ fn scenario_with_creature_observed(
             1,
             1,
             "runtime-scope-assignment:1",
-            if ranged_spell { 66 } else { 2 },
+            if ranged_spell { 66 } else if melee_lethal.is_some() { 3 } else { 2 },
             channel_pin.clone(),
         )
         .map_err(debug)?;
@@ -342,7 +356,11 @@ fn scenario_with_creature_observed(
             },
             |name| format!("oteryn:creature.radiant_{name}"),
         );
-        let creature_key = letter_creature.map_or(creature_key, str::to_owned);
+        let creature_key = match melee_lethal {
+            Some(true) => "oteryn:creature.cockroach".to_owned(),
+            Some(false) => "oteryn:creature.cyclops".to_owned(),
+            None => letter_creature.map_or(creature_key, str::to_owned),
+        };
         let expected_xp = if daily_target == Some("creature") {
             10
         } else if settle_radiant {
@@ -702,6 +720,8 @@ fn scenario_with_creature_observed(
                             // its native HP, defence, loot and corpse facts stay unchanged.
                             level: if settle_radiant || letter_creature.is_some() {
                                 1_000_000
+                            } else if melee_lethal.is_some() {
+                                200
                             } else if charm.is_some() {
                                 30
                             } else if radiant == Some("templar") {
@@ -1201,6 +1221,14 @@ fn scenario_with_creature_observed(
                 .boss_spawn_pass(&mut std::collections::BTreeMap::new())
                 .await
                 .map_err(debug)?;
+        }
+        if let Some(lethal) = melee_lethal {
+            let result = melee::qualify(&owner, &harness, admitted, rat, lethal).await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            harness.cleanup().await?;
+            return result;
         }
         // The target is held (attacking state), then the real owner pass swings until the rat
         // dies; each pass is one swing interval later on the owner clock.
