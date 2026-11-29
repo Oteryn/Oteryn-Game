@@ -215,9 +215,12 @@ pub(super) async fn logout(client: &mut DevClientSession, url: &str) -> TestResu
 }
 
 pub(super) async fn prepare_rat_hunter(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
+    use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
     use oteryn_protocol_oteryn::item_view::EquipmentSlot;
 
     const SWORD: u32 = 3270;
+    // Tibia Global Sword: 35.00 oz (capacity is expressed in centi-ounces).
+    const SWORD_WEIGHT: u32 = 3_500;
     let index = provisioning::item_index()?;
     let key = "oteryn:item.tibia.i3270";
     let revision = index.revision(key).ok_or("Rat hunter sword revision missing")?;
@@ -226,28 +229,54 @@ pub(super) async fn prepare_rat_hunter(clients: &SeamClients<'_>) -> TestResult<
     if quantity(&client, reference.get())? != 0 {
         return Err("Rat hunter started with the fixture sword".into());
     }
-    client.take_events();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let admission_capacity = loop {
+        if let Some(capacity) = client.take_events().into_iter().find_map(|event| match event {
+            SessionEvent::InventoryCapacity(delta) => Some(delta.value),
+            _ => None,
+        }) {
+            break capacity;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("Rat hunter admission capacity missing before sword grant".into());
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
+    };
+    let expected_capacity = InventoryCapacity {
+        capacity: admission_capacity.capacity,
+        free: admission_capacity.free.saturating_sub(SWORD_WEIGHT),
+    };
     character_prep::grant_item(&client, SWORD, 1).await?;
     evidence("W22A_FIXTURE account=q_w22a purpose=kill-input item=3270 count=1");
     // Observe the asserted fixture grant before the logout tail begins.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    loop {
+    let mut inventory_published = false;
+    let mut capacity_published = false;
+    while !inventory_published || !capacity_published {
         if tokio::time::Instant::now() >= deadline {
-            return Err("Rat hunter sword inventory frame missing before logout".into());
+            return Err(format!("Rat hunter sword grant incomplete before logout: inventory={inventory_published} capacity={capacity_published}").into());
         }
         client.service_liveness(Duration::from_millis(50)).await?;
-        let publication = client.take_events().into_iter().find_map(|event| match event {
-            SessionEvent::Inventory(delta) if delta.value.entries.iter()
-                .filter(|entry| entry.item_definition_ref == reference)
-                .map(|entry| u64::from(entry.count.get()))
-                .sum::<u64>() == 1 => {
-                Some(delta.server_sequence)
+        for event in client.take_events() {
+            match event {
+                SessionEvent::Inventory(delta) => {
+                    let mut sword = delta.value.entries.iter()
+                        .filter(|entry| entry.item_definition_ref == reference);
+                    if inventory_published || sword.next().map(|entry| entry.count.get()) != Some(1) || sword.next().is_some() {
+                        return Err(format!("Unexpected sword fixture inventory at sequence {}", delta.server_sequence).into());
+                    }
+                    inventory_published = true;
+                    evidence(&format!("W22A_FIXTURE purpose=sword-inventory-publication server_sequence={}", delta.server_sequence));
+                }
+                SessionEvent::InventoryCapacity(delta) => {
+                    if capacity_published || delta.value != expected_capacity {
+                        return Err(format!("Unexpected sword fixture capacity at sequence {}: expected {expected_capacity:?}, got {:?}", delta.server_sequence, delta.value).into());
+                    }
+                    capacity_published = true;
+                    evidence(&format!("W22A_FIXTURE purpose=sword-capacity-publication server_sequence={} free={}", delta.server_sequence, delta.value.free));
+                }
+                _ => {}
             }
-            _ => None,
-        });
-        if let Some(sequence) = publication {
-            evidence(&format!("W22A_FIXTURE purpose=sword-inventory-publication server_sequence={sequence}"));
-            break;
         }
     }
     let session = client.join_snapshot().game_session_id;
