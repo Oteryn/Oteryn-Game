@@ -13,7 +13,7 @@ use bevy::{
     window::{PrimaryWindow, WindowRef},
 };
 
-pub(super) fn install(app: &mut App, size: UVec2) {
+pub(in crate::bevy_shell::game_ui) fn install(app: &mut App, size: UVec2) {
     if !app.is_plugin_added::<AssetPlugin>() {
         app.add_plugins((MinimalPlugins, AssetPlugin::default()))
             .init_asset::<Image>();
@@ -57,7 +57,10 @@ pub(super) fn install(app: &mut App, size: UVec2) {
     }
 }
 
-pub(super) fn center(app: &App, entity: Entity) -> Result<Vec2, Box<dyn std::error::Error>> {
+pub(in crate::bevy_shell::game_ui) fn center(
+    app: &App,
+    entity: Entity,
+) -> Result<Vec2, Box<dyn std::error::Error>> {
     Ok(app
         .world()
         .get::<UiGlobalTransform>(entity)
@@ -65,12 +68,11 @@ pub(super) fn center(app: &App, entity: Entity) -> Result<Vec2, Box<dyn std::err
         .translation)
 }
 
-pub(super) fn hit(
+pub(in crate::bevy_shell::game_ui) fn hit(
     app: &mut App,
     point: Vec2,
     expected: Entity,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    app.update();
     let world = app.world_mut();
     // These headless apps omit the renderer's inherited visibility propagation.
     for mut visibility in world.query::<&mut InheritedVisibility>().iter_mut(world) {
@@ -80,15 +82,24 @@ pub(super) fn hit(
         .query_filtered::<Entity, With<PrimaryWindow>>()
         .single(world)?;
     let target = WindowRef::Entity(window).normalize(None).ok_or("target")?;
-    world.spawn((
-        PointerId::Mouse,
-        PointerLocation::new(Location {
-            target: bevy::camera::NormalizedRenderTarget::Window(target),
-            position: point,
-        }),
-    ));
+    let location = PointerLocation::new(Location {
+        target: bevy::camera::NormalizedRenderTarget::Window(target),
+        position: point,
+    });
+    let mouse = world
+        .query::<(Entity, &PointerId)>()
+        .iter(world)
+        .find_map(|(entity, id)| (*id == PointerId::Mouse).then_some(entity));
+    if let Some(mouse) = mouse {
+        world.entity_mut(mouse).insert(location);
+    } else {
+        world.spawn((PointerId::Mouse, location));
+    }
     world.resource_mut::<Messages<PointerHits>>().clear();
-    app.update();
+    use bevy::ecs::system::RunSystemOnce;
+    world
+        .run_system_once(bevy::ui::picking_backend::ui_picking)
+        .map_err(|error| format!("headless UI picking: {error:?}"))?;
     let world = app.world_mut();
     let target = world
         .resource_mut::<Messages<PointerHits>>()

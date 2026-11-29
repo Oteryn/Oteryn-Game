@@ -98,9 +98,28 @@ pub(crate) fn rendered_browse_pickup(app: &mut App, handle: oteryn_session::Item
     super::world_drag::drag_rendered_slots(app, source, target)
 }
 
-pub(crate) fn verify_rendered_browse_refresh(app: &mut App) {
-    assert!(has_text(app, "Browse Field (1/1)"));
-    assert!(!has_text(app, "Browse Field (2/2)"));
+pub(crate) fn verify_rendered_browse_refresh(app: &mut App, view: &ContainerView) -> Result {
+    let world = app.world_mut();
+    let items: Vec<_> = world
+        .query::<&Slot>()
+        .iter(world)
+        .filter_map(|slot| {
+            (slot.location
+                == Location::Container {
+                    view: view.view_id,
+                    handle: view.container_handle,
+                })
+            .then_some(slot.item)
+            .flatten()
+        })
+        .collect();
+    if items != view.entries
+        || !has_text(app, "Browse Field (1/1)")
+        || has_text(app, "Browse Field (2/2)")
+    {
+        return Err("rendered Browse title or item bindings disagree with refresh".into());
+    }
+    Ok(())
 }
 
 fn click(app: &mut App, name: &str) -> Result {
@@ -547,6 +566,28 @@ fn ground_container_up_opens_its_browse_field_and_shows_the_server_view() -> Res
         panel.feedback.as_deref(),
         Some("Field contents updated by the server")
     );
+    let mut refresh = views()?;
+    refresh.views.truncate(1);
+    refresh.views[0].browse = panel.views.views[0].browse.map(|mut page| {
+        page.total = 1;
+        page
+    });
+    refresh.views[0].entries.remove(0);
+    replace_views(&outbox, refresh.clone());
+    app.update();
+    let refreshed = &refresh.views[0];
+    verify_rendered_browse_refresh(&mut app, refreshed)?;
+    let world = app.world_mut();
+    let mut slots = world.query::<&mut Slot>();
+    let mut rendered = slots
+        .iter_mut(world)
+        .find(|slot| {
+            matches!(slot.location, Location::Container { view: 0, .. }) && slot.item.is_some()
+        })
+        .ok_or("rendered Browse slot")?;
+    rendered.item = Some(tests::entry(11, 7)?);
+    assert!(verify_rendered_browse_refresh(&mut app, refreshed).is_err());
+
     Ok(())
 }
 

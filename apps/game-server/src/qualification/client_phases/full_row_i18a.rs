@@ -720,7 +720,7 @@ async fn browse_open(
 ) -> TestResult<tree::ContainerView> {
     client.take_events();
     let start = tile(client.world_spatial().actor_position)?;
-    let original_map = client.world_map_snapshot().ok_or("missing Browse map baseline")?;
+    let mut original_map = client.world_map_snapshot().ok_or("missing Browse map baseline")?;
     arm_spatial_observer(observed, client)?;
     let capacity_before = observed.lock().map_err(|_| "browse observer lock poisoned")?.capacity;
     let command = client.next_command_id();
@@ -759,7 +759,11 @@ async fn browse_open(
                     ).into());
                 }
             }
-            event if invalid_open_event(&event) || (!expect_walk && browse_map_changed(&event, &original_map)) => {
+            SessionEvent::WorldMap(update) if expect_walk => {
+                let landing = landings.last().map_or(start, |&(_, at)| at);
+                verify_browse_walk_map(&mut original_map, &update.value, landing)?;
+            }
+            event if invalid_open_event(&event) || browse_map_changed(&event, &original_map) => {
                 return Err("step=browse-open observed=replacement-or-premature-view".into());
             }
             _ => {}
@@ -1116,6 +1120,32 @@ fn verify_pickup_refresh(
     if views.views.as_slice() != std::slice::from_ref(expected) {
         return Err("step=take observed=unexpected-container-refresh".into());
     }
+    Ok(())
+}
+
+fn verify_browse_walk_map(
+    baseline: &mut oteryn_protocol_oteryn::world_map::WorldMapViewSnapshot,
+    delta: &oteryn_protocol_oteryn::world_map::WorldMapViewDelta,
+    landing: TilePos,
+) -> TestResult {
+    use oteryn_protocol_oteryn::world_map::in_window;
+    let origin = delta.header.origin;
+    if tile(origin)? != landing
+        || delta.header.bundle_digest != baseline.header.bundle_digest
+        || delta.header.content_generation != baseline.header.content_generation
+        || delta.header.reset_epoch != baseline.header.reset_epoch
+        || delta.cleared.iter().any(|at| in_window(origin, *at))
+        || delta.tiles.iter().any(|entry| {
+            in_window(baseline.header.origin, entry.position) && !baseline.tiles.contains(entry)
+        })
+    {
+        return Err("step=browse-open observed=collateral-walk-map-mutation".into());
+    }
+    baseline.tiles.retain(|entry| in_window(origin, entry.position));
+    baseline.tiles.extend(delta.tiles.iter().filter(|entry| {
+        !in_window(baseline.header.origin, entry.position)
+    }).cloned());
+    baseline.header = delta.header;
     Ok(())
 }
 
@@ -2023,6 +2053,13 @@ fn browse_audit_distinguishes_paired_advisory_frames_from_movement() -> TestResu
         distant,
         &map,
     ).is_err());
+    if let SessionEvent::WorldMap(update) = &cleared {
+        let mut moved = update.value.clone();
+        moved.header.origin.x += 1;
+        assert!(verify_browse_walk_map(&mut map.clone(), &moved, tile(moved.header.origin)?).is_err());
+        moved.cleared.clear();
+        verify_browse_walk_map(&mut map.clone(), &moved, tile(moved.header.origin)?)?;
+    }
     assert!(verify_browse_tail_events(vec![cleared], Default::default(), distant, &map, None).is_err());
     assert!(positions.is_empty());
     Ok(())

@@ -394,7 +394,7 @@ fn replay_captured_browse() -> Result<(), Box<dyn std::error::Error>> {
             assert_eq!(after.container_handle, field.container_handle);
             assert_eq!(after.entries.as_slice(), std::slice::from_ref(remaining));
             app.update();
-            verify_rendered_browse_refresh(&mut app);
+            verify_rendered_browse_refresh(&mut app, after)?;
             Ok(())
         }),
     )

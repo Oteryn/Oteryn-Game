@@ -150,4 +150,4 @@ pub(super) fn open_party(owner: &mut HostOwner) {
 
 #[cfg(test)]
 #[path = "native_tests/pointer_layout.rs"]
-mod pointer_layout;
+pub(in crate::bevy_shell::game_ui) mod pointer_layout;

@@ -48,8 +48,99 @@ pub async fn replay_production_path<R>(
     }
     let mut sent = outgoing.as_slice();
     crate::read_frame(&mut sent).await?;
-    if sent != expected_commands {
-        return Err("production replay output differs from captured commands".into());
+    if outbound_transcript(sent).await? != outbound_transcript(expected_commands).await? {
+        return Err(
+            "production replay commands or probe acknowledgements differ from capture".into(),
+        );
     }
     Ok(rendered)
+}
+
+#[derive(Default, PartialEq, Eq)]
+struct OutboundTranscript {
+    commands: Vec<Vec<u8>>,
+    probes: Vec<(u64, u64)>,
+}
+
+async fn outbound_transcript(mut bytes: &[u8]) -> ReplayResult<OutboundTranscript> {
+    use oteryn_protocol_oteryn::{MessageType, decode_wire_envelope};
+    let mut transcript = OutboundTranscript::default();
+    while !bytes.is_empty() {
+        let frame = crate::read_frame(&mut bytes).await?;
+        let envelope = decode_wire_envelope(&frame)?;
+        let generation = envelope.connection_generation();
+        match envelope.message_type() {
+            MessageType::ClientCommand => {
+                envelope.client_command(generation)?;
+                transcript.commands.push(frame);
+            }
+            MessageType::LivenessAck => {
+                let ack = envelope.liveness_ack(generation)?;
+                // The receipt's diagnostic applied-sequence hint depends on when a
+                // passive pump or a command reader encountered the probe.
+                if ack.last_applied_server_sequence.is_none() {
+                    return Err(
+                        "production replay acknowledgement omitted the sequence hint".into(),
+                    );
+                }
+                transcript.probes.push((generation, ack.probe_id));
+            }
+            _ => return Err("unexpected outbound production replay frame".into()),
+        }
+    }
+    if transcript.commands.is_empty() {
+        return Err("production replay requires at least one gameplay command".into());
+    }
+    Ok(transcript)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oteryn_protocol_oteryn::{ClientCommandValue, encode_client_command, encode_liveness_ack};
+
+    async fn wire(frames: &[Vec<u8>]) -> ReplayResult<Vec<u8>> {
+        let mut bytes = Vec::new();
+        for frame in frames {
+            crate::write_frame(&mut bytes, frame).await?;
+        }
+        Ok(bytes)
+    }
+
+    #[test]
+    fn playback_matches_exact_commands_and_probe_ids_across_pump_boundaries() -> ReplayResult<()> {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(async {
+                let command = encode_client_command(
+                    1,
+                    &ClientCommandValue {
+                        command_id: 1,
+                        command_type: 9,
+                        payload: &[1],
+                    },
+                )?;
+                let changed = encode_client_command(
+                    1,
+                    &ClientCommandValue {
+                        command_id: 1,
+                        command_type: 9,
+                        payload: &[2],
+                    },
+                )?;
+                let reference = wire(&[command.clone(), encode_liveness_ack(1, 7, 4)?]).await?;
+                let reference = outbound_transcript(&reference).await?;
+                let equivalent = wire(&[encode_liveness_ack(1, 7, 5)?, command.clone()]).await?;
+                assert!(reference == outbound_transcript(&equivalent).await?);
+                for changed in [
+                    wire(&[changed, encode_liveness_ack(1, 7, 4)?]).await?,
+                    wire(&[command.clone(), encode_liveness_ack(1, 8, 4)?]).await?,
+                    wire(&[command]).await?,
+                ] {
+                    assert!(reference != outbound_transcript(&changed).await?);
+                }
+                Ok(())
+            })
+    }
 }

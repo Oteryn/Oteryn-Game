@@ -89,20 +89,25 @@ pub(in crate::bevy_shell::game_ui::inventory) fn drag_rendered_slots(
     source: Entity,
     target: Entity,
 ) -> TestResult {
-    let window = app
-        .world_mut()
-        .spawn((Window::default(), PrimaryWindow))
-        .id();
-    let start = Vec2::new(32., 32.);
-    let end = Vec2::new(64., 32.);
+    use crate::bevy_shell::game_ui::pointer_layout;
+    let size = UVec2::new(1280, 900);
+    pointer_layout::install(app, size);
+    app.update();
+    let start = pointer_layout::center(app, source)?;
+    let end = pointer_layout::center(app, target)?;
+    pointer_layout::hit(app, start, source)?;
+    assert!(
+        pointer_layout::hit(app, start, target).is_err(),
+        "source point must not satisfy the backpack hit check"
+    );
+    let world = app.world_mut();
+    let window = world
+        .query_filtered::<Entity, With<PrimaryWindow>>()
+        .single(world)?;
     let viewport = WorldViewport {
         origin: UVec2::ZERO,
-        size: UVec2::splat(128),
+        size,
     };
-    geometry(app, source, start, Vec2::splat(24.));
-    geometry(app, target, end, Vec2::splat(24.));
-    current_pointer(app, window, start, 1.);
-    hover(app, source);
     app.world_mut().trigger(PointerPress {
         entity: source,
         pointer: pointer(window, start, 1.),
@@ -117,9 +122,11 @@ pub(in crate::bevy_shell::game_ui::inventory) fn drag_rendered_slots(
         button: PointerButton::Primary,
         hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
     });
+    if app.world().resource::<InventoryUi>().dragged.is_none() {
+        return Err("rendered source press did not arm drag".into());
+    }
     route(app, viewport, end, motion(end)?)?;
-    current_pointer(app, window, end, 1.);
-    hover(app, target);
+    pointer_layout::hit(app, end, target)?;
     app.world_mut().trigger(PointerDragDrop {
         entity: target,
         dropped: source,
