@@ -428,16 +428,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut kills = None;
         let budget = AdmissionRetryBudget::for_command(self.root);
         let step = loop {
-            let step = self
-                .release_attempt(
-                    &admitted,
-                    &store,
-                    release,
-                    &mut acknowledgement.hold,
-                    &mut settled_death,
-                    &mut kills,
-                )
-                .await;
+            // The release future contains the full sequence of actor-end saves.
+            // Keep it out of the enclosing logout future's stack frame.
+            let step = Box::pin(self.release_attempt(
+                &admitted,
+                &store,
+                release,
+                &mut acknowledgement.hold,
+                &mut settled_death,
+                &mut kills,
+            ))
+            .await;
             if !matches!(step, ReleaseAttempt::Retry)
                 || !budget
                     .retries_unavailable(AdmissionRefusal::Unavailable)
