@@ -78,6 +78,14 @@ async fn step_receipt(
     expected: TilePos,
 ) -> TestResult {
     let outcome = client.step(direction).await?;
+    evidence(&format!(
+        "G38_STEP command_id={} server_sequence={} direction={direction:?} target={expected:?} status={:?} disposition={:?} wait_ms={}",
+        outcome.command_id,
+        outcome.result_server_sequence,
+        outcome.status,
+        outcome.disposition,
+        outcome.step_wait_ms
+    ));
     if outcome.status != CommandStatus::Accepted
         || outcome.disposition != StepDisposition::Moved
         || outcome.step_wait_ms == 0
@@ -104,6 +112,10 @@ async fn hotbar_use(
 ) -> TestResult<u64> {
     client.take_events();
     let outcome = client.use_object(placement, revision).await?;
+    evidence(&format!(
+        "G38_USE command_id={} server_sequence={} position={position:?} ordinal={ordinal} revision={revision} status={:?} disposition={:?}",
+        outcome.command_id, outcome.result_server_sequence, outcome.status, outcome.disposition
+    ));
     if outcome.status != CommandStatus::Accepted || outcome.disposition != UseDisposition::Committed
     {
         return Err(format!("step=hotbar-use;observed={outcome:?}").into());
@@ -115,24 +127,51 @@ async fn hotbar_use(
     };
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
+        let mut published = false;
         for event in client.take_events() {
-            if let SessionEvent::WorldMap(delta) = event
-                && delta.server_sequence > outcome.result_server_sequence
-                && let Some(cell) = delta
-                    .value
-                    .tiles
-                    .iter()
-                    .find(|cell| cell.position == position)
-                && let Some(item) = cell.items.iter().find(|item| item.origin == expected)
-            {
-                if item.appearance_id == appearance {
-                    return Ok(next_revision);
+            match event {
+                SessionEvent::WorldMap(delta)
+                    if delta.server_sequence > outcome.result_server_sequence =>
+                {
+                    if delta.value.cleared.contains(&position) {
+                        return Err("step=hotbar-map;observed=door-tile-cleared".into());
+                    }
+                    if let Some(cell) = delta
+                        .value
+                        .tiles
+                        .iter()
+                        .find(|cell| cell.position == position)
+                    {
+                        let mut doors = cell.items.iter().filter(|item| {
+                            matches!(item.origin, MapOrigin::BaseOrdinal { ordinal: seen, .. } if seen == ordinal)
+                        });
+                        let door = doors
+                            .next()
+                            .ok_or("step=hotbar-map;observed=door-missing")?;
+                        if door.origin != expected
+                            || door.appearance_id != appearance
+                            || doors.next().is_some()
+                        {
+                            return Err(format!(
+                                "step=hotbar-map;observed={door:?};needed={expected:?}/appearance-{appearance}"
+                            ).into());
+                        }
+                        if published {
+                            return Err("step=hotbar-map;observed=duplicate-door-update".into());
+                        }
+                        published = true;
+                    }
                 }
-                return Err(format!(
-                    "step=hotbar-map;observed={item:?};needed=appearance-{appearance}"
-                )
-                .into());
+                SessionEvent::WorldMapSnapshot(frame)
+                    if frame.server_sequence > outcome.result_server_sequence =>
+                {
+                    return Err("step=hotbar-map;observed=snapshot-before-door-delta".into());
+                }
+                _ => {}
             }
+        }
+        if published {
+            return Ok(next_revision);
         }
         if tokio::time::Instant::now() >= deadline {
             return Err("step=hotbar-map;observed=missing-door-update".into());
@@ -332,10 +371,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if tile(client.world_spatial().actor_position)? != start {
         return Err("step=restore-position;observed=not-at-start".into());
     }
-    let logout = client.session_mut().logout().await?;
-    if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("step=logout;observed={logout:?}").into());
+    harness_support::asserted_logout(&mut client, clients.url).await?;
+    let mut relog = connect_world(clients, 0xea).await?;
+    if tile(relog.world_spatial().actor_position)? != start {
+        return Err("step=relog;observed=position-did-not-persist".into());
     }
+    harness_support::asserted_logout(&mut relog, clients.url).await?;
     Ok(())
 }
 
