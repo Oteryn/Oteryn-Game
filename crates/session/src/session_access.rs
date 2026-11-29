@@ -287,6 +287,17 @@ impl<S: SessionStream> Session<S> {
         self.combat_state.as_ref()
     }
 
+    /// Pending combat publications newer than the command reply, in wire order.
+    /// Keep them queued for the normal UI publication.
+    pub fn combat_updates_after(&self, sequence: u64) -> impl Iterator<Item = &ActorCombatState> {
+        self.events.iter().filter_map(move |event| match event {
+            SessionEvent::ActorCombatState(delta) if delta.server_sequence > sequence => {
+                Some(&delta.value)
+            }
+            _ => None,
+        })
+    }
+
     /// The `CommandId` the next `step`/`use_object`/`cast_spell` will send.
     pub fn next_command_id(&self) -> u64 {
         self.next_command_id
