@@ -510,6 +510,22 @@ class ReuseTests(unittest.TestCase):
 
 
 class SeamPassThroughTests(unittest.TestCase):
+    def test_row_capture_directory_rejects_previous_run_evidence(self):
+        script = """
+set -Eeuo pipefail
+fail() { echo "$*"; return 1; }
+mkdir captures
+""" + function('row_capture_directory') + """
+row_capture_directory captures
+touch captures/.previous-run
+row_capture_directory captures
+"""
+        with tempfile.TemporaryDirectory() as root:
+            result = bash(script, cwd=root)
+        self.assertEqual(result.stdout, "captures\n")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("already used", result.stderr)
+
     def test_seam_runs_spawn_fence_regression_with_database_url(self):
         seam = function('seam_stages')
         self.assertIn('OTERYN_TEST_POSTGRES_ADMIN_URL="$ADMIN_URL"', seam)
@@ -915,7 +931,7 @@ cargo() {
                 stop_runtime_diagnostics() { :; }
                 pg_observability_dump() { :; }
                 ''')
-            stage_test += '\n'.join(function(name) for name in ('stage_rows', 'known_rows', 'node_boot_row_selection', 'w19a_rows', 'stage'))
+            stage_test += '\n'.join(function(name) for name in ('stage_rows', 'known_rows', 'node_boot_row_selection', 'w19a_rows', 'row_capture_directory', 'stage'))
             stage_test += '\nstage seam_stages -- true\nprintf "STAGE_STATUS=%s\\n" "${STATUS[seam_stages]}"\n'
             for batch, cause in (
                 ('0:0', 'empty-batch'),
