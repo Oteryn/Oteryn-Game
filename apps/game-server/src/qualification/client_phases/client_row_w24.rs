@@ -6,7 +6,12 @@ use oteryn_dev_client::{
 };
 use oteryn_protocol_oteryn::presentation::{PresentationEvent, PresentationEventKind};
 
-use super::full_row_w24::{city_replacement, clock_snapshot, zone};
+use super::full_row_w24::{
+    AMBIENT_DAY_START, AMBIENT_NIGHT_START, city_replacement, clock_snapshot, zone,
+};
+
+// Tibia Fandom, Time: one Tibian minute is 2.5 real seconds.
+const TIBIAN_MINUTE_MS: u64 = 2_500;
 
 fn ambient_batch(
     client: &mut DevClientSession,
@@ -165,6 +170,23 @@ async fn capture_logout(
     {
         return Err(format!("step={name} unexpected state during logout").into());
     }
+    assert_saved_position(clients, name, position).await?;
+    let ((cue, sequence), actions) = capture;
+    let frames = take_qualification_frames();
+    assert_no_collateral_publications(&frames)?;
+    std::fs::write(root.join(format!("{name}.bin")), frames)?;
+    std::fs::write(
+        root.join(format!("{name}.txt")),
+        format!("{session:?}\n{cue} {sequence}\n{actions}"),
+    )?;
+    Ok(())
+}
+
+async fn assert_saved_position(
+    clients: &SeamClients<'_>,
+    phase: &str,
+    position: oteryn_protocol_oteryn::world_spatial::ActorPosition,
+) -> TestResult {
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let stored: (i32, i32, i16) = sqlx::query_as(
         "SELECT tile_x,tile_y,tile_floor FROM game_character_last_positions
@@ -174,19 +196,11 @@ async fn capture_logout(
     .bind(clients.world.as_slice())
     .fetch_one(&mut database)
     .await?;
-    if stored != (position.x, position.y, i16::try_from(position.floor)?) {
+    if stored != (position.x, position.y, position.floor) {
         return Err(
-            format!("step={name} saved position {stored:?} differs from {position:?}").into(),
+            format!("step={phase} saved position {stored:?} differs from {position:?}").into(),
         );
     }
-    let ((cue, sequence), actions) = capture;
-    let frames = take_qualification_frames();
-    assert_no_collateral_publications(&frames)?;
-    std::fs::write(root.join(format!("{name}.bin")), frames)?;
-    std::fs::write(
-        root.join(format!("{name}.txt")),
-        format!("{session:?}\n{cue} {sequence}\n{actions}"),
-    )?;
     Ok(())
 }
 
@@ -326,6 +340,7 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld, full: bool) -> 
         {
             return Err("step=outside fresh admission did not restore the saved position".into());
         }
+        assert_saved_position(clients, "outside-relog", outside).await?;
         inside
     };
     let (outside, _, outside_sequence) = wait_for_ambient(&mut client, &mut minute)
@@ -377,6 +392,7 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld, full: bool) -> 
     {
         return Err("step=city-relog saved position differs from city entry".into());
     }
+    assert_saved_position(clients, "city-relog", expected_position).await?;
     let mut minute = clock_snapshot(&mut fresh)?;
     let (event, observed_minute, sequence) = wait_for_ambient(&mut fresh, &mut minute)
         .await?
@@ -510,15 +526,14 @@ async fn verify_city_ambience(
 }
 
 fn period_advance(minute: u16) -> Duration {
-    use crate::world_clock::{SUNRISE_START, SUNSET_START, TIBIAN_MINUTE_MS};
     use oteryn_protocol_oteryn::world_clock::TIBIAN_MINUTES_PER_DAY;
     let minute = u32::from(minute);
-    let next = if (SUNRISE_START..SUNSET_START).contains(&minute) {
-        SUNSET_START
-    } else if minute < SUNRISE_START {
-        SUNRISE_START
+    let next = if (AMBIENT_DAY_START..AMBIENT_NIGHT_START).contains(&minute) {
+        AMBIENT_NIGHT_START
+    } else if minute < AMBIENT_DAY_START {
+        AMBIENT_DAY_START
     } else {
-        TIBIAN_MINUTES_PER_DAY + SUNRISE_START
+        TIBIAN_MINUTES_PER_DAY + AMBIENT_DAY_START
     };
     Duration::from_millis(u64::from(next - minute + 8) * TIBIAN_MINUTE_MS)
 }
@@ -613,12 +628,11 @@ mod tests {
 
     #[test]
     fn w24_period_advance_targets_the_opposite_period() {
-        use crate::world_clock::{SUNRISE_START, SUNSET_START, TIBIAN_MINUTE_MS};
         use oteryn_protocol_oteryn::world_clock::TIBIAN_MINUTES_PER_DAY;
         for start in 0..TIBIAN_MINUTES_PER_DAY {
             let offset = period_advance(start as u16).as_millis() as u32 / TIBIAN_MINUTE_MS as u32;
             let end = (start + offset) % TIBIAN_MINUTES_PER_DAY;
-            let day = SUNRISE_START..SUNSET_START;
+            let day = AMBIENT_DAY_START..AMBIENT_NIGHT_START;
             assert_ne!(day.contains(&start), day.contains(&end));
         }
     }

@@ -29,6 +29,11 @@ pub(super) fn clock_snapshot(client: &mut DevClientSession) -> TestResult<u16> {
 
 type TimedCue = (u32, u16);
 
+// Crystal 201189f8: src/game/game.hpp sets sunrise and sunset, and
+// ambient_sounds.lua selects the night loop from LIGHT_STATE_SUNSET.
+pub(super) const AMBIENT_DAY_START: u32 = 360;
+pub(super) const AMBIENT_NIGHT_START: u32 = 1_050;
+
 pub(super) fn zone(world: &BundleWorld, at: TilePos) -> Option<&str> {
     let table = &world.base().subareas;
     let (_, id) = table.resolve(at.x, at.y, at.floor)?;
@@ -58,8 +63,7 @@ pub(super) fn city_replacement(city: &str, cues: &[TimedCue]) -> bool {
         return false;
     };
     {
-        let daylight = (crate::world_clock::SUNRISE_START..crate::world_clock::SUNSET_START)
-            .contains(&u32::from(*minute));
+        let daylight = (AMBIENT_DAY_START..AMBIENT_NIGHT_START).contains(&u32::from(*minute));
         *cue == if daylight { day } else { night }
     }
 }
@@ -81,6 +85,10 @@ mod tests {
 
     #[test]
     fn journey_regression_requires_the_destination_city_cue() {
+        assert!(city_replacement("thais", &[(28, 359)]));
+        assert!(city_replacement("thais", &[(25, 360)]));
+        assert!(city_replacement("thais", &[(25, 1049)]));
+        assert!(city_replacement("thais", &[(28, 1050)]));
         assert!(city_replacement("edron", &[(3, 360)]));
         assert!(city_replacement("edron", &[(36, 1050)]));
         assert!(!city_replacement("edron", &[(25, 360)]));
