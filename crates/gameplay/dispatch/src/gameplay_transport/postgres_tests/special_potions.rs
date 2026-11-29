@@ -308,14 +308,15 @@ fn scenario(item: u32, vocation: &'static str, level: u32) -> TestResult {
             .bind(&key).fetch_one(&h.pool).await?;
         let applied: u64 = applied.parse()?;
         let expires: u64 = expires.parse()?;
-        assert_eq!(expires - applied, if item == 7644 { 0 } else { 60_000_000 });
+        let expected_duration_ms = if item == 35563 { 180_000 } else { 0 };
+        assert_eq!(expires - applied, expected_duration_ms * 1_000);
         super::cl6_status_fixtures::check_timer(
             &owner,
             deps.actor,
             admitted.game_session_id,
             &key,
             item == 35563,
-            60_000,
+            expected_duration_ms,
         )
         .await?;
         // Settle the first condition pass at the pinned time before comparing replay.
@@ -407,7 +408,7 @@ fn scenario(item: u32, vocation: &'static str, level: u32) -> TestResult {
             assert_eq!(sqlx::query_scalar::<_,i64>("SELECT coalesce(sum(quantity),0)::bigint FROM game_item_instances WHERE definition_production_key='oteryn:item.tibia.i285' AND lifecycle=1")
                 .fetch_one(&h.pool).await?, 2);
         } else {
-            clock.set(applied + 61_100_000);
+            clock.set(expires);
             let runtime = deps.runtime.lock().await;
             let mut states = owner.states.spell_states.lock().await;
             states
@@ -427,6 +428,8 @@ fn scenario(item: u32, vocation: &'static str, level: u32) -> TestResult {
                     .is_none(),
                 "the production condition owner expires the shield"
             );
+            drop(states);
+            drop(runtime);
             assert_eq!(
                 inventory_fingerprint(&h).await?,
                 after,
@@ -439,7 +442,7 @@ fn scenario(item: u32, vocation: &'static str, level: u32) -> TestResult {
             admitted.game_session_id,
             &key,
             false,
-            60_000,
+            expected_duration_ms,
         )
         .await?;
         eprintln!("PG_MARKER i14-special-potion-effect-burn-flask-replay-cooldown {item}");

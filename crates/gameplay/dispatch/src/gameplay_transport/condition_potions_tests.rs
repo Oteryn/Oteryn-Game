@@ -2,6 +2,25 @@ use super::*;
 use oteryn_gameplay_progression::condition_potions::DURATION_MS;
 
 #[test]
+fn magic_shield_potion_dispatch_expires_at_three_minutes() -> Result<(), String> {
+    let applied = 17_000;
+    let expires = applied + 180_000 * 1_000;
+    let capacity = 764;
+    let next = prepared_potion_conditions(
+        &ConditionStore::new(),
+        PotionCondition::MagicShield,
+        applied,
+        [1; 32],
+        [2; 16],
+        capacity,
+    )
+    .map_err(|error| format!("magic shield potion: {error:?}"))?;
+    assert_eq!(next.mana_shield_at(expires - 1), Some(capacity));
+    assert_eq!(next.mana_shield_at(expires), None);
+    Ok(())
+}
+
+#[test]
 fn condition_potions_apply_exact_source_bonuses_and_expire_at_ten_minutes() -> Result<(), String> {
     let at = 17_000;
     let expiry = at + u64::from(DURATION_MS) * 1_000;
