@@ -21,6 +21,15 @@ WEIGHT_IDS = (
     50255,
 )
 WEIGHT_FACTS = "tools/content-schema/native-gameplay/item-detail-weight-facts.json"
+# Global Cyclopedia captures the defence increase announced in news 8833.
+# Admit the reviewed equipment cohort's base defence only.
+GLOBAL_SHIELD_DEFENCE_IDS = (
+    3417, 3422, 3423, 3427, 3437, 3438, 3444, 3445, 8076, 8090, 9372,
+    9377, 9380, 9401, 11688, 11691, 14769, 16107, 16116, 17810, 20088,
+    20089, 20090, 21401, 22755, 22758, 27650, 28721, 28722, 29420,
+    29426, 29430, 29431, 34153, 34154, 36656, 36672, 36673, 40594,
+    52355, 52356, 52357, 52649,
+)
 GLOBAL_MODIFIER_PROMOTIONS = (
     "docs/agents/evidence/OTV2-20261002-item-mantra-bond-promotion-v1.json"
 )
@@ -102,6 +111,26 @@ def apply_capture_stats(profiles, capture):
             raise ValueError("ITEM_DETAILS_PRODUCTION_IDENTITY")
         if row := capture.get(item_id(identity)):
             apply_stats(record, row["basic"], counts)
+
+
+def apply_global_shield_defence(profiles, capture):
+    records = {
+        row["production_definition"]["production_key"]: row
+        for row in profiles["records"]
+    }
+    hand_kinds = (known("SHIELD"), known("SPELLBOOK"))
+    for identifier in GLOBAL_SHIELD_DEFENCE_IDS:
+        key = item_key(identifier)
+        record = records[key]
+        weapon = record["semantics"]["weapon"].get("value", {})
+        if (
+            record["production_binding"]["target"]["key"] != key
+            or weapon.get("weapon_type") not in hand_kinds
+            or weapon.get("defense", {}).get("state") != "KNOWN"
+        ):
+            raise ValueError(f"GLOBAL_SHIELD_DEFENCE_PROFILE:{identifier}")
+        defence = capture[identifier]["basic"]["Defence"]
+        weapon["defense"] = known(int(defence.split()[0]))
 
 
 def apply(root, profiles, weights):
