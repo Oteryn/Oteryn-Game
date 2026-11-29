@@ -75,8 +75,8 @@ async fn query<S: SessionStream>(
         .gated_command(command.capability, command.kind, &command.payload)
         .await?;
     require_reply(&reply, CommandStatus::Accepted)?;
-    require_global_boss_reply(&reply.payload)?;
     daily_boost::apply_result(panel, &reply);
+    require_global_boss_reply(panel)?;
     let names = expected_names(expected)?;
     let text = require_card_projection(&daily_boost::spotlight_cards(panel), expected, &names)?;
     if panel.pending || panel.feedback.is_some() || daily_boost::panel_text(panel) != text {
@@ -401,9 +401,11 @@ fn require_global_boss(key: &str) -> TestResult {
     Ok(())
 }
 
-fn require_global_boss_reply(payload: &[u8]) -> TestResult {
-    let observed = wire::DailyBoostView::decode(payload)
-        .map_err(|_| "invalid accepted daily boost payload")?;
+fn require_global_boss_reply(panel: &DailyBoostPanel) -> TestResult {
+    let observed = panel
+        .boost
+        .as_ref()
+        .ok_or("invalid accepted daily boost payload")?;
     require_global_boss(&observed.boss_key)
 }
 
@@ -416,12 +418,28 @@ fn wrong_committed_boss_fails_even_when_its_display_label_matches() -> TestResul
     );
     assert_eq!(expected_names(&wrong)?[1], "Raging Mage");
     assert!(require_global_boss(&wrong.2).is_err());
-    let reply = wire::encode_view(&wire::DailyBoostView {
+    let payload = wire::encode_view(&wire::DailyBoostView {
         reset_epoch: 42,
         creature_key: wrong.1,
         boss_key: wrong.2,
-    })?;
-    assert!(require_global_boss_reply(&reply).is_err());
+    })
+    .map_err(|_| "could not encode wrong-boss regression reply")?;
+    let mut panel = DailyBoostPanel {
+        selected: true,
+        ..Default::default()
+    };
+    panel_query(&mut panel)?;
+    daily_boost::apply_result(
+        &mut panel,
+        &Reply {
+            command_id: 1,
+            server_sequence: 1,
+            status: CommandStatus::Accepted,
+            payload,
+        },
+    );
+    assert_eq!(daily_boost::spotlight_cards(&panel)[1].name, "Raging Mage");
+    assert!(require_global_boss_reply(&panel).is_err());
     assert!(require_global_boss("oteryn:creature.eradicator2").is_err());
     require_global_boss("oteryn:creature.sir_baeloc")?;
     require_global_boss("oteryn:creature.eradicator")
