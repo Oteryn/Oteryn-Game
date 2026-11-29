@@ -72,10 +72,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         .await
         {
             Ok(Some(fence)) => fence,
-            Err(error) if encounter.family() == QuestFamily::PrimalOrdeal => {
-                return Err(error.into());
-            }
-            _ => return Err(CharacterProgressionError::AuthorityRejected),
+            Ok(None) => return Err(CharacterProgressionError::AuthorityRejected),
+            Err(error) => return Err(error.into()),
         };
         if fence.connection_generation.get() != admitted.continuity.connection_generation
             || admitted.item_fence.is_none_or(|expected| {
@@ -95,7 +93,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Err(CharacterProgressionError::MissingProgressionState);
         };
         if progression.character_revision != fence.expected_character_revision {
-            return Err(CharacterProgressionError::AuthorityRejected);
+            return Err(CharacterProgressionError::CharacterRevisionMismatch);
         }
         let (access, chain_ready) = match encounter.family() {
             QuestFamily::PrimalOrdeal => (true, true),

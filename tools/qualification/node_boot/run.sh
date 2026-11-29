@@ -226,9 +226,9 @@ fi
 if [[ -n "$w11_rows" ]]; then
   WORLD_REGIONS+=";$(<"$GAME_SOURCE/tools/qualification/node_boot/w11-regions.txt")"
 fi
-# Preserve the published Primal lever lobby and return cells in the G35 crop.
+# Preserve the Primal lobby and the return anchor (33520, 32871, 15) in the G35 crop.
 if [[ -n "$g35_rows" ]]; then
-  WORLD_REGIONS+=";131,127;131,128"
+  WORLD_REGIONS+=";131,127;131,128;130,128"
 fi
 readonly NODE_BOOT_WORLD_PROFILE WORLD_REGIONS g35_rows w11_rows
 # A kept or reused stack is one topology, so it never runs the separate basic pass.

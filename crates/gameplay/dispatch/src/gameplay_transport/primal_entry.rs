@@ -1,11 +1,14 @@
 //! Source-qualified Primal lever admission through the shared W02 handoff owner.
-use super::{AdmissionRetryBudget, ComposedFreshAdmission, connection::AdmittedSession};
+use super::{
+    AdmissionRetryBudget, ComposedFreshAdmission, boss_activity::BossCatalogueError,
+    connection::AdmittedSession,
+};
 use crate::content::bosses::activity_template::{
     PinnedActivitySourceRoom, QualifiedActivityRoomTemplate,
 };
 use crate::durability::activity_handoff::boss_room::BossRoomDefinition;
 use crate::durability::activity_handoff::{ActivityHandoffOwner, ActivityRefusal};
-use crate::foundation::MovementLocalPosition;
+use crate::foundation::{ChannelContentPin, MovementLocalPosition};
 
 pub(super) const BOSS: &str = "oteryn:boss.the_primal_menace";
 const CREATURE: &str = "oteryn:creature.the_primal_menace";
@@ -17,52 +20,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     fn primal_template(&self) -> Result<QualifiedActivityRoomTemplate, ActivityRefusal> {
         let active = self
             .active_generation
-            .ok_or(ActivityRefusal::ContentUnavailable)
-            .inspect_err(|_| {
-                #[cfg(test)]
-                eprintln!("PR3056_PRIMAL_ENTRY stage=active_generation refusal=ContentUnavailable");
-            })?;
+            .ok_or(ActivityRefusal::ContentUnavailable)?;
         let room = self
             .activity_runtimes
             .source_room(PinnedActivitySourceRoom::Primal)
-            .ok_or(ActivityRefusal::ContentUnavailable)
-            .inspect_err(|_| {
-                #[cfg(test)]
-                eprintln!(
-                    "PR3056_PRIMAL_ENTRY stage=registered_source_room refusal=ContentUnavailable"
-                );
-            })?;
+            .ok_or(ActivityRefusal::ContentUnavailable)?;
         let revision = active
             .native_gameplay()
             .and_then(|native| native.training_formula())
             .map(|formula| formula.content_revision())
-            .ok_or(ActivityRefusal::ContentUnavailable)
-            .inspect_err(|_| {
-                #[cfg(test)]
-                eprintln!("PR3056_PRIMAL_ENTRY stage=training_revision refusal=ContentUnavailable");
-            })?;
+            .ok_or(ActivityRefusal::ContentUnavailable)?;
         active
             .qualify_primal_activity_template(room, revision)
-            .map_err(|_error| {
-                #[cfg(test)]
-                {
-                    let native = active.native_gameplay();
-                    eprintln!(
-                        "PR3056_PRIMAL_ENTRY stage=qualified_template refusal={_error:?} closure={} callbacks={} pod_present={} corpse_present={}",
-                        native.is_some_and(|native| crate::content::bosses::primal_closure::qualify(native).is_some()),
-                        native.is_some_and(|native| native.qualifies_primal_callbacks(active.identity().server_artifact_digest())),
-                        native.is_some_and(|native| native.item_policy("oteryn:item.tibia.i39176", "definition-r1").is_some()),
-                        native.is_some_and(|native| native.reward_table().row(CREATURE).ok().is_some_and(|reward| reward.corpse_item.is_some())),
-                    );
-                }
-                ActivityRefusal::ContentUnavailable
-            })
+            .map_err(|_| ActivityRefusal::ContentUnavailable)
     }
+
     pub(super) async fn prepare_primal_catalogue(
         &self,
         admitted: AdmittedSession,
-        command_id: u64,
-    ) -> Result<(), ActivityRefusal> {
+    ) -> Result<(), BossCatalogueError> {
         let template = self.primal_template()?;
         let active = self
             .active_generation
@@ -70,47 +46,61 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let origin = self
             .effective_rooms()
             .gate_field_step_ingress()
-            .ok_or(ActivityRefusal::ContentUnavailable)
-            .inspect_err(|_| {
-                #[cfg(test)]
-                eprintln!("PR3056_PRIMAL_ENTRY stage=source_lobby_room refusal=ContentUnavailable");
-            })?;
-        if !active.qualifies_primal_source_lobby(origin) {
-            #[cfg(test)]
-            eprintln!(
-                "PR3056_PRIMAL_ENTRY stage=source_lobby_qualification refusal=ContentUnavailable"
-            );
-            return Err(ActivityRefusal::ContentUnavailable);
-        }
+            .ok_or(ActivityRefusal::ContentUnavailable)?;
         let fence = admitted
             .item_fence
             .ok_or(ActivityRefusal::AuthorityRejected)?;
+        let actor = admitted
+            .runtime_actor
+            .ok_or(ActivityRefusal::AuthorityRejected)?;
+        let origin_pin = {
+            let runtime = self.runtime.lock().await;
+            let position = runtime
+                .read_actor_position(actor)
+                .map_err(|_| ActivityRefusal::AuthorityRejected)?
+                .position();
+            if !template.lever_positions().iter().any(|cell| {
+                (cell.x, cell.y, cell.z) == (position.x, position.y, i32::from(position.floor))
+            }) {
+                return Err(ActivityRefusal::Position.into());
+            }
+            let pin = runtime.content_pin();
+            let start = pin.entry_start();
+            ChannelContentPin::from_activation(
+                pin.world_id(),
+                pin.activation_sequence(),
+                pin.server_artifact_digest(),
+                pin.client_artifact_digest(),
+                pin.frame_binding_digest(),
+                pin.map_revision_digest(),
+                (start.x, start.y, start.floor),
+            )
+        };
+        if !active.qualifies_primal_source_lobby(origin, &template) {
+            return Err(ActivityRefusal::ContentUnavailable.into());
+        }
         let owner = ActivityHandoffOwner::new(self.root.clone());
         let budget = AdmissionRetryBudget::for_root(&admitted.game_session_id, self.root);
         let activated = budget
             .retry_preparation(async || {
-                owner.activate_primal_boss_catalogue(self.character, self.holder, fence, active, &template).await
+                owner
+                    .activate_primal_boss_catalogue(
+                        self.character,
+                        self.holder,
+                        fence,
+                        active,
+                        &template,
+                        (origin, &origin_pin),
+                    )
+                    .await
             })
-            .await
-            .map_err(|error| {
-                super::operator_event(&format!(
-                    "event=boss_activity_refused phase=primal_catalogue error={error:?} command_id={command_id}",
-                ));
-                if super::transient_preparation(&error) {
-                    ActivityRefusal::ContentUnavailable
-                } else {
-                    ActivityRefusal::AuthorityRejected
-                }
-            })?;
+            .await?;
         if !activated {
-            #[cfg(test)]
-            eprintln!("PR3056_PRIMAL_ENTRY stage=catalogue_activation refusal=ContentChanged");
-            return Err(ActivityRefusal::ContentChanged);
+            return Err(ActivityRefusal::ContentChanged.into());
         }
-        #[cfg(test)]
-        eprintln!("PR3056_PRIMAL_ENTRY stage=catalogue_activation accepted");
         Ok(())
     }
+
     pub(super) async fn ensure_primal_definition_runtime(
         &self,
         definition: &BossRoomDefinition,
@@ -169,13 +159,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )),
             768,
         )
-        .await
-        .inspect_err(|_error| {
-            #[cfg(test)]
-            eprintln!("PR3056_PRIMAL_ENTRY stage=pinned_runtime refusal={_error:?}");
-        })?;
-        #[cfg(test)]
-        eprintln!("PR3056_PRIMAL_ENTRY stage=pinned_runtime accepted");
+        .await?;
         Ok(())
     }
 }

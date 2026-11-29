@@ -456,12 +456,17 @@ class ReuseTests(unittest.TestCase):
             NODE_BOOT_E2E_ONLY=rows
             """)
         town = (HERE / 'town-regions.txt').read_text().strip().split(';')
-        for batch, extra in (('266:1', []), ('267:1', ['131,127', '131,128'])):
+        lever = (33547, 32752)
+        return_anchor = (33520, 32871)
+        required = {f'{x // 256},{y // 256}' for x, y in (lever, return_anchor)}
+        for batch, extra in (('266:1', []), ('267:1', ['131,127', '131,128', '130,128'])):
             with self.subTest(batch=batch):
                 result = bash(setup + f'OTERYN_E2E_ROW_BATCH={batch}\n'
                               + self.WORLD_SELECTION + 'printf "%s\\n" "$WORLD_REGIONS"\n')
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(result.stdout.strip().split(';'), town + extra)
+                regions = result.stdout.strip().split(';')
+                self.assertEqual(regions, town + extra)
+                self.assertEqual(required.intersection(regions), required if extra else set())
 
     def test_rows_reuse_requires_the_kept_premium_activation(self):
         with tempfile.TemporaryDirectory() as temp:
