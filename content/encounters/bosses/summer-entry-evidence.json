@@ -1,0 +1,122 @@
+{
+  "records": [
+    {
+      "anchors": [
+        {
+          "cell": [
+            33991,
+            32622,
+            1
+          ],
+          "kind": "fortress_top_floor",
+          "source": "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest"
+        },
+        {
+          "cell": [
+            33974,
+            32637,
+            1
+          ],
+          "kind": "lever_room",
+          "source": "https://tibia.fandom.com/wiki/Make_Believe_Quest/Spoiler"
+        }
+      ],
+      "boss": "Maior Domus",
+      "prerequisite": "Defeat Mimar Haffar and speak to Doctor Marrow about the traitor.",
+      "sources": [
+        "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Boss:_Maior_Domus",
+        "https://tibia.fandom.com/wiki/Make_Believe_Quest/Spoiler#Maior_Domus"
+      ],
+      "trigger": "party_lever"
+    },
+    {
+      "anchors": [
+        {
+          "cell": [
+            34138,
+            32633,
+            7
+          ],
+          "kind": "crater_approach_portal",
+          "source": "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest"
+        },
+        {
+          "cell": [
+            34144,
+            32672,
+            6
+          ],
+          "kind": "boss_room",
+          "source": "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest"
+        }
+      ],
+      "boss": "Mimar Haffar",
+      "prerequisite": "Complete the cult excavation's gong and colour sequence.",
+      "sources": [
+        "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Boss:_Mimar_Haffar",
+        "https://tibia.fandom.com/wiki/Make_Believe_Quest/Spoiler#Mimar_Haffar"
+      ],
+      "trigger": "party_lever"
+    },
+    {
+      "anchors": [
+        {
+          "cell": [
+            33989,
+            32623,
+            1
+          ],
+          "kind": "fanatic_approach",
+          "source": "https://tibia.fandom.com/wiki/Make_Believe_Quest/Spoiler"
+        }
+      ],
+      "boss": "Phosphorus",
+      "prerequisite": "Defeat Maior Domus and complete the Petrified Fanatic floor puzzle.",
+      "sources": [
+        "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Boss:_Phosphorus",
+        "https://tibia.fandom.com/wiki/Make_Believe_Quest/Spoiler#Final_Battle"
+      ],
+      "trigger": "party_lever"
+    },
+    {
+      "anchors": [
+        {
+          "cell": [
+            33039,
+            32964,
+            8
+          ],
+          "kind": "encounter_reference",
+          "source": "https://www.tibiawiki.com.br/wiki/Shards_of_a_Broken_Moon_Quest"
+        }
+      ],
+      "boss": "Rakesh Moonfang",
+      "prerequisite": "Accept Niral's request in the Moon Wing beneath Oskayaat.",
+      "sources": [
+        "https://www.tibiawiki.com.br/wiki/Shards_of_a_Broken_Moon_Quest#Defeat_Rakesh_Moonfang"
+      ],
+      "trigger": "portal"
+    },
+    {
+      "anchors": [
+        {
+          "cell": [
+            33901,
+            32718,
+            9
+          ],
+          "kind": "entrance_portal",
+          "source": "https://www.tibiawiki.com.br/wiki/Shards_of_a_Broken_Moon_Quest"
+        }
+      ],
+      "boss": "The Moonsnow Magnolia",
+      "prerequisite": "Reveal all four fallen-star glyphs by applying blessed blue lava.",
+      "sources": [
+        "https://www.tibiawiki.com.br/wiki/Shards_of_a_Broken_Moon_Quest#Boss:_The_Moonsnow_Magnolia"
+      ],
+      "trigger": "portal"
+    }
+  ],
+  "runtime_qualified": false,
+  "schema": "OTERYN_SUMMER_BOSS_ENTRY_EVIDENCE/v1"
+}
