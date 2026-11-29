@@ -425,92 +425,6 @@ fn reward_store_send_refusal_keeps_the_wall_open() -> TestResult {
     Ok(())
 }
 
-struct P09Peer {
-    replies: std::collections::VecDeque<oteryn_client_runtime::daily_reward::DailyRewardReply>,
-    details: std::collections::VecDeque<oteryn_session::GatedCommandResult>,
-    refusal: Option<oteryn_client_runtime::daily_reward::DailyRewardResponse>,
-    collected: Option<std::sync::mpsc::Sender<()>>,
-}
-
-impl crate::play::Stepper for P09Peer {
-    fn daily_reward_selected(&self) -> bool {
-        true
-    }
-    async fn daily_reward(
-        &mut self,
-        command: &oteryn_client_runtime::daily_reward::DailyRewardCommand,
-    ) -> Result<
-        oteryn_client_runtime::daily_reward::DailyRewardResponse,
-        oteryn_session::SessionError,
-    > {
-        use oteryn_client_runtime::daily_reward::{DailyRewardCommand, DailyRewardResponse};
-        if *command == DailyRewardCommand::Claim
-            && let Some(reply) = self.refusal.take()
-        {
-            return Ok(reply);
-        }
-        if *command == DailyRewardCommand::Claim
-            && self.replies.is_empty()
-            && self.details.is_empty()
-            && let Some(done) = self.collected.take()
-        {
-            let _ = done.send(());
-        }
-        if *command != DailyRewardCommand::Query {
-            // End the replay at the Collect transport boundary. The live probe makes no grant.
-            return Err(oteryn_session::SessionError::SessionUnusable);
-        }
-        Ok(DailyRewardResponse {
-            status: oteryn_session::CommandStatus::Accepted,
-            reply: Some(
-                self.replies
-                    .pop_front()
-                    .ok_or(oteryn_session::SessionError::SessionUnusable)?,
-            ),
-        })
-    }
-    async fn feature(
-        &mut self,
-        command: &oteryn_client_runtime::raw_feature::FeatureCommand,
-    ) -> Result<oteryn_session::GatedCommandResult, oteryn_session::SessionError> {
-        if (command.capability, command.kind) != (182, daily_reward::details::COMMAND_TYPE)
-            || !command.payload.is_empty()
-        {
-            return Err(oteryn_session::SessionError::SessionUnusable);
-        }
-        self.details
-            .pop_front()
-            .ok_or(oteryn_session::SessionError::SessionUnusable)
-    }
-    async fn serve(
-        &mut self,
-        duration: std::time::Duration,
-    ) -> Result<(), oteryn_session::SessionError> {
-        tokio::time::sleep(duration).await;
-        Ok(())
-    }
-    fn drain(&mut self) -> Vec<oteryn_session::SessionEvent> {
-        Vec::new()
-    }
-    async fn step(
-        &mut self,
-        _: oteryn_session::StepDirection,
-    ) -> Result<oteryn_session::StepOutcome, oteryn_session::SessionError> {
-        Err(oteryn_session::SessionError::SessionUnusable)
-    }
-    async fn combat(
-        &mut self,
-        _: crate::combat_input::CombatCommand,
-    ) -> Result<crate::combat_input::CombatReport, oteryn_session::SessionError> {
-        Err(oteryn_session::SessionError::SessionUnusable)
-    }
-    async fn logout(
-        &mut self,
-    ) -> Result<Option<oteryn_session::LogoutResult>, oteryn_session::SessionError> {
-        Err(oteryn_session::SessionError::SessionUnusable)
-    }
-}
-
 fn p09_panel(app: &App) -> Option<DailyRewardPanel> {
     Some(
         app.world()
@@ -541,81 +455,197 @@ fn await_p09_panel(
     }
 }
 
-#[test]
-#[ignore = "requires the live P09 capture directory"]
-fn p09_live_reward_wall_replay() -> TestResult {
-    use bevy::ui::InteractionDisabled;
-    use oteryn_client_ui::daily_reward::{
-        CommandStatus, DailyRewardCommand, DailyRewardReply, DailyRewardResponse, decode_reply,
-    };
-    use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
+#[derive(serde::Deserialize)]
+struct P09Capture {
+    character: [u8; 16],
+    capabilities: Vec<u32>,
+    session: [u8; 16],
+    route: Vec<u8>,
+    departure: u8,
+    #[serde(rename = "return")]
+    return_step: u8,
+    outside: [i32; 3],
+    shrine_position: [i32; 3],
+    transcript: Vec<(bool, Vec<u8>)>,
+}
 
-    let directory = std::path::PathBuf::from(
-        std::env::var_os("P09_LIVE_CAPTURE_DIR").ok_or("missing live P09 capture directory")?,
-    );
-    let wall = |name: &str| -> Result<_, Box<dyn std::error::Error>> {
-        let DailyRewardReply::Wall(value) = decode_reply(
-            DailyRewardCommand::Query,
-            &std::fs::read(directory.join(name))?,
-        )?
-        else {
-            return Err("expected captured Reward Wall".into());
-        };
-        Ok(value)
-    };
-    let initial = wall("p09-ready.bin")?;
-    let refreshed = wall("p09-refresh.bin")?;
-    let unopened = wall("p09-wall.bin")?;
-    let catalogue = |prefix: &str, name: &str| -> Result<_, Box<dyn std::error::Error>> {
-        Ok(oteryn_session::GatedCommandResult {
-            command_id: std::env::var(format!("{prefix}_COMMAND_ID"))?.parse()?,
-            server_sequence: std::env::var(format!("{prefix}_SERVER_SEQUENCE"))?.parse()?,
-            status: CommandStatus::Accepted,
-            payload: std::fs::read(directory.join(name))?,
-        })
-    };
-    let browse = catalogue("P09_BROWSE_DETAILS", "p09-browse-details.bin")?;
-    let first = catalogue("P09_DETAILS", "p09-details.bin")?;
-    let second = catalogue("P09_REFRESH_DETAILS", "p09-refresh-details.bin")?;
-    require_p09_fresh_catalogue(&browse, &first)?;
-    require_p09_fresh_catalogue(&first, &second)?;
-    let browse_details = daily_reward::details::Details::decode(&browse.payload)?;
-    let first_details = daily_reward::details::Details::decode(&first.payload)?;
-    let second_details = daily_reward::details::Details::decode(&second.payload)?;
-    let (mut app, commands, outbox) = fixture()?;
-    let (collected, received) = std::sync::mpsc::channel();
-    let runtime = oteryn_client_runtime::ClientRuntime::new()?;
-    let (probe, peer_commands) = tokio::sync::mpsc::unbounded_channel();
-    let widget_commands = probe.clone();
-    let forward = runtime.spawn(async move {
-        let mut commands = commands;
-        while let Some(command) = commands.recv().await {
-            if widget_commands.send(command).is_err() {
-                break;
+fn p09_direction(direction: u8) -> Option<(oteryn_session::StepDirection, crate::input::StepDir)> {
+    use crate::input::StepDir;
+    use oteryn_session::StepDirection;
+    Some(match direction {
+        1 => (StepDirection::North, StepDir::North),
+        2 => (StepDirection::East, StepDir::East),
+        3 => (StepDirection::South, StepDir::South),
+        4 => (StepDirection::West, StepDir::West),
+        5 => (StepDirection::NorthEast, StepDir::NorthEast),
+        6 => (StepDirection::SouthEast, StepDir::SouthEast),
+        7 => (StepDirection::SouthWest, StepDir::SouthWest),
+        8 => (StepDirection::NorthWest, StepDir::NorthWest),
+        _ => return None,
+    })
+}
+
+fn p09_step(app: &mut App, direction: u8, expected: [i32; 3]) -> TestResult {
+    use crate::play::PlayEvent;
+    let (_, direction) = p09_direction(direction).ok_or("invalid captured direction")?;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let owner = app.world().non_send::<HostOwner>();
+    let link = &owner.play.as_ref().ok_or("play")?.link;
+    link.request(direction);
+    loop {
+        match link.poll() {
+            Some(PlayEvent::Stepped(step)) => {
+                let position = step
+                    .world_spatial_delta
+                    .ok_or("step lacks landing")?
+                    .value
+                    .actor_position;
+                assert_eq!(step.disposition, oteryn_session::StepDisposition::Moved);
+                assert_eq!(
+                    [position.x, position.y, i32::from(position.floor)],
+                    expected
+                );
+                return Ok(());
             }
+            Some(PlayEvent::Ended(reason)) => {
+                return Err(format!("P09 play ended: {reason:?}").into());
+            }
+            Some(_) => {}
+            None if std::time::Instant::now() >= deadline => {
+                return Err("P09 native step timed out".into());
+            }
+            None => std::thread::sleep(std::time::Duration::from_millis(5)),
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires the live P09 TLS transcript"]
+fn p09_live_reward_wall_replay() -> TestResult {
+    use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let path = std::env::var_os("P09_LIVE_CAPTURE").ok_or("missing P09 TLS transcript")?;
+    let file = std::fs::File::open(path)?;
+    if file.metadata()?.len() > 128 * 1024 * 1024 {
+        return Err("P09 transcript exceeds 128 MiB".into());
+    }
+    use sha2::{Digest, Sha256};
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(
+        &mut std::io::Read::take(file, 128 * 1024 * 1024 + 1),
+        &mut bytes,
+    )?;
+    let digest = Sha256::digest(&bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    if digest != std::env::var("P09_LIVE_CAPTURE_SHA256")? {
+        return Err("P09 TLS transcript changed after capture".into());
+    }
+    let capture: P09Capture = serde_json::from_slice(&bytes)?;
+    if capture
+        .transcript
+        .first()
+        .is_none_or(|(outgoing, _)| *outgoing)
+        || !capture.transcript.iter().any(|(outgoing, _)| *outgoing)
+    {
+        return Err("P09 requires captured admission and command exchanges".into());
+    }
+    let (mut app, commands, outbox) = fixture()?;
+    let runtime = oteryn_client_runtime::ClientRuntime::new()?;
+    let (stream, mut peer) = tokio::io::duplex(64 * 1024);
+    let (complete, completed) = std::sync::mpsc::channel();
+    let (finish, finished) = tokio::sync::oneshot::channel();
+    let peer_caps = capture.capabilities.clone();
+    let replay = runtime.spawn(async move {
+        let result = async {
+            let bootstrap = oteryn_session::read_frame(&mut peer).await?;
+            let decoded = oteryn_session::test_support::wire::decode_wire_envelope(&bootstrap)?
+                .client_bootstrap()?;
+            if decoded.supported_capabilities != peer_caps {
+                return Err("P09 replay changed the offered capabilities".into());
+            }
+            for (outgoing, bytes) in capture.transcript {
+                if outgoing {
+                    let mut sent = vec![0; bytes.len()];
+                    peer.read_exact(&mut sent).await?;
+                    if sent != bytes {
+                        return Err(format!(
+                            "P09 native command differs from capture at {} bytes",
+                            bytes.len()
+                        )
+                        .into());
+                    }
+                } else {
+                    peer.write_all(&bytes).await?;
+                }
+            }
+            Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
+        }
+        .await;
+        let succeeded = result.is_ok();
+        let _ = complete.send(result);
+        if succeeded {
+            let _ = finished.await;
         }
     })?;
-    let task = runtime.spawn(crate::play::run_session(
-        P09Peer {
-            replies: [
-                DailyRewardReply::Wall(unopened),
-                DailyRewardReply::Wall(initial),
-                DailyRewardReply::Wall(refreshed),
-            ]
-            .into(),
-            details: [browse, first, second].into(),
-            refusal: Some(DailyRewardResponse {
-                status: CommandStatus::Rejected,
-                reply: Some(decode_reply(
-                    DailyRewardCommand::Claim,
-                    &std::fs::read(directory.join("p09-claim.bin"))?,
-                )?),
-            }),
-            collected: Some(collected),
-        },
-        peer_commands,
-        outbox,
-    ))?;
+    let (started, admitted) = std::sync::mpsc::channel();
+    let caps = capture.capabilities.clone();
+    let task = runtime.spawn(async move {
+        let admission = async {
+            let mut session = oteryn_session::Session::admit(
+                stream,
+                oteryn_session::Admission {
+                    appearance_items: None,
+                    schema_revision: 1,
+                    character_id: oteryn_session::CharacterId::decode(&capture.character)?,
+                    admission_material: b"p09-offline-replay",
+                    client_build_id: "oteryn-dev-client/world-qualification",
+                    supported_capabilities: &caps,
+                    deadline: std::time::Duration::from_secs(5),
+                },
+            )
+            .await?;
+            if session.join_snapshot().game_session_id.as_bytes() != &capture.session {
+                return Err("P09 admission does not belong to the recorded session".into());
+            }
+            for direction in capture.route {
+                let (direction, _) =
+                    p09_direction(direction).ok_or("invalid recorded route direction")?;
+                let step = session.step(direction).await?;
+                if step.disposition != oteryn_session::StepDisposition::Moved {
+                    return Err(format!("recorded route refused: {step:?}").into());
+                }
+            }
+            for kind in [
+                daily_reward::COMMAND_TYPE_DAILY_REWARD_QUERY,
+                daily_reward::details::COMMAND_TYPE,
+                daily_reward::COMMAND_TYPE_DAILY_REWARD_CLAIM,
+                daily_reward::COMMAND_TYPE_DAILY_REWARD_QUERY,
+            ] {
+                let reply = session
+                    .gated_command(daily_reward::CAPABILITY_DAILY_REWARD_V2, kind, &[])
+                    .await?;
+                if reply.payload.is_empty() {
+                    return Err(format!("empty recorded preflight reply for command {kind}").into());
+                }
+            }
+            Ok::<_, Box<dyn std::error::Error + Send + Sync>>(session)
+        }
+        .await;
+        let session = match admission {
+            Ok(session) => session,
+            Err(error) => {
+                let _ = started.send(Err(error.to_string()));
+                return;
+            }
+        };
+        if started.send(Ok(())).is_ok() {
+            crate::play::run_session(session, commands, outbox).await;
+        }
+    })?;
+    admitted.recv_timeout(std::time::Duration::from_secs(10))??;
     await_p09_panel(&mut app, "daily capability selection", |panel| {
         panel.selected
     })?;
@@ -633,75 +663,110 @@ fn p09_live_reward_wall_replay() -> TestResult {
                 repeat: false,
             }])
     );
-    await_p09_panel(&mut app, "browse wall and catalogue", |panel| {
-        !panel.pending
-            && panel.wall == Some(unopened)
-            && panel.details.as_ref() == Some(&browse_details)
+    let expected = daily_reward::DailyRewardWall {
+        lane_day: 1,
+        streak: 0,
+        jokers: 1,
+        claimed: false,
+        claim_enabled: true,
+    };
+    await_p09_panel(&mut app, "shrine opening and catalogue", |panel| {
+        !panel.pending && panel.wall == Some(expected) && panel.details.is_some()
     })?;
-    let cards_on_open = require_p09_reward_cards(&mut app);
+    require_p09_collect_enabled(&mut app)?;
+    require_p09_reward_cards(&mut app)?;
 
-    let mut controls = app
-        .world_mut()
-        .query::<(&Control, Option<&InteractionDisabled>)>();
-    assert_eq!(
-        controls
-            .iter(app.world())
-            .filter(|(control, disabled)| control.kind == Kind::Collect && disabled.is_some())
-            .count(),
-        1
-    );
+    p09_step(&mut app, capture.departure, capture.outside)?;
     click(&mut app, Kind::Collect)?;
-    if p09_panel(&app).is_none_or(|panel| panel.pending) {
-        return Err("disabled Collect queued a claim".into());
-    }
-    // Send the deliberate wire-level probe because Collect is disabled on the unopened wall.
-    probe.send(PlayCommand::DailyReward(DailyRewardCommand::Claim))?;
     let refusal_text = "Open the daily reward shrine within reach, then refresh";
-    await_p09_panel(&mut app, "unopened claim refusal", |panel| {
-        panel.feedback == Some(refusal_text)
+    await_p09_panel(&mut app, "out-of-reach claim refusal", |panel| {
+        !panel.pending && panel.feedback == Some(refusal_text)
     })?;
     assert!(texts(&mut app).lines().any(|line| line == refusal_text));
-    assert!(p09_panel(&app).is_some_and(
-        |panel| panel.wall == Some(unopened) && panel.details.as_ref() == Some(&browse_details)
-    ));
 
+    p09_step(&mut app, capture.return_step, capture.shrine_position)?;
     click(&mut app, Kind::Refresh)?;
-    await_p09_panel(&mut app, "refusal recovery and open shrine", |panel| {
+    await_p09_panel(&mut app, "fresh shrine query and catalogue", |panel| {
         !panel.pending
             && panel.feedback.is_none()
-            && panel.wall == Some(initial)
-            && panel.details.as_ref() == Some(&first_details)
-    })?;
-    require_p09_collect_enabled(&mut app)?;
-
-    click(&mut app, Kind::Refresh)?;
-    await_p09_panel(&mut app, "second refresh and fresh catalogue", |panel| {
-        !panel.pending
+            && panel.wall == Some(expected)
             && panel.details_attempted
-            && panel.wall == Some(refreshed)
-            && panel.details.as_ref() == Some(&second_details)
+            && panel.details.is_some()
     })?;
     require_p09_collect_enabled(&mut app)?;
-    let cards_on_refresh = require_p09_reward_cards(&mut app);
-    click(&mut app, Kind::Collect)?;
-    received.recv_timeout(std::time::Duration::from_secs(5))?;
+    require_p09_reward_cards(&mut app)?;
+    let owner = app.world().non_send::<HostOwner>();
+    let link = &owner.play.as_ref().ok_or("play")?.link;
+    link.request_logout();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        use crate::play::PlayEvent;
+        match link.poll() {
+            Some(PlayEvent::LoggedOut) => break,
+            Some(PlayEvent::LogoutRefused(reason)) => {
+                return Err(format!("P09 replay logout refused: {reason:?}").into());
+            }
+            Some(PlayEvent::Ended(reason)) => {
+                return Err(format!("P09 replay disconnected before logout: {reason:?}").into());
+            }
+            _ if std::time::Instant::now() >= deadline => {
+                return Err("P09 replay did not consume the logout".into());
+            }
+            Some(_) => {}
+            None => std::thread::sleep(std::time::Duration::from_millis(5)),
+        }
+    }
+    completed
+        .recv_timeout(std::time::Duration::from_secs(5))?
+        .map_err(|error| error.to_string())?;
     task.abort();
-    forward.abort();
-    cards_on_open?;
-    cards_on_refresh
+    let _ = finish.send(());
+    replay.abort();
+    Ok(())
 }
 
 fn require_p09_reward_cards(app: &mut App) -> TestResult {
+    if !texts(app)
+        .lines()
+        .any(|text| text == "Streak: 0    Jokers: 1    Day 1 of 7")
+    {
+        return Err("rendered reward summary differs from the fresh character's wall".into());
+    }
     let world = app.world_mut();
     let mut rows = world.query_filtered::<&ChildOf, With<DayCell>>();
-    let cells: Vec<Vec<String>> = rows
+    let lane = rows
         .iter(world)
         .next()
-        .and_then(|parent| world.get::<Children>(parent.parent()))
+        .ok_or("missing reward lane")?
+        .parent();
+    let lane_node = world
+        .get::<Node>(lane)
+        .ok_or("missing reward lane layout")?;
+    if lane_node.flex_direction != FlexDirection::Row
+        || lane_node.flex_wrap != FlexWrap::NoWrap
+        || lane_node.direction == bevy::ui::InlineDirection::Rtl
+    {
+        return Err("reward days must form one left-to-right lane".into());
+    }
+    let children = world
+        .get::<Children>(lane)
+        .ok_or("reward lane has no cards")?;
+    if children.len() != 7
+        || children
+            .iter()
+            .any(|entity| world.get::<DayCell>(entity).is_none())
+    {
+        return Err("reward lane must contain exactly seven ordered cards".into());
+    }
+    let rendered: Vec<Vec<String>> = children
+        .iter()
+        .map(|entity| {
+            world
+                .get::<Children>(entity)
+                .ok_or("reward card has no details")
+        })
+        .collect::<Result<Vec<_>, _>>()?
         .into_iter()
-        .flat_map(|children| children.iter())
-        .filter(|entity| world.get::<DayCell>(*entity).is_some())
-        .filter_map(|entity| world.get::<Children>(entity))
         .map(|children| {
             children
                 .iter()
@@ -709,13 +774,16 @@ fn require_p09_reward_cards(app: &mut App) -> TestResult {
                 .collect()
         })
         .collect();
+    // Global table and left-to-right client screenshot:
+    // https://www.tibiawiki.com.br/wiki/Daily_Reward_System
+    // https://www.tibiawiki.com.br/wiki/Arquivo:Winter_Update_2026_-_Teaser_2_01.png
     let rewards = [
         ("2 Cosmetic Tokens", "4 Cosmetic Tokens"),
-        ("1 Prey Wildcards", "2 Prey Wildcards"),
+        ("1 Prey Wildcard", "2 Prey Wildcards"),
         ("1 Temple Teleport Scroll", "1 Temple Teleport Scroll"),
         ("30 minutes XP Boost 10%", "30 minutes XP Boost 25%"),
         ("3 Cosmetic Tokens", "6 Cosmetic Tokens"),
-        ("1 Prey Wildcards", "2 Prey Wildcards"),
+        ("1 Prey Wildcard", "2 Prey Wildcards"),
         ("30 minutes XP Boost 20%", "30 minutes XP Boost 50%"),
     ];
     let expected: Vec<Vec<String>> = rewards
@@ -725,14 +793,14 @@ fn require_p09_reward_cards(app: &mut App) -> TestResult {
             let today = if index == 0 { " — today" } else { "" };
             vec![
                 format!("Day {}{today}", index + 1),
-                free.to_owned(),
-                premium.to_owned(),
+                format!("Free: {free}"),
+                format!("Premium: {premium}"),
             ]
         })
         .collect();
-    if cells != expected {
+    if rendered != expected {
         return Err(
-            format!("playable reward cards: expected {expected:?}, observed {cells:?}").into(),
+            format!("playable reward cards: expected {expected:?}, observed {rendered:?}").into(),
         );
     }
     Ok(())
@@ -761,27 +829,4 @@ fn require_p09_collect_enabled(app: &mut App) -> TestResult {
         return Err("playable shrine query must enable exactly one Collect control".into());
     }
     Ok(())
-}
-
-fn require_p09_fresh_catalogue(
-    initial: &oteryn_session::GatedCommandResult,
-    refresh: &oteryn_session::GatedCommandResult,
-) -> TestResult {
-    if refresh.command_id <= initial.command_id
-        || refresh.server_sequence <= initial.server_sequence
-    {
-        return Err("Refresh reused a catalogue reply".into());
-    }
-    Ok(())
-}
-
-#[test]
-fn p09_refresh_rejects_reused_catalogue_identity() {
-    let initial = oteryn_session::GatedCommandResult {
-        command_id: 2,
-        server_sequence: 3,
-        status: oteryn_session::CommandStatus::Accepted,
-        payload: vec![],
-    };
-    assert!(require_p09_fresh_catalogue(&initial, &initial).is_err());
 }

@@ -41,7 +41,7 @@ summarize() {
 
   rows=$(awk '
     $1 == "SEAM_EVIDENCE" && $2 == "e2e_all" &&
-      $3 ~ /^scenario=[[:alnum:]_.-]+\.full$/ && $4 ~ /^status=(PASS|FAIL)$/ {
+      ($3 ~ /^scenario=[[:alnum:]_.-]+\.full$/ || $3 == "scenario=P09.client") && $4 ~ /^status=(PASS|FAIL)$/ {
       row = $3
       sub(/^scenario=/, "", row)
       sub(/\.full$/, "", row)
@@ -116,7 +116,24 @@ for group in "$@"; do
   index=$((index + 1))
   log="$work_dir/$index-$group.log"
   started=$SECONDS
-  if [[ "$group" == rows && ${OTERYN_E2E_ROW_BATCH:-} == 164:1 ]]; then
+  p09_required=()
+  if [[ "$group" == rows ]]; then
+    batch=${OTERYN_E2E_ROW_BATCH:-0:15}
+    if [[ "$batch" == all ]]; then
+      p09_required=(P09.client P09.full)
+    elif [[ "$batch" =~ ^([0-9]{1,6}):([0-9]{1,6})$ ]]; then
+      start=$((10#${BASH_REMATCH[1]}))
+      length=$((10#${BASH_REMATCH[2]}))
+      if (( start <= 55 && 55 - start < length )); then
+        p09_required=(P09.client P09.full)
+      elif (( start <= 164 && 164 - start < length )); then
+        p09_required=(P09.client)
+      fi
+    fi
+  fi
+  if (( ${#p09_required[@]} )); then
+    export E2E_ALL_CAPTURE_DIR="$work_dir/$index-captures"
+    mkdir "$E2E_ALL_CAPTURE_DIR" || blocked p09_capture_directory
     # Build outside the live row deadline, including on a cold Cargo target.
     artifacts="$work_dir/$index-p09-build.json"
     CARGO_BUILD_JOBS=2 cargo +1.100.0 test --locked -p oteryn-client --features bevy-shell --lib \
@@ -149,6 +166,16 @@ PYTHON
   child_pid=$!
   wait "$child_pid" || status=$?
   child_pid=
+  for row in "${p09_required[@]}"; do
+    if [[ $(grep -aF "SEAM_EVIDENCE e2e_all scenario=$row status=PASS " "$log" | wc -l) != 1 ]]; then
+      status=1
+    fi
+  done
+  if (( ${#p09_required[@]} )) &&
+    [[ $(grep -aEc '^SEAM_EVIDENCE P09_CAPTURE ' "$log") != 1 ||
+       $(grep -aEc '^SEAM_EVIDENCE P09_REPLAY .*status=PASS .*p09_live_reward_wall_replay \.\.\. ok .*test result: ok\. 1 passed; 0 failed;' "$log") != 1 ]]; then
+    status=1
+  fi
   summarize "$log" "$group" "$((SECONDS - started))" "$status" || failed=1
   [[ "$status" == 0 ]] || failed=1
 done

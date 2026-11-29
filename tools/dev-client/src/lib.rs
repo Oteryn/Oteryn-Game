@@ -24,7 +24,7 @@ use oteryn_protocol_oteryn::{CharacterId, FoundationProtocolError};
 /// Default support sent by this harness, shared with the native session.
 pub use oteryn_session::CLIENT_SUPPORTED_CAPABILITIES;
 pub use oteryn_session::SessionError;
-use oteryn_session::{Admission, Session};
+use oteryn_session::{Admission, Session, SessionStream};
 pub use oteryn_session::{
     AppliedDelta, CastOutcome, CharacterInventory, ChatDisposition, ChatIntent, ChatLine, ChatLog,
     ChatOutcome, ChatRoom, ChatRoomSet, ChatSpeaker, ChatSpeechMode, ChatWireError, CommandOutcome,
@@ -36,7 +36,8 @@ pub use oteryn_session::{
     SessionEvent, StepOutcome, UseOutcome, WorldEntities, WorldSpatialEntitiesDelta,
     WorldSpatialEntity,
 };
-use oteryn_session_tcp::{TcpAdapterError, TcpConnect, TcpTlsStream};
+pub use oteryn_session_tcp::TcpTlsStream;
+use oteryn_session_tcp::{TcpAdapterError, TcpConnect};
 use rustls::pki_types::CertificateDer;
 use std::error::Error as StdError;
 use std::fmt;
@@ -235,6 +236,15 @@ pub async fn connect_and_join(request: JoinRequest<'_>) -> Result<JoinSnapshot, 
 /// `connect_and_join`'s full join, but keeps the admitted connection: see
 /// `oteryn_session::Session` for the sequence, revision and liveness discipline it carries.
 pub async fn connect_session(request: JoinRequest<'_>) -> Result<DevClientSession, DevClientError> {
+    connect_session_on(request, CLIENT_SUPPORTED_CAPABILITIES, |stream| stream).await
+}
+
+/// Admit using the same TLS and native session path with a qualification transport wrapper.
+pub async fn connect_session_on<S: SessionStream>(
+    request: JoinRequest<'_>,
+    capabilities: &[u32],
+    wrap: impl FnOnce(TcpTlsStream) -> S,
+) -> Result<DevClientSession<S>, DevClientError> {
     let started = Instant::now();
     let stream = oteryn_session_tcp::connect(TcpConnect {
         address: request.address,
@@ -245,14 +255,14 @@ pub async fn connect_session(request: JoinRequest<'_>) -> Result<DevClientSessio
     .await
     .map_err(|error| contextualize_transport(error, started))?;
     let session = Session::admit(
-        stream,
+        wrap(stream),
         Admission {
             appearance_items: None,
             schema_revision: request.schema_revision,
             character_id: request.character_id,
             admission_material: request.admission_material,
             client_build_id: request.client_build_id,
-            supported_capabilities: CLIENT_SUPPORTED_CAPABILITIES,
+            supported_capabilities: capabilities,
             deadline: request.deadline,
         },
     )
@@ -286,12 +296,12 @@ pub use oteryn_session_tcp::TcpConnect as RecoveryTransport;
 /// An admitted, joined game session over the TLS/TCP adapter: `oteryn_session::Session` with the
 /// dev client's error type. Dropping it closes the connection.
 #[derive(Debug)]
-pub struct DevClientSession {
-    session: Session<TcpTlsStream>,
+pub struct DevClientSession<S = TcpTlsStream> {
+    session: Session<S>,
     started: Instant,
 }
 
-impl DevClientSession {
+impl<S: SessionStream> DevClientSession<S> {
     /// Drops the TLS stream and retains only client continuity for a later recovery attempt.
     pub fn disconnect(self) -> RecoveryState {
         self.session.disconnect()
@@ -319,7 +329,7 @@ impl DevClientSession {
 
     /// The session used by the native feature adapters. Qualification code deliberately uses
     /// this instead of manufacturing command frames or decoding replies itself.
-    pub fn session_mut(&mut self) -> &mut Session<TcpTlsStream> {
+    pub fn session_mut(&mut self) -> &mut Session<S> {
         &mut self.session
     }
 

@@ -35,8 +35,8 @@ pub(super) async fn logout_retrying_busy(
 }
 
 /// Assert the first logout, read the release once, and finish the TLS exchange.
-pub(super) async fn asserted_logout(
-    client: &mut DevClientSession,
+pub(super) async fn asserted_logout<S: oteryn_dev_client::native_session::SessionStream>(
+    client: &mut DevClientSession<S>,
     url: &str,
 ) -> TestResult<MechanicLogoutReport> {
     use sqlx::Connection;
@@ -183,6 +183,35 @@ async fn retry_busy_observed(
     }
 }
 
+/// Send a single asserted route step and require the planned landing.
+pub(super) async fn route_step<S: oteryn_dev_client::native_session::SessionStream>(
+    client: &mut DevClientSession<S>,
+    world: &super::BundleWorld,
+    direction: super::StepDirection,
+) -> TestResult {
+    let before = super::tile(client.world_spatial().actor_position)?;
+    let expected = super::destination(world, before, direction).ok_or("route has no landing")?;
+    let result = client.step(direction).await?;
+    let after = super::tile(client.world_spatial().actor_position)?;
+    if result.disposition == super::StepDisposition::Moved && after == expected {
+        return Ok(());
+    }
+    super::evidence(&format!(
+        "ROUTE_REFUSAL direction={direction:?} from={before:?} expected={expected:?} reached={after:?} outcome={result:?}"
+    ));
+    if result.disposition == super::StepDisposition::Blocked {
+        let occupants = client
+            .world_entities()
+            .into_iter()
+            .flat_map(|entities| entities.others())
+            .filter(|entity| super::tile(entity.position).is_ok_and(|at| at == expected))
+            .map(|entity| entity.entity);
+        let occupant = route_occupant(before == after, occupants)?;
+        return Err(format!("asserted route blocked by {occupant:?} at {expected:?}").into());
+    }
+    Err(format!("route expected {expected:?}, reached {after:?}: {result:?}").into())
+}
+
 /// A stationary Blocked step can detour only around an identified live occupant.
 pub(super) fn route_occupant(
     stationary: bool,
@@ -311,6 +340,22 @@ impl CapacityAssertions {
         let Some(DeltaSidecar::InventoryCapacity(current)) = sidecar else {
             return Ok(());
         };
+        self.observe_capacity(current, sequence, expected_change)
+    }
+
+    pub(super) fn require_admission_capacity(&self) -> TestResult {
+        if self.last.is_none() {
+            return Err("missing first capacity publication".into());
+        }
+        Ok(())
+    }
+
+    pub(super) fn observe_capacity(
+        &mut self,
+        current: InventoryCapacity,
+        sequence: u64,
+        expected_change: &mut Option<CapacityChange>,
+    ) -> TestResult {
         match self.last {
             None => {
                 if current != self.committed_at_admission || sequence != self.initial_sequence {
@@ -352,6 +397,82 @@ impl CapacityAssertions {
         self.last = Some(current);
         Ok(())
     }
+}
+
+/// Observe committed capacity inputs independently of the session projection.
+pub(super) async fn capacity_baseline<S: oteryn_dev_client::native_session::SessionStream>(
+    clients: &super::SeamClients<'_>,
+    client: &DevClientSession<S>,
+    native: &crate::content::native_gameplay::NativeGameplayState,
+    index: usize,
+    custody: &str,
+) -> TestResult<CapacityAssertions> {
+    use crate::content::ReferenceItemField::Known;
+    use sqlx::Connection;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let (level, vocation, coin_pouch): (i64, String, bool) = sqlx::query_as(
+        "SELECT p.level, b.vocation, EXISTS(
+            SELECT 1 FROM game_item_character_inbox_locations c
+            JOIN game_item_instances i USING (item_instance_id, world_id)
+            JOIN game_item_nested_entries n ON n.parent_item_instance_id=c.item_instance_id
+            WHERE c.character_id=p.character_id
+              AND i.definition_production_key='oteryn:item.tibia.i23721')
+         FROM game_character_progression_state p JOIN game_character_build_state b USING (character_id)
+         WHERE p.character_id=encode($1,'hex')::uuid",
+    )
+    .bind(clients.characters[index].as_slice())
+    .fetch_one(&mut db)
+    .await?;
+    if coin_pouch {
+        return Err("qualification capacity baseline needs an empty loot pouch".into());
+    }
+    let capacity = oteryn_gameplay_items::item_capacity::project_global_capacity_centi_oz(
+        u32::try_from(level)?,
+        &vocation,
+    )
+    .map_err(|error| format!("capacity reference: {error:?}"))?;
+    let rows: Vec<(serde_json::Value, serde_json::Value)> = serde_json::from_str(custody)?;
+    let mut carried = 0_u64;
+    for (_, item) in rows {
+        let key = item["definition_production_key"]
+            .as_str()
+            .ok_or("carried item key absent")?;
+        let revision = item["definition_revision_ref"]
+            .as_str()
+            .ok_or("carried item revision absent")?;
+        let record = native
+            .item_policy(key, revision)
+            .ok_or_else(|| format!("no qualified weight for {key}"))?
+            .record();
+        let Known(physical) = &record.semantics.physical else {
+            return Err(format!("no reference physical facts for {key}").into());
+        };
+        let Known(weight) = &physical.weight else {
+            return Err(format!("unknown reference weight for {key}").into());
+        };
+        let quantity = item["quantity"].as_u64().ok_or("carried quantity absent")?;
+        let stack = quantity
+            .checked_mul(u64::from(*weight))
+            .ok_or("carried stack weight overflow")?;
+        carried = carried
+            .checked_add(stack)
+            .ok_or("carried weight overflow")?;
+    }
+    let committed = InventoryCapacity::from_carried(capacity, carried)
+        .ok_or("durable capacity outside wire range")?;
+    let first_sequence = client
+        .last_server_sequence()
+        .checked_add(1)
+        .ok_or("admission sequence overflow")?;
+    if !client.selected_capabilities().contains(&508) {
+        return Err("capacity negotiation missing for qualification".into());
+    }
+    CapacityAssertions::new(
+        client.selected_capabilities(),
+        committed,
+        carried,
+        first_sequence,
+    )
 }
 
 /// After the asserted reply and after sending LOGOUT, reads from the raw row

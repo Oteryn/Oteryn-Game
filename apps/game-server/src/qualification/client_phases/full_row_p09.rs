@@ -10,7 +10,7 @@
 //! 4. Query the native Prey wall to capture the reward-card (wildcard) balance, send
 //!    DailyRewardClaim, and expect accepted disposition 1 plus a transaction id.
 //! 5. Query both walls again; expect claimed=true, claim disabled, streak advanced once,
-//!    the server-authored day's wildcard delta, and (on an authored boost day) a timed XP
+//!    the Global day's exact reward, and (on a boost day) a timed XP
 //!    boost to be consumed by ordinary monster combat.
 //! 6. Send the same player claim again; expect accepted idempotent disposition 2 and no
 //!    further daily-wall or wildcard delta.
@@ -48,26 +48,35 @@ async fn wall(client: &mut DevClientSession) -> TestResult<Wall> {
     }
 }
 
-async fn claim(client: &mut DevClientSession, disposition: u8) -> TestResult {
+async fn claim(client: &mut DevClientSession, disposition: u8) -> TestResult<Option<[u8; 16]>> {
     use oteryn_dev_client::client_runtime::daily_reward::{
-        DailyRewardCommand, DailyRewardReply, send,
+        DailyRewardCommand, DailyRewardReply, decode_reply, send_frame,
     };
-    let reply = send(client.session_mut(), &DailyRewardCommand::Claim).await?;
+    let (_, reply) = send_frame(client.session_mut(), &DailyRewardCommand::Claim).await?;
+    if reply.status != CommandStatus::Accepted {
+        evidence(&format!(
+            "P09_REFUSAL step=claim command_id={} server_sequence={} status={:?} payload={:02x?}",
+            reply.command_id, reply.server_sequence, reply.status, reply.payload
+        ));
+    }
+    let DailyRewardReply::Result(result) = decode_reply(DailyRewardCommand::Claim, &reply.payload)?
+    else {
+        return Err(format!("daily claim returned no typed disposition: {reply:?}").into());
+    };
     let status = if disposition <= 2 {
         CommandStatus::Accepted
     } else {
         CommandStatus::Rejected
     };
     if reply.status != status
-        || !matches!(reply.reply,
-        Some(DailyRewardReply::Result(result)) if result.disposition == disposition
-            && result.transaction_id.is_some() == (disposition == 1))
+        || result.disposition != disposition
+        || result.transaction_id.is_some() != (disposition == 1)
     {
         return Err(
             format!("daily claim expected disposition={disposition} observed={reply:?}").into(),
         );
     }
-    Ok(())
+    Ok(result.transaction_id)
 }
 
 async fn prey_state(
@@ -125,9 +134,16 @@ fn same_kill_sample(before: full_row_p05::KillSample, after: full_row_p05::KillS
         && after.gained_xp > before.gained_xp
 }
 
-fn boost_bounds(raw: u64, percent: u8) -> Option<(u64, u64)> {
-    let increment = raw.checked_mul(u64::from(percent))?;
-    Some((increment / 100, increment.div_ceil(100)))
+// TibiaWiki Experience Point, revision 1161628. Rat awards exactly 5 base XP.
+fn global_free_rat_xp(level: u32, stamina: i32, boost_percent: i16) -> Option<u64> {
+    let low_level_bonus = 1200 - 25 * i64::from(level.clamp(2, 50) - 2);
+    let numerator = 5 * (1200 + low_level_bonus + 12 * i64::from(boost_percent));
+    let divisor = match stamina {
+        1..=840 => 2400,
+        841..=2520 => 1200,
+        _ => return None,
+    };
+    u64::try_from(numerator / divisor).ok()
 }
 
 async fn rat_has_xp_prey(client: &mut DevClientSession) -> TestResult<bool> {
@@ -183,6 +199,78 @@ async fn daily_details(client: &mut DevClientSession) -> TestResult<wire::detail
     wire::details::Details::decode(&result.payload).map_err(Into::into)
 }
 
+async fn require_receipt(
+    clients: &SeamClients<'_>,
+    epoch: u64,
+    transaction: [u8; 16],
+    initial: Wall,
+    claimed: Wall,
+    specification: [u8; 6],
+) -> TestResult {
+    use sqlx::Connection;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let receipts: Vec<(Vec<u8>, i16, i32, i32, i16, bool, serde_json::Value)> = sqlx::query_as(
+        "SELECT uuid_send(transaction_id), lane_day, streak_before, streak_after, jokers_spent, premium, reward_spec
+         FROM game_character_daily_reward_claims
+         WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid
+           AND reset_epoch=$3::text::numeric",
+    )
+    .bind(clients.characters[1].as_slice())
+    .bind(clients.world.as_slice())
+    .bind(epoch.to_string())
+    .fetch_all(&mut db)
+    .await?;
+    let expected = (
+        transaction.to_vec(),
+        i16::from(initial.lane_day),
+        i32::try_from(initial.streak)?,
+        i32::try_from(claimed.streak)?,
+        0,
+        false,
+        serde_json::json!(specification),
+    );
+    if receipts.as_slice() != [expected] {
+        return Err(format!(
+            "P09 receipt does not match claim transaction at epoch {epoch}: {receipts:?}"
+        )
+        .into());
+    }
+    let reward_lines: Vec<(i16, String, i32, String, Vec<u8>)> = sqlx::query_as(
+        "SELECT line, kind, quantity, status, uuid_send(delivering_transaction_id)
+         FROM game_character_daily_reward_lines
+         WHERE claim_id=encode($1,'hex')::uuid ORDER BY line",
+    )
+    .bind(transaction.as_slice())
+    .fetch_all(&mut db)
+    .await?;
+    let expected_lines: Vec<_> = [
+        ("COSMETIC_TOKEN", specification[0]),
+        ("TEMPLE_SCROLL", specification[2]),
+        ("PREY_WILDCARD", specification[1]),
+        ("XP_BOOST", specification[4]),
+    ]
+    .into_iter()
+    .filter(|(_, count)| *count > 0)
+    .enumerate()
+    .map(|(index, (kind, count))| {
+        (
+            index as i16,
+            kind.to_owned(),
+            i32::from(count),
+            "DELIVERED".to_owned(),
+            transaction.to_vec(),
+        )
+    })
+    .collect();
+    if reward_lines != expected_lines {
+        return Err(format!(
+            "P09 durable reward lines differ: expected={expected_lines:?} observed={reward_lines:?}"
+        )
+        .into());
+    }
+    Ok(())
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
@@ -206,10 +294,19 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if wall(&mut client).await? != initial {
         return Err("step-2 refusal changed daily wall".into());
     }
-    let reward = crate::content::daily_reward::DailyRewardContent::catalogue()
-        .and_then(|content| content.reward(initial.lane_day, false))
-        .ok_or("step-5 authored reward absent")?;
-    let baseline_xp = if reward.xp_boost_percent > 0 {
+    // TibiaWiki's published Winter Update 2026 seven-day lane, Free Account column.
+    // https://www.tibiawiki.com.br/wiki/Daily_Reward_System
+    let (cosmetic_tokens, prey_wildcards, temple_scrolls, xp_percent): (i64, u8, u8, u8) =
+        match initial.lane_day {
+            1 => (2, 0, 0, 0),
+            2 | 6 => (0, 1, 0, 0),
+            3 => (0, 0, 1, 0),
+            4 => (0, 0, 0, 10),
+            5 => (3, 0, 0, 0),
+            7 => (0, 0, 0, 20),
+            _ => return Err(format!("invalid Global lane day {}", initial.lane_day).into()),
+        };
+    let baseline_xp = if xp_percent > 0 {
         if rat_has_xp_prey(&mut client).await? {
             return Err("step=boost-baseline need=rat-without-active-XP-prey".into());
         }
@@ -232,7 +329,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         at.floor == shrine.floor && at.x.abs_diff(shrine.x).max(at.y.abs_diff(shrine.y)) <= 1
     })
     .ok_or("step-3 shrine walking route disappeared")?;
-    walk(&mut client, world, &path).await?;
+    for step in path {
+        harness_support::route_step(&mut client, world, step).await?;
+    }
     let opened = client
         .session_mut()
         .use_object(b"oteryn:placement/daily-reward-shrine", 0)
@@ -245,27 +344,60 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err(format!("step-3 opened wall observed={ready:?}").into());
     }
     let before_cards = prey_state(&mut client).await?.wildcard_balance;
-    claim(&mut client, 1).await.map_err(|e| {
-        verdict::record_error(verdict::IndexedError::as_error(&e));
-        verdict::context(format!("step-4 claim: {e}"), e)
-    })?;
+    let specification = [
+        u8::try_from(cosmetic_tokens)?,
+        prey_wildcards,
+        temple_scrolls,
+        xp_percent,
+        if xp_percent == 0 { 0 } else { 30 },
+        0,
+    ];
+    let before_rewards = super::client_row_p09::reward_state(clients).await?;
+    let inventory = client
+        .inventory()
+        .ok_or("P09 full initial custody missing")?
+        .clone();
+    let transaction = claim(&mut client, 1)
+        .await?
+        .ok_or("P09 claim receipt missing")?;
     let claimed = wall(&mut client).await?;
     let after_cards = prey_state(&mut client).await?.wildcard_balance;
     if !claimed.claimed
         || claimed.claim_enabled
         || claimed.streak != initial.streak + 1
-        || after_cards != before_cards.saturating_add(reward.prey_wildcards)
+        || claimed.lane_day != initial.lane_day
+        || claimed.jokers != initial.jokers
+        || before_cards.checked_add(prey_wildcards) != Some(after_cards)
     {
-        return Err(format!("step-5 deltas wall={initial:?}->{claimed:?} cards={before_cards}->{after_cards} expected_reward={reward:?}").into());
+        return Err(format!("step-5 deltas wall={initial:?}->{claimed:?} cards={before_cards}->{after_cards} expected_cards={prey_wildcards}").into());
     }
+    let after_rewards = super::client_row_p09::reward_state(clients).await?;
+    if before_rewards.0.checked_add(cosmetic_tokens) != Some(after_rewards.0)
+        || before_rewards.1 != after_rewards.1
+        || before_rewards.2.checked_add(i16::from(prey_wildcards)) != Some(after_rewards.2)
+        || !after_rewards.3
+        || before_rewards.6 != after_rewards.6
+    {
+        return Err(format!("P09 first claim diverged from Global durable rewards: {before_rewards:?} -> {after_rewards:?}").into());
+    }
+    require_receipt(
+        clients,
+        initial_epoch,
+        transaction,
+        initial,
+        claimed,
+        specification,
+    )
+    .await?;
     claim(&mut client, 2).await.map_err(|e| {
         verdict::record_error(verdict::IndexedError::as_error(&e));
         verdict::context(format!("step-6 duplicate refusal: {e}"), e)
     })?;
     if wall(&mut client).await? != claimed
         || prey_state(&mut client).await?.wildcard_balance != after_cards
+        || super::client_row_p09::reward_state(clients).await? != after_rewards
     {
-        return Err("step-6 duplicate changed wall or reward cards".into());
+        return Err("step-6 duplicate changed wall or durable rewards".into());
     }
     let mut boost_proven = false;
     if let Some(((level, stamina), baseline)) = baseline_xp {
@@ -280,26 +412,17 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             "oteryn:creature.rat",
         )
         .await?;
-        let raw = i64::try_from(baseline.raw_xp)?;
-        // The row claims the Free reward tier. Compare only in a stable level/stamina band.
-        let model = |percent| {
-            oteryn_gameplay_characters::hunting_experience::hunting_experience(
-                raw, 0, percent, stamina, false, level,
-            )
-            .ok()
-            .and_then(|award| u64::try_from(award).ok())
-        };
-        let (minimum, maximum) = boost_bounds(baseline.raw_xp, reward.xp_boost_percent)
-            .ok_or("step=boost-combat-xp award overflow")?;
-        if baseline.race != gained.race || baseline.raw_xp != gained.raw_xp {
+        if baseline.race != gained.race || baseline.raw_xp != 5 || gained.raw_xp != 5 {
             return Err(format!(
-                "step=boost-combat-xp incomparable samples {baseline:?} -> {gained:?}"
+                "step=boost-combat-xp expected exact Rat base award 5: {baseline:?} -> {gained:?}"
             )
             .into());
         }
-        if after_stats == (level, stamina) && model(0) == Some(baseline.gained_xp) {
-            let expected =
-                model(i16::from(reward.xp_boost_percent)).ok_or("boost XP model refused")?;
+        if after_stats == (level, stamina)
+            && global_free_rat_xp(level, stamina, 0) == Some(baseline.gained_xp)
+        {
+            let expected = global_free_rat_xp(level, stamina, i16::from(xp_percent))
+                .ok_or("invalid Global XP inputs")?;
             if gained.gained_xp != expected {
                 return Err(format!(
                     "step=boost-combat-xp expected={expected} observed={gained:?}"
@@ -317,17 +440,43 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             ));
         } else {
             evidence(&format!(
-                "P09_CHECK step=boost-combat-xp status=UNPROVEN need=stable-level-and-stamina expected-unscaled-increase={minimum}..={maximum}"
+                "P09_CHECK step=boost-combat-xp status=UNPROVEN need=stable-level-and-stamina before={level}/{stamina} after={after_stats:?}"
             ));
         }
     }
-    full_row_p05::logout_after_combat(&mut client).await?;
-    client = connect_world(clients, 0xca).await?;
-    if wall(&mut client).await? != claimed
-        || prey_state(&mut client).await?.wildcard_balance != after_cards
-    {
-        return Err("step-7 fresh admission lost durable wall or reward cards".into());
+    if baseline_xp.is_some() {
+        let expiry = tokio::time::Instant::now() + Duration::from_secs(70);
+        while client
+            .session_mut()
+            .combat_state()
+            .is_some_and(|state| state.in_fight)
+        {
+            if tokio::time::Instant::now() >= expiry {
+                return Err("P09 combat lock did not publish expiry".into());
+            }
+            client.service_liveness(Duration::from_millis(100)).await?;
+        }
     }
+    let prior_session = client.join_snapshot().game_session_id;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
+    super::client_row_p09::require_unchanged_inventory(&mut client, &inventory, None)?;
+    client = connect_world(clients, 0xca).await?;
+    if client.join_snapshot().game_session_id == prior_session
+        || wall(&mut client).await? != claimed
+        || prey_state(&mut client).await?.wildcard_balance != after_cards
+        || super::client_row_p09::reward_state(clients).await? != after_rewards
+    {
+        return Err("step-7 fresh admission lost durable rewards".into());
+    }
+    require_receipt(
+        clients,
+        initial_epoch,
+        transaction,
+        initial,
+        claimed,
+        specification,
+    )
+    .await?;
     let until = tokio::time::Instant::now() + Duration::from_secs(20);
     let epoch = loop {
         let details = daily_details(&mut client).await?;
@@ -352,7 +501,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
                     && at.x.abs_diff(shrine.x).max(at.y.abs_diff(shrine.y)) <= 1
             })
             .ok_or("step=missed-day no return route to daily shrine")?;
-            walk(&mut client, world, &path).await?;
+            for step in path {
+                harness_support::route_step(&mut client, world, step).await?;
+            }
             let opened = client
                 .session_mut()
                 .use_object(b"oteryn:placement/daily-reward-shrine", 0)
@@ -387,18 +538,25 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             }
         }
     }
-    full_row_p05::logout_after_combat(&mut client).await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     if boost_proven && joker_spent && monthly_grant {
         return Ok(());
     }
     Err(format!("step=reset-calendar initial-epoch={initial_epoch} observed-epoch={epoch} boost-proven={boost_proven} joker-spent={joker_spent} monthly-grant={monthly_grant}").into())
 }
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+pub(super) async fn run_packet(clients: &SeamClients<'_>, client_passed: bool) {
     let started = std::time::Instant::now();
     let result = verdict::indexed_timeout(Duration::from_secs(240), journey(clients))
         .await
-        .unwrap_or_else(|_| Err("step timeout observed=no-reply-frame".into()));
+        .unwrap_or_else(|_| Err("step timeout observed=no-reply-frame".into()))
+        .and_then(|()| {
+            if client_passed {
+                Ok(())
+            } else {
+                Err("required P09 client replay failed".into())
+            }
+        });
     if let Err(error) = &result {
         evidence(&format!(
             "P09_GAP status=FAIL observed={}",
@@ -470,18 +628,9 @@ fn boost_comparison_rejects_a_different_race_or_base_award() -> TestResult {
 
 #[cfg(test)]
 #[test]
-fn review_2_p09() {
-    assert!(
-        include_str!("full_row_p09.rs")
-            .split_once("#[cfg(test)]")
-            .is_some_and(|(body, _)| body.contains("boost_bounds"))
-    );
-}
-
-#[cfg(test)]
-#[test]
-fn daily_boost_bounds_allow_truncation_and_exclude_unrelated_large_increases() {
-    assert_eq!(boost_bounds(5, 10), Some((0, 1)));
-    assert_eq!(boost_bounds(50, 10), Some((5, 5)));
-    assert_eq!(boost_bounds(u64::MAX, 50), None);
+fn daily_boost_award_has_one_final_truncation() {
+    assert_eq!(global_free_rat_xp(50, 841, 0), Some(5));
+    assert_eq!(global_free_rat_xp(50, 841, 10), Some(5));
+    assert_eq!(global_free_rat_xp(50, 841, 20), Some(6));
+    assert_eq!(global_free_rat_xp(50, 840, 20), Some(3));
 }

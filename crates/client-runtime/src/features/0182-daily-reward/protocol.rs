@@ -22,7 +22,7 @@ pub async fn send<S: SessionStream>(
     session: &mut Session<S>,
     command: &DailyRewardCommand,
 ) -> Result<DailyRewardResponse, SessionError> {
-    let (_, result) = send_frame(session, command).await?;
+    let (shrine, result) = send_frame(session, command).await?;
     let reply = (matches!(
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
@@ -32,6 +32,15 @@ pub async fn send<S: SessionStream>(
         DailyRewardCommand::Claim => decode_result(&result.payload).map(DailyRewardReply::Result),
     })
     .transpose()?;
+    if matches!(reply, Some(DailyRewardReply::Wall(wall)) if wall.claim_enabled)
+        && !shrine.is_some_and(|outcome| {
+            outcome.status == CommandStatus::Accepted
+                && outcome.disposition
+                    == oteryn_session::world_context::world_object::UseDisposition::Committed
+        })
+    {
+        return Err(SessionError::SessionUnusable);
+    }
     Ok(DailyRewardResponse {
         status: result.status,
         reply,

@@ -103,7 +103,7 @@ pub(super) fn build(
                 width: percent(100.),
                 max_height: px(420.),
                 min_height: px(0.),
-                overflow: Overflow::scroll_y(),
+                overflow: Overflow::scroll(),
                 flex_direction: FlexDirection::Column,
                 row_gap: px(4.),
                 ..default()
@@ -125,18 +125,27 @@ pub(super) fn build(
             );
         }
     } else if let Some(details) = &panel.details {
-        let header = row(commands, body);
-        for text in ["Day", "Free", "Premium"] {
-            label(commands, skin, header, text);
-        }
+        let lane = row(commands, body);
         for (index, day) in details
             .days
             .iter()
             .take(usize::from(CYCLE_DAYS))
             .enumerate()
         {
-            let cell = row(commands, body);
-            commands.entity(cell).insert(DayCell);
+            let cell = commands
+                .spawn((
+                    DayCell,
+                    Node {
+                        width: px(96.),
+                        flex_shrink: 0.,
+                        flex_direction: FlexDirection::Column,
+                        row_gap: px(4.),
+                        padding: UiRect::all(px(4.)),
+                        ..default()
+                    },
+                ))
+                .id();
+            commands.entity(lane).add_child(cell);
             let today = panel
                 .wall
                 .is_some_and(|wall| usize::from(cycle_day(wall.lane_day)) == index + 1);
@@ -163,8 +172,18 @@ pub(super) fn build(
                     }
                 ),
             );
-            label(commands, skin, cell, &tier_text(day.free));
-            label(commands, skin, cell, &tier_text(day.premium));
+            label(
+                commands,
+                skin,
+                cell,
+                &format!("Free: {}", tier_text(day.free)),
+            );
+            label(
+                commands,
+                skin,
+                cell,
+                &format!("Premium: {}", tier_text(day.premium)),
+            );
         }
     } else {
         label(
@@ -310,7 +329,14 @@ fn tier_text(tier: Tier) -> String {
     let mut parts = Vec::new();
     for (count, name) in [
         (tier.cosmetic_tokens, "Cosmetic Tokens"),
-        (tier.prey_wildcards, "Prey Wildcards"),
+        (
+            tier.prey_wildcards,
+            if tier.prey_wildcards == 1 {
+                "Prey Wildcard"
+            } else {
+                "Prey Wildcards"
+            },
+        ),
         (tier.temple_scrolls, "Temple Teleport Scroll"),
         (tier.bounty_tokens, "Bounty Reroll Token"),
     ] {

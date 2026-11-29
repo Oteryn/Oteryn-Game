@@ -1,71 +1,69 @@
 //! P09 client replay: drive the daily-reward panel with the current journey's wire replies.
 use super::*;
-use oteryn_dev_client::client_ui::daily_reward::{
-    DailyRewardCommand, DailyRewardPanel, DailyRewardReply, DailyRewardResponse, Intent,
-    apply_result, decode_reply, panel_text, request,
+use oteryn_dev_client::client_runtime::daily_reward::{
+    DailyRewardCommand, DailyRewardReply, decode_reply,
 };
 use oteryn_protocol_oteryn::daily_reward as wire;
 
-use std::path::PathBuf;
+use sha2::{Digest, Sha256};
+#[path = "p09_wire.rs"]
+mod p09_wire;
+use p09_wire::{Tap, Transcript};
 
-struct CaptureDirectory(PathBuf);
+const CAPABILITIES: &[u32] = &[4, 6, 11, 12, 14, 18, 21, 30, 182, 371, 508];
+type LiveClient = oteryn_dev_client::DevClientSession<Tap<oteryn_dev_client::TcpTlsStream>>;
 
-impl Drop for CaptureDirectory {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
-    use oteryn_protocol_oteryn::logout::LogoutResult;
-
-    let mut client = connect_world(clients, 0x2b).await?;
-    let session = client.join_snapshot().game_session_id;
+async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
-    let world = load_world(
+    let generation = load_world_generation(
         bytes,
         &pin,
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
+    let world = &generation.bundle;
+    let trace = Transcript::default();
+    let mut client = connect_character_on(clients, 0x2b, 1, CAPABILITIES, |stream| {
+        Tap(stream, trace.clone())
+    })
+    .await?;
+    let session = client.join_snapshot().game_session_id;
+    let before = reward_state(clients).await?;
+    let mut capacity =
+        harness_support::capacity_baseline(clients, &client, &generation.native, 1, &before.6)
+            .await?;
     let start = tile(client.world_spatial().actor_position)?;
     let shrine = full_row_p09::shrine_tile(world, start)?;
     let path = route(world, start, |at| {
         at.floor == shrine.floor && at.x.abs_diff(shrine.x).max(at.y.abs_diff(shrine.y)) <= 1
     })
     .ok_or("no route to the daily shrine")?;
+    let route_steps: Vec<_> = path.iter().map(|direction| *direction as u8).collect();
     for direction in path {
-        let from = tile(client.world_spatial().actor_position)?;
-        let expected =
-            destination(world, from, direction).ok_or("daily shrine step has no destination")?;
-        let step = client.step(direction).await?;
-        if step.disposition != StepDisposition::Moved
-            || tile(client.world_spatial().actor_position)? != expected
-        {
-            return Err(
-                format!("daily shrine step from {from:?} toward {expected:?}: {step:?}").into(),
-            );
-        }
+        harness_support::route_step(&mut client, world, direction).await?;
     }
     let refusal_position = tile(client.world_spatial().actor_position)?;
     require_shrine_reach(refusal_position, shrine)?;
+    evidence(&format!(
+        "P09_TARGET placement=oteryn:placement/daily-reward-shrine shrine={shrine:?} actor={refusal_position:?}"
+    ));
     let inventory = client
         .inventory()
         .ok_or("P09 inventory snapshot missing")?
         .clone();
-    client.take_events();
-    let before = reward_state(clients).await?;
     if before.3 {
         return Err("daily refusal needs a character with no prior claims".into());
     }
     let query = daily_command(&mut client, wire::COMMAND_TYPE_DAILY_REWARD_QUERY).await?;
+    require_fresh_unopened_wall(query.status, &query.payload)?;
     let details = daily_command(&mut client, wire::details::COMMAND_TYPE).await?;
     if details.status != CommandStatus::Accepted || details.server_sequence <= query.server_sequence
     {
         return Err("daily catalogue did not arrive as an accepted live reply".into());
     }
     let claim = daily_command(&mut client, wire::COMMAND_TYPE_DAILY_REWARD_CLAIM).await?;
+    require_refusal(&claim)?;
     let after = daily_command(&mut client, wire::COMMAND_TYPE_DAILY_REWARD_QUERY).await?;
     if details.server_sequence >= claim.server_sequence
         || claim.server_sequence >= after.server_sequence
@@ -82,10 +80,46 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     use oteryn_dev_client::client_runtime::daily_reward::send_frame;
     let (shrine_use, ready) = send_frame(client.session_mut(), &DailyRewardCommand::Query).await?;
     require_shrine_commit(shrine_use.as_ref())?;
+    if let Some(use_reply) = &shrine_use {
+        evidence(&format!(
+            "P09_SHRINE command_id={} server_sequence={} disposition={:?}",
+            use_reply.command_id, use_reply.result_server_sequence, use_reply.disposition
+        ));
+    }
     let refreshed_details = daily_command(&mut client, wire::details::COMMAND_TYPE).await?;
+    let (out, back, outside) = [
+        (StepDirection::North, StepDirection::South),
+        (StepDirection::East, StepDirection::West),
+        (StepDirection::South, StepDirection::North),
+        (StepDirection::West, StepDirection::East),
+    ]
+    .into_iter()
+    .find_map(|(out, back)| {
+        let outside = destination(world, refusal_position, out)?;
+        (outside.floor == shrine.floor
+            && outside
+                .x
+                .abs_diff(shrine.x)
+                .max(outside.y.abs_diff(shrine.y))
+                == 2
+            && destination(world, outside, back) == Some(refusal_position))
+        .then_some((out, back, outside))
+    })
+    .ok_or("no exact single-step route out of shrine reach and back")?;
+    harness_support::route_step(&mut client, world, out).await?;
+    let outside_claim = daily_command(&mut client, wire::COMMAND_TYPE_DAILY_REWARD_CLAIM).await?;
+    require_refusal(&outside_claim)?;
+    unchanged_rewards(&before, &reward_state(clients).await?)?;
+    harness_support::route_step(&mut client, world, back).await?;
     let (shrine_use, refresh) =
         send_frame(client.session_mut(), &DailyRewardCommand::Query).await?;
     require_shrine_commit(shrine_use.as_ref())?;
+    if let Some(use_reply) = &shrine_use {
+        evidence(&format!(
+            "P09_SHRINE command_id={} server_sequence={} disposition={:?}",
+            use_reply.command_id, use_reply.result_server_sequence, use_reply.disposition
+        ));
+    }
     let refresh_catalogue = daily_command(&mut client, wire::details::COMMAND_TYPE).await?;
     let expected_ready = wire::DailyRewardWall {
         lane_day: 1,
@@ -113,13 +147,23 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             return Err(format!("playable shrine query did not enable claim: {reply:?}").into());
         }
     }
-    let logout = client.session_mut().logout().await?;
-    if logout.result != Some(LogoutResult::Accepted) {
-        return Err(format!("daily logout refused: {logout:?}").into());
+    harness_support::asserted_logout(&mut client, clients.url).await?;
+    require_unchanged_inventory(&mut client, &inventory, Some(&mut capacity))?;
+    capacity.require_admission_capacity()?;
+    let mut transcript = trace.take()?;
+    // The TLS recording starts at ClientBootstrap. Drop the admission credential.
+    if transcript.first().is_none_or(|(outgoing, _)| !outgoing) {
+        return Err("P09 missing captured bootstrap".into());
     }
-    require_unchanged_inventory(&mut client, &inventory)?;
+    transcript.remove(0);
     drop(client);
-    let mut client = connect_world(clients, 0x2c).await?;
+    let mut client = connect_character_on(clients, 0x2c, 1, CAPABILITIES, |stream| {
+        Tap(stream, Transcript::default())
+    })
+    .await?;
+    let mut capacity =
+        harness_support::capacity_baseline(clients, &client, &generation.native, 1, &before.6)
+            .await?;
     if client.join_snapshot().game_session_id == session {
         return Err("daily relog reused the original session".into());
     }
@@ -127,7 +171,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if client.inventory() != Some(&inventory) {
         return Err("P09 relog changed the inventory".into());
     }
-    client.take_events();
     let persisted = daily_command(&mut client, wire::COMMAND_TYPE_DAILY_REWARD_QUERY).await?;
     unchanged_rewards(&before, &reward_state(clients).await?)?;
     if persisted.status != CommandStatus::Accepted || persisted.payload != query.payload {
@@ -136,59 +179,42 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             query.status, query.payload, persisted.status, persisted.payload
         ).into());
     }
-    let logout = client.session_mut().logout().await?;
-    if logout.result != Some(LogoutResult::Accepted) {
-        return Err(format!("daily relog cleanup refused: {logout:?}").into());
-    }
-
-    require_unchanged_inventory(&mut client, &inventory)?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
+    require_unchanged_inventory(&mut client, &inventory, Some(&mut capacity))?;
+    capacity.require_admission_capacity()?;
     evidence("P09_CHECK relog reward and nested custody assertions reached");
 
+    let root = required("E2E_ALL_CAPTURE_DIR")?;
     let output = std::process::Command::new("mktemp")
-        .args(["-d", "-t", "oteryn-p09.XXXXXXXXXX"])
+        .arg("-d")
+        .arg(format!("{root}/p09.XXXXXXXXXX"))
         .output()?;
     if !output.status.success() {
         return Err("could not create private daily capture directory".into());
     }
-    let dir = CaptureDirectory(String::from_utf8(output.stdout)?.trim_end().into());
-    let binding = format!(
-        "{session:?}:{}:{}:{}:{}:{}:{}:{}\n",
-        query.server_sequence,
-        details.server_sequence,
-        claim.server_sequence,
-        ready.server_sequence,
-        refreshed_details.server_sequence,
-        refresh.server_sequence,
-        refresh_catalogue.server_sequence
-    );
-    std::fs::write(dir.0.join("binding"), &binding)?;
-    std::fs::write(dir.0.join("p09-wall.bin"), &query.payload)?;
-    std::fs::write(dir.0.join("p09-claim.bin"), &claim.payload)?;
-    std::fs::write(dir.0.join("p09-ready.bin"), &ready.payload)?;
-    std::fs::write(dir.0.join("p09-browse-details.bin"), &details.payload)?;
-    std::fs::write(dir.0.join("p09-details.bin"), &refreshed_details.payload)?;
-    std::fs::write(dir.0.join("p09-refresh.bin"), &refresh.payload)?;
-    std::fs::write(
-        dir.0.join("p09-refresh-details.bin"),
-        &refresh_catalogue.payload,
-    )?;
-    if std::fs::read_to_string(dir.0.join("binding"))? != binding {
-        return Err("daily capture belongs to a different session or sequence".into());
-    }
-    let wall = std::fs::read(dir.0.join("p09-wall.bin"))?;
-    let refusal = std::fs::read(dir.0.join("p09-claim.bin"))?;
-    if wall != query.payload
-        || refusal != claim.payload
-        || std::fs::read(dir.0.join("p09-ready.bin"))? != ready.payload
-        || std::fs::read(dir.0.join("p09-browse-details.bin"))? != details.payload
-        || std::fs::read(dir.0.join("p09-details.bin"))? != refreshed_details.payload
-        || std::fs::read(dir.0.join("p09-refresh.bin"))? != refresh.payload
-        || std::fs::read(dir.0.join("p09-refresh-details.bin"))? != refresh_catalogue.payload
-    {
-        return Err("daily capture does not match the bound live replies".into());
-    }
-    let expected = replay(query.status, &wall, claim.status, &refusal)?;
-    let capture_path = dir.0.clone();
+    let dir = std::path::PathBuf::from(String::from_utf8(output.stdout)?.trim_end());
+    let capture = serde_json::json!({
+        "character": clients.characters[1],
+        "capabilities": CAPABILITIES,
+        "session": session.as_bytes(),
+        "route": route_steps,
+        "departure": out as u8,
+        "return": back as u8,
+        "outside": [i32::try_from(outside.x)?, i32::try_from(outside.y)?, -i32::from(outside.floor)],
+        "shrine_position": [i32::try_from(refusal_position.x)?, i32::try_from(refusal_position.y)?, -i32::from(refusal_position.floor)],
+        "transcript": transcript,
+    });
+    let file = dir.join("transcript.json");
+    let capture = serde_json::to_vec(&capture)?;
+    std::io::Write::write_all(&mut std::fs::File::create_new(&file)?, &capture)?;
+    let digest = Sha256::digest(&capture)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    evidence(&format!(
+        "P09_CAPTURE session={session:?} directory={dir:?} records={} sha256={digest}",
+        transcript.len()
+    ));
     let replay_binary = required("P09_REPLAY_BINARY")?;
     let replay_output = tokio::task::spawn_blocking(move || {
         std::process::Command::new("timeout")
@@ -199,28 +225,19 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
                 "--ignored",
                 "--exact",
             ])
-            .env("P09_LIVE_CAPTURE_DIR", capture_path)
-            .env("P09_BROWSE_DETAILS_COMMAND_ID", details.command_id.to_string())
-            .env("P09_BROWSE_DETAILS_SERVER_SEQUENCE", details.server_sequence.to_string())
-            .env(
-                "P09_DETAILS_COMMAND_ID",
-                refreshed_details.command_id.to_string(),
-            )
-            .env(
-                "P09_DETAILS_SERVER_SEQUENCE",
-                refreshed_details.server_sequence.to_string(),
-            )
-            .env(
-                "P09_REFRESH_DETAILS_COMMAND_ID",
-                refresh_catalogue.command_id.to_string(),
-            )
-            .env(
-                "P09_REFRESH_DETAILS_SERVER_SEQUENCE",
-                refresh_catalogue.server_sequence.to_string(),
-            )
+            .env("P09_LIVE_CAPTURE", file)
+            .env("P09_LIVE_CAPTURE_SHA256", digest)
             .output()
     })
     .await??;
+    std::io::Write::write_all(
+        &mut std::fs::File::create_new(dir.join("replay.stdout"))?,
+        &replay_output.stdout,
+    )?;
+    std::io::Write::write_all(
+        &mut std::fs::File::create_new(dir.join("replay.stderr"))?,
+        &replay_output.stderr,
+    )?;
     let stdout = String::from_utf8_lossy(&replay_output.stdout);
     if !replay_output.status.success()
         || !stdout.lines().any(|line| {
@@ -234,19 +251,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         )
         .into());
     }
-    evidence("P09_CHECK playable Reward Wall PASS");
-    if let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-        use std::io::Write;
-        let root = Path::new(&root);
-        for (name, bytes) in [
-            ("p09-wall.bin", wall.as_slice()),
-            ("p09-claim.bin", refusal.as_slice()),
-            ("p09-expected.txt", expected.as_bytes()),
-        ] {
-            std::fs::File::create_new(root.join(name))?.write_all(bytes)?;
-        }
-    }
-    Ok(expected.replace('\n', ";"))
+    evidence(&format!(
+        "P09_REPLAY directory={dir:?} status=PASS session={session:?} {}",
+        stdout
+            .lines()
+            .filter(|line| line.starts_with("test "))
+            .collect::<Vec<_>>()
+            .join(" | ")
+    ));
+    Ok(())
 }
 
 fn require_shrine_commit(
@@ -261,18 +274,26 @@ fn require_shrine_commit(
     Ok(())
 }
 
-fn require_unchanged_inventory(
-    client: &mut oteryn_dev_client::DevClientSession,
+pub(super) fn require_unchanged_inventory<S: oteryn_dev_client::native_session::SessionStream>(
+    client: &mut oteryn_dev_client::DevClientSession<S>,
     before: &oteryn_dev_client::CharacterInventory,
+    mut capacity: Option<&mut harness_support::CapacityAssertions>,
 ) -> TestResult {
     use oteryn_dev_client::SessionEvent;
     for frame in client.take_events() {
-        if matches!(
-            frame,
-            SessionEvent::Inventory(_)
-                | SessionEvent::ContainerViews(_)
-                | SessionEvent::OpenContainer(_)
-        ) {
+        if let SessionEvent::InventoryCapacity(delta) = &frame
+            && let Some(assertions) = capacity.as_deref_mut()
+        {
+            assertions.observe_capacity(delta.value, delta.server_sequence, &mut None)?;
+        }
+        if (capacity.is_some() && frame.domain_id() == wire::STATE_DOMAIN_DAILY_REWARD)
+            || matches!(
+                frame,
+                SessionEvent::Inventory(_)
+                    | SessionEvent::ContainerViews(_)
+                    | SessionEvent::OpenContainer(_)
+            )
+        {
             return Err(format!("unexpected P09 custody frame: {frame:?}").into());
         }
     }
@@ -310,9 +331,9 @@ fn require_shrine_reach(actor: TilePos, shrine: TilePos) -> TestResult {
     Ok(())
 }
 
-type RewardState = (i64, i64, i16, bool, Option<String>, Option<String>, String);
+pub(super) type RewardState = (i64, i64, i16, bool, Option<String>, Option<String>, String);
 
-async fn reward_state(clients: &SeamClients<'_>) -> TestResult<RewardState> {
+pub(super) async fn reward_state(clients: &SeamClients<'_>) -> TestResult<RewardState> {
     use sqlx::Connection;
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
     Ok(sqlx::query_as(
@@ -323,9 +344,9 @@ async fn reward_state(clients: &SeamClients<'_>) -> TestResult<RewardState> {
           EXISTS(SELECT 1 FROM game_character_daily_reward_claims WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid),
           (SELECT to_jsonb(j)::text FROM game_account_daily_reward_jokers j
              WHERE account_id=$3::text::uuid AND world_id=encode($2,'hex')::uuid),
-          (SELECT to_jsonb(e)::text FROM game_account_daily_reward_joker_entries e
-             WHERE account_id=$3::text::uuid AND world_id=encode($2,'hex')::uuid
-             ORDER BY entry_id DESC LIMIT 1),
+          (SELECT jsonb_agg(to_jsonb(e) ORDER BY entry_id)::text
+             FROM game_account_daily_reward_joker_entries e
+             WHERE account_id=$3::text::uuid AND world_id=encode($2,'hex')::uuid),
           (SELECT coalesce(jsonb_agg(jsonb_build_array(to_jsonb(c), to_jsonb(i))
                     ORDER BY c.item_instance_id), '[]'::jsonb)::text
              FROM game_item_container_entries c JOIN game_item_instances i USING(item_instance_id, world_id)
@@ -345,139 +366,71 @@ fn unchanged_rewards(before: &RewardState, after: &RewardState) -> TestResult {
     Ok(())
 }
 
-fn rendered_refusal(text: &str) -> TestResult {
-    if !text
-        .lines()
-        .any(|line| line == "Open the daily reward shrine within reach, then refresh")
+fn require_refusal(frame: &oteryn_dev_client::native_session::GatedCommandResult) -> TestResult {
+    let DailyRewardReply::Result(result) = decode_reply(DailyRewardCommand::Claim, &frame.payload)?
+    else {
+        return Err("expected a typed daily claim result".into());
+    };
+    if frame.status != CommandStatus::Rejected
+        || result.disposition != 4
+        || result.transaction_id.is_some()
     {
-        return Err("rendered wall omitted the shrine refusal".into());
+        return Err(format!("expected shrine claim refusal, got {frame:?}").into());
     }
     Ok(())
 }
 
 async fn daily_command(
-    client: &mut oteryn_dev_client::DevClientSession,
+    client: &mut LiveClient,
     command: u32,
 ) -> TestResult<oteryn_dev_client::native_session::GatedCommandResult> {
-    Ok(client
+    let result = client
         .session_mut()
         .gated_command(wire::CAPABILITY_DAILY_REWARD_V2, command, &[])
-        .await?)
+        .await?;
+    if result.status != CommandStatus::Accepted {
+        evidence(&format!(
+            "P09_REFUSAL kind={command} command_id={} server_sequence={} status={:?} payload={:02x?}",
+            result.command_id, result.server_sequence, result.status, result.payload
+        ));
+    }
+    Ok(result)
 }
 
-fn replay(
-    query_status: CommandStatus,
-    query_payload: &[u8],
-    claim_status: CommandStatus,
-    claim_payload: &[u8],
-) -> TestResult<String> {
-    let mut panel = DailyRewardPanel {
-        selected: true,
-        ..DailyRewardPanel::default()
+fn require_fresh_unopened_wall(status: CommandStatus, payload: &[u8]) -> TestResult {
+    let expected = wire::DailyRewardWall {
+        lane_day: 1,
+        streak: 0,
+        jokers: 1,
+        claimed: false,
+        claim_enabled: false,
     };
-    if request(&mut panel, Intent::Refresh) != Some(DailyRewardCommand::Query) {
-        return Err("daily panel did not request a wall refresh".into());
-    }
-    if query_status != CommandStatus::Accepted {
-        return Err(format!("wall query status={:?}", query_status).into());
-    }
-    let DailyRewardReply::Wall(wall) = decode_reply(DailyRewardCommand::Query, query_payload)?
-    else {
-        return Err("wall query did not decode as a wall".into());
-    };
-    if wall.claimed || wall.claim_enabled || (wall.lane_day, wall.streak, wall.jokers) != (1, 0, 1)
+    if status != CommandStatus::Accepted
+        || decode_reply(DailyRewardCommand::Query, payload)? != DailyRewardReply::Wall(expected)
     {
-        return Err(format!("expected fresh unopened wall observed={wall:?}").into());
+        return Err(format!("expected fresh unopened wall, got {status:?} {payload:02x?}").into());
     }
-    if !apply_result(
-        &mut panel,
-        &DailyRewardResponse {
-            status: query_status,
-            reply: Some(DailyRewardReply::Wall(wall)),
-        },
-    ) || panel.wall != Some(wall)
-    {
-        return Err("daily panel did not apply the live wall".into());
-    }
-    let text = panel_text(&panel);
-    for expected in [
-        format!("Day {} of 7", wall.lane_day),
-        format!("Streak: {}", wall.streak),
-        format!("Jokers: {}", wall.jokers),
-        "Status: not available".to_owned(),
-    ] {
-        if !text.lines().any(|line| line == expected) {
-            return Err(format!("daily panel omitted {expected:?}: {text:?}").into());
-        }
-    }
-    if request(&mut panel, Intent::Claim).is_some()
-        || panel.feedback != Some("The daily reward cannot be claimed now")
-    {
-        return Err("daily panel did not disable the unopened claim".into());
-    }
-    if claim_payload.is_empty() {
-        return Err(format!("claim reply without payload status={:?}", claim_status).into());
-    }
-    let DailyRewardReply::Result(result) = decode_reply(DailyRewardCommand::Claim, claim_payload)?
-    else {
-        return Err("claim did not decode as a result".into());
-    };
-    if claim_status != CommandStatus::Rejected
-        || result.disposition != 4
-        || result.transaction_id.is_some()
-    {
-        return Err(format!(
-            "expected unopened shrine refusal status={:?} result={result:?}",
-            claim_status
-        )
-        .into());
-    }
-    if apply_result(
-        &mut panel,
-        &DailyRewardResponse {
-            status: claim_status,
-            reply: Some(DailyRewardReply::Result(result)),
-        },
-    ) || panel.wall != Some(wall)
-        || panel.feedback != Some("Open the daily reward shrine within reach, then refresh")
-    {
-        return Err("daily panel did not retain the wall and display the shrine refusal".into());
-    }
-    rendered_refusal(&panel_text(&panel))?;
-    let expected = format!(
-        "lane_day={}\nstreak={}\njokers={}\nclaimed={}\nclaim_enabled={}\nclaim_status=refused\nclaim_disposition={}\n",
-        wall.lane_day,
-        wall.streak,
-        wall.jokers,
-        wall.claimed,
-        wall.claim_enabled,
-        result.disposition
-    );
-    Ok(expected)
+    Ok(())
 }
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients)))
-        .await
-    {
-        Ok(Ok(expected)) => evidence(&format!(
-            "e2e_all scenario=P09.client status=PASS evidence={expected}"
-        )),
+pub(super) async fn run_packet(clients: &SeamClients<'_>) -> bool {
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients)))
+            .await;
+    match &result {
+        Ok(Ok(())) => evidence(
+            "e2e_all scenario=P09.client status=PASS evidence=native-replay-and-durable-refusal",
+        ),
         Ok(Err(error)) => evidence(&format!(
             "e2e_all scenario=P09.client status=FAIL evidence={error}"
         )),
         Err(_) => evidence("e2e_all scenario=P09.client status=FAIL evidence=timeout"),
     }
+    matches!(result, Ok(Ok(_)))
 }
 
 #[test]
-fn p09_replay_rejects_incorrect_fresh_wall_values() -> TestResult {
-    let refuse = wire::DailyRewardResult {
-        disposition: 4,
-        transaction_id: None,
-    }
-    .encode()
-    .map_err(|error| format!("{error:?}"))?;
+fn p09_rejects_incorrect_fresh_wall_values() -> TestResult {
     for (day, streak, jokers, valid) in [
         (1, 0, 1, true),
         (2, 0, 1, false),
@@ -494,13 +447,7 @@ fn p09_replay_rejects_incorrect_fresh_wall_values() -> TestResult {
         .encode()
         .map_err(|error| format!("{error:?}"))?;
         assert_eq!(
-            replay(
-                CommandStatus::Accepted,
-                &wall,
-                CommandStatus::Rejected,
-                &refuse
-            )
-            .is_ok(),
+            require_fresh_unopened_wall(CommandStatus::Accepted, &wall).is_ok(),
             valid
         );
     }
@@ -508,9 +455,7 @@ fn p09_replay_rejects_incorrect_fresh_wall_values() -> TestResult {
 }
 
 #[test]
-fn p09_rejects_missing_rendered_refusal_and_unintended_grants() {
-    assert!(rendered_refusal("Status: not available").is_err());
-    assert!(rendered_refusal("Open the daily reward shrine within reach, then refresh").is_ok());
+fn p09_rejects_unintended_grants() {
     let empty_custody = || "[]".to_owned();
     let before = (0, 0, 0, false, None, None, empty_custody());
     for after in [
@@ -518,8 +463,24 @@ fn p09_rejects_missing_rendered_refusal_and_unintended_grants() {
         (0, 1, 0, false, None, None, empty_custody()),
         (0, 0, 1, false, None, None, empty_custody()),
         (0, 0, 0, true, None, None, empty_custody()),
-        (0, 0, 0, false, Some("materialized joker".into()), None, empty_custody()),
-        (0, 0, 0, false, None, Some("grant ledger entry".into()), empty_custody()),
+        (
+            0,
+            0,
+            0,
+            false,
+            Some("materialized joker".into()),
+            None,
+            empty_custody(),
+        ),
+        (
+            0,
+            0,
+            0,
+            false,
+            None,
+            Some("grant ledger entry".into()),
+            empty_custody(),
+        ),
         (0, 0, 0, false, None, None, "changed nested item".into()),
     ] {
         assert!(unchanged_rewards(&before, &after).is_err());
