@@ -1,5 +1,9 @@
 """The G22 profile uses the pinned portal's dedicated Store identity."""
 
+import contextlib
+import hashlib
+import io
+import json
 import os
 from pathlib import Path
 import runpy
@@ -15,6 +19,31 @@ PLATFORM = Path(__file__).resolve().parents[1] / "game_platform"
 
 
 class StoreBrowseTests(unittest.TestCase):
+    def test_g22_fixture_evidence_matches_the_platform_seed_plan(self):
+        prepare = runpy.run_path(str(PLATFORM / "prepare.py"))
+        with TemporaryDirectory() as directory:
+            work = Path(directory)
+            binary = work / "oteryn-portal"
+            binary.touch(mode=0o700)
+            (work / "portal-meta.json").write_text(json.dumps({"executable": str(binary)}))
+            args = ["prepare.py", directory, "a", "b", "world", "channel", "f", "r", "fk", "rk", "c", "d"]
+            stdout = io.StringIO()
+            with patch.object(sys, "argv", args), patch.dict(os.environ, {
+                "NODE_BOOT_G22": "1", "NODE_BOOT_GAME_PORT": "17181",
+            }), contextlib.redirect_stdout(stdout):
+                prepare["main"]()
+
+            fixtures = {step["name"]: step["args"] for step in
+                        json.loads((work / "seed-plan.json").read_text())["steps"]}
+            catalogue = Path(fixtures["g22Catalogue"]["file"]).read_bytes()
+            prefix = "SEAM_EVIDENCE FIXTURE row=G22 source=platform-seed-plan name="
+            self.assertEqual(stdout.getvalue().splitlines(), [
+                f"{prefix}g22Catalogue file=rulesets/economy/store/platform-catalogue.json "
+                f"sha256={hashlib.sha256(catalogue).hexdigest()} offers={len(json.loads(catalogue)['offers'])}",
+                f"{prefix}g22Wallet coins={fixtures['g22Wallet']['amount']}",
+                f"{prefix}g22DisconnectWallet coins={fixtures['g22DisconnectWallet']['amount']}",
+            ])
+
     def test_g22_selection_uses_the_same_batch_parser(self):
         source = (PLATFORM.parent / "node_boot/run.sh").read_text()
         selection = source.split("node_boot_row_selection() {", 1)[1].split("\n}\n", 1)[0]

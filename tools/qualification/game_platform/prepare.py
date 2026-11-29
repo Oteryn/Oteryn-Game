@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Private per-run input for the upstream harness, never an identity SQL writer."""
+import hashlib
 import json
 import os
 import secrets
@@ -52,11 +53,14 @@ def main():
     (work / "route-input.json").write_text(json.dumps(steps[-1]["args"]))
     g22 = os.environ.get("NODE_BOOT_G22") == "1"
     if g22:
-        catalogue = Path(__file__).resolve().parents[3] / "rulesets/economy/store/platform-catalogue.json"
+        catalogue_source = "rulesets/economy/store/platform-catalogue.json"
+        catalogue = Path(__file__).resolve().parents[3] / catalogue_source
+        catalogue_bytes = catalogue.read_bytes()
         prices = {offer["offer_key"]: int(offer["unit_price"])
-                  for offer in json.loads(catalogue.read_text())["offers"]}
+                  for offer in json.loads(catalogue_bytes)["offers"]}
         purchases = json.loads(Path(__file__).with_name("g22-purchases.json").read_text())
         funding = sum(prices[offer] * count for offer, count in purchases)
+        disconnect_funding = prices["store:exercise-sword"]
         steps.extend([
             {"name": "g22Catalogue", "entity": "store-catalog", "args": {"file": str(catalogue)}},
             {"name": "g22Wallet", "entity": "coin-credit", "args": {
@@ -64,11 +68,16 @@ def main():
                 "operationId": "01934f10-7c00-7000-8000-000000000086",
             }},
             {"name": "g22DisconnectWallet", "entity": "coin-credit", "args": {
-                "accountId": extra_accounts[0], "amount": prices["store:exercise-sword"],
+                "accountId": extra_accounts[0], "amount": disconnect_funding,
                 "operationId": "01934f10-7c00-7000-8000-000000000088",
             }},
         ])
     (work / "seed-plan.json").write_text(json.dumps({"steps": steps}))
+    if g22:
+        print(f"SEAM_EVIDENCE FIXTURE row=G22 source=platform-seed-plan name=g22Catalogue "
+              f"file={catalogue_source} sha256={hashlib.sha256(catalogue_bytes).hexdigest()} offers={len(prices)}")
+        print(f"SEAM_EVIDENCE FIXTURE row=G22 source=platform-seed-plan name=g22Wallet coins={funding}")
+        print(f"SEAM_EVIDENCE FIXTURE row=G22 source=platform-seed-plan name=g22DisconnectWallet coins={disconnect_funding}")
     (work / "identity.json").write_text(json.dumps({"accounts": accounts, "callback": callback, "client": client,
         "native_origin": f"https://127.0.0.1:{native_port}", "portal_binary": str(binary)}))
     (work / "oauth.json").write_text(json.dumps({"enabled": True, "clients": [{"client_id": client, "redirect_uris": [callback]}]}))

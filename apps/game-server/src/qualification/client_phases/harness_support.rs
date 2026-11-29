@@ -184,6 +184,7 @@ async fn retry_busy_observed(
 }
 
 /// A stationary Blocked step can detour only around an identified live occupant.
+#[allow(dead_code)] // Call sites outside G22 migrate independently.
 pub(super) fn route_occupant(
     stationary: bool,
     occupants: impl IntoIterator<Item = EntityRef>,

@@ -197,21 +197,6 @@ async fn browse_reply(
     Ok(result)
 }
 
-async fn assert_purchase_logout(client: &mut DevClientSession) -> TestResult {
-    let trace = trace(client);
-    let outcome = client.session_mut().logout().await?;
-    evidence(&format!(
-        "G22_LOGOUT phase=purchase trace={trace} attempt=1 command_id={} server_sequence={} status={:?} result={:?}",
-        outcome.command_id, outcome.result_server_sequence, outcome.status, outcome.result
-    ));
-    if outcome.result != Some(LogoutResult::Accepted) {
-        return Err(
-            format!("step=logout phase=purchase trace={trace} observed={outcome:?}").into(),
-        );
-    }
-    Ok(())
-}
-
 async fn finish_fixture(client: &mut DevClientSession, phase: &str) -> TestResult {
     let trace = trace(client);
     let session = sqlx::types::Uuid::from_bytes(*client.join_snapshot().game_session_id.as_bytes());
@@ -279,9 +264,14 @@ async fn purchase_journey(
         expected,
     ))
     .await;
-    let closed = verdict::observe(assert_purchase_logout(&mut client)).await;
+    let trace = trace(&mut client);
+    let closed = verdict::observe(harness_support::asserted_logout(&mut client, clients.url)).await;
     let (quotes, ranked, sword) = before?;
-    closed?;
+    let (_, reply, attempt, _) = closed?;
+    evidence(&format!(
+        "G22_LOGOUT phase=purchase trace={trace} attempt={attempt} reply={}",
+        compact(&reply)
+    ));
     drop(client);
 
     let mut fresh = connect_world(clients, 0x87).await?;
