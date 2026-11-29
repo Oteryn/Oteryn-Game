@@ -27,13 +27,6 @@ use tokio::io::AsyncRead;
 
 type MechanicLogoutReport = (Option<LogoutResult>, String, usize, bool);
 
-/// Indexed rows retain this entry point for mechanic assertions. Send one request.
-pub(super) async fn logout_retrying_busy(
-    client: &mut DevClientSession,
-) -> TestResult<MechanicLogoutReport> {
-    mechanic_logout_once(async || Ok(client.session_mut().logout().await?)).await
-}
-
 /// Assert the first logout, read the release once, and finish the TLS exchange.
 pub(in crate::qualification) async fn asserted_logout(
     client: &mut DevClientSession,
@@ -366,8 +359,8 @@ impl CapacityAssertions {
 /// Read the first sequenced admission publication before issuing a gameplay command.
 pub(super) async fn capacity_baseline(
     client: &mut DevClientSession,
-    committed: Option<InventoryCapacity>,
-) -> TestResult<InventoryCapacity> {
+    committed: InventoryCapacity,
+) -> TestResult<()> {
     use oteryn_dev_client::SessionEvent;
     let sequence = client
         .last_server_sequence()
@@ -377,7 +370,7 @@ pub(super) async fn capacity_baseline(
     let [SessionEvent::InventoryCapacity(first), later @ ..] = events.as_slice() else {
         return Err(format!("first admission event must publish capacity: {events:?}").into());
     };
-    let capacity = committed.unwrap_or(first.value);
+    let capacity = committed;
     let carried = u64::from(
         capacity
             .capacity
@@ -396,7 +389,7 @@ pub(super) async fn capacity_baseline(
         "CAPACITY_BASELINE server_sequence={} capacity={capacity:?}",
         first.server_sequence
     ));
-    Ok(capacity)
+    Ok(())
 }
 
 /// After the asserted reply and after sending LOGOUT, reads from the raw row

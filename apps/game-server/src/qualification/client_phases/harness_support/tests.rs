@@ -445,11 +445,9 @@ fn route_occupant_rejects_empty_tile_and_unexpected_motion() -> TestResult {
 #[test]
 fn migrated_rows_keep_shared_logout_and_route_assertions() {
     for (source, expected) in [
-        (include_str!("../full_row_g01.rs"), 2),
-        (include_str!("../full_row_g07.rs"), 1),
-        (include_str!("../full_row_g17.rs"), 1),
         (include_str!("../full_row_g27.rs"), 2),
-        (include_str!("../client_row_w10.rs"), 1),
+        (include_str!("../full_row_p02.rs"), 1),
+        (include_str!("../provision.rs"), 1),
     ] {
         assert_eq!(
             source.matches("harness_support::asserted_logout(").count(),
@@ -457,6 +455,12 @@ fn migrated_rows_keep_shared_logout_and_route_assertions() {
         );
         assert!(!source.contains(".logout().await"));
     }
+    let full = include_str!("../full_row_p02.rs");
+    assert!(full.contains("harness_support::route_occupant("));
+    assert!(!full.contains("step_retrying("));
+    let client = include_str!("../client_row_p02.rs");
+    assert!(client.contains("logout(&mut client, clients.url).await?"));
+    assert!(client.contains("logout(&mut fresh, clients.url).await?"));
     let world = include_str!("../world.rs");
     let walk = world
         .split("async fn walk_with_landing_budget(")

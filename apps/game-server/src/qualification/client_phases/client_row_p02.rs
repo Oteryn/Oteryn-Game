@@ -311,7 +311,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     check_slot_events(&mut client)?;
     drop(client);
     let mut fresh = connect_world(clients, 0x23).await?;
-    harness_support::capacity_baseline(&mut fresh, Some(capacity)).await?;
+    harness_support::capacity_baseline(&mut fresh, capacity).await?;
     let persisted_credit = progress(&mut fresh, None).await?;
     let persisted_slot = slots(&mut fresh, BossSlotRequest::Query, None).await?;
     if fresh.join_snapshot().game_session_id == session

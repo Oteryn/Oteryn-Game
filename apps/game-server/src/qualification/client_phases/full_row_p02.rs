@@ -316,6 +316,7 @@ async fn fight(
         {
             return Err(format!("P02 lost exact target before Flame Strike: {target:?}").into());
         }
+        let mut mana_before = c.actor_vitals().ok_or("P02 pre-cast vitals missing")?.mana;
         let cast = c.cast_spell(spell, SpellTarget::AttackTarget, true).await?;
         evidence(&format!(
             "P02_CAST spell=flame_strike target={target:?} reply={cast:?}"
@@ -323,6 +324,25 @@ async fn fight(
         if cast.status != CommandStatus::Accepted || cast.disposition != SpellCastDisposition::Cast
         {
             return Err(format!("P02 Flame Strike on exact boss was refused: {cast:?}").into());
+        }
+        for event in c.take_events() {
+            if let oteryn_dev_client::SessionEvent::ActorVitals(delta) = event
+                && delta.server_sequence < cast.result_server_sequence
+            {
+                mana_before = delta.value.mana;
+            }
+        }
+        let mana_after = cast
+            .actor_vitals_delta
+            .as_ref()
+            .ok_or("P02 cast vitals missing")?
+            .value
+            .mana;
+        if mana_before.checked_sub(20) != Some(mana_after) {
+            return Err(format!(
+                "P02 expected a 20 mana debit, got {mana_before}->{mana_after} {cast:?}"
+            )
+            .into());
         }
         if c.world_entities()
             .is_some_and(|entities| entities.get(&target).is_some())
@@ -507,6 +527,89 @@ fn earned_empty_slot(reply: &BossSlotReply) -> TestResult<u64> {
 // Tibia Fandom Cyclopedia/Bosstiary: first Prowess unlocks slot one; 10 points
 // raise the equipment bonus to 26%; first assignment is free; daily boost triples credit.
 pub(super) const ORDINARY_BOSS: &str = "oteryn:creature.rotworm_queen";
+async fn committed_capacity(clients: &SeamClients<'_>) -> TestResult<InventoryCapacity> {
+    use crate::content::{ReferenceItemField::Known, native_gameplay::ItemProfilesDocument};
+
+    let character = &clients.characters[1];
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let (level, vocation): (i64, String) = sqlx::query_as(
+        "SELECT p.level, b.vocation FROM game_character_progression_state p
+         JOIN game_character_build_state b USING(character_id)
+         WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(character.as_slice())
+    .fetch_one(&mut db)
+    .await?;
+    if (level, vocation.as_str()) != (100, "sorcerer") {
+        return Err(
+            format!("P02 capacity expected level 100 sorcerer, got {level} {vocation}").into(),
+        );
+    }
+    let pouch_items: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_item_character_inbox_locations l
+         JOIN game_item_instances i USING(item_instance_id)
+         JOIN game_item_nested_entries n ON n.parent_item_instance_id=i.item_instance_id
+         WHERE l.character_id=encode($1,'hex')::uuid
+           AND i.definition_production_key='oteryn:item.tibia.i23721')",
+    )
+    .bind(character.as_slice())
+    .fetch_one(&mut db)
+    .await?;
+    if pouch_items {
+        return Err("P02 funded fixture unexpectedly has gold-pouch contents".into());
+    }
+
+    let native = native_input()?;
+    let bytes = &native
+        .item_profiles
+        .as_ref()
+        .ok_or("P02 pinned item profiles missing")?
+        .bytes;
+    let profiles: ItemProfilesDocument = serde_json::from_slice(bytes)?;
+    let custody = item_custody(&mut db, character).await?;
+    if custody.is_empty() {
+        return Err("P02 capacity requires committed inventory".into());
+    }
+    let mut carried = 0_u64;
+    for row in custody {
+        let item = &row[1];
+        let count = item["quantity"]
+            .as_u64()
+            .filter(|count| *count > 0)
+            .ok_or("P02 committed item quantity missing")?;
+        let profile = profiles
+            .records
+            .iter()
+            .find(|record| {
+                let definition = &record.production_definition;
+                item["definition_family"].as_str() == Some(&definition.family)
+                    && item["definition_production_key"].as_str()
+                        == Some(&definition.production_key)
+                    && item["definition_revision_ref"].as_str() == Some(&definition.revision_ref)
+            })
+            .ok_or("P02 committed weight definition missing")?;
+        let Known(physical) = &profile.semantics.physical else {
+            return Err("P02 committed item has no physical definition".into());
+        };
+        let Known(weight) = &physical.weight else {
+            return Err("P02 committed item has no weight".into());
+        };
+        carried = count
+            .checked_mul(u64::from(*weight))
+            .and_then(|stack| carried.checked_add(stack))
+            .ok_or("P02 committed weight overflow")?;
+    }
+    // Global Newhaven starts with 600 oz. Formulae adds 10 oz per sorcerer level.
+    // Custody weights are the pinned inputs for this admitted fixture.
+    let free = 159_000_u64
+        .checked_sub(carried)
+        .ok_or("P02 fixture exceeds capacity")?;
+    Ok(InventoryCapacity {
+        capacity: 159_000,
+        free: u32::try_from(free)?,
+    })
+}
+
 async fn fund_slot_assignment(
     mut client: DevClientSession,
     clients: &SeamClients<'_>,
@@ -521,11 +624,12 @@ async fn fund_slot_assignment(
     evidence("P02 FIXTURE input=gold item=3031 quantity=20 result=accepted");
     logout(&mut client, clients.url).await?;
     drop(client);
+    let capacity = committed_capacity(clients).await?;
     let mut client = connect_world(clients, 0x71).await?;
     if client.join_snapshot().game_session_id == session {
         return Err("P02 funding did not obtain a fresh session".into());
     }
-    let capacity = harness_support::capacity_baseline(&mut client, None).await?;
+    harness_support::capacity_baseline(&mut client, capacity).await?;
     Ok((client, capacity))
 }
 
@@ -866,7 +970,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     check_slot_events(&mut c)?;
     drop(c);
     let mut c = connect_world(clients, 0xb3).await?;
-    harness_support::capacity_baseline(&mut c, Some(capacity)).await?;
+    harness_support::capacity_baseline(&mut c, capacity).await?;
     let durable = snapshot(&mut c).await?;
     let ds = slot(&mut c, BossSlotRequest::Query).await?;
     exact_progress(&durable, &final_progress, 10)?;
