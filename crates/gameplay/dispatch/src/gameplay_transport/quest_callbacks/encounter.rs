@@ -90,15 +90,27 @@ impl PendingCallbacks {
         actor: ExactActorRef,
         session: GameSessionId,
     ) {
+        self.retire_koshei_visit(runtime, actor, session, None);
+    }
+
+    pub(in crate::gameplay_transport) fn retire_koshei_visit(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        moved_to: Option<MovementLocalPosition>,
+    ) {
         let visits = self
             .encounters
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         for visit in visits.iter() {
             if let Some(claim) = &visit.native_claim
+                && visit.participants.contains(&(actor, session))
+                && moved_to.is_none_or(|at| !room_contains(&visit.room, at))
                 && visit.active(runtime)
             {
-                claim.retire_respawned(runtime, actor, session);
+                claim.retire(runtime, actor, session);
             }
         }
     }

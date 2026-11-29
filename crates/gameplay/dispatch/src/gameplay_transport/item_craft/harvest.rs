@@ -218,17 +218,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 Target::Handle(None) => return Ok(None),
             };
-            let Some(plan) = fishing::map_harvest(before.appearance_id, 1) else {
+            let plan = fishing::map_harvest(before.appearance_id, 1);
+            let watch = super::super::novelty_item_use::is_watch_id(before.appearance_id);
+            if plan.is_none() && !watch {
                 return Ok(None);
-            };
+            }
             // This route probes ordinary world USE before its actual owner.
             // Only a matching harvest can invalidate an open Trade.
-            if !self
-                .states
-                .player_trades
-                .physical(command.game_session_id, None)
+            if !watch
+                && !self
+                    .states
+                    .player_trades
+                    .physical(command.game_session_id, None)
             {
                 return Ok(Some(outcome(UseDisposition::Rejected)));
+            }
+            if watch {
+                // A static clock only publishes feedback. It has no harvest receipt.
+                self.mark_use_receipt(command, None);
             }
             let actor_at = runtime
                 .read_actor_position(actor)
@@ -240,6 +247,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return Ok(Some(outcome(UseDisposition::TooFar)));
             }
+            if watch {
+                return self.use_channel_watch(&runtime, actor, command, fence, intent);
+            }
+            let plan = plan.ok_or(())?;
             if facts.house_tile(pos) || before.bound || before.count != 1 || before.sub_type != 0 {
                 return Ok(Some(outcome(UseDisposition::NothingToUse)));
             }

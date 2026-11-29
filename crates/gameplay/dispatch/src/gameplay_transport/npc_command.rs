@@ -1084,6 +1084,14 @@ pub(super) async fn npc_bank_talk(
             .ok()
             .and_then(|sessions| jimmy::remaining(sessions.get(&session)?.copy.as_ref()?.tracks()))
     {
+        if admission
+            .states
+            .spell_states
+            .try_lock()
+            .map_or(true, |states| states.is_dead(actor))
+        {
+            return NpcTalkOutcome::only(NpcIntentDisposition::Rejected);
+        }
         return match jimmy::greet(admission, &mut runtime, remaining) {
             Ok(line) => NpcConversations::bank_reply(&intent, line.into()),
             Err(disposition) => NpcTalkOutcome::only(disposition),

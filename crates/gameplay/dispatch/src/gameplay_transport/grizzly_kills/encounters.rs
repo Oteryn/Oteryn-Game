@@ -38,7 +38,7 @@ impl KosheiVisitClaim {
         !self.retired() && runtime.player_slot_matches_lease(self.actor, self.session, self.lease)
     }
 
-    pub(in crate::gameplay_transport) fn retire_respawned(
+    pub(in crate::gameplay_transport) fn retire(
         &self,
         runtime: &ChannelRuntimeV1,
         actor: ExactActorRef,

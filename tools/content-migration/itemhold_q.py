@@ -1,7 +1,7 @@
 """Reconcile the finite ITEMHOLD-Q catalogue cohort with pinned donor facts.
 
-No quest charge/subtype disposition is superseded. Existing native fluid, timed,
-starter and reward-bag owners keep authority; only wolf/collar need new profiles.
+Existing native fluid, timed, starter and reward-bag owners keep authority.
+The Ghostsilver Lantern reads the carried old silver key.
 """
 import copy
 import hashlib
@@ -12,8 +12,8 @@ from pathlib import Path
 import quest_reward_item_semantics as reward
 
 ROOT = Path(__file__).resolve().parents[2]
-IDS = (2881, 2882, 3054, 3056, 3083, 3572, 12369, 14156, 39546)
-NEW_NATIVE = (12369, 14156)
+IDS = (2881, 2882, 3054, 3056, 3083, 3572, 12369, 14156, 23733, 39546)
+NEW_NATIVE = (12369, 14156, 23733)
 XML = 'imports/canary/items-xml/items.xml'
 XML_SHA = '1cf2992cdd7cc5b97bcf930b8c89676ec1627170008e995fd2576110e26022f2'
 EXPECTED = {
@@ -21,6 +21,7 @@ EXPECTED = {
     3054: ('silver amulet', 500, 200), 3056: ('bronze amulet', 500, 200),
     3083: ('garlic necklace', 380, 150), 3572: ('scarf', 200, None),
     12369: ('captured wolf', 5000, None), 14156: ('dog collar', 110, None),
+    23733: ('old silver key', 250, None),
     39546: ('primal bag', 16000, None),
 }
 NA = {'state': 'NOT_APPLICABLE'}

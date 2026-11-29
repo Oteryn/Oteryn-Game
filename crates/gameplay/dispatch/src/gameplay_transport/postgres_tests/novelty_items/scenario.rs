@@ -215,40 +215,15 @@ pub(super) fn scenario(case: Case) -> TestResult {
                 .await
                 .map_err(|()| "item USE")?;
             let lines = owner.states.chat.drain(fence.game_session_id);
-            let expects_commit = match case {
-                Case::CarriedLanternClue { has_key: true } => {
-                    // PARTIAL: the old silver key is still a reference-only Item.
-                    assert!(
-                        native
-                            .item_policy_for_source_id(23733)
-                            .is_none_or(|policy| !policy.record().admission.materializable)
-                    );
-                    assert!(lines.is_empty());
-                    let inventory = owner
-                        .root
-                        .read_item_use_inventory(owner.character, owner.holder, fence)
-                        .await
-                        .map_err(debug)?;
-                    let clue = crate::gameplay_transport::novelty_item_use::lantern_feedback(
-                        origin,
-                        crate::gameplay_transport::novelty_item_use::carries_lantern_key(
-                            &inventory,
-                        ),
-                    );
-                    assert!(clue.contains("hidden door") && clue.contains("have the key"));
-                    eprintln!("PARTIAL: Ghostsilver Lantern with unadmitted old silver key");
-                    false
-                }
-                Case::CarriedLanternClue { has_key: false } => {
-                    assert!(
-                        lines.iter().any(|line| matches!(
-                            line,
-                            oteryn_protocol_oteryn::chat::ChatLine::Private { text, .. }
-                            if text.contains("hidden door") && text.contains("need its key")
-                        )),
-                        "{lines:?}"
-                    );
-                    true
+            match case {
+                Case::CarriedLanternClue { has_key } => {
+                    assert!(native.item_policy_for_source_id(23733).is_some_and(|policy| policy.record().admission.materializable));
+                    let expected = if has_key { "have the key" } else { "need its key" };
+                    assert!(lines.iter().any(|line| matches!(
+                        line,
+                        oteryn_protocol_oteryn::chat::ChatLine::Private { text, .. }
+                        if text.contains("hidden door") && text.contains(expected)
+                    )), "{lines:?}");
                 }
                 _ => {
                     let clock = crate::world_clock::WorldClockSource::new(
@@ -266,16 +241,11 @@ pub(super) fn scenario(case: Case) -> TestResult {
                         ))),
                         "{lines:?}"
                     );
-                    true
                 }
-            };
+            }
             assert_eq!(
                 result.map(|result| result.disposition),
-                Some(if expects_commit {
-                    UseDisposition::Committed
-                } else {
-                    UseDisposition::NotPossible
-                }),
+                Some(UseDisposition::Committed),
             );
             assert_eq!(
                 sqlx::query_scalar::<_, i64>(
@@ -283,7 +253,7 @@ pub(super) fn scenario(case: Case) -> TestResult {
                 )
                 .fetch_one(&harness.pool)
                 .await?,
-                i64::from(expects_commit && !watch)
+                i64::from(!watch)
             );
             eprintln!("W19 POSTGRES_CASE_COMPLETED novelty_items case={case:?}");
             drop(owner);
