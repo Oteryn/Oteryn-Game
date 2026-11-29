@@ -106,34 +106,6 @@
       "npc": "oteryn:npc.a_prisoner",
       "crystal_keyword": true,
       "keywords": [
-        "riddle"
-      ],
-      "topic": 0,
-      "next_topic": 1,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/l6/mad-mage/prisoner",
-          "minimum": -1,
-          "maximum": 0,
-          "set": 0
-        }
-      ],
-      "reply": [
-        "Great riddle, isn't it? If you can tell me the correct answer, I will give you something. Hehehe!"
-      ],
-      "requires": [
-        {
-          "track": "oteryn:quest-progress/l6/mad-mage/prisoner/payments",
-          "minimum": 0,
-          "maximum": 0
-        }
-      ],
-      "any_topic": true
-    },
-    {
-      "npc": "oteryn:npc.a_prisoner",
-      "crystal_keyword": true,
-      "keywords": [
         "riddle",
         "key"
       ],
@@ -157,6 +129,27 @@
           "maximum": 2147483647
         }
       ]
+    },
+    {
+      "npc": "oteryn:npc.a_prisoner",
+      "crystal_keyword": true,
+      "keywords": [
+        "riddle"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/l6/mad-mage/prisoner",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "Great riddle, isn't it? If you can tell me the correct answer, I will give you something. Hehehe!"
+      ],
+      "any_topic": true
     },
     {
       "npc": "oteryn:npc.a_prisoner",
@@ -248,7 +241,7 @@
         }
       ],
       "reply": [
-        "Then leave me alone."
+        "Then go away!"
       ]
     },
     {
@@ -268,7 +261,7 @@
         }
       ],
       "reply": [
-        "Then leave me alone."
+        "Then go away!"
       ]
     },
     {
@@ -288,7 +281,7 @@
         }
       ],
       "reply": [
-        "Then leave me alone."
+        "Then go away!"
       ]
     },
     {
@@ -308,7 +301,7 @@
         }
       ],
       "reply": [
-        "Then leave me alone."
+        "Then go away!"
       ]
     },
     {
@@ -328,7 +321,7 @@
         }
       ],
       "reply": [
-        "Then leave me alone."
+        "Then go away!"
       ]
     }
   ]

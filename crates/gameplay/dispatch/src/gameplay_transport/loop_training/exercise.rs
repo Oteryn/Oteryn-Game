@@ -5,6 +5,7 @@ use crate::durability::exercise_training::{
     ExerciseCheckpoint, ExerciseCommitted, ExerciseDummyKey, TrainingWeapon,
 };
 use crate::durability::item_timed_state::TimedDefinitionFacts;
+use oteryn_gameplay_foundation::scheduled_events::{rates_at, scale_gain};
 use oteryn_protocol_oteryn::loop_training::{COMMAND_TYPE_EXERCISE_TRAINING, ExerciseIntent};
 
 pub(super) struct Run {
@@ -13,7 +14,8 @@ pub(super) struct Run {
     weapon: [u8; 16],
     definition: TimedDefinitionFacts,
     family: usize,
-    gain_per_charge: u64,
+    base_gain_per_charge: u64,
+    rate_at_unix_seconds: i64,
     dummy: ItemKey,
     house_dummy: Option<ExerciseDummyKey>,
     durable: TrainingWeapon,
@@ -183,7 +185,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .and_then(|target| context.rates.dummies.get(&target.production_key))
             .is_some_and(|percentage| {
-                context.rates.exercise_gain(run.family, *percentage) == Ok(run.gain_per_charge)
+                context.rates.exercise_gain(run.family, *percentage) == Ok(run.base_gain_per_charge)
             });
         if matches!(run.pending, Some(Checkpoint::Committed { .. })) {
             return self.finish_exercise_checkpoint(run, stop, qualified).await;
@@ -219,14 +221,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 build.skills()[run.family - 1].0
             };
+            let utc = super::super::unix_seconds()?;
+            if run.spent == 0 {
+                run.rate_at_unix_seconds = utc;
+            }
+            let rate = rates_at(run.rate_at_unix_seconds).skill;
+            let gain_per_charge = scale_gain(run.base_gain_per_charge, rate);
+            // A receipt has one gain per charge. Bank the old rate before accruing at a new one.
+            let rate_changed = rates_at(utc).skill != rate;
             // At most one 60-second checkpoint interval is materialized in one cadence.
             for _ in 0..30 {
-                if now < run.next_tick || run.spent >= run.durable.charges {
+                if rate_changed || now < run.next_tick || run.spent >= run.durable.charges {
                     break;
                 }
                 run.spent += 1;
                 run.next_tick = run.next_tick.checked_add(2_000_000)?;
-                let gain = run.gain_per_charge.checked_mul(u64::from(run.spent))?;
+                let gain = gain_per_charge.checked_mul(u64::from(run.spent))?;
                 let next = oteryn_gameplay_progression::loop_training::add_gain(
                     &build,
                     &context.formula,
@@ -243,7 +253,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     break;
                 }
             }
-            let gain = run.gain_per_charge.checked_mul(u64::from(run.spent))?;
+            let gain = gain_per_charge.checked_mul(u64::from(run.spent))?;
             let level_due = if gain > 0 {
                 let next = oteryn_gameplay_progression::loop_training::add_gain(
                     &build,
@@ -260,7 +270,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 false
             };
-            if !stop && !level_due && run.spent < run.durable.charges && now < run.checkpoint_due {
+            if !stop
+                && !rate_changed
+                && !level_due
+                && run.spent < run.durable.charges
+                && now < run.checkpoint_due
+            {
                 return Some(true);
             }
         }
@@ -280,7 +295,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     before: run.durable.clone(),
                     spent: run.spent,
                     family: run.family,
-                    gain_per_charge: run.gain_per_charge,
+                    gain_per_charge: scale_gain(
+                        run.base_gain_per_charge,
+                        rates_at(run.rate_at_unix_seconds).skill,
+                    ),
+                    rate_at_unix_seconds: run.rate_at_unix_seconds,
                 },
             ));
         }
@@ -550,7 +569,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 weapon,
                 definition,
                 family,
-                gain_per_charge,
+                base_gain_per_charge: gain_per_charge,
+                rate_at_unix_seconds: 0,
                 dummy,
                 house_dummy: target.house_dummy,
                 durable,
