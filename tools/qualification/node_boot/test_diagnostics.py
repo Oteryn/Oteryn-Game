@@ -778,13 +778,22 @@ class ChristmasFixtureTests(unittest.TestCase):
     def test_world_seam_passes_normalized_row_batch_to_journeys(self):
         script = r"""
 set -Eeuo pipefail
-GAME_SOURCE=$PWD; NODE_BOOT_LIBTEST=$1
+GAME_SOURCE=$PWD; WORK=$PWD; NODE_BOOT_LIBTEST=$1
 export OTERYN_E2E_ROW_BATCH=$2
 NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0; NODE_BOOT_LIFECYCLE=native_reference
 BASE=/x; MAP_REVISION=m; WP5_PKI=/x; ADMIN_URL=u; WORLD_ID=w; CHANNEL_ID=c; WP5_PORT=1
 ACCOUNT_ID=a; SECOND_ACCOUNT_ID=b; FRESH_KEY_ID=f; FRESH_SEED_HEX=s
 RECOVERY_KEY_ID=r; RECOVERY_SEED_HEX=t
 PACKET_ACCOUNT_ID=p; SECOND_PACKET_ACCOUNT_ID=q; LIGHT_ACCOUNT_ID=l
+W10_ACCOUNT_ID=w10; C16C_ACCOUNT_ID=c16c; G17_ACCOUNT=g17; G01_ACCOUNT=g01
+node_log=fixture EXIVA_ACCOUNT_ID=fixture F5_C17A_ACCOUNT=fixture
+F5_C17C_ACCOUNT=fixture F5_C13_ACCOUNT=fixture F5_C18A_ACCOUNT=fixture
+F5_C17D_ACCOUNT=fixture C11_UNASSIGNED_ACCOUNT=fixture C11_KNIGHT_ACCOUNT=fixture
+C12_MONK_ACCOUNT=fixture S13_ACCOUNT=fixture W19A_ACCOUNT=fixture
+C05_TARGET_ACCOUNT=fixture S13_PEER_ACCOUNT=fixture C06_CASTER_ACCOUNT=fixture
+C06_PEER_ACCOUNT=fixture W18_ACCOUNT=fixture C01_ACCOUNT=fixture
+C20D_ACCOUNT=fixture C19B_ACCOUNT=fixture C10_FULL_ACCOUNT=fixture
+C10_CLIENT_ACCOUNT=fixture
 EXTRA_WORLD_ACCOUNTS=(e); NODE_GAMEPLAY_ENV=(); NODE_CLOCK_FEATURES=(); NODE_SPAWN_FEATURES=()
 declare -A STATUS=()
 sleep() { :; }
@@ -811,8 +820,8 @@ sleep() { :; }
                         cwd=work,
                         capture_output=True,
                         text=True,
-                        check=True,
                     )
+                    self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(
                         result.stdout.splitlines()[-1], f"batch={expected}"
                     )

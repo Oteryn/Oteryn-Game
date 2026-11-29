@@ -699,6 +699,12 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             .await;
     }
 
+    fn item_deadline_epoch(&self) -> u64 {
+        self.states
+            .item_deadline_epoch
+            .load(std::sync::atomic::Ordering::Acquire)
+    }
+
     fn take_newhaven_inventory_changed(&self, session: GameSessionId) -> bool {
         self.states
             .tutorial_sessions
@@ -1961,6 +1967,24 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         {
             return None;
         }
+        Some(permit)
+    }
+
+    async fn enter_logout_input(
+        &self,
+        session: GameSessionId,
+    ) -> Option<input_gate::InputPermit<'_>> {
+        let permit = self.states.input_gate.enter().await?;
+        let budget = AdmissionRetryBudget::for_foreground_root(&session, self.root).ok()?;
+        budget
+            .retry_unavailable(|| async {
+                Box::pin(self.reconcile_quest_callbacks(session))
+                    .await
+                    .then_some(())
+                    .ok_or(AdmissionRefusal::Unavailable)
+            })
+            .await
+            .ok()?;
         Some(permit)
     }
 
