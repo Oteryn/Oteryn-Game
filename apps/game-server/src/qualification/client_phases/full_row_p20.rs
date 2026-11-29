@@ -404,6 +404,14 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         completed: BTreeSet::new(),
     };
     let result: TestResult = verdict::indexed_timeout(Duration::from_secs(660), async {
+        let candidate = character_prep::dedicated_named_character(
+            clients,
+            "NODE_BOOT_C11_UNASSIGNED_ACCOUNT",
+            Some("Promotion Candidate"),
+        )
+        .await?;
+        let (accounts, characters) = candidate.replace_slot(clients, 1)?;
+        let clients = &SeamClients { accounts: &accounts, characters: &characters, ..*clients };
         let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
         let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
         let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;

@@ -1480,6 +1480,11 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
       "$WORK" "$C11_UNASSIGNED_ACCOUNT" "$WORLD_ID" "$s16_operation" "${INTERPRETATION[@]}" "First Vocation Candidate" Knight
     ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$s16_operation"
     ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$s16_operation"
+    local p20_operation=01934f10-7c04-7018-805b-3b1122334420
+    python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
+      "$WORK" "$C11_UNASSIGNED_ACCOUNT" "$WORLD_ID" "$p20_operation" "${INTERPRETATION[@]}" "Promotion Candidate" Knight
+    ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$p20_operation"
+    evidence "FIXTURE row=P20.full character=Promotion_Candidate prerequisite=unassigned_birth operation_id=$p20_operation"
   fi
   evidence "characters=${#BOOTSTRAP_ACCOUNTS[@]} source=platform_intents path=control_socket retry=idempotent"
 }
