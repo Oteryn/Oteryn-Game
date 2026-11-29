@@ -33,6 +33,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn observe_own_capacity(
         &self,
         admitted: AdmittedSession,
+        initial: bool,
     ) -> Option<InventoryCapacity> {
         if !admitted
             .continuity
@@ -49,17 +50,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let native = self.active_generation?.native_gameplay()?;
         let weights = NativeItemWeights(native).with_wheel(self.premium_coordinator);
-        let (capacity, carried) = self
-            .root
-            .read_inventory_capacity(
-                self.character,
-                self.holder,
-                fence,
-                self.resident_origin(admitted).await,
-                &weights,
-            )
-            .await
-            .ok()??;
+        let origin = self.resident_origin(admitted).await;
+        let read = || {
+            self.root
+                .read_inventory_capacity(self.character, self.holder, fence, origin, &weights)
+        };
+        let observation = if initial {
+            let budget = super::AdmissionRetryBudget::for_holder_window(
+                self.root,
+                std::time::Duration::from_secs(5),
+            );
+            budget
+                .retry_durability("initial_inventory_capacity", read)
+                .await
+        } else {
+            read().await
+        };
+        let (capacity, carried) = observation.ok()??;
         InventoryCapacity::from_carried(capacity, carried)
     }
 }

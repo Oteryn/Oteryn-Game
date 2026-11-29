@@ -311,7 +311,14 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         &self,
         admitted: connection::AdmittedSession,
     ) -> Option<oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity> {
-        self.observe_own_capacity(admitted).await
+        self.observe_own_capacity(admitted, false).await
+    }
+
+    async fn observe_initial_inventory_capacity(
+        &self,
+        admitted: connection::AdmittedSession,
+    ) -> Option<oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity> {
+        self.observe_own_capacity(admitted, true).await
     }
 
     async fn observe_pvp_status(

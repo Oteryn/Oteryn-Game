@@ -31,7 +31,14 @@ where
         return Ok(());
     }
     session.inventory_capacity_refresh_at = Some(now + std::time::Duration::from_secs(5));
-    let Some(capacity) = authority.observe_inventory_capacity(session.admitted).await else {
+    let capacity = if session.inventory_capacity.is_none() {
+        authority
+            .observe_initial_inventory_capacity(session.admitted)
+            .await
+    } else {
+        authority.observe_inventory_capacity(session.admitted).await
+    };
+    let Some(capacity) = capacity else {
         return Ok(());
     };
     if session.inventory_capacity == Some(capacity) {

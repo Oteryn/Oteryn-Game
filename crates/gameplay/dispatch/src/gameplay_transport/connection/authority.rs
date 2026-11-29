@@ -1246,6 +1246,15 @@ pub trait FreshAdmissionAuthority {
         std::future::ready(None)
     }
 
+    /// Admission's first capacity publication may wait for its observation holder.
+    fn observe_initial_inventory_capacity(
+        &self,
+        admitted: AdmittedSession,
+    ) -> impl Future<Output = Option<oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity>>
+    {
+        self.observe_inventory_capacity(admitted)
+    }
+
     /// Own current-placement PvP observation; this never observes another character's totals.
     fn observe_pvp_status(
         &self,
