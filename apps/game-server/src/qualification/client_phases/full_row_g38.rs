@@ -167,17 +167,8 @@ async fn hotbar_use(
                 SessionEvent::WorldMap(delta)
                     if delta.server_sequence > outcome.result_server_sequence =>
                 {
-                    if !placement.starts_with(&delta.value.header.bundle_digest) {
-                        return Err("step=hotbar-map;observed=wrong-bundle-digest".into());
-                    }
-                    if delta.value.cleared.contains(&position) {
-                        return Err("step=hotbar-map;observed=door-tile-cleared".into());
-                    }
-                    if let Some(cell) = delta
-                        .value
-                        .tiles
-                        .iter()
-                        .find(|cell| cell.position == position)
+                    if let Some(cell) =
+                        published_door_tile(&delta.value, placement, position, published)?
                     {
                         let mut doors = cell.items.iter().filter(|item| {
                             matches!(item.origin, MapOrigin::BaseOrdinal { ordinal: seen, .. } if seen == ordinal)
@@ -215,6 +206,25 @@ async fn hotbar_use(
         }
         client.service_liveness(Duration::from_millis(50)).await?;
     }
+}
+
+fn published_door_tile<'a>(
+    delta: &'a oteryn_protocol_oteryn::world_map::WorldMapViewDelta,
+    placement: &[u8],
+    position: ActorPosition,
+    already_published: bool,
+) -> TestResult<Option<&'a MapTile>> {
+    if !placement.starts_with(&delta.header.bundle_digest) {
+        return Err("step=hotbar-map;observed=wrong-bundle-digest".into());
+    }
+    if delta.cleared.contains(&position) {
+        return Err("step=hotbar-map;observed=door-tile-cleared".into());
+    }
+    let tile = delta.tiles.iter().find(|tile| tile.position == position);
+    if tile.is_none() && !already_published {
+        return Err("step=hotbar-map;observed=first-map-delta-lacks-door".into());
+    }
+    Ok(tile)
 }
 
 fn observe_door_frame(
@@ -446,6 +456,43 @@ mod tests {
             &mut seen,
         );
         assert_eq!(seen, None);
+    }
+
+    #[test]
+    fn first_post_use_map_delta_must_publish_the_door() {
+        use oteryn_protocol_oteryn::world_map::{MapViewHeader, WorldMapViewDelta};
+
+        let position = ActorPosition {
+            x: 10,
+            y: 20,
+            floor: 7,
+        };
+        let mut delta = WorldMapViewDelta {
+            header: MapViewHeader {
+                content_generation: [0; 32],
+                bundle_digest: [1; 32],
+                reset_epoch: 0,
+                origin: position,
+                first_visible_floor: 7,
+            },
+            tiles: vec![MapTile {
+                position: ActorPosition { x: 11, ..position },
+                items: Vec::new(),
+                more: false,
+                ground_speed: 100,
+            }],
+            cleared: Vec::new(),
+        };
+        assert!(published_door_tile(&delta, &[1; 32], position, false).is_err());
+        assert!(matches!(
+            published_door_tile(&delta, &[1; 32], position, true),
+            Ok(None)
+        ));
+        delta.tiles[0].position = position;
+        assert!(matches!(
+            published_door_tile(&delta, &[1; 32], position, false),
+            Ok(Some(_))
+        ));
     }
 
     #[test]
