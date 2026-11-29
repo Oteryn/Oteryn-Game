@@ -2,10 +2,10 @@
 //! preserve the command-result payloads consumed by the Cyclopedia character panel.
 
 use super::*;
-use oteryn_dev_client::client_runtime::raw_feature::GatedCommandResult;
 use oteryn_dev_client::client_ui::cyclopedia_character::{
-    CyclopediaCharacterPanel, Intent, request,
+    CyclopediaCharacterPanel, Intent, apply_result, panel_text, request,
 };
+use oteryn_dev_client::native_session::{Admission, Session, SessionStream};
 use oteryn_protocol_oteryn::cyclopedia_character as wire;
 
 fn evidence_token(value: &str) -> String {
@@ -22,77 +22,97 @@ fn evidence_token(value: &str) -> String {
 }
 
 async fn combat_page(
-    client: &mut oteryn_dev_client::DevClientSession,
+    session: &mut Session<impl SessionStream>,
     tab: wire::CharacterTab,
-) -> TestResult<(GatedCommandResult, wire::combat::CombatStats)> {
+    armor: i64,
+) -> TestResult<(u64, u64, CombatStats)> {
     let mut panel = CyclopediaCharacterPanel {
         selected: true,
         tab,
         ..Default::default()
     };
     let command = request(&mut panel, Intent::Tab).ok_or("C03 client request was not built")?;
-    let result = client
-        .session_mut()
-        .gated_command(command.capability, command.kind, &command.payload)
-        .await?;
+    let result = oteryn_dev_client::client_runtime::raw_feature::send(session, &command).await?;
     if result.status != CommandStatus::Accepted {
-        return Err(format!("C03 {tab:?} combat page refused: {:?}", result.status).into());
+        return Err(format!("C03 {tab:?} combat page refused: {result:?}").into());
     }
-    let stats = wire::combat::CombatStats::decode(&result.payload)
+    let stats = CombatStats::decode(&result.payload)
         .map_err(|error| format!("C03 server {tab:?} payload undecodable: {error:?}"))?;
-    if stats.tab() != tab {
-        return Err(format!("C03 server answered {:?} for {tab:?}", stats.tab()).into());
+    if stats.tab() != tab || !apply_result(&mut panel, &result) {
+        return Err(format!("C03 panel did not accept {tab:?}").into());
     }
-    Ok((result, stats))
+    check_stats(&stats, armor)?;
+    let rendered = panel_text(&panel);
+    for &key in Stat::for_tab(tab) {
+        use wire::combat::CombatStatUnit;
+        let value = match (expected(key, armor), key.unit()) {
+            (None, _) => "unavailable".to_owned(),
+            (Some(value), CombatStatUnit::PartsPerMillion) => {
+                let magnitude = value.unsigned_abs();
+                let sign = if value < 0 { "-" } else { "" };
+                format!("{sign}{}.{:04}%", magnitude / 10_000, magnitude % 10_000)
+            }
+            (Some(value), CombatStatUnit::Seconds) => format!("{value} seconds"),
+            (Some(value), _) => value.to_string(),
+        };
+        let line = format!("{key:?}: {value}");
+        if rendered.lines().filter(|actual| *actual == line).count() != 1 {
+            return Err(format!("C03 {tab:?} rendered stat absent or duplicated: {line}").into());
+        }
+    }
+    Ok((result.command_id, result.server_sequence, stats))
 }
 
-type LiveReplies = std::collections::BTreeMap<String, serde_json::Value>;
+fn digest(bytes: &[u8]) -> [u8; 32] {
+    use sha2::Digest as _;
+    sha2::Sha256::digest(bytes).into()
+}
 
-fn capture(
-    directory: &Path,
-    tab: &str,
-    reply: &GatedCommandResult,
-    live: &mut LiveReplies,
-) -> TestResult {
+fn save_capture(dir: &Path, capture: oteryn_dev_client::WireCapture) -> TestResult<[[u8; 32]; 2]> {
     use std::io::Write as _;
-    let session = directory
-        .file_name()
-        .and_then(|name| name.to_str())
-        .ok_or("C03 capture session")?;
-    let value = serde_json::json!({
-        "session": session,
-        "command_id": reply.command_id,
-        "status": reply.status as u8,
-        "server_sequence": reply.server_sequence,
-        "payload": reply.payload,
-    });
-    std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(directory.join(format!("{tab}.json")))?
-        .write_all(&serde_json::to_vec(&value)?)?;
-    if live.insert(tab.to_owned(), value).is_some() {
-        return Err("C03 duplicate live reply".into());
+    let (server, commands) = capture.finish()?;
+    let mut hashes = [[0; 32]; 2];
+    for (index, (name, bytes)) in [("server.wire", server), ("commands.wire", commands)]
+        .into_iter()
+        .enumerate()
+    {
+        if bytes.is_empty() {
+            return Err(format!("C03 capture {name} is empty").into());
+        }
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(dir.join(name))?
+            .write_all(&bytes)?;
+        hashes[index] = digest(&bytes);
     }
-    Ok(())
+    Ok(hashes)
 }
 
-async fn named_replay(directory: &Path, live: LiveReplies) -> TestResult {
-    let executable =
-        std::env::var_os("OTERYN_C03_REPLAY_BIN").ok_or("C03 named replay binary absent")?;
+const REPLAY_TEST: &str = concat!(module_path!(), "::c03_replays_live_session_and_drag");
+
+async fn named_replay(
+    directory: &Path,
+    character: [u8; 16],
+    sessions: [String; 2],
+    hashes: [[[u8; 32]; 2]; 2],
+) -> TestResult {
+    let executable = std::env::current_exe()?;
     let replay_dir = directory.to_owned();
-    let live_replies = serde_json::to_string(&live)?;
+    let witness = serde_json::to_string(&(character, sessions, hashes))?;
     let output = tokio::task::spawn_blocking(move || {
         std::process::Command::new("timeout")
             .args(["--kill-after=1s", "15s"])
             .arg(executable)
             .env("OTERYN_C03_REPLAY_DIR", replay_dir)
-            .env("OTERYN_C03_LIVE_REPLIES", live_replies)
+            .env("OTERYN_C03_CAPTURE_WITNESS", witness)
             .args([
                 "--exact",
                 "--ignored",
                 "--nocapture",
-                "cyclopedia_character::e2e_c03::e2e_c03_replays_combat_pages_with_server_observed_numbers",
+                REPLAY_TEST
+                    .strip_prefix(concat!(env!("CARGO_CRATE_NAME"), "::"))
+                    .unwrap_or(REPLAY_TEST),
             ])
             .output()
     })
@@ -243,36 +263,180 @@ fn check_stats(stats: &CombatStats, armor: i64) -> TestResult {
     Ok(())
 }
 
-async fn record_pages(
-    client: &mut oteryn_dev_client::DevClientSession,
-    directory: &Path,
-    phase: &str,
+async fn read_pages(
+    session: &mut Session<impl SessionStream>,
     armor: i64,
     after_sequence: u64,
-    live: &mut LiveReplies,
 ) -> TestResult<(CombatStats, CombatStats)> {
-    let (offence, off) = combat_page(client, wire::CharacterTab::Offence).await?;
-    let (defence, def) = combat_page(client, wire::CharacterTab::Defence).await?;
-    check_stats(&off, armor)?;
-    check_stats(&def, armor)?;
-    if offence.server_sequence <= after_sequence
-        || defence.server_sequence <= offence.server_sequence
-        || defence.command_id <= offence.command_id
+    let (off_id, off_sequence, off) =
+        combat_page(session, wire::CharacterTab::Offence, armor).await?;
+    let (def_id, def_sequence, def) =
+        combat_page(session, wire::CharacterTab::Defence, armor).await?;
+    if off_sequence <= after_sequence
+        || def_sequence <= off_sequence
+        || def_id <= off_id
         || def.observed_at_unix_ms < off.observed_at_unix_ms
         || def.character_revision != off.character_revision
         || def.equipment_revision != off.equipment_revision
     {
-        return Err(
-            format!("C03 {phase} inconsistent page revisions, timestamps or frame order").into(),
-        );
+        return Err("C03 inconsistent page revisions, timestamps or frame order".into());
     }
-    capture(directory, &format!("{phase}-offence"), &offence, live)?;
-    capture(directory, &format!("{phase}-defence"), &defence, live)?;
-    evidence(&format!(
-        "C03_CLIENT_STATS phase={phase} armor={armor} equipment_revision={} observed_ms={}",
-        def.equipment_revision, def.observed_at_unix_ms
-    ));
     Ok((off, def))
+}
+
+async fn drag_jacket(
+    session: &mut Session<impl SessionStream>,
+    chest: items::ItemEntry,
+) -> TestResult {
+    use oteryn_dev_client::client_ui::{equipment, inventory::movement::Movement};
+    let slots = equipment::rows(
+        session.inventory(),
+        session
+            .selected_capabilities()
+            .contains(&items::CAPABILITY_ITEM_EQUIP_DROP_V1),
+    );
+    let drag = slots
+        .iter()
+        .find(|slot| {
+            slot.destination == items::ItemMoveDestination::Equipment(items::EquipmentSlot::Armor)
+        })
+        .filter(|slot| slot.item == Some(chest))
+        .and_then(|slot| slot.drag_item())
+        .ok_or("C03 armor slot did not expose the jacket drag handle")?;
+    let backpack = slots
+        .iter()
+        .find(|slot| slot.available && slot.destination == items::ItemMoveDestination::MainBackpack)
+        .ok_or("C03 backpack drop destination absent")?;
+    let mut movement = Movement::default();
+    if !movement.begin(drag) {
+        return Err("C03 jacket drag refused".into());
+    }
+    let request = movement
+        .drop_on(
+            Some(backpack.destination),
+            session
+                .selected_capabilities()
+                .contains(&items::CAPABILITY_ITEM_STACK_COUNT_V1),
+        )
+        .ok_or("C03 jacket drop produced no command")?;
+    let moved = oteryn_dev_client::client_runtime::inventory::send(session, request)
+        .await?
+        .ok_or("C03 shipped movement adapter refused the drop")?;
+    if moved.outcome != items::ItemMoveOutcome::Moved {
+        return Err(format!("C03 first unequip refused: {moved:?}").into());
+    }
+    Ok(())
+}
+
+fn worn_jacket(session: &Session<impl SessionStream>) -> TestResult<items::ItemEntry> {
+    session
+        .inventory()
+        .and_then(|inventory| {
+            inventory
+                .equipment
+                .iter()
+                .find(|entry| entry.slot == items::EquipmentSlot::Armor)
+        })
+        .map(|entry| entry.item)
+        .ok_or_else(|| "C03 starter armour absent".into())
+}
+
+#[tokio::test]
+#[ignore = "requires both fresh C03 wire captures"]
+async fn c03_replays_live_session_and_drag() -> TestResult {
+    let root = std::path::PathBuf::from(required("OTERYN_C03_REPLAY_DIR")?);
+    let (character, sessions, hashes): ([u8; 16], [String; 2], [[[u8; 32]; 2]; 2]) =
+        serde_json::from_str(&required("OTERYN_C03_CAPTURE_WITNESS")?)?;
+    if sessions[0] == sessions[1]
+        || root.file_name().and_then(|name| name.to_str()) != Some(&sessions[0])
+    {
+        return Err("C03 replay session witness invalid".into());
+    }
+    let mut previous = None;
+    for (phase, session_name) in sessions.iter().enumerate() {
+        let directory = if phase == 0 {
+            root.clone()
+        } else {
+            root.join(session_name)
+        };
+        let server = std::fs::read(directory.join("server.wire"))?;
+        let commands = std::fs::read(directory.join("commands.wire"))?;
+        if [digest(&server), digest(&commands)] != hashes[phase] {
+            return Err("C03 capture differs from this run's wire witness".into());
+        }
+        let admission = Admission {
+            schema_revision: 1,
+            character_id: crate::foundation::CharacterId::decode(&character)?,
+            appearance_items: None,
+            admission_material: b"offline replay bootstrap",
+            client_build_id: "oteryn-dev-client/world-qualification",
+            supported_capabilities: oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES,
+            deadline: Duration::from_secs(5),
+        };
+        let stats = harness_support::replay_production_path(
+            &server,
+            &commands,
+            admission,
+            async |session| {
+                let actual = format!(
+                    "c03-{}",
+                    session
+                        .join_snapshot()
+                        .game_session_id
+                        .as_bytes()
+                        .iter()
+                        .map(|byte| format!("{byte:02x}"))
+                        .collect::<String>()
+                );
+                if &actual != session_name {
+                    return Err("C03 wire capture has the wrong session identity".into());
+                }
+                if phase == 1 {
+                    return Ok(read_pages(session, 3, 0).await?.0);
+                }
+                let (_, before) = read_pages(session, 4, 0).await?;
+                let jacket = worn_jacket(session)?;
+                drag_jacket(session, jacket).await?;
+                let sequence = session.last_server_sequence();
+                let (off, after) = read_pages(session, 3, sequence).await?;
+                validate_transition(&before, &off, 1)?;
+                let inventory = session
+                    .inventory()
+                    .ok_or("C03 replay inventory missing after move")?;
+                check_original_jacket(&inventory.entries, jacket)?;
+                let mut panel = oteryn_dev_client::client_ui::inventory::InventoryPanel::default();
+                panel.apply(Some(inventory.clone()));
+                if !panel.select(jacket.handle) || panel.selected_item() != Some(jacket) {
+                    return Err(
+                        "C03 rendered backpack lost the original jacket appearance or handle"
+                            .into(),
+                    );
+                }
+                let expected_label = format!(
+                    "Selected: {} ×{} (handle {}, subtype {})",
+                    jacket.item_definition_ref, jacket.count, jacket.handle, jacket.sub_type
+                );
+                if panel.text() != expected_label {
+                    return Err("C03 backpack label differs for the moved jacket".into());
+                }
+                if inventory
+                    .equipment
+                    .iter()
+                    .any(|entry| entry.slot == items::EquipmentSlot::Armor)
+                {
+                    return Err("C03 replay armor slot remains occupied after move".into());
+                }
+                Ok(after)
+            },
+        )
+        .await?;
+        if let Some(before) = previous {
+            validate_transition(&before, &stats, 0)?;
+        }
+        previous = Some(stats);
+    }
+    println!("C03_LIVE_REPLAY {}", sessions[0]);
+    Ok(())
 }
 
 fn no_collateral(
@@ -353,9 +517,9 @@ fn c03_rejects_an_identical_jacket_with_a_different_handle() -> TestResult {
     Ok(())
 }
 
-type StoredItem = (String, Option<i16>, Option<String>, String, i64);
+pub(super) type StoredItem = (String, Option<i16>, Option<String>, String, i64);
 
-async fn stored_custody(clients: &SeamClients<'_>) -> TestResult<Vec<StoredItem>> {
+pub(super) async fn stored_custody(clients: &SeamClients<'_>) -> TestResult<Vec<StoredItem>> {
     use sqlx::Connection as _;
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     Ok(sqlx::query_as(
@@ -379,14 +543,15 @@ async fn stored_custody(clients: &SeamClients<'_>) -> TestResult<Vec<StoredItem>
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
-    use oteryn_dev_client::client_runtime::inventory::MoveRequest;
     let parent =
         std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("C03 live capture directory absent")?;
     let index = provisioning::item_index()?;
     let mut expected = starter_inventory::newhaven_loadout("sorcerer", |id| {
         provisioning::item_reference(&index, id)
     })?;
-    let mut client = connect_world(clients, 0xc3).await?;
+    let first_capture = oteryn_dev_client::WireCapture::default();
+    let mut client =
+        connect_character_observed(clients, 0xc3, 1, Some(first_capture.clone())).await?;
     let session = client.join_snapshot().game_session_id;
     let session_hex: String = session
         .as_bytes()
@@ -443,35 +608,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     jacket.1 = None;
     jacket.2 = Some(backpack);
-    let mut live = LiveReplies::new();
-    let (_, before) = record_pages(&mut client, &directory, "before", 4, 0, &mut live).await?;
+    let (_, before) = read_pages(client.session_mut(), 4, 0).await?;
     no_collateral(&mut client, None)?;
-    let moved = client
-        .session_mut()
-        .move_item_counted(MoveRequest {
-            source: chest.handle,
-            destination: items::ItemMoveDestination::MainBackpack,
-            count: None,
-        })
-        .await?;
-    if moved.outcome != items::ItemMoveOutcome::Moved {
-        return Err(format!("C03 first unequip refused: {moved:?}").into());
-    }
+    drag_jacket(client.session_mut(), chest).await?;
     let move_sequence = client.session_mut().last_server_sequence();
     expected
         .equipment
         .retain(|entry| entry.0 != items::EquipmentSlot::Armor);
     expected.entries.push((chest.item_definition_ref, 1));
 
-    let (off, after) = record_pages(
-        &mut client,
-        &directory,
-        "after",
-        3,
-        move_sequence,
-        &mut live,
-    )
-    .await?;
+    let (off, after) = read_pages(client.session_mut(), 3, move_sequence).await?;
     validate_transition(&before, &off, 1)?;
     no_collateral(&mut client, Some(move_sequence))?;
     let inventory = client.inventory().ok_or("C03 post-move inventory absent")?;
@@ -486,10 +632,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("C03 move changed unrelated same-session custody".into());
     }
+    let first_hashes = save_capture(&directory, first_capture)?;
     release(&mut client, clients.url).await?;
     drop(client);
 
-    let mut fresh = connect_world(clients, 0xc4).await?;
+    let relog_capture = oteryn_dev_client::WireCapture::default();
+    let mut fresh =
+        connect_character_observed(clients, 0xc4, 1, Some(relog_capture.clone())).await?;
     let fresh_session = fresh.join_snapshot().game_session_id;
     if fresh_session == session {
         return Err("C03 relog reused the original session".into());
@@ -505,15 +654,24 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         fresh.inventory().ok_or("C03 relog inventory absent")?,
         &expected,
     )?;
-    let (relog, _) = record_pages(&mut fresh, &fresh_directory, "relog", 3, 0, &mut live).await?;
+    let (relog, _) = read_pages(fresh.session_mut(), 3, 0).await?;
     validate_transition(&after, &relog, 0)?;
     if stored_custody(clients).await? != expected_custody {
         return Err("C03 relog PostgreSQL custody differs from the original jacket move".into());
     }
+    let relog_hashes = save_capture(&fresh_directory, relog_capture)?;
     release(&mut fresh, clients.url).await?;
-    verdict::indexed_timeout(Duration::from_secs(20), named_replay(&directory, live))
-        .await
-        .map_err(|_| "C03 named replay timed out")??;
+    verdict::indexed_timeout(
+        Duration::from_secs(20),
+        named_replay(
+            &directory,
+            clients.characters[1],
+            [format!("c03-{session_hex}"), format!("c03-{fresh_hex}")],
+            [first_hashes, relog_hashes],
+        ),
+    )
+    .await
+    .map_err(|_| "C03 named replay timed out")??;
     Ok(())
 }
 

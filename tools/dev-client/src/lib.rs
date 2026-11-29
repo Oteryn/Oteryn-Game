@@ -17,6 +17,9 @@
 //! allows, and it is kept out of both production closures (`oteryn-client`, `oteryn-game-server`)
 //! by `workspace-boundaries.toml`.
 
+mod wire_capture;
+pub use wire_capture::{ObservedStream, WireCapture};
+
 use oteryn_protocol_oteryn::actor_spell::{ActorVitals, SpellTarget};
 use oteryn_protocol_oteryn::world_object::{self, WorldObjectOverlayEntry};
 use oteryn_protocol_oteryn::world_spatial::{self, StepDirection, WorldSpatialObservation};
@@ -235,6 +238,14 @@ pub async fn connect_and_join(request: JoinRequest<'_>) -> Result<JoinSnapshot, 
 /// `connect_and_join`'s full join, but keeps the admitted connection: see
 /// `oteryn_session::Session` for the sequence, revision and liveness discipline it carries.
 pub async fn connect_session(request: JoinRequest<'_>) -> Result<DevClientSession, DevClientError> {
+    connect_observed_session(request, None).await
+}
+
+/// Admit with optional qualification recording. The signed bootstrap is never recorded.
+pub async fn connect_observed_session(
+    request: JoinRequest<'_>,
+    capture: Option<WireCapture>,
+) -> Result<DevClientSession, DevClientError> {
     let started = Instant::now();
     let stream = oteryn_session_tcp::connect(TcpConnect {
         address: request.address,
@@ -245,7 +256,7 @@ pub async fn connect_session(request: JoinRequest<'_>) -> Result<DevClientSessio
     .await
     .map_err(|error| contextualize_transport(error, started))?;
     let session = Session::admit(
-        stream,
+        ObservedStream { stream, capture: capture.clone() },
         Admission {
             appearance_items: None,
             schema_revision: request.schema_revision,
@@ -261,6 +272,11 @@ pub async fn connect_session(request: JoinRequest<'_>) -> Result<DevClientSessio
         let last_frame = join_last_frame(&error);
         contextualize_session(error, "join_snapshot", started, last_frame)
     })?;
+    if let Some(capture) = capture {
+        capture.admitted().map_err(|error| {
+            contextualize_session(SessionError::Io(error), "wire_capture", started, "unknown")
+        })?;
+    }
     Ok(DevClientSession { session, started })
 }
 
@@ -274,7 +290,7 @@ pub async fn resume_session(
     let stream = oteryn_session_tcp::connect(transport)
         .await
         .map_err(|error| contextualize_transport(error, started))?;
-    let session = Session::resume(stream, previous, recovery)
+    let session = Session::resume(ObservedStream { stream, capture: None }, previous, recovery)
         .await
         .map_err(|error| contextualize_session(error, "resume", started, "unknown"))?;
     Ok(DevClientSession { session, started })
@@ -287,7 +303,7 @@ pub use oteryn_session_tcp::TcpConnect as RecoveryTransport;
 /// dev client's error type. Dropping it closes the connection.
 #[derive(Debug)]
 pub struct DevClientSession {
-    session: Session<TcpTlsStream>,
+    session: Session<ObservedStream>,
     started: Instant,
 }
 
@@ -319,7 +335,7 @@ impl DevClientSession {
 
     /// The session used by the native feature adapters. Qualification code deliberately uses
     /// this instead of manufacturing command frames or decoding replies itself.
-    pub fn session_mut(&mut self) -> &mut Session<TcpTlsStream> {
+    pub fn session_mut(&mut self) -> &mut Session<ObservedStream> {
         &mut self.session
     }
 

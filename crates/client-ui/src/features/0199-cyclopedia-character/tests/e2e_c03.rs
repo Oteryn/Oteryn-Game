@@ -3,7 +3,7 @@
 //! The owning client seam is
 //! `crates/client-ui/src/features/0199-cyclopedia-character/protocol.rs`:
 //! `request` builds command 388 and `apply_result` consumes its raw result payload into the
-//! panel text. The replay derives expected numbers from the captured server payload.
+//! panel text. The live replay runs in the Node Boot qualification test binary.
 
 use super::{CyclopediaCharacterPanel, Intent, apply_result, panel_text, request};
 use oteryn_client_runtime::{
@@ -103,130 +103,6 @@ fn apply(payload: Vec<u8>, tab: CharacterTab) -> Result<CyclopediaCharacterPanel
         return Err("combat result");
     }
     Ok(panel)
-}
-
-fn check_live_reply(saved: &serde_json::Value, live: Option<&serde_json::Value>) -> TestResult {
-    if live != Some(saved) {
-        return Err("C03 capture does not match the witnessed live reply".into());
-    }
-    Ok(())
-}
-
-#[test]
-fn c03_rejects_a_pre_logout_pair_copied_into_the_relog_capture() -> TestResult {
-    for sequence in [10, 11] {
-        let relog = serde_json::json!({"command_id": 1, "server_sequence": 2, "payload": [1, 2]});
-        let stale =
-            serde_json::json!({"command_id": 4, "server_sequence": sequence, "payload": [1, 2]});
-        check_live_reply(&relog, Some(&relog))?;
-        assert!(check_live_reply(&stale, Some(&relog)).is_err());
-        assert!(check_live_reply(&relog, None).is_err());
-    }
-    Ok(())
-}
-
-#[test]
-#[ignore = "requires fresh C03 live captures"]
-fn e2e_c03_replays_combat_pages_with_server_observed_numbers() -> TestResult {
-    let directory =
-        std::env::var_os("OTERYN_C03_REPLAY_DIR").ok_or("C03 live capture directory absent")?;
-    let directory = std::path::Path::new(&directory);
-    let session = directory
-        .file_name()
-        .and_then(|name| name.to_str())
-        .and_then(|name| name.strip_prefix("c03-"))
-        .ok_or("C03 capture directory must identify the live session")?;
-    assert!(session.len() == 32 && session.bytes().all(|byte| byte.is_ascii_hexdigit()));
-    let live: std::collections::BTreeMap<String, serde_json::Value> =
-        serde_json::from_str(&std::env::var("OTERYN_C03_LIVE_REPLIES")?)?;
-    assert_eq!(live.len(), 6);
-    let load = |directory: &std::path::Path, name: &str| -> TestResult<GatedCommandResult> {
-        let value: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(directory.join(name))?)?;
-        check_live_reply(
-            &value,
-            live.get(name.strip_suffix(".json").ok_or("C03 reply filename")?),
-        )?;
-        assert_eq!(
-            value["session"].as_str(),
-            directory.file_name().and_then(|name| name.to_str())
-        );
-        assert_eq!(
-            value["status"].as_u64(),
-            Some(CommandStatus::Accepted as u64)
-        );
-        Ok(GatedCommandResult {
-            command_id: value["command_id"].as_u64().ok_or("command id")?,
-            server_sequence: value["server_sequence"].as_u64().ok_or("server sequence")?,
-            status: CommandStatus::Accepted,
-            payload: serde_json::from_value(value["payload"].clone())?,
-        })
-    };
-    let mut relogs = std::fs::read_dir(directory)?
-        .filter_map(|entry| match entry {
-            Ok(entry) if entry.path().is_dir() => Some(Ok(entry.path())),
-            Ok(_) => None,
-            Err(error) => Some(Err(error)),
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    assert_eq!(relogs.len(), 1);
-    let relog = relogs.pop().ok_or("C03 relog capture absent")?;
-    let relog_id = relog
-        .file_name()
-        .and_then(|name| name.to_str())
-        .and_then(|name| name.strip_prefix("c03-"))
-        .ok_or("C03 relog identity absent")?;
-    assert!(relog_id.len() == 32 && relog_id.bytes().all(|byte| byte.is_ascii_hexdigit()));
-    assert_ne!(session, relog_id);
-    let mut previous = None;
-    for (root, phase) in [
-        (directory, "before"),
-        (directory, "after"),
-        (relog.as_path(), "relog"),
-    ] {
-        let offence = load(root, &format!("{phase}-offence.json"))?;
-        let defence = load(root, &format!("{phase}-defence.json"))?;
-        assert!(offence.command_id > 0 && defence.command_id > offence.command_id);
-        assert!(offence.server_sequence > 0 && defence.server_sequence > offence.server_sequence);
-        if let Some((command, sequence)) = previous
-            && phase == "after"
-        {
-            assert!(offence.command_id > command && offence.server_sequence > sequence);
-        }
-        previous = Some((defence.command_id, defence.server_sequence));
-        for (tab, reply) in [
-            (CharacterTab::Offence, offence),
-            (CharacterTab::Defence, defence),
-        ] {
-            let stats =
-                CombatStats::decode(&reply.payload).map_err(|_| "invalid live combat stats")?;
-            assert_eq!(stats.tab(), tab);
-            let mut expected = format!(
-                "observed={} character={} equipment={}\n",
-                stats.observed_at_unix_ms, stats.character_revision, stats.equipment_revision,
-            );
-            for key in CombatStat::for_tab(tab) {
-                use std::fmt::Write as _;
-                let value = stats
-                    .get(*key)
-                    .map_or_else(|| "unavailable".to_owned(), |v| v.to_string());
-                writeln!(expected, "{key:?}={value}")?;
-            }
-            let mut panel = CyclopediaCharacterPanel {
-                selected: true,
-                tab,
-                ..Default::default()
-            };
-            request(&mut panel, Intent::Tab).ok_or("combat request")?;
-            assert!(apply_result(&mut panel, &reply));
-            assert_eq!(
-                panel_text(&panel),
-                expected_text(tab, &expected.lines().collect::<Vec<_>>())?
-            );
-        }
-    }
-    println!("C03_LIVE_REPLAY c03-{session}");
-    Ok(())
 }
 
 #[test]

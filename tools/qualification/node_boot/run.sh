@@ -1679,30 +1679,10 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     local row_batch
     row_batch="$(node_boot_row_selection batch)"
     if [[ "${NODE_BOOT_D150_LEGACY:-0}" == 0 && "$(node_boot_row_selection c03)" == *C03.client* ]]; then
-      local capture_dir replay_bin
+      local capture_dir
       capture_dir="$(mktemp -d "${RUNNER_TEMP:-/tmp}/c03-captures.XXXXXX")" || return 1
       printf 'C03 live captures are in %s\n' "$capture_dir"
-      cargo +1.100.0 test --locked -p oteryn-client-ui --lib --no-run --message-format=json \
-        > "$capture_dir/build.json" || return 1
-      replay_bin="$(python3 - "$capture_dir/build.json" <<'PY_C03_REPLAY'
-import json
-import sys
-
-with open(sys.argv[1]) as artifacts:
-    matches = [
-        entry["executable"]
-        for line in artifacts
-        if (entry := json.loads(line)).get("reason") == "compiler-artifact"
-        and entry["target"]["name"] == "oteryn_client_ui"
-        and entry["profile"]["test"]
-        and entry.get("executable")
-    ]
-if len(matches) != 1:
-    sys.exit("expected exactly one C03 replay executable")
-print(matches[0])
-PY_C03_REPLAY
-      )" || return 1
-      test_env+=("E2E_ALL_CAPTURE_DIR=$capture_dir" "OTERYN_C03_REPLAY_BIN=$replay_bin")
+      test_env+=("E2E_ALL_CAPTURE_DIR=$capture_dir")
     fi
     test_env+=("OTERYN_E2E_ROW_BATCH=$row_batch" "NODE_BOOT_G17_ACCOUNT=$G17_ACCOUNT" "NODE_BOOT_G01_ACCOUNT=$G01_ACCOUNT")
     test_env+=("NODE_BOOT_PACKET_ACCOUNT_ID=$PACKET_ACCOUNT_ID" "NODE_BOOT_PACKET_SECOND_ACCOUNT_ID=$SECOND_PACKET_ACCOUNT_ID" "NODE_BOOT_LIGHT_ACCOUNT_ID=$LIGHT_ACCOUNT_ID")

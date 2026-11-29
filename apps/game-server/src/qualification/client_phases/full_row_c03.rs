@@ -6,10 +6,10 @@
 //! Confirm fresh admission, then observe the following steps.
 //! 1. `tabs`: request the native Offence and Defence tabs; require revisioned projections.
 //! 2. `baseline`: attack a live compiled-world monster; require attributed player hits, monster
-//!    hits on the player, and an idle vitals regeneration rate to compare against.
+//!    hits on the player with exact entity attribution.
 //! 3. `critical`: a hit the server marks as critical while the critical projection is positive;
 //!    the attributed frames carry no such mark yet, so the step fails naming it.
-//! 4. `leech`: attacker health and mana rise beyond the idle regeneration while hitting.
+//! 4. `leech`: independently attributed life and mana grants on the attack decision.
 //! 5. `reflect`: a monster hits the player and the same decision damages that monster without a
 //!    player hit.
 //! 6. `cleave`: a second adjacent monster takes player damage after one target command.
@@ -24,7 +24,7 @@ use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
 use oteryn_protocol_oteryn::cyclopedia_character::{CharacterTab, combat};
 use oteryn_protocol_oteryn::item_view as items;
 use oteryn_protocol_oteryn::presentation::{PresentationEventKind, PresentationValueKind};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use combat::CombatStat as Stat;
 
@@ -177,7 +177,7 @@ impl Stats {
 
     /// The equipment-sourced offence projections that a clean baseline requires to be zero.
     fn offence_sources(&self) -> i64 {
-        [Stat::CriticalChance, Stat::LifeLeech, Stat::ManaLeech, Stat::Onslaught, Stat::Cleave].iter().map(|k| self.off(*k)).sum::<i64>()
+        [Stat::CriticalChanceEquipment, Stat::CriticalChanceImbuement, Stat::LifeLeech, Stat::ManaLeech, Stat::Onslaught, Stat::Cleave].iter().map(|k| self.off(*k)).sum::<i64>()
             + self.perfect_shots().len() as i64
             + self.def(Stat::PhysicalReflection)
     }
@@ -192,37 +192,25 @@ impl Stats {
     }
 }
 
+type ItemView = (u32, u32, u32, u16);
+
 #[derive(PartialEq, Eq)]
 struct Custody {
-    main_backpack: (u32, u32, u32),
-    items: BTreeMap<(Option<items::EquipmentSlot>, u32, u32), u64>,
+    main_backpack: ItemView,
+    equipment: Vec<(items::EquipmentSlot, ItemView)>,
+    backpack_entries: Vec<ItemView>,
 }
 
 fn custody(client: &DevClientSession) -> TestResult<Custody> {
-    let inventory = client
-        .inventory()
-        .ok_or("C03 inventory projection absent")?;
-    let pack = inventory
-        .main_backpack
-        .ok_or("C03 main backpack projection absent")?;
-    let mut items = BTreeMap::new();
-    for (slot, item) in inventory
-        .equipment
-        .iter()
-        .map(|equipped| (Some(equipped.slot), &equipped.item))
-        .chain(inventory.entries.iter().map(|item| (None, item)))
-    {
-        *items
-            .entry((slot, item.item_definition_ref.get(), item.sub_type))
-            .or_default() += u64::from(item.count.get());
-    }
+    let inventory = client.inventory().ok_or("C03 inventory projection absent")?;
+    let pack = inventory.main_backpack.ok_or("C03 main backpack projection absent")?;
+    let view = |item: items::ItemEntry| {
+        (item.item_definition_ref.get(), item.count.get(), item.sub_type, item.appearance_id)
+    };
     Ok(Custody {
-        main_backpack: (
-            pack.item_definition_ref.get(),
-            pack.count.get(),
-            pack.sub_type,
-        ),
-        items,
+        main_backpack: view(pack),
+        equipment: inventory.equipment.iter().map(|entry| (entry.slot, view(entry.item))).collect(),
+        backpack_entries: inventory.entries.iter().copied().map(view).collect(),
     })
 }
 
@@ -401,9 +389,6 @@ type Seen = (u32, EntityRef, Option<EntityRef>, u64);
 #[derive(Default)]
 struct Fight {
     seen: Vec<Seen>,
-    health_up: u64,
-    mana_up: u64,
-    seconds: f64,
     flank: Option<EntityRef>,
 }
 
@@ -425,22 +410,6 @@ fn collect(event: &SessionEvent, out: &mut Vec<Seen>) {
     }
 }
 
-/// Idle regeneration: no attack, vitals polled for the window; returns (health/s, mana/s).
-async fn idle_rate(client: &mut DevClientSession, seconds: u64) -> TestResult<(f64, f64)> {
-    let first = *client.actor_vitals().ok_or("vitals-absent")?;
-    let (mut hp, mut mp, mut last) = (0_u64, 0_u64, first);
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(seconds);
-    while tokio::time::Instant::now() < deadline {
-        client.service_liveness(Duration::from_millis(100)).await?;
-        client.take_events();
-        let now = *client.actor_vitals().ok_or("vitals-absent")?;
-        hp += u64::from(now.health.saturating_sub(last.health));
-        mp += u64::from(now.mana.saturating_sub(last.mana));
-        last = now;
-    }
-    Ok((hp as f64 / seconds as f64, mp as f64 / seconds as f64))
-}
-
 async fn fight(client: &mut DevClientSession, target: EntityRef, seconds: u64, hits_wanted: usize) -> TestResult<Fight> {
     let me = own(client)?;
     client.take_events();
@@ -450,13 +419,8 @@ async fn fight(client: &mut DevClientSession, target: EntityRef, seconds: u64, h
     }
     let mut log = Fight { flank: monsters_near(client, 1).into_iter().find(|m| *m != target), ..Fight::default() };
     let began = tokio::time::Instant::now();
-    let mut last = *client.actor_vitals().ok_or("vitals-absent")?;
     while began.elapsed() < Duration::from_secs(seconds) && log.own_hits(me).len() < hits_wanted {
         client.service_liveness(Duration::from_millis(50)).await?;
-        let now = *client.actor_vitals().ok_or("vitals-absent")?;
-        log.health_up += u64::from(now.health.saturating_sub(last.health));
-        log.mana_up += u64::from(now.mana.saturating_sub(last.mana));
-        last = now;
         for event in client.take_events() {
             collect(&event, &mut log.seen);
         }
@@ -470,7 +434,6 @@ async fn fight(client: &mut DevClientSession, target: EntityRef, seconds: u64, h
             break;
         }
     }
-    log.seconds = began.elapsed().as_secs_f64();
     let stop = client.session_mut().attack_target(None).await?;
     if stop.disposition != AttackIntentDisposition::Ok {
         return Err(format!("attack-stop-reply:{stop:?}").into());
@@ -589,11 +552,19 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let me = own(&client)?;
 
     let with = Stats::read(&mut client).await?;
+    // TibiaWiki Critical Hit, 2025-07-24 revision: intrinsic 5% chance and 10% extra damage.
+    // https://tibia.fandom.com/wiki/Critical_Hit
+    for (stat, expected) in [(Stat::CriticalChanceBase, 50_000), (Stat::CriticalDamageBase, 100_000)] {
+        let actual = with.offence.get(stat);
+        if actual != Some(expected) {
+            return Err(format!("C03 intrinsic Offence {stat:?}: expected {expected}, observed {actual:?}").into());
+        }
+        evidence(&format!("C03_GLOBAL_OFFENCE stat={stat:?} ppm={expected} server_ms={}", with.offence.observed_at_unix_ms));
+    }
     row.pass("tabs", (with.offence.character_revision, with.offence.equipment_revision, with.defence.equipment_revision));
 
     // Clean baseline: the same fight with every strippable source out of the equipment.
     let (stripped, clean) = if with.offence_sources() > 0 { strip(&mut client).await? } else { (Vec::new(), true) };
-    let (idle_hp, idle_mp) = idle_rate(&mut client, 8).await?;
     let mut base_hits = Vec::new();
     let mut base_taken = 0;
     for _ in 0..3 {
@@ -617,7 +588,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         return Err("re-equipping the stripped items did not restore the projections".into());
     }
     if base_hits.len() >= 6 && base_taken > 0 {
-        row.pass("baseline", (&base_hits, base_taken, idle_hp, idle_mp, clean));
+        row.pass("baseline", (&base_hits, base_taken, clean));
     } else {
         row.fail("baseline", format!("attributed-player-hits={};monster-hits-on-player={base_taken};needed>=6-and>=1", base_hits.len()));
     }
@@ -639,34 +610,11 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         row.fail("critical", format!("{UNMARKED};clean-max={base_max};hunt-max={:?}", hits.iter().max()));
     }
 
-    // leech: attacker vitals must rise beyond idle regeneration, with the expected leech non-zero.
+    // Vitals alone cannot bind healing or mana to this exact attack decision.
     let (life, mana) = (with.off(Stat::LifeLeech), with.off(Stat::ManaLeech));
-    let dealt: u64 = hits.iter().sum();
-    let vitals = *client.actor_vitals().ok_or("vitals-absent")?;
-    if life <= 0 || mana <= 0 {
-        row.fail(
-            "leech",
-            format!("needed=both-leech-sources;life={life};mana={mana}"),
-        );
-    } else {
-        let life_ok = life > 0
-            && dealt.saturating_mul(life as u64) / 1_000_000 >= 1
-            && hunt.health_up as f64 > idle_hp * hunt.seconds;
-        let mana_ok = mana > 0
-            && dealt.saturating_mul(mana as u64) / 1_000_000 >= 1
-            && hunt.mana_up as f64 > idle_mp * hunt.seconds;
-        if life_ok && mana_ok {
-            row.pass(
-                "leech",
-                (life, mana, hunt.health_up, hunt.mana_up, idle_hp, idle_mp),
-            );
-        } else {
-            row.fail("leech", format!(
-                "life-projection={life} health-up={} idle={:.2}/s;mana-projection={mana} mana-up={} idle={:.2}/s;dealt={dealt};vitals={vitals:?}",
-                hunt.health_up, idle_hp, hunt.mana_up, idle_mp
-            ));
-        }
-    }
+    row.fail("leech", format!(
+        "needed=exact-attributed-life-and-mana-leech-grants;life-projection={life};mana-projection={mana}"
+    ));
 
     // reflect: a monster hits the player and the same decision damages that monster, not by the player.
     let reflection = with.def(Stat::PhysicalReflection);
@@ -727,11 +675,12 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let before_vitals = *client.actor_vitals().ok_or("vitals-absent")?;
     let before_combat = client.session_mut().combat_state().copied()
         .ok_or("combat-state-absent-before-self-target")?;
-    let before_inventory = custody(&client)?;
+    let before_inventory = client.inventory().ok_or("inventory before refusal")?.clone();
+    let stored = super::client_row_c03::stored_custody(clients).await?;
     let refusal = client.session_mut().attack_target(Some(&me)).await?;
     let refusal_inert = client.actor_vitals() == Some(&before_vitals)
         && client.session_mut().combat_state() == Some(&before_combat)
-        && custody(&client)? == before_inventory;
+        && client.inventory() == Some(&before_inventory);
     client.service_liveness(Duration::from_millis(300)).await?;
     let self_damage: Vec<_> = client
         .take_events()
@@ -743,6 +692,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         .into_iter()
         .filter(|s| s.1 == me && s.2 == Some(me))
         .collect();
+    let refusal_inert = refusal_inert && client.inventory() == Some(&before_inventory);
     let inventory = custody(&client)?;
     logout(&mut client, clients.url).await?;
     drop(client);
@@ -750,6 +700,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let after = Stats::read(&mut fresh).await?;
     let durable = fresh.join_snapshot().game_session_id != first_session
         && custody(&fresh)? == inventory
+        && super::client_row_c03::stored_custody(clients).await? == stored
         && after.same(&after_restore)
         && after.offence.equipment_revision == after_restore.offence.equipment_revision
         && after.defence.equipment_revision == after_restore.defence.equipment_revision;

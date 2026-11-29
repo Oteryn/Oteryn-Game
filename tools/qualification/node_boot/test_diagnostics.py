@@ -797,9 +797,7 @@ node_log=/dev/null; WORK=$PWD; RUNNER_TEMP=$PWD
 for account in G01_ACCOUNT G17_ACCOUNT C01_ACCOUNT C05_TARGET_ACCOUNT C06_CASTER_ACCOUNT C06_PEER_ACCOUNT C10_CLIENT_ACCOUNT C10_FULL_ACCOUNT C11_KNIGHT_ACCOUNT C11_UNASSIGNED_ACCOUNT C12_MONK_ACCOUNT C19B_ACCOUNT C20D_ACCOUNT EXIVA_ACCOUNT_ID F5_C13_ACCOUNT F5_C17A_ACCOUNT F5_C17C_ACCOUNT F5_C17D_ACCOUNT F5_C18A_ACCOUNT S13_ACCOUNT S13_PEER_ACCOUNT W18_ACCOUNT W19A_ACCOUNT; do
   printf -v "$account" %s fixture
 done
-cargo() {
-  printf '%s\n' '{"reason":"compiler-artifact","target":{"name":"oteryn_client_ui"},"profile":{"test":true},"executable":"/unused"}'
-}
+
 """
         script += function("node_boot_row_selection") + "\n" + function("seam_stages")
         script += "\nseam_stages\n"
