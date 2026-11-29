@@ -47,7 +47,7 @@ QUEST_PLAN_PLACEMENT_RELOCATIONS = {
         "86d294671104ff928bc6070e4fab19b68c2f1598fbddbf9e0496ee37eee33197",
     ): (
         "content/world/placements/index.json",
-        "4097e58acbcbcf8ee4effcf7c555c07d206d2e9003144a1d437b290ba0b16db7",
+        "90d003b26dfca6471597e3478c6aef5660e3fcd7f0e3d47c1938881fa2b78555",
     ),
     (
         "content/world/placements/region-z07-x130-y127.b3",

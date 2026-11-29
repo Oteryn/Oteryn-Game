@@ -340,17 +340,22 @@ pub(super) async fn observe_world_party(
 }
 
 /// A quest kill already holds its independently current recipient gameplay/root
-/// fence. The captured death roster remains fixed; a changed party refuses that
-/// occurrence (PR2770 ANSWER Q8=B), never chooses new recipients at settlement.
+/// fence. Hunts that award at death only consult the captured roster.
 pub(super) async fn frozen_kill_membership(
     tx: &mut Transaction<'_, Postgres>,
     fence: &super::character_progression::CurrentCharacterGameplayFence,
     expected: &PartySnapshot,
+    credit_at_death: bool,
 ) -> Result<bool> {
     let world = *fence.runtime_scope.world_id().as_bytes();
     let recipient = *fence.character_id.as_bytes();
     if expected.world != world || !expected.is_well_formed() {
         return Ok(false);
+    }
+    if credit_at_death {
+        return Ok(recipient == expected.character
+            || (expected.shared_xp_enabled
+                && expected.members.iter().any(|member| member.character == recipient)));
     }
     // Native party commands hold their acting root before this World lock and
     // may then lock an invitation target. Do not wait with the recipient root
