@@ -6,27 +6,12 @@
 use super::*;
 
 #[test]
+#[ignore = "requires the live C16b capture from node boot"]
 fn replay_paralyze_condition_payload() -> Result<(), Box<dyn std::error::Error>> {
-    let (payload, expected) = if let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-        let path = std::path::Path::new(&path);
-        (
-            std::fs::read(path.join("c16b-condition.bin"))?,
-            std::fs::read_to_string(path.join("c16b-expected.txt"))?,
-        )
-    } else {
-        (
-            ConditionStatus {
-                conditions: vec![ActiveCondition {
-                    icon: 14,
-                    sub_id: 0,
-                    remaining_ms: 5_400,
-                }],
-            }
-            .encode()
-            .ok_or("condition fixture encode failed")?,
-            "≪ Paralysed: 6s\r\n".to_owned(),
-        )
-    };
+    let path = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("C16b live capture required")?;
+    let path = std::path::Path::new(&path);
+    let payload = std::fs::read(path.join("c16b-condition.bin"))?;
+    let expected = std::fs::read_to_string(path.join("c16b-expected.txt"))?;
 
     let mut panel = ConditionStatusPanel {
         selected: true,
@@ -35,12 +20,11 @@ fn replay_paralyze_condition_payload() -> Result<(), Box<dyn std::error::Error>>
     };
     assert!(panel.finish(true, &payload));
     let status = panel.snapshot.clone().ok_or("snapshot absent")?;
-    assert!(
-        status
-            .conditions
-            .iter()
-            .any(|condition| condition.icon == 14 && condition.remaining_ms > 0)
-    );
+    let [condition] = status.conditions.as_slice() else {
+        return Err("C16b replay expected exactly one condition".into());
+    };
+    assert_eq!((condition.icon, condition.sub_id), (14, 0));
+    assert!(condition.remaining_ms > 0);
     assert_eq!(panel_text(&panel), expected);
 
     // An unusable reply is refused and leaves the last authoritative snapshot untouched.

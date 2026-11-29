@@ -14,10 +14,14 @@ use oteryn_protocol_oteryn::condition_status::{
 const PARALYSED_ICON: u8 = 14;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>, world: &BundleWorld) {
-    let result = verdict::indexed_timeout(Duration::from_secs(240), verdict::observe(journey(clients, world))).await;
+    let result = verdict::indexed_timeout(
+        Duration::from_secs(240),
+        verdict::observe(journey(clients, world)),
+    )
+    .await;
     match result.unwrap_or_else(|_| Err("C16b.client journey timeout".into())) {
         Ok(()) => evidence(
-            "e2e_all scenario=C16b.client status=PASS evidence=paralyze-condition-status-reply",
+            "e2e_all scenario=C16b.client status=CAPTURED evidence=paralyze-condition-status-reply",
         ),
         Err(error) => evidence(&format!(
             "e2e_all scenario=C16b.client status=FAIL evidence={error}"
@@ -26,7 +30,14 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>, world: &BundleWorld) {
 }
 
 async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
-    character_prep::declare_seeded("C16b.client", "druid-level-100,magic-level-18,rune-3165", "Paralyze cast and condition reply");
+    let capture_dir =
+        std::env::var_os("OTERYN_C16B_CAPTURE_DIR").ok_or("C16b capture directory required")?;
+    let capture_dir = Path::new(&capture_dir);
+    character_prep::declare_seeded(
+        "C16b.client",
+        "druid-level-100,magic-level-18,rune-3165",
+        "Paralyze cast and condition reply",
+    );
     let pvp = full_row_s02::pvp_world().await?;
     let clients = &SeamClients {
         address: pvp.address,
@@ -48,7 +59,8 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
         uuid_text(original.as_bytes()),
         "--profile",
         "c16b-druid".into(),
-    ).await?;
+    )
+    .await?;
     drop(caster);
     caster = connect_character(&scoped, 0x16, 0).await?;
     if caster.join_snapshot().game_session_id == original
@@ -58,7 +70,9 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
         return Err("C16b missing freshly admitted level-100 Druid".into());
     }
     let stats = full_e2ef5::general_stats_payload(&mut caster).await?;
-    let magic = stats.get(13..15).ok_or("C16b missing GeneralStats magic level")?;
+    let magic = stats
+        .get(13..15)
+        .ok_or("C16b missing GeneralStats magic level")?;
     if u16::from_le_bytes(magic.try_into()?) != 18 {
         return Err("C16b expected magic level 18 on fresh admission".into());
     }
@@ -71,10 +85,12 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
         profile: "s08-knight",
         reason: "meet Open PvP protection level for the real Paralyze target",
     };
-    let target = full_e2ef5::with_observer_liveness(&mut caster,
+    let target = full_e2ef5::with_observer_liveness(
+        &mut caster,
         target.connect_at(clients, 0x17, 0, "NODE_BOOT_PVP_CONTROL_SOCKET"),
-    ).await?;
-    capture(&mut caster, target, world, reference).await?;
+    )
+    .await?;
+    capture(&mut caster, target, world, reference, capture_dir).await?;
     let cast_session = caster.join_snapshot().game_session_id;
     drop(caster);
     let fresh = connect_character(&scoped, 0x16, 0).await?;
@@ -91,6 +107,7 @@ async fn capture(
     mut target: oteryn_dev_client::DevClientSession,
     world: &BundleWorld,
     reference: std::num::NonZeroU32,
+    capture_dir: &Path,
 ) -> TestResult {
     let book = native_spell_book()?;
     let spell = book
@@ -125,50 +142,59 @@ async fn capture(
             })
             .map(|entity| entity.entity)
             .ok_or("C16b target own native entity absent")?;
-        if query(&mut target).await?.1.conditions.iter().any(|c| c.icon == PARALYSED_ICON) {
-            return Err("C16b target was paralysed before the cast".into());
-        }
-        let before = *caster.actor_vitals().ok_or("C16b caster vitals absent")?;
-        let (_, remaining) = full_e2ef5::cast_rune(caster, spell, reference, Some(entity), None).await?;
-        full_e2ef5::with_observer_liveness(&mut target, async {
-            full_e2ef5::paid_rune(caster, reference, remaining, before, spell).await
-        }).await?;
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(4);
-        let (payload, status) = loop {
-            let (payload, status) = query(&mut target).await?;
-            if status.conditions.iter().any(|c| c.icon == PARALYSED_ICON) {
-                break (payload, status);
-            }
-            if tokio::time::Instant::now() >= deadline {
-                return Err("C16b target never reported the Paralysed condition".into());
-            }
-            full_e2ef5::with_observer_liveness(&mut target, async {
-                tokio::time::sleep(Duration::from_millis(100)).await;
-                Ok(())
-            })
-            .await?;
-        };
-        let condition = status
+        if query(&mut target)
+            .await?
+            .1
             .conditions
             .iter()
-            .find(|c| c.icon == PARALYSED_ICON)
-            .ok_or("C16b Paralysed condition absent")?;
-        if condition.remaining_ms <= 0 {
-            return Err(format!("C16b Paralysed has no positive duration: {}", condition.remaining_ms).into());
+            .any(|c| c.icon == PARALYSED_ICON)
+        {
+            return Err("C16b target was paralysed before the cast".into());
         }
-        let seconds = condition.remaining_ms / 1_000 + i64::from(condition.remaining_ms % 1_000 != 0);
-        if let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-            let path = Path::new(&path);
-            std::fs::write(path.join("c16b-condition.bin"), &payload)?;
-            std::fs::write(
-                path.join("c16b-expected.txt"),
-                format!("≪ Paralysed: {seconds}s\r\n"),
-            )?;
+        let payment = full_e2ef5::paralyze_payment(caster, reference)?;
+        full_e2ef5::cast_rune(caster, spell, reference, Some(entity), None).await?;
+        let (payload, status) = query(&mut target).await?;
+        full_e2ef5::with_observer_liveness(&mut target, async {
+            full_e2ef5::assert_paralyze_payment(caster, payment).await
+        })
+        .await?;
+        let [condition] = status.conditions.as_slice() else {
+            return Err("C16b first post-cast reply must contain exactly one condition".into());
+        };
+        if condition.icon != PARALYSED_ICON || condition.sub_id != 0 {
+            return Err(format!("C16b unexpected condition: {condition:?}").into());
+        }
+        if condition.remaining_ms <= 0 {
+            return Err(format!(
+                "C16b Paralysed has no positive duration: {}",
+                condition.remaining_ms
+            )
+            .into());
+        }
+        let seconds =
+            condition.remaining_ms / 1_000 + i64::from(condition.remaining_ms % 1_000 != 0);
+        use std::io::Write;
+        for (name, bytes) in [
+            ("c16b-condition.bin", payload),
+            (
+                "c16b-expected.txt",
+                format!("≪ Paralysed: {seconds}s\r\n").into_bytes(),
+            ),
+        ] {
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(capture_dir.join(name))?
+                .write_all(&bytes)?;
         }
         Ok::<(), Box<dyn std::error::Error>>(())
     })
     .await;
-    let cleanup = verdict::observe(full_e2ef5::with_observer_liveness(caster, full_e2ef5::rune_cleanup(&mut target, world))).await;
+    let cleanup = verdict::observe(full_e2ef5::with_observer_liveness(
+        caster,
+        full_e2ef5::rune_cleanup(&mut target, world),
+    ))
+    .await;
     result.map_err(|_| "C16b journey exceeded 120s")??;
     cleanup
 }
@@ -185,7 +211,11 @@ async fn query(
         )
         .await?;
     if reply.status != CommandStatus::Accepted {
-        return Err("C16b condition query refused".into());
+        return Err(format!(
+            "C16b condition query refused: status={:?} command_id={} server_sequence={}",
+            reply.status, reply.command_id, reply.server_sequence
+        )
+        .into());
     }
     let status = ConditionStatus::decode(&reply.payload).ok_or("C16b malformed condition reply")?;
     Ok((reply.payload, status))

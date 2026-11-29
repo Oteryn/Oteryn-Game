@@ -1537,8 +1537,8 @@ async fn rune_use(
         wire::decode_use_result(payload).map_err(|error| format!("rune USE decode: {error:?}"))?;
     if reply.status != CommandStatus::Accepted {
         return Err(format!(
-            "native rune command status={:?} disposition={disposition:?}",
-            reply.status
+            "native rune command id={} server_sequence={} status={:?} disposition={disposition:?}",
+            reply.command_id, reply.server_sequence, reply.status
         )
         .into());
     }
@@ -1603,6 +1603,74 @@ pub(super) async fn cast_rune(
     // Preserve map deltas for the barrier caller while awaiting the debit frame.
     // The effect frame is checked by that caller before this payment check.
     Ok((sequence, remaining))
+}
+
+/// Expected first publications for one paid Paralyse Rune use. The mana cost
+/// comes from TibiaWiki's Paralyse Rune entry (Fandom revision 2023-07-15).
+pub(super) fn paralyze_payment(
+    client: &DevClientSession,
+    reference: std::num::NonZeroU32,
+) -> TestResult<(
+    oteryn_dev_client::CharacterInventory,
+    oteryn_protocol_oteryn::actor_spell::ActorVitals,
+)> {
+    let mut inventory = client.inventory().cloned().ok_or("C16b inventory absent")?;
+    let handle = rune_handle(client, reference)?;
+    let slot = inventory
+        .entries
+        .iter()
+        .position(|entry| entry.handle == handle)
+        .ok_or("C16b rune handle absent from backpack")?;
+    if let Some(count) = std::num::NonZeroU32::new(inventory.entries[slot].count.get() - 1) {
+        inventory.entries[slot].count = count;
+    } else {
+        inventory.entries.remove(slot);
+    }
+    let mut vitals = client.actor_vitals().copied().ok_or("C16b vitals absent")?;
+    vitals.mana = vitals
+        .mana
+        .checked_sub(1_400)
+        .ok_or("C16b requires 1400 mana")?;
+    Ok((inventory, vitals))
+}
+
+pub(super) async fn assert_paralyze_payment(
+    client: &mut DevClientSession,
+    expected: (
+        oteryn_dev_client::CharacterInventory,
+        oteryn_protocol_oteryn::actor_spell::ActorVitals,
+    ),
+) -> TestResult<u64> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let (mut inventory, mut vitals) = (None, None);
+    loop {
+        for event in client.take_events() {
+            match event {
+                SessionEvent::Inventory(delta) => {
+                    if inventory.is_some() || delta.value != expected.0 {
+                        return Err(
+                            format!("C16b unexpected inventory publication: {delta:?}").into()
+                        );
+                    }
+                    inventory = Some(delta.server_sequence);
+                }
+                SessionEvent::ActorVitals(delta) => {
+                    if vitals.is_some() || delta.value != expected.1 {
+                        return Err(format!("C16b unexpected vitals publication: {delta:?}").into());
+                    }
+                    vitals = Some(delta.server_sequence);
+                }
+                _ => {}
+            }
+        }
+        if let (Some(inventory), Some(vitals)) = (inventory, vitals) {
+            return Ok(inventory.max(vitals));
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("C16b missing first post-cast inventory or vitals publication".into());
+        }
+        client.service_liveness(Duration::from_millis(20)).await?;
+    }
 }
 
 pub(super) async fn paid_rune(
@@ -1745,9 +1813,10 @@ async fn paralyze(
         if client.world_entities().is_none_or(|entities| !entities.iter().any(|entity| entity.entity == target)) {
             return Err("C16b independent target generation is not visible to caster".into());
         }
-        let vitals = client.actor_vitals().copied().ok_or("C16b caster vitals absent")?;
+        let payment = paralyze_payment(client, reference)?;
         let started = tokio::time::Instant::now();
         let (_, remaining) = cast_rune(client, spell, reference, Some(target), None).await?;
+        let payment_sequence = with_observer_liveness(&mut peer, assert_paralyze_payment(client, payment)).await?;
         // This is the server's automatic walking path. Both intermediate own
         // position deltas are required; elapsed client sleeps are not evidence.
         let slowed = with_observer_liveness(client, cadence_leg(&mut peer, &cells)).await?;
@@ -1759,7 +1828,7 @@ async fn paralyze(
             return Err(format!("C16b no active speed-40 paralysis frames: baseline={baseline:?} observed={slowed:?} expected={expected:?}").into());
         }
         row.pass("target-paralyzed-speed", peer.last_server_sequence());
-        row.pass("paralyze-cast-and-debit", paid_rune(client, reference, remaining, vitals, spell).await?);
+        row.pass("paralyze-cast-and-debit", payment_sequence);
         while tokio::time::Instant::now() < started + Duration::from_millis(6200) {
             peer.service_liveness(Duration::from_millis(25)).await?;
             client.service_liveness(Duration::from_millis(25)).await?;

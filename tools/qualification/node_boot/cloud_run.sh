@@ -41,7 +41,7 @@ summarize() {
 
   rows=$(awk '
     $1 == "SEAM_EVIDENCE" && $2 == "e2e_all" &&
-      $3 ~ /^scenario=[[:alnum:]_.-]+\.full$/ && $4 ~ /^status=(PASS|FAIL)$/ {
+      $3 ~ /^scenario=[[:alnum:]_.-]+\.(full|client)$/ && $4 ~ /^status=(PASS|FAIL)$/ {
       row = $3
       sub(/^scenario=/, "", row)
       sub(/\.full$/, "", row)
@@ -110,6 +110,31 @@ interrupt_run() {
 trap 'interrupt_run 130' INT
 trap 'interrupt_run 143' TERM
 
+# C16b's live capture verdict is provisional until the named replay runs.
+replay_c16b() {
+  local log=$1 capture=$2 replay=$3 verdict=FAIL evidence=missing-live-capture
+  if [[ $(awk '$1 == "SEAM_EVIDENCE" && $2 == "e2e_all" &&
+      $3 == "scenario=C16b.client" && $4 == "status=CAPTURED" { count++ }
+      END { print count + 0 }' "$log") == 1 ]] &&
+    [[ -s "$capture/c16b-condition.bin" && -s "$capture/c16b-expected.txt" ]]; then
+    evidence=client-replay-failed
+    if E2E_ALL_CAPTURE_DIR="$capture" cargo test --locked -p oteryn-client-ui --lib \
+      replay_paralyze_condition_payload -- --ignored > "$replay" 2>&1 &&
+      grep -qE '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay"; then
+      verdict=PASS
+      evidence=live-condition-replay
+    fi
+  fi
+  printf 'C16B_REPLAY status=%s capture=%s log=%s\n' "$verdict" "$capture" "$replay" >> "$log"
+  if [[ "$verdict" == PASS ]]; then
+    evidence=native-client-path-unverified
+  fi
+  if ! grep -q '^SEAM_EVIDENCE e2e_all scenario=C16b.client status=FAIL ' "$log"; then
+    printf 'SEAM_EVIDENCE e2e_all scenario=C16b.client status=FAIL evidence=%s\n' "$evidence" >> "$log"
+  fi
+  return 1
+}
+
 failed=0
 index=0
 for group in "$@"; do
@@ -117,11 +142,26 @@ for group in "$@"; do
   log="$work_dir/$index-$group.log"
   started=$SECONDS
   status=0
-  NODE_BOOT_UNPRIVILEGED=1 NODE_BOOT_E2E_ONLY="$group" \
-    bash tools/qualification/node_boot/run.sh > "$log" 2>&1 &
+  capture=
+  batch=${OTERYN_E2E_ROW_BATCH:-0:15}
+  if [[ "$group" == rows ]]; then
+    if [[ "$batch" == all ]] ||
+      { [[ "$batch" =~ ^([0-9]{1,9}):([0-9]{1,9})$ ]] &&
+        (( 10#${BASH_REMATCH[1]} <= 102 && 102 - 10#${BASH_REMATCH[1]} < 10#${BASH_REMATCH[2]} )); }; then
+      capture=$(mktemp -d "$work_dir/c16b.XXXXXX") || blocked capture_dir_unavailable
+    fi
+  fi
+  (
+    [[ -z "$capture" ]] || export OTERYN_C16B_CAPTURE_DIR="$capture"
+    exec env NODE_BOOT_UNPRIVILEGED=1 NODE_BOOT_E2E_ONLY="$group" \
+      bash tools/qualification/node_boot/run.sh
+  ) > "$log" 2>&1 &
   child_pid=$!
   wait "$child_pid" || status=$?
   child_pid=
+  if [[ -n "$capture" ]] && ! replay_c16b "$log" "$capture" "$work_dir/$index-c16b-replay.log"; then
+    status=1
+  fi
   summarize "$log" "$group" "$((SECONDS - started))" "$status" || failed=1
   [[ "$status" == 0 ]] || failed=1
 done

@@ -687,7 +687,31 @@ class CloudRunSummaryTests(unittest.TestCase):
                                     check=True, capture_output=True, text=True)
             self.assertEqual(result.stdout.strip(), str(work.resolve()))
 
-    def test_summary_uses_full_row_verdicts_and_limits_filtered_diagnostics(self):
+    def test_paralyze_replay_never_qualifies_missing_capture_or_panel_only_evidence(self):
+        cloud = (HERE / "cloud_run.sh").read_text()
+        helper = cloud[cloud.index("replay_c16b()"):cloud.index("\nfailed=0")]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for have_capture, expected in (
+                (False, "missing-live-capture"),
+                (True, "native-client-path-unverified"),
+            ):
+                with self.subTest(have_capture=have_capture):
+                    log = root / "node.log"
+                    log.write_text("SEAM_EVIDENCE e2e_all scenario=C16b.client status=CAPTURED evidence=live\n")
+                    if have_capture:
+                        (root / "c16b-condition.bin").write_bytes(b"fixture")
+                        (root / "c16b-expected.txt").write_text("fixture")
+                    command = helper + textwrap.dedent("""
+                        cargo() { printf '%s\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; }
+                        replay_c16b "$1/node.log" "$1" "$1/replay.log"
+                        """)
+                    result = subprocess.run(["bash", "-c", command, "test", temp],
+                                            capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 1)
+                    self.assertIn(f"scenario=C16b.client status=FAIL evidence={expected}", log.read_text())
+
+    def test_summary_includes_client_verdicts_and_limits_filtered_diagnostics(self):
         result = subprocess.run(
             ['bash', str(HERE / 'cloud_run.sh'), '--summarize',
              str(HERE / 'cloud_run_fixture.log'), 'core'],
@@ -698,6 +722,7 @@ class CloudRunSummaryTests(unittest.TestCase):
             CLOUD_RUN group=core result=NODE_BOOT_FAIL seconds=0
             ROWS-BEGIN
             P16|PASS|
+            P17.client|FAIL|
             P17|FAIL|precondition
             CS.rat|FAIL|expected-loot
             ROWS-END
