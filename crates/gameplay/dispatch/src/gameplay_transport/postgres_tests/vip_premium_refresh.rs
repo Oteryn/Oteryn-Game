@@ -10,9 +10,10 @@ use crate::gameplay_transport::{
     },
 };
 use crate::premium::{
-    PremiumClass, TrustedNow,
+    IngestOutcome, PremiumClass, TrustedNow,
     client::{PremiumClientConfig, PremiumSnapshotClient},
     refresh::PremiumRefresher,
+    snapshot::canonical_uuid,
 };
 use oteryn_protocol_oteryn::{CommandStatus, vip};
 use serde_json::Value::Null;
@@ -25,7 +26,7 @@ use std::time::Duration;
 #[allow(dead_code, reason = "shared mTLS fixture serves other Premium cases")]
 #[path = "../../../../social/src/premium/test_producer.rs"]
 mod producer;
-use producer::{Reply, TestPki, TestProducer, snapshot};
+use producer::{ProducerRequest, Reply, TestPki, TestProducer, snapshot};
 
 const ISSUED: i64 = 1_790_769_600_000_000;
 const TRACE: [u8; 16] = [0xab; 16];
@@ -92,11 +93,38 @@ fn vip_invite_on_demand_refresh_skipped_when_snapshot_fresh() -> TestResult {
     check_refusal(Scenario::Fresh, "fresh_floor")
 }
 
+#[test]
+fn vip_invite_premium_ingested_snapshot_passes_while_pull_fails() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(|| {
+            let mut outcome = Ok(());
+            let logs =
+                oteryn_error_codes::capture(|| outcome = scenario_with(Scenario::Ingested));
+            outcome.map_err(|e| e.to_string())?;
+            let account = canonical_uuid(id(40));
+            assert!(logs.iter().any(|line| {
+                line.contains("event=premium_snapshot_pull_failed")
+                    && line.contains(&format!("account={} ", &account[..8]))
+                    && line.contains("attempt=0 status=503 retry_ms=60000")
+            }));
+            assert!(!logs.iter().any(|line| line.contains("event=vip_premium_gate_refused")));
+            Ok::<_, String>(())
+        })?
+        .join()
+        .map_err(|_| "VIP ingested Premium scenario panicked")??;
+    Ok(())
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Scenario {
     Grant,
     Backoff,
     Fresh,
+    Ingested,
 }
 
 fn check_refusal(case: Scenario, pull_error: &'static str) -> TestResult {
@@ -180,8 +208,8 @@ fn scenario_with(case: Scenario) -> TestResult {
         );
         let pki = TestPki::new();
         let producer = TestProducer::start(&pki, move |request| {
-            if case == Scenario::Backoff {
-                return Reply::json(snapshot(request, 7, &[]));
+            if matches!(case, Scenario::Backoff | Scenario::Ingested) {
+                return Reply::status(503).header("Retry-After", "60");
             }
             Reply::json(snapshot(
                 request,
@@ -230,8 +258,24 @@ fn scenario_with(case: Scenario) -> TestResult {
         .await?;
 
         let account = id(40);
-        owner.admit_premium(account, admitted.game_session_id);
         let consumer = coordinator.consumer();
+        if case == Scenario::Ingested {
+            let request = ProducerRequest {
+                account_id: canonical_uuid(account),
+                nonce: "6b1f0c2d9e8a47f3a1b2c3d4e5f60718".into(),
+            };
+            assert_eq!(
+                consumer.ingest(&h.root, account, &request.nonce, &snapshot(&request, 7, &[])).await,
+                IngestOutcome::Accepted
+            );
+            assert!(coordinator.premium_gate(account).await.require().is_ok());
+        }
+        owner.admit_premium(account, admitted.game_session_id);
+        if matches!(case, Scenario::Backoff | Scenario::Ingested) {
+            let now = clock.read_current_window();
+            let failure = owner.premium.refresh_on_demand(account, now).await;
+            assert!(matches!(failure, Err("http_503" | "backoff")), "{failure:?}");
+        }
         let wait_for_class = async |class| {
             tokio::time::timeout(Duration::from_secs(10), async {
                 while consumer.class(account, clock.read_current_window()) != class {
@@ -241,11 +285,7 @@ fn scenario_with(case: Scenario) -> TestResult {
             .await
         };
         if case != Scenario::Grant {
-            let code = if case == Scenario::Backoff {
-                wait_for_class(PremiumClass::CurrentAuthority).await?;
-                producer.script(|_| Reply::status(503).header("Retry-After", "60"));
-                owner.admit_premium(account, admitted.game_session_id);
-                wait_for_class(PremiumClass::AuthorityUnavailable).await?;
+            let code = if matches!(case, Scenario::Backoff | Scenario::Ingested) {
                 tokio::time::timeout(Duration::from_secs(1), invite(&owner, &mut admitted, 1))
                     .await
                     .map_err(|_| "FriendInvite waited a full second in Premium backoff")??
@@ -255,7 +295,7 @@ fn scenario_with(case: Scenario) -> TestResult {
                 assert_eq!(producer.requests().len(), 1, "only the admission pull");
                 code
             };
-            assert_eq!(code, 10);
+            assert_eq!(code, if case == Scenario::Ingested { 1 } else { 10 });
             owner.release_premium(account, admitted.game_session_id);
             drop(owner);
             drop(authority);

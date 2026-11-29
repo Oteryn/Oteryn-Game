@@ -50,10 +50,14 @@
       "level": "warn",
       "span": false,
       "fields": [
-        "pull_error"
+        "pull_error",
+        "account",
+        "attempt",
+        "status",
+        "retry_ms"
       ],
       "codes": [],
-      "note": "Retryable Premium snapshot pull failure with a bounded kind. Logs no identities, origins, headers or response bodies."
+      "note": "Retryable Premium snapshot pull failure. Account is an eight-character lowercase hex prefix, attempt is zero-based, status is zero when unavailable, and retry_ms is the scheduled delay."
     },
     {
       "event": "profile_b_alarm",

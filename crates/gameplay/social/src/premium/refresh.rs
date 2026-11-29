@@ -64,7 +64,7 @@ enum Next {
     /// The pull succeeded or ended in a durable denial: refresh on schedule.
     Refresh,
     /// The pull failed: retry with backoff.
-    Retry(&'static str, Option<Duration>),
+    Retry(&'static str, u16, Option<Duration>),
 }
 
 struct Schedule {
@@ -201,7 +201,7 @@ impl PremiumRefresher {
         .map_err(|_| "schedule_closed")?;
         match observation.ok_or("schedule_closed")?.1 {
             Next::Refresh => Ok(()),
-            Next::Retry(failure, _) => Err(failure),
+            Next::Retry(failure, ..) => Err(failure),
         }
     }
 
@@ -239,19 +239,20 @@ async fn run(
         heartbeat.beat();
         let ticket = inner.consumer.ticket();
         let next = pull(&inner, client, account_id, ticket).await;
-        results.send_replace(Some((ticket, next)));
         let delay = match next {
             Next::Refresh => {
                 attempt = 0;
                 let refresh_after = inner.consumer.refresh_after_us(account_id);
                 refresh_after.map_or(MIN_REFRESH_INTERVAL, |at| after_success(at, now_us()))
             }
-            Next::Retry(_, retry_after) => {
+            Next::Retry(kind, status, retry_after) => {
                 let delay = after_failure(attempt, retry_after, jitter());
+                log_retry(account_id, kind, status, attempt, delay);
                 attempt = attempt.saturating_add(1);
                 delay
             }
         };
+        results.send_replace(Some((ticket, next)));
         // Reconnects and hints keep their existing wake path. Pace command wakes on a
         // successful schedule.
         let _idle = heartbeat.expected_idle();
@@ -274,15 +275,13 @@ async fn pull(
     account_id: [u8; 16],
     ticket: PullTicket,
 ) -> Next {
-    let consumer = &inner.consumer;
+    // A failure to obtain a snapshot leaves accepted evidence usable through its existing window.
     let Some(nonce) = fresh_nonce() else {
-        consumer.pull_failed(account_id, ticket);
-        return retry("nonce", None);
+        return Next::Retry("nonce", 0, None);
     };
     let body = match client.pull(account_id, &nonce).await {
         Ok(body) => body,
         Err(failure) => {
-            consumer.pull_failed(account_id, ticket);
             let kind = match failure {
                 PullFailure::Transport => "transport",
                 PullFailure::Timeout => "timeout",
@@ -296,10 +295,16 @@ async fn pull(
                 PullFailure::ContentType => "content_type",
                 PullFailure::Oversize => "oversize",
             };
-            return retry(kind, failure.retry_after());
+            let status = match failure {
+                PullFailure::Status { status, .. } => status,
+                PullFailure::ContentType | PullFailure::Oversize => 200,
+                PullFailure::Transport | PullFailure::Timeout => 0,
+            };
+            return Next::Retry(kind, status, failure.retry_after());
         }
     };
-    match consumer
+    match inner
+        .consumer
         .ingest_pull(&inner.root, account_id, ticket, &nonce, &body)
         .await
     {
@@ -307,22 +312,32 @@ async fn pull(
         | IngestOutcome::Replayed
         | IngestOutcome::Conflict
         | IngestOutcome::Rejected(super::snapshot::SnapshotRejection::Unsupported) => Next::Refresh,
-        IngestOutcome::Stale => retry("stale_response", None),
+        IngestOutcome::Stale => Next::Retry("stale_response", 200, None),
         IngestOutcome::Rejected(super::snapshot::SnapshotRejection::Malformed) => {
-            retry("malformed", None)
+            Next::Retry("malformed", 200, None)
         }
-        IngestOutcome::FenceUnavailable => retry("fence_unavailable", None),
+        IngestOutcome::FenceUnavailable => Next::Retry("fence_unavailable", 200, None),
     }
 }
 
-fn retry(kind: &'static str, retry_after: Option<Duration>) -> Next {
+fn log_retry(account: [u8; 16], kind: &'static str, status: u16, attempt: u32, delay: Duration) {
     use oteryn_error_codes::{FieldValue, Level, Line, emit};
+    let [a, b, c, d, ..] = account;
     emit(
         "oteryn-game-server",
         &Line::new(Level::Warn, "social", "premium_snapshot_pull_failed")
-            .field("pull_error", FieldValue::Token(kind)),
+            .field("pull_error", FieldValue::Token(kind))
+            .field(
+                "account",
+                FieldValue::Owned(format!("{a:02x}{b:02x}{c:02x}{d:02x}")),
+            )
+            .field("attempt", FieldValue::U64(u64::from(attempt)))
+            .field("status", FieldValue::U64(u64::from(status)))
+            .field(
+                "retry_ms",
+                FieldValue::U64(u64::try_from(delay.as_millis()).unwrap_or(u64::MAX)),
+            ),
     );
-    Next::Retry(kind, retry_after)
 }
 
 fn now_us() -> i64 {
@@ -343,5 +358,50 @@ pub(crate) fn jitter() -> f64 {
         f64::from(u16::from_be_bytes(byte)) / f64::from(u16::MAX)
     } else {
         0.5
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{
+        PremiumClass,
+        client::PremiumClientConfig,
+        snapshot::{canonical_uuid, validate},
+        test_producer::{ProducerRequest, Reply, TestPki, TestProducer, snapshot},
+    };
+    use super::*;
+
+    #[tokio::test]
+    async fn premium_http_failure_keeps_current_proof() -> Result<(), Box<dyn std::error::Error>> {
+        let account = [0xab; 16];
+        let now = TrustedNow::new(1_790_769_660_000_000, 0);
+        let request = ProducerRequest {
+            account_id: canonical_uuid(account),
+            nonce: fresh_nonce().ok_or("nonce unavailable")?,
+        };
+        let evidence = validate(&snapshot(&request, 7, &[]), account, &request.nonce)
+            .map_err(|_| "invalid fixture evidence")?;
+        let consumer = Arc::new(PremiumConsumer::default());
+        consumer.prove_for_test(evidence);
+        let pki = TestPki::new();
+        let producer = TestProducer::start(&pki, |_| Reply::status(503)).await;
+        let client = PremiumSnapshotClient::new(&PremiumClientConfig {
+            origin: producer.origin.clone(),
+            identity_pem: pki.client_identity_pem.into_bytes(),
+            platform_ca_pem: pki.ca_pem.into_bytes(),
+        })?;
+        let inner = Inner {
+            consumer: consumer.clone(),
+            root: DurabilityRoot::connect_test_runtime("postgres://node@127.0.0.1:1/game")?,
+            client: None,
+        };
+
+        assert_eq!(consumer.class(account, now), PremiumClass::CurrentAuthority);
+        assert_eq!(
+            pull(&inner, &client, account, consumer.ticket()).await,
+            Next::Retry("http_503", 503, None)
+        );
+        assert_eq!(consumer.class(account, now), PremiumClass::CurrentAuthority);
+        Ok(())
     }
 }

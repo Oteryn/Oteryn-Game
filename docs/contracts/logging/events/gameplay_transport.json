@@ -537,6 +537,7 @@
         "command_id",
         "operation",
         "premium_state",
+        "class",
         "snapshot_age_ms",
         "pull_error"
       ],
