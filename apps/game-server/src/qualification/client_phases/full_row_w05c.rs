@@ -336,30 +336,39 @@ fn accepted_move(status: CommandStatus, disposition: StepDisposition) -> bool {
     status == CommandStatus::Accepted && disposition == StepDisposition::Moved
 }
 
+async fn walk_step(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    direction: StepDirection,
+) -> TestResult {
+    let from = tile(client.world_spatial().actor_position)?;
+    let to = destination(world, from, direction).ok_or("W05c step has no compiled landing")?;
+    let outcome = client.step(direction).await?;
+    let actual = tile(client.world_spatial().actor_position)?;
+    if from == to
+        || !accepted_move(outcome.status, outcome.disposition)
+        || outcome.world_spatial_delta.as_ref().is_none_or(|delta| {
+            delta.server_sequence <= outcome.result_server_sequence
+                || tile(delta.value.actor_position).ok() != Some(to)
+        })
+        || actual != to
+    {
+        return Err(format!(
+            "step=walk direction={direction:?} from={from:?} to={to:?} actual={actual:?} first-outcome={outcome:?}"
+        ).into());
+    }
+    verdict::Harness::global().progress("W05c walk");
+    client.service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms))).await?;
+    Ok(())
+}
+
 async fn walk_once(
     client: &mut DevClientSession,
     world: &BundleWorld,
     path: &[StepDirection],
 ) -> TestResult {
     for &direction in path {
-        let from = tile(client.world_spatial().actor_position)?;
-        let to = destination(world, from, direction).ok_or("W05c step has no compiled landing")?;
-        let outcome = client.step(direction).await?;
-        let actual = tile(client.world_spatial().actor_position)?;
-        if from == to
-            || !accepted_move(outcome.status, outcome.disposition)
-            || outcome.world_spatial_delta.as_ref().is_none_or(|delta| {
-                delta.server_sequence <= outcome.result_server_sequence
-                    || tile(delta.value.actor_position).ok() != Some(to)
-            })
-            || actual != to
-        {
-            return Err(format!(
-                "step=walk direction={direction:?} from={from:?} to={to:?} actual={actual:?} first-outcome={outcome:?}"
-            ).into());
-        }
-        verdict::Harness::global().progress("W05c walk");
-        client.service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms))).await?;
+        walk_step(client, world, direction).await?;
         check_events(client, None)?;
     }
     Ok(())
@@ -506,6 +515,8 @@ async fn refusal(
     npc_position: TilePos,
     admitted_tile: TilePos,
 ) -> TestResult {
+    let mut farewell_seen = false;
+    let mut window_closed = false;
     let mut visited = std::collections::BTreeSet::new();
     let mut refused_at = tile(client.world_spatial().actor_position)?;
     while refused_at == admitted_tile || !outside_rashid_range(refused_at, npc_position) {
@@ -526,7 +537,21 @@ async fn refusal(
         )
         .ok_or("step=leave-range observed=no-unoccupied-route need=walkable-tile-beyond-NPC-range")?;
         let direction = path.first().ok_or("step=leave-range observed=empty-route")?;
-        walk_once(client, world, &[*direction]).await?;
+        walk_step(client, world, *direction).await?;
+        // Leaving the live focus can publish one farewell and one empty window.
+        // Check those publications during movement, before the asserted refusal.
+        check_publications(client, |event| match event {
+            SessionEvent::NpcConversation(delta)
+                if delta.value.open.is_none()
+                    && delta.value.lines.as_slice() == ["Farewell."] =>
+            {
+                !std::mem::replace(&mut farewell_seen, true)
+            }
+            SessionEvent::NpcTradeWindow(delta) if delta.value == npc::NpcTradeWindow::default() => {
+                !std::mem::replace(&mut window_closed, true)
+            }
+            _ => false,
+        })?;
         refused_at = tile(client.world_spatial().actor_position)?;
     }
     check_events(client, None)?;
@@ -562,24 +587,33 @@ pub(super) fn check_events(client: &mut DevClientSession, after: Option<u64>) ->
 }
 
 fn checked_events(client: &mut DevClientSession, after: Option<u64>) -> TestResult<Vec<SessionEvent>> {
+    let mut conversation_seen = false;
+    check_publications(client, |event| match event {
+        SessionEvent::NpcConversation(delta) => {
+            !std::mem::replace(&mut conversation_seen, true)
+                && after.is_some_and(|sequence| delta.server_sequence <= sequence)
+        }
+        _ => false,
+    })
+}
+
+fn check_publications(
+    client: &mut DevClientSession,
+    mut allow_npc: impl FnMut(&SessionEvent) -> bool,
+) -> TestResult<Vec<SessionEvent>> {
     let duplicates = client.session_mut().take_duplicate_outcomes();
     if !duplicates.is_empty() {
         return Err(format!("W05c unexpected duplicate outcomes {duplicates:?}").into());
     }
     let events = client.take_events();
-    let mut conversation_seen = false;
     for event in &events {
         let unexpected = match event {
             SessionEvent::Inventory(_)
             | SessionEvent::ContainerViews(_)
             | SessionEvent::OpenContainer(_)
             | SessionEvent::AchievementEarned(_)
-            | SessionEvent::QuestLog(_)
-            | SessionEvent::NpcTradeWindow(_) => true,
-            SessionEvent::NpcConversation(delta) => {
-                let duplicate = std::mem::replace(&mut conversation_seen, true);
-                duplicate || after.is_none_or(|sequence| delta.server_sequence > sequence)
-            }
+            | SessionEvent::QuestLog(_) => true,
+            SessionEvent::NpcConversation(_) | SessionEvent::NpcTradeWindow(_) => !allow_npc(event),
             _ => false,
         };
         if unexpected {
