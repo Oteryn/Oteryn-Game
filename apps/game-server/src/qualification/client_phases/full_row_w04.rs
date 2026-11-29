@@ -15,14 +15,13 @@
 //! 6. Log out, obtain a fresh admission for the same character, query again, and
 //!    expect exactly the completed durable projection observed before logout.
 use super::client_row_w04::{
-    RaidObservation, arm_badger_fixture, assert_badger_slot, assert_raid_commit, badger_slot,
-    log_malformed_refusal, matches_malformed_query_refusal, observe_query, require_badger_fixture,
+    RaidObservation, advance_to_badger_slot, assert_badger_slot, assert_raid_commit,
+    log_malformed_refusal, matches_malformed_query_refusal, observe_query,
 };
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::raid_schedule::{
-    CAPABILITY_RAID_SCHEDULE_V1, COMMAND_TYPE_RAID_SCHEDULE_QUERY, RaidScheduleState,
-    decode_raid_schedule_state,
+    CAPABILITY_RAID_SCHEDULE_V1, COMMAND_TYPE_RAID_SCHEDULE_QUERY,
 };
 
 const ROW_BUDGET: Duration = Duration::from_secs(190);
@@ -107,17 +106,6 @@ async fn exchange(
         .await?)
 }
 
-async fn query(client: &mut DevClientSession) -> TestResult<RaidScheduleState> {
-    let reply = exchange(client, &[]).await?;
-    if reply.status != CommandStatus::Accepted {
-        return Err(
-            format!("raid query observed={reply:?} server-needed=accepted-schedule-query").into(),
-        );
-    }
-    decode_raid_schedule_state(&reply.payload)
-        .map_err(|error| format!("raid query observed=malformed-state:{error:?}").into())
-}
-
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let relog_deadline = tokio::time::Instant::now() + ROW_BUDGET;
     let mut client = connect_world(clients, 0xb4).await?;
@@ -130,7 +118,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
 
     let deadline = tokio::time::Instant::now() + Duration::from_secs(175);
     let mut observation = RaidObservation::begin(&mut client, clients, deadline).await?;
-    let initial = query(&mut client).await?;
+    let (_, initial) = observe_query(&mut client, &mut observation).await?;
     if !initial.raid_key.is_empty()
         || initial.running
         || initial.committed_steps != 0
@@ -155,7 +143,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
-    let after_refusal = query(&mut client).await?;
+    let (_, after_refusal) = observe_query(&mut client, &mut observation).await?;
     if after_refusal != initial {
         return Err(format!(
             "step=malformed-refusal observed=state-changed:{initial:?}->{after_refusal:?}"
@@ -168,14 +156,12 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     );
 
     observation.drain(&mut client)?;
-    let slot = badger_slot(clients).await?;
-    arm_badger_fixture("W04.full")?;
+    let slot = advance_to_badger_slot(clients, "W04.full").await?;
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
     let mut saw_running = false;
     let mut spawned = None;
     let completed = loop {
-        let (reply, state, _refusals) =
-            observe_query(&mut client, &mut observation, clients, deadline).await?;
+        let (reply, state) = observe_query(&mut client, &mut observation).await?;
         if state.running && state.committed_steps == 0 {
             if state.raid_key != "raid:badger" || state.active_creatures != 0 || spawned.is_some() {
                 return Err(format!("unexpected pre-wave Badger state: {state:?}").into());
@@ -197,12 +183,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             }
             assert_raid_commit(&client, &reply, &state)?;
             if !saw_running {
-                row.pass(
-                    "schedule-fired",
-                    &format!("sequence={} state={state:?}", reply.server_sequence),
+                return Err(
+                    "Badger wave published before the required pre-wave observation".into(),
                 );
             }
-            saw_running = true;
             if spawned.is_none() {
                 row.pass(
                     "wave-spawn",
@@ -243,11 +227,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             )
             .into());
         }
-        client.service_liveness(Duration::from_secs(1)).await?;
+        client.service_liveness(Duration::from_millis(100)).await?;
     };
 
     observation.drain(&mut client)?;
-    require_badger_fixture("W04.full")?;
     assert_badger_slot(clients, slot).await?;
     let session = client.join_snapshot().game_session_id;
     observation.logout(client, clients).await?;
@@ -257,7 +240,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     let mut fresh_observation = RaidObservation::begin(&mut fresh, clients, relog_deadline).await?;
     observation.assert_relog(&fresh_observation)?;
-    let restored = query(&mut fresh).await?;
+    let (restored_reply, restored) = observe_query(&mut fresh, &mut fresh_observation).await?;
+    assert_raid_commit(&fresh, &restored_reply, &restored)?;
+    assert_badger_slot(clients, slot).await?;
     if restored != completed {
         return Err(format!(
             "step=fresh-admission observed=state-mismatch:{completed:?}->{restored:?}"

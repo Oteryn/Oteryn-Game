@@ -90,19 +90,6 @@ fn source_order(raid: &CatalogueRaid) -> (u8, u16) {
     }
 }
 
-#[cfg(feature = "qualification-unprivileged")]
-fn forced_badger_row() -> Option<String> {
-    std::env::var("OTERYN_W04_FORCE_BADGER")
-        .ok()
-        .filter(|row| matches!(row.as_str(), "W04.client" | "W04.full"))
-}
-
-#[cfg(feature = "qualification-unprivileged")]
-fn badger_armed() -> bool {
-    std::env::var_os("OTERYN_W04_BADGER_ARM")
-        .is_some_and(|path| std::path::Path::new(&path).is_file())
-}
-
 fn candidates(
     catalogue: &RaidCatalogue,
     scheduler: &RaidScheduler<'_, '_, '_>,
@@ -136,18 +123,6 @@ fn candidates(
                 lua: None,
                 calendar_window: None,
             };
-            #[cfg(feature = "qualification-unprivileged")]
-            if raid.key == "raid:badger" && forced_badger_row().is_some() {
-                candidate.eligible &= badger_armed();
-                candidate.definition.policy =
-                    oteryn_gameplay_encounter_rules::raid::RaidPolicy::Random {
-                        mean_interval_s: u32::try_from(CHECK_INTERVAL_MS / 1_000)
-                            .map_err(|_| RaidError::Exhausted)?,
-                        min_gap_s: 0,
-                    };
-                candidate.global_margin_ms = 0;
-                return Ok(candidate);
-            }
             match &raid.schedule {
                 CatalogueSchedule::LegacyXml { margin_ms, .. } => {
                     candidate.global_margin_ms =
@@ -225,21 +200,31 @@ pub(super) async fn run(scheduler: RaidScheduler<'_, '_, '_>, stop: &Cancellatio
         }
     };
     let mut next_check = 0_i64;
-    #[cfg(feature = "qualification-unprivileged")]
-    let mut badger_override_started = false;
+    #[cfg(feature = "qualification-clock")]
+    let qualification_schedule_clock = matches!(
+        std::env::var("OTERYN_W04_SCHEDULE_ROW").as_deref(),
+        Ok("W04.full" | "W04.client")
+    );
     loop {
-        let now_ms = i64::try_from(oteryn_error_codes::unix_ms()).unwrap_or(i64::MAX);
+        let now_ms = oteryn_error_codes::unix_ms();
+        #[cfg(feature = "qualification-clock")]
+        let now_ms = if qualification_schedule_clock {
+            let Some(qualification_now) = crate::world_clock::now_utc_ms() else {
+                eprintln!(
+                    "event=raid_schedule state=refused reason=qualification_clock_unavailable"
+                );
+                return;
+            };
+            qualification_now
+        } else {
+            now_ms
+        };
+        let now_ms = i64::try_from(now_ms).unwrap_or(i64::MAX);
         if let Some(sites) = robbery_sites {
             bank_robbery::observe(&scheduler, generation, sites).await;
         }
         if scheduler.reset_epoch != 0 {
             world_changes::observe(&scheduler, generation).await;
-        }
-        #[cfg(feature = "qualification-unprivileged")]
-        let armed_now = forced_badger_row().is_some() && badger_armed();
-        #[cfg(feature = "qualification-unprivileged")]
-        if armed_now && !badger_override_started {
-            next_check = 0;
         }
         if now_ms >= next_check {
             {
@@ -268,16 +253,6 @@ pub(super) async fn run(scheduler: RaidScheduler<'_, '_, '_>, stop: &Cancellatio
                         .await
                     {
                         Ok(outcome) => {
-                            #[cfg(feature = "qualification-unprivileged")]
-                            if armed_now
-                                && !badger_override_started
-                                && let Some(row) = forced_badger_row()
-                            {
-                                eprintln!(
-                                    "FIXTURE row={row} raid=raid:badger policy=certain-at-due-check"
-                                );
-                                badger_override_started = true;
-                            }
                             next_check = now_ms.saturating_add(if outcome.retry_activity {
                                 1_000
                             } else {
@@ -286,34 +261,11 @@ pub(super) async fn run(scheduler: RaidScheduler<'_, '_, '_>, stop: &Cancellatio
                             if let Some(slot) = outcome.next_legacy_check_at_ms {
                                 next_check = next_check.min(slot);
                             }
-                            #[cfg(feature = "qualification-unprivileged")]
-                            if armed_now && let Some(row) = forced_badger_row() {
-                                let started = outcome
-                                    .firings
-                                    .iter()
-                                    .find(|(_, key)| key.as_str() == "raid:badger");
-                                if let Some((id, _)) = started {
-                                    eprintln!(
-                                        "FIXTURE row={row} raid=raid:badger result=admitted firing={:032x} fired_at_ms={now_ms}",
-                                        u128::from_be_bytes(*id)
-                                    );
-                                } else {
-                                    eprintln!(
-                                        "FIXTURE row={row} raid=raid:badger result=not-admitted checked_at_ms={now_ms} next_check_ms={next_check}"
-                                    );
-                                }
-                            }
                             for (_, key) in outcome.firings {
                                 eprintln!("event=raid_firing key={} state=admitted", key.as_str());
                             }
                         }
                         Err(error) => {
-                            #[cfg(feature = "qualification-unprivileged")]
-                            if armed_now && let Some(row) = forced_badger_row() {
-                                eprintln!(
-                                    "FIXTURE row={row} raid=raid:badger result=retry checked_at_ms={now_ms} error={error}"
-                                );
-                            }
                             eprintln!("event=raid_schedule state=retry error={error}");
                         }
                     }

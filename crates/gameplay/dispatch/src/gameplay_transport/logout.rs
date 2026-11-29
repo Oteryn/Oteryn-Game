@@ -11,8 +11,8 @@ use super::{
     AdmissionRefusal, AdmissionRetryBudget, ComposedFreshAdmission, FenceHold, ReleaseAttempt,
     TerminalRelease, UnendedSettle, operator_event,
 };
-use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::HolderCheckoutRefusal;
+use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::{ExactActorRef, GameSessionId, GameSessionState};
 tokio::task_local! {
     static LOGOUT_COMMAND: (u64, u64);

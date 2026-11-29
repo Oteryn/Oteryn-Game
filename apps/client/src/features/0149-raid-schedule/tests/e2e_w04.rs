@@ -1,13 +1,14 @@
 //! Replay the live schedule through the shipped panel input and reply routing.
 use super::*;
 use crate::combat_input::PlayCommand;
-use crate::play::{mailbox::lock, play_channel};
+use crate::play::{feature_0115_mail::view::form::FeatureForm, mailbox::lock, play_channel};
 use oteryn_client_runtime::raw_feature::CommandStatus;
 use oteryn_protocol_oteryn::refusal_detail::{RefusalDetail, split_refusal_detail};
 
 type Error = Box<dyn std::error::Error>;
 
 struct CapturedExchange {
+    pre_wave: GatedCommandResult,
     wave: GatedCommandResult,
     completed: GatedCommandResult,
     refused: GatedCommandResult,
@@ -51,7 +52,13 @@ fn captured() -> Result<CapturedExchange, Error> {
             payload,
         })
     };
+    let pre_wave = decode(&exchange["pre_wave"])?;
     let wave = decode(&exchange["wave"])?;
+    assert_eq!(pre_wave.status, CommandStatus::Accepted);
+    assert_ne!(pre_wave.command_id, 0);
+    assert_ne!(pre_wave.server_sequence, 0);
+    assert!(pre_wave.command_id < wave.command_id);
+    assert!(pre_wave.server_sequence < wave.server_sequence);
     let accepted = decode(&exchange["accepted"])?;
     let refused = decode(&exchange["refused"])?;
     assert_eq!(wave.status, CommandStatus::Accepted);
@@ -82,6 +89,7 @@ fn captured() -> Result<CapturedExchange, Error> {
     assert_ne!(restored.command_id, 0);
     assert_ne!(restored.server_sequence, 0);
     Ok(CapturedExchange {
+        pre_wave,
         wave,
         completed: accepted,
         refused,
@@ -98,6 +106,7 @@ const COMPLETED_BADGER_SUMMARY: &str =
 fn e2e_w04_replays_raid_schedule_state_and_refusal() -> Result<(), Error> {
     let live = captured()?;
     assert_exchange(
+        &live.pre_wave,
         &live.wave,
         &live.completed,
         &live.refused,
@@ -107,19 +116,20 @@ fn e2e_w04_replays_raid_schedule_state_and_refusal() -> Result<(), Error> {
 }
 
 fn assert_exchange(
+    pre_wave: &GatedCommandResult,
     wave: &GatedCommandResult,
     accepted: &GatedCommandResult,
     refused: &GatedCommandResult,
     after_refusal: &GatedCommandResult,
     restored: &GatedCommandResult,
 ) -> Result<(), Error> {
-    // Inject a decoder fault after the live exchanges, retaining their observed state.
-    let malformed = GatedCommandResult {
-        payload: vec![0x0a],
-        ..after_refusal.clone()
-    };
-    let [running, completed, refusal, unchanged, invalid] =
-        replay_queries([wave, accepted, refused, after_refusal, &malformed])?;
+    let [pre_wave, running, completed, refusal, unchanged] =
+        replay_queries([pre_wave, wave, accepted, refused, after_refusal])?;
+    assert_eq!(pre_wave.feedback, "Raid schedule updated");
+    assert_eq!(
+        pre_wave.summary,
+        "raid:badger | Running\r\nCommitted steps: 0 | Active creatures: 0"
+    );
     assert_eq!(running.feedback, "Raid schedule updated");
     if running.summary != "raid:badger | Running\r\nCommitted steps: 1 | Active creatures: 100" {
         return Err(format!("unexpected running display: {:?}", running.summary).into());
@@ -133,8 +143,6 @@ fn assert_exchange(
     assert_eq!(unchanged.feedback, "Raid schedule updated");
     assert_eq!(unchanged.summary, COMPLETED_BADGER_SUMMARY);
 
-    assert_eq!(invalid.summary, COMPLETED_BADGER_SUMMARY);
-    assert_eq!(invalid.feedback, "Invalid raid schedule reply");
     let [fresh] = replay_queries([restored])?;
     assert_eq!(fresh.feedback, "Raid schedule updated");
     if fresh.summary != COMPLETED_BADGER_SUMMARY {
@@ -146,22 +154,35 @@ fn assert_exchange(
 fn replay_queries<const N: usize>(results: [&GatedCommandResult; N]) -> Result<[Panel; N], Error> {
     let (link, mut receiver, outbox) = play_channel();
     lock(&link.mailbox).properties.raid_schedule.selected = true;
+    let form = FeatureForm::all()
+        .iter()
+        .copied()
+        .find(|form| form.title(&link) == "Raid schedule")
+        .ok_or("missing registered raid schedule form")?;
     link.raid_schedule_open();
-    assert!(link.raid_schedule_panel().summary.is_empty());
+    let initial = link.feature_form_view(form);
+    assert!(initial.open);
+    assert_eq!(initial.buttons, ["Refresh"]);
+    assert_eq!(initial.text, "Raid schedule\r\n\r\n");
     let mut panels = Vec::with_capacity(N);
     for result in results {
-        link.raid_schedule_request(Intent::Query);
+        link.feature_form_submit(form, 0, Vec::new());
         let PlayCommand::Feature(query) = receiver.try_recv()? else {
             return Err("raid query was not enqueued as a feature command".into());
         };
         assert_eq!(query.capability, wire::CAPABILITY_RAID_SCHEDULE_V1);
         assert_eq!(query.kind, wire::COMMAND_TYPE_RAID_SCHEDULE_QUERY);
         assert!(query.payload.is_empty());
-        assert!(link.raid_schedule_panel().pending);
+        assert!(link.feature_form_view(form).pending);
         outbox.properties_result(&query, result);
+        let view = link.feature_form_view(form);
         let panel = link.raid_schedule_panel();
-        assert!(!panel.pending);
-        assert!(panel.open);
+        assert!(!view.pending);
+        assert!(view.open);
+        assert_eq!(
+            view.text,
+            format!("Raid schedule\r\n{}\r\n{}", panel.summary, panel.feedback)
+        );
         assert!(matches!(
             receiver.try_recv(),
             Err(tokio::sync::mpsc::error::TryRecvError::Empty)
@@ -186,6 +207,16 @@ fn w04_rejects_empty_state_before_and_after_relog() -> Result<(), Error> {
             active_creatures: 100,
         })
         .map_err(|error| format!("{error:?}"))?,
+    };
+    let pre_wave = GatedCommandResult {
+        payload: wire::encode_raid_schedule_state(&wire::RaidScheduleState {
+            raid_key: "raid:badger".to_owned(),
+            running: true,
+            committed_steps: 0,
+            active_creatures: 0,
+        })
+        .map_err(|error| format!("{error:?}"))?,
+        ..populated.clone()
     };
     let running = GatedCommandResult {
         payload: wire::encode_raid_schedule_state(&wire::RaidScheduleState {
@@ -212,9 +243,25 @@ fn w04_rejects_empty_state_before_and_after_relog() -> Result<(), Error> {
         payload: Vec::new(),
         ..populated.clone()
     };
-    assert_exchange(&running, &populated, &refused, &populated, &populated)?;
-    let Err(wave_error) = assert_exchange(&empty, &populated, &refused, &populated, &populated)
-    else {
+    assert_exchange(
+        &pre_wave, &running, &populated, &refused, &populated, &populated,
+    )?;
+    let malformed = GatedCommandResult {
+        payload: vec![0x0a],
+        ..populated.clone()
+    };
+    let [_, invalid] = replay_queries([&populated, &malformed])?;
+    assert_eq!(invalid.summary, COMPLETED_BADGER_SUMMARY);
+    assert_eq!(invalid.feedback, "Invalid raid schedule reply");
+    assert!(
+        assert_exchange(
+            &pre_wave, &running, &populated, &refused, &malformed, &populated
+        )
+        .is_err()
+    );
+    let Err(wave_error) = assert_exchange(
+        &pre_wave, &empty, &populated, &refused, &populated, &populated,
+    ) else {
         return Err("empty wave passed replay".into());
     };
     assert!(
@@ -222,8 +269,9 @@ fn w04_rejects_empty_state_before_and_after_relog() -> Result<(), Error> {
             .to_string()
             .contains("unexpected running display")
     );
-    let Err(initial_error) = assert_exchange(&running, &empty, &refused, &populated, &populated)
-    else {
+    let Err(initial_error) = assert_exchange(
+        &pre_wave, &running, &empty, &refused, &populated, &populated,
+    ) else {
         return Err("empty initial state passed replay".into());
     };
     assert!(
@@ -231,8 +279,9 @@ fn w04_rejects_empty_state_before_and_after_relog() -> Result<(), Error> {
             .to_string()
             .contains("unexpected populated display")
     );
-    let Err(relog_error) = assert_exchange(&running, &populated, &refused, &populated, &empty)
-    else {
+    let Err(relog_error) = assert_exchange(
+        &pre_wave, &running, &populated, &refused, &populated, &empty,
+    ) else {
         return Err("empty relog state passed replay".into());
     };
     assert!(

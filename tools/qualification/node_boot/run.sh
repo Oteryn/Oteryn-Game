@@ -48,7 +48,20 @@ readonly C19B_ACCOUNT=01934f10-7c00-7000-8000-000000000023
 readonly C20D_ACCOUNT=01934f10-7c00-7000-8000-000000000022
 readonly FRESH_KEY_ID=node-boot-fresh-key-1
 readonly RECOVERY_KEY_ID=node-boot-recovery-key-1
-readonly WORLD_ID=01934f10-7c02-7001-805b-3b1122334401
+w04_row=""
+if [[ "${NODE_BOOT_WORLD_PROFILE:-town}" == town && "${NODE_BOOT_E2E_ONLY:-}" == rows ]]; then
+  case "${OTERYN_E2E_ROW_BATCH:-}" in
+    38:1) w04_row=W04.full ;;
+    190:1) w04_row=W04.client ;;
+  esac
+fi
+if [[ -n "$w04_row" ]]; then
+  # The unmodified Badger roll wins check ordinal zero for this disposable World.
+  readonly WORLD_ID=01934f10-7c02-7001-805b-3b112233484f
+  printf 'SEAM_EVIDENCE FIXTURE row=%s world=%s badger_draw_ordinal=0\n' "$w04_row" "$WORLD_ID"
+else
+  readonly WORLD_ID=01934f10-7c02-7001-805b-3b1122334401
+fi
 readonly CHANNEL_ID=01934f10-7c03-7001-805b-3b1122334401
 readonly INTENT_OPERATIONS=(01934f10-7c04-7001-805b-3b1122334401 01934f10-7c04-7002-805b-3b1122334402 01934f10-7c04-7003-805b-3b1122334403 01934f10-7c04-7004-805b-3b1122334404 01934f10-7c04-7007-805b-3b1122334407 01934f10-7c04-7008-805b-3b1122334408 01934f10-7c04-7009-805b-3b1122334409 01934f10-7c04-700a-805b-3b112233440a 01934f10-7c04-700b-805b-3b112233440b 01934f10-7c04-700c-805b-3b112233440c 01934f10-7c04-700d-805b-3b112233440d 01934f10-7c04-700e-805b-3b112233440e 01934f10-7c04-700f-805b-3b112233440f 01934f10-7c04-7010-805b-3b1122334410 01934f10-7c04-7011-805b-3b1122334411 01934f10-7c04-7012-805b-3b1122334412 01934f10-7c04-7013-805b-3b1122334413 01934f10-7c04-7014-805b-3b1122334414 01934f10-7c04-7015-805b-3b1122334415 01934f10-7c04-7016-805b-3b1122334416 01934f10-7c04-7017-805b-3b1122334417 01934f10-7c04-7019-805b-3b1122334419 01934f10-7c04-701a-805b-3b112233441a 01934f10-7c04-701b-805b-3b112233441b 01934f10-7c04-701c-805b-3b112233441c 01934f10-7c04-701d-805b-3b112233441d 01934f10-7c04-701e-805b-3b112233441e 01934f10-7c04-701f-805b-3b112233441f 01934f10-7c04-7020-805b-3b1122334420 01934f10-7c04-7021-805b-3b1122334421 01934f10-7c04-7022-805b-3b1122334422 01934f10-7c04-7023-805b-3b1122334423 01934f10-7c04-7024-805b-3b1122334424 01934f10-7c04-7025-805b-3b1122334425 01934f10-7c04-7026-805b-3b1122334426 01934f10-7c04-7027-805b-3b1122334427 01934f10-7c04-7028-805b-3b1122334428 01934f10-7c04-7029-805b-3b1122334429)
 # The v4 bootstrap intent explicitly binds name, sex and vocation.
@@ -207,13 +220,6 @@ case "$NODE_BOOT_WORLD_PROFILE" in
   quests) WORLD_REGIONS='125,121;126,124;126,125;126,126;126,127;127,123;127,125;127,126;127,127;128,122;128,125;128,126;128,128;129,123;129,124;129,126;129,127;130,126;132,125;133,123;133,124' ;;
   *) blocked invalid_world_profile ;;
 esac
-w04_forced_row=""
-if [[ "$NODE_BOOT_WORLD_PROFILE" == town && "${NODE_BOOT_E2E_ONLY:-}" == rows ]]; then
-  case "${OTERYN_E2E_ROW_BATCH:-}" in
-    38:1) w04_forced_row=W04.full ;;
-    190:1) w04_forced_row=W04.client ;;
-  esac
-fi
 readonly NODE_BOOT_WORLD_PROFILE WORLD_REGIONS
 if [[ "$NODE_BOOT_SPELLS" == 1 ]]; then NODE_BOOT_WORLD=0; fi
 BOOTSTRAP_ACCOUNTS=("$ACCOUNT_ID" "$SECOND_ACCOUNT_ID")
@@ -953,8 +959,7 @@ launch_node() { # PID variable, config, log, optional node environment
   printf -v "$1" '%s' "$!"
 }
 start_node() {
-  launch_node NODE_PID "$BASE/node/node.toml" "$node_log" \
-    "OTERYN_W04_FORCE_BADGER=$w04_forced_row" "OTERYN_W04_BADGER_ARM=$WORK/w04-badger-armed"
+  launch_node NODE_PID "$BASE/node/node.toml" "$node_log" "OTERYN_W04_SCHEDULE_ROW=$w04_row"
 }
 await_log() { # pattern seconds
   for _ in $(seq 1 "$2"); do grep -q "$1" "$node_log" && return 0; sleep 1; done
@@ -1743,8 +1748,8 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   fi
   if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
     test_env+=("NODE_BOOT_CAST_EVIDENCE_LOG=$node_log" "NODE_BOOT_WORLD_BUNDLE=$BASE/world/world.otbundle" "NODE_BOOT_WORLD_PIN=$BASE/world/world.json" "NODE_BOOT_MAP_REVISION=$MAP_REVISION" "RUST_MIN_STACK=${RUST_MIN_STACK:-67108864}")
-    if [[ -n "$w04_forced_row" ]]; then
-      test_env+=("OTERYN_W04_FORCE_BADGER=$w04_forced_row" "OTERYN_W04_BADGER_ARM=$WORK/w04-badger-armed")
+    if [[ -n "$w04_row" ]]; then
+      test_env+=("OTERYN_W04_SCHEDULE_ROW=$w04_row")
     fi
     local extra_accounts
     extra_accounts="$(IFS=,; echo "${EXTRA_WORLD_ACCOUNTS[*]}")"
