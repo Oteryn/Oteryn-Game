@@ -4,8 +4,7 @@
 //! 2. Send the served, available `exana pox` spell command through the native spell protocol;
 //!    expect `Cast`, a mana delta, removal of the poison icon and immediate tick cessation.
 //! 3. Before dispelling, require the explicit `InFight` logout refusal during active combat.
-//! 4. With health below maximum, observe a later positive `ActorVitals` health delta from the
-//!    server's ordinary regeneration owner, without changing state through a fixture or database.
+//! 4. Eat one live Bread and verify the fed HP regeneration cadence.
 //! 5. Return to the poison spider, acquire another delayed poison delta, retreat to
 //!    protection, then make one logout request and a fresh admission; expect a new
 //!    game-session id, the retained poison schedule, and resumed HP loss without an attacker.
@@ -18,6 +17,7 @@ use std::num::NonZeroU32;
 struct Row {
     started: std::time::Instant,
     step: usize,
+    food_changes: Vec<C08FoodChange>,
 }
 
 impl Row {
@@ -55,6 +55,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let mut row = Row {
         started: std::time::Instant::now(),
         step: 1,
+        food_changes: Vec::new(),
     };
     let (result, frames) = oteryn_dev_client::native_session::test_support::capture_inbound(verdict::indexed_timeout(
         Duration::from_secs(720),
@@ -62,7 +63,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     ))
     .await;
     let result = match result {
-        Ok(Ok(())) => audit_c08_frames(&frames).await,
+        Ok(Ok(())) => audit_c08_frames_with_food(&frames, &row.food_changes).await,
         Ok(Err(error)) => Err(error),
         Err(_) => Err(format!(
             "timeout waiting for server reply/delta at step {}",
@@ -73,30 +74,198 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     row.finish(&result);
 }
 
-async fn next_health_change(
+const BREAD: TilePos = TilePos { x: 32359, y: 32133, floor: -8 };
+const BREAD_WEIGHT: i64 = 500;
+const BREAD_DURATION_MS: i32 = 120_000;
+// Global Newhaven announcement (news 8543), archived in tibia-source-archive.json.
+const FED_PERIOD_MS: u64 = 3_000;
+
+pub(super) struct C08FoodChange {
+    pub(super) session: oteryn_protocol_oteryn::GameSessionId,
+    pub(super) command_id: u64,
+    pub(super) result_sequence: u64,
+    pub(super) inventory_sequence: u64,
+    pub(super) weight: i64,
+}
+
+async fn food_inventory(
     client: &mut DevClientSession,
-    before: u32,
-    seconds: u64,
-) -> TestResult<u32> {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(seconds);
+    command_id: u64,
+    result_sequence: u64,
+    weight: i64,
+) -> TestResult<C08FoodChange> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
-        client.service_liveness(Duration::from_millis(50)).await?;
         for event in client.take_events() {
-            if let SessionEvent::ActorVitals(delta) = event
-                && delta.value.health != before
-            {
-                return Ok(delta.value.health);
+            if let SessionEvent::Inventory(delta) = event {
+                if delta.server_sequence <= result_sequence {
+                    return Err("C08 inventory publication preceded the food command result".into());
+                }
+                return Ok(C08FoodChange {
+                    session: client.join_snapshot().game_session_id,
+                    command_id,
+                    result_sequence,
+                    inventory_sequence: delta.server_sequence,
+                    weight,
+                });
             }
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err(format!("timeout: no ActorVitals health delta from {before}").into());
+            return Err("C08 food command did not publish an inventory delta".into());
         }
+        client.service_liveness(Duration::from_millis(50)).await?;
     }
 }
 
-fn verify_normal_regeneration(receipts: &[String], hp: [u32; 3]) -> TestResult {
-    // Archived official Newhaven news, tibia-source-archive.json:98.
-    const NORMAL_PERIOD_MS: u64 = 4_000;
+async fn pick_up_bread(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    row: &mut Row,
+) -> TestResult<oteryn_protocol_oteryn::item_view::ItemEntry> {
+    use oteryn_protocol_oteryn::{item_view as items, world_map::{MapDefinition, MapOrigin}};
+    let reference = provisioning::item_reference(&provisioning::item_index()?, 3600)?;
+    let occupied = c08_visible_occupants(client);
+    let path = route_avoiding(
+        world,
+        tile(client.world_spatial().actor_position)?,
+        |at| at.floor == BREAD.floor && at.x.abs_diff(BREAD.x).max(at.y.abs_diff(BREAD.y)) == 1,
+        |at| at != BREAD && !occupied.contains(&at),
+    ).ok_or("C08 map Bread is unreachable")?;
+    walk_c08(client, world, &path).await?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let ground = 'find: loop {
+        if let Some(map) = client.session_mut().world_map_snapshot() {
+            for cell in map.tiles {
+                if tile(cell.position)? != BREAD { continue; }
+                let mut matches = cell.items.into_iter().filter(|item| item.definition == MapDefinition::Item(reference));
+                if let Some(item) = matches.next() {
+                    if item.count != 1 || matches.next().is_some() {
+                        return Err("C08 map Bread is not one unique item".into());
+                    }
+                    break 'find item;
+                }
+            }
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("C08 map Bread was not published at the authored tile".into());
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
+    };
+    let MapOrigin::Handle(source) = ground.origin else {
+        return Err(format!("C08 Bread at {BREAD:?} did not have a pickup handle: {ground:?}").into());
+    };
+    let before = client.inventory().ok_or("C08 inventory absent before Bread pickup")?.clone();
+    if before.entries.iter().any(|entry| entry.item_definition_ref == reference) {
+        return Err("C08 already held Bread before pickup".into());
+    }
+    client.take_events();
+    let picked = client.move_item(&items::ItemMoveIntent {
+        source,
+        destination: items::ItemMoveDestination::MainBackpack,
+    }).await?;
+    if picked.status != CommandStatus::Accepted || picked.outcome != items::ItemMoveOutcome::Moved {
+        return Err(format!("C08 Bread pickup {source}: {picked:?}").into());
+    }
+    row.food_changes.push(food_inventory(client, picked.command_id, picked.result_server_sequence, BREAD_WEIGHT).await?);
+    let mut after = client.inventory().ok_or("C08 inventory absent after Bread pickup")?.clone();
+    let index = after.entries.iter().position(|entry| entry.item_definition_ref == reference)
+        .ok_or("C08 Bread pickup did not issue a carried handle")?;
+    let bread = after.entries.remove(index);
+    if bread.count.get() != 1 || bread.appearance_id != ground.appearance_id || after != before {
+        return Err("C08 Bread pickup changed unrelated carried items".into());
+    }
+    evidence(&format!("C08_BREAD_PICKUP tile={BREAD:?} ground_handle={source} carried={bread:?} {picked:?}"));
+    Ok(bread)
+}
+
+async fn bread_status(client: &mut DevClientSession, after: u64) -> TestResult<i32> {
+    use oteryn_protocol_oteryn::rest_status as wire;
+    let reply = client.session_mut().gated_command(
+        wire::CAPABILITY_REST_STATUS_V1, wire::COMMAND_TYPE_REST_STATUS_QUERY, &[],
+    ).await?;
+    if reply.status != CommandStatus::Accepted || reply.server_sequence <= after {
+        return Err(format!("C08 expected a fresh typed food status: {reply:?}").into());
+    }
+    let status = wire::RestStatus::decode(&reply.payload).ok_or("C08 missing food status payload")?;
+    if status.inside_resting_area {
+        return Err("C08 fed observation entered a resting area".into());
+    }
+    evidence(&format!("C08_FOOD_STATUS command_id={} server_sequence={} remaining_ms={}", reply.command_id, reply.server_sequence, status.food_remaining_ms));
+    Ok(status.food_remaining_ms)
+}
+
+async fn eat_bread(
+    client: &mut DevClientSession,
+    bread: oteryn_protocol_oteryn::item_view::ItemEntry,
+    row: &mut Row,
+) -> TestResult<()> {
+    use oteryn_protocol_oteryn::world_object::UseDisposition;
+    if bread_status(client, client.last_server_sequence()).await? != 0 {
+        return Err("C08 expected to be hungry before the asserted Bread use".into());
+    }
+    let mut expected = client.inventory().ok_or("C08 inventory absent before eating")?.clone();
+    let index = expected.entries.iter().position(|item| *item == bread)
+        .ok_or("C08 carried Bread instance changed before consuming it")?;
+    expected.entries.remove(index);
+    client.take_events();
+    let used = client.use_item(bread.handle).await?;
+    if used.status != CommandStatus::Accepted || used.disposition != UseDisposition::Committed {
+        return Err(format!("C08 Bread use refused: {used:?}").into());
+    }
+    row.food_changes.push(food_inventory(client, used.command_id, used.result_server_sequence, -BREAD_WEIGHT).await?);
+    if client.inventory() != Some(&expected) {
+        return Err("C08 consuming Bread changed more than the one issued stack".into());
+    }
+    let receipts = c08_timing_receipts(client, "qualification_food_commit")?;
+    let [receipt] = receipts.as_slice() else {
+        return Err("C08 expected one committed food condition receipt".into());
+    };
+    if timing_field(receipt, "command_id")? != used.command_id
+        || timing_field(receipt, "remaining_ms")? != u64::try_from(BREAD_DURATION_MS)?
+    {
+        return Err(format!("C08 Bread committed an unexpected food duration: {receipt}").into());
+    }
+    evidence(&format!("C08_FOOD_COMMIT {receipt}"));
+    let food = bread_status(client, used.result_server_sequence).await?;
+    if !(1..=BREAD_DURATION_MS).contains(&food) {
+        return Err(format!("C08 Bread did not establish the Global 120-second food timer: {food}ms").into());
+    }
+    Ok(())
+}
+
+async fn fed_regeneration(client: &mut DevClientSession) -> TestResult<[u32; 3]> {
+    client.take_events();
+    let prior = c08_timing_receipts(client, "qualification_health_regeneration")?.len();
+    let mut hp = vec![client.actor_vitals().ok_or("C08 fed HP baseline missing")?.health];
+    let mut deadline = tokio::time::Instant::now() + Duration::from_secs(45);
+    loop {
+        for event in client.take_events() {
+            if let SessionEvent::ActorVitals(delta) = event
+                && hp.last().copied() != Some(delta.value.health)
+            {
+                hp.push(delta.value.health);
+                if hp.len() == 2 {
+                    deadline = tokio::time::Instant::now() + Duration::from_secs(4);
+                }
+            }
+        }
+        let receipts = c08_timing_receipts(client, "qualification_health_regeneration")?;
+        if hp.len() >= 3 || tokio::time::Instant::now() >= deadline {
+            let records = receipts.get(prior..).ok_or("C08 regeneration evidence rolled back")?;
+            for record in records {
+                evidence(&format!("C08_FED_CREDIT {record}"));
+            }
+            let hp: [u32; 3] = hp.try_into().map_err(|seen: Vec<u32>| {
+                format!("C08 fed regeneration window observed HP {seen:?}, owner receipts {records:?}")
+            })?;
+            verify_fed_regeneration(records, hp)?;
+            return Ok(hp);
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
+    }
+}
+
+fn verify_fed_regeneration(receipts: &[String], hp: [u32; 3]) -> TestResult {
     let [first, second] = receipts else {
         return Err("C08 requires two exact owner regeneration receipts".into());
     };
@@ -104,17 +273,17 @@ fn verify_normal_regeneration(receipts: &[String], hp: [u32; 3]) -> TestResult {
         if health[0].checked_add(1) != Some(health[1])
             || timing_field(line, "before")? != u64::from(health[0])
             || timing_field(line, "after")? != u64::from(health[1])
-            || timing_field(line, "period_ms")? != NORMAL_PERIOD_MS
-            || !line.split_whitespace().any(|field| field == "fed=false")
+            || timing_field(line, "period_ms")? != FED_PERIOD_MS
+            || !line.split_whitespace().any(|field| field == "fed=true")
             || !line.split_whitespace().any(|field| field == "resting=false")
         {
-            return Err(format!("C08 health credit did not match normal regeneration: {line}").into());
+            return Err(format!("C08 health credit did not match fed regeneration: {line}").into());
         }
     }
     if timing_field(second, "owner_us")?.checked_sub(timing_field(first, "owner_us")?)
-        != Some(NORMAL_PERIOD_MS * 1000)
+        != Some(FED_PERIOD_MS * 1000)
     {
-        return Err(format!("C08 regeneration cadence was not exactly four seconds: {first}; {second}").into());
+        return Err(format!("C08 fed cadence was not exactly three seconds: {first}; {second}").into());
     }
     Ok(())
 }
@@ -520,6 +689,22 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let dedicated = account.clients(clients);
     let original_items = c08_item_observation(&mut client)?;
     let durable_items = c08_durable_items(&account.clients(clients)).await?;
+    let bread = pick_up_bread(&mut client, world, row).await?;
+    let mut carried = c08_durable_items(&dedicated).await?;
+    let records = carried.iter().enumerate().filter_map(|(index, record)| {
+        let fields = serde_json::from_str::<serde_json::Value>(record).ok()?;
+        (fields[4].as_str() == Some("oteryn:item.tibia.i3600")).then_some((index, fields))
+    }).collect::<Vec<_>>();
+    let [(index, record)] = records.as_slice() else {
+        return Err("C08 expected one durable Bread instance after pickup".into());
+    };
+    if record[2].as_str() != Some("backpack-entry") || record[6].as_u64() != Some(1) {
+        return Err(format!("C08 unexpected durable Bread: {record}").into());
+    }
+    carried.remove(*index);
+    if carried != durable_items {
+        return Err("C08 Bread pickup changed unrelated durable inventory".into());
+    }
     if poison_status(&mut client).await? {
         return Err("C08 first exposure started with pre-existing poison".into());
     }
@@ -618,14 +803,13 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     ));
 
     require_isolated_poison_site(&mut client, dispel_site, "regeneration")?;
-    let prior = c08_timing_receipts(&client, "qualification_health_regeneration")?.len();
-    let damaged = client.actor_vitals().ok_or("step regeneration: vitals absent")?.health;
-    let regenerated = next_health_change(&mut client, damaged, 45).await?;
-    let again = next_health_change(&mut client, regenerated, 4).await?;
+    eat_bread(&mut client, bread, row).await?;
+    if c08_item_observation(&mut client)? != original_items || c08_durable_items(&dedicated).await? != durable_items {
+        return Err("C08 Bread did not restore the original carried inventory".into());
+    }
+    let health = fed_regeneration(&mut client).await?;
     require_isolated_poison_site(&mut client, dispel_site, "regeneration")?;
-    let receipts = c08_timing_receipts(&client, "qualification_health_regeneration")?;
-    verify_normal_regeneration(&receipts[prior..], [damaged, regenerated, again])?;
-    row.pass((damaged, regenerated, again));
+    row.pass(health);
 
     if poison_status(&mut client).await? {
         return Err("C08 second exposure started with pre-existing poison".into());
@@ -1199,11 +1383,11 @@ mod tests {
 
     #[test]
     fn rejects_unattributed_or_off_cadence_regeneration() -> TestResult {
-        let first = "event=qualification_health_regeneration owner_us=1000000 before=100 after=101 period_ms=4000 fed=false resting=false".to_owned();
-        let second = "event=qualification_health_regeneration owner_us=5000000 before=101 after=102 period_ms=4000 fed=false resting=false".to_owned();
-        verify_normal_regeneration(&[first.clone(), second.clone()], [100, 101, 102])?;
-        assert!(verify_normal_regeneration(&[first.clone(), second.replace("5000000", "5000001")], [100, 101, 102]).is_err());
-        assert!(verify_normal_regeneration(&[first, second.replace("fed=false", "fed=true")], [100, 101, 102]).is_err());
+        let first = "event=qualification_health_regeneration owner_us=1000000 before=100 after=101 period_ms=3000 fed=true resting=false".to_owned();
+        let second = "event=qualification_health_regeneration owner_us=4000000 before=101 after=102 period_ms=3000 fed=true resting=false".to_owned();
+        verify_fed_regeneration(&[first.clone(), second.clone()], [100, 101, 102])?;
+        assert!(verify_fed_regeneration(&[first.clone(), second.replace("4000000", "4000001")], [100, 101, 102]).is_err());
+        assert!(verify_fed_regeneration(&[first, second.replace("fed=true", "fed=false")], [100, 101, 102]).is_err());
         Ok(())
     }
 

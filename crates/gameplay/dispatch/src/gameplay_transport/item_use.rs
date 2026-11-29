@@ -1355,7 +1355,24 @@ fn apply_effect(
     match effect {
         Effect::Food(seconds) => {
             // Checked FULL at PREPARE; with one use in flight it cannot have filled since.
-            let _ = states.apply_food(runtime, actor, session, *seconds, now_ms);
+            let _applied = states.apply_food(runtime, actor, session, *seconds, now_ms);
+            #[cfg(feature = "qualification-cast-evidence")]
+            if _applied.is_some()
+                && let Some(remaining_ms) = states
+                    .get(runtime, actor, session)
+                    .and_then(|state| {
+                        state.owned_conditions().active_at(
+                            crate::domain::condition::ConflictKey::FoodRegeneration,
+                            now_ms.saturating_mul(1000),
+                        )
+                    })
+                    .and_then(|food| food.remaining_duration_ms(now_ms.saturating_mul(1000)))
+            {
+                super::operator_event(&format!(
+                    "event=qualification_food_commit session={} command_id={command_id} owner_ms={now_ms} remaining_ms={remaining_ms}",
+                    super::format_connection_trace(*session.as_bytes()),
+                ));
+            }
         }
         Effect::Potion(restores) => {
             let root =

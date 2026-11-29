@@ -4017,6 +4017,13 @@ async fn c08_wait_first_capacity(client: &mut oteryn_dev_client::DevClientSessio
 
 /// Rejects collateral item and quest frames and duplicate or late replies in a live C08 capture.
 async fn audit_c08_frames(frames: &[u8]) -> TestResult {
+    audit_c08_frames_with_food(frames, &[]).await
+}
+
+async fn audit_c08_frames_with_food(
+    frames: &[u8],
+    food: &[full_row_c08::C08FoodChange],
+) -> TestResult {
     use oteryn_dev_client::native_session::read_frame;
     use oteryn_protocol_oteryn::{
         MessageType,
@@ -4035,6 +4042,8 @@ async fn audit_c08_frames(frames: &[u8]) -> TestResult {
     let mut last_command = 0;
     let mut admissions = Vec::new();
     let mut previous_frame = None;
+    let mut food_results: Vec<_> = (0..food.len()).map(|_| None).collect();
+    let mut food_publications = vec![false; food.len()];
     while cursor.position() < frames.len() as u64 {
         let body = read_frame(&mut cursor).await?;
         let frame = decode_wire_envelope(&body)?;
@@ -4058,6 +4067,19 @@ async fn audit_c08_frames(frames: &[u8]) -> TestResult {
                     .into());
                 }
                 last_command = result.command_id;
+                if let Some((session, _)) = admissions.last()
+                    && let Some(index) = food.iter().position(|change| {
+                        change.session == session.game_session_id
+                            && change.command_id == result.command_id
+                            && change.result_sequence == frame.server_sequence()
+                    })
+                {
+                    food_results[index] = Some(harness_support::CapacityChange::from_command(
+                        &body,
+                        result.command_id,
+                        food[index].weight,
+                    )?);
+                }
             }
             MessageType::StateDelta => {
                 let delta = decode_state_delta(frame.payload())?;
@@ -4077,6 +4099,18 @@ async fn audit_c08_frames(frames: &[u8]) -> TestResult {
                         frame.server_sequence(),
                     ));
                 }
+                if delta.domain_id == STATE_DOMAIN_CHARACTER_INVENTORY
+                    && let Some((session, _)) = admissions.last()
+                    && let Some(index) = food.iter().position(|change| {
+                        change.session == session.game_session_id
+                            && change.inventory_sequence == frame.server_sequence()
+                    })
+                    && food_results[index].is_some()
+                    && !std::mem::replace(&mut food_publications[index], true)
+                {
+                    previous_frame = Some(frame.message_type());
+                    continue;
+                }
                 if matches!(
                     delta.domain_id,
                     STATE_DOMAIN_CHARACTER_INVENTORY
@@ -4095,6 +4129,9 @@ async fn audit_c08_frames(frames: &[u8]) -> TestResult {
         }
         previous_frame = Some(frame.message_type());
     }
+    if food_publications.iter().any(|published| !published) {
+        return Err("C08 food command inventory publication missing from raw capture".into());
+    }
     let [.., first, relog] = admissions.as_slice() else {
         return Err("C08 capture is missing active and relog admissions".into());
     };
@@ -4105,7 +4142,8 @@ async fn audit_c08_frames(frames: &[u8]) -> TestResult {
     .lines()
     .collect::<Result<Vec<_>, _>>()?;
     for (admission, capacities) in [first, relog] {
-        let [(actual, immediately_after_snapshot, sequence)] = capacities.as_slice() else {
+        let [(actual, immediately_after_snapshot, sequence), later @ ..] = capacities.as_slice()
+        else {
             return Err(format!(
                 "C08 expected one capacity publication per admission, got {capacities:?}"
             )
@@ -4144,6 +4182,28 @@ async fn audit_c08_frames(frames: &[u8]) -> TestResult {
             1,
         )?;
         baseline.observe_publication(*actual, *sequence, &mut None)?;
+        let changes: Vec<_> = food
+            .iter()
+            .enumerate()
+            .filter(|(_, change)| change.session == admission.game_session_id)
+            .collect();
+        if later.len() != changes.len() {
+            return Err(format!(
+                "C08 expected {} explained capacity changes after admission, got {later:?}",
+                changes.len()
+            )
+            .into());
+        }
+        for ((actual, _, sequence), (index, _)) in later.iter().zip(changes) {
+            let mut explained = food_results[index].take();
+            if explained.is_none() {
+                return Err("C08 capacity publication lacks an accepted food command".into());
+            }
+            baseline.observe_publication(*actual, *sequence, &mut explained)?;
+            if explained.is_some() {
+                return Err("C08 capacity publication preceded the asserted food command".into());
+            }
+        }
         evidence(&format!(
             "C08_CAPACITY first_after_snapshot_sequence={sequence} {committed}"
         ));
