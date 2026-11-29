@@ -115,6 +115,14 @@ fn check_refusal(case: Scenario, pull_error: &'static str) -> TestResult {
                     && line.contains("command_id=1")
                     && line.ends_with(&field)
             }));
+            if case == Scenario::Backoff {
+                assert!(logs.iter().any(|line| {
+                    line.contains("event=premium_snapshot_pull_failed")
+                        && line.ends_with(
+                            " pull_error=http_503 account=28020304 attempt=0 status=503 retry_ms=60000",
+                        )
+                }));
+            }
             Ok::<_, String>(())
         })?
         .join()

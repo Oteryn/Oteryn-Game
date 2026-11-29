@@ -14,6 +14,7 @@
 use super::client::{PULL_TIMEOUT, PremiumSnapshotClient, PullFailure, fresh_nonce};
 use super::{IngestOutcome, PremiumConsumer, PullTicket, TrustedNow};
 use crate::durability::DurabilityRoot;
+use oteryn_error_codes::{FieldValue, Level, Line, emit};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -64,7 +65,7 @@ enum Next {
     /// The pull succeeded or ended in a durable denial: refresh on schedule.
     Refresh,
     /// The pull failed: retry with backoff.
-    Retry(&'static str, Option<Duration>),
+    Retry(&'static str, u16, Option<Duration>),
 }
 
 struct Schedule {
@@ -201,7 +202,7 @@ impl PremiumRefresher {
         .map_err(|_| "schedule_closed")?;
         match observation.ok_or("schedule_closed")?.1 {
             Next::Refresh => Ok(()),
-            Next::Retry(failure, _) => Err(failure),
+            Next::Retry(failure, ..) => Err(failure),
         }
     }
 
@@ -239,19 +240,31 @@ async fn run(
         heartbeat.beat();
         let ticket = inner.consumer.ticket();
         let next = pull(&inner, client, account_id, ticket).await;
-        results.send_replace(Some((ticket, next)));
         let delay = match next {
             Next::Refresh => {
                 attempt = 0;
                 let refresh_after = inner.consumer.refresh_after_us(account_id);
                 refresh_after.map_or(MIN_REFRESH_INTERVAL, |at| after_success(at, now_us()))
             }
-            Next::Retry(_, retry_after) => {
+            Next::Retry(kind, status, retry_after) => {
                 let delay = after_failure(attempt, retry_after, jitter());
+                let [a, b, c, d, ..] = account_id;
+                let account = format!("{a:02x}{b:02x}{c:02x}{d:02x}");
+                let retry_ms = u64::try_from(delay.as_millis()).unwrap_or(u64::MAX);
+                emit(
+                    "oteryn-game-server",
+                    &Line::new(Level::Warn, "social", "premium_snapshot_pull_failed")
+                        .field("pull_error", FieldValue::Token(kind))
+                        .field("account", FieldValue::Owned(account))
+                        .field("attempt", FieldValue::U64(u64::from(attempt)))
+                        .field("status", FieldValue::U64(u64::from(status)))
+                        .field("retry_ms", FieldValue::U64(retry_ms)),
+                );
                 attempt = attempt.saturating_add(1);
                 delay
             }
         };
+        results.send_replace(Some((ticket, next)));
         // Reconnects and hints keep their existing wake path. Pace command wakes on a
         // successful schedule.
         let _idle = heartbeat.expected_idle();
@@ -277,26 +290,31 @@ async fn pull(
     let consumer = &inner.consumer;
     let Some(nonce) = fresh_nonce() else {
         consumer.pull_failed(account_id, ticket);
-        return retry("nonce", None);
+        return Next::Retry("nonce", 0, None);
     };
     let body = match client.pull(account_id, &nonce).await {
         Ok(body) => body,
         Err(failure) => {
             consumer.pull_failed(account_id, ticket);
-            let kind = match failure {
-                PullFailure::Transport => "transport",
-                PullFailure::Timeout => "timeout",
-                PullFailure::Status { status: 400, .. } => "http_400",
-                PullFailure::Status { status: 401, .. } => "http_401",
-                PullFailure::Status { status: 403, .. } => "http_403",
-                PullFailure::Status { status: 404, .. } => "http_404",
-                PullFailure::Status { status: 429, .. } => "http_429",
-                PullFailure::Status { status: 503, .. } => "http_503",
-                PullFailure::Status { .. } => "http_status",
-                PullFailure::ContentType => "content_type",
-                PullFailure::Oversize => "oversize",
+            let (kind, status) = match failure {
+                PullFailure::Transport => ("transport", 0),
+                PullFailure::Timeout => ("timeout", 0),
+                PullFailure::Status { status, .. } => {
+                    let kind = match status {
+                        400 => "http_400",
+                        401 => "http_401",
+                        403 => "http_403",
+                        404 => "http_404",
+                        429 => "http_429",
+                        503 => "http_503",
+                        _ => "http_status",
+                    };
+                    (kind, status)
+                }
+                PullFailure::ContentType => ("content_type", 200),
+                PullFailure::Oversize => ("oversize", 200),
             };
-            return retry(kind, failure.retry_after());
+            return Next::Retry(kind, status, failure.retry_after());
         }
     };
     match consumer
@@ -307,22 +325,12 @@ async fn pull(
         | IngestOutcome::Replayed
         | IngestOutcome::Conflict
         | IngestOutcome::Rejected(super::snapshot::SnapshotRejection::Unsupported) => Next::Refresh,
-        IngestOutcome::Stale => retry("stale_response", None),
+        IngestOutcome::Stale => Next::Retry("stale_response", 200, None),
         IngestOutcome::Rejected(super::snapshot::SnapshotRejection::Malformed) => {
-            retry("malformed", None)
+            Next::Retry("malformed", 200, None)
         }
-        IngestOutcome::FenceUnavailable => retry("fence_unavailable", None),
+        IngestOutcome::FenceUnavailable => Next::Retry("fence_unavailable", 200, None),
     }
-}
-
-fn retry(kind: &'static str, retry_after: Option<Duration>) -> Next {
-    use oteryn_error_codes::{FieldValue, Level, Line, emit};
-    emit(
-        "oteryn-game-server",
-        &Line::new(Level::Warn, "social", "premium_snapshot_pull_failed")
-            .field("pull_error", FieldValue::Token(kind)),
-    );
-    Next::Retry(kind, retry_after)
 }
 
 fn now_us() -> i64 {

@@ -211,6 +211,7 @@ fn log_premium_refusal(
             .field("command_id", FieldValue::U64(command))
             .field("operation", FieldValue::Owned(format!("{operation:?}")))
             .field("premium_state", FieldValue::Token(state))
+            .field("class", FieldValue::Owned(format!("{class:?}")))
             .field("snapshot_age_ms", FieldValue::U64(age))
             .field("pull_error", FieldValue::Token(pull_error.unwrap_or("none"))),
     );
