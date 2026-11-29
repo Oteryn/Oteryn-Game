@@ -274,7 +274,11 @@ pub(in super::super) async fn qualify_summer_settlement(
     Ok(())
 }
 
-pub(in super::super) async fn shift_materialization(h: &Harness, item: [u8; 16], delta: i64) -> TestResult {
+pub(in super::super) async fn shift_materialization(
+    h: &Harness,
+    item: [u8; 16],
+    delta: i64,
+) -> TestResult {
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
