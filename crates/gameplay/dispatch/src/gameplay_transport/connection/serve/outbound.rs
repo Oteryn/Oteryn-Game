@@ -413,6 +413,29 @@ where
                 return Err(command::disconnected("outbound.emit.reply_refresh", "none"));
             }
         }
+        Dispatch::Reply(CommandStatus::Accepted, payload)
+            if arena_changes_inventory(command, &payload) =>
+        {
+            session.inventory_capacity_refresh_at = None;
+            if let Some(view) = session.item_view.as_mut()
+                && item_use_view_refresh::refresh(
+                    stream,
+                    authority,
+                    session.actor,
+                    &mut session.admitted,
+                    view,
+                    session.container_views.as_mut(),
+                    &mut session.sequence,
+                )
+                .await
+                .is_none()
+            {
+                return Err(command::disconnected(
+                    "outbound.emit.arena_inventory_refresh",
+                    "none",
+                ));
+            }
+        }
         Dispatch::Reply(CommandStatus::Accepted, _)
             if forge::changes_inventory(command)
                 || command.command_type
@@ -674,4 +697,18 @@ mod movement_effect_tests {
         assert_eq!(decoded, vec![event]);
         Ok(())
     }
+}
+
+fn arena_changes_inventory(
+    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+    payload: &[u8],
+) -> bool {
+    use oteryn_protocol_oteryn::arena::{self, ArenaAction, ArenaDisposition};
+    command.command_type == arena::COMMAND_TYPE_ARENA_MATCH
+        && matches!(
+            arena::decode_match_request(command.payload),
+            Ok(ArenaAction::Enter | ArenaAction::ClaimReward { .. })
+        )
+        && arena::decode_match_result(payload)
+            .is_ok_and(|reply| reply.disposition == ArenaDisposition::Applied)
 }

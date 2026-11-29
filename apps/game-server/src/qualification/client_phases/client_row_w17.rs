@@ -158,7 +158,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err(format!("step=catalogue observed={challenges:?}").into());
     }
-    let durable_before = durable_state(clients).await?;
     let inventory_before = client.inventory().ok_or("W17 missing inventory")?.clone();
     let status = action(&mut client, ArenaAction::Status, "status").await?;
     let initial = wire::decode_match_result(&status)
@@ -168,6 +167,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err(format!("step=status observed={initial:?}").into());
     }
+    let (arena_before, _, fees_before) = durable_state(clients).await?;
     let advance = action(&mut client, ArenaAction::Advance, "advance").await?;
     let refused = wire::decode_match_result(&advance)
         .map_err(|error| format!("step=advance decode: {error:?}"))?;
@@ -189,6 +189,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     .await?;
     let before = DromeResult::decode(&drome_status)
         .map_err(|error| format!("step=drome-status decode: {error:?}"))?;
+    let (_, drome_before, _) = durable_state(clients).await?;
     let drome_enter = action(
         &mut client,
         ArenaAction::Drome(DromeAction::Enter),
@@ -200,6 +201,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let hazards = wire::decode_drome_hazards(&drome_status)
         .map_err(|error| format!("step=drome-status hazards: {error:?}"))?;
     if before.disposition != 1
+        || before.phase != 0
+        || before.wave != 0
+        || before.remaining != 0
+        || before.cooldown != 0
         || !hazards.entries.is_empty()
         || wire::decode_drome_hazards(&drome_enter).ok().as_ref() != Some(&hazards)
         || entered
@@ -258,7 +263,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         )
         .into());
     }
-    if durable_state(clients).await? != durable_before {
+    if durable_state(clients).await? != (arena_before, drome_before, fees_before) {
         return Err("W17 refusal changed durable arena or Drome state".into());
     }
     let item_facts = |inventory: &oteryn_protocol_oteryn::item_view::CharacterInventory| {

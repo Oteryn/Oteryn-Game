@@ -277,6 +277,7 @@ fn e2e_w17_arena_replies_replay_into_the_arena_panel() -> Result<(), BoxError> {
     request_action(&mut panel, ArenaAction::Status)?;
     assert!(apply_result(&mut panel, &capture.status));
     let want_status = want_result(one(expected, "status")?)?;
+    assert_eq!(want_status.disposition, ArenaDisposition::Applied);
     assert_eq!(want_status.state, ArenaState::default());
     assert_eq!(panel.result, Some(want_status));
 
