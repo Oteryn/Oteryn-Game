@@ -866,6 +866,10 @@ start_pg_sampler
 ops() { "${as_operator[@]}" env "${NODE_GAMEPLAY_ENV[@]}" "$BASE/bin/oteryn-game-ops" --config "$BASE/ops/ops.toml" "$@"; }
 launch_node() { # PID variable, config, log
   # Detached from the stage's output pipe, so the stage ends while it serves.
+  local -a step_trace_env=()
+  if [[ -n "${OTERYN_QUALIFICATION_CLOCK_FILE:-}" && -n "$(node_boot_row_selection g32)" ]]; then
+    step_trace_env+=(OTERYN_QUALIFICATION_STEP_TRACE=1)
+  fi
   (
     if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 ]]; then
       # Record birth time before exec so later stages can detect PID reuse.
@@ -875,7 +879,7 @@ launch_node() { # PID variable, config, log
       read -ra fields <<< "${proc_stat##*) }"
       printf '%s\n' "${fields[19]}" > "$WORK/node-pids/$pid"
     fi
-    exec "${as_service[@]}" env "${NODE_GAMEPLAY_ENV[@]}" "$BASE/bin/oteryn-game-server" \
+    exec "${as_service[@]}" env "${NODE_GAMEPLAY_ENV[@]}" "${step_trace_env[@]}" "$BASE/bin/oteryn-game-server" \
       serve --config "$2" "${NODE_NPC_ARGS[@]}"
   ) < /dev/null > /dev/null 2> "$3" &
   printf -v "$1" '%s' "$!"
@@ -1129,7 +1133,7 @@ stage_rows() { sed -nE "s/.*e2e_all scenario=([^ ]+\.full) status=$2( |$).*/\1/p
 known_rows() { [[ -f $1 ]] && grep -vE '^[[:space:]]*(#|$)' "$1" | awk '{print $1}' || true; }
 
 # Give the journey runner the same parsed range used by the fixture and verifier.
-node_boot_row_selection() { # batch|w19a
+node_boot_row_selection() { # batch|w19a|g32
   python3 - "$1" "${OTERYN_E2E_ROW_BATCH-0:15}" "${NODE_BOOT_E2E_ONLY:-}" <<'PY_ROW_SELECTION'
 import os
 import re
@@ -1166,7 +1170,8 @@ else:
     groups = env_text(raw_groups, "").strip()
     if not groups or "rows" in (group.strip() for group in groups.split(",")):
         # Indices passed to e2e_row_selected in the Rust journeys.
-        for index, row in ((12, "W19a.full"), (216, "W19a.client")):
+        rows = ((264, "G32.full"),) if mode == "g32" else ((12, "W19a.full"), (216, "W19a.client"))
+        for index, row in rows:
             if index >= start and index - start < length:
                 print(row)
 PY_ROW_SELECTION
@@ -1595,6 +1600,9 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   fi
   if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
     test_env+=("NODE_BOOT_WORLD_BUNDLE=$BASE/world/world.otbundle" "NODE_BOOT_WORLD_PIN=$BASE/world/world.json" "NODE_BOOT_MAP_REVISION=$MAP_REVISION" "RUST_MIN_STACK=${RUST_MIN_STACK:-67108864}")
+    if [[ -n "${node_log:-}" ]]; then
+      test_env+=("NODE_BOOT_STEP_CLOCK_LOG=$node_log")
+    fi
     local extra_accounts row_batch
     row_batch="$(node_boot_row_selection batch)"
     test_env+=("OTERYN_E2E_ROW_BATCH=$row_batch")

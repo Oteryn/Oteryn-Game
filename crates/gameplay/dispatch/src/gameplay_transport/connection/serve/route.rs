@@ -66,7 +66,7 @@ pub(super) async fn step<A: FreshAdmissionAuthority>(
                     .await;
                 // The clock starts when the step committed, so a slow owner turn never
                 // shortens the next step's wait.
-                record_actor_step(
+                let _committed_at = record_actor_step(
                     &mut session.pacer,
                     authority,
                     session.actor,
@@ -75,6 +75,15 @@ pub(super) async fn step<A: FreshAdmissionAuthority>(
                 )
                 .await;
                 if outcome.disposition == StepDisposition::Moved {
+                    #[cfg(feature = "qualification-clock")]
+                    if let Some(duration) = duration {
+                        step_clock_trace::moved(
+                            session,
+                            command.command_id,
+                            _committed_at,
+                            duration,
+                        );
+                    }
                     authority
                         .committed_paced_movement(session.admitted, outcome.moved_to)
                         .await;

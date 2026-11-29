@@ -14,6 +14,7 @@ use oteryn_protocol_oteryn::npc_service::{
     STATE_DOMAIN_NPC_CONVERSATION, STATE_DOMAIN_NPC_TRADE_WINDOW,
 };
 use oteryn_protocol_oteryn::quest_log::STATE_DOMAIN_QUEST_LOG;
+use oteryn_protocol_oteryn::world_spatial::ActorPosition;
 use oteryn_protocol_oteryn::world_spatial_entities::{EntityKind, EntityRef, WorldSpatialEntity};
 use oteryn_protocol_oteryn::{
     CommandStatus, Direction, MessageType, decode_command_result, decode_state_delta,
@@ -21,6 +22,104 @@ use oteryn_protocol_oteryn::{
 };
 use std::time::Duration;
 use tokio::io::AsyncRead;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct StepState {
+    pub position: ActorPosition,
+    pub sequence: u64,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct RefusedStepClock {
+    pub last_step_ns: i128,
+    pub duration_ns: i128,
+    pub received_ns: i128,
+    pub before_ns: i128,
+    pub after_ns: i128,
+}
+
+impl RefusedStepClock {
+    /// Read the last committed step and this refusal from the server's trace.
+    /// A missing or ambiguous record never authorizes a retry.
+    pub(super) fn read(
+        log: &std::path::Path,
+        session: &str,
+        last_step: u64,
+        refused: u64,
+    ) -> TestResult<Self> {
+        let log = std::fs::read_to_string(log)?;
+        let record = |event: &str, id: u64| {
+            let event = format!("event={event}");
+            let session = format!("session={session}");
+            let command = format!("command_id={id}");
+            let mut lines = log.lines().filter(|line| {
+                [&event, &session, &command]
+                    .into_iter()
+                    .all(|field| line.split_whitespace().any(|part| part == field.as_str()))
+            });
+            let line = lines
+                .next()
+                .ok_or_else(|| format!("missing {event} for {command}"))?;
+            if lines.next().is_some() {
+                return Err(format!("duplicate {event} for {command}"));
+            }
+            Ok(line)
+        };
+        let value = |line: &str, name: &str| -> TestResult<i128> {
+            let prefix = format!("{name}=");
+            Ok(line
+                .split_whitespace()
+                .find_map(|field| field.strip_prefix(&prefix))
+                .ok_or_else(|| format!("missing server step clock field {name}"))?
+                .parse()?)
+        };
+        let moved = record("qualification_step_moved", last_step)?;
+        let refused = record("qualification_step_refused", refused)?;
+        let last_step_ns = value(moved, "committed_ns")?;
+        let duration_ns = value(moved, "duration_ns")?;
+        if last_step_ns.checked_add(duration_ns) != Some(value(moved, "deadline_ns")?) {
+            return Err("recorded movement deadline disagrees with commit and duration".into());
+        }
+        Ok(Self {
+            last_step_ns,
+            duration_ns,
+            received_ns: value(refused, "received_ns")?,
+            before_ns: value(refused, "before_ns")?,
+            after_ns: value(refused, "after_ns")?,
+        })
+    }
+}
+
+pub(super) fn verify_too_early(
+    before: StepState,
+    after: StepState,
+    result_sequence: u64,
+    clock: RefusedStepClock,
+) -> TestResult {
+    if before.position != after.position {
+        return Err("TooEarly changed actor position".into());
+    }
+    // Only the refused result may advance the sequence. Any intervening publication
+    // changes the visible state and makes the retry unsafe.
+    if before.sequence.checked_add(1) != Some(result_sequence) || after.sequence != result_sequence
+    {
+        return Err("TooEarly changed server-sequenced state".into());
+    }
+    if clock.before_ns != clock.after_ns {
+        return Err("TooEarly changed the server step clock".into());
+    }
+    let deadline = clock
+        .last_step_ns
+        .checked_add(clock.duration_ns)
+        .filter(|deadline| clock.duration_ns > 0 && *deadline == clock.before_ns)
+        .ok_or("TooEarly has no matching committed server deadline")?;
+    // Server receipt cannot precede the send. Requiring receipt to be early proves
+    // the send was early on the same authoritative clock, without clock alignment.
+    if clock.received_ns >= deadline {
+        return Err("TooEarly refused a step already ready on the server clock".into());
+    }
+    Ok(())
+}
 
 /// A decoded reply and the row's observation of whether it changed state.
 // Row migrations are separate from the shared harness lane.

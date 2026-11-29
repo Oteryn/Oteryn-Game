@@ -1443,12 +1443,14 @@ async fn record_actor_step<A: FreshAdmissionAuthority>(
     actor: ExactActorRef,
     holder: &std::sync::Arc<()>,
     duration: Option<std::time::Duration>,
-) {
-    pacer.record(tokio::time::Instant::now(), duration);
+) -> tokio::time::Instant {
+    let committed_at = tokio::time::Instant::now();
+    pacer.record(committed_at, duration);
     let due = duration.and(pacer.next_due());
     authority
         .record_actor_step_deadline(actor, holder, due)
         .await;
+    committed_at
 }
 
 /// MAP-WIRE-2: the domain 17 update at the sequence after `sequence`, `Some(None)` when

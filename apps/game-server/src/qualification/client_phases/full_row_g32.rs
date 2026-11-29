@@ -17,6 +17,7 @@ use std::num::NonZeroU32;
 const COMMENT: &str = "G32 bug report: the depot chest closed by itself";
 const EARLIER_COMMENT: &str = "G32 earlier bug report: the map marker disappeared";
 const LEATHER_BOOTS: u32 = 3552;
+const ROPE: u32 = 3003;
 const SHRINE_ITEM: u16 = 25_061;
 const SHRINE: TilePos = TilePos {
     x: 32369,
@@ -79,6 +80,15 @@ async fn rows(clients: &SeamClients<'_>) -> TestResult<Vec<Row>> {
     .await?;
     database.close().await?;
     Ok(rows)
+}
+
+async fn global_report_totals(clients: &SeamClients<'_>) -> TestResult<(i64, Option<i64>)> {
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let totals = sqlx::query_as("SELECT count(*), max(report_no) FROM game_player_reports")
+        .fetch_one(&mut database)
+        .await?;
+    database.close().await?;
+    Ok(totals)
 }
 
 fn request(category: u8, map: (u16, u16, u8)) -> wire::PlayerReportRequest {
@@ -198,7 +208,9 @@ async fn bug_leg(clients: &SeamClients<'_>) -> TestResult<()> {
     .await?;
     // The bounded wire codec can send an unknown category. The server's report owner
     // must decode the request and produce the semantic refusal.
+    let global_before = global_report_totals(clients).await?;
     let refused = report(&mut client, &request(wire::MAX_BUG_CATEGORY + 1, (0, 0, 0))).await?;
+    let global_after = global_report_totals(clients).await?;
     if refused
         != (wire::PlayerReportReply {
             code: wire::PlayerReportCode::Invalid,
@@ -207,6 +219,9 @@ async fn bug_leg(clients: &SeamClients<'_>) -> TestResult<()> {
         })
     {
         return Err(format!("step=invalid observed={refused:?}").into());
+    }
+    if global_after != global_before {
+        return Err(format!("step=invalid global-report-count-or-max-changed before={global_before:?} after={global_after:?}").into());
     }
     if rows(clients).await? != stored {
         return Err("step=invalid observed=queue-changed".into());
@@ -352,6 +367,45 @@ async fn require_boot_instance(clients: &SeamClients<'_>, expected: &str) -> Tes
     Ok(())
 }
 
+type BackpackStack = (String, String, String, String, i64, String);
+
+async fn backpack(clients: &SeamClients<'_>) -> TestResult<Vec<BackpackStack>> {
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    // The empty path names the bag itself. Negative ordinals preserve the owner's
+    // newest-first order in each container, including every nested stack.
+    let stacks = sqlx::query_as(
+        "WITH RECURSIVE backpack(item_instance_id, world_id, path) AS (
+           SELECT item_instance_id, world_id, ARRAY[]::numeric[]
+           FROM game_item_container_slots WHERE character_id = $1::uuid AND world_id = $2::uuid
+           UNION ALL
+           SELECT child.item_instance_id, child.world_id,
+                  array_append(parent.path, -child.placement_ordinal)
+           FROM backpack parent
+           JOIN (
+             SELECT item_instance_id, world_id, parent_item_instance_id, placement_ordinal
+             FROM game_item_container_entries WHERE character_id = $1::uuid AND world_id = $2::uuid
+             UNION ALL
+             SELECT item_instance_id, world_id, parent_item_instance_id, placement_ordinal
+             FROM game_item_nested_entries WHERE world_id = $2::uuid
+           ) child ON child.parent_item_instance_id = parent.item_instance_id
+                  AND child.world_id = parent.world_id
+         )
+         SELECT i.item_instance_id::text, i.definition_family, i.definition_production_key,
+                i.definition_revision_ref, i.quantity, b.path::text
+         FROM backpack b JOIN game_item_instances i USING (item_instance_id, world_id)
+         ORDER BY b.path",
+    )
+    .bind(uuid_text(&clients.characters[1]))
+    .bind(uuid_text(&clients.world))
+    .fetch_all(&mut database)
+    .await?;
+    database.close().await?;
+    if stacks.is_empty() {
+        return Err("step=backpack missing-durable-main-backpack".into());
+    }
+    Ok(stacks)
+}
+
 fn near_shrine(at: TilePos) -> bool {
     at.floor == SHRINE.floor && at.x.abs_diff(SHRINE.x).max(at.y.abs_diff(SHRINE.y)) == 1
 }
@@ -422,6 +476,7 @@ async fn use_shrine(
     world: &BundleWorld,
     shrine: NonZeroU32,
     boots: NonZeroU32,
+    rope: NonZeroU32,
 ) -> TestResult<imbue::ImbuementWindow> {
     verdict::Harness::global().progress("shrine-use");
     let caps = client.selected_capabilities();
@@ -457,24 +512,39 @@ async fn use_shrine(
         return Err(format!("step=shrine-open observed={open_reply:?} result={opened:?}").into());
     }
 
+    // The production starter rope (3003) has no imbuement slot in the donor item profile.
+    let ineligible = client
+        .inventory()
+        .and_then(|inventory| {
+            inventory
+                .entries
+                .iter()
+                .find(|item| item.item_definition_ref == rope)
+        })
+        .ok_or("step=shrine-ineligible starter-rope-not-carried")?
+        .handle;
+    let (status, reply, success) = item_on_shrine(client, &shrine, ineligible).await?;
+    if status != CommandStatus::Accepted
+        || reply.result != imbue::ImbuementResult::NotAllowed
+        || reply.window.is_some()
+        || !success.is_empty()
+        || client.inventory() != before.as_ref()
+    {
+        return Err(format!(
+            "step=shrine-ineligible expected=NotAllowed observed={status:?}/{reply:?}/{success:?}"
+        )
+        .into());
+    }
+
     let item = carried_boots(client, boots)?;
-    let payload = world_object::encode_item_use_intent(&UseIntent {
-        target: UseTarget::Item(item),
-        use_with: None,
-        use_with_map_item: Some(MapUseTarget::Object(shrine)),
-        use_with_position: None,
-    })
-    .map_err(|error| format!("step=shrine-quote encode={error:?}"))?;
-    let result = client.session_mut().world_context_use(&payload).await?;
-    let (reply, success) = imbue::decode_imbuement_reply_with_success(&result.payload)
-        .map_err(|error| format!("step=shrine-quote result={result:?} decode={error:?}"))?;
+    let (status, reply, success) = item_on_shrine(client, &shrine, item).await?;
     let expected = imbue::ImbuementWindow {
         slot_count: 1,
         applied: Vec::new(),
         offers: expected_offers(),
         clear_gold: 15_000,
     };
-    if result.status != CommandStatus::Accepted
+    if status != CommandStatus::Accepted
         || reply.result != imbue::ImbuementResult::Ok
         || reply.window.as_ref() != Some(&expected)
         || success != [100; 6]
@@ -490,6 +560,24 @@ async fn use_shrine(
         .ok_or("step=shrine-quote missing-window".into())
 }
 
+async fn item_on_shrine(
+    client: &mut oteryn_dev_client::DevClientSession,
+    shrine: &WorldObjectTarget,
+    item: oteryn_dev_client::ItemHandle,
+) -> TestResult<(CommandStatus, imbue::ImbuementReply, Vec<u8>)> {
+    let payload = world_object::encode_item_use_intent(&UseIntent {
+        target: UseTarget::Item(item),
+        use_with: None,
+        use_with_map_item: Some(MapUseTarget::Object(shrine.clone())),
+        use_with_position: None,
+    })
+    .map_err(|error| format!("step=shrine-quote encode={error:?}"))?;
+    let result = client.session_mut().world_context_use(&payload).await?;
+    let (reply, success) = imbue::decode_imbuement_reply_with_success(&result.payload)
+        .map_err(|error| format!("step=shrine-quote result={result:?} decode={error:?}"))?;
+    Ok((result.status, reply, success))
+}
+
 async fn walk_to_shrine(
     client: &mut oteryn_dev_client::DevClientSession,
     world: &BundleWorld,
@@ -499,11 +587,16 @@ async fn walk_to_shrine(
     let start = tile(client.world_spatial().actor_position)?;
     let path =
         route(world, start, near_shrine).ok_or("step=shrine-route no-route-to-exact-shrine")?;
+    let mut last_step = None;
     for direction in path {
         let from = tile(client.world_spatial().actor_position)?;
         let expected =
             destination(world, from, direction).ok_or("step=shrine-route missing-landing")?;
         for attempt in 1..=STEP_RETRY_ATTEMPTS {
+            let before = harness_support::StepState {
+                position: client.world_spatial().actor_position,
+                sequence: client.last_server_sequence(),
+            };
             let outcome = client.session_mut().step_observed(direction, |command_id, server_sequence, status, payload| {
                 evidence(&format!("g32_step_frame attempt={attempt} command_id={command_id} server_sequence={server_sequence} status={status:?} payload={payload:02x?}"));
             }).await?;
@@ -512,11 +605,30 @@ async fn walk_to_shrine(
                 (CommandStatus::Accepted, StepDisposition::Moved)
                     if landed == expected && outcome.world_spatial_delta.is_some() =>
                 {
+                    last_step = Some(outcome.command_id);
                     break;
                 }
                 (CommandStatus::Rejected, StepDisposition::TooEarly)
-                    if landed == from && attempt < STEP_RETRY_ATTEMPTS =>
+                    if attempt < STEP_RETRY_ATTEMPTS =>
                 {
+                    let after = harness_support::StepState {
+                        position: client.world_spatial().actor_position,
+                        sequence: client.last_server_sequence(),
+                    };
+                    let log = required("NODE_BOOT_STEP_CLOCK_LOG")?;
+                    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+                    let clock = harness_support::RefusedStepClock::read(
+                        Path::new(&log),
+                        &session,
+                        last_step.ok_or("TooEarly arrived before a committed step")?,
+                        outcome.command_id,
+                    )?;
+                    harness_support::verify_too_early(
+                        before,
+                        after,
+                        outcome.result_server_sequence,
+                        clock,
+                    )?;
                     tokio::time::sleep(Duration::from_millis(u64::from(outcome.step_wait_ms)))
                         .await;
                 }
@@ -539,14 +651,16 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
     let mut client = connect_world(clients, 0xde).await?;
     let definitions = provisioning::item_index()?;
     let boots = provisioning::item_reference(&definitions, LEATHER_BOOTS)?;
+    let rope = provisioning::item_reference(&definitions, ROPE)?;
     let shrine = provisioning::item_reference(&definitions, u32::from(SHRINE_ITEM))?;
     let instance = boots_instance(clients, true).await?;
     stow_boots(&mut client, boots).await?;
     require_boot_instance(clients, &instance).await?;
     walk_to_shrine(&mut client, world).await?;
     let at = tile(client.world_spatial().actor_position)?;
-    let first = use_shrine(&mut client, world, shrine, boots).await?;
+    let first = use_shrine(&mut client, world, shrine, boots, rope).await?;
     require_boot_instance(clients, &instance).await?;
+    let before = backpack(clients).await?;
     let previous = client.join_snapshot().game_session_id;
     logout(&mut client).await?;
     drop(client);
@@ -558,13 +672,21 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
         return Err("step=shrine-relog expected=fresh-admission-at-shrine-approach".into());
     }
     require_boot_instance(clients, &instance).await?;
-    if use_shrine(&mut fresh, world, shrine, boots).await? != first {
+    let restored = backpack(clients).await?;
+    if restored != before {
+        return Err(format!(
+            "step=backpack changed-after-relog before={before:?} observed={restored:?}"
+        )
+        .into());
+    }
+    if use_shrine(&mut fresh, world, shrine, boots, rope).await? != first {
         return Err("step=shrine-relog quote-changed".into());
     }
     require_boot_instance(clients, &instance).await?;
     logout(&mut fresh).await?;
     Ok(format!(
-        "bug-report=durable-invalid=Invalid-map=32369,32241,6 shrine=32369,32241,-6 shrine-id={SHRINE_ITEM} uses=2 boots-instance={instance} offers=Swiftness,Vibrancy fees=7500,60000,250000 success=100,100,100,100,100,100 quotes=2 relog=verified",
+        "bug-report=durable-invalid=Invalid-global-count-and-max=unchanged-map=32369,32241,6 shrine=32369,32241,-6 shrine-id={SHRINE_ITEM} uses=2 rope=NotAllowed boots-instance={instance} backpack-stacks={} offers=Swiftness,Vibrancy fees=7500,60000,250000 success=100,100,100,100,100,100 quotes=2 relog=verified",
+        before.len() - 1,
     ))
 }
 

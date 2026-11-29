@@ -304,6 +304,8 @@ where
             None,
         )
     } else if command.command_type == COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT {
+        #[cfg(feature = "qualification-clock")]
+        let previous_deadline = session.pacer.next_due();
         match route::step(authority, session, command, arrived_while_buffered).await {
             route::StepAction::Wait(due) => {
                 session
@@ -325,7 +327,19 @@ where
                 authority.observe_gameplay_idle(session.admitted);
                 return Ok(());
             }
-            route::StepAction::Dispatch(dispatch) => dispatch,
+            route::StepAction::Dispatch(dispatch) => {
+                #[cfg(feature = "qualification-clock")]
+                if matches!(&dispatch, Dispatch::Step(step, _) if step.disposition == StepDisposition::TooEarly)
+                {
+                    step_clock_trace::refused(
+                        session,
+                        command.command_id,
+                        received_at,
+                        previous_deadline,
+                    );
+                }
+                dispatch
+            }
         }
     } else {
         route::execute(stream, authority, session, command, &mut outcome).await?

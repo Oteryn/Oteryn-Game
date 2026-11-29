@@ -4,6 +4,94 @@ use oteryn_protocol_oteryn::world_spatial::{ActorPosition, StepDirection};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityDetail;
 use oteryn_protocol_oteryn::{encode_command_result, encode_state_delta, logout};
 
+fn early_step() -> (StepState, StepState, RefusedStepClock) {
+    let before = StepState {
+        position: ActorPosition {
+            x: 10,
+            y: 20,
+            floor: 7,
+        },
+        sequence: 41,
+    };
+    let after = StepState {
+        sequence: 42,
+        ..before
+    };
+    let clock = RefusedStepClock {
+        last_step_ns: 100,
+        duration_ns: 50,
+        received_ns: 149,
+        before_ns: 150,
+        after_ns: 150,
+    };
+    (before, after, clock)
+}
+
+#[test]
+fn too_early_requires_unchanged_position_publications_and_step_clock() -> TestResult {
+    let (before, after, clock) = early_step();
+    verify_too_early(before, after, 42, clock)?;
+    let moved = StepState {
+        position: ActorPosition {
+            x: 11,
+            ..after.position
+        },
+        ..after
+    };
+    for (visible, result_sequence, observed_clock, reason) in [
+        (moved, 42, clock, "TooEarly changed actor position"),
+        (
+            StepState {
+                sequence: 43,
+                ..after
+            },
+            43,
+            clock,
+            "TooEarly changed server-sequenced state",
+        ),
+        (
+            after,
+            42,
+            RefusedStepClock {
+                after_ns: 151,
+                ..clock
+            },
+            "TooEarly changed the server step clock",
+        ),
+    ] {
+        assert_eq!(
+            verify_too_early(before, visible, result_sequence, observed_clock)
+                .err()
+                .map(|error| error.to_string())
+                .as_deref(),
+            Some(reason)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn too_early_on_a_ready_step_cannot_retry() {
+    let (before, after, clock) = early_step();
+    for received_ns in [150, 151] {
+        assert_eq!(
+            verify_too_early(
+                before,
+                after,
+                42,
+                RefusedStepClock {
+                    received_ns,
+                    ..clock
+                }
+            )
+            .err()
+            .map(|error| error.to_string())
+            .as_deref(),
+            Some("TooEarly refused a step already ready on the server clock")
+        );
+    }
+}
+
 #[tokio::test]
 async fn busy_retry_logs_each_attempt_and_stops_at_five() -> TestResult {
     let mut attempts = 0;
