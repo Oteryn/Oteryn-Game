@@ -47,7 +47,6 @@ impl PlayLink {
         self.enqueue_quest_request(&mut lock(&self.mailbox), query);
     }
 
-<<<<<<< 0195de9a208f1da2817f8d5d8bcb2d98582489d1
     #[cfg(bevy_shell)]
     pub(crate) fn quest_toggle_tracker_automation(&self, remove_completed: bool) {
         let mut mailbox = lock(&self.mailbox);
@@ -75,7 +74,8 @@ impl PlayLink {
         {
             mailbox.quest.tracker.command_failed();
         }
-=======
+    }
+
     pub fn quest_toggle_tracking(&self) -> bool {
         let mut mailbox = lock(&self.mailbox);
         let panel = &mailbox.quest;
@@ -96,7 +96,6 @@ impl PlayLink {
             pairs.push(pair);
         }
         self.enqueue_mission_tracking(&mut mailbox, pairs)
->>>>>>> origin/staging
     }
 
     pub fn quest_clean_tracker(&self, completed_only: bool) -> bool {
