@@ -75,7 +75,6 @@ def dialogue(add, storage, callbacks, offers, declare, elapsed, stamp, fame):
         offers, storage, "gnomilly", ["release"], 31, phase, clock, 1, 25, 49,
         "Will you release an angry spirit from an ominous mound?",
         "Gnowful! Take the spirit shovel and use it on the graves in the cave system.",
-        report_words=["release", "releasing"],
     )
     add(
         "l12-spike-release-accept",
@@ -101,7 +100,7 @@ def dialogue(add, storage, callbacks, offers, declare, elapsed, stamp, fame):
         "l12-spike-release-report",
         "spike_task",
         "gnomilly",
-        ["release", "releasing"],
+        ["release"],
         [storage(phase, 2, 0), storage(digs, 0, 0, maximum=2_147_483_647)],
         topic=1,
         source=SOURCE,

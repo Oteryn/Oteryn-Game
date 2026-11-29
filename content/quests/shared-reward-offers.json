@@ -2839,32 +2839,6 @@
       "npc": "oteryn:npc.gnomargery",
       "crystal_keyword": true,
       "keywords": [
-        "kill"
-      ],
-      "topic": 0,
-      "next_topic": 24,
-      "minimum_level": 80,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/spike/lower/phase",
-          "minimum": 0,
-          "maximum": 0,
-          "set": 0,
-          "preserve": true
-        }
-      ],
-      "cooldown": {
-        "track": "oteryn:quest-progress/spike/lower/reported_at",
-        "seconds": 72001
-      },
-      "reply": [
-        "Will you take on the local hunting task?"
-      ]
-    },
-    {
-      "npc": "oteryn:npc.gnomargery",
-      "crystal_keyword": true,
-      "keywords": [
         "report"
       ],
       "topic": 0,
@@ -2921,6 +2895,55 @@
     },
     {
       "npc": "oteryn:npc.gnomargery",
+      "keywords": [
+        "kill"
+      ],
+      "crystal_keyword": true,
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/lower/phase",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "You have not started that mission."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomargery",
+      "keywords": [
+        "kill"
+      ],
+      "crystal_keyword": true,
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/lower/phase",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/spike/lower/kills",
+          "minimum": 0,
+          "maximum": 6,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Gnowful! Just go out to the caves and kill at least seven drillworms."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomargery",
       "crystal_keyword": true,
       "keywords": [
         "temperature"
@@ -2965,6 +2988,60 @@
       "npc": "oteryn:npc.gnomargery",
       "crystal_keyword": true,
       "keywords": [
+        "kill"
+      ],
+      "topic": 24,
+      "any_topic": true,
+      "next_topic": 24,
+      "minimum_level": 80,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/lower/phase",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "cooldown": {
+        "track": "oteryn:quest-progress/spike/lower/reported_at",
+        "seconds": 72001
+      },
+      "reply": [
+        "Will you take on the local hunting task?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomargery",
+      "crystal_keyword": true,
+      "keywords": [
+        "kill"
+      ],
+      "topic": 24,
+      "any_topic": true,
+      "next_topic": 0,
+      "minimum_level": 80,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/lower/phase",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "cooldown": {
+        "track": "oteryn:quest-progress/spike/lower/reported_at",
+        "seconds": 72001
+      },
+      "reply": [
+        "You have already started that mission."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomargery",
+      "crystal_keyword": true,
+      "keywords": [
         "deliver",
         "delivery"
       ],
@@ -2990,6 +3067,37 @@
       },
       "reply": [
         "Will you deliver supplies to four different gnome outposts?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomargery",
+      "crystal_keyword": true,
+      "keywords": [
+        "deliver",
+        "delivery"
+      ],
+      "topic": 31,
+      "any_topic": true,
+      "next_topic": 0,
+      "minimum_level": 80,
+      "failure_reply": [
+        "Sorry, you are not on the required minimum level [80]."
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/lower/parcel/progress",
+          "minimum": 1,
+          "maximum": 5,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "cooldown": {
+        "track": "oteryn:quest-progress/spike/lower/parcel/reported_at",
+        "seconds": 72001
+      },
+      "reply": [
+        "You have already started that mission."
       ]
     },
     {
@@ -3023,34 +3131,33 @@
       ]
     },
     {
-      "npc": "oteryn:npc.gnombold",
+      "npc": "oteryn:npc.gnomargery",
       "crystal_keyword": true,
       "keywords": [
-        "kill"
+        "temperature"
       ],
-      "topic": 0,
-      "next_topic": 24,
-      "minimum_level": 50,
+      "topic": 32,
+      "any_topic": true,
+      "next_topic": 0,
+      "minimum_level": 80,
+      "failure_reply": [
+        "Sorry, you are not on the required minimum level [80]."
+      ],
       "storage": [
         {
-          "track": "oteryn:quest-progress/spike/middle/phase",
-          "minimum": 0,
-          "maximum": 0,
-          "set": 0,
+          "track": "oteryn:quest-progress/spike/temperature/progress",
+          "minimum": 1,
+          "maximum": 2,
+          "set": 1,
           "preserve": true
         }
       ],
       "cooldown": {
-        "track": "oteryn:quest-progress/spike/middle/reported_at",
+        "track": "oteryn:quest-progress/spike/temperature/reported_at",
         "seconds": 72001
       },
-      "any_topic": true,
-      "maximum_level": 79,
-      "failure_reply": [
-        "This hunt is for levels 50 through 79."
-      ],
       "reply": [
-        "Will you take on the local hunting task?"
+        "You have already started that mission."
       ]
     },
     {
@@ -3065,6 +3172,55 @@
       "storage": [],
       "reply": [
         "Which task are you reporting?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnombold",
+      "keywords": [
+        "killing"
+      ],
+      "crystal_keyword": true,
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/middle/phase",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "You have not started that mission."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnombold",
+      "keywords": [
+        "killing"
+      ],
+      "crystal_keyword": true,
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/middle/phase",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/spike/middle/kills",
+          "minimum": 0,
+          "maximum": 6,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Gnowful! Just go out to the caves and kill at least seven crystalcrushers."
       ]
     },
     {
@@ -3113,6 +3269,68 @@
       "npc": "oteryn:npc.gnombold",
       "crystal_keyword": true,
       "keywords": [
+        "kill"
+      ],
+      "topic": 24,
+      "any_topic": true,
+      "next_topic": 24,
+      "minimum_level": 50,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/middle/phase",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "cooldown": {
+        "track": "oteryn:quest-progress/spike/middle/reported_at",
+        "seconds": 72001
+      },
+      "maximum_level": 79,
+      "failure_reply": [
+        "This hunt is for levels 50 through 79."
+      ],
+      "reply": [
+        "Will you take on the local hunting task?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnombold",
+      "crystal_keyword": true,
+      "keywords": [
+        "kill"
+      ],
+      "topic": 24,
+      "any_topic": true,
+      "next_topic": 0,
+      "minimum_level": 50,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/middle/phase",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "cooldown": {
+        "track": "oteryn:quest-progress/spike/middle/reported_at",
+        "seconds": 72001
+      },
+      "maximum_level": 79,
+      "failure_reply": [
+        "This hunt is for levels 50 through 79."
+      ],
+      "reply": [
+        "You have already started that mission."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnombold",
+      "crystal_keyword": true,
+      "keywords": [
         "nests"
       ],
       "topic": 31,
@@ -3141,34 +3359,34 @@
       ]
     },
     {
-      "npc": "oteryn:npc.gnomilly",
+      "npc": "oteryn:npc.gnombold",
       "crystal_keyword": true,
       "keywords": [
-        "kill"
+        "nests"
       ],
-      "topic": 0,
-      "next_topic": 24,
-      "minimum_level": 25,
+      "topic": 31,
+      "any_topic": true,
+      "next_topic": 0,
+      "minimum_level": 50,
+      "maximum_level": 79,
+      "failure_reply": [
+        "Sorry, you are not on the required range of levels [50-79]."
+      ],
       "storage": [
         {
-          "track": "oteryn:quest-progress/spike/upper/phase",
-          "minimum": 0,
-          "maximum": 0,
-          "set": 0,
+          "track": "oteryn:quest-progress/spike/nests/progress",
+          "minimum": 1,
+          "maximum": 9,
+          "set": 1,
           "preserve": true
         }
       ],
       "cooldown": {
-        "track": "oteryn:quest-progress/spike/upper/reported_at",
+        "track": "oteryn:quest-progress/spike/nests/reported_at",
         "seconds": 72001
       },
-      "any_topic": true,
-      "maximum_level": 49,
-      "failure_reply": [
-        "This hunt is for levels 25 through 49."
-      ],
       "reply": [
-        "Will you take on the local hunting task?"
+        "You have already started that mission."
       ]
     },
     {
@@ -3187,10 +3405,58 @@
     },
     {
       "npc": "oteryn:npc.gnomilly",
+      "keywords": [
+        "killing"
+      ],
+      "crystal_keyword": true,
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/upper/phase",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "You have not started that mission."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomilly",
+      "keywords": [
+        "killing"
+      ],
+      "crystal_keyword": true,
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/upper/phase",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/spike/upper/kills",
+          "minimum": 0,
+          "maximum": 6,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Gnowful! Just go out to the caves and kill at least seven demon skeletons."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomilly",
       "crystal_keyword": true,
       "keywords": [
-        "release",
-        "releasing"
+        "release"
       ],
       "topic": 1,
       "next_topic": 0,
@@ -3211,8 +3477,7 @@
       "npc": "oteryn:npc.gnomilly",
       "crystal_keyword": true,
       "keywords": [
-        "release",
-        "releasing"
+        "release"
       ],
       "topic": 1,
       "next_topic": 0,
@@ -3277,6 +3542,68 @@
       "npc": "oteryn:npc.gnomilly",
       "crystal_keyword": true,
       "keywords": [
+        "kill"
+      ],
+      "topic": 24,
+      "any_topic": true,
+      "next_topic": 24,
+      "minimum_level": 25,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/upper/phase",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "cooldown": {
+        "track": "oteryn:quest-progress/spike/upper/reported_at",
+        "seconds": 72001
+      },
+      "maximum_level": 49,
+      "failure_reply": [
+        "This hunt is for levels 25 through 49."
+      ],
+      "reply": [
+        "Will you take on the local hunting task?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomilly",
+      "crystal_keyword": true,
+      "keywords": [
+        "kill"
+      ],
+      "topic": 24,
+      "any_topic": true,
+      "next_topic": 0,
+      "minimum_level": 25,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/upper/phase",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "cooldown": {
+        "track": "oteryn:quest-progress/spike/upper/reported_at",
+        "seconds": 72001
+      },
+      "maximum_level": 49,
+      "failure_reply": [
+        "This hunt is for levels 25 through 49."
+      ],
+      "reply": [
+        "You have already started that mission."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomilly",
+      "crystal_keyword": true,
+      "keywords": [
         "release"
       ],
       "topic": 31,
@@ -3302,6 +3629,37 @@
       },
       "reply": [
         "Will you release an angry spirit from an ominous mound?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomilly",
+      "crystal_keyword": true,
+      "keywords": [
+        "release"
+      ],
+      "topic": 31,
+      "any_topic": true,
+      "next_topic": 0,
+      "minimum_level": 25,
+      "maximum_level": 49,
+      "failure_reply": [
+        "Sorry, you are not on the required range of levels [25-49]."
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/release/progress",
+          "minimum": 1,
+          "maximum": 2,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "cooldown": {
+        "track": "oteryn:quest-progress/spike/release/reported_at",
+        "seconds": 72001
+      },
+      "reply": [
+        "You have already started that mission."
       ]
     },
     {
@@ -3334,6 +3692,38 @@
       },
       "reply": [
         "Will you track the malevolent presence?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomilly",
+      "crystal_keyword": true,
+      "keywords": [
+        "track",
+        "tracking"
+      ],
+      "topic": 32,
+      "any_topic": true,
+      "next_topic": 0,
+      "minimum_level": 25,
+      "maximum_level": 49,
+      "failure_reply": [
+        "Sorry, you are not on the required range of levels [25-49]."
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/tracking/progress",
+          "minimum": 1,
+          "maximum": 4,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "cooldown": {
+        "track": "oteryn:quest-progress/spike/tracking/reported_at",
+        "seconds": 72001
+      },
+      "reply": [
+        "You have already started that mission."
       ]
     },
     {

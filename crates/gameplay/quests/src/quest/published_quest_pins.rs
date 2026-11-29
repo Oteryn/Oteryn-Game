@@ -316,6 +316,35 @@ const NEW_FRONTIER_NATIVE_PREDECESSORS: GameplayPredecessors = (
 // These definitions changed gameplay. Preserve their exact saved pins and keep the
 // new rules bound to the new hash. Existing absent-track defaults did not change.
 const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
+    // Integrated review fixes retain saves from train 7c.
+    (
+        "oteryn:quest.an_uneasy_alliance_quest",
+        hash(b"28030fb35dc81e1d7d0b1dcc2addacfa8e1315cf009a1f9e7b2a8f54b2e501b3"),
+        &[hash(
+            b"f070da81828f66fd12f5e724544bb8bed5d956eadb6f818154ad3780e74c6839",
+        )],
+    ),
+    (
+        "oteryn:quest.barbarian_test",
+        hash(b"7f8db4205ce91e475802c2853de8ddd3cec2490a40e6b67561318e0cf7c5f303"),
+        &[hash(
+            b"b093eed3bfc25b81c1aff81ab93a2316ba426353ec608ff705f21b3bd410f1be",
+        )],
+    ),
+    (
+        "oteryn:quest.spike_task",
+        hash(b"7b897e36d812c3d514522b6ab27fcbb2675797b7b90310147676d4802dc0ba76"),
+        &[hash(
+            b"c12845d762c4746acfaab241393bf105f12f09d2670d904760803a10e73b080f",
+        )],
+    ),
+    (
+        "oteryn:quest.the_ice_islands_quest",
+        hash(b"8795c038873f036667b9c75335f73a80544b12e25fb72e7da15f90531c4e388d"),
+        &[hash(
+            b"2eb05dabef70f2009581381cb23fa2bd3c4cbd966b59dcc8fe36358587b0f9c0",
+        )],
+    ),
     (
         "oteryn:quest.adventurers_guild",
         hash(b"1ccc6851351d21c2d18943b259dbb017060607f9ab1421c4c36be4aadb4e9978"),
@@ -855,6 +884,26 @@ const TIBIA_TALES_WITH_LIONS_ROCK: DefinitionHash =
 // Exact successors captured from the integrated production loader. The unit
 // hashes remain valid predecessors for their own quest.
 const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
+    (
+        "oteryn:quest.an_uneasy_alliance_quest",
+        hash(b"f070da81828f66fd12f5e724544bb8bed5d956eadb6f818154ad3780e74c6839"),
+        hash(b"28030fb35dc81e1d7d0b1dcc2addacfa8e1315cf009a1f9e7b2a8f54b2e501b3"),
+    ),
+    (
+        "oteryn:quest.barbarian_test",
+        hash(b"18aa3b81e3b3462295a80b435696a7e9e66a739b0c26c199e6c0f1abbe6f89cb"),
+        hash(b"7f8db4205ce91e475802c2853de8ddd3cec2490a40e6b67561318e0cf7c5f303"),
+    ),
+    (
+        "oteryn:quest.the_ice_islands_quest",
+        hash(b"fdaedce30df4cf940d0022e341e5c0e9be4025a17564ae8f0fed960e350cfe4e"),
+        hash(b"8795c038873f036667b9c75335f73a80544b12e25fb72e7da15f90531c4e388d"),
+    ),
+    (
+        "oteryn:quest.the_ice_islands_quest",
+        hash(b"b31bab1af5526262b5b0590cf13b3b99947d18fe0d40ff1fbbbf24189199fdea"),
+        hash(b"8795c038873f036667b9c75335f73a80544b12e25fb72e7da15f90531c4e388d"),
+    ),
     (
         "oteryn:quest.adventurers_guild",
         hash(b"1ccc6851351d21c2d18943b259dbb017060607f9ab1421c4c36be4aadb4e9978"),

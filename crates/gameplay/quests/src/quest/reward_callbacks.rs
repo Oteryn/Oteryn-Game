@@ -3929,7 +3929,7 @@ mod tests {
             (
                 "oteryn:quest.the_ice_islands_quest",
                 // The source Sven route binds the Barbarian Test and native mammoth.
-                "2eb05dabef70f2009581381cb23fa2bd3c4cbd966b59dcc8fe36358587b0f9c0",
+                "8795c038873f036667b9c75335f73a80544b12e25fb72e7da15f90531c4e388d",
             ),
             (
                 "oteryn:quest.the_spirit_will_get_you_quest",

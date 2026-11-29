@@ -1537,9 +1537,8 @@ def build():
         ("bear-report", "96-105"),
         ("mammoth-report", "107-115"),
     ]:
-        next(c for c in callbacks if c["key"] == "oteryn:quest-reward/sven-" + name)[
-            "sources"
-        ] = [barbarian_and_library_source("sven", lines)]
+        callback = next(c for c in callbacks if c["key"] == "oteryn:quest-reward/sven-" + name)
+        callback.update(sources=[barbarian_and_library_source("sven", lines)], requires_premium=True)
     feathers = prefix + "u11_02/the_first_dragon/feathers"
     first_dragon_victory = (
         "oteryn:quest-progress/chosen-source/the_first_dragon_quest/s5"
@@ -4153,7 +4152,7 @@ def build():
             "l12-spike-" + tier + "-report",
             "spike_task",
             npc,
-            list(dict.fromkeys([report, "kill"])),
+            [report],
             [storage(phase, 1, 0), storage(kills, 7, 0)],
             topic=1,
         )

@@ -343,6 +343,11 @@ def qualify(
     if (not fresh or plain) and "containersize" not in grizzly.source.attrs(node):
         source["semantics"]["container"] = copy.deepcopy(grizzly.source.NA)
     expected = source["semantics"]
+    # The Renegade Orc decays into shared SRX1 remains. Their accepted
+    # custody permits movement on the ground only, including after decay.
+    if number == 4147 and not fresh and attributes.get("decayto") == "0":
+        expected["physical"]["value"]["pickupable"] = grizzly.source.K(False)
+        source["admission"]["legal_destinations"] = ["Ground"]
     if terminal_bones:
         # The shared bones already have an accepted weight. This admission supplies decay.
         canonical_weight = definition["semantics"]["physical"]["value"]["weight"]
