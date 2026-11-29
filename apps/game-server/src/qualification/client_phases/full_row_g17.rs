@@ -77,15 +77,6 @@ async fn accepted(
     Ok(payload)
 }
 
-async fn finish(client: &mut DevClientSession) -> TestResult {
-    let outcome = client.session_mut().logout().await?;
-    evidence(&format!("G17_CHECK step=logout attempt=1 result={:?}", outcome.result));
-    if outcome.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("step=logout observed={:?}", outcome.result).into());
-    }
-    Ok(())
-}
-
 const CAPABILITY: u32 = daily::CAPABILITY_DAILY_REWARD_V2;
 const BOGUS: [u8; 16] = [
     0x01, 0x93, 0x5f, 0x3b, 0x2c, 0x4d, 0x7a, 0x11, 0x8b, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88,
@@ -302,14 +293,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     };
     let mut client = connect_character(clients, 0x7c, 0).await?;
     let outcome = verdict::observe(body(&mut client, clients)).await;
-    let closed = verdict::observe(finish(&mut client)).await;
+    let closed = verdict::observe(harness_support::asserted_logout(&mut client, clients.url)).await;
     let data = outcome?;
     closed?;
     let mut fresh = connect_character(clients, 0x7d, 0).await?;
     let checked = verdict::observe(verify(&mut fresh, clients, &data)).await;
-    let closed = verdict::observe(finish(&mut fresh)).await;
+    let closed = verdict::observe(harness_support::asserted_logout(&mut fresh, clients.url)).await;
     checked?;
-    closed
+    closed.map(|_| ())
 }
 
 #[cfg(test)]
