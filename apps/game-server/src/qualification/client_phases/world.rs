@@ -21,6 +21,8 @@ include!("character_core.rs");
 include!("character_release.rs");
 #[path = "character_prep.rs"]
 mod character_prep;
+#[path = "harness_support.rs"]
+mod harness_support;
 include!("e2e_row_batch.rs");
 include!("floor_journey.rs");
 include!("full_e2ef7_mount.rs");
@@ -1094,7 +1096,12 @@ pub(super) async fn journeys(
         )
         .into());
     }
-    let (result, logout, attempts, busy_timed_out) = logout_retrying_busy(&mut client).await?;
+    let (result, logout, attempts, busy_timed_out) =
+        if e2e_row_selected(218) && groups.runs("rows") {
+            harness_support::asserted_logout(&mut client, clients.url).await?
+        } else {
+            logout_retrying_busy(&mut client).await?
+        };
     if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("first town entry logout refused: {logout}; attempts={attempts}; busy_timed_out={busy_timed_out}").into());
     }

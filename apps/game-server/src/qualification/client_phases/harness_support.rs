@@ -28,6 +28,7 @@ use tokio::io::AsyncRead;
 type MechanicLogoutReport = (Option<LogoutResult>, String, usize, bool);
 
 /// Indexed rows retain this entry point for mechanic assertions. Send one request.
+#[allow(dead_code)]
 pub(super) async fn logout_retrying_busy(
     client: &mut DevClientSession,
 ) -> TestResult<MechanicLogoutReport> {
@@ -311,6 +312,20 @@ impl CapacityAssertions {
         let Some(DeltaSidecar::InventoryCapacity(current)) = sidecar else {
             return Ok(());
         };
+        self.observe_capacity(current, sequence, expected_change)
+    }
+
+    pub(super) fn require_admission_frame(&self) -> TestResult {
+        self.last.ok_or("missing admission capacity frame")?;
+        Ok(())
+    }
+
+    pub(super) fn observe_capacity(
+        &mut self,
+        current: InventoryCapacity,
+        sequence: u64,
+        expected_change: &mut Option<CapacityChange>,
+    ) -> TestResult {
         match self.last {
             None => {
                 if current != self.committed_at_admission || sequence != self.initial_sequence {
@@ -489,6 +504,7 @@ pub(in crate::qualification) fn exact_visible_actor<'a>(
 }
 
 #[cfg(test)]
+#[path = "harness_support/tests.rs"]
 mod tests;
 
 /// Correlation for one asserted hit in a live capture. EntityRef includes the incarnation.

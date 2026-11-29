@@ -126,8 +126,6 @@ mod e2e_w19a;
 #[path = "tests/e2e_w20a.rs"]
 mod e2e_w20a;
 #[cfg(test)]
-#[path = "tests/e2e_w20b.rs"]
-mod e2e_w20b;
 #[cfg(test)]
 #[path = "tests/e2e_w22a.rs"]
 mod e2e_w22a;

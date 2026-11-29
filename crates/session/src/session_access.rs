@@ -358,34 +358,56 @@ impl<S: SessionStream> Session<S> {
                 Ok(Ok(0)) => return Err(io::Error::from(io::ErrorKind::UnexpectedEof).into()),
                 Ok(Ok(_)) => {}
             }
-            let frame = bounded(
-                self.deadline,
-                "idle frame",
-                read_frame_after(&mut self.stream, first[0]),
-            )
-            .await?;
-            self.last_received = tokio::time::Instant::now();
-            let envelope = decode_wire_envelope(&frame)?;
-            envelope.validate(Direction::ServerToClient, true)?;
-            self.check_generation(&envelope)?;
-            if let Some(error) = self.terminal_protocol_error(&envelope)? {
-                return Err(error);
+            self.service_started_push(first[0]).await?;
+        }
+    }
+
+    /// Read and dispatch one unsolicited frame without consuming the next frame.
+    pub async fn service_next_push(&mut self, timeout: Duration) -> Result<(), SessionError> {
+        self.ensure_usable()?;
+        let mut first = [0_u8; 1];
+        let received = bounded(
+            timeout,
+            "idle frame start",
+            self.stream.read_exact(&mut first),
+        )
+        .await;
+        let result = match received {
+            Ok(_) => self.service_started_push(first[0]).await,
+            Err(error) => Err(error),
+        };
+        self.poison_on_error(result)
+    }
+
+    async fn service_started_push(&mut self, first: u8) -> Result<(), SessionError> {
+        let frame = bounded(
+            self.deadline,
+            "idle frame",
+            read_frame_after(&mut self.stream, first),
+        )
+        .await?;
+        self.last_received = tokio::time::Instant::now();
+        let envelope = decode_wire_envelope(&frame)?;
+        envelope.validate(Direction::ServerToClient, true)?;
+        self.check_generation(&envelope)?;
+        if let Some(error) = self.terminal_protocol_error(&envelope)? {
+            return Err(error);
+        }
+        match envelope.message_type() {
+            MessageType::LivenessProbe => self.answer_probe(envelope.payload()).await?,
+            MessageType::SnapshotBegin => self.replace_snapshot(envelope.payload()).await?,
+            MessageType::StateDelta => {
+                let server_sequence = self.next_sequence(&envelope)?;
+                let event = self.apply_state_delta(server_sequence, envelope.payload())?;
+                self.queue_event(event)?;
             }
-            match envelope.message_type() {
-                MessageType::LivenessProbe => self.answer_probe(envelope.payload()).await?,
-                MessageType::SnapshotBegin => self.replace_snapshot(envelope.payload()).await?,
-                MessageType::StateDelta => {
-                    let server_sequence = self.next_sequence(&envelope)?;
-                    let event = self.apply_state_delta(server_sequence, envelope.payload())?;
-                    self.queue_event(event)?;
-                }
-                actual => {
-                    return Err(SessionError::UnexpectedMessage {
-                        expected: MessageType::LivenessProbe,
-                        actual,
-                    });
-                }
+            actual => {
+                return Err(SessionError::UnexpectedMessage {
+                    expected: MessageType::LivenessProbe,
+                    actual,
+                });
             }
         }
+        Ok(())
     }
 }

@@ -1,6 +1,29 @@
 //! Framing and exchange validation shared by session features.
 use super::*;
 
+tokio::task_local! {
+    static CAPTURE: std::cell::RefCell<FramedTraffic>;
+}
+
+/// Plaintext framing evidence scoped to a qualification future.
+#[derive(Default)]
+pub struct FramedTraffic {
+    pub server: Vec<u8>,
+    pub commands: Vec<u8>,
+}
+
+pub async fn capture_framed_traffic<T>(future: impl Future<Output = T>) -> (T, FramedTraffic) {
+    CAPTURE
+        .scope(Default::default(), async {
+            let result = future.await;
+            (
+                result,
+                CAPTURE.with(|capture| std::mem::take(&mut *capture.borrow_mut())),
+            )
+        })
+        .await
+}
+
 /// A validated, correlated `CommandResult` with its typed payload still undecoded.
 pub(super) struct ReceivedResult {
     pub(super) command_id: u64,
@@ -98,6 +121,18 @@ pub async fn write_frame<S: AsyncWrite + Unpin>(
     stream.write_all(&length.to_prefix()).await?;
     stream.write_all(body).await?;
     stream.flush().await?;
+    let _ = CAPTURE.try_with(|capture| {
+        if decode_wire_envelope(body).is_ok_and(|frame| {
+            matches!(
+                frame.message_type(),
+                MessageType::ClientCommand | MessageType::LivenessAck
+            )
+        }) {
+            let mut capture = capture.borrow_mut();
+            capture.commands.extend_from_slice(&length.to_prefix());
+            capture.commands.extend_from_slice(body);
+        }
+    });
     Ok(())
 }
 
@@ -125,6 +160,11 @@ pub(super) async fn read_frame_body<S: AsyncRead + Unpin>(
     let length = FrameLength::from_prefix(&prefix)?;
     let mut body = vec![0_u8; length.get() as usize];
     stream.read_exact(&mut body).await?;
+    let _ = CAPTURE.try_with(|capture| {
+        let mut capture = capture.borrow_mut();
+        capture.server.extend_from_slice(&prefix);
+        capture.server.extend_from_slice(&body);
+    });
     Ok(body)
 }
 

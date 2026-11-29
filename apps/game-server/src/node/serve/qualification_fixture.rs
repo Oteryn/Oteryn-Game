@@ -739,35 +739,7 @@ async fn prepare_build(
         .try_with(|()| ())
         .is_ok()
     {
-        let mut waiting = None;
-        let mut attempt = 1;
-        loop {
-            let outcome = store.current_session(session).await;
-            if !matches!(outcome, Err(DurabilityError::RootUnavailable))
-                || attempt == 5
-                || tokio::time::Instant::now() >= deadline
-            {
-                break outcome;
-            }
-            waiting.get_or_insert_with(|| (root.foreground_demand().ok(), root.holder_waiter()));
-            if !root
-                .wait_holder_turn(tokio::time::Instant::now(), deadline)
-                .await
-            {
-                match tokio::time::timeout_at(deadline, root.await_ready()).await {
-                    Ok(Ok(())) => {}
-                    Ok(Err(error)) => break Err(error),
-                    Err(_) => break outcome,
-                }
-            }
-            if tokio::time::Instant::now() >= deadline {
-                break outcome;
-            }
-            attempt += 1;
-            eprintln!(
-                "FIXTURE_RETRY row=W20b step=prepare_build cause=RootUnavailable attempt={attempt}"
-            );
-        }
+        store.try_current_session(session).await
     } else {
         qualification_build::retry_holder(
             Some(root),

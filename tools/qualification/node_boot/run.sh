@@ -1580,6 +1580,28 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   for knob in NODE_BOOT_E2E_ONLY NODE_BOOT_NO_FAILFAST NODE_BOOT_NO_PROGRESS_S; do
     [[ -z "${!knob+x}" ]] || test_env+=("$knob=${!knob}")
   done
+  local w20b_capture="" w20b_run_id="" selection="${OTERYN_E2E_ROW_BATCH:-0:15}"
+  local groups=",${NODE_BOOT_E2E_ONLY:-},"
+  groups=${groups//[[:space:]]/}
+  if [[ "$NODE_BOOT_WORLD" == 1 && ( "$groups" == ,, || "$groups" == *,rows,* ) ]] &&
+    python3 - "$selection" <<'PY_W20B_SELECTION'
+import sys
+selection = sys.argv[1]
+if selection == "all":
+    sys.exit(0)
+try:
+    start, length = map(int, selection.split(":"))
+except ValueError:
+    sys.exit(1)
+sys.exit(not (0 <= start <= 218 < start + length))
+PY_W20B_SELECTION
+  then
+    w20b_capture=$(mktemp -d "${OTERYN_W20B_EVIDENCE_PARENT:-$WORK}/w20b-capture.XXXXXX")
+    w20b_run_id=$(openssl rand -hex 16)
+    test_env+=("OTERYN_W20B_CAPTURE_DIR=$w20b_capture" "OTERYN_W20B_CAPTURE_ID=$w20b_run_id"
+      "NODE_BOOT_ASSERTED_LOGOUT_LOG=$node_log")
+    evidence "W20B_CAPTURE_START directory=$w20b_capture run_id=$w20b_run_id"
+  fi
   local staged_manifest="${NODE_GAMEPLAY_ENV[0]:-}"
   staged_manifest="${staged_manifest#OTERYN_NATIVE_GAMEPLAY_MANIFEST=}"
   local test_dir="$PWD"
@@ -1592,6 +1614,8 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   fi
   (
     cd "$test_dir"
+    local live_log=$WORK/seam-client.log
+    [[ -z "$w20b_capture" ]] || live_log=$w20b_capture/live.log
     env "${NODE_GAMEPLAY_ENV[@]}" "${test_env[@]}" \
       NODE_BOOT_SPELL_MANIFEST="$staged_manifest" \
       NODE_BOOT_CONTROL_SOCKET="$BASE/run/control.sock" \
@@ -1606,7 +1630,34 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
       WP5_S3A_ACCOUNT_ID="$ACCOUNT_ID" WP5_S3B_SECOND_ACCOUNT_ID="$SECOND_ACCOUNT_ID" \
       WP5_S3B_FRESH_KEY_ID="$FRESH_KEY_ID" WP5_S3B_FRESH_KEY_SEED="$FRESH_SEED_HEX" \
       WP5_S3B_RECOVERY_KEY_ID="$RECOVERY_KEY_ID" WP5_S3B_RECOVERY_KEY_SEED="$RECOVERY_SEED_HEX" \
-      "${test_command[@]}"
+      "${test_command[@]}" 2>&1 | tee "$live_log"
+    if [[ -n "$w20b_capture" ]]; then
+      local capture_manifest server_sha client_sha character_sha
+      capture_manifest=$(grep -Eo "W20B_CAPTURE run_id=$w20b_run_id server_sha=[0-9a-f]{64} client_sha=[0-9a-f]{64} character_sha=[0-9a-f]{64}$" "$live_log" || true)
+      if [[ -z "$capture_manifest" || "$capture_manifest" == *$'\n'* ]]; then
+        evidence "e2e_all scenario=W20b.client status=FAIL evidence=missing_or_ambiguous_live_capture"
+        return 1
+      fi
+      read -r _ _ server_sha client_sha character_sha <<< "$capture_manifest"
+      local replay=qualification::client_world::client_row_w20b::e2e_w20b_light_spell_replay
+      if [[ -n "${NODE_BOOT_LIBTEST:-}" ]]; then
+        test_command=("$NODE_BOOT_LIBTEST" "$replay" --ignored --exact --nocapture)
+      else
+        test_command=(cargo +1.100.0 test --locked -p oteryn-game-server --lib
+          "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}" "$replay" -- --ignored --exact --nocapture)
+      fi
+      if env OTERYN_W20B_CAPTURE_DIR="$w20b_capture" OTERYN_W20B_CAPTURE_ID="$w20b_run_id" \
+          OTERYN_W20B_SERVER_SHA="${server_sha#*=}" OTERYN_W20B_CLIENT_SHA="${client_sha#*=}" \
+          OTERYN_W20B_CHARACTER_SHA="${character_sha#*=}" RUST_MIN_STACK="${RUST_MIN_STACK:-67108864}" \
+          "${test_command[@]}" 2>&1 | tee "$w20b_capture/replay.log" &&
+        grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$w20b_capture/replay.log" &&
+        grep -Fq "W20B_REPLAY run_id=$w20b_run_id status=PASS" "$w20b_capture/replay.log"; then
+        evidence "e2e_all scenario=W20b.client status=PASS evidence=live_capture_and_named_replay"
+      else
+        evidence "e2e_all scenario=W20b.client status=FAIL evidence=mandatory_replay_failed"
+        return 1
+      fi
+    fi
   )
 }
 
