@@ -21,6 +21,41 @@ impl FreshAdmissionStore {
             .await
     }
 
+    /// Observe the current session of a known committed admission without
+    /// excluding writers. The receipt, session and guard reads share one
+    /// snapshot. Use [`Self::reconcile`] to resolve an ambiguous commit.
+    pub async fn observe_committed_admission(
+        &self,
+        original: &FreshAdmissionOperationV1,
+    ) -> Result<Option<GameSessionAuthoritySnapshot<AuthenticatedTransportRefV1>>> {
+        let store = self.clone();
+        let original = original.clone();
+        let backend = self.guards.backend.clone();
+        let issued = backend.try_issue_root()?;
+        backend
+            .run_pass(issued, move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = match deadline {
+                        Some(deadline) => {
+                            super::db::begin_observation_transaction(holder, deadline).await?
+                        }
+                        None => sqlx::Connection::begin_with(
+                            &mut **holder,
+                            "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
+                        )
+                        .await?,
+                    };
+                    let current = match store.reconcile_locked(&mut tx, &original).await? {
+                        FreshReconciliation::Committed(snapshot) => Some(snapshot.current_session),
+                        FreshReconciliation::Absent | FreshReconciliation::Conflict => None,
+                    };
+                    super::admission_journal::commit_pass_read(tx, deadline).await?;
+                    Ok(current)
+                })
+            })
+            .await
+    }
+
     async fn reconcile_locked(
         &self,
         tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
