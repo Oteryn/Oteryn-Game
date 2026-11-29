@@ -78,18 +78,18 @@ pub(super) fn own_name(client: &DevClientSession) -> TestResult<String> {
 
 #[derive(Default)]
 struct ManaDebit {
-    observed: bool,
+    observed: Option<(u32, u32)>,
 }
 
 impl ManaDebit {
     fn observe(&mut self, before: u32, after: u32) -> TestResult {
         if after < before {
-            if self.observed || before.checked_sub(20) != Some(after) {
+            if self.observed.is_some() || before.checked_sub(20) != Some(after) {
                 return Err(
                     format!("C05 expected one 20-mana debit, observed {before}->{after}").into(),
                 );
             }
-            self.observed = true;
+            self.observed = Some((before, after));
         }
         Ok(())
     }
@@ -272,22 +272,15 @@ pub(super) async fn cast_from_mana(
         }
         client.service_liveness(Duration::from_millis(50)).await?;
     }
-    if reply.status == CommandStatus::Accepted && !debit.observed {
-        return Err("C05 accepted cast emitted no 20-mana debit".into());
-    }
     let log = std::fs::read_to_string(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
     verify_parameter_feedback(&log, &session, reply.command_id, &feedback_sequences)?;
     if expected == CommandStatus::Accepted {
-        verify_commit(
-            &log,
-            &session,
-            reply.command_id,
-            before.mana,
-            before
-                .mana
-                .checked_sub(20)
-                .ok_or("C05 insufficient anchor mana")?,
-        )?;
+        // A revision-proven regeneration delta can arrive between the command
+        // send and the debit. Match the commit to the actual wire transition.
+        let (debit_before, debit_after) = debit
+            .observed
+            .ok_or("C05 accepted cast emitted no 20-mana debit")?;
+        verify_commit(&log, &session, reply.command_id, debit_before, debit_after)?;
         let prefix = format!("SEAM_EVIDENCE exiva_commit {session} {} ", reply.command_id);
         let deadline = log
             .lines()
@@ -855,7 +848,7 @@ mod tests {
         let mut exact = ManaDebit::default();
         exact.observe(90, 70)?;
         exact.observe(70, 72)?;
-        assert!(exact.observed);
+        assert_eq!(exact.observed, Some((90, 70)));
         assert!(exact.observe(72, 52).is_err());
         assert!(ManaDebit::default().observe(90, 68).is_err());
         assert!(ManaDebit::default().observe(90, 72).is_err());
@@ -863,10 +856,22 @@ mod tests {
     }
 
     #[test]
+    fn regeneration_before_debit_preserves_exact_commit_correlation() -> TestResult {
+        let mut wire = ManaDebit::default();
+        wire.observe(70, 72)?;
+        wire.observe(72, 52)?;
+        let (before, after) = wire.observed.ok_or("missing debit")?;
+        let log = "SEAM_EVIDENCE exiva_commit session 3 10 72 52 2000010 2000010";
+        verify_commit(log, "session", 3, before, after)?;
+        assert!(verify_commit(log, "session", 3, 70, 50).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn a_delayed_refusal_debit_cannot_supply_the_locates_commit() -> TestResult {
         let mut wire = ManaDebit::default();
         wire.observe(90, 70)?;
-        assert!(wire.observed);
+        assert_eq!(wire.observed, Some((90, 70)));
         let wrong_command = "SEAM_EVIDENCE exiva_commit session 2 10 90 70 2000010 2000010";
         assert!(verify_commit(wrong_command, "session", 3, 90, 70).is_err());
         let no_debit = "SEAM_EVIDENCE exiva_commit session 3 10 90 90 2000010 2000010";
