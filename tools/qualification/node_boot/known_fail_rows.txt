@@ -18,7 +18,6 @@ C16c.full assertion at C16c/buy-convince; required-actions-unproven-see-E2EF5_GA
 C16d.full assertion at C16d/buy-chameleon; required-actions-unproven-see-E2EF5_GAP
 C17a.full assertion at C17a/haste-cast; required-actions-unproven-see-E2EF5_GAP
 C17c.full assertion at C17c/cast-rat; required-actions-unproven-see-E2EF5_GAP
-C17d.full assertion at C17d/player-challenge-access; required-actions-unproven-see-E2EF5_GAP
 C18a.full assertion at C18a/player-spell-access; required-actions-unproven-see-E2EF5_GAP
 C20a.full blocked-by at S16a/oressa-reachable
 C20b.full assertion at C20b/earned-loss-eligible-level
