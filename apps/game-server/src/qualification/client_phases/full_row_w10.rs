@@ -1,7 +1,7 @@
 //! W10 player scenario, derived from the matrix row, re-audit, and the native Hazard owner:
 //! 1. Admit a node-boot character and send an empty Hazard command. Expect ACCEPTED and the
 //!    two-byte `[unlocked, selected]` state delta, initially with level 1 selected.
-//! 2. Send locked level 2 and require REJECTED with no payload and unchanged Hazard state.
+//! 2. Send locked level 2 and require REJECTED with LEVEL_LOCKED and unchanged Hazard state.
 //! 3. Walk, using compiled-world collision, to an authored Primal Menace encounter. Send ATTACK,
 //!    require the accepted combat-state delta, remain alive while servicing native combat, and
 //!    require the monster's removal/death frames.
@@ -10,7 +10,7 @@
 //!    Hazard-area creature, asserting combat vitals
 //!    and carried-inventory deltas rather than inspecting storage directly.
 //! 5. Log out, freshly admit the same character, query Hazard again, and require `[2, 2]` plus the
-//!    retained loot. Re-select locked level 3 and require the same empty REJECTED refusal.
+//!    retained loot. Re-select locked level 3 and require the same LEVEL_LOCKED refusal.
 //!
 //! Every command above is a native player command. If authored encounter access prevents a later
 //! command, the row reports the first observed step and reply/path failure; it never claims PASS.
@@ -53,6 +53,12 @@ async fn command(
             &payload,
         )
         .await?;
+    if reply.status != CommandStatus::Accepted {
+        evidence(&format!(
+            "W10_REFUSAL command_id={} server_sequence={} status={:?} payload={:?}",
+            reply.command_id, reply.server_sequence, reply.status, reply.payload
+        ));
+    }
     Ok((reply.status, reply.payload))
 }
 
@@ -78,11 +84,11 @@ fn rejected(step: u8, reply: (CommandStatus, Vec<u8>)) -> StepResult {
         return Err(failed(
             step,
             format!("status={:?},payload={:?}", reply.0, reply.1),
-            "an empty REJECTED reply for a locked Hazard level",
+            "a typed LEVEL_LOCKED refusal",
         ));
     }
     evidence(&format!(
-        "W10_CHECK step={step} status=PASS reply=REJECTED payload=empty"
+        "W10_CHECK step={step} status=PASS reply=REJECTED payload=LEVEL_LOCKED"
     ));
     Ok(())
 }
@@ -121,6 +127,7 @@ pub(super) async fn stage_primal_challenger(clients: &SeamClients<'_>) -> TestRe
         return Err("dedicated Primal staging requires one saved offline world position".into());
     }
     db.close().await?;
+    evidence("FIXTURE_PLACEMENT row=W10 primal approach=(33548,32751,-14)");
     Ok(())
 }
 
@@ -401,6 +408,21 @@ pub(super) async fn defeat_primal(
     Ok((at, target.entity))
 }
 
+pub(super) async fn wait_for_combat_release(client: &mut DevClientSession) -> TestResult {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(65);
+    while client
+        .session_mut()
+        .combat_state()
+        .is_none_or(|state| state.in_fight)
+    {
+        let remaining = deadline
+            .checked_duration_since(tokio::time::Instant::now())
+            .ok_or("W10 combat lock did not expire")?;
+        client.wait_for_events(remaining).await?;
+    }
+    Ok(())
+}
+
 async fn journey(clients: &SeamClients<'_>) -> StepResult {
     let world = primal_world(clients)?;
     let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_W10_ACCOUNT")
@@ -419,12 +441,11 @@ async fn journey(clients: &SeamClients<'_>) -> StepResult {
     )
     .await
     .map_err(|error| failed_error(1, error, "a seeded level-500 knight build"))?;
-    let (result, detail, _, _) = logout_once(&mut admitted)
+    harness_support::asserted_logout(&mut admitted, clients.url)
         .await
-        .map_err(|error| failed_error(1, error, "the first staging logout"))?;
-    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(failed(1, detail, "an accepted first staging logout"));
-    }
+        .map_err(|error| {
+            failed_error(1, error, "a committed staging logout with clean TLS close")
+        })?;
     drop(admitted);
     stage_primal_challenger(clients).await.map_err(|error| {
         failed_error(
@@ -613,12 +634,12 @@ async fn journey(clients: &SeamClients<'_>) -> StepResult {
     evidence("W10_CHECK step=4 status=PASS scaled-combat=kill loot-delta=present");
 
     let old_session = client.join_snapshot().game_session_id;
-    let (result, detail, _, _) = logout_once(&mut client)
+    wait_for_combat_release(&mut client)
         .await
-        .map_err(|error| failed_error(5, error, "an accepted logout reply"))?;
-    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(failed(5, detail, "an accepted logout reply"));
-    }
+        .map_err(|error| failed_error(5, error, "the combat lock to expire before logout"))?;
+    harness_support::asserted_logout(&mut client, clients.url)
+        .await
+        .map_err(|error| failed_error(5, error, "a committed logout with clean TLS close"))?;
     drop(client);
     let mut client = connect_character(clients, 0xd1, 0)
         .await
@@ -637,6 +658,15 @@ async fn journey(clients: &SeamClients<'_>) -> StepResult {
             .map_err(|error| failed_error(5, error, "the reloaded Hazard state"))?,
         [2, 2],
     )?;
+    client_row_w10::assert_durable(clients, (2, 2, 3))
+        .await
+        .map_err(|error| {
+            failed_error(
+                5,
+                error,
+                "three committed selections and exact Hazard state in PostgreSQL",
+            )
+        })?;
     if client
         .inventory()
         .is_none_or(|inventory| inventory.entries != inventory_after)
@@ -660,6 +690,15 @@ async fn journey(clients: &SeamClients<'_>) -> StepResult {
             .map_err(|error| failed_error(5, error, "unchanged Hazard state after refusal"))?,
         [2, 2],
     )?;
+    harness_support::asserted_logout(&mut client, clients.url)
+        .await
+        .map_err(|error| {
+            failed_error(
+                5,
+                error,
+                "a committed relog-session logout with clean TLS close",
+            )
+        })?;
     Ok(())
 }
 

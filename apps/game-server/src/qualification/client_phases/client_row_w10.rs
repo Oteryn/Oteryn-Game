@@ -30,6 +30,12 @@ async fn probe(
             request,
         )
         .await?;
+    if reply.status != CommandStatus::Accepted {
+        evidence(&format!(
+            "W10_REFUSAL probe={name} command_id={} server_sequence={} status={:?} payload={:?}",
+            reply.command_id, reply.server_sequence, reply.status, reply.payload
+        ));
+    }
     if status == CommandStatus::Accepted {
         require_mechanic_acceptance(reply.status, name)?;
     }
@@ -85,7 +91,10 @@ async fn probe(
     Ok(reply.command_id)
 }
 
-async fn assert_durable(clients: &SeamClients<'_>, expected: (i16, i16, i64)) -> TestResult {
+pub(super) async fn assert_durable(
+    clients: &SeamClients<'_>,
+    expected: (i16, i16, i64),
+) -> TestResult {
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
     let recorded: (i16, i16, i64) = sqlx::query_as(
         "SELECT unlocked, selected, (SELECT count(*) FROM game_character_hazard_receipts r
@@ -140,7 +149,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     harness_support::asserted_logout(&mut client, clients.url).await?;
     drop(client);
     full_row_w10::stage_primal_challenger(clients).await?;
-    evidence("FIXTURE_PLACEMENT W10.client primal approach=(33548,32751,-14)");
     let mut client = connect_character(clients, 0xd1, 0).await?;
     if client.join_snapshot().game_session_id == session
         || tile(client.world_spatial().actor_position)?
@@ -223,6 +231,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if client.join_snapshot().game_session_id != instance_session {
         return Err("Hazard probes crossed an Instance session boundary".into());
     }
+    full_row_w10::wait_for_combat_release(&mut client).await?;
     harness_support::asserted_logout(&mut client, clients.url).await?;
     drop(client);
     let mut client = connect_character(clients, 0xd2, 0).await?;
