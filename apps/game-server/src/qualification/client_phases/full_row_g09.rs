@@ -311,12 +311,8 @@ fn observe_use(
                     check_clock_line(minute, text, delta.server_sequence, reply, expected)?;
                 }
             }
-            SessionEvent::ChatSnapshot(delta) => {
-                for line in delta.value.lines() {
-                    if private_clock_text(line)?.is_some() {
-                        return Err("step=chat observed=clock-in-replacement-snapshot".into());
-                    }
-                }
+            event @ SessionEvent::ChatSnapshot(_) => {
+                reject_unsolicited_clock(&event)?;
             }
             SessionEvent::Inventory(delta) => require_unchanged_inventory(before, &delta.value)?,
             SessionEvent::ContainerViews(_) | SessionEvent::OpenContainer(_) => {
@@ -327,6 +323,25 @@ fn observe_use(
     }
     if client.inventory() != Some(before) {
         return Err("step=use observed=inventory-changed-after-exchange".into());
+    }
+    Ok(())
+}
+
+fn reject_unsolicited_clock(event: &SessionEvent) -> TestResult {
+    let found = match event {
+        SessionEvent::ChatLine(delta) => private_clock_text(&delta.value)?.is_some(),
+        SessionEvent::ChatSnapshot(delta) => {
+            for line in delta.value.lines() {
+                if private_clock_text(line)?.is_some() {
+                    return Err("step=chat observed=clock-in-replacement-snapshot".into());
+                }
+            }
+            false
+        }
+        _ => false,
+    };
+    if found {
+        return Err("step=chat observed=pre-command-clock-line".into());
     }
     Ok(())
 }
@@ -493,6 +508,7 @@ fn inspect_approach_events(
     }
     for event in client.take_events() {
         npc.check(&event)?;
+        reject_unsolicited_clock(&event)?;
         if at_shop {
             check_position_event(&event)?;
         }
@@ -790,6 +806,13 @@ async fn buy_watch(
         for event in client.take_events() {
             npc_state.check(&event)?;
             check_position_event(&event)?;
+            reject_unsolicited_clock(&event)?;
+            if matches!(
+                &event,
+                SessionEvent::ContainerViews(_) | SessionEvent::OpenContainer(_)
+            ) {
+                return Err("step=buy observed=unexpected-container-update".into());
+            }
             if let SessionEvent::WorldClock(delta) = &event {
                 check_world_clock(client, delta)?;
             }
