@@ -60,7 +60,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err("W05c client capture: batch spelling is unsupported by replay selector".into());
     }
     let target = super::full_row_w05c::weekday_tile(clients).await?;
-    let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_W05C_ACCOUNT").await?;
+    let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_W05C_CLIENT_ACCOUNT").await?;
     let clients = &dedicated.clients(clients);
     let mut client = super::full_row_w05c::admit_weekday(clients, world, target, 0x08).await?;
     let items = super::full_row_w05c::durable_items(clients).await?;
