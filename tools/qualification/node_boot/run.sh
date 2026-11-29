@@ -158,7 +158,7 @@ case "$NODE_BOOT_D150_LEGACY" in
   *) blocked invalid_d150_mode ;;
 esac
 # Give the journey runner the same parsed range used by the fixture and verifier.
-node_boot_row_selection() { # batch|w11|w19a
+node_boot_row_selection() { # batch|w02|w11|w19a
   python3 - "$1" "${OTERYN_E2E_ROW_BATCH-0:15}" "${NODE_BOOT_E2E_ONLY:-}" <<'PY_ROW_SELECTION'
 import os
 import re
@@ -195,7 +195,11 @@ else:
     groups = env_text(raw_groups, "").strip()
     if not groups or "rows" in (group.strip() for group in groups.split(",")):
         # Indices passed to e2e_row_selected in the Rust journeys.
-        rows = ((22, "W11.full"),) if mode == "w11" else ((12, "W19a.full"), (216, "W19a.client"))
+        rows = {
+            "w02": ((39, "W02.full"), (188, "W02.client")),
+            "w11": ((22, "W11.full"),),
+            "w19a": ((12, "W19a.full"), (216, "W19a.client")),
+        }[mode]
         for index, row in rows:
             if index >= start and index - start < length:
                 print(row)
@@ -214,6 +218,9 @@ esac
 w11_rows=""
 if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_SPELLS" == 0 ]]; then
   w11_rows="$(node_boot_row_selection w11)"
+  if [[ -n "$(node_boot_row_selection w02)" ]]; then
+    WORLD_REGIONS+=";131,127"
+  fi
 fi
 if [[ -n "$w11_rows" ]]; then
   WORLD_REGIONS+=";$(<"$GAME_SOURCE/tools/qualification/node_boot/w11-regions.txt")"

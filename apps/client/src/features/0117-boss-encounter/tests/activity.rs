@@ -131,3 +131,6 @@ fn select_chain(link: &PlayLink, chain: oteryn_client_ui::boss_encounter::Endgam
 
 #[path = "activity_additional.rs"]
 mod additional;
+
+#[path = "w02_replay.rs"]
+mod w02_replay;

@@ -13,11 +13,11 @@ use std::pin::Pin;
 use std::task::Context;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
-type ObservedWire = Arc<std::sync::Mutex<Vec<u8>>>;
+pub(super) type ObservedWire = Arc<std::sync::Mutex<Vec<u8>>>;
 
-struct PushWire {
-    tls: tokio_rustls::client::TlsStream<TcpStream>,
-    received: ObservedWire,
+pub(super) struct PushWire {
+    pub(super) tls: tokio_rustls::client::TlsStream<TcpStream>,
+    pub(super) received: ObservedWire,
 }
 
 impl AsyncRead for PushWire {

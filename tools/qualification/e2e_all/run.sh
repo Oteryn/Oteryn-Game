@@ -53,6 +53,10 @@ replay_suite() {
     cp -a -- "$SERVER_CAPTURES/." "$CLIENT_CAPTURES/" || exit 1
     export E2E_ALL_CAPTURE_DIR="$CLIENT_CAPTURES"
     status=0
+    if PYTHONPATH=tools/qualification/node_boot python3 -c 'from row_selection import selected_rows; import sys; sys.exit("W02.client" not in selected_rows())'; then
+        bash tools/qualification/e2e_all/replay_w02.sh "$RUN/node.log" "$CLIENT_CAPTURES" \
+            "$RUN/oteryn-w02.log" || status=1
+    fi
     replay_suite -p oteryn-client-runtime || status=1
     replay_suite -p oteryn-client-domain || status=1
     replay_suite -p oteryn-client-ui || status=1

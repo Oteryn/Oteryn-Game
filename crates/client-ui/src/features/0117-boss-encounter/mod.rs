@@ -22,9 +22,6 @@ mod e2e_n07b;
 #[path = "tests/e2e_p02.rs"]
 mod e2e_p02;
 #[cfg(test)]
-#[path = "tests/e2e_w02.rs"]
-mod e2e_w02;
-#[cfg(test)]
 #[path = "tests/e2e_w03.rs"]
 mod e2e_w03;
 #[cfg(test)]
