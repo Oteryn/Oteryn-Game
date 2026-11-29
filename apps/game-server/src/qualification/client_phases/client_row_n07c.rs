@@ -322,104 +322,108 @@ async fn walk_rat_route(
     Ok(None)
 }
 
-fn adjacent_rat(
-    client: &DevClientSession,
-) -> Option<oteryn_protocol_oteryn::world_spatial_entities::WorldSpatialEntity> {
-    let here = client.world_spatial().actor_position;
-    client
-        .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entry| {
-                entry.kind == EntityKind::Creature
-                    && entry
-                        .display_name
-                        .is_some_and(|name| name.as_str() == Ok("Rat"))
-                    && entry.position.floor == here.floor
-                    && entry
-                        .position
-                        .x
-                        .abs_diff(here.x)
-                        .max(entry.position.y.abs_diff(here.y))
-                        <= 1
-            })
-        })
-        .copied()
-}
-
-async fn travel_to_rat(
+async fn move_to_encounter_tile(
     client: &mut DevClientSession,
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
     aggressors: &mut Vec<EntityRef>,
 ) -> TestResult<std::collections::BTreeSet<TilePos>> {
     let from = tile(client.world_spatial().actor_position)?;
-    let mut rats = Vec::new();
     let mut spawn_exclusions = std::collections::BTreeSet::new();
     for source in &spawns.sources {
         for point in &source.points {
-            let position = TilePos {
-                x: point.x,
-                y: point.y,
-                floor: source.floor,
-            };
-            let creature = spawns
-                .creatures
-                .get(point.creature as usize)
-                .ok_or("invalid Rat route spawn creature index")?;
-            if creature.key == "oteryn:creature.rat" {
-                rats.push(position);
-            } else if from.floor.abs_diff(position.floor) <= 2
-                && from.x.abs_diff(position.x).max(from.y.abs_diff(position.y)) <= 162
+            if from.floor.abs_diff(source.floor) > 2
+                || from.x.abs_diff(point.x).max(from.y.abs_diff(point.y)) > 162
             {
-                // Keep the approach outside neighboring spawn tiles before sending any step.
-                // The shortest static path crossed an active Wolf spawn.
-                for dx in -2..=2 {
-                    for dy in -2..=2 {
-                        if let (Some(x), Some(y)) = (
-                            position.x.checked_add_signed(dx),
-                            position.y.checked_add_signed(dy),
-                        ) {
-                            spawn_exclusions.insert(TilePos {
-                                x,
-                                y,
-                                floor: position.floor,
-                            });
-                        }
+                continue;
+            }
+            for dx in -2..=2 {
+                for dy in -2..=2 {
+                    if let (Some(x), Some(y)) = (
+                        point.x.checked_add_signed(dx),
+                        point.y.checked_add_signed(dy),
+                    ) {
+                        spawn_exclusions.insert(TilePos {
+                            x,
+                            y,
+                            floor: source.floor,
+                        });
                     }
                 }
             }
         }
     }
+    let open_ground = |at: TilePos| {
+        world
+            .base()
+            .tile(at.x, at.y, at.floor)
+            .is_some_and(|tile| !tile.protection_zone() && !tile.no_logout())
+            && !spawn_exclusions.contains(&at)
+    };
     let path = route_avoiding(
         world,
         from,
         |at| {
-            world
-                .base()
-                .tile(at.x, at.y, at.floor)
-                .is_some_and(|tile| !tile.protection_zone())
-                && rats.iter().any(|rat| {
-                    at.floor == rat.floor && at.x.abs_diff(rat.x).max(at.y.abs_diff(rat.y)) <= 1
+            open_ground(at)
+                && [
+                    StepDirection::North,
+                    StepDirection::East,
+                    StepDirection::South,
+                    StepDirection::West,
+                ]
+                .into_iter()
+                .filter(|&direction| {
+                    destination(world, at, direction)
+                        .is_some_and(|adjacent| adjacent.floor == at.floor && open_ground(adjacent))
                 })
+                .count()
+                    >= 3
         },
         |at| !spawn_exclusions.contains(&at),
     )
-    .ok_or("no reachable Rat spawn outside neighboring spawn tiles")?;
+    .ok_or("no isolated open ground for the Rat placement")?;
     evidence(&format!("N07C_RAT_ROUTE steps={}", path.len()));
     let blocked = walk_rat_route(client, world, &path, &spawn_exclusions, |client| {
         drain_aggressors(client, aggressors)?;
-        let at = tile(client.world_spatial().actor_position)?;
-        let can_attack = world
-            .base()
-            .tile(at.x, at.y, at.floor)
-            .is_some_and(|tile| !tile.protection_zone());
-        Ok(can_attack && adjacent_rat(client).is_some())
+        Ok(false)
     })
     .await?;
     if let Some(blocked) = blocked {
         return Err(format!("Rat approach has no detour around {blocked:?}").into());
     }
+    verify_no_aggressor(client, aggressors)?;
     Ok(spawn_exclusions)
+}
+
+async fn place_rat(client: &mut DevClientSession) -> TestResult<EntityRef> {
+    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+    let answer = full_e2ef5::with_observer_liveness(client, async {
+        request_spawn(session, "oteryn:creature.rat".into())
+            .await
+            .map_err(Into::into)
+    })
+    .await?;
+    let exact = parse_spawned_entity(&answer)?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    verdict::Harness::global().bounded_wait(deadline, "rat-placement");
+    loop {
+        if let Some(rat) = client.world_entities().and_then(|view| view.get(&exact))
+            && rat.kind == EntityKind::Creature
+            && rat
+                .display_name
+                .is_some_and(|name| name.as_str() == Ok("Rat"))
+        {
+            evidence(&format!(
+                "FIXTURE_PLACEMENT row=N07c rat={exact:?} position={:?}",
+                rat.position
+            ));
+            return Ok(exact);
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("placed Rat missing from the live entity stream".into());
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
+    }
 }
 
 async fn retreat_for_logout(
@@ -502,10 +506,15 @@ async fn retreat_for_logout(
 async fn fight(
     client: &mut DevClientSession,
     selected: bool,
+    exact: EntityRef,
     aggressors: &mut Vec<EntityRef>,
     inventory_before: &CharacterInventory,
 ) -> TestResult<(Vec<AnalyserFact>, Vec<String>, OpenContainer)> {
-    let target = adjacent_rat(client).ok_or("no adjacent Rat after travel")?;
+    let target = client
+        .world_entities()
+        .and_then(|view| view.get(&exact))
+        .copied()
+        .ok_or("placed Rat absent before attack")?;
     if client
         .session_mut()
         .combat_state()
@@ -809,12 +818,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     enable_chase(&mut client).await?;
     let mut aggressors = Vec::new();
     let spawn_exclusions =
-        travel_to_rat(&mut client, world, &metadata.spawns, &mut aggressors).await?;
+        move_to_encounter_tile(&mut client, world, &metadata.spawns, &mut aggressors).await?;
     verdict::Harness::global().progress("rat-attack");
     let attribution_selected = client
         .selected_capabilities()
         .contains(&oteryn_protocol_oteryn::analyser::CAPABILITY_ANALYSER_HIT_ATTRIBUTION_V1);
     let before_xp = experience(&mut client).await?;
+    let exact = place_rat(&mut client).await?;
     drain_aggressors(&mut client, &mut aggressors)?;
     let combat_session = client.join_snapshot().game_session_id;
     let sequence_before = client.last_server_sequence();
@@ -825,6 +835,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let (facts, events, corpse) = fight(
         &mut client,
         attribution_selected,
+        exact,
         &mut aggressors,
         &inventory_before,
     )
