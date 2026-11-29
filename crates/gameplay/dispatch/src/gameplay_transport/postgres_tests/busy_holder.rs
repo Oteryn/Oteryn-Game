@@ -4,9 +4,9 @@ use super::fixture::{Harness, debug, run};
 use super::{Dependencies, TestResult, prepare_current_session, track};
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::AuthenticatedTransportRefV1;
-use crate::gameplay_transport::{AdmissionRetryBudget, COMMAND_HOLDER_WINDOW, RECONCILE_BACKOFF};
 use crate::gameplay_transport::connection::FirstEntryOutcome;
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+use crate::gameplay_transport::{AdmissionRetryBudget, COMMAND_HOLDER_WINDOW, RECONCILE_BACKOFF};
 use std::time::Duration;
 
 #[test]
@@ -177,7 +177,11 @@ fn quest_callback_resume_waits_for_the_grizzly_lookup_postgres() -> TestResult {
             .await?;
             prepare_current_session(&h).await?;
             let seal = h.recovery.seal_current().map_err(debug)?;
-            let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+            let authority = h
+                .root
+                .open_character_authority(&seal)
+                .await
+                .map_err(debug)?;
             let dependencies = Dependencies::new()?;
             let owner = dependencies.owner(&h, &authority);
             let mut admitted = dependencies.admitted;
@@ -186,7 +190,10 @@ fn quest_callback_resume_waits_for_the_grizzly_lookup_postgres() -> TestResult {
             let playable = owner.prepare_quest_callback_resume(&mut admitted).await;
 
             busy.await??;
-            assert!(playable, "a returning holder must allow the first Grizzly visit lookup");
+            assert!(
+                playable,
+                "a returning holder must allow the first Grizzly visit lookup"
+            );
             drop(owner);
             drop(seal);
             h.cleanup().await
@@ -204,30 +211,30 @@ fn activity_input_waits_for_a_busy_holder_postgres() -> TestResult {
         let mut result = Ok(());
         let lines = oteryn_error_codes::capture(|| {
             result = run(async |admin| {
-            let h = Harness::create_with_admission_seed(
-                admin,
-                "activity_input_busy_holder",
-                true,
-                false,
-            )
-            .await?;
-            prepare_current_session(&h).await?;
-            let seal = h.recovery.seal_current().map_err(debug)?;
-            let authority = h
-                .root
-                .open_character_authority(&seal)
-                .await
-                .map_err(debug)?;
-            let dependencies = Dependencies::new()?;
-            let owner = dependencies.owner(&h, &authority);
-            let mut admitted = dependencies.admitted;
-            admitted.item_fence = crate::gameplay_transport::item_fence_of(
-                FreshAdmissionStore::from_root(h.root.clone())
-                    .current_session_at(admitted.game_session_id)
-                    .await?
-                    .0,
-            );
-            admitted.continuity.selected_capabilities =
+                let h = Harness::create_with_admission_seed(
+                    admin,
+                    "activity_input_busy_holder",
+                    true,
+                    false,
+                )
+                .await?;
+                prepare_current_session(&h).await?;
+                let seal = h.recovery.seal_current().map_err(debug)?;
+                let authority = h
+                    .root
+                    .open_character_authority(&seal)
+                    .await
+                    .map_err(debug)?;
+                let dependencies = Dependencies::new()?;
+                let owner = dependencies.owner(&h, &authority);
+                let mut admitted = dependencies.admitted;
+                admitted.item_fence = crate::gameplay_transport::item_fence_of(
+                    FreshAdmissionStore::from_root(h.root.clone())
+                        .current_session_at(admitted.game_session_id)
+                        .await?
+                        .0,
+                );
+                admitted.continuity.selected_capabilities =
                 crate::gameplay_transport::capabilities::SelectedCapabilities::select(
                     &[crate::gameplay_transport::capabilities::OfferedCapability {
                         id: oteryn_protocol_oteryn::boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1,
@@ -236,40 +243,39 @@ fn activity_input_waits_for_a_busy_holder_postgres() -> TestResult {
                     &[oteryn_protocol_oteryn::boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1],
                 )
                 .ok_or("activity capability")?;
-            assert!(owner.activity_transfer_input(admitted, 1).await.is_ok());
-            assert!(
-                holder_return_in_final_retry_interval(
-                    &h.root,
-                    AdmissionRetryBudget::holder_wait_window(),
-                    async { owner.activity_transfer_input(admitted, 2).await.is_ok() },
-                )
-                .await?,
-                "the activity input refused before the holder deadline"
-            );
-            let accepted = priority_handoff(&h.root, async {
-                owner.activity_transfer_input(admitted, 3).await.is_ok()
-            })
-            .await?;
-            assert!(
-                accepted,
-                "a background pass must not close ordinary activity-capable input"
-            );
-            // A persistently unavailable root still authorizes no input.
-            let held = h.root.try_issue_semantic_pass()?;
-            assert!(matches!(
-                owner.activity_transfer_input(admitted, 4).await,
-                Err(crate::durability::DurabilityError::RootUnavailable)
-            ));
-            held.run(|_, _| Box::pin(async { Ok(()) })).await?;
-            drop(owner);
-            drop(seal);
-            h.cleanup().await
+                assert!(owner.activity_transfer_input(admitted, 1).await.is_ok());
+                assert!(
+                    holder_return_in_final_retry_interval(
+                        &h.root,
+                        AdmissionRetryBudget::holder_wait_window(),
+                        async { owner.activity_transfer_input(admitted, 2).await.is_ok() },
+                    )
+                    .await?,
+                    "the activity input refused before the holder deadline"
+                );
+                let accepted = priority_handoff(&h.root, async {
+                    owner.activity_transfer_input(admitted, 3).await.is_ok()
+                })
+                .await?;
+                assert!(
+                    accepted,
+                    "a background pass must not close ordinary activity-capable input"
+                );
+                // A persistently unavailable root still authorizes no input.
+                let held = h.root.try_issue_semantic_pass()?;
+                assert!(matches!(
+                    owner.activity_transfer_input(admitted, 4).await,
+                    Err(crate::durability::DurabilityError::RootUnavailable)
+                ));
+                held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+                drop(owner);
+                drop(seal);
+                h.cleanup().await
             });
         });
         result?;
         let mut attempts = lines.iter().filter(|line| {
-            line.contains("event=activity_input_holder_attempt")
-                && line.contains("command_id=7")
+            line.contains("event=activity_input_holder_attempt") && line.contains("command_id=7")
         });
         assert!(
             attempts.any(|line| line.contains("attempt=1") && line.contains("holder=busy")),
@@ -291,18 +297,23 @@ fn committed_first_entry_does_not_wait_for_unrelated_admission_writer_postgres()
     drop(admin);
     super::kill_reward_e2e_fixtures::scenario_thread::run("committed-entry-read", || {
         run(async |admin| {
-            let h = Harness::create_with_admission_seed(admin, "committed_entry_read", true, false).await?;
+            let h = Harness::create_with_admission_seed(admin, "committed_entry_read", true, false)
+                .await?;
             let request = prepare_current_session(&h).await?;
             let store = FreshAdmissionStore::from_root(h.root.clone());
             let mut other = h.pool.begin().await?;
-            sqlx::query("LOCK TABLE game_durability_admission_account_guards IN ROW EXCLUSIVE MODE")
-                .execute(&mut *other).await?;
+            sqlx::query(
+                "LOCK TABLE game_durability_admission_account_guards IN ROW EXCLUSIVE MODE",
+            )
+            .execute(&mut *other)
+            .await?;
             assert!(matches!(
                 tokio::time::timeout(
                     Duration::from_secs(1),
                     store.observe_committed_admission(request.operation()),
-                ).await??,
-                crate::durability::fresh_admission::FreshReconciliation::Committed(_)
+                )
+                .await??,
+                Some(_)
             ));
             other.rollback().await?;
             h.cleanup().await
@@ -320,12 +331,13 @@ async fn holder_return_in_final_retry_interval(
     use std::task::Poll;
     let held = {
         // Only the fixture holder must survive advancing past its normal pass deadline.
-        let _fixture_deadline = root.boot_pass_deadline(window + crate::durability::DB_PASS_DEADLINE);
+        let _fixture_deadline =
+            root.boot_pass_deadline(window + crate::durability::DB_PASS_DEADLINE);
         root.issue_ready_semantic_pass().await?
     };
-    let mut operation = std::pin::pin!(
-        crate::durability::DurabilityRoot::with_holder_owner(operation)
-    );
+    let mut operation = std::pin::pin!(crate::durability::DurabilityRoot::with_holder_owner(
+        operation
+    ));
     tokio::time::pause();
     let mut result = std::future::poll_fn(|cx| Poll::Ready(operation.as_mut().poll(cx))).await;
     // Advance slightly past the timer's millisecond resolution.
@@ -383,16 +395,21 @@ fn hold_holder(
     })))
 }
 
-
 #[test]
 fn ground_projection_waits_for_a_busy_holder_postgres() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("ground-projection-busy-holder", || {
         run(async |admin| {
-            let h = Harness::create_with_admission_seed(admin, "ground_projection_busy", true, false).await?;
+            let h =
+                Harness::create_with_admission_seed(admin, "ground_projection_busy", true, false)
+                    .await?;
             let fence = super::fixture::fence(1)?;
             let read = crate::gameplay_transport::loop_move::projection_read(
                 &h.root,
-                async || h.root.read_item_loop_ground_for_scope(fence.runtime_scope).await,
+                async || {
+                    h.root
+                        .read_item_loop_ground_for_scope(fence.runtime_scope)
+                        .await
+                },
                 crate::gameplay_transport::root_holder_busy,
             );
             assert!(priority_handoff(&h.root, async { read.await.is_some() }).await?);
@@ -404,7 +421,8 @@ fn ground_projection_waits_for_a_busy_holder_postgres() -> TestResult {
                     Err::<(), _>(crate::durability::DurabilityError::CommitRejected)
                 },
                 crate::gameplay_transport::root_holder_busy,
-            ).await;
+            )
+            .await;
             assert!(rejected.is_none());
             assert_eq!(attempts.get(), 1);
             h.cleanup().await
