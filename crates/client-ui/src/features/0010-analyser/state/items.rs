@@ -6,6 +6,7 @@ pub const MAX_ITEM_DETAILS: usize = 16_384;
 pub struct ItemStats {
     pub count: u64,
     pub history: Series,
+    pub(crate) loot_window: super::measurements::LootWindow,
 }
 
 pub fn record_item(
@@ -13,14 +14,14 @@ pub fn record_item(
     item: u32,
     count: u64,
     seconds: u64,
-) -> bool {
+) -> Option<&mut ItemStats> {
     if !items.contains_key(&item) && items.len() >= MAX_ITEM_DETAILS {
-        return false;
+        return None;
     }
     let row = items.entry(item).or_default();
     row.count = row.count.saturating_add(count);
     row.history.add(seconds, count);
-    true
+    Some(row)
 }
 
 pub fn valued_history(
@@ -69,6 +70,14 @@ impl Panel {
         )
     }
     pub fn loot_value(&self) -> u64 {
+        self.loot_value_for(self.gold, |row| row.count)
+    }
+    pub(crate) fn rolling_loot_value(&self, seconds: u64) -> u64 {
+        self.loot_value_for(self.loot_gold_window.total(seconds), |row| {
+            row.loot_window.total(seconds)
+        })
+    }
+    fn loot_value_for(&self, gold: u64, count: impl Fn(&ItemStats) -> u64) -> u64 {
         self.loot
             .iter()
             .filter(|(id, _)| {
@@ -76,10 +85,9 @@ impl Panel {
                     .get(id)
                     .is_some_and(|info| info.coin_worth == 0)
             })
-            .fold(self.gold, |total, (id, row)| {
+            .fold(gold, |total, (id, row)| {
                 total.saturating_add(
-                    row.count
-                        .saturating_mul(self.loot_prices.get(id).copied().unwrap_or(0)),
+                    count(row).saturating_mul(self.loot_prices.get(id).copied().unwrap_or(0)),
                 )
             })
     }

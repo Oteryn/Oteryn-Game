@@ -93,8 +93,8 @@ fn analyser_metadata_reply_is_matched_and_coin_prices_cannot_duplicate_gold()
         gold: 100,
         ..Default::default()
     };
-    super::state::items::record_item(&mut panel.loot, 3, 1, 0);
-    super::state::items::record_item(&mut panel.loot, 9, 2, 0);
+    assert!(super::state::items::record_item(&mut panel.loot, 3, 1, 0).is_some());
+    assert!(super::state::items::record_item(&mut panel.loot, 9, 2, 0).is_some());
     assert!(super::set_item_price(&mut panel, "3", "100"));
     assert!(super::set_item_price(&mut panel, "9", "25"));
     assert_eq!(panel.loot_value(), 100); // Unknown identities never count as non-currency.

@@ -3,6 +3,7 @@ pub(super) mod items;
 #[path = "state/measurements.rs"]
 mod measurements;
 pub use items::ItemStats;
+pub(super) use measurements::HOUR_SECONDS;
 pub use measurements::{Clock, Series, chart_values, eta_seconds, per_hour};
 mod report;
 pub use report::Report;
@@ -32,6 +33,7 @@ pub struct Panel {
     pub xp_chart: Series,
     pub raw_xp_chart: Series,
     pub gold_chart: Series,
+    pub loot_gold_window: measurements::LootWindow,
     pub damage_chart: Series,
     pub healing_chart: Series,
     pub received_chart: Series,
