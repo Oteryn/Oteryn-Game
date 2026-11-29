@@ -14,14 +14,15 @@ pub(super) async fn connect_p12c(
         oteryn_protocol_oteryn::character_info::CAPABILITY_CHARACTER_INFO_REFUSAL_V1,
         oteryn_protocol_oteryn::vip::CAPABILITY_VIP_UNAVAILABLE_DETAIL_V1,
     ];
-    // This disposable World does not stage the optional presence relay.
-    // Base VIP keeps the persisted consent protocol available independently.
+    // P12c uses open-world combat and persisted base VIP consent.
+    let omitted = [
+        oteryn_protocol_oteryn::boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1,
+        oteryn_protocol_oteryn::vip_presence::CAPABILITY_VIP_PRESENCE_V1,
+    ];
     let mut supported: Vec<_> = oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES
         .iter()
         .copied()
-        .filter(|capability| {
-            *capability != oteryn_protocol_oteryn::vip_presence::CAPABILITY_VIP_PRESENCE_V1
-        })
+        .filter(|capability| !omitted.contains(capability))
         .collect();
     supported.extend(extensions);
     let client = connect_character_with_capabilities(clients, tag, index, &supported).await?;
