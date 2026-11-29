@@ -2,7 +2,9 @@
 use crate::bestiary_postgres_harness as fixture;
 use crate::durability::world_event::changes;
 use oteryn_gameplay_content::content::ProductionKey;
-use oteryn_gameplay_encounter_rules::raid::{RaidAction, RaidCatalogue, RaidSchedule};
+use oteryn_gameplay_encounter_rules::raid::{
+    AREA_WARNING_LEAD_MS, RaidAction, RaidCatalogue, RaidSchedule,
+};
 use oteryn_gameplay_world_change::owner::is_active;
 
 #[test]
@@ -181,6 +183,13 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
             .is_empty()
     );
     let generation = ScopeOwnershipGeneration::new(1).map_err(fixture::debug)?;
+    let starts_at: i64 = sqlx::query_scalar(
+        "SELECT fired_at_ms FROM game_world_raid_firings WHERE firing_id=encode($1,'hex')::uuid",
+    )
+    .bind(fixture::id(88).as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(starts_at + 2_000, now + AREA_WARNING_LEAD_MS);
     let notice = h
         .root
         .advance_raid_run(
@@ -189,7 +198,7 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
             channel,
             generation,
             selected.definition.clone(),
-            now + 1000,
+            starts_at + 1_000,
         )
         .await?
         .ok_or("source announcement")?;
@@ -198,7 +207,7 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
         CommittedRaidAction::Announcement { .. }
     ));
     h.root
-        .acknowledge_raid_effect(&h.node, notice.identity, vec![], now + 1000)
+        .acknowledge_raid_effect(&h.node, notice.identity, vec![], starts_at + 1_000)
         .await?;
     let wave = h
         .root
@@ -208,7 +217,7 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
             channel,
             generation,
             selected.definition,
-            now + 2000,
+            starts_at + 2_000,
         )
         .await?
         .ok_or("native wave")?;

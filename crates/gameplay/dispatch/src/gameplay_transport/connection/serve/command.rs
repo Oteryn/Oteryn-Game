@@ -154,10 +154,8 @@ where
     let mut input_permit = authority
         .enter_input(session.admitted.game_session_id)
         .await;
-    let guard_deferred = input_permit.is_some()
-        && guards(authority, &mut session.admitted, command)
-            .await?
-            .is_some();
+    let guard_deferred =
+        input_permit.is_some() && !guards(authority, &mut session.admitted, command).await?;
     if guard_deferred && !session.reconcile_original_bank {
         drop(input_permit.take());
     }
@@ -544,18 +542,12 @@ where
     )
 }
 
-#[derive(Clone, Copy)]
-pub(super) enum GuardDeferral {
-    HouseHolderBusy,
-    Other,
-}
-
 /// Keep holder contention distinct from lost authority in both command loops.
 pub(super) async fn guards<A: FreshAdmissionAuthority>(
     authority: &A,
     admitted: &mut AdmittedSession,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
-) -> Result<Option<GuardDeferral>, ServeEnd> {
+) -> Result<bool, ServeEnd> {
     let generation = admitted.continuity.connection_generation;
     let logout = command.command_type == COMMAND_TYPE_LOGOUT_INTENT
         && admitted
@@ -580,7 +572,7 @@ async fn input_guards<A: FreshAdmissionAuthority>(
     authority: &A,
     admitted: &mut AdmittedSession,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
-) -> Result<Option<GuardDeferral>, ServeEnd> {
+) -> Result<bool, ServeEnd> {
     let house_input = match admitted.continuity.house_input_pending {
         Some(false) => Ok(()),
         pending => {
@@ -600,7 +592,7 @@ async fn input_guards<A: FreshAdmissionAuthority>(
             .map(|error| ("activity_transfer_input", error)),
     };
     let Some((guard, error)) = failure else {
-        return Ok(None);
+        return Ok(true);
     };
     let kind = match error {
         crate::durability::DurabilityError::RootUnavailable => "holder_busy",
@@ -617,11 +609,5 @@ async fn input_guards<A: FreshAdmissionAuthority>(
         "event=command_guard_deferred guard={guard} kind={kind} command_type={} command_id={}",
         command.command_type, command.command_id,
     ));
-    Ok(Some(
-        if guard == "house_transfer_input" && kind == "holder_busy" {
-            GuardDeferral::HouseHolderBusy
-        } else {
-            GuardDeferral::Other
-        },
-    ))
+    Ok(false)
 }
