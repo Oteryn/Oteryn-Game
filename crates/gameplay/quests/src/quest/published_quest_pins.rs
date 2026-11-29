@@ -763,6 +763,7 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
             b"678a96577e5535714661dd42a36a1fe44de1eafa146415a9d644d9aa96ede1b3",
         )],
     ),
+    include!("world_callbacks/clock/m09_rookie_pin.in"),
     (
         "oteryn:quest.tibia_tales",
         hash(b"4bc3fe57d6e18a10a467d3944a6cbebcf592554d1ac35c7722db35973ddedd92"),

@@ -2,6 +2,78 @@
   "schema": 1,
   "callbacks": [
     {
+      "key": "oteryn:quest-reward/m09-rookie-mission02-report",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "npc": "oteryn:npc.vascalir",
+      "topic": 0,
+      "next_topic": 0,
+      "keywords": [
+        "yes",
+        "mission"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission02",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i3426",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Thank you for reinforcing Rookgaard's defences. Take this studded shield."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?title=The_Rookie_Guard_Quest&oldid=433575",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua:254-267"
+      ],
+      "failure_reply": [
+        "Load two different catapults before you report back."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/m09-rookie-mission02-start",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "npc": "oteryn:npc.vascalir",
+      "topic": 2,
+      "next_topic": 0,
+      "keywords": [
+        "yes"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission02",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/questline",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Take heavy stones from the barn cellar and load two different catapults on the rooftops."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?title=The_Rookie_Guard_Quest&oldid=433575",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua:212-235"
+      ]
+    },
+    {
       "key": "oteryn:quest-reward/m09-rookie-mission11",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "npc": "oteryn:npc.vascalir",

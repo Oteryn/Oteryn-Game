@@ -443,6 +443,67 @@ pub(super) fn prepare(
 
 #[cfg(test)]
 #[test]
+fn rookgaard_mission_two_cooldown_and_threshold() -> Result<(), String> {
+    use oteryn_gameplay_quests::quest::{QuestRefusal, QuestTransition, admission_binding, loader};
+    use std::collections::BTreeMap;
+
+    let loaded = loader::load_embedded_quest_state("rookgaard-mission-two")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = loaded.catalogue();
+    let transition = |key, world| {
+        let transition = catalogue
+            .transition(key)
+            .ok_or_else(|| format!("missing {key}"))?;
+        admission_binding::validate_for_catalogue(catalogue, transition, world)?;
+        Ok::<_, String>(transition)
+    };
+    let pile = transition("oteryn:quest-callback/m09-rookie-stone-pile", true)?;
+    let other_pile = transition("oteryn:quest-callback/m09-rookie-stone-pile-east", true)?;
+    let start = transition("oteryn:quest-reward/m09-rookie-mission02-start", false)?;
+    let bar = transition("oteryn:quest-callback/m09-rookie-load-bar-5597", true)?;
+    let bar_other_part = transition("oteryn:quest-callback/m09-rookie-load-bar-5598", true)?;
+    let shop = transition("oteryn:quest-callback/m09-rookie-load-shop-5597", true)?;
+    let report = transition("oteryn:quest-reward/m09-rookie-mission02-report", false)?;
+
+    // https://tibia.fandom.com/wiki/Heavy_Stone
+    const COOLDOWN_SECONDS: i64 = 60;
+    let now = COOLDOWN_SECONDS;
+    let mut stored = BTreeMap::new();
+    let apply = |stored: &mut BTreeMap<_, _>, transition: &QuestTransition, now| {
+        let changes = catalogue
+            .evaluate(transition, stored, now)
+            .map_err(|error| format!("{}: {error:?}", transition.key))?;
+        stored.extend(
+            changes
+                .into_iter()
+                .map(|change| (change.track, change.after)),
+        );
+        Ok::<_, String>(())
+    };
+
+    apply(&mut stored, start, now)?;
+    apply(&mut stored, pile, now)?;
+    assert_eq!(
+        catalogue.evaluate(other_pile, &stored, now + COOLDOWN_SECONDS - 1),
+        Err(QuestRefusal::StageMismatch)
+    );
+    apply(&mut stored, bar, now)?;
+    assert_eq!(
+        catalogue.evaluate(report, &stored, now),
+        Err(QuestRefusal::StageMismatch)
+    );
+    apply(&mut stored, other_pile, now + COOLDOWN_SECONDS)?;
+    assert_eq!(
+        catalogue.evaluate(bar_other_part, &stored, now + COOLDOWN_SECONDS),
+        Err(QuestRefusal::StageMismatch)
+    );
+    apply(&mut stored, shop, now + COOLDOWN_SECONDS)?;
+    apply(&mut stored, report, now + COOLDOWN_SECONDS)?;
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
 fn sterling_marker_offer_and_refusal_follow_the_source_topics() -> Result<(), serde_json::Error> {
     let offers: Offers = serde_json::from_str(include_str!(
         "../../../../../../content/quests/npc-offers/m16-targuna-marker.json"
