@@ -969,6 +969,65 @@ fn actual_enchant_condition_changes_legacy_heal_draw_until_expiry_without_traini
 }
 
 #[test]
+fn scheduled_skill_rate_banks_double_paid_cast_mana_across_save() -> Result<(), String> {
+    use super::super::mana_training::CompiledTrainingFormula;
+    use crate::durability::character_build::{BuildOccurrence, DurableBuildState};
+    use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
+
+    fn debug(error: impl std::fmt::Debug) -> String {
+        format!("{error:?}")
+    }
+
+    let formula = CompiledTrainingFormula::from_profile(
+        include_bytes!(
+            "../../../../../../tools/content-schema/native-gameplay/build-training.json"
+        ),
+        "actual-content-r1",
+    )
+    .map_err(debug)?;
+    let occurrence =
+        BuildOccurrence::from_bytes([0, 0, 0, 0, 0, 0, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 1])
+            .map_err(debug)?;
+    let schedule = Schedule::parse(
+        r#"{"events":[{"name":"double skill","startdate":"01/01/2030","enddate":"01/02/2030","ingame":{"skillrate":200}}]}"#,
+    )
+    .map_err(debug)?;
+    let mut state = wounded(druid(8), 100);
+    state
+        .enable_owned_training(
+            &DurableBuildState::new("druid", (0, 0), [(10, 0); 7]).map_err(debug)?,
+            &formula,
+        )
+        .map_err(debug)?;
+    let paid_at = at(1);
+    let mut paid = run(
+        &v1_spell_book().map_err(debug)?,
+        &state,
+        &intent(3, SpellTarget::None),
+        paid_at,
+        &mut Vec::new(),
+    )
+    .map_err(debug)?;
+    let anchor = paid.payment_anchor_from(&state).ok_or("paid cast anchor")?;
+    assert_eq!(anchor.paid_mana, 20);
+    let active = test_clock::set(schedule.clone(), 1_893_456_000);
+    let mut training = state
+        .prepare_paid_training(&paid, &anchor, &formula, occurrence, paid_at.get())
+        .map_err(debug)?;
+    drop(active);
+    let _after_event = test_clock::set(schedule, 1_893_628_800);
+    training
+        .prepare_install(&state, &mut paid, &anchor, None)
+        .map_err(debug)?;
+    let checkpoint = paid
+        .prepare_training_checkpoint(at(2).get(), &formula, occurrence, true)
+        .map_err(debug)?
+        .ok_or("banked mana")?;
+    assert_eq!(checkpoint.request.after.magic(), (0, 40));
+    Ok(())
+}
+
+#[test]
 fn resolved_health_credit_is_capped_and_preserves_unrelated_state() {
     let state = wounded(druid(8), 100);
     for (requested, expected) in [(0, 0), (7, 7), (85, 85), (u64::MAX, 85)] {

@@ -6,6 +6,7 @@ use crate::gameplay_transport::{
     connection::{FreshAdmissionAuthority, UseCommand},
     item_view::{ItemKey, ItemViewContinuity, SessionItemView},
 };
+use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
 use oteryn_protocol_oteryn::loop_training::*;
 use std::time::Duration;
 
@@ -17,6 +18,15 @@ fn field(out: &mut Vec<u8>, key: u8, mut value: u64) {
     }
     out.push(value as u8);
 }
+
+fn double_skill_event() -> Result<test_clock::Guard, Box<dyn std::error::Error>> {
+    let schedule = Schedule::parse(
+        r#"{"events":[{"name":"double skill","startdate":"01/01/2000","enddate":"12/31/2099","ingame":{"skillrate":200}}]}"#,
+    )
+    .map_err(debug)?;
+    Ok(test_clock::set(schedule, 1_893_456_000))
+}
+
 #[test]
 fn loop_training_postgres_exercise_real_wire_atomic_stop_replay_fence_and_reload() -> TestResult {
     std::thread::Builder::new()
@@ -353,6 +363,7 @@ enum ExerciseCase {
 
 fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
     run(async |configured_admin| {
+        let _neutral = test_clock::set(Schedule::parse(r#"{"events":[]}"#).map_err(debug)?, 0);
         let admin = admin.unwrap_or(configured_admin);
         let node_boot = matches!(case, ExerciseCase::NodeBoot);
         let terminal_readback = matches!(case, ExerciseCase::TerminalReadback);
@@ -748,6 +759,8 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
             owner.owner_now().get().saturating_add(1),
             std::sync::atomic::Ordering::Relaxed,
         );
+        let exercise_event = matches!(case, ExerciseCase::AtomicStop);
+        let exercise_clock = exercise_event.then(double_skill_event).transpose()?;
         let result = crate::gameplay_transport::loop_training::wire::dispatch(
             &owner,
             admitted,
@@ -760,6 +773,7 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         .ok_or("known start")?;
         assert_eq!(result.disposition, 1, "{result:?}");
         assert_eq!(result.charges, 500);
+        drop(exercise_clock);
         if second_start {
             let ItemKey::MapBase { bundle_digest, placement_key, .. } = dummy else {
                 return Err("house dummy placement key".into());
@@ -928,7 +942,8 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         )
         .fetch_one(&h.pool)
         .await?;
-        assert_eq!(committed, (1, 7));
+        let expected_gain = if exercise_event { 14 } else { 7 };
+        assert_eq!(committed, (1, expected_gain));
 
         if terminal_readback {
             let before_live = {
@@ -1026,7 +1041,7 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
             "IDLEKICK resumes after the real training stop"
         );
         let stored:(i32,i64,i64)=sqlx::query_as("SELECT (SELECT charges FROM game_item_timed_states WHERE item_instance_id=encode($1,'hex')::uuid),(SELECT sword_tries FROM game_character_build_state),(SELECT count(*) FROM game_character_exercise_receipts)").bind(id(72).as_slice()).fetch_one(&h.pool).await?;
-        assert_eq!(stored, (499, 7, 1));
+        assert_eq!(stored, (499, expected_gain, 1));
         let occurrence:Vec<u8>=sqlx::query_scalar("SELECT uuid_send(build_occurrence_id) FROM game_character_exercise_receipts ORDER BY committed_character_revision LIMIT 1").fetch_one(&h.pool).await?;
         let request = crate::durability::exercise_training::ExerciseCheckpoint {
             occurrence: crate::durability::character_build::BuildOccurrence::from_bytes(
@@ -1051,7 +1066,8 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
             },
             spent: 1,
             family: 3,
-            gain_per_charge: 7,
+            skill_rate: if exercise_event { 200 } else { 100 },
+            gain_per_charge: u64::try_from(expected_gain)?,
         };
         let context = crate::durability::loop_training::TrainingContext {
             rates: owner
@@ -1400,7 +1416,9 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
             item_fence: Some(next_fence),
             ..admitted
         };
+        let offline_clock = double_skill_event()?;
         owner.admit_loop_training(&mut next_admitted).await;
+        drop(offline_clock);
         assert_eq!(next_admitted.first_entry, FirstEntryOutcome::Positioned);
         let after = h
             .root
@@ -1409,15 +1427,16 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
             .map_err(debug)?;
         let formula = native.training_formula().ok_or("formula")?;
         use crate::domain::character_build::BuildFormula;
-        let cumulative = |build: &crate::durability::character_build::DurableBuildState| {
-            crate::domain::character_build::cumulative_progress(
-                build.skills()[2].0,
-                build.skills()[2].1,
-                10,
-                |level| formula.required(build.vocation(), 3, level),
-            )
+        let cumulative = |build: &crate::durability::character_build::DurableBuildState, family: usize| {
+            let (level, tries) = build.skills()[family - 1];
+            crate::domain::character_build::cumulative_progress(level, tries, 10, |level| {
+                formula.required(build.vocation(), family, level)
+            })
         };
-        assert!(cumulative(&after) >= cumulative(&before) + 150);
+        assert!(cumulative(&after, 3) >= cumulative(&before, 3) + 300);
+        let rates = owner.states.training.config.as_ref().ok_or("training rates")?;
+        let shielding_gain = 2 * (600 / u64::from(rates.offline_divisors[6]));
+        assert!(cumulative(&after, 6) >= cumulative(&before, 6) + shielding_gain);
         let skill: i16 = sqlx::query_scalar("SELECT offline_skill FROM game_character_build_state")
             .fetch_one(&h.pool)
             .await?;

@@ -5,6 +5,7 @@ use crate::durability::exercise_training::{
     ExerciseCheckpoint, ExerciseCommitted, ExerciseDummyKey, TrainingWeapon,
 };
 use crate::durability::item_timed_state::TimedDefinitionFacts;
+use oteryn_gameplay_foundation::scheduled_events::{current_rates, scale_gain};
 use oteryn_protocol_oteryn::loop_training::{COMMAND_TYPE_EXERCISE_TRAINING, ExerciseIntent};
 
 pub(super) struct Run {
@@ -13,6 +14,7 @@ pub(super) struct Run {
     weapon: [u8; 16],
     definition: TimedDefinitionFacts,
     family: usize,
+    skill_rate: u32,
     gain_per_charge: u64,
     dummy: ItemKey,
     house_dummy: Option<ExerciseDummyKey>,
@@ -183,7 +185,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .and_then(|target| context.rates.dummies.get(&target.production_key))
             .is_some_and(|percentage| {
-                context.rates.exercise_gain(run.family, *percentage) == Ok(run.gain_per_charge)
+                context
+                    .rates
+                    .exercise_gain(run.family, *percentage)
+                    .is_ok_and(|base| scale_gain(base, run.skill_rate) == run.gain_per_charge)
             });
         if matches!(run.pending, Some(Checkpoint::Committed { .. })) {
             return self.finish_exercise_checkpoint(run, stop, qualified).await;
@@ -280,6 +285,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     before: run.durable.clone(),
                     spent: run.spent,
                     family: run.family,
+                    skill_rate: run.skill_rate,
                     gain_per_charge: run.gain_per_charge,
                 },
             ));
@@ -492,7 +498,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             else {
                 return Some(TrainingResult::REFUSED);
             };
-            let Some(gain_per_charge) = context
+            let Some(base_gain) = context
                 .rates
                 .dummies
                 .get(&target.production_key)
@@ -544,13 +550,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
             state.ready_at_us = now.checked_add(EXERCISE_START_EXHAUST_US)?;
+            let skill_rate = current_rates().skill;
             state.exercise = Some(Run {
                 actor,
                 fence: item,
                 weapon,
                 definition,
                 family,
-                gain_per_charge,
+                skill_rate,
+                gain_per_charge: scale_gain(base_gain, skill_rate),
                 dummy,
                 house_dummy: target.house_dummy,
                 durable,

@@ -6,6 +6,7 @@ use crate::durability::character_build::{
     DurableBuildState, MAX_BUILD_PROGRESS,
 };
 
+use oteryn_gameplay_foundation::scheduled_events::{current_rates, scale_gain};
 use oteryn_gameplay_progression::hit_training::{HitTrainingCounters, SkillFamily};
 
 pub use crate::content::training_formula::{CompiledTrainingFormula, TrainingError};
@@ -118,17 +119,17 @@ impl LiveManaTraining {
     }
     pub fn prepare_paid_cast(
         &self,
-        paid_mana: u32,
+        mana_gain: u64,
         now: u64,
         formula: &CompiledTrainingFormula,
         occurrence: BuildOccurrence,
     ) -> Result<TrainingStage, TrainingError> {
-        self.prepare_delta(paid_mana, now, formula, occurrence, false, false)
+        self.prepare_delta(mana_gain, now, formula, occurrence, false, false)
     }
     /// `with_skills`: a checkpoint also banks the pending skill tries; a cast banks mana only.
     fn prepare_delta(
         &self,
-        paid_mana: u32,
+        mana_gain: u64,
         now: u64,
         formula: &CompiledTrainingFormula,
         occurrence: BuildOccurrence,
@@ -141,7 +142,7 @@ impl LiveManaTraining {
         let mut live = self.clone();
         live.pending_mana = live
             .pending_mana
-            .saturating_add(u64::from(paid_mana))
+            .saturating_add(mana_gain)
             .min(MAX_BUILD_PROGRESS);
         live.last_cast_micros = Some(now);
         let skills_pending = live.pending_skills.iter().any(|tries| *tries > 0);
@@ -778,8 +779,9 @@ impl super::cast::PlayerSpellState {
             return Err(TrainingError::InvalidBuild);
         }
         let current = self.training.as_ref().ok_or(TrainingError::InvalidBuild)?;
+        let mana_gain = scale_gain(u64::from(source_training_mana), current_rates().skill);
         let (live_after, durable) =
-            match current.prepare_paid_cast(source_training_mana, now, formula, occurrence)? {
+            match current.prepare_paid_cast(mana_gain, now, formula, occurrence)? {
                 TrainingStage::Live(live) => (Some(live), None),
                 TrainingStage::Durable(prepared) => (None, Some(prepared)),
             };

@@ -194,10 +194,8 @@ mod tests {
         (runtime, actor, session, states, formula)
     }
 
-    /// Whether `tries` banked by one real `train_hit` reach the next sword level of a fresh
-    /// player while `now` reads a W05d event schedule (skill rate 200%) on this thread.
-    fn tries_reach_a_level(tries: u64, now: Option<i64>) -> bool {
-        let _clock = now.map(|now| test_clock::set(double_skill_schedule(), now));
+    /// Whether one real `train_hit` reaches the next sword level of a fresh player.
+    fn tries_reach_a_level(tries: u64) -> bool {
         let (runtime, actor, session, mut states, formula) = player_with_training();
         let mut due = TrainingDue::new();
         train_hit(
@@ -219,17 +217,21 @@ mod tests {
         // 2030-01-01T00:00:00Z and 2030-01-02T23:59:59Z.
         const START: i64 = 1_893_456_000;
         const END: i64 = 1_893_628_799;
+        let schedule = double_skill_schedule();
+        let _neutral = test_clock::set(schedule.clone(), START - 1);
         let needed = (1..=10_000)
-            .find(|&tries| tries_reach_a_level(tries, None))
+            .find(|&tries| tries_reach_a_level(tries))
             .expect("a reachable sword level");
         assert!(needed >= 2, "one try below the level is a positive count");
         let short = needed - 1;
-        assert!(!tries_reach_a_level(short, None), "no event: no level");
+        assert!(!tries_reach_a_level(short), "no event: no level");
         for now in [START - 1, END + 1] {
-            assert!(!tries_reach_a_level(short, Some(now)), "outside the window");
+            let _clock = test_clock::set(schedule.clone(), now);
+            assert!(!tries_reach_a_level(short), "outside the window");
         }
         for now in [START, END] {
-            assert!(tries_reach_a_level(short, Some(now)), "doubled at an edge");
+            let _clock = test_clock::set(schedule.clone(), now);
+            assert!(tries_reach_a_level(short), "doubled at an edge");
         }
     }
 
@@ -281,21 +283,38 @@ mod tests {
     }
 
     #[test]
-    fn event_schedule_announced_rows_load() {
+    fn event_schedule_announced_rows_load() -> Result<(), &'static str> {
         let doubled = EventRates {
             experience: 200,
             skill: 200,
             ..EventRates::default()
         };
         let schedule = content_schedule();
+        let _neutral = test_clock::set(schedule.clone(), 0);
+        let needed = (1..=10_000)
+            .find(|&tries| tries_reach_a_level(tries))
+            .ok_or("a reachable sword level")?;
+        // Both notices use the opening and closing server saves. Oteryn saves at
+        // 06:00 Europe/Berlin (migration 0562), 04:00 UTC in CEST and 05:00 UTC in CET.
         for (start, end_exclusive) in [
-            (1_788_508_800, 1_788_768_000), // CipSoft news 8924: September 4–7, 08:00 UTC.
-            (1_795_165_200, 1_795_424_400), // CipSoft news 9050: November 20–23, 09:00 UTC.
+            (1_788_494_400, 1_788_753_600), // CipSoft news 8924: September 4–7.
+            (1_795_150_800, 1_795_410_000), // CipSoft news 9050: November 20–23.
         ] {
-            assert_eq!(schedule.rates_at(start - 1), EventRates::default());
-            assert_eq!(schedule.rates_at(start), doubled);
-            assert_eq!(schedule.rates_at(end_exclusive - 1), doubled);
-            assert_eq!(schedule.rates_at(end_exclusive), EventRates::default());
+            for (now, rates) in [
+                (start - 1, EventRates::default()),
+                (start, doubled),
+                (end_exclusive - 1, doubled),
+                (end_exclusive, EventRates::default()),
+            ] {
+                let _clock = test_clock::set(schedule.clone(), now);
+                assert_eq!(current_rates(), rates, "UTC {now}");
+                assert_eq!(
+                    tries_reach_a_level(needed - 1),
+                    rates == doubled,
+                    "UTC {now}"
+                );
+            }
         }
+        Ok(())
     }
 }

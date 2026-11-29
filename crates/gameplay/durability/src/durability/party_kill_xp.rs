@@ -36,6 +36,7 @@ pub struct PartyKillXpRequest<const N: usize> {
     pub principal: CharacterId,
     pub creature: String,
     pub base_xp: i64,
+    pub event_rate: u32,
     pub death_at_ms: u64,
     pub death_at_us: u64,
     /// Wall-clock time captured by the lethal publication, independent of the simulation clock.
@@ -384,8 +385,9 @@ pub async fn commit_in_transaction<const N: usize>(
         } else {
             raw
         };
-        let amount = oteryn_gameplay_characters::hunting_experience::hunting_experience(
+        let amount = oteryn_gameplay_characters::hunting_experience::hunting_experience_with_event(
             share,
+            (raw, input.event_rate),
             modifiers.prey_percent,
             modifiers.xp_boost_percent,
             modifiers.stamina_minutes,
@@ -409,7 +411,7 @@ pub async fn commit_in_transaction<const N: usize>(
                     member.party_id,
                     member.party_revision,
                     member.shared,
-                    cake_applied,
+                    (cake_applied, input.event_rate),
                 )),
             )
             .await??;
@@ -442,7 +444,7 @@ fn hunting_binding(
     party_id: Option<[u8; 16]>,
     party_revision: Option<u64>,
     shared: bool,
-    cake_applied: bool,
+    (cake_applied, event_rate): (bool, u32),
 ) -> [u8; 32] {
     let mut binding = Vec::new();
     binding.extend_from_slice(death);
@@ -462,6 +464,10 @@ fn hunting_binding(
     }
     if cake_applied {
         binding.extend_from_slice(b"cake-world-bonus");
+    }
+    if event_rate != oteryn_gameplay_foundation::scheduled_events::NEUTRAL_RATE {
+        binding.extend_from_slice(b"scheduled-event-rate");
+        binding.extend_from_slice(&event_rate.to_be_bytes());
     }
     Sha256::digest(binding).into()
 }

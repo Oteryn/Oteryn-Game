@@ -92,3 +92,11 @@ fn daily_xp_boost_adds_to_store_boost_percent() {
         assert!(hunting_experience(100, 0, invalid, 2520, false, 50).is_err());
     }
 }
+
+#[test]
+fn event_and_store_boost_add_before_stamina() {
+    assert_eq!(
+        hunting_experience_with_event(700, (700, 200), 0, 50, 2520, true, 50),
+        Ok(2_625)
+    );
+}

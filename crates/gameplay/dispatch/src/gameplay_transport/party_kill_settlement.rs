@@ -582,6 +582,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 .activity_observed_at
                                 .ok_or(DurabilityError::InvalidStoredState)?
                                 .get(),
+                            event_rate: entry.event_experience_rate(),
                             died_at_unix_ms: entry.facts.died_at_unix_ms,
                             shared: current.shared,
                             party_id: current.source.party_id,

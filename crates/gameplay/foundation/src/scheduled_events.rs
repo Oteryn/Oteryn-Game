@@ -492,12 +492,13 @@ mod tests {
     }
 
     #[test]
-    fn w05d_content_schedule_parses_and_is_neutral_now() {
+    fn w05d_content_schedule_parses_and_is_neutral_at_a_fixed_instant() {
         let schedule = Schedule::parse(SCHEDULE).expect("content schedule");
         assert_eq!(&schedule, content_schedule());
         // The donor's two example events (2024, every rate 100) leave every rate neutral.
         assert_eq!(schedule.events.len(), 2);
         assert_eq!(schedule.rates_at(1_704_067_200), EventRates::default());
+        let _clock = test_clock::set(schedule, 1_704_067_200);
         assert_eq!(current_rates(), EventRates::default());
     }
 
