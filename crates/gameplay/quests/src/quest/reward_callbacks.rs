@@ -3055,6 +3055,7 @@ mod tests {
             );
         }
         assert_eq!(detector.clue(&player, 0, 1, x, y, 8), None);
+        assert!((1..=16).any(|n| detector.clue(&player, n * 72_001, 0, x, y, 8).is_some()));
         const PROGRESS: &str = "oteryn:quest-progress/spike/tracking/progress";
         const REPORTED_AT: &str = "oteryn:quest-progress/spike/tracking/reported_at";
         const REPORT_TIME: i64 = 72_001;
