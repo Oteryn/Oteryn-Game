@@ -13,9 +13,7 @@ pub(super) async fn asserted_logout(client: &mut DevClientSession, url: &str) ->
         "ASSERTED_LOGOUT session={session:?} command_id={} server_sequence={} status={:?} result={:?}",
         outcome.command_id, outcome.result_server_sequence, outcome.status, outcome.result
     ));
-    if outcome.status != CommandStatus::Accepted || outcome.result != Some(LogoutResult::Accepted) {
-        return Err(format!("asserted logout refused: {outcome:?}").into());
-    }
+    require_accepted_logout(outcome)?;
     let duplicates = client.session_mut().take_duplicate_outcomes();
     if !duplicates.is_empty() {
         return Err(format!("duplicate outcomes through logout: {duplicates:?}").into());
@@ -36,4 +34,28 @@ pub(super) async fn asserted_logout(client: &mut DevClientSession, url: &str) ->
         "ASSERTED_LOGOUT terminal session={session:?} tls=close_notify release=observed"
     ));
     Ok(())
+}
+
+fn require_accepted_logout(
+    outcome: oteryn_dev_client::native_session::LogoutOutcome,
+) -> TestResult {
+    if outcome.status != CommandStatus::Accepted || outcome.result != Some(LogoutResult::Accepted) {
+        return Err(format!("asserted logout refused: {outcome:?}").into());
+    }
+    Ok(())
+}
+
+#[test]
+fn challenge_prerequisite_logout_rejects_first_busy_reply() {
+    let outcome = oteryn_dev_client::native_session::LogoutOutcome {
+        command_id: 15,
+        result_server_sequence: 23,
+        status: CommandStatus::Rejected,
+        result: Some(LogoutResult::Busy),
+    };
+    let error =
+        require_accepted_logout(outcome).expect_err("Busy must remain a failed prerequisite");
+    assert!(error.to_string().contains("Busy"));
+    assert!(error.to_string().contains("command_id: 15"));
+    assert!(error.to_string().contains("result_server_sequence: 23"));
 }

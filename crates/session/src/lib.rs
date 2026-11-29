@@ -62,6 +62,8 @@ mod entities;
 mod error;
 mod events;
 mod framing;
+mod wire_capture;
+pub use wire_capture::WireCapture;
 mod pvp_expert;
 pub use events::SessionEvent;
 /// Observer-relative guild emblems (capability 509).

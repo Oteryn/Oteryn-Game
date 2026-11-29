@@ -24,27 +24,6 @@ fn entity_key(entity: EntityRef) -> String {
 }
 
 fn fixtures() -> Result<Evidence, BoxError> {
-    if let Some(directory) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-        let directory = std::path::Path::new(&directory);
-        let expected = std::fs::read_to_string(directory.join("c17d-expected.txt"))?;
-        let field = |key: &str| -> Result<&str, BoxError> {
-            expected
-                .lines()
-                .find_map(|line| line.strip_prefix(key))
-                .ok_or_else(|| format!("missing {key} in c17d-expected.txt").into())
-        };
-        let before: u32 = field("before_mana ")?.parse()?;
-        let mana: u32 = field("mana ")?.parse()?;
-        assert_eq!(before.checked_sub(40), Some(mana));
-        return Ok(Evidence {
-            vitals: std::fs::read(directory.join("c17d-vitals.bin"))?,
-            presentation: std::fs::read(directory.join("c17d-presentation.bin"))?,
-            mana,
-            damage: field("damage ")?.parse()?,
-            attacker: field("attacker ")?.to_owned(),
-            target: field("target ")?.to_owned(),
-        });
-    }
     let vitals = ActorVitals {
         health: 145,
         max_health: 150,
@@ -94,8 +73,7 @@ fn fixtures() -> Result<Evidence, BoxError> {
 }
 
 #[test]
-fn real_challenge_payloads_update_vitals_and_deliver_forced_target_damage() -> Result<(), BoxError>
-{
+fn synthetic_damage_presentation_keeps_state_on_malformed_delta() -> Result<(), BoxError> {
     block_on(async {
         let expected = fixtures()?;
         let initial = ActorVitals {

@@ -2696,9 +2696,10 @@ pub(super) async fn journeys(
                 .await;
             }
         }
+        let indexed_challenge = groups.runs("rows") && e2e_row_selected(306);
         if groups.runs("f5") {
-            full_e2ef5::run(clients, world).await;
-        } else if groups.runs("c17d") {
+            full_e2ef5::run(clients, world, indexed_challenge).await;
+        } else if groups.runs("c17d") && !indexed_challenge {
             full_e2ef5::run_challenge(clients, world).await;
         }
         for index in 0..clients.accounts.len() {
@@ -3219,6 +3220,13 @@ pub(super) async fn journeys(
             if e2e_row_selected(305) {
                 verdict::indexed("G38.full", async {
                     full_row_g38::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(306) {
+                verdict::indexed("C17d.full", async {
+                    full_e2ef5::run_challenge(clients, world).await;
                     release_row_characters(clients).await
                 })
                 .await;
@@ -3839,5 +3847,16 @@ fn qualification_town_route_detours_around_live_wolf() -> TestResult {
         .ok_or("missing wolf detour")?;
     assert_eq!(detour, [North, East, East, South]);
     assert!(route_around_occupant(from, wolf, &VecDeque::new(), |_| true, landing).is_none());
+    Ok(())
+}
+
+#[test]
+fn challenge_full_is_registered_in_its_own_indexed_batch() -> TestResult {
+    let source = include_str!("world.rs");
+    let (registration, _) = source
+        .split_once("verdict::indexed(\"C17d.full\",")
+        .ok_or("missing full verdict")?;
+    assert!(registration.ends_with("if e2e_row_selected(306) {\n                "));
+    assert_eq!(e2e_row_batch(Some("306:1")), Some((306, 1)));
     Ok(())
 }

@@ -1,11 +1,63 @@
-//! CLIENT-C17d capture: cast the real Challenge spell beside a rat which is attacking a second
-//! player, then save decoded ACTOR_VITALS and WORLD_PRESENTATION payloads consumed by
-//! `Session::exchange_cast` (`crates/session/src/session_exchange.rs`) and
-//! `presentation::apply` (`crates/session/src/presentation.rs`).
+//! Challenge qualification and offline replay of the captured native cast exchange.
 use super::*;
-use oteryn_dev_client::{DevClientSession, SessionEvent};
-use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, encode_actor_vitals};
-use oteryn_protocol_oteryn::presentation::{PresentationEventKind, encode_presentation_batch};
+use oteryn_dev_client::{DevClientSession, native_session::{Session, SessionStream, WireCapture}};
+use oteryn_protocol_oteryn::actor_spell::{ActorVitals, SpellCastDisposition};
+use sha2::{Digest, Sha256};
+use std::num::NonZeroU32;
+
+const CAPTURE_FILES: [&str; 3] = ["c17d-server.bin", "c17d-commands.bin", "c17d-manifest.json"];
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct CaptureManifest {
+    run: String,
+    character: [u8; 16],
+    session: [u8; 16],
+    rat: [u8; 16],
+    rat_generation: u64,
+    caster: [u8; 16],
+    caster_generation: u64,
+    command_id: u64,
+    result_sequence: u64,
+    last_sequence: u64,
+    server_digest: [u8; 32],
+    commands_digest: [u8; 32],
+}
+
+fn capture_digest(bytes: &[u8]) -> [u8; 32] {
+    Sha256::digest(bytes).into()
+}
+
+async fn cast_and_assert<S: SessionStream>(
+    session: &mut Session<S>, index: NonZeroU32,
+) -> TestResult<(u64, u64, ActorVitals)> {
+    use oteryn_dev_client::client_runtime::spell::{SpellFeedback, cast_selected};
+    let before = session.actor_vitals().copied().ok_or("Challenge caster vitals absent")?;
+    let mut feedback = SpellFeedback::default();
+    let cast = cast_selected(session, &mut feedback, index, false).await?;
+    if cast.status != CommandStatus::Accepted || cast.disposition != SpellCastDisposition::Cast
+        || feedback.text() != Some("Spell cast")
+    {
+        return Err(format!("Challenge refused: {cast:?}").into());
+    }
+    let paid = cast.actor_vitals_delta.as_ref().ok_or("Challenge payment frame absent")?;
+    if paid.server_sequence <= cast.result_server_sequence
+        || before.mana.checked_sub(CHALLENGE_MANA) != Some(paid.value.mana)
+        || paid.value.soul != before.soul || paid.value.health != before.health
+    {
+        return Err(format!("Challenge cast payment or pre-hit health mismatch: before={before:?} outcome={cast:?}").into());
+    }
+    let duplicate = cast_selected(session, &mut feedback, index, false).await?;
+    if duplicate.status != CommandStatus::Accepted
+        || duplicate.disposition != SpellCastDisposition::CoolingDown
+        || duplicate.actor_vitals_delta.is_some()
+        || feedback.text() != Some("Spell is cooling down")
+        || session.actor_vitals().is_none_or(|v| v.mana != paid.value.mana || v.soul != paid.value.soul)
+    {
+        return Err(format!("Challenge cooldown did not give a resource-free typed refusal: {duplicate:?}").into());
+    }
+    Ok((cast.command_id, cast.result_server_sequence, paid.value))
+}
+
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let result = verdict::indexed_timeout(Duration::from_secs(240), verdict::observe(journey(clients))).await;
@@ -22,7 +74,10 @@ pub(super) const CHALLENGE_COOLDOWN_MS: u64 = 2_000;
 pub(super) const CHALLENGE_DURATION: Duration = Duration::from_secs(6);
 
 pub(super) fn challenge_index(client: &mut DevClientSession) -> TestResult<std::num::NonZeroU32> {
-    let session = client.session_mut();
+    challenge_index_for_session(client.session_mut())
+}
+
+fn challenge_index_for_session<S: SessionStream>(session: &Session<S>) -> TestResult<NonZeroU32> {
     let catalog = session.spell_catalog()?.ok_or_else(|| {
         format!("Challenge catalogue missing: session={:?} sequence={} capabilities={:?}",
             session.join_snapshot().game_session_id, session.last_server_sequence(),
@@ -142,7 +197,7 @@ async fn prepare_unarmored_victim(victim: &mut DevClientSession) -> TestResult {
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let directory = std::path::PathBuf::from(std::env::var_os("NODE_BOOT_C17D_CAPTURE_DIR")
         .ok_or("C17d.client requires a fresh capture directory")?);
-    let capture_files = ["c17d-vitals.bin", "c17d-presentation.bin", "c17d-expected.txt"];
+    let capture_files = CAPTURE_FILES;
     if !directory.is_dir() || capture_files.iter().any(|file| directory.join(file).exists()) {
         return Err("C17d.client capture directory is absent or already contains C17d evidence".into());
     }
@@ -157,7 +212,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         profile: "f5-c17d",
         reason: "Challenge tests retargeting rather than leveling",
     }.connect(clients, 0xd5, 0).await?;
-    let spell = challenge_index(&mut caster)?;
+    challenge_index(&mut caster)?;
     let mut victim = connect_character(clients, 0xd4, 1).await?;
     full_e2ef5::with_observer_liveness(&mut caster, prepare_unarmored_victim(&mut victim)).await?;
     let open = |at: TilePos| {
@@ -231,77 +286,216 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err(format!("fixture rat outside Challenge range: rat={rat_at:?} caster={caster_at:?}").into());
     }
-    let caster_ref = full_e2ef5::own_entity(&caster)?;
-    full_e2ef5::monster_hit(&mut victim, &mut caster, rat, 10).await?;
-    caster.take_events();
-    let before = caster.actor_vitals().copied().ok_or("caster vitals absent")?;
-    let inventory = caster.inventory().cloned().ok_or("Challenge inventory missing")?;
-    let mut feedback = oteryn_dev_client::client_runtime::spell::SpellFeedback::default();
-    let cast = oteryn_dev_client::client_runtime::spell::cast_selected(
-        caster.session_mut(), &mut feedback, spell, false,
-    ).await?;
-    if cast.status != CommandStatus::Accepted || cast.disposition != SpellCastDisposition::Cast
-        || feedback.text() != Some("Spell cast") {
-        return Err(format!("Challenge refused: {cast:?}").into());
-    }
-    let paid = cast.actor_vitals_delta.as_ref().ok_or("Challenge omitted vitals delta")?.value;
-    if before.mana.checked_sub(CHALLENGE_MANA) != Some(paid.mana)
-        || paid.soul != before.soul {
-        return Err(format!("Challenge must debit 40 mana: before={} after={}", before.mana, paid.mana).into());
-    }
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(12);
-    let mut captured = None;
-    while tokio::time::Instant::now() < deadline && captured.is_none() {
-        caster.service_liveness(Duration::from_millis(100)).await?;
-        victim.service_liveness(Duration::from_millis(20)).await?;
-        for event in caster.take_events() {
-            let SessionEvent::Presentation(delta) = event else { continue };
-            if delta.server_sequence <= cast.result_server_sequence {
-                continue;
-            }
-            for cue in &delta.value {
-                if let PresentationEventKind::ValueText {
-                    kind: oteryn_protocol_oteryn::presentation::PresentationValueKind::DamageReceived,
-                    attacker, target, primary, secondary, ..
-                } = cue.kind
-                    && target == caster_ref
-                {
-                    if attacker != Some(rat) || primary.value == 0 || secondary.is_some()
-                        || captured.is_some()
-                    {
-                        return Err(format!("unexpected Challenge damage cue: {cue:?}").into());
-                    }
-                    captured = Some((delta.value.clone(), primary.value, delta.server_sequence));
-                }
-            }
-        }
-    }
-    let (presentation, damage, damage_sequence) =
-        captured.ok_or("challenged rat did not damage caster")?;
-    evidence(&format!(
-        "C17D_CAST session={:?} command_id={} cast_sequence={} damage_sequence={damage_sequence}",
-        caster.join_snapshot().game_session_id, cast.command_id, cast.result_server_sequence
-    ));
+    // Admit at the cast tile so the tape contains one authentic join and only
+    // the two player spell commands needed by the offline replay.
     full_e2ef5::with_observer_liveness(&mut victim, wait_out_of_fight(&mut caster)).await?;
+    let staged = caster.world_spatial().actor_position;
+    let previous_session = caster.join_snapshot().game_session_id;
+    harness_support::asserted_logout(&mut caster, clients.url).await?;
+    drop(caster);
+    let capture = WireCapture::default();
+    let mut caster = full_e2ef5::with_observer_liveness(
+        &mut victim, capture.record(connect_character(clients, 0xd6, 0)),
+    ).await?;
+    if caster.join_snapshot().game_session_id == previous_session
+        || caster.world_spatial().actor_position != staged
+    {
+        return Err("Challenge recording admission did not preserve the staged caster".into());
+    }
+    full_e2ef5::require_challenge_eligibility(&caster, rat, world)?;
+    let rat_at = caster.world_entities().and_then(|entities| entities.get(&rat))
+        .ok_or("Challenge recording admission does not see the fixture Rat")?.position;
+    if rat_at.x.abs_diff(staged.x).max(rat_at.y.abs_diff(staged.y)) != 1 {
+        return Err("Challenge recording admission is outside cast range".into());
+    }
+    let index = challenge_index(&mut caster)?;
+    let caster_ref = full_e2ef5::own_entity(&caster)?;
+    let peer_ref = full_e2ef5::own_entity(&victim)?;
+    let (peer_sequence, peer_health) = full_e2ef5::hit_baseline(&victim)?;
+    let inventory = caster.inventory().cloned().ok_or("Challenge inventory missing")?;
+    let end = tokio::time::Instant::now() + CHALLENGE_DURATION;
+    let (command_id, result_sequence, paid) = full_e2ef5::with_observer_liveness(
+        &mut victim, capture.record(cast_and_assert(caster.session_mut(), index)),
+    ).await?;
+    let mut hit = 0;
+    let mut damage = 0;
+    loop {
+        if tokio::time::Instant::now() >= end {
+            return Err("Challenge caster damage did not reconcile within the forced interval".into());
+        }
+        let mut competitor_damage = 0;
+        let mut competitor_hit = 0;
+        full_e2ef5::observe_challenge_damage(
+            victim.take_events(), peer_ref, rat, peer_sequence,
+            &mut competitor_damage, &mut competitor_hit,
+        )?;
+        if competitor_hit != 0 || full_e2ef5::hit_baseline(&victim)?.1 != peer_health {
+            return Err("Challenge competitor lost HP during the forced interval".into());
+        }
+        full_e2ef5::observe_challenge_damage(
+            caster.take_events(), caster_ref, rat, result_sequence, &mut damage, &mut hit,
+        )?;
+        if hit != 0 && paid.health.checked_sub(damage) == Some(full_e2ef5::hit_baseline(&caster)?.1) {
+            break;
+        }
+        capture.record(caster.service_liveness(Duration::from_millis(20))).await?;
+        victim.service_liveness(Duration::from_millis(20)).await?;
+    }
+    let last_sequence = caster.last_server_sequence();
+    let session = caster.join_snapshot().game_session_id;
+    let (server, commands) = capture.finish()?;
+    full_e2ef5::challenge_hold(&mut caster, &mut victim, rat, world, end, hit, (peer_sequence, peer_health)).await?;
+    full_e2ef5::challenge_expiry(&mut caster, &mut victim, rat, world).await?;
     if caster.inventory() != Some(&inventory) {
         return Err("Challenge unexpectedly changed the caster inventory".into());
     }
+    let town = route(world, tile(caster.world_spatial().actor_position)?, |at| at == TOWN)
+        .ok_or("Challenge client return to town route absent")?;
+    full_e2ef5::with_observer_liveness(&mut victim, walk_challenge(&mut caster, world, &town)).await?;
+    full_e2ef5::with_observer_liveness(&mut victim, wait_out_of_fight(&mut caster)).await?;
+    let durable_vitals = caster.actor_vitals().copied().ok_or("Challenge pre-logout vitals missing")?;
     harness_support::asserted_logout(&mut caster, clients.url).await?;
-    wait_out_of_fight(&mut victim).await?;
-    harness_support::asserted_logout(&mut victim, clients.url).await?;
-    use std::io::Write as _;
-    let writes = [
-        encode_actor_vitals(&paid).map_err(|error| format!("vitals codec: {error:?}"))?,
-        encode_presentation_batch(&presentation).map_err(|error| format!("presentation codec: {error:?}"))?,
-        format!(
-            "before_mana {}\nmana {}\ndamage {}\nattacker {:02x?}:{}\ntarget {:02x?}:{}\n",
-            before.mana, paid.mana, damage, rat.identity, rat.generation,
-            caster_ref.identity, caster_ref.generation,
-        ).into_bytes(),
-    ];
-    for (name, bytes) in capture_files.into_iter().zip(writes) {
-        let mut file = std::fs::File::create_new(directory.join(name))?;
-        file.write_all(&bytes)?;
+    let mut fresh = full_e2ef5::with_observer_liveness(&mut victim, connect_character(clients, 0xd7, 0)).await?;
+    if fresh.join_snapshot().game_session_id == session || fresh.actor_vitals() != Some(&durable_vitals)
+        || tile(fresh.world_spatial().actor_position)? != TOWN
+    {
+        return Err("Challenge client fresh admission changed durable vitals or position".into());
     }
+    challenge_index(&mut fresh)?;
+    harness_support::asserted_logout(&mut fresh, clients.url).await?;
+    full_e2ef5::challenge_cleanup(&mut victim, world, clients.url).await?;
+    let manifest = CaptureManifest {
+        run: directory.file_name().and_then(|name| name.to_str()).ok_or("invalid capture run name")?.to_owned(),
+        character: clients.characters[0],
+        session: *session.as_bytes(),
+        rat: rat.identity, rat_generation: rat.generation,
+        caster: caster_ref.identity, caster_generation: caster_ref.generation,
+        command_id, result_sequence, last_sequence,
+        server_digest: capture_digest(&server), commands_digest: capture_digest(&commands),
+    };
+    use std::io::Write as _;
+    for (name, bytes) in capture_files.into_iter().zip([server, commands, serde_json::to_vec(&manifest)?]) {
+        std::fs::File::create_new(directory.join(name))?.write_all(&bytes)?;
+    }
+    evidence(&format!("C17D_CAST session={session:?} command_id={command_id} cast_sequence={result_sequence} damage_sequence={hit}"));
     Ok(())
+}
+
+#[cfg(test)]
+mod replay_tests {
+    use super::*;
+    use oteryn_dev_client::native_session::{Admission, CLIENT_SUPPORTED_CAPABILITIES, read_frame};
+    use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
+
+    // An idle live connection has no EOF immediately after its final captured frame.
+    struct Tape<'a>(&'a [u8]);
+
+    impl tokio::io::AsyncRead for Tape<'_> {
+        fn poll_read(
+            mut self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+            buf: &mut tokio::io::ReadBuf<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            if self.0.is_empty() {
+                return std::task::Poll::Pending;
+            }
+            let count = self.0.len().min(buf.remaining());
+            buf.put_slice(&self.0[..count]);
+            self.0 = &self.0[count..];
+            std::task::Poll::Ready(Ok(()))
+        }
+    }
+
+    fn authenticate_tape(
+        manifest: &CaptureManifest, run: &str, server: &[u8], commands: &[u8],
+    ) -> TestResult {
+        if run.is_empty() || manifest.run != run
+            || server.is_empty() || commands.is_empty()
+            || manifest.server_digest != capture_digest(server)
+            || manifest.commands_digest != capture_digest(commands)
+        {
+            return Err("Challenge capture invocation, streams or hashes do not match".into());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn challenge_tape_rejects_stale_mixed_and_edited_inputs() -> TestResult {
+        let server = b"server";
+        let commands = b"commands";
+        let manifest = CaptureManifest {
+            run: "c17d-run-a".into(), character: [0; 16], session: [0; 16],
+            caster: [0; 16], caster_generation: 1, rat: [1; 16], rat_generation: 1,
+            command_id: 1, result_sequence: 1, last_sequence: 2,
+            server_digest: capture_digest(server), commands_digest: capture_digest(commands),
+        };
+        authenticate_tape(&manifest, "c17d-run-a", server, commands)?;
+        assert!(authenticate_tape(&manifest, "c17d-run-b", server, commands).is_err());
+        assert!(authenticate_tape(&manifest, "c17d-run-a", b"other server", commands).is_err());
+        assert!(authenticate_tape(&manifest, "c17d-run-a", server, b"other command").is_err());
+        Ok(())
+    }
+
+    #[tokio::test]
+    #[ignore = "requires the same invocation's live node-boot C17d capture"]
+    async fn replays_live_challenge_cast() -> TestResult {
+        let directory = std::path::PathBuf::from(std::env::var_os("E2E_ALL_CAPTURE_DIR")
+            .ok_or("Challenge replay requires the current live capture directory")?);
+        let run = std::env::var("E2E_ALL_C17D_RUN")?;
+        if directory.file_name().and_then(|value| value.to_str()) != Some(&run) {
+            return Err("Challenge capture directory does not match the invocation".into());
+        }
+        let [server, commands, manifest] = CAPTURE_FILES.map(|name| std::fs::read(directory.join(name)));
+        let (server, commands) = (server?, commands?);
+        let manifest: CaptureManifest = serde_json::from_slice(&manifest?)?;
+        authenticate_tape(&manifest, &run, &server, &commands)?;
+
+        let mut incoming = Tape(&server);
+        let mut outgoing = Vec::new();
+        let rat = EntityRef { identity: manifest.rat, generation: manifest.rat_generation };
+        let caster = EntityRef { identity: manifest.caster, generation: manifest.caster_generation };
+        {
+            let stream = tokio::io::join(&mut incoming, &mut outgoing);
+            let mut session = Session::admit(stream, Admission {
+                appearance_items: None,
+                schema_revision: 1,
+                character_id: crate::foundation::CharacterId::decode(&manifest.character)?,
+                admission_material: b"offline Challenge replay",
+                client_build_id: "oteryn-dev-client/world-qualification",
+                supported_capabilities: CLIENT_SUPPORTED_CAPABILITIES,
+                deadline: Duration::from_secs(2),
+            }).await?;
+            if session.join_snapshot().game_session_id.as_bytes() != &manifest.session {
+                return Err("Challenge tape admitted the wrong game session".into());
+            }
+            let entities = session.world_entities().ok_or("Challenge replay entities absent")?;
+            if entities.own_identity() != &caster.identity || entities.get(&caster).is_none()
+                || entities.get(&rat).is_none()
+            {
+                return Err("Challenge tape is missing the admitted caster or exact Rat".into());
+            }
+            let index = challenge_index_for_session(&session)?;
+            let (command_id, result_sequence, paid) = cast_and_assert(&mut session, index).await?;
+            if (command_id, result_sequence) != (manifest.command_id, manifest.result_sequence) {
+                return Err("Challenge replay cast did not match the captured command".into());
+            }
+            session.service_liveness(Duration::from_millis(100)).await?;
+            let mut damage = 0;
+            let mut hit = 0;
+            full_e2ef5::observe_challenge_damage(
+                session.take_events(), caster, rat, result_sequence, &mut damage, &mut hit,
+            )?;
+            if hit == 0 || paid.health.checked_sub(damage) != session.actor_vitals().map(|v| v.health)
+                || session.last_server_sequence() != manifest.last_sequence
+            {
+                return Err("Challenge replay damage, health or sequence did not reconcile".into());
+            }
+        }
+        let mut sent = outgoing.as_slice();
+        read_frame(&mut sent).await?; // omit the grant-bearing Bootstrap from comparison
+        if !incoming.0.is_empty() || sent != commands.as_slice() {
+            return Err("Challenge replay did not consume the original stream or produce the original commands".into());
+        }
+        Ok(())
+    }
 }

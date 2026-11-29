@@ -78,7 +78,13 @@ impl Seeded {
                     })
             });
             if let Some(path) = path {
-                walk(&mut client, world, &path).await?;
+                if self.profile == "f5-c17d" {
+                    client_row_c17d::walk_challenge(&mut client, world, &path).await?;
+                } else {
+                    walk(&mut client, world, &path).await?;
+                }
+            } else if self.profile == "f5-c17d" {
+                return Err("Challenge protected staging route unavailable".into());
             } else {
                 evidence(&format!(
                     "character_preparation profile={} no reachable protected staging tile from={from:?}",
@@ -86,9 +92,14 @@ impl Seeded {
                 ));
             }
         }
-        let (result, detail, _, _) = logout_retrying_busy(&mut client).await?;
-        if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-            return Err(format!("character preparation logout refused: {detail}").into());
+        if self.profile == "f5-c17d" {
+            client_row_c17d::wait_out_of_fight(&mut client).await?;
+            harness_support::asserted_logout(&mut client, clients.url).await?;
+        } else {
+            let (result, detail, _, _) = logout_retrying_busy(&mut client).await?;
+            if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+                return Err(format!("character preparation logout refused: {detail}").into());
+            }
         }
         drop(client);
         let fresh = connect_character(clients, tag, index).await?;

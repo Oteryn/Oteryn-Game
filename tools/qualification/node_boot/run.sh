@@ -1637,11 +1637,16 @@ PY_C17D_BATCH
     return 1
   fi
   local challenge_replay="$WORK/c17d-replay.log"
-  if [[ -s "$challenge_capture/c17d-vitals.bin" && -s "$challenge_capture/c17d-presentation.bin" \
-      && -s "$challenge_capture/c17d-expected.txt" ]] \
-    && E2E_ALL_CAPTURE_DIR="$challenge_capture" cargo +1.100.0 test --locked -p oteryn-session --lib \
-      tests::e2e_c17d::real_challenge_payloads_update_vitals_and_deliver_forced_target_damage \
-      -- --exact > "$challenge_replay" 2>&1 \
+  local replay_test=qualification::client_world::client_row_c17d::replay_tests::replays_live_challenge_cast
+  local replay_command=(cargo +1.100.0 test --locked -p oteryn-game-server --lib
+    "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}" "$replay_test" -- --ignored --exact)
+  if [[ -n "${NODE_BOOT_LIBTEST:-}" ]]; then
+    replay_command=("$NODE_BOOT_LIBTEST" "$replay_test" --ignored --exact)
+  fi
+  if [[ -s "$challenge_capture/c17d-server.bin" && -s "$challenge_capture/c17d-commands.bin" \
+      && -s "$challenge_capture/c17d-manifest.json" ]] \
+    && E2E_ALL_CAPTURE_DIR="$challenge_capture" E2E_ALL_C17D_RUN="${challenge_capture##*/}" \
+      "${replay_command[@]}" > "$challenge_replay" 2>&1 \
     && grep -q '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$challenge_replay"; then
     printf '%s\n' "SEAM_EVIDENCE e2e_all scenario=C17d.client status=PASS capture=$challenge_capture replay=$challenge_replay"
     grep '^test result:' "$challenge_replay"

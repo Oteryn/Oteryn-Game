@@ -115,7 +115,7 @@ const HASTE_ACTIONS: &[&str] = &[
     "expiry-fresh-admission",
 ];
 
-pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) {
+pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld, skip_challenge: bool) {
     // An error, including admission failure, belongs to one row only.
     for (id, actions, tag, limit) in [
         ("C17a", HASTE_ACTIONS, 0xa4, 520),
@@ -161,7 +161,7 @@ pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) {
         row.finish(result);
     }
     rune_rows(clients, world).await;
-    combat_rows(clients, world, false).await;
+    combat_rows(clients, world, false, skip_challenge).await;
     companion_rows(clients, world).await;
     tile_item_row(clients, world).await;
 }
@@ -2062,15 +2062,15 @@ const CHALLENGE_ACTIONS: &[&str] = &[
 ];
 
 pub(super) async fn run_challenge(clients: &SeamClients<'_>, world: &BundleWorld) {
-    combat_rows(clients, world, true).await;
+    combat_rows(clients, world, true, false).await;
 }
 
-async fn combat_rows(clients: &SeamClients<'_>, world: &BundleWorld, challenge_only: bool) {
+async fn combat_rows(clients: &SeamClients<'_>, world: &BundleWorld, challenge_only: bool, skip_challenge: bool) {
     for (id, actions, tag) in [
         ("C18a", AIM_ACTIONS, 0xc0),
         ("C17d", CHALLENGE_ACTIONS, 0xc4),
     ] {
-        if challenge_only && id != "C17d" {
+        if (challenge_only && id != "C17d") || (skip_challenge && id == "C17d") {
             continue;
         }
         let mut row = Row::new(id, actions);
@@ -2097,7 +2097,11 @@ async fn combat_rows(clients: &SeamClients<'_>, world: &BundleWorld, challenge_o
                 })
                 .await;
             let cleanup = if completed && !peer_cancelled {
-                rune_cleanup(&mut client, world).await
+                if id == "C17d" {
+                    challenge_cleanup(&mut client, world, clients.url).await
+                } else {
+                    rune_cleanup(&mut client, world).await
+                }
             } else {
                 Ok(())
             };
@@ -2663,7 +2667,11 @@ async fn combat_rejoin(
             .is_some_and(|tile| !tile.protection_zone())
     })
     .ok_or("fresh admission cannot walk to a non-PZ cast tile")?;
-    walk(client, world, &path).await?;
+    if row.0.id == "C17d" {
+        client_row_c17d::walk_challenge(client, world, &path).await?;
+    } else {
+        walk(client, world, &path).await?;
+    }
     spell_ready(client, spell).await?;
     let cast = player_spell(
         client,
@@ -2684,6 +2692,43 @@ pub(super) fn hit_baseline(client: &DevClientSession) -> TestResult<(u64, u32)> 
     ))
 }
 
+pub(super) fn observe_challenge_damage(
+    events: impl IntoIterator<Item = SessionEvent>,
+    own: oteryn_dev_client::EntityRef,
+    monster: oteryn_dev_client::EntityRef,
+    baseline_sequence: u64,
+    damage: &mut u32,
+    hit: &mut u64,
+) -> TestResult {
+    use oteryn_protocol_oteryn::presentation::{PresentationEventKind, PresentationValueKind};
+    for event in events {
+        let SessionEvent::Presentation(delta) = event else { continue };
+        if delta.server_sequence <= baseline_sequence {
+            continue;
+        }
+        for cue in delta.value {
+            if let PresentationEventKind::ValueText {
+                kind: PresentationValueKind::DamageReceived,
+                target,
+                attacker,
+                primary,
+                secondary,
+                ..
+            } = cue.kind
+                && target == own
+            {
+                if attacker != Some(monster) || secondary.is_some() || primary.value == 0 {
+                    return Err(format!("Unexpected victim damage cue: {cue:?}").into());
+                }
+                *damage = damage.checked_add(u32::try_from(primary.value)?)
+                    .ok_or("Challenge damage sum overflow")?;
+                *hit = delta.server_sequence;
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(super) async fn monster_hit_since(
     victim: &mut DevClientSession,
     observer: &mut DevClientSession,
@@ -2691,37 +2736,12 @@ pub(super) async fn monster_hit_since(
     (baseline_sequence, health): (u64, u32),
     seconds: u64,
 ) -> TestResult<u64> {
-    use oteryn_protocol_oteryn::presentation::{PresentationEventKind, PresentationValueKind};
     let own = own_entity(victim)?;
     let until = tokio::time::Instant::now() + Duration::from_secs(seconds);
     let mut damage = 0_u32;
     let mut hit = 0;
     loop {
-        for event in victim.take_events() {
-            let SessionEvent::Presentation(delta) = event else { continue };
-            if delta.server_sequence <= baseline_sequence {
-                continue;
-            }
-            for cue in delta.value {
-                if let PresentationEventKind::ValueText {
-                    kind: PresentationValueKind::DamageReceived,
-                    target,
-                    attacker: Some(attacker),
-                    primary,
-                    secondary,
-                    ..
-                } = cue.kind
-                    && target == own
-                {
-                    if attacker != monster || secondary.is_some() || primary.value == 0 {
-                        return Err(format!("Unexpected victim damage cue: {cue:?}").into());
-                    }
-                    damage = damage.checked_add(u32::try_from(primary.value)?)
-                        .ok_or("Challenge damage sum overflow")?;
-                    hit = delta.server_sequence;
-                }
-            }
-        }
+        observe_challenge_damage(victim.take_events(), own, monster, baseline_sequence, &mut damage, &mut hit)?;
         let actual = victim.actor_vitals().ok_or("monster victim vitals absent")?.health;
         if damage != 0 && health.checked_sub(damage) == Some(actual) {
             evidence(&format!(
@@ -2747,6 +2767,83 @@ pub(super) async fn monster_hit(
 ) -> TestResult<u64> {
     let baseline = hit_baseline(victim)?;
     monster_hit_since(victim, observer, monster, baseline, seconds).await
+}
+
+pub(super) async fn challenge_cleanup(client: &mut DevClientSession, world: &BundleWorld, url: &str) -> TestResult {
+    let path = route(world, tile(client.world_spatial().actor_position)?, |at| at == TOWN)
+        .ok_or("Challenge cleanup return route unavailable")?;
+    client_row_c17d::walk_challenge(client, world, &path).await?;
+    client_row_c17d::wait_out_of_fight(client).await?;
+    harness_support::asserted_logout(client, url).await
+}
+
+async fn challenge_leave_pz(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
+    let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
+        world.base().tile(at.x, at.y, at.floor).is_some_and(|tile| !tile.protection_zone())
+    }).ok_or("Challenge: no route outside PZ")?;
+    client_row_c17d::walk_challenge(client, world, &path).await
+}
+
+fn challenge_positions_eligible(caster: ActorPosition, target: ActorPosition, health: u32, world: &BundleWorld) -> TestResult {
+    let cell = tile(caster)?;
+    if health == 0 || target.floor != caster.floor
+        || target.x.abs_diff(caster.x).max(target.y.abs_diff(caster.y)) > 5
+        || world.base().tile(cell.x, cell.y, cell.floor).is_none_or(|tile| tile.protection_zone())
+    {
+        return Err("C17d caster eligibility was interrupted before the competitor hit".into());
+    }
+    Ok(())
+}
+
+pub(super) fn require_challenge_eligibility(
+    client: &DevClientSession, monster: oteryn_dev_client::EntityRef, world: &BundleWorld,
+) -> TestResult {
+    challenge_positions_eligible(
+        client.world_spatial().actor_position, creature(client, monster)?.position,
+        hit_baseline(client)?.1, world,
+    )
+}
+
+struct ChallengeVisibility {
+    caster: ActorPosition,
+    target: ActorPosition,
+    health: u32,
+    baseline: u64,
+}
+
+impl ChallengeVisibility {
+    fn start(client: &DevClientSession, monster: oteryn_dev_client::EntityRef) -> TestResult<Self> {
+        let (baseline, health) = hit_baseline(client)?;
+        Ok(Self { caster: client.world_spatial().actor_position,
+            target: creature(client, monster)?.position, health, baseline })
+    }
+
+    fn observe(
+        &mut self, events: &[SessionEvent], monster: oteryn_dev_client::EntityRef, world: &BundleWorld,
+    ) -> TestResult {
+        for event in events {
+            match event {
+                SessionEvent::ActorVitals(delta) if delta.server_sequence > self.baseline => {
+                    self.health = delta.value.health;
+                }
+                SessionEvent::WorldSpatial(delta) if delta.server_sequence > self.baseline => {
+                    self.caster = delta.value.actor_position;
+                }
+                SessionEvent::WorldSpatialEntities(delta) if delta.server_sequence > self.baseline => {
+                    if delta.value.leave.contains(&monster) {
+                        return Err("Challenge Rat left the caster's view during eligibility proof".into());
+                    }
+                    self.caster = delta.value.actor_position;
+                    if let Some(update) = delta.value.update.iter().find(|entry| entry.entity == monster) {
+                        self.target = update.position;
+                    }
+                }
+                _ => continue,
+            }
+            challenge_positions_eligible(self.caster, self.target, self.health, world)?;
+        }
+        Ok(())
+    }
 }
 
 async fn challenge(
@@ -2777,16 +2874,27 @@ async fn challenge(
     {
         return Err("Challenge cost or cooldown disagrees with Global".into());
     }
-    row.pass(
-        "player-challenge-access",
-        combat_access(client, world, book, words).await?,
-    );
+    prepare_spell_access(client, spell).await?;
+    challenge_leave_pz(client, world).await?;
+    spell_ready(client, spell).await?;
+    let probe = player_spell(client, book, words, SpellTarget::None, false).await?;
+    row.pass("player-challenge-access", probe.result_server_sequence);
     let duration = challenge_duration(spell)?;
     let mut peer = admit_row(clients, 0xc5, 1).await?;
     let result = tokio::time::timeout(Duration::from_secs(130), async {
-        let monster = with_observer_liveness(client, rat(&mut peer, world))
-            .await?
-            .entity;
+        with_observer_liveness(client, challenge_leave_pz(&mut peer, world)).await?;
+        let session = uuid_text(peer.join_snapshot().game_session_id.as_bytes());
+        let receipt = request_spawn(session, "oteryn:creature.rat".into()).await?;
+        let monster = parse_spawned_entity(&receipt)?;
+        evidence(&format!("C17d.full FIXTURE species=oteryn:creature.rat entity={monster:?}"));
+        with_observer_liveness(client, async {
+            tokio::time::timeout(Duration::from_secs(3), async {
+                while creature(&peer, monster).is_err() {
+                    peer.service_liveness(Duration::from_millis(50)).await?;
+                }
+                TestResult::Ok(())
+            }).await?
+        }).await?;
         row.pass(
             "competing-player-attacked",
             monster_hit(&mut peer, client, monster, 15).await?,
@@ -2812,27 +2920,22 @@ async fn challenge(
         // Prove B is still the victim immediately before the cast, with both
         // players present. No attack, fixture target or AI clock override.
         monster_hit(&mut peer, client, monster, 10).await?;
-        if creature(client, monster)?
-            .position
-            .x
-            .abs_diff(client.world_spatial().actor_position.x)
-            .max(
-                creature(client, monster)?
-                    .position
-                    .y
-                    .abs_diff(client.world_spatial().actor_position.y),
-            )
-            > 1
+        let rat_at = creature(client, monster)?.position;
+        let caster_at = client.world_spatial().actor_position;
+        if rat_at.floor != caster_at.floor
+            || rat_at.x.abs_diff(caster_at.x).max(rat_at.y.abs_diff(caster_at.y)) > 1
         {
             return Err("C17d monster moved out of the authored Challenge area".into());
         }
-        let hit_before_cast = hit_baseline(client)?;
+        let peer_baseline = hit_baseline(&peer)?;
         let started = tokio::time::Instant::now();
         let cast = with_observer_liveness(
             &mut peer,
             player_spell(client, book, words, SpellTarget::None, false),
         )
         .await?;
+        let paid = cast.actor_vitals_delta.as_ref().ok_or("Challenge payment frame absent")?;
+        let hit_before_cast = (cast.result_server_sequence, paid.value.health);
         row.pass("challenge-cast-and-cost", cast.result_server_sequence);
         let before = client
             .actor_vitals()
@@ -2858,62 +2961,12 @@ async fn challenge(
             return Err("C17d caster hit occurred after Challenge expiry".into());
         }
         row.pass("forced-caster-attacked", hit);
-        let peer_identity = own_entity(&peer)?;
-        let own = own_entity(client)?;
-        let mut held = hit;
-        // Repeated, attributed attacks while both players remain present prove
-        // the forced interval; a successful cast alone proves none of this.
-        while tokio::time::Instant::now() < started + duration {
-            client.service_liveness(Duration::from_millis(20)).await?;
-            peer.service_liveness(Duration::from_millis(20)).await?;
-            if damage_frames(&mut peer, monster, peer_identity) != 0 {
-                return Err(
-                    "C17d challenged monster hit the competing player during its forced interval"
-                        .into(),
-                );
-            }
-            held = held.max(damage_frames(client, monster, own));
-        }
-        if held <= hit {
-            return Err("C17d no second attributed attack during the forced interval".into());
-        }
+        let held = challenge_hold(client, &mut peer, monster, world, started + duration, hit, peer_baseline).await?;
         row.pass("challenge-holds", held);
         // After real-clock expiry the same monster must be free to select B
         // while A is STILL an eligible visible target. Walking out of sight
         // would only prove target invalidation, not expiry of Challenge.
-        let monster_at = creature(&peer, monster)?.position;
-        let retreat = route(world, tile(client.world_spatial().actor_position)?, |at| {
-            let at = actor_position(at, basis);
-            at.floor == monster_at.floor
-                && at.x.abs_diff(monster_at.x).max(at.y.abs_diff(monster_at.y)) == 3
-                && tile(at)
-                    .ok()
-                    .and_then(|p| world.base().tile(p.x, p.y, p.floor))
-                    .is_some_and(|tile| !tile.protection_zone())
-        })
-        .ok_or("C17d no ordinary same-floor retreat within monster perception after expiry")?;
-        with_observer_liveness(&mut peer, client_row_c17d::walk_challenge(client, world, &retreat)).await?;
-        let expiry = monster_hit(&mut peer, client, monster, 30).await?;
-        let monster_at = creature(client, monster)?.position;
-        let caster_at = client.world_spatial().actor_position;
-        let cell = tile(caster_at)?;
-        if world
-            .base()
-            .tile(cell.x, cell.y, cell.floor)
-            .is_none_or(|tile| tile.protection_zone())
-            || client.actor_vitals().is_none_or(|v| v.health == 0)
-            || monster_at.floor != caster_at.floor
-            || monster_at
-                .x
-                .abs_diff(caster_at.x)
-                .max(monster_at.y.abs_diff(caster_at.y))
-                > 5
-        {
-            return Err(
-                "C17d competitor hit after caster became ineligible; cannot prove timer expiry"
-                    .into(),
-            );
-        }
+        let expiry = challenge_expiry(client, &mut peer, monster, world).await?;
         row.pass("expiry-normal-targeting", expiry);
         with_observer_liveness(&mut peer, combat_rejoin(row, client, clients, world, 0xc6)).await
     })
@@ -2922,12 +2975,108 @@ async fn challenge(
         *peer_cancelled = true;
         "C17d 130s peer journey deadline; required actions unproven"
     })?;
-    let cleanup = with_observer_liveness(client, rune_cleanup(&mut peer, world)).await;
+    let cleanup = with_observer_liveness(client, challenge_cleanup(&mut peer, world, clients.url)).await;
     if let Err(error) = &cleanup {
         evidence(&format!("E2EF5_GAP C17d peer cleanup: {error}"));
     }
     result?;
     cleanup
+}
+
+pub(super) async fn challenge_hold(
+    client: &mut DevClientSession,
+    peer: &mut DevClientSession,
+    monster: oteryn_dev_client::EntityRef,
+    world: &BundleWorld,
+    end: tokio::time::Instant,
+    hit: u64,
+    (peer_sequence, peer_health): (u64, u32),
+) -> TestResult<u64> {
+    let peer_identity = own_entity(peer)?;
+    let own = own_entity(client)?;
+    let (hold_sequence, caster_health) = hit_baseline(client)?;
+    let mut visibility = ChallengeVisibility::start(client, monster)?;
+    let mut held = 0;
+    let mut held_damage = 0;
+    loop {
+        require_challenge_eligibility(client, monster, world)?;
+        let (mut peer_damage, mut peer_hit) = (0, 0);
+        observe_challenge_damage(peer.take_events(), peer_identity, monster, peer_sequence, &mut peer_damage, &mut peer_hit)?;
+        if peer_hit != 0 || hit_baseline(peer)?.1 != peer_health {
+            return Err("C17d competitor was hit during the forced interval".into());
+        }
+        let events = client.take_events();
+        visibility.observe(&events, monster, world)?;
+        let previous_hit = held;
+        observe_challenge_damage(events, own, monster, hold_sequence, &mut held_damage, &mut held)?;
+        if tokio::time::Instant::now() >= end {
+            if held != previous_hit {
+                return Err("C17d additional caster damage was first observed outside the forced interval".into());
+            }
+            break;
+        }
+        client.service_liveness(Duration::from_millis(20)).await?;
+        peer.service_liveness(Duration::from_millis(20)).await?;
+    }
+    if held <= hit || held_damage == 0
+        || caster_health.checked_sub(held_damage) != Some(hit_baseline(client)?.1)
+    {
+        return Err("C17d forced-interval damage and caster HP did not reconcile".into());
+    }
+    Ok(held)
+}
+
+pub(super) async fn challenge_expiry(
+    client: &mut DevClientSession,
+    peer: &mut DevClientSession,
+    monster: oteryn_dev_client::EntityRef,
+    world: &BundleWorld,
+) -> TestResult<u64> {
+    let basis = spatial_basis::current(client)?;
+    let peer_identity = own_entity(peer)?;
+    let monster_at = creature(peer, monster)?.position;
+    let retreat = route_avoiding(world, tile(client.world_spatial().actor_position)?, |at| {
+        let at = actor_position(at, basis);
+        at.floor == monster_at.floor
+            && at.x.abs_diff(monster_at.x).max(at.y.abs_diff(monster_at.y)) == 3
+            && tile(at)
+                .ok()
+                .and_then(|p| world.base().tile(p.x, p.y, p.floor))
+                .is_some_and(|tile| !tile.protection_zone())
+    }, |at| {
+        let pos = actor_position(at, basis);
+        pos.floor == monster_at.floor
+            && pos.x.abs_diff(monster_at.x).max(pos.y.abs_diff(monster_at.y)) <= 5
+            && world.base().tile(at.x, at.y, at.floor).is_some_and(|tile| !tile.protection_zone())
+    })
+    .ok_or("C17d no ordinary same-floor retreat within monster perception after expiry")?;
+    require_challenge_eligibility(client, monster, world)?;
+    let mut visibility = ChallengeVisibility::start(client, monster)?;
+    let (peer_sequence, peer_health) = hit_baseline(peer)?;
+    for step in retreat {
+        with_observer_liveness(peer, client_row_c17d::walk_challenge(client, world, &[step])).await?;
+        visibility.observe(&client.take_events(), monster, world)?;
+        require_challenge_eligibility(client, monster, world)?;
+    }
+    let until = tokio::time::Instant::now() + Duration::from_secs(30);
+    let mut expiry = 0;
+    let mut damage = 0;
+    loop {
+        visibility.observe(&client.take_events(), monster, world)?;
+        require_challenge_eligibility(client, monster, world)?;
+        observe_challenge_damage(
+            peer.take_events(), peer_identity, monster, peer_sequence, &mut damage, &mut expiry,
+        )?;
+        if expiry != 0 && peer_health.checked_sub(damage) == Some(hit_baseline(peer)?.1) {
+            break;
+        }
+        if tokio::time::Instant::now() >= until {
+            return Err("C17d competitor's post-expiry damage did not reconcile".into());
+        }
+        client.service_liveness(Duration::from_millis(20)).await?;
+        peer.service_liveness(Duration::from_millis(20)).await?;
+    }
+    Ok(expiry)
 }
 
 fn challenge_duration(spell: &crate::spell::SpellDefinition) -> TestResult<Duration> {
@@ -3009,6 +3158,23 @@ mod continuation_two_tests {
             source,
             victim
         ));
+        let frame = |sequence, attacker| SessionEvent::Presentation(
+            oteryn_dev_client::native_session::AppliedDelta {
+                server_sequence: sequence, base_revision: 2, new_revision: 3,
+                value: vec![oteryn_protocol_oteryn::presentation::PresentationEvent {
+                    decision_ordinal: 1,
+                    emission_ordinal: 1,
+                    kind: event(PresentationValueKind::DamageReceived, attacker, victim),
+                }],
+            },
+        );
+        let (mut damage, mut hit) = (0, 0);
+        observe_challenge_damage([frame(8, Some(source))], victim, source, 8, &mut damage, &mut hit)?;
+        assert_eq!((damage, hit), (0, 0), "pre-result hit must not count");
+        assert!(observe_challenge_damage([frame(9, None)], victim, source, 8, &mut damage, &mut hit).is_err());
+        observe_challenge_damage([frame(9, Some(source))], victim, source, 8, &mut damage, &mut hit)?;
+        assert_eq!((damage, hit), (3, 9));
+
         let stale = oteryn_dev_client::EntityRef {
             generation: 1,
             ..victim
