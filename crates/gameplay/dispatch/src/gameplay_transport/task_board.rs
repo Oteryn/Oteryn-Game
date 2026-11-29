@@ -391,15 +391,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             payload_binding: Vec::new(),
             fee_change: None,
         };
-        if self.commit_task_board(fence, request, None).await.is_ok() {
-            // XP and other owners can advance the character before a no-op
-            // credit. Callbacks need a current quest copy to publish their effects.
-            self.refresh_quest_session(session, false).await;
-            true
-        } else {
+        let Ok(commit) = self.commit_task_board(fence, request, None).await else {
             self.schedule_quest_refresh(session);
-            false
+            return false;
+        };
+        if commit.replayed || commit.transition.is_some() {
+            self.refresh_quest_session(session, false).await;
+        } else {
+            // XP and other owners can advance the character before a no-op credit.
+            // Keep callbacks current without consuming the owner cadence's pending work.
+            self.reload_quest_copy(session).await;
         }
+        true
     }
 }
 
