@@ -30,6 +30,27 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     if decoded.is_ok() && let (Some(ledger), Some(reference)) = (ledger, reference) {
         ledger.remember_use_wire(reference, command.payload)?;
     }
+    if let Ok(intent) = &decoded
+        && let Some(reply) = authority
+            .imbuement_shrine_use(
+                *admitted,
+                command.command_id,
+                intent,
+                item_view.as_ref(),
+            )
+            .await
+    {
+        return match reply {
+            transport::imbuement::ImbuementReply::Payload(bytes) => Some(Dispatch::Reply(
+                crate::foundation::CommandStatus::Accepted,
+                bytes,
+            )),
+            transport::imbuement::ImbuementReply::Rejected => {
+                Some(Dispatch::Use(UseOutcome::rejected()))
+            }
+            transport::imbuement::ImbuementReply::Unavailable => None,
+        };
+    }
     // A harvest can have sent its durable write before an opaque error or timeout.
     if let Ok(UseIntent {
         target: UseTarget::WorldObject(target),

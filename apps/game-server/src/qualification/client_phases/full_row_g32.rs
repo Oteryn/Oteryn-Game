@@ -2,11 +2,14 @@
 //! on real admitted connections, with durable readback after logout.
 use super::*;
 use crate::content::ReferenceImbuementFamily::IncreaseSpeed;
-use oteryn_dev_client::client_runtime::imbue::{ImbueCommand, ImbueResponse, send};
 use oteryn_dev_client::client_runtime::inventory::MoveRequest;
 use oteryn_protocol_oteryn::imbuement as imbue;
 use oteryn_protocol_oteryn::item_view::{EquipmentSlot, ItemMoveDestination, ItemMoveOutcome};
 use oteryn_protocol_oteryn::player_report as wire;
+use oteryn_protocol_oteryn::world_map::{MapDefinition, MapOrigin};
+use oteryn_protocol_oteryn::world_object::{
+    self, MapUseTarget, UseIntent, UseTarget, WorldObjectTarget,
+};
 use serde_json::{Value, json};
 use sqlx::{Connection, types::Json};
 use std::num::NonZeroU32;
@@ -14,6 +17,12 @@ use std::num::NonZeroU32;
 const COMMENT: &str = "G32 bug report: the depot chest closed by itself";
 const EARLIER_COMMENT: &str = "G32 earlier bug report: the map marker disappeared";
 const LEATHER_BOOTS: u32 = 3552;
+const SHRINE_ITEM: u16 = 25_061;
+const SHRINE: TilePos = TilePos {
+    x: 32369,
+    y: 32241,
+    floor: -6,
+};
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>, world: &BundleWorld) {
     let started = std::time::Instant::now();
@@ -125,6 +134,11 @@ async fn append_report(
         return Err("step=durable earlier-reports-changed".into());
     }
     let fields = [
+        (
+            "reporter_character_id",
+            json!(uuid_text(&clients.characters[1])),
+        ),
+        ("world_id", json!(uuid_text(&clients.world))),
         ("kind", json!(request.kind)),
         ("category", json!(request.category)),
         ("reason", json!(request.reason)),
@@ -165,11 +179,16 @@ async fn bug_leg(clients: &SeamClients<'_>) -> TestResult<()> {
     };
     let before = append_report(clients, &mut client, &before, &earlier).await?;
     let at = client.world_spatial().actor_position;
-    let map = (
-        u16::try_from(at.x)?,
-        u16::try_from(at.y)?,
-        u8::try_from(at.floor)?,
-    );
+    let map = (SHRINE.x, SHRINE.y, u8::try_from(-SHRINE.floor)?);
+    if map
+        == (
+            u16::try_from(at.x)?,
+            u16::try_from(at.y)?,
+            u8::try_from(at.floor)?,
+        )
+    {
+        return Err("step=map-report reported-location-equals-reporter-position".into());
+    }
     let stored = append_report(
         clients,
         &mut client,
@@ -292,94 +311,242 @@ fn expected_offers() -> Vec<imbue::ImbuementOffer> {
         .collect()
 }
 
-async fn quote(
-    client: &mut oteryn_dev_client::DevClientSession,
-    boots: NonZeroU32,
-) -> TestResult<ImbueResponse> {
-    verdict::Harness::global().progress("shrine-quote");
-    if !client
-        .selected_capabilities()
-        .contains(&imbue::CAPABILITY_IMBUEMENT_SCROLL_CATALOGUE_V1)
-    {
-        return Err("step=shrine-quote expanded-imbuement-catalogue-not-selected".into());
-    }
-    let item = carried_boots(client, boots)?;
-    let before = client.inventory().cloned();
-    let success_selected = client
-        .selected_capabilities()
-        .contains(&imbue::CAPABILITY_IMBUEMENT_SUCCESS_CHANCE_V1);
-    let response = send(
-        client.session_mut(),
-        &ImbueCommand(imbue::ImbuementRequest {
-            item,
-            action: imbue::ImbuementAction::Query,
-        }),
+async fn boots_instance(clients: &SeamClients<'_>, equipped: bool) -> TestResult<String> {
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let ids: Vec<String> = sqlx::query_scalar(
+        "SELECT i.item_instance_id::text
+         FROM game_item_instances i
+         JOIN (
+           SELECT item_instance_id, world_id FROM game_character_equipment_slots
+           WHERE $3::boolean AND character_id = $1::uuid AND slot = $4
+           UNION ALL
+           SELECT item_instance_id, world_id FROM game_item_container_entries
+           WHERE NOT $3::boolean AND character_id = $1::uuid
+         ) custody USING (item_instance_id, world_id)
+         WHERE i.world_id = $2::uuid AND i.lifecycle = 1 AND i.quantity = 1
+           AND i.definition_production_key = $5",
     )
+    .bind(uuid_text(&clients.characters[1]))
+    .bind(uuid_text(&clients.world))
+    .bind(equipped)
+    // The durable equipment owner uses 4 for Feet. The wire enum uses 7.
+    .bind(4_i16)
+    .bind(format!("oteryn:item.tibia.i{LEATHER_BOOTS}"))
+    .fetch_all(&mut database)
     .await?;
-    let expected = imbue::ImbuementReply {
-        result: imbue::ImbuementResult::Ok,
-        window: Some(imbue::ImbuementWindow {
-            slot_count: 1,
-            applied: Vec::new(),
-            offers: expected_offers(),
-            clear_gold: 15_000,
-        }),
+    database.close().await?;
+    let [id] = ids.as_slice() else {
+        return Err(format!(
+            "step=boot-instance expected=one-pair observed={ids:?} equipped={equipped}"
+        )
+        .into());
     };
-    let expected_success: &[u8] = if success_selected { &[100; 6] } else { &[] };
-    if response.status != CommandStatus::Accepted
-        || response.reply.as_ref() != Some(&expected)
-        || response.success != expected_success
+    Ok(id.clone())
+}
+
+async fn require_boot_instance(clients: &SeamClients<'_>, expected: &str) -> TestResult<()> {
+    let actual = boots_instance(clients, false).await?;
+    if actual != expected {
+        return Err(format!("step=boot-instance expected={expected} observed={actual}").into());
+    }
+    Ok(())
+}
+
+fn near_shrine(at: TilePos) -> bool {
+    at.floor == SHRINE.floor && at.x.abs_diff(SHRINE.x).max(at.y.abs_diff(SHRINE.y)) == 1
+}
+
+async fn shrine_target(
+    client: &mut oteryn_dev_client::DevClientSession,
+    world: &BundleWorld,
+    definition: NonZeroU32,
+) -> TestResult<WorldObjectTarget> {
+    let actor = client.world_spatial().actor_position;
+    if !near_shrine(tile(actor)?) {
+        return Err("step=shrine-target not-at-exact-shrine".into());
+    }
+    let position = spatial_basis::current(client)?.position(SHRINE);
+    let map = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let map = client
+                .session_mut()
+                .world_map_snapshot()
+                .ok_or("step=shrine-target no-live-map")?;
+            if map.header.origin == actor {
+                return TestResult::Ok(map);
+            }
+            client
+                .session_mut()
+                .wait_for_events(Duration::from_secs(5))
+                .await?;
+        }
+    })
+    .await
+    .map_err(|_| "step=shrine-target missing-map-for-arrived-position")??;
+    if map.header.bundle_digest != world.base().digest() {
+        return Err("step=shrine-target unexpected-live-bundle".into());
+    }
+    let tile = map
+        .tiles
+        .iter()
+        .find(|tile| tile.position == position)
+        .ok_or("step=shrine-target exact-position-not-in-live-map")?;
+    let mut shrines = tile.items.iter().filter(|item| {
+        item.definition == MapDefinition::Item(definition) && item.appearance_id == SHRINE_ITEM
+    });
+    let Some(MapOrigin::BaseOrdinal {
+        ordinal,
+        object_revision,
+    }) = shrines.next().map(|item| item.origin)
+    else {
+        return Err(format!(
+            "step=shrine-target missing-exact-item id={SHRINE_ITEM} position={position:?}"
+        )
+        .into());
+    };
+    if shrines.next().is_some() {
+        return Err("step=shrine-target ambiguous-shrine-item".into());
+    }
+    let key = crate::map::view::placement_key(SHRINE, ordinal)
+        .ok_or("step=shrine-target invalid-ordinal")?;
+    let mut placement = map.header.bundle_digest.to_vec();
+    placement.extend_from_slice(&key.to_be_bytes());
+    Ok(WorldObjectTarget {
+        placement,
+        expected_revision: object_revision,
+    })
+}
+
+async fn use_shrine(
+    client: &mut oteryn_dev_client::DevClientSession,
+    world: &BundleWorld,
+    shrine: NonZeroU32,
+    boots: NonZeroU32,
+) -> TestResult<imbue::ImbuementWindow> {
+    verdict::Harness::global().progress("shrine-use");
+    let caps = client.selected_capabilities();
+    if ![
+        imbue::CAPABILITY_IMBUE_V1,
+        imbue::CAPABILITY_IMBUEMENT_SCROLL_CATALOGUE_V1,
+        imbue::CAPABILITY_IMBUEMENT_SUCCESS_CHANCE_V1,
+    ]
+    .iter()
+    .all(|cap| caps.contains(cap))
+    {
+        return Err("step=shrine-use missing-imbuement-catalogue-or-success-capability".into());
+    }
+    let before = client.inventory().cloned();
+    let shrine = shrine_target(client, world, shrine).await?;
+    let use_payload = world_object::encode_use_intent(&shrine)
+        .map_err(|error| format!("step=shrine-open encode={error:?}"))?;
+    let opened = client.session_mut().world_context_use(&use_payload).await?;
+    let (open_reply, open_success) = imbue::decode_imbuement_reply_with_success(&opened.payload)
+        .map_err(|error| format!("step=shrine-open result={opened:?} decode={error:?}"))?;
+    let empty = imbue::ImbuementWindow {
+        slot_count: 0,
+        applied: Vec::new(),
+        offers: Vec::new(),
+        clear_gold: 15_000,
+    };
+    if opened.status != CommandStatus::Accepted
+        || open_reply.result != imbue::ImbuementResult::Ok
+        || open_reply.window != Some(empty)
+        || !open_success.is_empty()
         || client.inventory() != before.as_ref()
     {
-        return Err(
-            format!("step=shrine-quote observed={response:?} expected={expected:?}").into(),
-        );
+        return Err(format!("step=shrine-open observed={open_reply:?} result={opened:?}").into());
     }
-    Ok(response)
+
+    let item = carried_boots(client, boots)?;
+    let payload = world_object::encode_item_use_intent(&UseIntent {
+        target: UseTarget::Item(item),
+        use_with: None,
+        use_with_map_item: Some(MapUseTarget::Object(shrine)),
+        use_with_position: None,
+    })
+    .map_err(|error| format!("step=shrine-quote encode={error:?}"))?;
+    let result = client.session_mut().world_context_use(&payload).await?;
+    let (reply, success) = imbue::decode_imbuement_reply_with_success(&result.payload)
+        .map_err(|error| format!("step=shrine-quote result={result:?} decode={error:?}"))?;
+    let expected = imbue::ImbuementWindow {
+        slot_count: 1,
+        applied: Vec::new(),
+        offers: expected_offers(),
+        clear_gold: 15_000,
+    };
+    if result.status != CommandStatus::Accepted
+        || reply.result != imbue::ImbuementResult::Ok
+        || reply.window.as_ref() != Some(&expected)
+        || success != [100; 6]
+        || client.inventory() != before.as_ref()
+    {
+        return Err(format!(
+            "step=shrine-quote observed={reply:?} success={success:?} expected={expected:?}"
+        )
+        .into());
+    }
+    reply
+        .window
+        .ok_or("step=shrine-quote missing-window".into())
 }
 
 async fn walk_to_shrine(
     client: &mut oteryn_dev_client::DevClientSession,
     world: &BundleWorld,
-) -> TestResult<TilePos> {
-    let positions = full_e2ef7::shrine_positions()?;
-    let near = |at: TilePos| {
-        positions.iter().copied().find(|shrine| {
-            at.floor == shrine.floor && at.x.abs_diff(shrine.x).max(at.y.abs_diff(shrine.y)) <= 1
-        })
-    };
+) -> TestResult<()> {
+    use oteryn_dev_client::native_session::STEP_RETRY_ATTEMPTS;
+
     let start = tile(client.world_spatial().actor_position)?;
-    let path = route(world, start, |at| near(at).is_some())
-        .ok_or("step=shrine-route no-reachable-imbuing-shrine")?;
+    let path =
+        route(world, start, near_shrine).ok_or("step=shrine-route no-route-to-exact-shrine")?;
     for direction in path {
         let from = tile(client.world_spatial().actor_position)?;
         let expected =
             destination(world, from, direction).ok_or("step=shrine-route missing-landing")?;
-        let result = client.step_retrying(direction).await?;
-        if result.disposition != StepDisposition::Moved
-            || result.world_spatial_delta.is_none()
-            || tile(client.world_spatial().actor_position)? != expected
-        {
-            return Err(format!(
-                "step=shrine-route from={from:?} expected={expected:?} observed={result:?}"
-            )
-            .into());
+        for attempt in 1..=STEP_RETRY_ATTEMPTS {
+            let outcome = client.session_mut().step_observed(direction, |command_id, server_sequence, status, payload| {
+                evidence(&format!("g32_step_frame attempt={attempt} command_id={command_id} server_sequence={server_sequence} status={status:?} payload={payload:02x?}"));
+            }).await?;
+            let landed = tile(client.world_spatial().actor_position)?;
+            match (outcome.status, outcome.disposition) {
+                (CommandStatus::Accepted, StepDisposition::Moved)
+                    if landed == expected && outcome.world_spatial_delta.is_some() =>
+                {
+                    break;
+                }
+                (CommandStatus::Rejected, StepDisposition::TooEarly)
+                    if landed == from && attempt < STEP_RETRY_ATTEMPTS =>
+                {
+                    tokio::time::sleep(Duration::from_millis(u64::from(outcome.step_wait_ms)))
+                        .await;
+                }
+                _ => {
+                    return Err(format!(
+                        "step=shrine-route from={from:?} expected={expected:?} observed={outcome:?}"
+                    )
+                    .into());
+                }
+            }
         }
         verdict::Harness::global().progress("walk");
         client.take_events();
     }
-    near(tile(client.world_spatial().actor_position)?)
-        .ok_or("step=shrine-route not-within-shrine-reach".into())
+    Ok(())
 }
 
 async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<String> {
     bug_leg(clients).await?;
     let mut client = connect_world(clients, 0xde).await?;
-    let boots = provisioning::item_reference(&provisioning::item_index()?, LEATHER_BOOTS)?;
+    let definitions = provisioning::item_index()?;
+    let boots = provisioning::item_reference(&definitions, LEATHER_BOOTS)?;
+    let shrine = provisioning::item_reference(&definitions, u32::from(SHRINE_ITEM))?;
+    let instance = boots_instance(clients, true).await?;
     stow_boots(&mut client, boots).await?;
-    let shrine = walk_to_shrine(&mut client, world).await?;
+    require_boot_instance(clients, &instance).await?;
+    walk_to_shrine(&mut client, world).await?;
     let at = tile(client.world_spatial().actor_position)?;
-    let first = quote(&mut client, boots).await?;
+    let first = use_shrine(&mut client, world, shrine, boots).await?;
+    require_boot_instance(clients, &instance).await?;
     let previous = client.join_snapshot().game_session_id;
     logout(&mut client).await?;
     drop(client);
@@ -390,13 +557,14 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
     {
         return Err("step=shrine-relog expected=fresh-admission-at-shrine-approach".into());
     }
-    if quote(&mut fresh, boots).await? != first {
+    require_boot_instance(clients, &instance).await?;
+    if use_shrine(&mut fresh, world, shrine, boots).await? != first {
         return Err("step=shrine-relog quote-changed".into());
     }
+    require_boot_instance(clients, &instance).await?;
     logout(&mut fresh).await?;
     Ok(format!(
-        "bug-report=durable invalid=Invalid shrine={},{},{} item=Leather-Boots offers=Swiftness,Vibrancy fees=7500,60000,250000 quotes=2 relog=verified",
-        shrine.x, shrine.y, shrine.floor
+        "bug-report=durable-invalid=Invalid-map=32369,32241,6 shrine=32369,32241,-6 shrine-id={SHRINE_ITEM} uses=2 boots-instance={instance} offers=Swiftness,Vibrancy fees=7500,60000,250000 success=100,100,100,100,100,100 quotes=2 relog=verified",
     ))
 }
 

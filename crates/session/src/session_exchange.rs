@@ -35,10 +35,17 @@ impl<S: SessionStream> Session<S> {
     pub(super) async fn exchange_step(
         &mut self,
         payload: &[u8],
+        observe: impl FnOnce(u64, u64, CommandStatus, &[u8]),
     ) -> Result<StepOutcome, SessionError> {
         let result = self
             .send_and_read_result(world_spatial::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, payload)
             .await?;
+        observe(
+            result.command_id,
+            result.server_sequence,
+            result.status,
+            &result.payload,
+        );
         let (payload, detail) = self.item_result_payload(&result.payload)?;
         let step_result = world_spatial::decode_step_result_profile(
             payload,
