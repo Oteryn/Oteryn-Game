@@ -917,11 +917,11 @@ impl ChannelSpellStates {
                 .iter()
                 .map(|byte| format!("{byte:02x}"))
                 .collect::<String>();
-            eprintln!(
-                "C01_HEAL session={session} vitals={} {health_before} {}",
+            super::operator_event(&format!(
+                "event=qualification_c01_heal session={session} vitals={} before={health_before} after={}",
                 state.revision(),
                 state.vitals().health,
-            );
+            ));
         }
         publish.then(|| (state.revision(), state.vitals()))
     }

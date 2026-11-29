@@ -205,6 +205,16 @@
       "note": "PR3106: listener control-loss result reported only when it changes; kind is recorded, resumed_history, terminal, unknown, not_applicable or refused. No player identifiers, payloads or raw errors."
     },
     {
+      "event": "corpse_contents_unavailable",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "error"
+      ],
+      "codes": [],
+      "note": "The authoritative read of a published corpse's durable contents failed. The existing open path receives no observation and fails closed."
+    },
+    {
       "event": "fresh_admission_pending",
       "level": "warn",
       "span": false,
@@ -343,6 +353,37 @@
       ],
       "codes": [],
       "note": "NBTRADE-1: a player trade offer, accept or look refused with Rejected; intent is offer, accept or look, cause names the refusal (refusal_*, durability_*, retry_budget_exhausted, native_gameplay_missing, book_poisoned, other). No player identifiers, payloads or raw errors."
+    },
+    {
+      "event": "qualification_c01_bite",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session",
+        "vitals",
+        "source",
+        "generation",
+        "requested",
+        "applied",
+        "after",
+        "defence",
+        "armor"
+      ],
+      "codes": [],
+      "note": "Disposable qualification-build evidence for a native Bear bite. Records the opaque session and source incarnation, vitals revision, applied damage and mitigation. Zero applied damage denotes a blocked bite."
+    },
+    {
+      "event": "qualification_c01_heal",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session",
+        "vitals",
+        "before",
+        "after"
+      ],
+      "codes": [],
+      "note": "Disposable qualification-build evidence for a committed health increase. Records the opaque session, vitals revision and the health values on both sides of the change."
     },
     {
       "event": "release_deferred",

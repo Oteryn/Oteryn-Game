@@ -369,20 +369,6 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         container,
         Some(ContainerObservation::Container { .. } | ContainerObservation::TooFar)
     );
-    // The ordinary container observer does not own visible corpse handles.
-    // Plain USE on one goes to the spatial item owner even with rune USE selected.
-    let uses_spatial_item = matches!(
-        &decoded,
-        Ok(UseIntent {
-            target: UseTarget::Item(handle),
-            use_with: None,
-            use_with_map_item: None,
-            use_with_position: None,
-        }) if matches!(
-            item_view.as_ref().and_then(|view| view.resolve(*handle)),
-            Some(ItemKey::Entity(_))
-        )
-    );
     Some({
         match decoded {
             Ok(intent) if intent.use_with_map_item.is_some() => {
@@ -518,10 +504,17 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     None => return None,
                 }
             }
-            Ok(intent) if !opens_container && !uses_spatial_item
-                && transport::rune_use_bridge::routes(
-                    &intent, &admitted.continuity.selected_capabilities,
-                ) => match transport::rune_use_bridge::dispatch(
+            // Plain USE on a published spatial item belongs to the object opener below.
+            Ok(intent) if !opens_container && transport::rune_use_bridge::routes(
+                &intent, &admitted.continuity.selected_capabilities,
+            ) && !matches!(
+                &intent,
+                UseIntent { target: UseTarget::Item(handle), use_with: None, use_with_position: None, .. }
+                    if matches!(
+                        item_view.as_ref().and_then(|view| view.resolve(*handle)),
+                        Some(ItemKey::Entity(_))
+                    )
+            ) => match transport::rune_use_bridge::dispatch(
                 authority, actor,
                 UseCommand {
                     game_session_id: admitted.game_session_id,

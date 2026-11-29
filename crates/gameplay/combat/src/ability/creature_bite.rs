@@ -561,8 +561,8 @@ fn resolve_and_apply(
         .ok_or(BiteRejection::StaleTarget)?;
     Ok(AppliedBite {
         requested: magnitude,
-        defence_reduction: magnitude - defended,
-        armor_reduction: defended - armored,
+        defence_reduction: magnitude.saturating_sub(defended),
+        armor_reduction: defended.saturating_sub(armored),
         damage: hit.damage,
         vitals_revision: hit.vitals_revision,
         death: hit.death,

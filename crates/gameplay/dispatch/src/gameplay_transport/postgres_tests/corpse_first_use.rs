@@ -1,0 +1,246 @@
+use super::autowalk_fixtures::{read, send};
+use super::full_world_support::*;
+use crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES;
+use crate::gameplay_transport::connection::{
+    AdmittedSession, ConnectionEnd, IDLE_LIVENESS, serve_admitted,
+};
+use oteryn_protocol_oteryn::{
+    CommandStatus, MessageType, decode_command_result, decode_snapshot_chunk, decode_state_delta,
+    decode_wire_envelope,
+    item_view::{CAPABILITY_ITEM_VIEW_MOVE_V1, STATE_DOMAIN_OPEN_CONTAINER, decode_open_container},
+    world_object::{
+        CAPABILITY_ITEM_USE_V1, CAPABILITY_RUNE_USE_V1, COMMAND_TYPE_USE_INTENT, UseDisposition,
+        decode_use_result, encode_use_item_intent,
+    },
+    world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+    world_spatial_entities::{
+        CAPABILITY_WORLD_SPATIAL_ENTITIES, EntityDetail, EntityKind,
+        decode_world_spatial_entities_snapshot_with_item_handles,
+    },
+};
+use tokio::io::{AsyncWriteExt, DuplexStream};
+
+#[test]
+fn first_use_opens_published_rat_corpse_with_runes_selected() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    super::kill_reward_e2e_fixtures::scenario_thread::run("corpse-first-use", scenario)
+}
+
+fn scenario() -> TestResult {
+    world_scenario!(
+        "corpse_first_use",
+        |h,
+         _request,
+         seal,
+         authority,
+         world_id,
+         native,
+         world,
+         cells,
+         room,
+         pin,
+         deps,
+         actor,
+         session,
+         owner,
+         fence,
+         admitted| {
+            step_west(&mut owner, actor, session).await?;
+            assert_eq!(step_west(&mut owner, actor, session).await?, TRADE_CELL);
+            let rat = {
+                let mut runtime = owner.runtime.lock().await;
+                let rat = runtime
+                    .realize_native_qualification_spawn(
+                        pin.clone(),
+                        "oteryn:creature.rat",
+                        RAT_CELL,
+                    )
+                    .map_err(debug)?;
+                EntityRef {
+                    identity: rat.actor.placement_identity(),
+                    generation: rat.actor.actor_local_generation(),
+                }
+            };
+            {
+                let runtime = owner.runtime.lock().await;
+                assert_eq!(
+                    owner.states.attack.lock().await.set_target(
+                        &runtime,
+                        Some(&room),
+                        actor,
+                        session,
+                        owner.owner_now(),
+                        Some(rat),
+                        1,
+                    ),
+                    AttackIntentDisposition::Ok
+                );
+            }
+            for _ in 0..64 {
+                owner.refresh_attack_weapon(actor, session).await;
+                owner.drain_auto_attacks().await;
+                if owner
+                    .states
+                    .attack
+                    .lock()
+                    .await
+                    .kills()
+                    .has_session(session)
+                {
+                    break;
+                }
+                owner.clock_origin = owner
+                    .clock_origin
+                    .checked_sub(Duration::from_secs(3))
+                    .ok_or("owner clock")?;
+            }
+            assert!(
+                owner
+                    .states
+                    .attack
+                    .lock()
+                    .await
+                    .kills()
+                    .has_session(session)
+            );
+            for _ in 0..8 {
+                if owner.drain_kill_rewards(session).await == DrainOutcome::Drained {
+                    break;
+                }
+            }
+            let killed = ledger(&h).await?;
+            assert_eq!(killed.corpse_mints, 1);
+            let result =
+                use_published_corpse(&owner, admitted, usize::try_from(killed.corpse_entries)?)
+                    .await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            h.cleanup().await?;
+            result
+        }
+    )
+}
+
+async fn use_published_corpse(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: AdmittedSession,
+    entries: usize,
+) -> TestResult {
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        BUNDLE_WORLD_OFFERED_CAPABILITIES,
+        &[
+            CAPABILITY_WORLD_SPATIAL_ENTITIES,
+            CAPABILITY_ITEM_VIEW_MOVE_V1,
+            CAPABILITY_ITEM_USE_V1,
+            CAPABILITY_RUNE_USE_V1,
+        ],
+    )
+    .ok_or("corpse and rune capabilities")?;
+    assert!(
+        admitted
+            .continuity
+            .selected_capabilities
+            .contains(CAPABILITY_RUNE_USE_V1)
+    );
+
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let serving = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS);
+    let drive = async {
+        let mut handle = None;
+        loop {
+            let frame = read(&mut client).await?;
+            let envelope = decode_wire_envelope(&frame)?;
+            match envelope.message_type() {
+                MessageType::SnapshotChunk => {
+                    for domain in decode_snapshot_chunk(envelope.payload())?.1 {
+                        if domain.domain_id == STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY {
+                            let snapshot =
+                                decode_world_spatial_entities_snapshot_with_item_handles(
+                                    domain.payload,
+                                )
+                                .map_err(debug)?;
+                            handle =
+                                snapshot
+                                    .entities
+                                    .iter()
+                                    .find_map(|entry| match entry.detail {
+                                        EntityDetail::Object { item_handle, .. }
+                                        | EntityDetail::ObjectWithAppearance {
+                                            item_handle, ..
+                                        } if entry.kind == EntityKind::Corpse => item_handle,
+                                        _ => None,
+                                    });
+                        }
+                    }
+                }
+                MessageType::SnapshotCommit => break,
+                _ => {}
+            }
+        }
+        let handle = handle.ok_or("published corpse handle")?;
+        let payload = encode_use_item_intent(handle);
+        let command_id = admitted.continuity.next_command_id;
+        assert_use(&mut client, command_id, &payload, UseDisposition::Committed).await?;
+        loop {
+            let frame = read(&mut client).await?;
+            let envelope = decode_wire_envelope(&frame)?;
+            if envelope.message_type() == MessageType::StateDelta {
+                let delta = decode_state_delta(envelope.payload())?;
+                if delta.domain_id == STATE_DOMAIN_OPEN_CONTAINER {
+                    let opened = decode_open_container(delta.payload).map_err(debug)?;
+                    assert_eq!(opened.container_handle, Some(handle));
+                    assert_eq!(opened.entries.len(), entries);
+                    break;
+                }
+            }
+        }
+
+        // Simulate the projection update after the live corpse set loses this corpse.
+        owner
+            .runtime
+            .lock()
+            .await
+            .retain_live_corpse_items(&[])
+            .map_err(debug)?;
+        assert_use(
+            &mut client,
+            command_id + 1,
+            &payload,
+            UseDisposition::StaleState,
+        )
+        .await?;
+        client.shutdown().await?;
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let (end, result) = tokio::time::timeout(
+        Duration::from_secs(30),
+        super::fixture::join_two(serving, drive),
+    )
+    .await?;
+    result?;
+    assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)));
+    Ok(())
+}
+
+async fn assert_use(
+    client: &mut DuplexStream,
+    id: u64,
+    payload: &[u8],
+    expected: UseDisposition,
+) -> TestResult {
+    send(client, id, COMMAND_TYPE_USE_INTENT, payload).await?;
+    loop {
+        let frame = read(client).await?;
+        let envelope = decode_wire_envelope(&frame)?;
+        if envelope.message_type() == MessageType::CommandResult {
+            let reply = decode_command_result(envelope.payload())?;
+            assert_eq!(reply.command_id, id);
+            assert_eq!(reply.status, CommandStatus::Accepted);
+            assert_eq!(decode_use_result(reply.payload).map_err(debug)?, expected);
+            return Ok(());
+        }
+    }
+}

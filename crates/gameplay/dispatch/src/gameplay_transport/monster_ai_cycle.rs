@@ -1068,23 +1068,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                     .iter()
                                     .map(|byte| format!("{byte:02x}"))
                                     .collect::<String>();
-                                // A zero-HP-impact bite does not advance the vitals
-                                // revision and never qualifies as an applied receipt.
-                                let tag = if applied.damage.applied == 0 {
-                                    "C01_BITE_BLOCKED"
-                                } else {
-                                    "C01_BITE"
-                                };
-                                eprintln!(
-                                    "{tag} session={session} vitals={} {source} {} {} {} {} {} {}",
+                                super::operator_event(&format!(
+                                    "event=qualification_c01_bite session={session} vitals={} source={source} generation={} requested={} applied={} after={} defence={} armor={}",
                                     applied.vitals_revision,
                                     actor.actor_local_generation(),
                                     applied.requested,
                                     applied.damage.applied,
                                     applied.damage.health_after,
                                     applied.defence_reduction,
-                                    applied.armor_reduction
-                                );
+                                    applied.armor_reduction,
+                                ));
                             }
                             if applied.damage.applied > 0 {
                                 attack.kills().boss_damage_received(

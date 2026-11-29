@@ -209,55 +209,55 @@ fn server_health_changes(
     new_revision: u64,
 ) -> TestResult<BTreeMap<u64, ServerHealthChange>> {
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes()).replace('-', "");
-    let bite_prefix = format!("C01_BITE session={session} vitals=");
-    let heal_prefix = format!("C01_HEAL session={session} vitals=");
     let file = std::fs::read_to_string(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
     let mut changes = BTreeMap::new();
     for line in file.lines() {
-        let (is_bite, entry) = if let Some(entry) = line.strip_prefix(&bite_prefix) {
-            (true, entry)
-        } else if let Some(entry) = line.strip_prefix(&heal_prefix) {
-            (false, entry)
-        } else {
+        let is_bite = line.contains(" module=gameplay_transport event=qualification_c01_bite ");
+        if !is_bite && !line.contains(" module=gameplay_transport event=qualification_c01_heal ") {
             continue;
+        }
+        let receipt = oteryn_error_codes::parse_line(line)
+            .map_err(|_| "step=armor malformed server vitals receipt")?;
+        let field = |name: &str| {
+            receipt
+                .fields
+                .iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value.as_str())
+                .ok_or_else(|| format!("step=armor server vitals receipt missing {name}"))
         };
-        let (revision, body) = entry
-            .split_once(' ')
-            .ok_or("step=armor malformed server vitals receipt")?;
-        let revision = revision.parse::<u64>()?;
+        if field("session")? != session {
+            continue;
+        }
+        let revision = field("vitals")?.parse::<u64>()?;
         if revision > new_revision {
             continue;
         }
-        let fields: Vec<&str> = body.split_ascii_whitespace().collect();
-        let change = match (is_bite, fields.as_slice()) {
-            (
-                true,
-                [
-                    identity,
-                    generation,
-                    requested,
+        let change = match (is_bite, receipt.fields.len()) {
+            (true, 9) => {
+                let applied = field("applied")?.parse()?;
+                // A blocked bite does not advance vitals or count as an applied receipt.
+                if applied == 0 {
+                    continue;
+                }
+                ServerHealthChange::Bite {
+                    creature: EntityRef {
+                        identity: crate::node::operator_files::hex_bytes::<16>(field("source")?)
+                            .map_err(|_| "step=armor malformed server bite source")?,
+                        generation: field("generation")?.parse()?,
+                    },
+                    requested: field("requested")?.parse()?,
                     applied,
-                    after,
-                    defence,
-                    armor,
-                ],
-            ) => ServerHealthChange::Bite {
-                creature: EntityRef {
-                    identity: crate::node::operator_files::hex_bytes::<16>(identity)
-                        .map_err(|_| "step=armor malformed server bite source")?,
-                    generation: generation.parse()?,
-                },
-                requested: requested.parse()?,
-                applied: applied.parse()?,
-                after: after.parse()?,
-                defence: defence.parse()?,
-                armor: armor.parse()?,
+                    after: field("after")?.parse()?,
+                    defence: field("defence")?.parse()?,
+                    armor: field("armor")?.parse()?,
+                }
+            }
+            (false, 4) => ServerHealthChange::Heal {
+                before: field("before")?.parse()?,
+                after: field("after")?.parse()?,
             },
-            (false, [before, after]) => ServerHealthChange::Heal {
-                before: before.parse()?,
-                after: after.parse()?,
-            },
-            _ => return Err(format!("step=armor unexpected server vitals receipt {line}").into()),
+            _ => return Err("step=armor unexpected server vitals receipt fields".into()),
         };
         if changes.insert(revision, change).is_some() {
             return Err(format!("step=armor duplicate server vitals revision {revision}").into());
