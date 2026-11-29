@@ -6,7 +6,9 @@ use serde::Deserialize;
 use super::super::loader::LoweredQuestState;
 use super::journal_source::{Journal, track};
 use super::source_texts::SourceTexts;
-use super::{QuestLogCatalogue, QuestLogContent, QuestLogKind, QuestLogMission, QuestLogQuest};
+use super::{
+    QuestJournal, QuestLogCatalogue, QuestLogContent, QuestLogKind, QuestLogMission, QuestLogQuest,
+};
 
 const APE_CITY: &str = "oteryn:quest.the_ape_city_quest";
 const APE_CITY_STAGE: &str = "oteryn:quest-progress/chosen/ape-city/stage";
@@ -148,7 +150,7 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
             }
             let binding = track(lowered, &mission.progress);
             let journal = mission.journal.lower(lowered, &texts)?;
-            let (Some(track), Some(journal)) = (binding, journal) else {
+            let (Some(track), Some(mut journal)) = (binding, journal) else {
                 exclusions.push(QuestLogExclusion {
                     quest: key.clone(),
                     mission: Some(mission.key),
@@ -156,10 +158,19 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
                 });
                 continue;
             };
+            let mut start_value = mission.start_value;
+            if track == "oteryn:quest-progress/quest/u8_1/tibia_tales/aritos_task" {
+                // The sealed cave blocks the peace negotiation. Keep the later
+                // journal stages for characters who already reached them.
+                start_value = 2;
+                if let QuestJournal::PerStage(stages) = &mut journal {
+                    stages.remove(&1);
+                }
+            }
             missions.push(QuestLogMission {
                 name: mission.name,
                 track,
-                start_value: mission.start_value,
+                start_value,
                 end_value: mission.end_value,
                 journal,
             });
@@ -182,6 +193,9 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
         entries.retain(|entry| entry.key != journal.key);
         entries.push(journal);
     }
+    if let Some(journal) = make_believe_journal(lowered) {
+        entries.push(journal);
+    }
     super::super::world_change_journals::append_journals(&mut entries)?;
     let catalogue = QuestLogCatalogue::new(lowered.catalogue(), entries)
         .map_err(|e| format!("journal catalogue: {e:?}"))?;
@@ -191,8 +205,48 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
     })
 }
 
+fn make_believe_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
+    use super::JournalText;
+
+    let track = lowered
+        .catalogue()
+        .track("oteryn:quest-progress/make-believe/story")?;
+    // Keep the journal open and show the hold for any saved opening stage.
+    let end_value = track.max.checked_add(1)?;
+    Some(QuestLogQuest {
+        key: track.quest.clone(),
+        title: "Make Believe".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((track.key.clone(), 1)),
+        hide_when_completed: false,
+        missions: vec![QuestLogMission {
+            name: "Passage to Thalassara".into(),
+            track: track.key.clone(),
+            start_value: 1,
+            end_value,
+            journal: QuestJournal::PerStage(
+                [
+                    (
+                        1,
+                        "Ask Wayland about infiltration to hear the Venore storehouse briefing.",
+                    ),
+                    (
+                        2,
+                        "Wayland has briefed you. Passage to Thalassara is currently unavailable.",
+                    ),
+                    (3, "Passage to Thalassara is currently unavailable."),
+                ]
+                .into_iter()
+                .map(|(value, text)| (value, JournalText::Text(text.into())))
+                .collect(),
+            ),
+        }],
+    })
+}
+
 fn blind_the_enemy_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
-    use super::{JournalText, QuestJournal};
+    use super::JournalText;
     let key = "oteryn:quest.to_blind_the_enemy_quest";
     let mission = "oteryn:quest-progress/to-blind-the-enemy/mission";
     lowered.catalogue().track(mission)?;

@@ -445,7 +445,7 @@ fn route_occupant_rejects_empty_tile_and_unexpected_motion() -> TestResult {
 #[test]
 fn migrated_c17c_keeps_shared_assertions() {
     let row = include_str!("../client_row_c17c.rs");
-    assert_eq!(row.matches("harness_support::asserted_logout(").count(), 3);
+    assert_eq!(row.matches("harness_support::asserted_logout(").count(), 4);
     assert!(row.contains("harness_support::CapacityAssertions::new("));
     assert!(row.contains("harness_support::replay_production_path("));
 }

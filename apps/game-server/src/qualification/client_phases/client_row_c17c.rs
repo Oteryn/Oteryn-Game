@@ -189,7 +189,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     request_fixture_control(
         uuid_text(seed_session.as_bytes()),
         "--profile",
-        "f5-c17c".into(),
+        "f5-c17c".to_owned(),
     )
     .await?;
     evidence(&format!(
@@ -225,7 +225,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         VitalsAudit::Cast(&cast),
     )
     .await?;
-    let remaining_us = assert_committed_cast(&scope, &cast).await?;
     let (expiry, expiry_frames, expiry_commands) =
         native_session::capture_gameplay_exchange(async {
             let mut fresh = connect_character(&scope, 0x31, 0).await?;
@@ -233,6 +232,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             if session == cast.session || session == *seed_session.as_bytes() {
                 return Err("C17c active relog reused an original session".into());
             }
+            let remaining_us = assert_committed_cast(&scope, &cast).await?;
             if committed_inventory(&scope).await? != custody {
                 return Err("C17c active relog changed durable inventory custody".into());
             }
