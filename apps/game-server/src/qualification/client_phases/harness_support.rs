@@ -39,6 +39,14 @@ pub(super) async fn asserted_logout(
     client: &mut DevClientSession,
     url: &str,
 ) -> TestResult<MechanicLogoutReport> {
+    asserted_logout_with(client, url, async |_| Ok(())).await
+}
+
+pub(super) async fn asserted_logout_with(
+    client: &mut DevClientSession,
+    url: &str,
+    verify_commit: impl AsyncFnOnce(LogoutOutcome) -> TestResult,
+) -> TestResult<MechanicLogoutReport> {
     use sqlx::Connection;
     let mut database = sqlx::PgConnection::connect(url).await?;
     let session = client.join_snapshot().game_session_id;
@@ -62,6 +70,7 @@ pub(super) async fn asserted_logout(
         if !released {
             return Err(format!("release absent at Accepted logout: session={session:?} {outcome:?}").into());
         }
+        verify_commit(outcome).await?;
         client.session_mut().drain_through_logout(outcome).await?;
         super::evidence(&format!("ASSERTED_LOGOUT session={session:?} command_id={} server_sequence={} tls=close_notify release=observed", outcome.command_id, outcome.result_server_sequence));
         if let Some(path) = std::env::var_os("NODE_BOOT_ASSERTED_LOGOUT_LOG").filter(|path| !path.is_empty()) {
@@ -181,6 +190,25 @@ async fn retry_busy_observed(
             .checked_add(1)
             .ok_or("busy retry command ID exhausted")?;
     }
+}
+
+/// Assert one step of a precomputed route. A displaced or refused step ends the row.
+pub(super) async fn route_step(
+    client: &mut DevClientSession,
+    world: &super::BundleWorld,
+    direction: super::StepDirection,
+) -> TestResult<()> {
+    let before = super::tile(client.world_spatial().actor_position)?;
+    let expected = super::destination(world, before, direction)
+        .ok_or("planned route step has no landing")?;
+    let outcome = client.step(direction).await?;
+    let actual = super::tile(client.world_spatial().actor_position)?;
+    if outcome.disposition != super::StepDisposition::Moved || actual != expected {
+        return Err(format!(
+            "route step direction={direction:?} from={before:?} expected={expected:?} actual={actual:?} outcome={outcome:?}"
+        ).into());
+    }
+    Ok(())
 }
 
 /// A stationary Blocked step can detour only around an identified live occupant.

@@ -3,6 +3,7 @@
 //! `crates/client-ui/src/features/0072-task-board`.
 use super::*;
 use oteryn_dev_client::DevClientSession;
+use oteryn_dev_client::native_session::SessionEvent;
 use oteryn_dev_client::client_runtime::raw_feature::GatedCommandResult;
 use oteryn_dev_client::client_runtime::task_board;
 use task_board::task_board::full::{
@@ -24,9 +25,9 @@ async fn send(
     selection: u16,
     name: &str,
 ) -> TestResult<(Reply, GatedCommandResult)> {
-    let (reply, result) = send_live(client, action, selection).await?;
+    let (reply, result, frame) = send_live(client, action, selection).await?;
     let session = client.join_snapshot().game_session_id;
-    capture(name, &frame_envelope(session.as_bytes(), &result)?)?;
+    capture(name, &frame_envelope(session.as_bytes(), &frame)?)?;
     Ok((reply, result))
 }
 
@@ -34,16 +35,16 @@ async fn send_live(
     client: &mut DevClientSession,
     action: u8,
     selection: u16,
-) -> TestResult<(Reply, GatedCommandResult)> {
+) -> TestResult<(Reply, GatedCommandResult, Vec<u8>)> {
     let payload = encode_request(&Request {
         action,
         selection,
         race: String::new(),
     })
     .map_err(|error| format!("request encoder: {error:?}"))?;
-    let result = client
+    let (result, frame) = client
         .session_mut()
-        .gated_command(
+        .gated_command_with_frame(
             task_board::task_board::CAPABILITY_TASK_BOARD_V1,
             task_board::task_board::COMMAND_TYPE_TASK_BOARD,
             &payload,
@@ -54,16 +55,19 @@ async fn send_live(
     }
     let reply =
         decode_reply(&result.payload).map_err(|error| format!("reply decode: {error:?}"))?;
-    Ok((reply, result))
+    if reply.refusal != 0 {
+        evidence(&format!(
+            "P04_REFUSAL action={action} selection={selection} command_id={} server_sequence={} refusal={}",
+            result.command_id, result.server_sequence, reply.refusal,
+        ));
+    }
+    Ok((reply, result, frame))
 }
 
-fn frame_envelope(session: &[u8; 16], result: &GatedCommandResult) -> serde_json::Result<Vec<u8>> {
+fn frame_envelope(session: &[u8; 16], frame: &[u8]) -> serde_json::Result<Vec<u8>> {
     serde_json::to_vec(&serde_json::json!({
-        "command_id": result.command_id,
         "game_session_id": uuid_text(session),
-        "payload": result.payload,
-        "server_sequence": result.server_sequence,
-        "status": result.status as u32,
+        "wire": frame,
     }))
 }
 
@@ -97,6 +101,7 @@ async fn global_period(
         ("2026-07-20 08:00:00+00", 20654),
     ] {
         use sqlx::Connection as _;
+        evidence(&format!("FIXTURE row=P04.client isolated_calendar_instant={instant}"));
         // Private historical inputs for the period function. The live World
         // assertion above reads the epoch published by node boot.
         let mut tx = database.begin().await?;
@@ -313,7 +318,6 @@ async fn logout_released(
     client: &mut DevClientSession,
     database: &mut sqlx::PgConnection,
 ) -> TestResult {
-    use oteryn_protocol_oteryn::logout::LogoutResult;
     let session = client.join_snapshot().game_session_id;
     let mut receipt_key = b"claim-lifecycle-v1".to_vec();
     receipt_key.extend_from_slice(session.as_bytes());
@@ -322,19 +326,20 @@ async fn logout_released(
     if before != ACTIVE {
         return Err(format!("P04 logout did not start with an active lease: {before:?}").into());
     }
-    let ack = client.session_mut().logout().await?;
-    if ack.result != Some(LogoutResult::Accepted) {
-        return Err(format!("P04 first logout was refused: {ack:?}").into());
-    }
-    let log = std::fs::read_to_string(required("NODE_BOOT_LOGOUT_ACK_LOG")?)?;
-    let acknowledged_at = logout_ack_write_time(
-        &log,
-        &uuid_text(session.as_bytes()),
-        ack.command_id,
-        ack.result_server_sequence,
-    )?;
-    let after = release_snapshot(database, session.as_bytes(), &receipt_key).await?;
-    verify_release(after, acknowledged_at)
+    let url = required("NODE_BOOT_DATABASE_URL")?;
+    super::harness_support::asserted_logout_with(client, &url, async |ack| {
+        let log = std::fs::read_to_string(required("NODE_BOOT_LOGOUT_ACK_LOG")?)?;
+        let acknowledged_at = logout_ack_write_time(
+            &log,
+            &uuid_text(session.as_bytes()),
+            ack.command_id,
+            ack.result_server_sequence,
+        )?;
+        let after = release_snapshot(database, session.as_bytes(), &receipt_key).await?;
+        verify_release(after, acknowledged_at)
+    })
+    .await?;
+    Ok(())
 }
 
 fn logout_ack_write_time(
@@ -437,7 +442,7 @@ impl MasterCatalogue {
 
 type DeliveryPool = std::collections::BTreeMap<u32, (u32, u32)>;
 
-fn delivery_oracle() -> TestResult<DeliveryPool> {
+pub(super) fn delivery_oracle() -> TestResult<DeliveryPool> {
     include_str!("p04_master_delivery_oracle.txt")
         .lines()
         .filter(|line| !line.starts_with('#'))
@@ -594,6 +599,18 @@ async fn capture_master_assignments(
     )
 }
 
+pub(super) async fn durable_board(
+    database: &mut sqlx::PgConnection,
+    character: &[u8; 16],
+) -> TestResult<Option<serde_json::Value>> {
+    Ok(sqlx::query_scalar(
+        "SELECT body FROM game_character_task_boards WHERE character_id=$1::uuid",
+    )
+    .bind(uuid_text(character))
+    .fetch_optional(database)
+    .await?)
+}
+
 async fn durable_experience(
     database: &mut sqlx::PgConnection,
     character: &[u8; 16],
@@ -681,6 +698,24 @@ async fn stash_quantity(
     .await?)
 }
 
+type StashCustody = Vec<(String, String, i64, String)>;
+
+async fn durable_stash(
+    database: &mut sqlx::PgConnection,
+    scope: &SeamClients<'_>,
+) -> TestResult<StashCustody> {
+    Ok(sqlx::query_as(
+        "SELECT definition_key, definition_revision, quantity, last_entry_id::text
+           FROM game_character_stash_balances
+          WHERE character_id=$1::uuid AND world_id=$2::uuid
+          ORDER BY definition_key, definition_revision",
+    )
+    .bind(uuid_text(&scope.characters[0]))
+    .bind(uuid_text(&scope.world))
+    .fetch_all(database)
+    .await?)
+}
+
 async fn stash_command(
     client: &mut DevClientSession,
     action: oteryn_protocol_oteryn::stash::StashAction,
@@ -737,22 +772,13 @@ async fn observe_positive_delivery(
         .ok_or("P04 no route to an authored Stash locker")?;
     evidence(&format!("P04_STASH_ROUTE steps={}", path.len()));
     for direction in path {
-        let before = client.world_spatial().actor_position;
-        let expected = destination(world, tile(before)?, direction)
-            .ok_or("P04 planned Stash step has no landing")?;
-        // Pace the fixture walk before sending; each step gets one request.
+        // Pace each step before sending its single asserted request.
         client.service_liveness(Duration::from_secs(1)).await?;
-        let outcome = client.step(direction).await?;
-        let actual = tile(client.world_spatial().actor_position)?;
-        if outcome.disposition != StepDisposition::Moved || actual != expected {
-            return Err(format!(
-                "P04 Stash step direction={direction:?} from={before:?} expected={expected:?} actual={actual:?} outcome={outcome:?} server_sequence={}",
-                client.last_server_sequence(),
-            ).into());
-        }
+        super::harness_support::route_step(&mut client, world, direction).await?;
         verdict::Harness::global().progress("p04-stash-step");
     }
 
+    evidence(&format!("FIXTURE row=P04.client item={item} quantity=1 phase=carried"));
     let session = client.join_snapshot().game_session_id;
     request_fixture_control_at(
         "NODE_BOOT_CONTROL_SOCKET",
@@ -796,6 +822,7 @@ async fn observe_positive_delivery(
         return Err(format!("P04 Stash stow did not durably move one item {item}: {reply:?}").into());
     }
     verify_durable_carried(&carried, &durable_carried(database, character).await?)?;
+    evidence(&format!("FIXTURE row=P04.client item={item} quantity=1 phase=second_stow"));
     // This is a new admission relative to the original mint.
     request_fixture_control_at("NODE_BOOT_CONTROL_SOCKET", uuid_text(stow_session.as_bytes()),
         "--profile", format!("item-{item}-1")).await?;
@@ -829,6 +856,7 @@ async fn observe_positive_delivery(
     verify_delivery_availability(board, &after, item, 2)?;
     let maximum = *delivery_oracle()?.get(&item).map(|(_, maximum)| maximum)
         .ok_or("P04 mixed delivery item has no authored maximum")?;
+    evidence(&format!("FIXTURE row=P04.client item={item} quantity={maximum} phase=mixed"));
     request_fixture_control_at("NODE_BOOT_CONTROL_SOCKET", uuid_text(fresh_session.as_bytes()),
         "--profile", format!("p04-max-item-{item_ref}")).await?;
     let mixed_carried = durable_carried(database, character).await?;
@@ -837,13 +865,43 @@ async fn observe_positive_delivery(
     {
         return Err("P04 mixed delivery custody does not match its fixture".into());
     }
+    let mixed_stash = durable_stash(database, scope).await?;
+    let mixed_experience = durable_experience(database, character).await?;
+    let mixed_durable_board = durable_board(database, character).await?;
+    // Earlier events belong to the fixture and the preceding availability query.
+    fresh.take_events();
     let (mixed_board, mixed_frame) = send(&mut fresh, 4, 0, "p04-master-mixed.json").await?;
     verify_delivery_availability(board, &mixed_board, item, maximum + 2)?;
     logout_released(&mut fresh, database).await?;
     verify_durable_carried(&mixed_carried, &durable_carried(database, character).await?)?;
-    if stash_quantity(database, scope, item).await? != 2 {
-        return Err("P04 mixed Query changed durable Stash custody".into());
+    if durable_stash(database, scope).await? != mixed_stash
+        || durable_board(database, character).await? != mixed_durable_board
+    {
+        return Err("P04 mixed Query changed durable Stash custody or Task Board".into());
     }
+    verify_experience(mixed_experience, durable_experience(database, character).await?)?;
+    for event in fresh.take_events() {
+        if matches!(event, SessionEvent::Inventory(_) | SessionEvent::OpenContainer(_)
+            | SessionEvent::ContainerViews(_) | SessionEvent::AchievementEarned(_))
+        {
+            return Err(format!("P04 mixed Query published a collateral change: {event:?}").into());
+        }
+    }
+    drop(fresh);
+    let mut relog = connect_character_once(scope, 0x27, 0).await?;
+    if relog.join_snapshot().game_session_id == fresh_session {
+        return Err("P04 mixed custody readmission reused the query session".into());
+    }
+    let (persisted, _, _) = send_live(&mut relog, 4, 0).await?;
+    verify_delivery_availability(board, &persisted, item, maximum + 2)?;
+    verify_durable_carried(&mixed_carried, &durable_carried(database, character).await?)?;
+    if durable_stash(database, scope).await? != mixed_stash
+        || durable_board(database, character).await? != mixed_durable_board
+    {
+        return Err("P04 mixed Stash custody or Task Board changed after readmission".into());
+    }
+    verify_experience(mixed_experience, durable_experience(database, character).await?)?;
+    logout_released(&mut relog, database).await?;
     evidence(&format!("P04_DELIVERY_MIXED item={item} carried={maximum} stash=2 current={}", maximum + 2));
     evidence(&format!("P04_DELIVERY_AVAILABILITY item={item} stash=2 carried=0 after_relog=2"));
     Ok(format!("{},{},{},{item};carried={},{},{};mixed={},{},{},{maximum}", uuid_text(fresh_session.as_bytes()), frame.command_id, frame.server_sequence, uuid_text(stow_session.as_bytes()), carried_frame.command_id, carried_frame.server_sequence, uuid_text(fresh_session.as_bytes()), mixed_frame.command_id, mixed_frame.server_sequence))
@@ -876,6 +934,7 @@ async fn verify_boundary(
     let clients = identity.clients(scope);
     let mut setup = connect_character_once(&clients, 0x26, 0).await?;
     let setup_session = setup.join_snapshot().game_session_id;
+    evidence(&format!("FIXTURE row=P04.client level={} profile={}", case.level, case.profile));
     request_fixture_control_at(
         "NODE_BOOT_CONTROL_SOCKET",
         uuid_text(setup_session.as_bytes()),
@@ -934,6 +993,7 @@ async fn verify_boundary(
     }
     let (start, frame) = send(&mut client, 5, 3, case.files[1]).await?;
     verify_start(&initial, &start, case.level)?;
+    let committed_board = durable_board(database, character).await?;
     if let Some(catalogue) = &catalogue {
         catalogue.verify(&start.weekly, &available)?;
         capture_master_assignments(
@@ -986,6 +1046,9 @@ async fn verify_boundary(
         experience_before,
         durable_experience(database, character).await?,
     )?;
+    if durable_board(database, character).await? != committed_board {
+        return Err("P04 board fields changed during refusal, logout or readmission".into());
+    }
     let availability = if let Some(catalogue) = catalogue {
         let (refused, relog_lock) = send(&mut fresh, 5, 2, "p04-master-relog-locked.json").await?;
         verify_locked_difficulty(&after, &refused)?;
@@ -1274,25 +1337,16 @@ mod tests {
     }
 
     #[test]
-    fn p04_writer_preserves_the_five_original_frame_fields() -> TestResult {
+    fn p04_writer_preserves_original_wire_bytes() -> TestResult {
         let session = v7(4, 2);
-        let raw = GatedCommandResult {
-            command_id: 11,
-            status: CommandStatus::Rejected,
-            server_sequence: 31,
-            payload: vec![0, 255, 2],
-        };
+        let raw = oteryn_protocol_oteryn::encode_command_result(
+            1, 31, 11, CommandStatus::Rejected, &[0, 255, 2],
+        )?;
         let envelope: serde_json::Value = serde_json::from_slice(&frame_envelope(&session, &raw)?)?;
-        assert_eq!(
-            envelope,
-            serde_json::json!({
-                "command_id": 11,
-                "game_session_id": uuid_text(&session),
-                "payload": [0, 255, 2],
-                "server_sequence": 31,
-                "status": 2,
-            })
-        );
+        assert_eq!(envelope, serde_json::json!({
+            "game_session_id": uuid_text(&session),
+            "wire": raw,
+        }));
         Ok(())
     }
 

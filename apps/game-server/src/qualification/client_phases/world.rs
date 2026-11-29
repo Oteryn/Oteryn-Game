@@ -1214,7 +1214,7 @@ pub(super) async fn journeys(
     const P04_CLIENT_ROW_INDEX: usize = 159;
     let (result, logout, attempts, busy_timed_out) =
         if groups.runs("rows") && e2e_row_selected(P04_CLIENT_ROW_INDEX) {
-            logout_once(&mut client).await?
+            harness_support::asserted_logout(&mut client, clients.url).await?
         } else {
             fixture_logout_retrying_busy(&mut client).await?
         };

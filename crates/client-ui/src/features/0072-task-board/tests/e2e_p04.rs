@@ -254,28 +254,32 @@ fn parse_live_result(
     command_id: u64,
     server_sequence: u64,
 ) -> Result<GatedCommandResult, Error> {
-    let envelope: serde_json::Value = serde_json::from_slice(bytes)?;
-    if envelope.as_object().is_none_or(|object| object.len() != 5)
-        || envelope["game_session_id"].as_str() != Some(session)
-        || command_id == 0
-        || envelope["command_id"].as_u64() != Some(command_id)
-        || server_sequence == 0
-        || envelope["server_sequence"].as_u64() != Some(server_sequence)
+    use oteryn_protocol_oteryn::{Direction, MessageType, decode_command_result, decode_wire_envelope};
+
+    let capture: serde_json::Value = serde_json::from_slice(bytes)?;
+    if capture.as_object().is_none_or(|object| object.len() != 2)
+        || capture["game_session_id"].as_str() != Some(session)
     {
-        return Err("P04 frame did not match the live session, command and sequence".into());
+        return Err("P04 capture did not match the live session".into());
     }
-    let status = match envelope["status"].as_u64() {
-        Some(1) => CommandStatus::Accepted,
-        Some(2) => CommandStatus::Rejected,
-        Some(3) => CommandStatus::DuplicateReplay,
-        Some(4) => CommandStatus::DuplicateOutcomeExpired,
-        _ => return Err("P04 frame has unknown command status".into()),
-    };
+    let wire: Vec<u8> = serde_json::from_value(capture["wire"].clone())?;
+    let envelope = decode_wire_envelope(&wire)?;
+    envelope.validate(Direction::ServerToClient, true)?;
+    if envelope.message_type() != MessageType::CommandResult
+        || server_sequence == 0
+        || envelope.server_sequence() != server_sequence
+    {
+        return Err("P04 frame did not match the live result sequence".into());
+    }
+    let result = decode_command_result(envelope.payload())?;
+    if command_id == 0 || result.command_id != command_id {
+        return Err("P04 result did not match the live command".into());
+    }
     Ok(GatedCommandResult {
         command_id,
-        status,
+        status: result.status,
         server_sequence,
-        payload: serde_json::from_value(envelope["payload"].clone())?,
+        payload: result.payload.to_vec(),
     })
 }
 
@@ -584,14 +588,11 @@ fn verify_master_replay(master: MasterCapture, baseline: &Reply) -> Result<(), E
         .mixed_carried
         .checked_add(2)
         .ok_or("P04 mixed count overflow")?;
-    let mut readmission = TaskBoardPanel {
-        selected: true,
-        ..TaskBoardPanel::default()
-    };
-    for (reply, count, new_session) in [
-        (&master.carried, 1, false),
-        (&master.availability, 2, true),
-        (&master.mixed, mixed_count, false),
+    let mut readmission = TaskBoardPanel::default();
+    for (reply, count, previous_count) in [
+        (&master.carried, 1, None),
+        (&master.availability, 2, None),
+        (&master.mixed, mixed_count, Some(2)),
     ] {
         let mut available = assignments.clone();
         available
@@ -608,7 +609,12 @@ fn verify_master_replay(master: MasterCapture, baseline: &Reply) -> Result<(), E
             .find(|task| task.item == master.available_item)
             .ok_or("P04 active delivery assignment absent")?
             .current = count;
-        if new_session {
+        if let Some(previous_count) = previous_count {
+            let mut prior = available.clone();
+            prior.1.iter_mut().find(|task| task.0 == master.available_item)
+                .ok_or("mixed refresh requires a populated delivery")?.2 = previous_count;
+            verify_rendered_assignments(&panel_text(&readmission), &prior)?;
+        } else {
             readmission = TaskBoardPanel {
                 selected: true,
                 ..TaskBoardPanel::default()
@@ -621,7 +627,9 @@ fn verify_master_replay(master: MasterCapture, baseline: &Reply) -> Result<(), E
             decode_request(&request.payload).map_err(|error| format!("{error:?}"))?,
             task_board::full::Request::query()
         );
+        assert!(readmission.pending, "availability refresh must await its live result");
         apply_full_result(&mut readmission, reply);
+        assert!(!readmission.pending, "availability result must settle the refresh");
         verify_master_panel(&readmission, &available)?;
         assert_eq!(readmission.weekly.as_ref(), Some(&expected));
         assert!(readmission.feedback.is_none());
@@ -976,12 +984,12 @@ fn p04_shop_oracle_rejects_omitted_or_reordered_rendered_offers() -> Result<(), 
 #[test]
 fn p04_envelope_parser_requires_exact_binding_and_shape() -> Result<(), Error> {
     let session = "01890f4c-3b2a-7c01-8d11-9a321b7c0004";
+    let wire = oteryn_protocol_oteryn::encode_command_result(
+        1, 12, 7, CommandStatus::Rejected, &[0, 255],
+    )?;
     let mut envelope = serde_json::json!({
-        "command_id": 7,
         "game_session_id": session,
-        "payload": [0, 255],
-        "server_sequence": 12,
-        "status": 2,
+        "wire": wire,
     });
     let bytes = serde_json::to_vec(&envelope)?;
     let parsed = parse_live_result(&bytes, session, 7, 12)?;

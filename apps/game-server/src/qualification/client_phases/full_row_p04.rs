@@ -240,11 +240,10 @@ async fn run(
     let inventory_before = u32::from(task.current);
     let (key, _) = item_index.definition_at(reference).ok_or("P04 definition absent")?;
     let legacy_id: u16 = key.strip_prefix("oteryn:item.tibia.i").ok_or("P04 legacy ID absent")?.parse()?;
-    let maximum = *oteryn_gameplay_quests::quest::task_board::full::DELIVERY_ITEMS
-        .iter()
-        .find(|item| item.item_id == legacy_id)
-        .ok_or("P04 authored range absent")?
-        .quantity.end();
+    let (_, maximum) = client_row_p04::delivery_oracle()?
+        .get(&u32::from(legacy_id))
+        .copied()
+        .ok_or("P04 Global delivery range absent")?;
     client = fund_delivery(clients, client, reference).await?;
     let inventory_funded = inventory_before + maximum;
     let containers = delivery_inventory(&client)?
@@ -379,7 +378,18 @@ async fn run(
         ("next-week-start", &next_week),
     );
     let reset = query(&mut client).await?;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let committed = client_row_p04::durable_board(&mut database, &clients.characters[0])
+        .await?.ok_or("P04 full board was never committed")?;
     let prior_session = client.join_snapshot().game_session_id;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(70);
+    verdict::Harness::global().bounded_wait(deadline, "P04 combat lock expiry");
+    while client.session_mut().combat_state().is_some_and(|state| state.in_fight) {
+        if tokio::time::Instant::now() >= deadline {
+            return Err("P04 combat lock did not expire before logout".into());
+        }
+        client.service_liveness(Duration::from_millis(100)).await?;
+    }
     logout_once(&mut client).await?;
     drop(client);
     let mut fresh = connect_character(clients, 0x9b, 0).await?;
@@ -387,7 +397,8 @@ async fn run(
         return Err("Task Board relog reused its original session".into());
     }
     let persisted = query(&mut fresh).await?;
-    journey.check(8, persisted == reset, (&reset, &persisted));
+    let durable = client_row_p04::durable_board(&mut database, &clients.characters[0]).await?;
+    journey.check(8, persisted == reset && durable.as_ref() == Some(&committed), (&reset, &persisted));
     logout_once(&mut fresh).await?;
     Ok(())
 }
@@ -551,10 +562,8 @@ async fn fund_delivery(
 }
 
 async fn logout_once(client: &mut oteryn_dev_client::DevClientSession) -> TestResult {
-    let result = client.session_mut().logout().await?.result;
-    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("Task Board logout refused: {result:?}").into());
-    }
+    let url = required("NODE_BOOT_DATABASE_URL")?;
+    super::harness_support::asserted_logout(client, &url).await?;
     Ok(())
 }
 
