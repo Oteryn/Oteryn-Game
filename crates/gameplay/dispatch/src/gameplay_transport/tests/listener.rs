@@ -166,6 +166,104 @@ async fn settle(ms: u64) {
 }
 
 #[test]
+fn idle_logout_sends_tls_close_notify_through_listener() -> Result<(), Box<dyn Error>> {
+    use super::connection::LogoutReply;
+    use oteryn_protocol_oteryn::logout::LogoutResult;
+
+    struct IdleLogoutAuthority;
+
+    impl FreshAdmissionAuthority for IdleLogoutAuthority {
+        async fn admit(
+            &self,
+            attempt: FreshAdmissionAttempt<'_>,
+        ) -> Result<AdmittedSession, AdmissionRefusal> {
+            let mut admitted = GatedAuthority::new(true).admit(attempt).await?;
+            admitted.runtime_actor = Some(ExactActorRef::transport_fixture(
+                admitted.world_id,
+                admitted.channel_id,
+            ));
+            admitted.first_entry = FirstEntryOutcome::Positioned;
+            Ok(admitted)
+        }
+
+        async fn observe(&self, _: ExactActorRef) -> Option<WorldSpatialObservation> {
+            Some(WorldSpatialObservation {
+                content_generation: [0x5c; 32],
+                actor_position: ActorPosition { x: 0, y: 0, floor: 0 },
+            })
+        }
+
+        fn gameplay_idle_policy(&self) -> GameplayIdlePolicy {
+            GameplayIdlePolicy {
+                warning_after_ms: 1,
+                removal_after_ms: 2,
+            }
+        }
+
+        async fn logout(&self, _: AdmittedSession) -> LogoutReply {
+            LogoutReply::Result(LogoutResult::Accepted)
+        }
+    }
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            let result = (|| -> Result<(), Box<dyn Error>> {
+                runtime()?.block_on(async {
+                    let material = material()?;
+                    let listener = TcpListener::bind("127.0.0.1:0").await?;
+                    let limits = ListenerLimits::new(1, 1, Duration::from_secs(5)).ok_or("limits")?;
+                    let ends = Ends::default();
+                    let shutdown = CancellationToken::new();
+                    let serve = serve_listener(
+                        &listener,
+                        &material.server,
+                        limits,
+                        &IdleLogoutAuthority,
+                        &SecureIdentifiers,
+                        &ends,
+                        &shutdown,
+                    );
+                    let client = async {
+                        let mut stream = material
+                            .client
+                            .connect(
+                                ServerName::try_from("localhost")?,
+                                TcpStream::connect(listener.local_addr()?).await?,
+                            )
+                            .await?;
+                        stream.write_all(&bootstrap_frame()).await?;
+                        while decode_wire_envelope(&tcp_tls::read_frame(&mut stream).await?)?
+                            .message_type()
+                            != MessageType::SnapshotCommit
+                        {}
+                        // The TLS reader reports a bare TCP EOF as UnexpectedEof.
+                        Ok::<_, Box<dyn Error>>(stream.read_to_end(&mut Vec::new()).await)
+                    };
+                    let check = async {
+                        let eof = client.await;
+                        shutdown.cancel();
+                        eof
+                    };
+                    let ((), eof) =
+                        tokio::time::timeout(Duration::from_secs(15), join(serve, check)).await?;
+                    let eof = eof?;
+                    assert!(matches!(
+                        ends.snapshot().as_slice(),
+                        [ConnectionEnd::AdmittedThenLoggedOut(_)]
+                    ));
+                    assert!(eof.is_ok(), "expected TLS close_notify, got {eof:?}");
+                    Ok(())
+                })
+            })();
+            result.map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "idle logout listener test panicked")?
+        .map_err(Into::into)
+}
+
+#[test]
 fn resource_limits_reject_values_above_registered_maxima() {
     let deadline = Duration::from_secs(1);
     assert!(ListenerLimits::new(MAX_CONNECTIONS, MAX_HANDSHAKE_UNITS, deadline).is_some());
