@@ -1,5 +1,6 @@
 //! Shared dialogue executor for existing QuestState transitions only.
 //! Selection does not grant inventory, appearance, currency, or reward authority.
+use oteryn_gameplay_quests::quest::QuestRefusal;
 use super::super::{ComposedFreshAdmission, connection::UseCommand};
 use super::*;
 use crate::domain::CharacterId;
@@ -531,9 +532,18 @@ pub(super) async fn apply(
         Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(
             _,
         )) => unknown(),
-        _ => {
+        other => {
             finish(admission, command.game_session_id, false);
-            if step.failure_reply.is_empty() {
+            let mut failure_reply = step.failure_reply;
+            if failure_reply.is_empty()
+                && matches!(
+                    other,
+                    Ok(QuestTransitionOutcome::Refused(QuestRefusal::SourceOfferingMissing))
+                )
+            {
+                failure_reply.push("You don't have the required items.".into());
+            }
+            if failure_reply.is_empty() {
                 return rejected();
             }
             let rendered = reply(
@@ -541,7 +551,7 @@ pub(super) async fn apply(
                 command.game_session_id,
                 &step.context,
                 &intent,
-                step.failure_reply,
+                failure_reply,
             );
             let runtime = admission.runtime.lock().await;
             let mut outcome = publish_committed_reply(
