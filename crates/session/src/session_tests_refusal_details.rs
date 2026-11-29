@@ -123,3 +123,32 @@ fn admission_bounds_backpressured_bootstrap() -> Result<(), BoxError> {
         Ok(())
     }))?.join().map_err(|_| "bootstrap deadline test panicked")??
 }
+
+#[test]
+fn item_move_rejects_moved_with_refusal_detail() -> Result<(), BoxError> {
+    std::thread::Builder::new().stack_size(64 << 20).spawn(|| block_on(async {
+        let selected: &[u32] = &[4, 6, 12, 14, 66];
+        let (client, mut server) = tokio::io::duplex(65536);
+        let peer = tokio::spawn(async move {
+            join_peer_with(&mut server, CLIENT_SUPPORTED_CAPABILITIES, selected, &[], item_snapshot(vec![])?, &[(9, 1, 1, item_view::encode_character_inventory_with_equip_drop(&CharacterInventory::default(), true).map_err(|e| format!("{e:?}"))?), (14, 1, 1, vec![])]).await?;
+            let bytes = read_frame(&mut server).await?;
+            let envelope = decode_wire_envelope(&bytes)?;
+            let command = envelope.client_command(1)?;
+            let mut payload = item_view::encode_item_move_result(ItemMoveOutcome::Moved)
+                .map_err(|error| format!("{error:?}"))?;
+            refusal_detail::append_refusal_detail(&mut payload, selected, Some(refusal_detail::RefusalDetail::NotEnoughRoom));
+            write_frame(&mut server, &encode_command_result(1, 41, command.command_id, CommandStatus::Accepted, &payload)?).await?;
+            Ok::<(), BoxError>(())
+        });
+        let mut admission = item_admission()?;
+        admission.supported_capabilities = CLIENT_SUPPORTED_CAPABILITIES;
+        let mut session = Session::admit(client, admission).await?;
+        let result = session.move_item(&item_view::ItemMoveIntent {
+            source: std::num::NonZeroU64::MIN,
+            destination: item_view::ItemMoveDestination::MainBackpack,
+        }).await;
+        peer.await??;
+        assert!(matches!(result, Err(SessionError::ItemView(item_view::ItemViewWireError::Malformed))));
+        Ok::<(), BoxError>(())
+    }))?.join().map_err(|_| "item move receipt test panicked")??
+}

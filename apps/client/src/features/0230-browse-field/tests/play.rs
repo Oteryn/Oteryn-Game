@@ -343,6 +343,9 @@ fn replay_captured_browse() -> Result<(), Box<dyn std::error::Error>> {
     };
     tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(
         replay_production_path(server_wire, sent, admission, async |session| {
+            let drop_tile = session.world_spatial().actor_position;
+            assert_eq!((position.x, position.y, position.floor), (drop_tile.x, drop_tile.y, drop_tile.floor));
+
             for cmd in &commands[..open] {
                 if cmd.command_type == browse_field::COMMAND_TYPE_BROWSE_FIELD_INTENT {
                     session.gated_command(230, cmd.command_type, cmd.payload).await?;

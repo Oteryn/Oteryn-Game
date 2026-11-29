@@ -95,7 +95,7 @@ pub(in crate::bevy_shell::game_ui::inventory) fn drag_rendered_slots(
     app.update();
     let start = pointer_layout::center(app, source)?;
     let end = pointer_layout::center(app, target)?;
-    pointer_layout::hit(app, start, source)?;
+    let source_hit = pointer_layout::hit(app, start, source)?;
     assert!(
         pointer_layout::hit(app, start, target).is_err(),
         "source point must not satisfy the backpack hit check"
@@ -109,7 +109,7 @@ pub(in crate::bevy_shell::game_ui::inventory) fn drag_rendered_slots(
         size,
     };
     app.world_mut().trigger(PointerPress {
-        entity: source,
+        entity: source_hit,
         pointer: pointer(window, start, 1.),
         button: PointerButton::Primary,
         hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
@@ -117,7 +117,7 @@ pub(in crate::bevy_shell::game_ui::inventory) fn drag_rendered_slots(
     });
     route(app, viewport, start, button(ButtonState::Pressed))?;
     app.world_mut().trigger(PointerDragStart {
-        entity: source,
+        entity: source_hit,
         pointer: pointer(window, start, 1.),
         button: PointerButton::Primary,
         hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
@@ -126,10 +126,10 @@ pub(in crate::bevy_shell::game_ui::inventory) fn drag_rendered_slots(
         return Err("rendered source press did not arm drag".into());
     }
     route(app, viewport, end, motion(end)?)?;
-    pointer_layout::hit(app, end, target)?;
+    let target_hit = pointer_layout::hit(app, end, target)?;
     app.world_mut().trigger(PointerDragDrop {
-        entity: target,
-        dropped: source,
+        entity: target_hit,
+        dropped: source_hit,
         pointer: pointer(window, end, 1.),
         button: PointerButton::Primary,
         hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),

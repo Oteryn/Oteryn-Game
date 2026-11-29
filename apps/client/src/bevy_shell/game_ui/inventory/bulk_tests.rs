@@ -108,14 +108,23 @@ pub(crate) fn rendered_browse_pickup(
 
 pub(crate) fn verify_rendered_browse_refresh(app: &mut App, view: &ContainerView) -> Result {
     let world = app.world_mut();
-    let mut slots = world.query::<&Slot>();
+    let mut slots = world.query::<(&Slot, Option<&Children>)>();
     let mut items = Vec::new();
-    for slot in slots.iter(world) {
+    for (slot, children) in slots.iter(world) {
         if let Location::Container { view: id, handle } = slot.location
             && id == view.view_id
         {
             if handle != view.container_handle {
                 return Err("rendered Browse retained a stale container binding".into());
+            }
+            let icons: Vec<_> = children
+                .into_iter()
+                .flat_map(|children| children.iter())
+                .filter_map(|child| world.get::<super::super::ItemIcon>(child))
+                .map(|icon| icon.0)
+                .collect();
+            if icons.as_slice() != slot.item.as_slice() {
+                return Err("rendered Browse icon disagrees with its slot binding".into());
             }
             items.extend(slot.item);
         }
@@ -581,6 +590,20 @@ fn ground_container_up_opens_its_browse_field_and_shows_the_server_view() -> Res
     let refreshed = &refresh.views[0];
     verify_rendered_browse_refresh(&mut app, refreshed)?;
     let world = app.world_mut();
+    let mut icons = world.query::<&mut super::super::ItemIcon>();
+    let mut icon = icons
+        .iter_mut(world)
+        .find(|icon| icon.0 == refreshed.entries[0])
+        .ok_or("rendered Browse icon")?;
+    icon.0 = tests::entry(11, 7)?;
+    assert!(verify_rendered_browse_refresh(&mut app, refreshed).is_err());
+    let world = app.world_mut();
+    let mut icons = world.query::<&mut super::super::ItemIcon>();
+    let mut icon = icons
+        .iter_mut(world)
+        .find(|icon| icon.0.handle.get() == 11)
+        .ok_or("stale rendered Browse icon")?;
+    icon.0 = refreshed.entries[0];
     let mut slots = world.query::<&mut Slot>();
     let mut rendered = slots
         .iter_mut(world)

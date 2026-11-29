@@ -761,7 +761,9 @@ async fn browse_open(
             }
             SessionEvent::WorldMap(update) if expect_walk => {
                 let landing = landings.last().map_or(start, |&(_, at)| at);
-                verify_browse_walk_map(&mut original_map, &update.value, landing)?;
+                verify_browse_walk_map(&mut original_map, &update.value, landing, |at| {
+                    world.base().tile(at.x, at.y, at.floor).is_some_and(|tile| tile.ground().is_some())
+                })?;
             }
             event if invalid_open_event(&event) || browse_map_changed(&event, &original_map) => {
                 return Err("step=browse-open observed=replacement-or-premature-view".into());
@@ -811,6 +813,9 @@ async fn browse_open(
     } else {
         return Err("step=browse-open observed=movement-on-adjacent-open".into());
     };
+    if expect_walk && tile(original_map.header.origin)? != expected {
+        return Err("step=browse-open missing walk-to map publication".into());
+    }
     let map = client.world_map_snapshot().ok_or("missing Browse map baseline")?;
     arm_spatial_observer(observed, client)?;
     let delta = client
@@ -1127,6 +1132,7 @@ fn verify_browse_walk_map(
     baseline: &mut oteryn_protocol_oteryn::world_map::WorldMapViewSnapshot,
     delta: &oteryn_protocol_oteryn::world_map::WorldMapViewDelta,
     landing: TilePos,
+    has_ground: impl Fn(TilePos) -> bool,
 ) -> TestResult {
     use oteryn_protocol_oteryn::world_map::in_window;
     let origin = delta.header.origin;
@@ -1140,6 +1146,23 @@ fn verify_browse_walk_map(
         })
     {
         return Err("step=browse-open observed=collateral-walk-map-mutation".into());
+    }
+    use oteryn_protocol_oteryn::world_map::{floors_in_view, VIEW_HEIGHT, VIEW_LEFT, VIEW_TOP, VIEW_WIDTH};
+    for floor in floors_in_view(origin.floor).ok_or("invalid walk map floor")? {
+        let shift = i32::from(origin.floor - floor);
+        let left = origin.x - VIEW_LEFT + shift;
+        let top = origin.y - VIEW_TOP + shift;
+        for y in top..top + VIEW_HEIGHT {
+            for x in left..left + VIEW_WIDTH {
+                let at = ActorPosition { x, y, floor };
+                if !in_window(baseline.header.origin, at)
+                    && tile(at).is_ok_and(&has_ground)
+                    && !delta.tiles.iter().any(|entry| entry.position == at)
+                {
+                    return Err(format!("step=browse-open missing newly visible authored ground at {at:?}").into());
+                }
+            }
+        }
     }
     baseline.tiles.retain(|entry| in_window(origin, entry.position));
     baseline.tiles.extend(delta.tiles.iter().filter(|entry| {
@@ -2056,9 +2079,10 @@ fn browse_audit_distinguishes_paired_advisory_frames_from_movement() -> TestResu
     if let SessionEvent::WorldMap(update) = &cleared {
         let mut moved = update.value.clone();
         moved.header.origin.x += 1;
-        assert!(verify_browse_walk_map(&mut map.clone(), &moved, tile(moved.header.origin)?).is_err());
+        assert!(verify_browse_walk_map(&mut map.clone(), &moved, tile(moved.header.origin)?, |_| false).is_err());
         moved.cleared.clear();
-        verify_browse_walk_map(&mut map.clone(), &moved, tile(moved.header.origin)?)?;
+        verify_browse_walk_map(&mut map.clone(), &moved, tile(moved.header.origin)?, |_| false)?;
+        assert!(verify_browse_walk_map(&mut map.clone(), &moved, tile(moved.header.origin)?, |_| true).is_err());
     }
     assert!(verify_browse_tail_events(vec![cleared], Default::default(), distant, &map, None).is_err());
     assert!(positions.is_empty());

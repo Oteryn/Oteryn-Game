@@ -444,7 +444,40 @@ pub(crate) fn browse_context_payload_at(
     let mut owner = app.world_mut().non_send_mut::<HostOwner>();
     owner.play.as_mut().ok_or("play")?.view =
         PlayView::new(TileCoord::new(actor.x, actor.y), actor.floor, &[])?;
-    owner.request_world_context(tile);
+    use oteryn_input_actions::{
+        ButtonState, Modifiers, MouseButton, NormalizedInputEvent, PointerCoordinate, PointerDelta,
+        PointerMotion, PointerPosition,
+    };
+    let [x_px, y_px] = owner
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .view
+        .scene()
+        .view()
+        .tile_to_screen(tile);
+    owner.route_input(
+        &[
+            NormalizedInputEvent::PointerMoved {
+                position: PointerPosition::new(
+                    PointerCoordinate::new(x_px as i32 + 1)?,
+                    PointerCoordinate::new(y_px as i32 + 1)?,
+                ),
+                motion: PointerMotion::new(PointerDelta::new(0)?, PointerDelta::new(0)?),
+            },
+            NormalizedInputEvent::MouseButton {
+                button: MouseButton::SECONDARY,
+                state: ButtonState::Pressed,
+                modifiers: Modifiers::NONE,
+            },
+            NormalizedInputEvent::MouseButton {
+                button: MouseButton::SECONDARY,
+                state: ButtonState::Released,
+                modifiers: Modifiers::NONE,
+            },
+        ],
+        false,
+    );
     app.update();
     choose(&mut app, "Browse Field")?;
     crate::bevy_shell::game_ui::activate_browse_for_replay(&mut app, (x, y, floor))?;

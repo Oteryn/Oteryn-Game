@@ -72,7 +72,7 @@ pub(in crate::bevy_shell::game_ui) fn hit(
     app: &mut App,
     point: Vec2,
     expected: Entity,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<Entity, Box<dyn std::error::Error>> {
     let world = app.world_mut();
     // These headless apps omit the renderer's inherited visibility propagation.
     for mut visibility in world.query::<&mut InheritedVisibility>().iter_mut(world) {
@@ -111,7 +111,7 @@ pub(in crate::bevy_shell::game_ui) fn hit(
     let mut current = Some(target);
     while let Some(entity) = current {
         if entity == expected {
-            return Ok(());
+            return Ok(target);
         }
         current = world.get::<ChildOf>(entity).map(ChildOf::parent);
     }

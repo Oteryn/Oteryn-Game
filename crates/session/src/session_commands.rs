@@ -134,8 +134,9 @@ impl<S: SessionStream> Session<S> {
         let result = self
             .send_and_read_result(COMMAND_TYPE_ITEM_MOVE_INTENT, payload)
             .await?;
+        let (payload, detail) = self.item_result_payload(&result.payload)?;
         let outcome = item_view::decode_item_move_result_for(
-            self.item_result_payload(&result.payload)?.0,
+            payload,
             item_view::ItemMoveSelection {
                 equip_drop: self.is_selected(12),
                 container_tree: self.is_selected(14),
@@ -144,6 +145,11 @@ impl<S: SessionStream> Session<S> {
             },
         )
         .map_err(SessionError::ItemView)?;
+        if outcome == ItemMoveOutcome::Moved && detail.is_some() {
+            return Err(SessionError::ItemView(
+                item_view::ItemViewWireError::Malformed,
+            ));
+        }
         // Command 9 accepts every typed outcome, including an equipment refusal.
         check_status_pairing(result.command_id, result.status, false)?;
         Ok(ItemMoveOutcomeResult {
