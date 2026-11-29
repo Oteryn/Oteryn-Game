@@ -159,7 +159,7 @@ case "$NODE_BOOT_D150_LEGACY" in
   *) blocked invalid_d150_mode ;;
 esac
 # Give the journey runner the same parsed range used by the fixture and verifier.
-node_boot_row_selection() { # batch|w11|w19a
+node_boot_row_selection() { # batch|w11|w19a|c08
   python3 - "$1" "${OTERYN_E2E_ROW_BATCH-0:15}" "${NODE_BOOT_E2E_ONLY:-}" <<'PY_ROW_SELECTION'
 import os
 import re
@@ -196,7 +196,11 @@ else:
     groups = env_text(raw_groups, "").strip()
     if not groups or "rows" in (group.strip() for group in groups.split(",")):
         # Indices passed to e2e_row_selected in the Rust journeys.
-        rows = ((22, "W11.full"),) if mode == "w11" else ((12, "W19a.full"), (216, "W19a.client"))
+        rows = {
+            "w11": ((22, "W11.full"),),
+            "w19a": ((12, "W19a.full"), (216, "W19a.client")),
+            "c08": ((84, "C08.full"), (144, "C08.client")),
+        }[mode]
         for index, row in rows:
             if index >= start and index - start < length:
                 print(row)
@@ -1188,7 +1192,7 @@ PY_RUNTIME_DIAGNOSTICS
   fi
 }
 # Scenario ids of the e2e rows with the given status in a stage log, one per line.
-stage_rows() { sed -nE "s/.*e2e_all scenario=([^ ]+\.full) status=$2( |$).*/\1/p; s/.*e2e_all scenario=([^ ]+\.client) status=$2 seconds=[^ ]+ evidence=replay:[^ ]+.*/\1/p; /status=FAIL/ s/.*e2e_all scenario=([^ ]+\.client) status=$2( |$).*/\1/p" "$1" | sort -u; }
+stage_rows() { grep -oE "e2e_all scenario=[^ ]+ status=$2( |$)" "$1" | sed -E 's/e2e_all scenario=([^ ]+) .*/\1/' | sort -u || true; }
 # Row ids listed in the known-failure file (first field, comments skipped); a missing file lists none.
 known_rows() { [[ -f $1 ]] && grep -vE '^[[:space:]]*(#|$)' "$1" | awk '{print $1}' || true; }
 
@@ -1220,10 +1224,9 @@ stage() { # name prerequisite... -- function
   if [[ "$name" == seam_stages && ${STATUS[pvp_world_ready]:-} == PASS ]]; then
     start_runtime_diagnostics "${name}_pvp" "$WORK/pvp-node.log"
   fi
-  local groups=",${NODE_BOOT_E2E_ONLY:-}," row_capture_dir="" capture_started=""
-  groups=${groups//[[:space:]]/}
+  local row_capture_dir="" capture_started=""
   if [[ "$name" == seam_stages && "$NODE_BOOT_WORLD" == 1 ]] &&
-    [[ "$groups" == *,rows,* || "$groups" == ,, ]]; then
+    [[ -n "$(node_boot_row_selection c08)" ]]; then
     row_capture_dir=$(mktemp -d "$WORK/row-captures.XXXXXX")
     capture_started=$(mktemp "$WORK/capture-start.XXXXXX")
   fi
@@ -1236,8 +1239,8 @@ stage() { # name prerequisite... -- function
     fi
     "$@"
   ) 2>&1 | tee "$WORK/stage-$name.log" |
-    sed -uE -e 's/^(SEAM_EVIDENCE )e2e_all (scenario=[^ ]+\.client) status=(PASS|CAPTURED)( |$)/\1e2e_capture \2 status=CAPTURED\4/' \
-      -e 's/^(SEAM_EVIDENCE )e2e_all (scenario=[^ ]+\.client status=)/\1e2e_server \2/'
+    sed -uE -e 's/^(SEAM_EVIDENCE )e2e_all (scenario=C08\.client) status=(PASS|CAPTURED)( |$)/\1e2e_capture \2 status=CAPTURED\4/' \
+      -e 's/^(SEAM_EVIDENCE )e2e_all (scenario=C08\.client status=)/\1e2e_server \2/'
   local -a stage_pipeline=("${PIPESTATUS[@]}")
   local rc=${stage_pipeline[0]}
   (( rc != 0 )) || rc=${stage_pipeline[1]}

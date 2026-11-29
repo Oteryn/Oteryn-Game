@@ -734,10 +734,10 @@ class KnownFailRowsTests(unittest.TestCase):
             ("+12:+1", full, "PASS"),
             ("0:18446744073709551615", "", "FAIL(rows)"),
             ("0:18446744073709551615", full, "FAIL(rows)"),
-            ("0:18446744073709551615", full + "\n" + client, "PASS"),
+            ("0:18446744073709551615", full + "\n" + client, "FAIL(row batch)"),
             ("18446744073709551628:1", "", "PASS"),
             ("0:18446744073709551616", "", "PASS"),
-            ("all", full + "\n" + client, "PASS"),
+            ("all", full + "\n" + client, "FAIL(row batch)"),
             ("all", full, "FAIL(rows)"),
             ("13:1", "", "PASS"),
         )
@@ -786,6 +786,7 @@ ACCOUNT_ID=a; SECOND_ACCOUNT_ID=b; FRESH_KEY_ID=f; FRESH_SEED_HEX=s
 RECOVERY_KEY_ID=r; RECOVERY_SEED_HEX=t
 PACKET_ACCOUNT_ID=p; SECOND_PACKET_ACCOUNT_ID=q; LIGHT_ACCOUNT_ID=l
 W10_ACCOUNT_ID=w10; C16C_ACCOUNT_ID=c16c; G17_ACCOUNT=g17; G01_ACCOUNT=g01
+C08_ACCOUNT=c08; node_log=/x/node.log; w11_rows=""
 EXTRA_WORLD_ACCOUNTS=(e); NODE_GAMEPLAY_ENV=(); NODE_CLOCK_FEATURES=(); NODE_SPAWN_FEATURES=()
 declare -A STATUS=()
 sleep() { :; }
