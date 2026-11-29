@@ -1153,13 +1153,14 @@ async fn place_exact_rat(
             .find(|frame| {
                 decode_world_spatial_entities_delta_with_sidecar(&frame.payload, fields)
                     .is_ok_and(|(delta, _, _)| {
-                        delta.enter.iter().chain(&delta.update).any(|entity| {
-                            entity.entity == target
-                                && entity.kind == oteryn_dev_client::EntityKind::Creature
+                        super::harness_support::exact_visible_actor(
+                            delta.enter.iter().chain(&delta.update),
+                            target,
+                            "Rat",
+                        )
+                        .is_ok_and(|entity| {
+                            entity.kind == oteryn_dev_client::EntityKind::Creature
                                 && tile(entity.position).ok() == Some(RAT_TILE)
-                                && entity.display_name.is_some_and(|name| {
-                                    name.as_str().is_ok_and(|name| name.eq_ignore_ascii_case("rat"))
-                                })
                         })
                     })
             });
