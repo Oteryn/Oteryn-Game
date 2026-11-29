@@ -7,7 +7,7 @@
 //! 2. Send the paged `QuerySelf(offset=1, limit=1)` player command and require an accepted,
 //!    strictly decoded bounded page (the history counts may be zero at that offset).
 //! 3. Send `QueryVisible` for the other provisioned character without Friends/VIP consent;
-//!    require the server's refusal and no disclosed payload.
+//!    require a typed authorization denial without Character information.
 //! 4. Walk the admitted character through the compiled world to a poison-spider spawn, receive
 //!    real combat damage until lethal respawn, then send `QuerySelf` again and require exactly
 //!    one additional recent-death entry while the PvP-kill count remains present.
@@ -444,9 +444,11 @@ async fn journey(core: &SeamClients<'_>) -> TestResult {
             &encode(visible),
         )
         .await?;
-    if refused.status != CommandStatus::Rejected || !refused.payload.is_empty() {
+    if refused.status != CommandStatus::Rejected
+        || refused.payload != [info::CharacterInfoRefusal::AuthorizationDenied as u8]
+    {
         return Err(format!(
-            "step 3 refusal: observed status={:?} payload={:?}; need rejected empty disclosure",
+            "step 3 refusal: observed status={:?} payload={:?}; need authorization denied",
             refused.status, refused.payload
         )
         .into());

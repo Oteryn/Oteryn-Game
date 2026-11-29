@@ -17,7 +17,7 @@ message VipResultV1 {
   uint64 revision = 2;
   uint64 number = 3;
   uint32 wait_seconds = 4;
-  // Bounded paged metadata only. Its closed shape is specified in vip_v1.md.
+  // Bounded paged metadata or availability detail, as specified in vip_v1.md.
   // No CharacterId, AccountId, invitation_id, ChannelId, or presence is included.
   string view_json = 5;
 }

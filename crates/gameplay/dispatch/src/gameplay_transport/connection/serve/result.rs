@@ -294,6 +294,9 @@ pub(super) fn encode(
         Dispatch::CharacterInfo(
             crate::gameplay_transport::character_info::CharacterInfoReply::Payload(payload),
         ) => (CommandStatus::Accepted, std::mem::take(payload)),
+        Dispatch::CharacterInfo(
+            crate::gameplay_transport::character_info::CharacterInfoReply::Refused(refusal),
+        ) => (CommandStatus::Rejected, vec![*refusal as u8]),
         Dispatch::Timed(payload, _) => (
             if crate::gameplay_transport::timed_item_wire::accepted(payload)
                 || stale_timed_inspection(command.payload, payload)

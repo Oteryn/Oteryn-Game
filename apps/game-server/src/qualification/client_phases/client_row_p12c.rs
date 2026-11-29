@@ -66,8 +66,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         },
     )
     .await?;
-    if refused.status != CommandStatus::Rejected || !refused.payload.is_empty() {
-        return Err(format!("QueryVisible was not rejected without payload: {refused:?}").into());
+    if refused.status != CommandStatus::Rejected
+        || refused.payload != [info::CharacterInfoRefusal::AuthorizationDenied as u8]
+    {
+        return Err(format!("QueryVisible expected authorization denied, got {refused:?}").into());
     }
     let target: String = target.iter().map(|byte| format!("{byte:02x}")).collect();
     let expected = format!(
