@@ -105,6 +105,34 @@ fn quantities(inventory: &CharacterInventory) -> BTreeMap<NonZeroU32, u64> {
     counts
 }
 
+// Item handles are issued per session. Compare every other published field in
+// display order when checking a fresh admission.
+fn same_inventory_after_relog(before: &CharacterInventory, after: &CharacterInventory) -> bool {
+    use oteryn_protocol_oteryn::item_view::ItemEntry;
+    let fields = |item: &ItemEntry| {
+        (
+            item.item_definition_ref,
+            item.count,
+            item.sub_type,
+            item.appearance_id,
+        )
+    };
+    before.main_backpack.as_ref().map(fields) == after.main_backpack.as_ref().map(fields)
+        && before
+            .entries
+            .iter()
+            .map(fields)
+            .eq(after.entries.iter().map(fields))
+        && before
+            .equipment
+            .iter()
+            .map(|entry| (entry.slot, fields(&entry.item)))
+            .eq(after
+                .equipment
+                .iter()
+                .map(|entry| (entry.slot, fields(&entry.item))))
+}
+
 async fn use_bag<S: SessionStream>(
     session: &mut Session<S>,
     bag_ref: NonZeroU32,
@@ -124,10 +152,22 @@ async fn use_bag<S: SessionStream>(
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
+        let mut inventory = None;
         for event in session.take_events() {
             if let SessionEvent::Inventory(delta) = event {
-                return Ok((delta.server_sequence, delta.value));
+                if inventory
+                    .replace((delta.server_sequence, delta.value))
+                    .is_some()
+                {
+                    return Err("I08 received duplicate USE inventory publications".into());
+                }
             }
+        }
+        if !session.take_duplicate_outcomes().is_empty() {
+            return Err("I08 received duplicate command outcomes".into());
+        }
+        if let Some(inventory) = inventory {
+            return Ok(inventory);
         }
         if tokio::time::Instant::now() >= deadline {
             return Err("I08 Primal Bag inventory delta timeout".into());
@@ -138,7 +178,7 @@ async fn use_bag<S: SessionStream>(
 
 async fn logout<S: SessionStream>(session: &mut Session<S>) -> TestResult {
     let outcome = session.logout().await?;
-    if outcome.result != Some(LogoutResult::Accepted) {
+    if outcome.status != CommandStatus::Accepted || outcome.result != Some(LogoutResult::Accepted) {
         return Err(format!("I08 logout refused: {outcome:?}").into());
     }
     Ok(())
@@ -168,7 +208,17 @@ fn assert_conversion(
         return Err("I08 USE minted multiple rewards".into());
     }
     expected.insert(reward, 1);
-    if actual != expected
+    let unchanged_before = before
+        .entries
+        .iter()
+        .filter(|item| item.item_definition_ref != bag_ref);
+    let unchanged_after = after
+        .entries
+        .iter()
+        .filter(|item| item.item_definition_ref != reward);
+
+    if !unchanged_before.eq(unchanged_after)
+        || actual != expected
         || after.equipment != before.equipment
         || after.main_backpack != before.main_backpack
     {
@@ -188,14 +238,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     );
     let mut seed = connect_character(clients, 0xc8, 0).await?;
     character_prep::grant_item(&seed, 39546, 1).await?;
+    evidence("FIXTURE row=I08.client item_id=39546 quantity=1 source=qualification_control");
     logout(seed.session_mut()).await?;
     drop(seed);
 
-    let bags = oteryn_gameplay_items::reward_bag::reward_bags().ok_or("reward pool absent")?;
-    let bag = bags
-        .iter()
-        .find(|bag| bag.constant == "PRIMAL_BAG" && bag.playable)
-        .ok_or("playable Primal Bag absent")?;
+    // Global item-use and reward list, approved 2026-04-05:
+    // https://www.tibiawiki.com.br/index.php?title=Primal_Bag&oldid=433568
+    // Resolve these independent Tibia IDs to this bundle's wire identifiers.
+    const GLOBAL_REWARDS: [u32; 13] = [
+        39149, 39150, 39182, 39153, 39188, 39154, 39152, 39151, 39185, 50188, 39147, 39148, 39179,
+    ];
     let index = provisioning::item_index()?;
     let reference = |key: &str| {
         index
@@ -203,11 +255,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             .and_then(|revision| index.definition_ref("Item", key, revision))
             .ok_or_else(|| format!("I08 missing item definition {key}"))
     };
-    let bag_ref = reference(&bag.bag)?;
-    let rewards = bag
-        .rewards
+    let bag_ref = reference("oteryn:item.tibia.i39546")?;
+    let rewards = GLOBAL_REWARDS
         .iter()
-        .map(|reward| reference(&reward.item))
+        .map(|id| reference(&format!("oteryn:item.tibia.i{id}")))
         .collect::<Result<Vec<_>, _>>()?;
 
     wait_character_released(clients, 0).await?;
@@ -265,7 +316,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let reward = assert_conversion(&before, &after, bag_ref, &rewards)?;
     // The capture includes the original ServerAccepted, join and USE exchange.
     // The output is created exclusively under the run's private capture directory.
-    let path = Path::new(&capture_dir).join(format!(
+    let capture_dir = Path::new(&capture_dir).join("i08-capture");
+    std::fs::create_dir(&capture_dir)?;
+    let path = capture_dir.join(format!(
         "i08-{}-{sequence}.wire",
         uuid_text(session_id.as_bytes())
     ));
@@ -273,24 +326,30 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .write(true)
         .create_new(true)
         .open(&path)?;
-    {
-        let capture = incoming.lock().map_err(|_| "I08 capture lock poisoned")?;
-        output.write_all(capture.as_slice())?;
-    }
+    let captured = incoming
+        .lock()
+        .map_err(|_| "I08 capture lock poisoned")?
+        .clone();
+    output.write_all(&captured)?;
     drop(output);
     logout(&mut live).await?;
     drop(live);
 
     let mut fresh = connect_character(clients, 0xc8, 0).await?;
     if fresh.join_snapshot().game_session_id == session_id
-        || quantities(fresh.inventory().ok_or("I08 relog inventory missing")?) != quantities(&after)
+        || !same_inventory_after_relog(
+            &after,
+            fresh.inventory().ok_or("I08 relog inventory missing")?,
+        )
     {
         return Err("I08 relog did not retain the exact bag debit and reward credit".into());
     }
     logout(fresh.session_mut()).await?;
 
     let bytes = std::fs::read(&path)?;
-    std::fs::remove_file(path)?;
+    if bytes.is_empty() || bytes != captured {
+        return Err("I08 replay bytes differ from the live capture".into());
+    }
     let mut replay = Session::admit(Replay(Cursor::new(bytes)), admission()?).await?;
     if replay.join_snapshot().game_session_id != session_id || replay.inventory() != Some(&before) {
         return Err("I08 replay has different session or pre-USE inventory".into());
@@ -300,8 +359,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err("I08 replay has different USE sequence or post-USE inventory".into());
     }
     Ok(format!(
-        "one-bag-consumed reward_ref={reward} session={} sequence={sequence} replay=pass durable=pass",
-        uuid_text(session_id.as_bytes())
+        "one-bag-consumed reward_ref={reward} session={} sequence={sequence} capture={} replay=pass relog_inventory=pass",
+        uuid_text(session_id.as_bytes()),
+        path.display()
     ))
 }
 
