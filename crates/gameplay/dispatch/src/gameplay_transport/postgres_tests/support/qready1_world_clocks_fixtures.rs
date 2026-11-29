@@ -30,9 +30,9 @@ async fn reset_chest_world(owner: &mut ComposedFreshAdmission<'_, '_, '_>, h: &H
     let epoch = i64::try_from(owner.reset_epoch + 1)?;
     let world = owner.world_id;
     sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month)
-        VALUES(encode($1,'hex')::uuid,$2,$3,'map-1',$3,$3,$3,'TIBIA_SERVER_SAVE_BERLIN_06',1,clock_timestamp(),'2026-11')")
+        VALUES(encode($1,'hex')::uuid,$2::bigint,$3,'map-1',$3,$3,$3,'TIBIA_SERVER_SAVE_BERLIN_06',1,clock_timestamp(),'2026-11')")
         .bind(world.as_bytes().as_slice()).bind(epoch).bind([1_u8;32].as_slice()).execute(&h.pool).await?;
-    sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,$2)
+    sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,$2::bigint)
         ON CONFLICT(world_id) DO UPDATE SET reset_epoch=EXCLUDED.reset_epoch")
         .bind(world.as_bytes().as_slice()).bind(epoch).execute(&h.pool).await?;
     owner.reset_epoch = u64::try_from(epoch)?;
@@ -96,6 +96,8 @@ pub(super) async fn exercise(
         reset_chest_world(owner, h).await?;
     }
     let epoch = epoch + i64::from(captain);
+    let clock_before_use: i64 = sqlx::query_scalar("SELECT floor(extract(epoch FROM now()))::bigint")
+        .fetch_one(&h.pool).await?;
     let first_use = if captain { 3 } else if callback.offerings.is_empty() { 1 } else { 2 };
     if !callback.offerings.is_empty() {
         assert_eq!(
@@ -176,7 +178,9 @@ pub(super) async fn exercise(
         .bind(admitted.channel_id.as_bytes().as_slice())
         .fetch_one(&h.pool)
         .await?;
-        assert_eq!(collected_at, epoch + wait);
+        let db_now: i64 = sqlx::query_scalar("SELECT floor(extract(epoch FROM now()))::bigint")
+            .fetch_one(&h.pool).await?;
+        assert!((clock_before_use..=db_now).contains(&collected_at));
         let rewards: Vec<(String, i64)> = sqlx::query_as(
             "SELECT i.definition_production_key,sum(i.quantity)::bigint
              FROM game_item_instances i JOIN game_item_container_entries e USING(item_instance_id)
@@ -204,8 +208,8 @@ pub(super) async fn exercise(
         target.expected_revision = owner.bundle_map().ok_or("map")?.facts.object_revision(key);
         assert_eq!(use_command(owner, admitted, &target, 10).await?, UseDisposition::Committed);
         assert_eq!(snapshot(h, callback).await?, (epoch + wait, 6, 6, 0));
-        let empty: i64 = sqlx::query_scalar("SELECT count(*) FROM game_captain_iglue_chest_stock WHERE collected_at=$1")
-            .bind(epoch + wait).fetch_one(&h.pool).await?;
+        let empty: i64 = sqlx::query_scalar("SELECT count(*) FROM game_captain_iglue_chest_stock WHERE collected_at>0 AND NOT letter_available AND NOT salmon_available")
+            .fetch_one(&h.pool).await?;
         assert_eq!(empty, 2);
         target.expected_revision = owner.bundle_map().ok_or("map")?.facts.object_revision(key);
         assert_eq!(use_command(owner, admitted, &target, 11).await?, UseDisposition::Rejected);

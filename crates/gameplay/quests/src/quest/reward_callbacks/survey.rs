@@ -145,10 +145,7 @@ mod tests {
             Some("The detector points very far to the west.")
         );
     }
-}
 
-#[cfg(test)]
-mod tests {
     #[test]
     fn renewed_spike_commission_can_be_reported_from_a_native_site() -> Result<(), String> {
         let survey = super::super::load()?

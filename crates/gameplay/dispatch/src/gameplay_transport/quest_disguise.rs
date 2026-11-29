@@ -3,31 +3,6 @@ use super::{ComposedFreshAdmission, GameSessionId};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn refresh_quest_disguise(&self, session: GameSessionId) -> bool {
-        let runtime = self.runtime.lock().await;
-        let Some(actor) = runtime.positioned_actor_census().ok().and_then(|actors| {
-            actors
-                .into_iter()
-                .find(|(_, _, present)| *present == Some(session))
-                .map(|(actor, _, _)| actor)
-        }) else {
-            return false;
-        };
-        if runtime.player_control_facts(actor, session).is_err() {
-            return false;
-        }
-        let Ok(mut states) = self.states.spell_states.try_lock() else {
-            return true;
-        };
-        self.project_quest_disguise(&runtime, &mut states, actor, session)
-    }
-
-    pub(super) fn project_quest_disguise(
-        &self,
-        runtime: &crate::foundation::ChannelRuntimeV1,
-        states: &mut super::actor_spell::ChannelSpellStates,
-        actor: crate::foundation::ExactActorRef,
-        session: GameSessionId,
-    ) -> bool {
         let Some(native) = self
             .active_generation
             .and_then(|generation| generation.native_gameplay())
@@ -73,13 +48,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 })
                 .and_then(|policy| policy.outfit_appearance())
         });
+        let runtime = self.runtime.lock().await;
+        let Some(actor) = runtime.positioned_actor_census().ok().and_then(|actors| {
+            actors
+                .into_iter()
+                .find(|(_, _, present)| *present == Some(session))
+                .map(|(actor, _, _)| actor)
+        }) else {
+            return false;
+        };
+        if runtime.player_control_facts(actor, session).is_err() {
+            return false;
+        }
+        let Ok(mut states) = self.states.spell_states.try_lock() else {
+            return true;
+        };
         if states.is_dead(actor) {
             return false;
         }
-        if !states.spell_idle(runtime, actor, session) {
+        if !states.spell_idle(&runtime, actor, session) {
             return true;
         }
-        let Some(current) = states.get(runtime, actor, session) else {
+        let Some(current) = states.get(&runtime, actor, session) else {
             return true;
         };
         match crate::spell::actor_conditions::stage_quest_disguise_for(
@@ -89,7 +79,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.owner_now().get() / 1000,
         ) {
             Ok(Some(next)) => {
-                if !states.commit(runtime, actor, session, next) {
+                if !states.commit(&runtime, actor, session, next) {
                     return true;
                 }
                 states.owner_wake.notify_one();

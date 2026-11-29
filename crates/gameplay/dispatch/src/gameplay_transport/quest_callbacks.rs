@@ -1294,7 +1294,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 Err(disposition) => disposition,
             };
-            self.apply_spike_transform(callback, result, pending.actor, pending.session)
+            self.apply_spike_transform(callback, result, pending.session)
                 .await;
             if result != UseDisposition::Committed {
                 if self.has_pending_quest_callback(pending.session) {
@@ -1860,7 +1860,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         callback: &Callback,
         result: UseDisposition,
-        actor: ExactActorRef,
         session: GameSessionId,
     ) {
         if result == UseDisposition::Committed
@@ -1868,10 +1867,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .key
                 .starts_with("oteryn:quest-callback/spike/transform-")
         {
-            let (runtime, mut states) = self.callback_guards().await;
-            if runtime.player_control_facts(actor, session).is_ok() {
-                self.project_quest_disguise(&runtime, &mut states, actor, session);
-            }
+            self.refresh_quest_disguise(session).await;
         }
     }
 
@@ -2158,8 +2154,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 Err(disposition) => disposition,
             };
-            self.apply_spike_transform(callback, result, actor, session)
-                .await;
+            self.apply_spike_transform(callback, result, session).await;
             (result, optional_pvp, final_position)
         };
         match tokio::time::timeout(std::time::Duration::from_secs(10), operation).await {

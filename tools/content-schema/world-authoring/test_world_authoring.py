@@ -323,7 +323,22 @@ class ConvertAndValidateTest(unittest.TestCase):
 
         convert.apply(out, False, self.root)
         self.assertEqual(json.loads(out[index])["record_count"], 2)
+        import world_region_codec as codec
+        sx, sy = codec.sector_key(1001, 1001)
+        sector = codec.encode_sector_tiles(sx, sy, [
+            (1001, 1001, 0, 0, [], []), (1002, 1002, 0, 0, [], []),
+        ])
+        region = self.root / "content/world/placements" / codec.region_name(7, 3, 3)
+        region.parent.mkdir(parents=True, exist_ok=True)
+        (region.parent / "index.json").write_bytes(convert.canonical({
+            "regions": [{"path": region.relative_to(self.root).as_posix()}],
+        }))
+        region.write_bytes(codec.encode_region(7, 3, 3, {(sy % 8) * 8 + sx % 8: sector}))
         self.assertEqual(convert.retained_classic_quest_teleports(self.root), out)
+        portal["attributes"]["teleport"] = [1000, 1000, 7]
+        capture.write_bytes(convert.canonical(document))
+        with self.assertRaisesRegex(convert.ConvertError, "no tile"):
+            convert.retained_classic_quest_teleports(self.root)
         capture.write_bytes(convert.canonical({**document, "placements": []}))
         fresh = convert.build({convert.OTBM: fixture_map()}, self.root, scripts=())
         self.assertEqual(json.loads(fresh[index])["record_count"], 1)

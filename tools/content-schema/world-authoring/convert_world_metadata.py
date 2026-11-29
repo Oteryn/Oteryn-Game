@@ -433,6 +433,32 @@ def classic_quest_teleports(
     return out
 
 
+def retained_portal_tiles(root, positions):
+    import world_region_codec as codec
+
+    if not positions:
+        return set()
+    directory = Path("content/world/placements")
+    index = json.loads((root / directory / "index.json").read_bytes())
+    published = {row["path"] for row in index["regions"]}
+    regions = {}
+    for x, y, z in positions:
+        regions.setdefault((z, x // 256, y // 256), set()).add((x, y, z))
+    present = set()
+    for region, wanted in regions.items():
+        path = directory / codec.region_name(*region)
+        if path.as_posix() in published:
+            z, rx, ry, sectors = codec.decode_region((root / path).read_bytes())
+            if (z, rx, ry) != region:
+                raise ConvertError(f"startup teleport region mismatch at {path}")
+            present.update((x, y, z) for _, tiles in sectors for x, y, *_ in tiles
+                           if (x, y, z) in wanted)
+    missing = positions - present
+    if missing:
+        raise ConvertError(f"startup teleport has no tile at {sorted(missing)}")
+    return present
+
+
 def retained_classic_quest_teleports(root: Path) -> dict[str, bytes]:
     metadata = json.loads((root / "content/world/transitions/index.json").read_bytes())
     summary = json.loads((root / SUMMARY.relative_to(ROOT)).read_bytes())
@@ -449,8 +475,15 @@ def retained_classic_quest_teleports(root: Path) -> dict[str, bytes]:
             for row in record["source_bindings"]
         )
     ]
+    capture = (root / CLASSIC_QUEST_CAPTURE).read_bytes()
+    positions = set()
+    for row in json.loads(capture)["placements"]:
+        target = row.get("attributes", {}).get("teleport")
+        if target is not None:
+            positions.update((tuple(row["position"]), tuple(target)))
+    retained_portal_tiles(root, positions)
     return classic_quest_teleports(
-        (root / CLASSIC_QUEST_CAPTURE).read_bytes(),
+        capture,
         records,
         summary,
         catalogue_keys(root),
@@ -507,7 +540,7 @@ def build(
     tp_records, object_families = teleports(
         candidates + scripted, present, items, rejected, catalogue
     )
-    for record in return_transition_rows(returns, items, catalogue):
+    for record in return_transition_rows(returns, items, catalogue, present):
         tp_records.append(record)
         object_families[record["declaration"]["object"]["family"]] += 1
     summary = {

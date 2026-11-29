@@ -17,7 +17,7 @@ use oteryn_gameplay_quests::quest::{
 };
 
 use oteryn_protocol_oteryn::{
-    chat::ChatLine,
+    chat::{ChatLine, ChatSpeechMode},
     world_object::{UseDisposition, WorldObjectTarget},
 };
 
@@ -184,14 +184,13 @@ pub(super) async fn exercise(
                 "The world seems to spin but you manage to stay on your feet.",
                 "10 sips in a row. Yeah!",
             ]
-        }
-        .into_iter()
-        .map(|text| ChatLine::Private {
-            speaker_name: "Game".into(),
-            text: text.into(),
-        })
-        .collect();
-        assert_eq!(feedback, expected);
+        };
+        let spoken = feedback.iter().map(|line| match line {
+            ChatLine::Local { mode: ChatSpeechMode::MonsterSay, speaker_name, text, .. }
+                if speaker_name == "Mead" => Ok(text.as_str()),
+            _ => Err("expected nearby mead speech"),
+        }).collect::<Result<Vec<_>, _>>()?;
+        assert_eq!(spoken, expected);
         let runtime = owner.runtime.lock().await;
         let states = owner.states.spell_states.lock().await;
         let condition = states
@@ -248,13 +247,7 @@ pub(super) async fn exercise(
         assert_eq!(count, i64::try_from(attempt + 1)?);
         assert_eq!(
             callback.committed_message(&receipt.changes),
-            expected
-                .last()
-                .and_then(|line| if let ChatLine::Private { text, .. } = line {
-                    Some(text.as_str())
-                } else {
-                    None
-                })
+            expected.last().copied()
         );
         if failed && won {
             round_states(owner, admitted, h, fence, receipt).await?;
@@ -312,13 +305,9 @@ async fn round_states(
             oteryn_protocol_oteryn::world_object::decode_use_result(&result).map_err(debug)?,
             UseDisposition::Committed
         );
-        assert_eq!(
-            owner.states.chat.drain(admitted.game_session_id),
-            vec![ChatLine::Private {
-                speaker_name: "Game".into(),
-                text: message.into(),
-            }]
-        );
+        assert!(matches!(owner.states.chat.drain(admitted.game_session_id).as_slice(),
+            [ChatLine::Local { mode: ChatSpeechMode::MonsterSay, speaker_name, text, .. }]
+                if speaker_name == "Mead" && text == message));
         let expected: std::collections::BTreeMap<_, _> = mead::NATIVE_TRACKS
             .into_iter()
             .zip(values.into_iter().chain([0]))

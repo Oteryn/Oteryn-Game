@@ -64,7 +64,7 @@ END $migration$;
 CREATE TEMP TABLE cave_completionist_reconciliation ON COMMIT DROP AS
     SELECT p.account_id, CASE WHEN p.completion_known THEN p.character_id END AS character_id,
            p.earned_at,
-           p.completion_known AND holder.account_id = p.account_id AND holder.lifecycle <> 2 AS write_progress
+           p.completion_known AND holder.account_id = p.account_id AS write_progress
     FROM game_cave_completionist_purchasers p
     JOIN game_character_roots holder USING (character_id)
     FOR SHARE OF holder;
@@ -74,7 +74,7 @@ CREATE TEMP TABLE cave_completionist_reconciliation ON COMMIT DROP AS
 -- account fact's immutable source, and leave independent completions alone.
 CREATE TEMP TABLE cave_completionist_previous ON COMMIT DROP AS
     SELECT r.account_id, r.character_id AS previous_character, e.character_id,
-           e.earned_at, e.write_progress, holder.account_id = r.account_id AND holder.lifecycle <> 2 AS can_clear
+           e.earned_at, e.write_progress, holder.account_id = r.account_id AS can_clear
     FROM cave_completionist_reconciliation e
     JOIN game_account_achievements f USING (account_id)
     JOIN game_account_achievement_grant_requests r
@@ -84,6 +84,8 @@ CREATE TEMP TABLE cave_completionist_previous ON COMMIT DROP AS
       AND f.source_kind = 'oteryn:cave-explorer-backfill'
       AND f.source_event_id = uuid_send(f.account_id)
     FOR SHARE OF holder;
+
+ALTER TABLE game_character_achievement_progress DISABLE TRIGGER game_bazaar_frozen_character;
 
 DELETE FROM game_character_achievement_progress p
 USING cave_completionist_previous old
@@ -170,3 +172,5 @@ WHERE progress.progress < EXCLUDED.progress;
 SET CONSTRAINTS game_account_achievement_request_consumed IMMEDIATE;
 ALTER TABLE game_account_achievement_grant_requests
     ENABLE TRIGGER game_bazaar_frozen_character;
+
+ALTER TABLE game_character_achievement_progress ENABLE TRIGGER game_bazaar_frozen_character;

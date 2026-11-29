@@ -168,13 +168,21 @@ class QuestRewards(unittest.TestCase):
                 offer = next(
                     row
                     for row in offers
-                    if row["npc"] == f"oteryn:npc.{npc}" and row["keywords"] == ["kill"]
+                    if row["npc"] == f"oteryn:npc.{npc}" and row["keywords"] == ["kill"] and row["next_topic"] == 24
                 )
                 callback = next(
                     row
                     for row in self.classic["callbacks"]
                     if row["key"] == f"oteryn:quest-reward/l12-spike-{tier}-accept"
                 )
+                self.assertTrue(offer["any_topic"])
+                report_word = "kill" if tier == "lower" else "killing"
+                unstarted = next(row for row in offers if row["npc"] == offer["npc"]
+                                 and row["keywords"] == [report_word] and row["topic"] == 1
+                                 and row["storage"][0]["minimum"] == 0)
+                self.assertEqual(unstarted["reply"], ["You have not started that mission."])
+                self.assertEqual(unstarted["next_topic"], 0)
+                self.assertLess(offers.index(unstarted), offers.index(offer))
                 for row in (offer, callback):
                     self.assertEqual(row["minimum_level"], minimum)
                     self.assertEqual(row.get("maximum_level"), maximum)
@@ -190,7 +198,9 @@ class QuestRewards(unittest.TestCase):
                     if word in row["keywords"]
                     and any("quest-progress/spike/" in gate["track"] for gate in row["storage"])
                 ]
-                unstarted, incomplete, request = rows
+                unstarted, incomplete, request, active = rows
+                self.assertTrue(active["any_topic"])
+                self.assertEqual(active["reply"], ["You have already started that mission."])
                 for row, minimum, maximum in [(unstarted, 0, 0), (incomplete, 1, last_active)]:
                     self.assertEqual((row["topic"], row["next_topic"]), (1, 0))
                     gate, = row["storage"]

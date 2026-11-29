@@ -421,6 +421,18 @@ pub(super) fn prepare(
                     && account_matches(c)
             }) {
                 let cave_purchase = offer.npc == "oteryn:npc.gnommander" && offer.topic == 20;
+                if let Some(cooldown) = &offer.cooldown {
+                    let reported = track_value(&cooldown.track)?;
+                    let now = crate::gameplay_transport::unix_seconds()?;
+                    let remaining =
+                        i64::from(cooldown.seconds).saturating_sub(now.saturating_sub(reported));
+                    if remaining > 0 {
+                        return refusal(&[format!(
+                            "Sorry, you have to wait {} seconds before this task gets available again.",
+                            remaining - 1
+                        )]);
+                    }
+                }
                 if !meets_level(offer.minimum_level, offer.maximum_level) {
                     if cave_purchase {
                         let mut choice = refusal(&["You do not have enough level yet.".into()])?;
@@ -442,17 +454,9 @@ pub(super) fn prepare(
                     }
                     return refusal(&offer.failure_reply);
                 }
-                if let Some(cooldown) = &offer.cooldown {
-                    let reported = track_value(&cooldown.track)?;
-                    let now = crate::gameplay_transport::unix_seconds()?;
-                    let remaining =
-                        i64::from(cooldown.seconds).saturating_sub(now.saturating_sub(reported));
-                    if remaining > 0 {
-                        return refusal(&[format!(
-                            "Sorry, you have to wait {} seconds before this task gets available again.",
-                            remaining - 1
-                        )]);
-                    }
+                // An active commission refusal leaves any pending offer in place.
+                if offer.cooldown.is_some() && offer.next_topic == 0 {
+                    return refusal(&offer.reply);
                 }
                 if cave_purchase {
                     let owned = inventory?.cave_explorer_addons;
@@ -666,7 +670,7 @@ pub(super) fn unhandled_confirmation(
             callback.npc == context.2
                 && (callback.topic == topic
                     || requested
-                    || (callback.npc == "oteryn:npc.gnommander" && text == "yes")
+                    || (callback.npc == "oteryn:npc.gnommander" && crystal_keyword(&text, "yes"))
                     // The forge requires a specific offer before it accepts yes.
                     || callback.key == "oteryn:quest-reward/qc-obsidian-draconian-steel")
                 && matches_reward_keyword(callback, &text)
@@ -713,6 +717,18 @@ fn matches_reward_keyword(callback: &reward_callbacks::RewardCallback, text: &st
     }
     if callback.keywords.iter().any(|word| {
         let donor_keyword = match callback.npc.as_str() {
+            "oteryn:npc.cael" => {
+                word == "yes"
+                    && callback
+                        .key
+                        .starts_with("oteryn:quest-reward/l2-cael-tome-")
+            }
+            "oteryn:npc.gnommander" => {
+                word == "yes"
+                    && callback
+                        .key
+                        .starts_with("oteryn:quest-reward/l12-cave-explorer-")
+            }
             "oteryn:npc.chavis" => matches!(word.as_str(), "food" | "yes"),
             "oteryn:npc.curos" => word == "mission",
             "oteryn:npc.zalamon" => {
@@ -758,6 +774,9 @@ fn donor_mission_and_root_keywords_match_in_speech() -> Result<(), String> {
     for (suffix, speech, unrelated) in [
         ("/native-roots-start", "i brought food", "seafood"),
         ("/native-roots-report-food", "yes please", "eyes"),
+        ("/l2-cael-tome-1", "yes please", "eyes"),
+        ("/l2-cael-tome-13", "yes please", "eyes"),
+        ("/l12-cave-explorer-base", "yes please", "eyes"),
         ("/l2-alliance-start", "my mission", "permission"),
         ("/l2-zalamon-symbols", "yes please", "eyes"),
         ("/l2-zalamon-poison-report", "my mission", "wrath mission"),

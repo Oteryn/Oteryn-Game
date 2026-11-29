@@ -55,6 +55,20 @@ WHERE r.quest_key = 'oteryn:quest.the_new_frontier_quest'
   AND r.transition_key ~ '^oteryn:quest-reward/l2-cael-tome-([1-9]|1[0-3])$'
   AND s.plan->>'npc' = 'oteryn:npc.cael'
   AND s.plan->'take' = '[{"item":"oteryn:item.tibia.i10217","count":1}]'::jsonb
+  -- The reconnect copy also includes derived shrine and Primal Menace tracks.
+  AND (SELECT count(*) FROM (
+      SELECT track_key FROM game_character_quest_tracks WHERE character_id=r.character_id
+      UNION
+      SELECT 'oteryn:quest-progress/quest/u14_15/the_way_of_the_monk/shrines_count'
+      WHERE EXISTS (
+          SELECT 1 FROM game_character_quest_tracks WHERE character_id=r.character_id
+          AND starts_with(track_key,'oteryn:quest-progress/quest/u15_00/the_way_of_the_monk/main_shrines/')
+      )
+      UNION
+      SELECT unnest(ARRAY['oteryn:quest-progress/storage/47855',
+          'oteryn:quest-progress/quest/u12_90/primal_ordeal/bosses/the_primal_menace_killed'])
+      WHERE EXISTS (SELECT 1 FROM game_character_primal_hazard_receipts WHERE character_id=r.character_id)
+  ) visible_tracks) < 4096
 ORDER BY r.character_id, r.committed_character_revision DESC
 ON CONFLICT (character_id, track_key) DO NOTHING;
 

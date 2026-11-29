@@ -1238,7 +1238,7 @@ def overlay_outputs(outputs, root=ROOT, require_all=False):
     return imported
 
 
-def return_transition_rows(returns, items, catalogue):
+def return_transition_rows(returns, items, catalogue, present):
     import convert_world_metadata as metadata
 
     candidates = [
@@ -1252,7 +1252,7 @@ def return_transition_rows(returns, items, catalogue):
     ]
     rows, _ = metadata.teleports(
         candidates,
-        {row["to"] for row in candidates},
+        present,
         items,
         {},
         catalogue,
@@ -1274,7 +1274,8 @@ def apply_return_transitions(returns, check):
         for row in json.loads((ROOT / path).read_bytes())["records"]
     }
     for row in return_transition_rows(
-        returns, metadata.item_keys(ROOT), metadata.catalogue_keys(ROOT)
+        returns, metadata.item_keys(ROOT), metadata.catalogue_keys(ROOT),
+        metadata.retained_portal_tiles(ROOT, set(returns) | {row["teleport"] for row in returns.values()}),
     ):
         key = row["declaration"]["identity"]["key"]
         if existing.setdefault(key, row) != row:

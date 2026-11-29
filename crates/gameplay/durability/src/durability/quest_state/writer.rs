@@ -1313,7 +1313,26 @@ impl DurabilityRoot {
                         if row.try_get::<Vec<u8>, _>("request_binding")? != binding {
                             return Ok(Err(CharacterProgressionError::ConflictingOccurrence));
                         }
-                        let committed = decode_receipt(&row)?;
+                        let mut committed = decode_receipt(&row)?;
+                        if request.transition_key == "oteryn:quest-callback/great-dragon-hunt-hoard"
+                            && let QuestCause::Use(command) = request.cause {
+                            let envelope: Option<Vec<u8>> = sqlx::query_scalar(
+                                "SELECT a.envelope FROM game_reward_claim_mint_receipts m
+                                 JOIN game_item_audit_outbox a USING(event_id, transaction_id, envelope_sha256)
+                                 WHERE m.game_session_id=encode($1,'hex')::uuid AND m.command_id=$2::text::numeric
+                                   AND m.character_id=encode($3,'hex')::uuid"
+                            ).bind(command.game_session_id().as_bytes().as_slice())
+                             .bind(command.command_id().get().to_string())
+                             .bind(character.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
+                            // Historical receipt replay remains possible after audit retention expires.
+                            if let Some(wire) = envelope {
+                                let (_, mint) = super::super::reward_claim_mint_audit::decode_reward_claim_mint_envelope(&wire)
+                                    .map_err(|_| DurabilityError::InvalidStoredState)?;
+                                let definition = mint.after.and_then(|item| item.definition)
+                                    .ok_or(DurabilityError::InvalidStoredState)?;
+                                committed.hoard_reward = Some(definition.production_key);
+                            }
+                        }
                         commit_semantic_transaction(tx, deadline).await?;
                         return Ok(Ok(QuestTransitionOutcome::AlreadyCommitted(committed)));
                     }

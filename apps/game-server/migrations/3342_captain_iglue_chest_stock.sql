@@ -21,7 +21,8 @@ DECLARE
     stock_world UUID;
     stock_channel UUID;
 BEGIN
-    IF NEW.cause_kind <> 'use'
+    IF NEW.values_after[1] > floor(extract(epoch FROM now()))::bigint
+       OR NEW.cause_kind <> 'use'
        OR NEW.quest_key <> 'oteryn:quest.captain_iglues_treasure_quest'
        OR NEW.track_keys IS DISTINCT FROM ARRAY['oteryn:quest-progress/qready1-clock/captain-iglues-left-chest']
     THEN
@@ -38,6 +39,9 @@ BEGIN
     JOIN game_runtime_scope_assignments a
       ON a.scope_key = decode('01','hex') || uuid_send(v.world_id) || uuid_send(v.channel_id)
     WHERE m.game_session_id=NEW.cause_id AND m.command_id=NEW.cause_ordinal AND m.character_id=NEW.character_id
+      AND m.additional_plan='[]'::jsonb AND m.contents_plan='[]'::jsonb AND NOT m.backpack_outputs
+      AND ((i.definition_production_key='oteryn:item.tibia.i3506' AND m.quantity=1)
+        OR (i.definition_production_key='oteryn:item.tibia.i3579' AND m.quantity=12))
       AND m.created_xact_id=pg_current_xact_id()
       AND m.claim_production_key='oteryn:quest-source-use/' || encode(sha256(
           convert_to('oteryn:quest-source-use:v1','UTF8') || decode('00','hex') || uuid_send(m.character_id)
@@ -49,15 +53,12 @@ BEGIN
       AND a.state=1 AND a.ownership_generation=s.scope_ownership_generation
     FOR SHARE OF s,c,a;
 
-    IF collected_item NOT IN ('oteryn:item.tibia.i3506','oteryn:item.tibia.i3579') THEN
-        RAISE EXCEPTION 'invalid Captain Iglue mint' USING ERRCODE='23514';
-    END IF;
     INSERT INTO game_captain_iglue_chest_stock AS stock(world_id, channel_id, collected_at, letter_available, salmon_available)
-    VALUES (stock_world, stock_channel, greatest(NEW.values_after[1], 1),
+    VALUES (stock_world, stock_channel, greatest(floor(extract(epoch FROM now()))::bigint, 1),
         collected_item <> 'oteryn:item.tibia.i3506', collected_item <> 'oteryn:item.tibia.i3579')
-    ON CONFLICT (world_id, channel_id) DO UPDATE SET collected_at=EXCLUDED.collected_at
-          , letter_available=(stock.collected_at=0 OR stock.letter_available) AND EXCLUDED.letter_available
-        , salmon_available=(stock.collected_at=0 OR stock.salmon_available) AND EXCLUDED.salmon_available
+    ON CONFLICT (world_id, channel_id) DO UPDATE SET collected_at=EXCLUDED.collected_at,
+        letter_available=(stock.collected_at=0 OR stock.letter_available) AND EXCLUDED.letter_available,
+        salmon_available=(stock.collected_at=0 OR stock.salmon_available) AND EXCLUDED.salmon_available
       WHERE stock.collected_at = 0 OR
         (stock.letter_available AND NOT EXCLUDED.letter_available) OR
         (stock.salmon_available AND NOT EXCLUDED.salmon_available);
@@ -79,7 +80,9 @@ EXECUTE FUNCTION game_captain_iglue_collect_stock();
 CREATE FUNCTION game_captain_iglue_reset_stock() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER AS $$
 BEGIN
-    IF TG_OP = 'UPDATE' AND OLD.reset_epoch = NEW.reset_epoch THEN RETURN NEW; END IF;
+    IF NEW.reset_epoch = 0 OR (TG_OP = 'UPDATE' AND OLD.reset_epoch = NEW.reset_epoch) THEN
+        RETURN NEW;
+    END IF;
     UPDATE game_captain_iglue_chest_stock SET collected_at=0
     WHERE world_id=NEW.world_id AND collected_at<>0;
     RETURN NEW;

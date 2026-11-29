@@ -43,6 +43,12 @@ def commission_offers(
             "reply": [question],
         }
     )
+    offers.append({
+        **offers[-1],
+        "next_topic": 0,
+        "storage": [storage(phase, 1, 1, 9 if words == ["nests"] else last_active + 1, preserve=True)],
+        "reply": ["You have already started that mission."],
+    })
 
 
 def append(root, add, storage, callbacks, offers, declare, elapsed, stamp, fame_change):
