@@ -200,7 +200,7 @@ async fn initialized_tile_in_transaction<'owner, E>(
         room, runtime, position,
     )
     .map_err(NativeWorldReadError::GroundAddress)?;
-    initialized_mutable_tile(tx, room, runtime.binding(), position, &target).await
+    initialized_mutable_tile(tx, room, runtime.binding(), position, &target, true).await
 }
 
 async fn initialized_mutable_tile<'owner, E>(
@@ -209,6 +209,7 @@ async fn initialized_mutable_tile<'owner, E>(
     binding: oteryn_gameplay_entities::carrier::ChannelRuntimeAssignmentBinding,
     position: MovementLocalPosition,
     target: &crate::durability::native_world_items::SpellGroundTarget,
+    lock: bool,
 ) -> Result<
     Option<std::borrow::Cow<'owner, crate::content::QualifiedSpellTile>>,
     NativeWorldReadError<E>,
@@ -243,8 +244,21 @@ async fn initialized_mutable_tile<'owner, E>(
             position.floor,
             placement.ordinal()
         );
-        let row=sqlx::query("SELECT r.source_binding,r.spatial_position,r.map_revision,r.content_revision,r.placement_context,COALESCE((SELECT MAX(ad.ownership_generation) FROM game_native_map_scope_adoptions ad WHERE ad.source_transaction_id=r.transaction_id),r.scope_generation)::text FROM game_native_map_item_receipts r JOIN game_native_map_item_audit a USING(transaction_id) JOIN game_item_instances i ON i.item_instance_id=r.item_instance_id WHERE r.world_id=encode($1,'hex')::uuid AND r.channel_id=encode($2,'hex')::uuid AND r.content_digest=$3 AND r.placement_key=$4 AND a.envelope=r.source_intent FOR SHARE OF i")
-            .bind(binding.world_id().as_bytes().as_slice()).bind(channel.as_bytes().as_slice()).bind(room.compiled().server_digest().as_slice()).bind(key).fetch_optional(&mut **tx).await.map_err(crate::durability::spell_item_transaction::SpellItemError::from).map_err(NativeWorldReadError::Items)?
+        let sql = "SELECT r.source_binding,r.spatial_position,r.map_revision,r.content_revision,r.placement_context,COALESCE((SELECT MAX(ad.ownership_generation) FROM game_native_map_scope_adoptions ad WHERE ad.source_transaction_id=r.transaction_id),r.scope_generation)::text FROM game_native_map_item_receipts r JOIN game_native_map_item_audit a USING(transaction_id) JOIN game_item_instances i ON i.item_instance_id=r.item_instance_id WHERE r.world_id=encode($1,'hex')::uuid AND r.channel_id=encode($2,'hex')::uuid AND r.content_digest=$3 AND r.placement_key=$4 AND a.envelope=r.source_intent";
+        let sql = if lock {
+            format!("{sql} FOR SHARE OF i")
+        } else {
+            sql.to_owned()
+        };
+        let row = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(binding.world_id().as_bytes().as_slice())
+            .bind(channel.as_bytes().as_slice())
+            .bind(room.compiled().server_digest().as_slice())
+            .bind(key)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(crate::durability::spell_item_transaction::SpellItemError::from)
+            .map_err(NativeWorldReadError::Items)?
             .ok_or(NativeWorldReadError::MissingTileMetadata)?;
         let expected = serde_json::to_vec(placement.binding())
             .map_err(|_| NativeWorldReadError::AuthorityMismatch)?;

@@ -621,7 +621,6 @@ async fn scenario(
             }
             {
                 use crate::gameplay_transport::player_trade::{CheckError, preflight::read_retry};
-                let permit = owner.spell_lane_permit().await.ok_or("inspection lane")?;
                 let held = read_retry(&h.root, async || {
                     h.root.try_acquire_ready().map_err(CheckError::from)
                 })
@@ -636,7 +635,7 @@ async fn scenario(
                     drop(runtime);
                 }
                 let mut read = std::pin::pin!(
-                    owner.inspection_trade_item(&permit, a_admitted, a.next, true, 0,)
+                    owner.inspection_trade_item(a_admitted, true, 0)
                 );
                 let first = std::future::poll_fn(|cx| {
                     std::task::Poll::Ready(std::future::Future::poll(read.as_mut(), cx))
@@ -1004,6 +1003,23 @@ async fn scenario(
                 assert_eq!((closed.phase, closed.reason), (4, 2));
                 peer.trade_state(&closed).await?;
             }
+            // Open puts the offered bag into the backpack's view slot and removes
+            // the source binding. Both live peers must receive the withdrawal.
+            let (source_view, _) = a.open_container(backpack).await?;
+            assert_eq!(a.trade(offer_a).await?, ResultCode::Offered.payload());
+            use oteryn_protocol_oteryn::container_tree as tree;
+            let replace = tree::encode_container_view_intent(&tree::ContainerViewIntent::Open {
+                handle: bag, replace_view: Some(source_view),
+            }).map_err(debug)?;
+            let replaced = a.command(tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT, &replace).await?;
+            assert_eq!(tree::decode_container_view_result(&replaced).map_err(debug)?, tree::ContainerViewOutcome::Opened);
+            for (peer, session) in [(&mut a, admitted[0]), (&mut b, admitted[1])] {
+                let (_, closed, _) = owner.trade_observation(session.game_session_id)
+                    .await.ok_or("trade after replacing its source backpack view")?;
+                assert_eq!((closed.phase, closed.reason), (4, 2));
+                peer.trade_state(&closed).await?;
+            }
+
             assert_eq!(a.trade(offer_a).await?, ResultCode::Offered.payload());
         }
         let payload = oteryn_protocol_oteryn::world_object::encode_item_use_intent(
@@ -1221,18 +1237,21 @@ async fn read_priority_case(
             .ok_or("second command stream")?,
     ];
     assert_eq!(
-        reserved_trade_command(
-            owner,
-            admitted[0],
-            &mut streams[0],
-            1,
-            Intent::Offer {
-                partner: targets[1],
-                item: 2
-            },
-            Some(id(91))
+        trade_read_without_channel_locks(
+            h, owner,
+            reserved_trade_command(
+                owner,
+                admitted[0],
+                &mut streams[0],
+                1,
+                Intent::Offer {
+                    partner: targets[1],
+                    item: 2
+                },
+                Some(id(91))
+            ),
         )
-        .await?,
+        .await??,
         ResultCode::Offered,
     );
     // The destination preflight yielded to this offer. Exercise the safe-exit boundary
@@ -1259,14 +1278,9 @@ async fn read_priority_case(
         .await?,
         ResultCode::Offered,
     );
-    let mut observation = std::pin::pin!(owner.trade_observation(admitted[0].game_session_id));
-    let first = std::future::poll_fn(|cx| {
-        std::task::Poll::Ready(std::future::Future::poll(observation.as_mut(), cx))
-    })
-    .await;
-    assert!(first.is_pending(), "observation must reach its database read");
-    assert!(owner.runtime.try_lock().is_ok(), "database read held the channel runtime");
-    let (_, state, _) = observation.await.ok_or("ready trade")?;
+    let (_, state, _) = trade_read_without_channel_locks(
+        h, owner, owner.trade_observation(admitted[0].game_session_id),
+    ).await?.ok_or("ready trade")?;
     assert_eq!(state.phase, 2);
     let trade_id = state.trade_id.ok_or("trade id")?;
     assert_eq!(
@@ -1328,6 +1342,43 @@ async fn read_priority_case(
         "one atomic exchange"
     );
     Ok(())
+}
+
+// Wait for PostgreSQL to identify the blocked reader before probing either in-process lock.
+async fn trade_read_without_channel_locks<T>(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    read: impl std::future::Future<Output = T>,
+) -> TestResult<T> {
+    let mut blocker = h.pool.begin().await?;
+    let blocker_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *blocker).await?;
+    sqlx::query("LOCK TABLE game_durability_reconnect_sessions IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *blocker).await?;
+    let blocked = async {
+        loop {
+            let waiting: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)))",
+            ).bind(blocker_pid).fetch_one(&h.pool).await?;
+            if waiting {
+                return Ok::<(), sqlx::Error>(());
+            }
+            tokio::task::yield_now().await;
+        }
+    };
+    let mut read = std::pin::pin!(read);
+    tokio::select! {
+        biased;
+        status = tokio::time::timeout(std::time::Duration::from_secs(3), blocked) => status??,
+        _ = &mut read => return Err("trade read completed before reaching the blocked relation".into()),
+    }
+    assert!(owner.runtime.try_lock().is_ok(), "trade read held the channel runtime");
+    assert!(
+        owner.spell_lane.idle_sequence().is_some(),
+        "trade read held the spell lane"
+    );
+    blocker.rollback().await?;
+    Ok(read.await)
 }
 
 async fn reserved_trade_command(

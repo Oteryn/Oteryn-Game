@@ -38,7 +38,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     admitted.continuity.item_view = view.continuity();
     let (outcome, delta) = decided.ok()?;
     if delta.is_some() {
-        super::container_view::notify_removed_sources(authority, *admitted, before, views)?;
+        super::super::super::container_view::refresh::notify_removed_sources(authority, *admitted, before, views)?;
     }
     Some(Dispatch::ContainerView(outcome, delta))
 }

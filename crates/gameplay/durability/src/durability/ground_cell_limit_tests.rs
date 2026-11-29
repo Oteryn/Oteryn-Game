@@ -1501,6 +1501,7 @@ mod postgres {
                         event_id: id(197),
                         operation: 4,
                         replayed: false,
+                        changed_containers: [None; 2],
                         floor_effect: None,
                     };
                     // A real corpse already on this tile is not proof of a fresh arrival.

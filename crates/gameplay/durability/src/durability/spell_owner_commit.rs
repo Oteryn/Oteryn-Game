@@ -34,6 +34,7 @@ pub struct SpellLane {
 /// contended: it is reached only through the lane guard, and it makes a permit `Sync`.
 #[derive(Default)]
 struct SpellLaneState {
+    sequence: u64,
     unresolved: std::sync::Mutex<Option<Box<dyn Any + Send>>>,
 }
 
@@ -87,7 +88,8 @@ impl SpellLane {
     /// Waits for the lane. Returns the permit, or the [`UnresolvedLane`] while a committed or
     /// possibly committed attempt still waits for its install.
     pub async fn acquire(&self) -> Result<SpellLanePermit, UnresolvedLane> {
-        let guard = Arc::clone(&self.state).lock_owned().await;
+        let mut guard = Arc::clone(&self.state).lock_owned().await;
+        guard.sequence = guard.sequence.wrapping_add(1);
         let permit = SpellLanePermit {
             scope: self.scope,
             guard,
@@ -99,10 +101,21 @@ impl SpellLane {
         }
     }
 
+    /// Read-only callers can compare snapshots across lane acquisitions without holding it.
+    pub fn idle_sequence(&self) -> Option<u64> {
+        let guard = self.state.try_lock().ok()?;
+        if guard.unresolved.lock().ok()?.is_some() {
+            return None;
+        }
+        Some(guard.sequence)
+    }
+
     /// A Channel reload from durable truth (§1.6): the in-memory attempt is dropped with the
     /// runtime it belonged to.
     pub async fn clear_after_reload(&self) {
-        *self.state.lock().await.unresolved() = None;
+        let mut state = self.state.lock().await;
+        state.sequence = state.sequence.wrapping_add(1);
+        *state.unresolved() = None;
     }
 }
 
@@ -183,6 +196,10 @@ impl SpellLanePermit {
 
     pub fn runtime_scope(&self) -> RuntimeScopeRefV1 {
         self.scope
+    }
+
+    pub fn sequence(&self) -> u64 {
+        self.guard.sequence
     }
 
     /// Whether an attempt is parked: the holder's own work must then be refused retryably.

@@ -62,7 +62,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                             let refreshed = transport::container_view::refresh::refresh(
                                 authority,
                                 actor,
-                                admitted.item_fence,
+                                *admitted,
                                 views,
                                 view,
                             )

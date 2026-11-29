@@ -471,6 +471,12 @@ fn scenario(
                 );
                 item
             };
+            owner.states.player_trades.seed_offered_for_test(
+                owner.runtime.lock().await.binding(),
+                next.game_session_id,
+                crate::foundation::GameSessionId::decode(&id(84)).map_err(debug)?,
+                id(72),
+            ).ok_or("offer an item unrelated to the ground move")?;
             let before = player_ground_state(&harness.pool).await?;
             match case {
                 PlayerGroundCase::Move => {
@@ -519,6 +525,8 @@ fn scenario(
                             .await,
                         LoopMoveResult::Committed
                     );
+                    assert!(owner.states.player_trades.open(next.game_session_id),
+                        "an unrelated durable ground move must preserve the offer");
                     let ItemKey::Instance(item_id) = item else {
                         return Err("instance required".into());
                     };
@@ -675,6 +683,8 @@ fn scenario(
                         .await,
                         ItemMoveStep::Result(ItemMoveOutcome::Moved, _)
                     ));
+                    assert!(owner.states.player_trades.open(next.game_session_id),
+                        "an unrelated authored ground move must preserve the offer");
                     let ItemKey::MapBase { placement_key, .. } = item else {
                         return Err("authored source identity".into());
                     };

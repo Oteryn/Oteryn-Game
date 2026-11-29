@@ -2,7 +2,7 @@
 
 use super::super::{
     AdmittedSession, ContainerPlan, ContainerViewState, ExactActorRef, FreshAdmissionAuthority,
-    ItemKey, SessionItemView, decode_container_view_intent,
+    SessionItemView, decode_container_view_intent,
 };
 use super::Dispatch;
 use oteryn_protocol_oteryn::{ClientCommandView, CommandStatus, container_tree as wire};
@@ -59,29 +59,13 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     return None;
                 };
                 if delta.is_some() {
-                    notify_removed_sources(authority, *admitted, before, views)?;
+                    super::super::super::container_view::refresh::notify_removed_sources(authority, *admitted, before, views)?;
                 }
                 Dispatch::ContainerView(outcome, delta)
             }
             _ => Dispatch::Unregistered,
         }
     })
-}
-
-pub(super) fn notify_removed_sources<A: FreshAdmissionAuthority>(
-    authority: &A,
-    admitted: AdmittedSession,
-    before: Vec<ItemKey>,
-    views: &ContainerViewState,
-) -> Option<()> {
-    // A container moved to another view is still visible.
-    let retained = views.containers();
-    for source in before {
-        if matches!(source, ItemKey::Instance(_)) && !retained.contains(&source) {
-            authority.player_trade_source_closed(admitted, source)?;
-        }
-    }
-    Some(())
 }
 
 async fn seek_page<A: FreshAdmissionAuthority>(

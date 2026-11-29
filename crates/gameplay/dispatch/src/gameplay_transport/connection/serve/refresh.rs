@@ -671,7 +671,7 @@ where
         let refreshed = crate::gameplay_transport::container_view::refresh::refresh(
             authority,
             session.actor,
-            session.admitted.item_fence,
+            session.admitted,
             views,
             view,
         )

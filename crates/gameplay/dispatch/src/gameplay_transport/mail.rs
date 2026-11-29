@@ -139,9 +139,15 @@ pub(super) async fn post_moved(
         )
         .await
     {
-        Ok(MailPostOutcome::Posted | MailPostOutcome::AlreadyPosted) => {
+        Ok(MailPostOutcome::Posted) => {
+            // Posting takes a direct entry out of the sender's main backpack.
+            owner
+                .states
+                .player_trades
+                .moved(fence.game_session_id, item, [None; 2], true);
             Some(LoopMoveResult::Committed)
         }
+        Ok(MailPostOutcome::AlreadyPosted) => Some(LoopMoveResult::Committed),
         Ok(MailPostOutcome::Refused(MailPostRefusal::NotMailable)) => None,
         Ok(MailPostOutcome::Refused(_)) => Some(LoopMoveResult::Refused(LoopMoveRefusal::Rejected)),
         Err(_) => Some(LoopMoveResult::Unknown),

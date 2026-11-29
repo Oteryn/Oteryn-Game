@@ -138,30 +138,18 @@ impl PreparedProjectileTileRead {
         })
     }
 
-    /// The same initialized-tile and locked Item reads used by the live projectile reader.
-    pub async fn read(
+    async fn read(
         &self,
         tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-        authority: &crate::durability::spell_item_transaction::SpellItemAuthority,
         room: &crate::content::QualifiedNativeEntryRoom,
     ) -> Result<Option<bool>, NativeWorldReadError<std::convert::Infallible>> {
-        use crate::durability::spell_item_transaction::{
-            check_transaction, read_spell_tile_in_transaction,
-        };
-        if authority.runtime_scope() != self.binding.runtime_scope()
-            || authority.scope_generation() != self.binding.scope_generation().get()
-            || authority.compatible_content_digest() != self.digest
-            || room.compiled().server_digest() != self.digest
-        {
+        if room.compiled().server_digest() != self.digest {
             return Err(NativeWorldReadError::AuthorityMismatch);
         }
-        check_transaction(tx, authority)
-            .await
-            .map_err(NativeWorldReadError::Items)?;
         let tile = match tile(room, self.position) {
             Ok(tile) => tile,
             Err(NativeWorldReadError::MissingTileMetadata) => {
-                initialized_mutable_tile(tx, room, self.binding, self.position, &self.target)
+                initialized_mutable_tile(tx, room, self.binding, self.position, &self.target, false)
                     .await?
             }
             Err(error) => return Err(error),
@@ -169,11 +157,81 @@ impl PreparedProjectileTileRead {
         let Some(tile) = tile.filter(|tile| tile.ground_present()) else {
             return Ok(None);
         };
-        let actual = read_spell_tile_in_transaction(tx, authority, &self.target)
-            .await
-            .map_err(NativeWorldReadError::Items)?;
+        let actual = crate::durability::spell_item_transaction::observe_spell_tile(
+            tx,
+            self.binding.runtime_scope(),
+            self.binding.scope_generation().get(),
+            &self.target,
+        )
+        .await
+        .map_err(NativeWorldReadError::Items)?;
         Ok(Some(
             tile.flags().block_projectile || actual.items.iter().any(|i| i.blocks_projectile),
         ))
+    }
+}
+
+impl crate::durability::DurabilityRoot {
+    /// Read both active session fences and the projectile path in one advisory snapshot.
+    pub async fn observe_trade_sight(
+        &self,
+        recovery: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
+        node: &crate::durability::runtime_scope_assignment::NodeIncarnationProof,
+        fences: [crate::durability::item_transfer::CurrentCharacterItemFence; 2],
+        room: &crate::content::QualifiedNativeEntryRoom,
+        tiles: &[(PreparedProjectileTileRead, bool)],
+    ) -> Result<Option<bool>, crate::durability::DurabilityError> {
+        use crate::durability::{
+            DurabilityError, character_authority::observe_recovery_fence,
+            character_progression::observe_item_only_fence, db,
+            fresh_admission::FreshAdmissionStore,
+        };
+        let recovery = recovery
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
+        let store = FreshAdmissionStore::from_root(self.clone());
+        let mut context = (node, room, tiles);
+        self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, ctx| {
+            Box::pin(async move {
+                let (node, room, tiles) = *ctx;
+                let mut tx = db::begin_observation_transaction(holder, deadline).await?;
+                observe_recovery_fence(&mut tx, &recovery).await?;
+                for fence in &fences {
+                    let current = store.current_session_in_transaction(&mut tx, fence.game_session_id).await?;
+                    if current.session_state() != crate::foundation::GameSessionState::Active
+                        || current.current_game_session_id() != fence.game_session_id
+                        || current.commit().character_id().as_bytes() != fence.character_id.as_bytes()
+                        || current.current_connection_generation() != fence.connection_generation
+                        || current.current_character_lease().generation() != fence.character_lease_generation
+                        || current.current_runtime_scope() != fence.runtime_scope
+                        || current.current_scope_generation() != fence.scope_ownership_generation
+                        || observe_item_only_fence(&mut tx, fence, node).await?.is_err()
+                    {
+                        db::commit_semantic_read(tx, deadline).await?;
+                        return Ok(None);
+                    }
+                }
+                for (tile, exempt) in tiles {
+                    if fences.iter().any(|fence| {
+                        fence.runtime_scope != tile.binding.runtime_scope()
+                            || fence.scope_ownership_generation != tile.binding.scope_generation()
+                    }) {
+                        db::commit_semantic_read(tx, deadline).await?;
+                        return Ok(None);
+                    }
+                    let clear = tile.read(&mut tx, room).await.map_err(|error| match error {
+                        NativeWorldReadError::Items(crate::durability::spell_item_transaction::SpellItemError::Database(error)) => error.into(),
+                        NativeWorldReadError::Items(crate::durability::spell_item_transaction::SpellItemError::Durability(error)) => error,
+                        _ => DurabilityError::Unavailable,
+                    })?;
+                    if !clear.is_some_and(|blocked| *exempt || !blocked) {
+                        db::commit_semantic_read(tx, deadline).await?;
+                        return Ok(Some(false));
+                    }
+                }
+                db::commit_semantic_read(tx, deadline).await?;
+                Ok(Some(true))
+            })
+        }).await
     }
 }

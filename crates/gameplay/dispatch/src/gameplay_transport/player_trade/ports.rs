@@ -2,9 +2,7 @@ use super::*;
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn inspection_trade_item(
         &self,
-        permit: &crate::durability::spell_owner_commit::SpellLanePermit,
         admitted: AdmittedSession,
-        id: u64,
         counter: bool,
         index: u8,
     ) -> Option<(
@@ -30,22 +28,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return None;
         }
-        let command = CommandRef::new(admitted.game_session_id, CommandId::new(id).ok()?);
-        preflight::read_retry(self.root, async || {
-            let runtime = self.runtime.lock().await;
-            runtime.owner_fence().map_err(|_| ResultCode::Rejected)?;
-            if record.binding != runtime.binding()
-                || record.digest != runtime.content_pin().server_artifact_digest()
-            {
-                return Err(ResultCode::Stale.into());
-            }
-            self.trade_pair(permit, &runtime, &lives, command).await?;
-            drop(runtime);
-            self.trade_unchanged(&record, self.trade_fences(&lives).await?)
-                .await
+        let (_permit, _runtime) = preflight::read_retry(self.root, async || {
+            let read = self.trade_read(&lives, Some(&record)).await?;
+            let fences = self.read_trade_sight(&read, &lives).await?;
+            self.trade_unchanged(&record, fences).await?;
+            self.finish_trade_read(&read, &lives).await
         })
         .await
         .ok()?;
+        let book = self.states.player_trades.0.lock().ok()?;
+        if !book.matches_record(&record) || !book.matches_lives(&lives) {
+            return None;
+        }
         let selected = if counter { 1 - side } else { side };
         // A partner offer is disclosed only after this side also offered an item.
         if counter && record.projections[side].is_none() {
@@ -139,7 +133,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 super::super::container_view::refresh::refresh(
                     self,
                     actor,
-                    admitted.item_fence,
+                    admitted,
                     containers,
                     view,
                 )
@@ -153,33 +147,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         session: GameSessionId,
     ) -> Option<(u64, State, bool)> {
-        let permit = self.spell_lane_permit().await?;
         let record = self.states.player_trades.0.lock().ok()?.record(session);
         if let Some(mut record) = record {
-            let now = self.owner_now().get() / 1000;
-            record.lifecycle.observe(now).ok()?;
-            let reason = if matches!(record.lifecycle.phase(), Phase::Closed(_)) {
-                Some(ResultCode::Cancelled)
-            } else if record.request.is_some() {
-                None
+            if record.request.is_some() {
+                let _permit = self.spell_lane_permit().await?;
             } else {
-                let check = self.check_trade_observation(&permit, session, &record).await;
-                match check {
-                    // No new authority is granted by retaining an observation. In particular,
-                    // a logout can be using the root before it reaches its runtime fence;
-                    // let that fence cancel the trade with the contracted logout reason.
-                    Ok(()) | Err(CheckError::Unavailable) => None,
-                    Err(CheckError::Refused(reason)) => Some(reason),
-                    Err(CheckError::Caused(outcome)) => Some(outcome.code),
+                let now = self.owner_now().get() / 1000;
+                record.lifecycle.observe(now).ok()?;
+                if matches!(record.lifecycle.phase(), Phase::Closed(_)) {
+                    let mut book = self.states.player_trades.0.lock().ok()?;
+                    if book.matches_record(&record) {
+                        book.close(&record, ResultCode::Cancelled)?;
+                    }
+                } else {
+                    self.check_trade_observation(&record).await?;
                 }
-            };
-            if let Some(reason) = reason {
-                self.states
-                    .player_trades
-                    .0
-                    .lock()
-                    .ok()?
-                    .close(&record, reason)?;
             }
         }
         let book = self.states.player_trades.0.lock().ok()?;
@@ -187,86 +169,73 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Some((live.revision, live.state.clone(), live.inventory_changed))
     }
 
-    async fn check_trade_observation(
-        &self,
-        permit: &crate::durability::spell_owner_commit::SpellLanePermit,
-        session: GameSessionId,
-        record: &Record,
-    ) -> Result<(), CheckError> {
-        let lives = self.trade_lives(record).ok_or(ResultCode::Stale)?;
-        let room = self
-            .rooms()
-            .gate_attack_target()
-            .ok_or(ResultCode::Rejected)?;
-        let (positions, tiles) = {
-            let runtime = self.runtime.lock().await;
-            if record.binding != runtime.binding()
-                || record.digest != runtime.content_pin().server_artifact_digest()
-            {
-                return Err(ResultCode::Stale.into());
-            }
-            let positions = self.trade_pair_local(&runtime, &lives).await?;
-            let objects = self.door.lock().await;
-            let tiles = self.prepare_trade_sight(room, &runtime, &objects, positions)?;
-            (positions, tiles)
-        };
-        let check: Result<(), CheckError> = async {
-            let fences = self.trade_fences(&lives).await?;
-            self.check_trade_scope(record.binding, fences)?;
-            let side = usize::from(session == record.sessions[1]);
-            self.read_trade_sight(
-                permit,
-                room,
-                &tiles,
-                fences,
-                record.commands[side],
-                record.digest,
-            )
-            .await?;
-            self.trade_unchanged(record, fences).await?;
-            for (side, item) in record.items.iter().enumerate() {
-                if let Some(item) = item {
-                    let leaf = self
-                        .root
-                        .observe_player_trade_offer(
-                            self.character,
-                            self.holder,
-                            fences[side],
-                            record.commands[side],
-                            *item,
-                            record.digest,
-                        )
-                        .await
-                        .map_err(CheckError::from)?
-                        .map_err(CheckError::from)?;
-                    if record.offers[side].as_ref() != Some(&leaf) {
-                        return Err(ResultCode::Stale.into());
+    async fn check_trade_observation(&self, record: &Record) -> Option<()> {
+        let lives = self.trade_lives(record)?;
+        let (check, runtime) = {
+            let Ok(runtime) = self.runtime.try_lock() else {
+                return Some(());
+            };
+            match self.prepare_trade_read(&runtime, &lives, Some(record)) {
+                Ok(read) => {
+                    drop(runtime);
+                    let check = self.read_trade_observation(record, &read, &lives).await;
+                    let Ok(runtime) = self.runtime.try_lock() else {
+                        return Some(());
+                    };
+                    if self.validate_trade_observation(&runtime, &read, &lives).is_err() {
+                        return Some(());
                     }
+                    let check = check.and_then(|()| {
+                        for leaf in record.offers.iter().flatten() {
+                            self.trade_projection(&runtime, leaf)?;
+                        }
+                        Ok(())
+                    });
+                    (check, runtime)
+                }
+                Err(reason) => (Err(reason), runtime),
+            }
+        };
+        let mut book = self.states.player_trades.0.lock().ok()?;
+        if book.matches_record(record) && book.matches_lives(&lives) {
+            let reason = match check {
+                Ok(()) | Err(CheckError::Unavailable | CheckError::Changed) => None,
+                Err(CheckError::Refused(reason)) => Some(reason),
+                Err(CheckError::Caused(outcome)) => Some(outcome.code),
+            };
+            if let Some(reason) = reason {
+                book.close(record, reason)?;
+            }
+        }
+        drop(runtime);
+        Some(())
+    }
+
+    async fn read_trade_observation(
+        &self,
+        record: &Record,
+        read: &super::observation::TradeRead,
+        lives: &[Live; 2],
+    ) -> Result<(), CheckError> {
+        let fences = self.read_trade_sight(read, lives).await?;
+        self.trade_unchanged(record, fences).await?;
+        for (side, item) in record.items.iter().enumerate() {
+            if let Some(item) = item {
+                let leaf = self
+                    .root
+                    .observe_player_trade_offer(
+                        self.character,
+                        self.holder,
+                        fences[side],
+                        record.commands[side],
+                        *item,
+                        record.digest,
+                    )
+                    .await??;
+                if record.offers[side].as_ref() != Some(&leaf) {
+                    return Err(ResultCode::Stale.into());
                 }
             }
-            Ok(())
-        }
-        .await;
-
-        // A busy runtime leaves the last projection in place until the next poll.
-        let runtime = self.runtime.try_lock().map_err(|_| CheckError::Unavailable)?;
-        if record.binding != runtime.binding()
-            || record.digest != runtime.content_pin().server_artifact_digest()
-        {
-            return Err(ResultCode::Stale.into());
-        }
-        let current = self.trade_pair_local(&runtime, &lives).await?;
-        let objects = self.door.lock().await;
-        if current != positions
-            || self.prepare_trade_sight(room, &runtime, &objects, current)? != tiles
-        {
-            // A nearby move or local object change invalidated the detached read.
-            // The next observation qualifies the new geometry.
-            return Err(CheckError::Unavailable);
-        }
-        check?;
-        for leaf in record.offers.iter().flatten() {
-            self.trade_projection(&runtime, leaf)?;
         }
         Ok(())
     }

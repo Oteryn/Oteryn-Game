@@ -38,11 +38,11 @@ macro_rules! composed_methods {
         async fn inspection_command(
             &self,
             admitted: AdmittedSession,
-            id: u64,
+            _id: u64,
             request: oteryn_protocol_oteryn::inspection::Request,
             views: Option<&$crate::gameplay_transport::item_view::SessionItemView>,
         ) -> oteryn_protocol_oteryn::inspection::Reply {
-            inspection::inspect(self, admitted, id, request, views)
+            inspection::inspect(self, admitted, request, views)
                 .await
                 .unwrap_or_else(|| oteryn_protocol_oteryn::inspection::Reply::refused(2))
         }
@@ -53,7 +53,6 @@ pub(super) use composed_methods;
 pub(super) async fn inspect(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
-    id: u64,
     request: Request,
     views: Option<&SessionItemView>,
 ) -> Option<Reply> {
@@ -147,9 +146,8 @@ pub(super) async fn inspect(
             })
         }
         Request::Trade { counter, index } => {
-            let permit = owner.spell_lane_permit().await?;
             let (instance, definition, count) = owner
-                .inspection_trade_item(&permit, admitted, id, counter, index)
+                .inspection_trade_item(admitted, counter, index)
                 .await?;
             let metadata = metadata(
                 owner,
@@ -160,7 +158,7 @@ pub(super) async fn inspect(
             )
             .await??;
             let after = owner
-                .inspection_trade_item(&permit, admitted, id, counter, index)
+                .inspection_trade_item(admitted, counter, index)
                 .await?;
             if after != (instance, definition.clone(), count) {
                 return None;

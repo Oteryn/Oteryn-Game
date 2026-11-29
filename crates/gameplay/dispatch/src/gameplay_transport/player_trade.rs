@@ -1,4 +1,4 @@
-//! Channel-owned PLAYER-TRADE0 book. All issuance runs under lane -> runtime;
+//! Channel-owned PLAYER-TRADE0 book. Command publication runs under lane -> runtime;
 //! the leaf book lock is never held over an await. Frozen swaps survive cancellation.
 use super::{ComposedFreshAdmission, connection::AdmittedSession, item_view::ItemKey};
 use crate::durability::item_transfer::{CharacterBackpack, CurrentCharacterItemFence};
@@ -33,6 +33,7 @@ pub(super) mod preflight;
 pub(super) enum CheckError {
     Refused(ResultCode),
     Unavailable,
+    Changed,
     Caused(CommandOutcome),
 }
 impl From<ResultCode> for CheckError {
@@ -61,7 +62,7 @@ impl From<CheckError> for ResultCode {
     fn from(error: CheckError) -> Self {
         match error {
             CheckError::Refused(code) => code,
-            CheckError::Unavailable => Self::Rejected,
+            CheckError::Unavailable | CheckError::Changed => Self::Rejected,
             CheckError::Caused(outcome) => outcome.code,
         }
     }
@@ -109,7 +110,7 @@ impl From<CheckError> for CommandOutcome {
         match error {
             CheckError::Refused(code) => code.into(),
             CheckError::Caused(outcome) => outcome,
-            CheckError::Unavailable => Self::budget_exhausted(),
+            CheckError::Unavailable | CheckError::Changed => Self::budget_exhausted(),
         }
     }
 }
@@ -130,6 +131,13 @@ struct Live {
     state: State,
     inventory_changed: bool,
     rate: Rate,
+}
+impl Live {
+    fn matches_admission(&self, admitted: AdmittedSession) -> bool {
+        self.admitted.item_fence == admitted.item_fence
+            && self.admitted.continuity.connection_generation
+                == admitted.continuity.connection_generation
+    }
 }
 #[derive(Default, Clone)]
 struct Rate {
@@ -170,6 +178,7 @@ struct Record {
     pair: Option<CommandRef>,
     id: Option<[u8; 16]>,
     accepts: [Option<TradeParticipant>; 2],
+    accept_lock: std::sync::Arc<tokio::sync::Mutex<()>>,
     staged: Option<(usize, TradeParticipant)>,
     request: Option<PlayerTradeRequest>,
 }
@@ -260,6 +269,25 @@ impl Book {
             current.sessions == record.sessions && current.commands[0] == record.commands[0]
         })
     }
+    fn matches_record(&self, record: &Record) -> bool {
+        self.records.get(&record.sessions[0]).is_some_and(|current| {
+            current.sessions == record.sessions
+                && current.commands == record.commands
+                && current.accepts == record.accepts
+                && current.staged == record.staged
+                && current.request == record.request
+        })
+    }
+
+    fn matches_lives(&self, lives: &[Live; 2]) -> bool {
+        lives.iter().all(|observed| {
+            self.live.get(&observed.admitted.game_session_id).is_some_and(|live| {
+                live.actor == observed.actor
+                    && live.matches_admission(observed.admitted)
+            })
+        })
+    }
+
     fn update(&mut self, record: &Record) -> Option<bool> {
         // A source close can retire the record while counter-offer or accept awaits I/O.
         if !self.is_current(record) {
@@ -416,6 +444,7 @@ impl TradeBook {
             pair: Some(pair),
             id: Some(identity(pair, b"pair")),
             accepts: participants.map(Some),
+            accept_lock: Default::default(),
             staged: None,
             request: Some(request),
         };
@@ -464,6 +493,7 @@ impl TradeBook {
             pair: None,
             id: None,
             accepts: [None, None],
+            accept_lock: Default::default(),
             staged: None,
             request: None,
         };
@@ -521,6 +551,31 @@ impl TradeBook {
         self.0.lock().map_or(true, |book| {
             book.record(session).is_some_and(|r| r.request.is_some())
         })
+    }
+    /// Called after a fresh move commits, while the caller still owns the writer lane.
+    pub(super) fn moved(
+        &self,
+        session: GameSessionId,
+        item: [u8; 16],
+        containers: [Option<[u8; 16]>; 2],
+        main_backpack: bool,
+    ) {
+        if let Ok(mut book) = self.0.lock()
+            && let Some(record) = book.record_ref(session)
+            && record.request.is_none()
+            && (main_backpack
+                || record.reserves(item)
+                || containers.into_iter().flatten().any(|container| {
+                    record.reserves(container)
+                        || record.backpacks.iter().flatten().any(|backpack| {
+                            backpack.backpack.item_instance_id == container
+                        })
+                }))
+        {
+            let record = record.clone();
+            let _ = book.close(&record, ResultCode::Cancelled);
+            self.1.notify_waiters();
+        }
     }
     pub(super) fn cancel(&self, session: GameSessionId) {
         if let Ok(mut book) = self.0.lock()

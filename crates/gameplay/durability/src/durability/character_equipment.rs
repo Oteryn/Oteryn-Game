@@ -220,6 +220,9 @@ pub struct EquipmentReceipt {
     pub event_id: [u8; 16],
     pub revision_after: u64,
     pub replayed: bool,
+    /// Fresh custody changes for the trade owner's interruption check.
+    pub moved_item: Option<[u8; 16]>,
+    pub changed_containers: [Option<[u8; 16]>; 2],
     /// Destination slot and qualified definition, present only on a fresh equip.
     pub newly_equipped: Option<(u8, TypedDefinitionRef)>,
 }
@@ -617,6 +620,8 @@ async fn apply_resolved_equipment_in_transaction(
             event_id: uuid(row.try_get("event_id")?)?,
             revision_after: number(row.try_get("revision_after")?)?,
             replayed: true,
+            moved_item: None,
+            changed_containers: [None; 2],
             newly_equipped: None,
         });
     }
@@ -1040,6 +1045,8 @@ async fn apply_resolved_equipment_in_transaction(
         event_id,
         revision_after: next,
         replayed: false,
+        moved_item: item,
+        changed_containers: [nested_source_parent.or(parent), swap.as_ref().or(hand_displacement.as_ref()).and(parent)],
         newly_equipped,
     })
 }
@@ -1703,6 +1710,8 @@ async fn committed_move(
         event_id: uuid(row.try_get("event_id")?)?,
         revision_after: number(row.try_get("revision_after")?)?,
         replayed: true,
+        moved_item: None,
+        changed_containers: [None; 2],
         newly_equipped: None,
     })))
 }

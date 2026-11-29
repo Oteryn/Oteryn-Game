@@ -25,11 +25,7 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
     view.inventory_refresh_pending = false;
     if let Some(views) = views {
         let refreshed = super::super::container_view::refresh::refresh(
-            authority,
-            actor,
-            admitted.item_fence,
-            views,
-            view,
+            authority, actor, *admitted, views, view,
         )
         .await;
         admitted.continuity.item_view = view.continuity();

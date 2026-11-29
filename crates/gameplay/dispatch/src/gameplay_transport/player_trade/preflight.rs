@@ -14,20 +14,30 @@ pub(super) async fn read_retry_detailed<T>(
     root: &crate::durability::DurabilityRoot,
     mut read: impl AsyncFnMut() -> Result<T, CheckError>,
 ) -> Result<T, CommandOutcome> {
-    let budget = super::super::AdmissionRetryBudget::for_foreground_command(root)
+    use super::super::{AdmissionRetryBudget, HOLDER_RETRY_FLOOR, connection::AdmissionRefusal};
+    let mut budget = AdmissionRetryBudget::for_foreground_command(root)
         .map_err(|_| CommandOutcome::budget_exhausted())?;
-    match budget
-        .retry_unavailable(async || match read().await {
-            Ok(value) => Ok(Ok(value)),
-            Err(CheckError::Refused(reason)) => Ok(Err(reason.into())),
-            Err(CheckError::Caused(outcome)) => Ok(Err(outcome)),
+    loop {
+        match read().await {
+            Ok(value) => return Ok(value),
             Err(CheckError::Unavailable) => {
-                Err(super::super::connection::AdmissionRefusal::Unavailable)
+                if !budget.retries_unavailable(AdmissionRefusal::Unavailable).await {
+                    return Err(CommandOutcome::budget_exhausted());
+                }
             }
-        })
-        .await
-    {
-        Ok(result) => result,
-        Err(_) => Err(CommandOutcome::budget_exhausted()),
+            Err(CheckError::Changed) => {
+                // A local fence can be busy because its holder needs storage. Yield
+                // the storage priority and queue position before retrying the snapshot.
+                drop(budget.waiter.take());
+                drop(budget._foreground.take());
+                let retry_at = tokio::time::Instant::now() + HOLDER_RETRY_FLOOR;
+                if retry_at >= budget.deadline {
+                    return Err(CommandOutcome::budget_exhausted());
+                }
+                tokio::time::sleep_until(retry_at).await;
+                budget._foreground = Some(root.foreground_demand().map_err(|_| CommandOutcome::budget_exhausted())?);
+            }
+            Err(error) => return Err(error.into()),
+        }
     }
 }

@@ -124,11 +124,7 @@ where
     // by MAX_CONTAINER_VIEWS; with no open views there are no owner reads.
     if let (Some(views), Some(view)) = (container_views, item_view.as_deref_mut()) {
         let refreshed = super::super::container_view::refresh::refresh(
-            authority,
-            actor,
-            admitted.item_fence,
-            views,
-            view,
+            authority, actor, *admitted, views, view,
         )
         .await;
         admitted.continuity.item_view = view.continuity();

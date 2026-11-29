@@ -1080,7 +1080,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
         .house_actor_state(actor, command.game_session_id)
         .is_ok();
     if named_house {
-        let result = house_container::move_item(
+        return house_container::move_item(
             admission,
             actor,
             command,
@@ -1089,16 +1089,11 @@ pub(super) async fn move_loop_item_with_house_capacity(
             house_capacity_v2,
         )
         .await;
-        if result == LoopMoveResult::Committed {
-            trades.cancel(command.game_session_id);
-        }
-        return result;
     }
     if matches!(request.item, ItemKey::MapBase { .. } | ItemKey::MapAdded(_)) {
         let result =
             map_pickup::move_map_item(admission, actor, command, request, &permit, None).await;
         if result == LoopMoveResult::Committed {
-            trades.cancel(command.game_session_id);
             admission
                 .states
                 .browse_fields
@@ -1211,9 +1206,6 @@ pub(super) async fn move_loop_item_with_house_capacity(
                     super::mail::post_moved(admission, fence, command.command_id, item, mailbox)
                         .await
                 {
-                    if posted == LoopMoveResult::Committed {
-                        trades.cancel(command.game_session_id);
-                    }
                     drop(permit);
                     return posted;
                 }
@@ -1399,8 +1391,15 @@ pub(super) async fn move_loop_item_with_house_capacity(
     };
     // The writer has validated reach and custody under the item fence. Keep the
     // lane through withdrawal so a peer cannot accept against the old contents.
-    if matches!(&committed, Ok(Ok(receipt)) if !receipt.replayed) {
-        trades.cancel(command.game_session_id);
+    if let Ok(Ok(receipt)) = &committed
+        && !receipt.replayed
+    {
+        trades.moved(
+            command.game_session_id,
+            item,
+            receipt.changed_containers,
+            false,
+        );
     }
     #[cfg(test)]
     if ring_opened

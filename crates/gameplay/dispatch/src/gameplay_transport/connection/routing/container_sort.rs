@@ -26,7 +26,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             (item_view.as_mut(), views.as_mut(), admitted.runtime_actor)
         {
             deltas.extend(
-                refresh::refresh(authority, actor, admitted.item_fence, views, view)
+                refresh::refresh(authority, actor, *admitted, views, view)
                     .await
                     .ok()?,
             );
@@ -52,7 +52,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     if !result {
         return Some(refused());
     }
-    let deltas = refresh::refresh(authority, actor, admitted.item_fence, views, view)
+    let deltas = refresh::refresh(authority, actor, *admitted, views, view)
         .await
         .ok()?;
     admitted.continuity.item_view = view.continuity();

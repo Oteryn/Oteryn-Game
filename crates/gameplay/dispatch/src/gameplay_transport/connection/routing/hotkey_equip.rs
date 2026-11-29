@@ -73,7 +73,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             ItemMoveStep::Refused(_, _) | ItemMoveStep::Disconnect => return None,
         }
         deltas.extend(
-            refresh::refresh(authority, actor, admitted.item_fence, views, view)
+            refresh::refresh(authority, actor, *admitted, views, view)
                 .await
                 .ok()?,
         );

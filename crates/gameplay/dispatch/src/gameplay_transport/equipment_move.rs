@@ -580,23 +580,7 @@ async fn move_equipment_inner(
         return EquipmentMoveResult::Unknown;
     };
     let trades = &admission.states.player_trades;
-    let trade_ready = match &request {
-        MoveRequest::Hotkey { .. } => trades.physical_service(session),
-        MoveRequest::Exact(request) if hotkey => {
-            let key = match request {
-                EquipmentMove::Equip { item, .. } | EquipmentMove::Unequip { item, .. } => item,
-            };
-            trades.physical(
-                session,
-                match key {
-                    ItemKey::Instance(id) => Some(*id),
-                    _ => None,
-                },
-            )
-        }
-        MoveRequest::Exact(_) => !trades.transitioning(session),
-    };
-    if !trade_ready {
+    if trades.transitioning(session) {
         return refused(RejectionStage::EquipmentTrade);
     }
     let retry = super::AdmissionRetryBudget::for_command(admission.root);
@@ -712,8 +696,11 @@ async fn move_equipment_inner(
             }
         }
     };
-    if !hotkey && matches!(committed, Ok(Ok(_))) {
-        trades.cancel(session);
+    if let Ok(Ok(receipt)) = &committed
+        && !receipt.replayed
+        && let Some(item) = receipt.moved_item
+    {
+        trades.moved(session, item, receipt.changed_containers, false);
     }
     // ATTACK-2: the swing weapon read before this move is no longer the equipment's, whatever
     // the outcome; the next swing waits for a fresh read.

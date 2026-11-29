@@ -184,6 +184,8 @@ pub struct LoopMoveReceipt {
     /// 1 move, 2 merge, 3 split, 4 drop, 5 pickup.
     pub operation: i16,
     pub replayed: bool,
+    /// The direct containers changed by the committed move, if any.
+    pub changed_containers: [Option<[u8; 16]>; 2],
     /// Fresh committed floor consequence only; historical replay has no presentation.
     pub floor_effect: Option<u16>,
 }
@@ -405,6 +407,7 @@ async fn committed_loop_move(
             event_id: uuid_text(row.try_get("event_id")?)?,
             operation: row.try_get("operation")?,
             replayed: true,
+            changed_containers: [None; 2],
             floor_effect: None,
         })));
     }
@@ -1807,6 +1810,14 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
         event_id,
         operation,
         replayed: false,
+        changed_containers: [
+            match source {
+                SourceKind::Main => optional_uuid(row.try_get("entry_parent")?)?,
+                SourceKind::Nested { parent } | SourceKind::CustodyNested { parent } => Some(parent),
+                _ => None,
+            },
+            to_parent,
+        ],
         floor_effect: None,
     })
 }

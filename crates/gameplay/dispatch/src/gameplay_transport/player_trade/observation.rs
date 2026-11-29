@@ -2,7 +2,22 @@ use super::super::item_ref_admission::{NativeItemWeights, definition_ref, pinned
 use super::super::world_spatial::VisibleKind;
 use super::*;
 use crate::durability::spell_owner_commit::SpellLanePermit;
-use crate::durability::{DurabilityError, spell_item_transaction as item_tx};
+use crate::durability::{DurabilityError, native_world_read::PreparedProjectileTileRead};
+use crate::foundation::MovementLocalPosition;
+
+#[derive(PartialEq, Eq)]
+pub(super) struct TradeGeometry {
+    pub binding: ChannelRuntimeAssignmentBinding,
+    pub digest: [u8; 32],
+    activation: u64,
+    pub positions: [MovementLocalPosition; 2],
+    tiles: Vec<(PreparedProjectileTileRead, bool)>,
+}
+
+pub(super) struct TradeRead {
+    pub geometry: TradeGeometry,
+    sequence: u64,
+}
 
 use oteryn_protocol_oteryn::world_spatial::StepDirection;
 
@@ -41,35 +56,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Some(())
     }
 
-    pub(super) async fn trade_fences(
-        &self,
-        lives: &[Live; 2],
-    ) -> Result<[CurrentCharacterItemFence; 2], CheckError> {
-        let mut fences = Vec::new();
-        for live in lives {
-            let current = super::super::FreshAdmissionStore::from_root(self.root.clone())
-                .current_session_at(live.admitted.game_session_id)
-                .await
-                .map_err(CheckError::from)?
-                .0;
-            if current.session_state() != super::super::GameSessionState::Active {
-                return Err(ResultCode::Stale.into());
-            }
-            let fence = super::super::item_fence_of(current).ok_or(ResultCode::Rejected)?;
-            if Some(fence) != live.admitted.item_fence {
-                return Err(ResultCode::Stale.into());
-            }
-            fences.push(fence);
-        }
-        fences.try_into().map_err(|_| ResultCode::Rejected.into())
-    }
-
-    pub(super) async fn trade_pair_local(
+    fn trade_pair_local(
         &self,
         runtime: &ChannelRuntimeV1,
         lives: &[Live; 2],
     ) -> Result<[crate::foundation::MovementLocalPosition; 2], CheckError> {
-        let states = self.states.spell_states.lock().await;
+        let states = self.states.spell_states.try_lock().map_err(|_| CheckError::Changed)?;
         for live in lives {
             let facts = runtime
                 .player_control_facts(live.actor, live.admitted.game_session_id)
@@ -168,7 +160,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Ok([a, b])
     }
 
-    pub(super) fn prepare_trade_sight(
+    fn prepare_trade_sight(
         &self,
         room: &crate::content::QualifiedNativeEntryRoom,
         runtime: &ChannelRuntimeV1,
@@ -196,94 +188,103 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .collect()
     }
 
-    pub(super) async fn trade_pair(
+    fn trade_geometry(
         &self,
-        permit: &SpellLanePermit,
         runtime: &ChannelRuntimeV1,
         lives: &[Live; 2],
-        command: CommandRef,
-    ) -> Result<(), CheckError> {
-        let positions = self.trade_pair_local(runtime, lives).await?;
-        let fences = self.trade_fences(lives).await?;
-        self.check_trade_scope(runtime.binding(), fences)?;
-        let room = self
-            .rooms()
-            .gate_attack_target()
-            .ok_or(ResultCode::Rejected)?;
-        let objects = self.door.lock().await;
-        let tiles = self.prepare_trade_sight(room, runtime, &objects, positions)?;
-        let digest = runtime.content_pin().server_artifact_digest();
-        self.read_trade_sight(permit, room, &tiles, fences, command, digest)
-            .await
+    ) -> Result<TradeGeometry, CheckError> {
+        let positions = self.trade_pair_local(runtime, lives)?;
+        let room = self.rooms().gate_attack_target().ok_or(ResultCode::Rejected)?;
+        let objects = self.door.try_lock().map_err(|_| CheckError::Changed)?;
+        Ok(TradeGeometry {
+            binding: runtime.binding(),
+            digest: runtime.content_pin().server_artifact_digest(),
+            activation: runtime.content_pin().activation_sequence(),
+            positions,
+            tiles: self.prepare_trade_sight(room, runtime, &objects, positions)?,
+        })
     }
 
-    pub(super) fn check_trade_scope(
+    pub(super) async fn trade_read(
         &self,
-        binding: ChannelRuntimeAssignmentBinding,
-        fences: [CurrentCharacterItemFence; 2],
-    ) -> Result<(), CheckError> {
-        if fences.iter().any(|fence| {
-            fence.runtime_scope != binding.runtime_scope()
-                || fence.scope_ownership_generation != binding.scope_generation()
-        }) {
+        lives: &[Live; 2],
+        record: Option<&Record>,
+    ) -> Result<TradeRead, CheckError> {
+        let runtime = self.runtime.lock().await;
+        self.prepare_trade_read(&runtime, lives, record)
+    }
+
+    pub(super) fn prepare_trade_read(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        lives: &[Live; 2],
+        record: Option<&Record>,
+    ) -> Result<TradeRead, CheckError> {
+        let sequence = self.spell_lane.idle_sequence().ok_or(CheckError::Changed)?;
+        if record.is_some_and(|record| record.binding != runtime.binding()
+            || record.digest != runtime.content_pin().server_artifact_digest())
+        {
             return Err(ResultCode::Stale.into());
         }
-        Ok(())
+        Ok(TradeRead { geometry: self.trade_geometry(runtime, lives)?, sequence })
     }
 
     pub(super) async fn read_trade_sight(
         &self,
-        permit: &SpellLanePermit,
-        room: &crate::content::QualifiedNativeEntryRoom,
-        tiles: &[(
-            crate::durability::native_world_read::PreparedProjectileTileRead,
-            bool,
-        )],
-        fences: [CurrentCharacterItemFence; 2],
-        command: CommandRef,
-        digest: [u8; 32],
+        read: &TradeRead,
+        lives: &[Live; 2],
+    ) -> Result<[CurrentCharacterItemFence; 2], CheckError> {
+        let [Some(a), Some(b)] = lives.each_ref().map(|live| live.admitted.item_fence) else {
+            return Err(ResultCode::Stale.into());
+        };
+        let fences = [a, b];
+        let room = self.rooms().gate_attack_target().ok_or(ResultCode::Rejected)?;
+        match self.root.observe_trade_sight(self.character, self.holder, fences, room, &read.geometry.tiles).await? {
+            Some(true) => Ok(fences),
+            Some(false) => Err(ResultCode::TooFar.into()),
+            None => Err(ResultCode::Stale.into()),
+        }
+    }
+
+    pub(super) async fn finish_trade_read(
+        &self,
+        read: &TradeRead,
+        lives: &[Live; 2],
+    ) -> Result<(SpellLanePermit, tokio::sync::MutexGuard<'_, ChannelRuntimeV1>), CheckError> {
+        // An intervening lane holder could have changed custody or a projectile
+        // tile after the detached read. Retry the preflight before publishing.
+        if self.spell_lane.idle_sequence() != Some(read.sequence) {
+            return Err(CheckError::Changed);
+        }
+        let permit = self.spell_lane_permit().await.ok_or(CheckError::Unavailable)?;
+        if permit.sequence() != read.sequence.wrapping_add(1) {
+            return Err(CheckError::Changed);
+        }
+        let runtime = self.runtime.lock().await;
+        self.validate_trade_read(&runtime, read, lives)?;
+        Ok((permit, runtime))
+    }
+
+    pub(super) fn validate_trade_observation(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        read: &TradeRead,
+        lives: &[Live; 2],
     ) -> Result<(), CheckError> {
-        let fence = fences
-            .into_iter()
-            .find(|fence| fence.game_session_id == command.game_session_id())
-            .ok_or(ResultCode::Stale)?;
-        let mut context = (self, permit, room, tiles);
-        let sight = self
-            .root
-            .try_issue_semantic_pass()
-            .map_err(CheckError::from)?
-            .run_with_context(&mut context, move |holder, deadline, ctx| {
-                Box::pin(async move {
-                    let (owner, permit, room, tiles) = ctx;
-                    let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
-                    let authority = item_tx::assert_spell_item_authority_in_transaction(
-                        &mut tx,
-                        permit,
-                        owner.root,
-                        owner.character,
-                        owner.holder,
-                        &fence,
-                        command,
-                        digest,
-                    )
-                    .await
-                    .map_err(|_| DurabilityError::Unavailable)?;
-                    for (tile, exempt) in *tiles {
-                        let blocked = tile
-                            .read(&mut tx, &authority, room)
-                            .await
-                            .map_err(|_| DurabilityError::Unavailable)?;
-                        if !blocked.is_some_and(|blocked| *exempt || !blocked) {
-                            return Ok(false);
-                        }
-                    }
-                    Ok(true)
-                })
-            })
-            .await
-            .map_err(CheckError::from)?;
-        if !sight {
-            return Err(ResultCode::TooFar.into());
+        if self.spell_lane.idle_sequence() != Some(read.sequence) {
+            return Err(CheckError::Changed);
+        }
+        self.validate_trade_read(runtime, read, lives)
+    }
+
+    fn validate_trade_read(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        read: &TradeRead,
+        lives: &[Live; 2],
+    ) -> Result<(), CheckError> {
+        if !self.trade_geometry(runtime, lives).is_ok_and(|current| current == read.geometry) {
+            return Err(CheckError::Changed);
         }
         Ok(())
     }

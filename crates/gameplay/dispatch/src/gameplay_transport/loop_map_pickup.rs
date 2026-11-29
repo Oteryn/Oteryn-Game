@@ -321,6 +321,16 @@ pub(super) async fn move_map_item(
                 .await
         }
     };
+    if let Ok(Ok(receipt)) = &result
+        && !receipt.replayed
+    {
+        admission.states.player_trades.moved(
+            command.game_session_id,
+            minted.item_instance_id,
+            receipt.changed_containers,
+            false,
+        );
+    }
     ground_cache.invalidate();
     admission
         .states

@@ -375,7 +375,7 @@ fn house_slotted_move_reaches_owner_with_or_without_hirelings() -> Result<(), St
 }
 
 #[test]
-fn counted_move_checks_trade_reservation_before_reaching_writer() -> Result<(), String> {
+fn counted_move_leaves_the_trade_reservation_to_the_writer() -> Result<(), String> {
     run_command_test(|| async {
         let (mut admitted, actor) = command_fixture(&[4, 60, 61, 501])?;
         let owner = CommandAuthority {
@@ -406,9 +406,9 @@ fn counted_move_checks_trade_reservation_before_reaching_writer() -> Result<(), 
         .await;
         assert!(matches!(
             dispatch,
-            Some(Dispatch::ItemMove(ItemMoveOutcome::Rejected, _, _))
+            Some(Dispatch::ItemMove(ItemMoveOutcome::Moved, _, _))
         ));
-        assert!(owner.move_seen.get().is_none());
+        assert_eq!(owner.move_seen.get().ok_or("move writer")?.count, Some(1));
         Ok(())
     })
 }
