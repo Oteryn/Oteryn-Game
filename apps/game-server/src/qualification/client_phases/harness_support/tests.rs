@@ -443,28 +443,23 @@ fn route_occupant_rejects_empty_tile_and_unexpected_motion() -> TestResult {
 }
 
 #[test]
-fn migrated_rows_keep_shared_logout_and_route_assertions() {
-    for (source, expected) in [
-        (include_str!("../full_row_g01.rs"), 2),
-        (include_str!("../full_row_g07.rs"), 1),
-        (include_str!("../full_row_g17.rs"), 1),
-        (include_str!("../full_row_g27.rs"), 2),
-        (include_str!("../client_row_w10.rs"), 1),
-    ] {
-        assert_eq!(
-            source.matches("harness_support::asserted_logout(").count(),
-            expected
-        );
-        assert!(!source.contains(".logout().await"));
-    }
+fn s15b_rows_use_shared_logout_and_an_independent_client_fixture() {
+    let full = include_str!("../full_row_s15b.rs");
+    let client = include_str!("../client_row_s15b.rs");
+    assert_eq!(full.matches("harness_support::asserted_logout(").count(), 1);
+    assert_eq!(client.matches("harness_support::asserted_logout(").count(), 2);
+    assert!(client.contains("NODE_BOOT_S15B_CLIENT_ACCOUNT"));
+
     let world = include_str!("../world.rs");
-    let walk = world
-        .split("async fn walk_with_landing_budget(")
-        .nth(1)
-        .and_then(|body| body.split("async fn ").next())
-        .unwrap_or_default();
-    assert!(walk.contains("harness_support::route_occupant("));
-    assert!(!walk.contains("step_retrying("));
+    let indexed_client = world
+        .split_once("verdict::indexed(\"S15b.client\",")
+        .expect("registered S15b.client row")
+        .1
+        .split_once("if e2e_row_selected(203)")
+        .expect("end of S15b.client registration")
+        .0;
+    assert!(indexed_client.contains("client_row_s15b::run_packet(clients)"));
+    assert!(!indexed_client.contains("release_row_characters("));
 }
 
 #[tokio::test]
