@@ -387,6 +387,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let release = TerminalRelease::Logout(controller.transport);
         let budget = AdmissionRetryBudget::for_root(&session, self.root);
+        let mut wait = LogoutFenceWait::for_budget("logout_release", &budget);
+        let mut settled_death = None;
+        loop {
         let token = loop {
             let settled = self.settle_paid_quest_callbacks(session).await;
             let mut runtime = self.runtime.lock().await;
@@ -412,9 +415,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             break token;
         };
-        drop(budget);
         let mut hold = FenceHold::new(session, token);
-        let mut settled_death = None;
         let mut kills = None;
         // A slow earlier stage must not use up the first retry of a later
         // stage. Keep each stage's original deadline across re-entry so
@@ -430,6 +431,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &mut kills,
             ));
             let (step, refusal) = observe_holder_checkout_refusal(attempt).await;
+            if let Some(wait) = &mut wait {
+                wait.attempts += 1;
+                wait.record_refusal(refusal);
+            }
             let ReleaseAttempt::Retry(stage) = step else {
                 break (step, refusal);
             };
@@ -443,9 +448,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let stage_budget = stage_budgets
                 .entry(stage)
                 .or_insert_with(|| AdmissionRetryBudget::for_root(&session, self.root));
-            if !stage_budget
-                .retries_unavailable(AdmissionRefusal::Unavailable)
-                .await
+            if !LogoutFenceWait::retry(&mut wait, stage_budget, AdmissionRefusal::Unavailable, true).await
             {
                 break (step, refusal);
             }
@@ -456,8 +459,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         };
         drop(stage_budgets);
-        Ok(match step {
+        return Ok(match step {
             ReleaseAttempt::Done(GraceExpiryResult::Released) => {
+                LogoutFenceWait::recovered(wait);
                 LogoutReply::Result(LogoutResult::Accepted)
             }
             // The session is not this logout's to end, and its fence is lifted.
@@ -476,6 +480,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
             {
                 UnendedSettle::Lifted => {
+                    if !channel_switch
+                        && LogoutFenceWait::retry(&mut wait, &budget, AdmissionRefusal::Unavailable, true).await
+                    {
+                        if let Err(reply) = self.logout_preflight(admitted).await {
+                            return Ok(reply);
+                        }
+                        continue;
+                    }
                     // Retain the summary consumed by node-boot diagnostics.
                     log_release_busy("release_retry_lifted", refusal);
                     log_release_busy(stage, refusal);
@@ -505,7 +517,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 operator_event("event=logout_unknown stage=release_attempt kind=unknown");
                 LogoutReply::Unknown
             }
-        })
+        });
+        }
     }
     /// §1.6: a session whose current row is TERMINAL when its transport loss is committed ended
     /// in a release whose acknowledgement was lost. Its actor is retired: Premium release, the
@@ -669,15 +682,19 @@ impl LogoutFenceWait {
             return step.await;
         };
         let (result, refusal) = observe_holder_checkout_refusal(step).await;
+        wait.record_refusal(refusal);
+        result
+    }
+
+    fn record_refusal(&mut self, refusal: Option<HolderCheckoutRefusal>) {
         let refusal = refusal.map(|refused| refused.owner.map(|owner| owner.caller));
-        wait.last_owner = refusal.flatten();
+        self.last_owner = refusal.flatten();
         if let Some(owner) = refusal {
-            wait.checkout_missed = true;
+            self.checkout_missed = true;
             if let Some(owner) = owner {
-                *wait.owners.entry((owner.file(), owner.line())).or_default() += 1;
+                *self.owners.entry((owner.file(), owner.line())).or_default() += 1;
             }
         }
-        result
     }
 
     pub(super) async fn sleep_save_backoff(wait: &mut Option<Self>) {
