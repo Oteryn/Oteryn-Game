@@ -1,0 +1,164 @@
+//! Replay the live C01 transport at the recorded command boundaries.
+use super::{play_channel, run_session};
+use oteryn_client_ui::battle::Action;
+use oteryn_session::test_support::wire;
+use oteryn_session::{ActorCombatState, Admission, CharacterId, ChaseMode, FightMode, FightModes};
+use sha2::{Digest, Sha256};
+use std::time::Duration;
+use tokio::io::AsyncWriteExt;
+
+type Error = Box<dyn std::error::Error + Send + Sync>;
+
+async fn command(
+    peer: &mut tokio::io::DuplexStream,
+    generation: u64,
+    id: u64,
+    kind: u32,
+    payload: &[u8],
+) -> Result<(), Error> {
+    loop {
+        let raw = oteryn_session::read_frame(peer).await?;
+        let envelope = wire::decode_wire_envelope(&raw)?;
+        if envelope.message_type() == wire::MessageType::LivenessAck {
+            continue;
+        }
+        let actual = envelope.client_command(generation)?;
+        assert_eq!(actual.command_id, id);
+        assert_eq!(actual.command_type, kind);
+        assert_eq!(actual.payload, payload);
+        return Ok(());
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires a fresh live C01 qualification capture"]
+async fn replay_c01_native_combat() -> Result<(), Error> {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        let root =
+            std::path::PathBuf::from(std::env::var("E2E_ALL_CAPTURE_DIR")?).canonicalize()?;
+        let manifest = std::fs::read_to_string(root.join("c01.capture"))?;
+        let [path, character, command_offset, logout_offset, digest] = manifest
+            .lines()
+            .collect::<Vec<_>>()
+            .try_into()
+            .map_err(|_| "C01 manifest arity")?;
+        let path = std::path::Path::new(path).canonicalize()?;
+        assert!(path.starts_with(&root));
+        let character = super::capture_test_support::hex(&serde_json::Value::from(character))?;
+        let raw = std::fs::read(path)?;
+        let digest = super::capture_test_support::hex(&serde_json::Value::from(digest))?;
+        assert_eq!(&Sha256::digest(&raw)[..], digest.as_slice());
+        let command_offset = command_offset.parse::<usize>()?;
+        let logout_offset = logout_offset.parse::<usize>()?;
+        assert!(0 < command_offset && command_offset < logout_offset && logout_offset < raw.len());
+        assert!(raw.len() <= 8 * 1024 * 1024);
+
+        let mut prefix = &raw[..command_offset];
+        let first = oteryn_session::read_frame(&mut prefix).await?;
+        let accepted = wire::decode_wire_envelope(&first)?;
+        assert_eq!(accepted.message_type(), wire::MessageType::ServerAccepted);
+        let generation = wire::decode_server_accepted(accepted.payload())?.connection_generation;
+        let (client, mut peer) = tokio::io::duplex(raw.len());
+        peer.write_all(&raw[..command_offset]).await?;
+        let session = oteryn_session::Session::admit(
+            client,
+            Admission {
+                appearance_items: None,
+                schema_revision: 1,
+                character_id: CharacterId::decode(&character)?,
+                admission_material: b"local replay",
+                client_build_id: "c01-native-replay",
+                supported_capabilities: &[4, 6, 11, 12, 14, 15, 17, 18, 21, 30],
+                deadline: Duration::from_secs(5),
+            },
+        )
+        .await?;
+        let id = session.next_command_id();
+        let baseline = ActorCombatState {
+            target: None,
+            modes: FightModes {
+                fight_mode: FightMode::Balanced,
+                chase: ChaseMode::Stand,
+                secure: true,
+            },
+            in_fight: false,
+        };
+        let expected = ActorCombatState {
+            modes: FightModes {
+                chase: ChaseMode::Chase,
+                ..baseline.modes
+            },
+            ..baseline
+        };
+        let (link, commands, outbox) = play_channel();
+        let client = async {
+            while link.battle_panel().combat.is_none() {
+                tokio::task::yield_now().await;
+            }
+            assert_eq!(link.battle_panel().combat, Some(baseline));
+            link.battle_request(Action::Chase(ChaseMode::Chase));
+            loop {
+                if let Some(super::PlayEvent::Combat(report)) = link.poll() {
+                    assert_eq!(
+                        report,
+                        crate::combat_input::CombatReport::Modes(
+                            wire::attack::AttackIntentDisposition::Ok
+                        ),
+                    );
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+            while link.battle_panel().combat != Some(expected) {
+                tokio::task::yield_now().await;
+            }
+            let panel = link.battle_panel();
+            assert!(!panel.pending);
+            assert_eq!(
+                panel.feedback,
+                Some(oteryn_client_ui::localization::tr("Combat modes updated"))
+            );
+            link.request_logout();
+            loop {
+                match link.poll() {
+                    Some(super::PlayEvent::LoggedOut) => return Ok::<(), Error>(()),
+                    Some(super::PlayEvent::LogoutRefused(result)) => {
+                        return Err(format!("C01 shipped logout refused: {result:?}").into());
+                    }
+                    _ => tokio::task::yield_now().await,
+                }
+            }
+        };
+        let server = async {
+            oteryn_session::read_frame(&mut peer).await?; // Replay-only ClientBootstrap.
+            let payload = wire::attack::encode_fight_modes_intent(&expected.modes);
+            command(
+                &mut peer,
+                generation,
+                id,
+                wire::attack::COMMAND_TYPE_FIGHT_MODES_INTENT,
+                &payload,
+            )
+            .await?;
+            peer.write_all(&raw[command_offset..logout_offset]).await?;
+            command(
+                &mut peer,
+                generation,
+                id + 1,
+                wire::logout::COMMAND_TYPE_LOGOUT_INTENT,
+                &wire::logout::encode_logout_intent(),
+            )
+            .await?;
+            peer.write_all(&raw[logout_offset..]).await?;
+            Ok::<(), Error>(())
+        };
+        let runner = async {
+            run_session(session, commands, outbox).await;
+            Ok::<(), Error>(())
+        };
+        tokio::try_join!(client, server, runner)?;
+        eprintln!("C01_SHIPPED_REPLAY_PASS");
+        Ok::<(), Error>(())
+    })
+    .await?
+}

@@ -75,6 +75,7 @@
     ["W21", "Boss difficulty selection"]
   ],
   "client": [
+    ["C01", "Native fight and chase controls from the live combat stream"],
     ["N01", "House guest list capture"],
     ["N02", "Wheel save and query capture"],
     ["N03", "Depot search capture"],

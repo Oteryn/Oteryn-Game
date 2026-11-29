@@ -84,10 +84,14 @@ impl Row {
         if let Some(error) = &error {
             evidence(&format!("C01_GAP {error}"));
         }
-        evidence(&format!(
-            "e2e_all scenario=C01.full status={status} seconds={:.3}",
-            self.started.elapsed().as_secs_f64()
-        ));
+        if status == "PASS" {
+            evidence("C01_FULL_READY");
+        } else {
+            evidence(&format!(
+                "e2e_all scenario=C01.full status=FAIL seconds={:.3}",
+                self.started.elapsed().as_secs_f64()
+            ));
+        }
     }
 }
 

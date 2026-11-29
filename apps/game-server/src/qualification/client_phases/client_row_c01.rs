@@ -1,10 +1,11 @@
 //! C01 records the server stream and replays it through the native Session.
 use super::*;
+use oteryn_dev_client::SessionEvent;
 use oteryn_dev_client::native_session::{Admission, Session, SessionStream};
-use oteryn_dev_client::{CLIENT_SUPPORTED_CAPABILITIES, SessionEvent};
 use oteryn_protocol_oteryn::attack::{
-    self, ActorCombatState, AttackIntentDisposition, ChaseMode, FightMode, FightModes,
+    self, ActorCombatState, AttackIntentDisposition, ChaseMode, FightModes,
 };
+use sha2::{Digest, Sha256};
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -16,9 +17,7 @@ const MAX_CAPTURE_BYTES: usize = 8 * 1024 * 1024;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     match verdict::observe(capture(clients)).await {
-        Ok(()) => evidence(
-            "SEAM_EVIDENCE e2e_all scenario=C01.client status=FAIL evidence=native-session-replay-only-shipped-client-replay-required",
-        ),
+        Ok(()) => evidence("C01_CAPTURE_READY"),
         Err(error) => evidence(&format!(
             "SEAM_EVIDENCE e2e_all scenario=C01.client status=FAIL evidence={error}"
         )),
@@ -100,7 +99,7 @@ async fn capture_wire(clients: &SeamClients<'_>, index: usize) -> TestResult<Obs
         character_id: crate::foundation::CharacterId::decode(&clients.characters[index])?,
         admission_material: token.as_bytes(),
         client_build_id: "oteryn-dev-client/world-qualification",
-        supported_capabilities: CLIENT_SUPPORTED_CAPABILITIES,
+        supported_capabilities: &[4, 6, 11, 12, 14, 15, 17, 18, 21, 30],
         deadline: Duration::from_secs(20),
     };
     let mut file = std::fs::OpenOptions::new()
@@ -108,13 +107,15 @@ async fn capture_wire(clients: &SeamClients<'_>, index: usize) -> TestResult<Obs
         .create_new(true)
         .open(&path)?;
     let bytes = Arc::new(Mutex::new(Vec::new()));
+    let boundary = || Ok(bytes.lock().map_err(|_| "C01 capture lock poisoned")?.len());
     let live = observe(
         RecordingStream {
             stream: tls,
             bytes: Arc::clone(&bytes),
         },
         admission,
-        || Ok(bytes.lock().map_err(|_| "C01 capture lock poisoned")?.len()),
+        boundary,
+        boundary,
     )
     .await?;
     file.write_all(&bytes.lock().map_err(|_| "C01 capture lock poisoned")?)?;
@@ -138,6 +139,23 @@ async fn capture_wire(clients: &SeamClients<'_>, index: usize) -> TestResult<Obs
         "C01_REPLAY test=replay_live_combat_stream session={:?} result_sequence={} delta_sequence={} logout_sequence={}",
         live.session, live.result_sequence, live.delta_sequence, live.logout_sequence
     ));
+    if let Some(parent) = parent {
+        let mut manifest = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(parent.join("c01.capture"))?;
+        writeln!(manifest, "{}", path.display())?;
+        for byte in clients.characters[index] {
+            write!(manifest, "{byte:02x}")?;
+        }
+        writeln!(manifest)?;
+        writeln!(manifest, "{}", live.command_offset)?;
+        writeln!(manifest, "{}", live.logout_offset)?;
+        for byte in Sha256::digest(&captured) {
+            write!(manifest, "{byte:02x}")?;
+        }
+        writeln!(manifest)?;
+    }
     Ok(live)
 }
 
@@ -148,6 +166,7 @@ struct Observation {
     result_sequence: u64,
     delta_sequence: u64,
     logout_sequence: u64,
+    command_offset: usize,
     logout_offset: usize,
 }
 
@@ -170,6 +189,7 @@ fn idle_baseline() -> ActorCombatState {
 async fn observe<S: SessionStream>(
     stream: S,
     admission: Admission<'_>,
+    before_command: impl FnOnce() -> TestResult<usize>,
     before_logout: impl FnOnce() -> TestResult<usize>,
 ) -> TestResult<Observation> {
     let mut session = Session::admit(stream, admission).await?;
@@ -184,12 +204,12 @@ async fn observe<S: SessionStream>(
     let snapshot = snapshot.payload.clone();
     let expected = ActorCombatState {
         modes: FightModes {
-            fight_mode: FightMode::Offensive,
             chase: ChaseMode::Chase,
             ..FightModes::DEFAULT
         },
         ..idle_baseline()
     };
+    let command_offset = before_command()?;
     let reply = session.set_fight_modes(&expected.modes).await?;
     if reply.disposition != AttackIntentDisposition::Ok {
         return Err(format!("fight/chase command refused: {reply:?}").into());
@@ -229,6 +249,7 @@ async fn observe<S: SessionStream>(
         result_sequence: reply.result_server_sequence,
         delta_sequence,
         logout_sequence,
+        command_offset,
         logout_offset,
     })
 }
@@ -324,6 +345,12 @@ async fn replay_live_combat_stream(
         },
         admission,
         || {
+            Ok(consumed
+                .lock()
+                .map_err(|_| "C01 replay lock poisoned")?
+                .len())
+        },
+        || {
             verify_transcript_consumed(
                 before_logout,
                 consumed
@@ -414,6 +441,7 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for RecordingStream<S> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use oteryn_protocol_oteryn::attack::FightMode;
 
     #[test]
     fn missing_capture_parent_creates_two_independent_directories() -> TestResult {

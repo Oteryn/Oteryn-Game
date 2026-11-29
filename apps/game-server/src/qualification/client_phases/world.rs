@@ -1686,7 +1686,7 @@ pub(super) async fn journeys(
                 full_e2ef20::run_packet(clients).await;
                 release_row_characters(clients).await?;
             }
-            if e2e_row_selected(88) {
+            if e2e_row_selected(88) || e2e_row_selected(6) {
                 verdict::indexed("C01.client", async {
                     client_row_c01::run_packet(clients).await;
                     release_row_characters(clients).await
