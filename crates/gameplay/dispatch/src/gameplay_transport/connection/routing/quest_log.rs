@@ -1,13 +1,14 @@
 //! Quest log command body; predicate and connection control flow stay in `connection.rs`.
 
 use super::super::{
-    AdmittedSession, ExactActorRef, FreshAdmissionAuthority, QuestLogState, decode_quest_log_query,
+    AdmittedSession, ExactActorRef, FreshAdmissionAuthority, QuestLogObservation, QuestLogState,
+    decode_quest_log_query,
 };
 use super::Dispatch;
 use oteryn_protocol_oteryn::ClientCommandView;
 use oteryn_protocol_oteryn::quest_log::{
-    COMMAND_TYPE_QUEST_MISSION_TRACK, MAX_FREE_TRACKED_MISSIONS, MAX_TRACKED_MISSIONS,
-    decode_quest_mission_track,
+    COMMAND_TYPE_QUEST_MISSION_TRACK, MAX_FREE_TRACKED_MISSIONS, MAX_PREMIUM_TRACKED_MISSIONS,
+    QuestMissionTrackRefusal, decode_quest_mission_track,
 };
 
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
@@ -36,11 +37,17 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 return Some(Dispatch::Unregistered);
             };
             let limit = if authority.quest_tracker_is_premium(admitted.game_session_id).await {
-                MAX_TRACKED_MISSIONS
+                MAX_PREMIUM_TRACKED_MISSIONS
             } else {
                 MAX_FREE_TRACKED_MISSIONS
             };
             let observation = authority.observe_quest_log(actor, admitted.game_session_id, None).await;
+            if pairs.len() > limit && matches!(observation, QuestLogObservation::Changed(_)) {
+                return Some(Dispatch::Reply(
+                    crate::foundation::CommandStatus::Rejected,
+                    QuestMissionTrackRefusal::TrackingCapReached { cap: limit as u32 }.encode(),
+                ));
+            }
             return match state.track_missions(&mut admitted.continuity.quest_log, &pairs, limit, observation) {
                 Some(Ok(domain)) => Some(Dispatch::QuestLog(domain)),
                 Some(Err(_)) => None,

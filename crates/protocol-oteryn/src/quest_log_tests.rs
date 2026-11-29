@@ -577,7 +577,7 @@ fn personal_map_mark_round_trip_and_bounds() {
 }
 
 #[test]
-fn mission_tracking_codec_checks_distinct_pairs_and_the_premium_bound() {
+fn mission_tracking_codec_checks_distinct_pairs_and_the_wire_bound() {
     let pairs: Vec<_> = (0..25)
         .map(|mission_index| TrackedMission {
             quest_index: u32::MAX,
@@ -600,4 +600,14 @@ fn mission_tracking_codec_checks_distinct_pairs_and_the_premium_bound() {
         encode_quest_mission_track(&over),
         Err(QuestLogWireError::LimitExceeded)
     );
+}
+
+#[test]
+fn mission_tracking_refusal_codec_requires_a_canonical_cap_field() {
+    let refusal = QuestMissionTrackRefusal::TrackingCapReached { cap: 20 };
+    assert_eq!(refusal.encode(), [8, 20]);
+    assert_eq!(QuestMissionTrackRefusal::decode(&[8, 20]), Ok(refusal));
+    for malformed in [&[][..], &[8], &[8, 0x94, 0], &[8, 20, 8, 20], &[16, 20]] {
+        assert!(QuestMissionTrackRefusal::decode(malformed).is_err());
+    }
 }

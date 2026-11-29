@@ -24,7 +24,7 @@ use std::collections::BTreeSet;
 pub use crate::charm_wire::CyclopediaWireError as QuestLogWireError;
 use crate::charm_wire::{
     WireResult, push_message_field, push_nonzero_varint_field, push_varint, push_varint_field,
-    read_bytes, read_uint32, read_varint, set_once,
+    read_bytes, read_uint32, read_uint32_fields, read_varint, set_once,
 };
 
 /// Registered capability `QUEST_LOG_V1`: domain 16 and command type 22.
@@ -36,10 +36,38 @@ pub const COMMAND_TYPE_QUEST_LOG_QUERY: u32 = 22;
 
 pub const CAPABILITY_QUEST_MISSION_TRACKING_V1: u32 = 577;
 pub const COMMAND_TYPE_QUEST_MISSION_TRACK: u32 = 6318;
-/// Crystal quests.lua:89–91.
-pub const MAX_FREE_TRACKED_MISSIONS: usize = 10;
+// Tibia Global Premium Features, "Trackable quests".
+pub const MAX_FREE_TRACKED_MISSIONS: usize = 5;
+pub const MAX_PREMIUM_TRACKED_MISSIONS: usize = 20;
+/// Existing mission request and projection wire bound.
 pub const MAX_TRACKED_MISSIONS: usize = 25;
 pub const MAX_QUEST_MISSION_TRACK_BYTES: usize = MAX_TRACKED_MISSIONS * 14;
+
+/// Optional payload of a rejected mission tracking command.
+/// The refusal reason is field 1, `uint32 tracking_cap_reached`, carrying the cap.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QuestMissionTrackRefusal {
+    TrackingCapReached { cap: u32 },
+}
+
+impl QuestMissionTrackRefusal {
+    pub fn encode(self) -> Vec<u8> {
+        let mut payload = Vec::new();
+        match self {
+            Self::TrackingCapReached { cap } => push_varint_field(&mut payload, 1, u64::from(cap)),
+        }
+        payload
+    }
+
+    pub fn decode(payload: &[u8]) -> WireResult<Self> {
+        let [cap] = read_uint32_fields(payload)?;
+        let refusal = Self::TrackingCapReached { cap };
+        if refusal.encode() != payload {
+            return malformed();
+        }
+        Ok(refusal)
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct TrackedMission {

@@ -779,50 +779,79 @@ mod connection {
                     let (_, legacy) =
                         serve(&authority, session(selected(&[16]))?, &[command(1, 0)?]).await?;
                     assert!(legacy.contains(&result(1, 1, CommandStatus::Rejected)));
-                    let mut authority = QuestAuthority::new(Some(listed()));
-                    let missions = (0..26)
-                        .map(|index| {
-                            mission(&format!("Rats {index}"), RATS_STAGE, 1, 2, "Hunt the rats.")
-                        })
-                        .collect();
-                    let catalogue = QuestLogCatalogue::new(
-                        &state_catalogue(),
-                        vec![quest(RATS, RATS_START, missions)],
-                    )
-                    .map_err(|error| format!("{error:?}"))?;
-                    authority.content = QuestLogLines::new(QuestLogContent::new(catalogue, vec![]))
-                        .ok_or("mission lines")?;
-                    let track = |id, count| {
-                        let payload = (0..count)
-                            .flat_map(|index| [10, 4, 8, 0, 16, index])
-                            .collect::<Vec<_>>();
-                        encode_client_command(
-                            1,
-                            &ClientCommandValue {
-                                command_id: id,
-                                command_type: 6318,
-                                payload: &payload,
-                            },
-                        )
-                    };
-                    for (premium, limit) in [(false, 10), (true, 25)] {
-                        authority.premium = premium;
-                        let (end, frames) = serve(
-                            &authority,
-                            session(selected(&[16, 577]))?,
-                            &[track(1, limit + 1)?, track(2, limit)?],
-                        )
-                        .await?;
-                        assert!(frames.contains(&result(1, 1, CommandStatus::Rejected)));
-                        assert!(frames.contains(&result(2, 2, CommandStatus::Accepted)));
-                        assert_eq!(ended(end)?.quest_log.missions.len, usize::from(limit));
-                    }
                     Ok(())
                 })
                 .map_err(|error| error.to_string())
             })?
             .join()
             .map_err(|_| "mission tracker test panicked")??;
+        Ok(())
+    }
+
+    fn track_at_and_over_cap(premium: bool, cap: u8) -> Result<(Vec<Vec<u8>>, usize), String> {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(move || run_cap_scenario(premium, cap).map_err(|error| error.to_string()))
+            .map_err(|error| error.to_string())?
+            .join()
+            .map_err(|_| "mission tracker test panicked".to_owned())?
+    }
+
+    fn run_cap_scenario(premium: bool, cap: u8) -> Result<(Vec<Vec<u8>>, usize), Box<dyn Error>> {
+        let mut authority = QuestAuthority::new(Some(listed()));
+        authority.premium = premium;
+        let missions = (0..=cap)
+            .map(|index| mission(&format!("Rats {index}"), RATS_STAGE, 1, 2, "Hunt the rats."))
+            .collect();
+        let catalogue =
+            QuestLogCatalogue::new(&state_catalogue(), vec![quest(RATS, RATS_START, missions)])
+                .map_err(|error| format!("{error:?}"))?;
+        authority.content =
+            QuestLogLines::new(QuestLogContent::new(catalogue, vec![])).ok_or("mission lines")?;
+        let track = |id, count| {
+            let payload = (0..count)
+                .flat_map(|index| [10, 4, 8, 0, 16, index])
+                .collect::<Vec<_>>();
+            encode_client_command(
+                1,
+                &ClientCommandValue {
+                    command_id: id,
+                    command_type: 6318,
+                    payload: &payload,
+                },
+            )
+        };
+        let (end, frames) = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()?
+            .block_on(serve(
+                &authority,
+                session(selected(&[16, 577]))?,
+                &[track(1, cap)?, track(2, cap + 1)?],
+            ))?;
+        assert!(frames.contains(&result(1, 1, CommandStatus::Accepted)));
+        Ok((frames, ended(end)?.quest_log.missions.len))
+    }
+
+    #[test]
+    fn quest_tracker_free_cap_is_five() -> TestResult {
+        assert_eq!(track_at_and_over_cap(false, 5)?.1, 5);
+        Ok(())
+    }
+
+    #[test]
+    fn quest_tracker_premium_cap_is_twenty() -> TestResult {
+        assert_eq!(track_at_and_over_cap(true, 20)?.1, 20);
+        Ok(())
+    }
+
+    #[test]
+    fn quest_tracker_over_cap_returns_typed_refusal() -> TestResult {
+        for (premium, cap) in [(false, 5), (true, 20)] {
+            let (frames, _) = track_at_and_over_cap(premium, cap)?;
+            let refusal = encode_command_result(1, 3, 2, CommandStatus::Rejected, &[8, cap])?;
+            assert!(frames.contains(&refusal), "missing cap refusal for {cap}");
+        }
         Ok(())
     }
 
