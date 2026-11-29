@@ -1,18 +1,28 @@
 replay_client() {
   local log=$1 captures=$2 row=$3 package=$4 case_name=$5 started=$SECONDS
-  local status=FAIL capture_session=
+  local status=FAIL capture_session= capture_digest= marker=
+  local -a replay_args=()
   # The journey owns its failure verdict. A second result would invalidate
   # the evidence consumed by e2e_all's duplicate-scenario check.
   if grep -qF "e2e_all scenario=$row status=FAIL " "$log"; then
     return 1
   fi
   if [[ "$row" == W11.client ]]; then
-    capture_session=$(sed -nE 's/^SEAM_EVIDENCE e2e_capture scenario=W11[.]client status=CAPTURED evidence=session=([0-9a-f-]{36})$/\1/p' "$log")
+    marker=$(sed -nE 's/^SEAM_EVIDENCE e2e_capture scenario=W11[.]client status=CAPTURED evidence=session=([0-9a-f-]{36}) sha256=([0-9a-f]{64})$/\1 \2/p' "$log")
+    if [[ "$marker" =~ ^([0-9a-f-]{36})[[:space:]]([0-9a-f]{64})$ ]]; then
+      capture_session=${BASH_REMATCH[1]}
+      capture_digest=${BASH_REMATCH[2]}
+    fi
+    case_name="boss_encounter::e2e_w11::$case_name"
+    replay_args=(-- --exact --ignored)
   fi
   # The live journey and the exact client replay must both reach their assertions.
   if [[ $(grep -cF "e2e_capture scenario=$row status=CAPTURED " "$log") == 1 ]] \
-    && W11_CAPTURE_SESSION="$capture_session" E2E_ALL_CAPTURE_DIR="$captures" "${CARGO:-cargo}" test --locked -p "$package" --lib "$case_name" \
+    && [[ "$row" != W11.client || ( -n "$capture_digest" && -s "$captures/w11-live.json" ) ]] \
+    && W11_CAPTURE_SESSION="$capture_session" W11_CAPTURE_SHA256="$capture_digest" \
+      E2E_ALL_CAPTURE_DIR="$captures" "${CARGO:-cargo}" test --locked -p "$package" --lib "$case_name" "${replay_args[@]}" \
       > "$captures/$row.replay.log" 2>&1 \
+    && { [[ "$row" != W11.client ]] || grep -Fxq "test $case_name ... ok" "$captures/$row.replay.log"; } \
     && grep -qE '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$captures/$row.replay.log"; then
     status=PASS
   fi

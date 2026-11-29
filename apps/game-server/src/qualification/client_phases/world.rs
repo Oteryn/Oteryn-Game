@@ -17,6 +17,9 @@ mod creature_sweep;
 mod mp;
 pub(in crate::qualification) use mp::legacy_d150;
 
+#[path = "harness_support.rs"]
+mod harness_support;
+
 include!("character_core.rs");
 include!("character_release.rs");
 #[path = "character_prep.rs"]

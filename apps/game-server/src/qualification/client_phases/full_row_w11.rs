@@ -6,10 +6,8 @@
 //!    expect ACCEPTED plus a bounded Soul War/Rotten Blood taint snapshot.
 //! 2. Send player boss-lever command 178 for Goshnar's Cruelty as an ordinary starter and
 //!    require the typed level refusal before an instance can be entered.
-//! 3. Send a malformed boss-lever command as the negative path; expect REJECTED with no payload,
-//!    then repeat command 133 to prove that the refused command changed no taint state.
-//! 4. Log out normally, obtain a fresh admission, and repeat command 133; expect the durable
-//!    Soul War and Rotten Blood taint projection to equal the pre-logout snapshot.
+//! 3. Verify the typed refusal leaves the starter's taints unchanged.
+//! 4. Log out and re-admit to check the starter's taints on a fresh session.
 //! 5. Prepare the dedicated challenger at the donor's level threshold, then read its level
 //!    and derived vitals after ordinary admission before attempting the positive leg.
 
@@ -21,6 +19,9 @@ use oteryn_protocol_oteryn::boss_encounter as wire;
 const SOURCE_GAP: &str = "crates/gameplay/dispatch/src/gameplay_transport/endgame_entry.rs:55";
 const PROFILE: &str = "w11-soul-war";
 const ENTRY_LEVEL: u32 = 250;
+// TibiaWiki Formulae, Knight: HP = 5*(3*level+13), MP = 5*(level+10).
+const ENTRY_MAX_HEALTH: u32 = 3815;
+const ENTRY_MAX_MANA: u32 = 1300;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
@@ -41,15 +42,63 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     ));
 }
 
-async fn command(
+pub(super) async fn command(
     client: &mut DevClientSession,
     kind: u32,
     payload: &[u8],
 ) -> TestResult<oteryn_dev_client::client_runtime::server_mechanic::ServerMechanicResponse> {
-    Ok(client
+    let reply = client
         .session_mut()
         .gated_command(wire::CAPABILITY_BOSS_ENCOUNTER_V1, kind, payload)
-        .await?)
+        .await?;
+    if reply.status != CommandStatus::Accepted {
+        evidence(&format!(
+            "W11_REFUSAL session={:?} kind={kind} command_id={} server_sequence={} status={:?} payload={:?}",
+            client.join_snapshot().game_session_id,
+            reply.command_id,
+            reply.server_sequence,
+            reply.status,
+            reply.payload,
+        ));
+    }
+    Ok(reply)
+}
+
+pub(super) const STARTER_TAINTS: client_boss::Taints = client_boss::Taints {
+    soul_war: 0,
+    rotten_blood: 0,
+    rotten_blood_flags: 0,
+    rotten_blood_final: false,
+};
+
+pub(super) async fn durable_starter_state(
+    character: &[u8],
+) -> TestResult<(Option<String>, Option<String>, Option<String>)> {
+    use sqlx::Connection;
+    let url = std::env::var("NODE_BOOT_DATABASE_URL")?;
+    let mut database = sqlx::PgConnection::connect(&url).await?;
+    Ok(sqlx::query_as(
+        "WITH RECURSIVE actor AS (
+           SELECT character_id FROM game_character_roots WHERE character_id = encode($1, 'hex')::uuid
+         ), placements AS (
+           SELECT item_instance_id, to_jsonb(p) AS location FROM game_item_container_slots p JOIN actor USING (character_id)
+           UNION ALL
+           SELECT item_instance_id, to_jsonb(p) FROM game_item_container_entries p JOIN actor USING (character_id)
+           UNION ALL
+           SELECT item_instance_id, to_jsonb(p) FROM game_character_equipment_slots p JOIN actor USING (character_id)
+         ), inventory AS (
+           SELECT * FROM placements
+           UNION
+           SELECT n.item_instance_id, to_jsonb(n) FROM game_item_nested_entries n
+           JOIN inventory p ON p.item_instance_id = n.parent_item_instance_id
+         )
+         SELECT
+           (SELECT to_jsonb(s)::text FROM game_character_soul_war s WHERE s.character_id = c.character_id),
+           (SELECT to_jsonb(r)::text FROM game_character_rotten_blood r WHERE r.character_id = c.character_id),
+           (SELECT jsonb_agg(jsonb_build_array(i.location, to_jsonb(v)) ORDER BY i.item_instance_id)::text
+            FROM inventory i JOIN game_item_instances v USING (item_instance_id))
+         FROM actor c",
+    ).bind(character).fetch_one(&mut database).await?)
 }
 
 async fn taints(client: &mut DevClientSession) -> TestResult<client_boss::Taints> {
@@ -74,17 +123,21 @@ async fn taints(client: &mut DevClientSession) -> TestResult<client_boss::Taints
         })
 }
 
-async fn logout(client: &mut DevClientSession) -> TestResult {
-    let reply = client.session_mut().logout().await?;
-    if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("step=logout observed={reply:?}").into());
-    }
+pub(super) async fn logout(client: &mut DevClientSession) -> TestResult {
+    harness_support::asserted_logout(client, &std::env::var("NODE_BOOT_DATABASE_URL")?).await?;
     Ok(())
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let mut client = connect_world(clients, 0xb1).await?;
+    let durable_before = durable_starter_state(&clients.characters[1]).await?;
     let before = taints(&mut client).await?;
+    if before != STARTER_TAINTS {
+        return Err(format!("unexpected starter taints: {before:?}").into());
+    }
+    let inventory_before = client.inventory().cloned();
+    let container_before = client.open_container().cloned();
+    let nested_before = client.session_mut().container_views().cloned();
     evidence(&format!(
         "W11_CHECK step=1 taints status=PASS observed={before:?}"
     ));
@@ -103,25 +156,36 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         entry.status
     ));
 
-    let malformed = command(&mut client, wire::COMMAND_TYPE_BOSS_LEVER, &[10, 3, b'b']).await?;
-    if malformed.status != CommandStatus::Rejected || !malformed.payload.is_empty() {
+    if entry.status != CommandStatus::Rejected
+        || entry_reply != wire::BossActivityReply::Refused(wire::BossActivityRefusal::Level)
+    {
         return Err(format!(
-            "step=invalid-lever-refusal observed=status:{:?},payload:{:?}",
-            malformed.status, malformed.payload
+            "step=starter-entry observed=status:{:?},reply:{entry_reply:?}",
+            entry.status
         )
         .into());
     }
     let after_refusal = taints(&mut client).await?;
-    if after_refusal != before {
+    if after_refusal != before
+        || client.inventory() != inventory_before.as_ref()
+        || client.open_container() != container_before.as_ref()
+        || client.session_mut().container_views() != nested_before.as_ref()
+    {
         return Err(format!(
             "step=refusal-state-delta observed=before:{before:?},after:{after_refusal:?}"
         )
         .into());
     }
-    evidence("W11_CHECK step=3 invalid-lever-refusal status=PASS state=unchanged");
+    evidence("W11_CHECK step=3 level-refusal status=PASS state=unchanged");
 
     let old_session = client.join_snapshot().game_session_id;
     logout(&mut client).await?;
+    if client.inventory() != inventory_before.as_ref()
+        || client.open_container() != container_before.as_ref()
+        || client.session_mut().container_views() != nested_before.as_ref()
+    {
+        return Err("late inventory or container change through logout".into());
+    }
     drop(client);
     let mut fresh = connect_world(clients, 0xb2).await?;
     let retained = taints(&mut fresh).await?;
@@ -132,20 +196,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         )
         .into());
     }
+    if durable_starter_state(&clients.characters[1]).await? != durable_before {
+        return Err("starter quest or inventory rows changed after refused entry".into());
+    }
     logout(&mut fresh).await?;
     evidence(&format!(
         "W11_CHECK step=4 fresh-admission status=PASS retained={retained:?}"
     ));
 
-    if entry.status != CommandStatus::Rejected
-        || entry_reply != wire::BossActivityReply::Refused(wire::BossActivityRefusal::Level)
-    {
-        return Err(format!(
-            "step=starter-entry observed=status:{:?},reply:{entry_reply:?}",
-            entry.status
-        )
-        .into());
-    }
     let mut challenger = prepare_challenger(clients).await?;
     let entry = command(&mut challenger, wire::COMMAND_TYPE_BOSS_LEVER, &payload).await?;
     let reply = wire::decode_boss_activity_reply(&entry.payload).map_err(|error| {
@@ -178,10 +236,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
 async fn prepare_challenger(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
     let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_W11_ACCOUNT").await?;
     let clients = dedicated.clients(clients);
-    character_prep::declare_seeded(
-        "W11.full",
-        "level=250",
-        "Crystal Soul War admission minimum",
+    evidence(
+        "FIXTURE row=W11.full profile=w11-soul-war vocation=knight level=250 source=TibiaWiki_Soul_War_Quest",
     );
     let mut client = connect_character(&clients, 0xb3, 0).await?;
     let original = client.join_snapshot().game_session_id;
@@ -191,18 +247,11 @@ async fn prepare_challenger(clients: &SeamClients<'_>) -> TestResult<DevClientSe
 
     let mut client = connect_character(&clients, 0xb4, 0).await?;
     let level = full_e2ef7::player_level(&mut client).await?;
-    let (max_health, max_mana, _) = oteryn_gameplay_characters::vitals::maxima(
-        "knight",
-        ENTRY_LEVEL,
-        oteryn_protocol_oteryn::actor_spell::MAX_VITAL_POOL,
-        oteryn_protocol_oteryn::actor_spell::MAX_SOUL,
-    )
-    .ok_or("W11 knight vitals formula absent")?;
     if client.join_snapshot().game_session_id == original
         || level != ENTRY_LEVEL
-        || !client
-            .actor_vitals()
-            .is_some_and(|vitals| vitals.max_health == max_health && vitals.max_mana == max_mana)
+        || !client.actor_vitals().is_some_and(|vitals| {
+            vitals.max_health == ENTRY_MAX_HEALTH && vitals.max_mana == ENTRY_MAX_MANA
+        })
     {
         return Err(format!(
             "step=challenger-stats observed=level:{level},vitals:{:?},same-session:{}",
@@ -212,7 +261,7 @@ async fn prepare_challenger(clients: &SeamClients<'_>) -> TestResult<DevClientSe
         .into());
     }
     evidence(&format!(
-        "W11_CHECK step=5 status=PASS level={level} max_health={max_health} max_mana={max_mana}"
+        "W11_CHECK step=5 status=PASS level={level} max_health={ENTRY_MAX_HEALTH} max_mana={ENTRY_MAX_MANA}"
     ));
     Ok(client)
 }

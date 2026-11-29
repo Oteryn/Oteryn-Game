@@ -697,6 +697,34 @@ class ClientReplayTests(unittest.TestCase):
                     in result.stdout.splitlines(), selected,
                 )
 
+    def test_w11_marker_and_exact_named_test_are_required(self):
+        session = '01934f10-7c00-7000-8000-000000000022'
+        digest = 'a' * 64
+        name = 'boss_encounter::e2e_w11::e2e_w11_replays_taint_projection_and_lever_refusal'
+        marker = f'SEAM_EVIDENCE e2e_capture scenario=W11.client status=CAPTURED evidence=session={session}'
+        for suffix in ['', f' sha256={digest}']:
+            with self.subTest(suffix=suffix), tempfile.TemporaryDirectory() as temp:
+                work = Path(temp)
+                (work / 'node.log').write_text(marker + suffix + '\n')
+                (work / 'w11-live.json').write_text('capture placeholder')
+                cargo = work / 'cargo'
+                cargo.write_text(
+                    '#!/bin/sh\n'
+                    f'test "$*" = "test --locked -p oteryn-client-ui --lib {name} -- --exact --ignored" || exit 2\n'
+                    f'test "$W11_CAPTURE_SESSION:$W11_CAPTURE_SHA256" = "{session}:{digest}" || exit 2\n'
+                    f'echo "test {name} ... ok"\n'
+                    'echo "test result: ok. 1 passed; 0 failed; 0 ignored;"\n'
+                )
+                cargo.chmod(0o700)
+                result = bash(
+                    'source "$REPLAY_HELPER"; node_boot_client_replays node.log',
+                    {'REPLAY_HELPER': str(HERE / 'client_replay.sh'), 'CARGO': str(cargo),
+                     'E2E_ALL_CAPTURE_DIR': str(work), 'OTERYN_E2E_ROW_BATCH': '194:1'},
+                    cwd=work,
+                )
+                self.assertEqual(result.returncode, 0 if suffix else 1, result.stderr)
+                self.assertEqual((work / 'W11.client.replay.log').exists(), bool(suffix))
+
     def test_scoped_replay_requires_a_unique_live_capture_and_one_passing_test(self):
         capture = 'SEAM_EVIDENCE e2e_capture scenario=W04.client status=CAPTURED evidence=fresh'
         failure = 'SEAM_EVIDENCE e2e_all scenario=W04.client status=FAIL seconds=0.000'

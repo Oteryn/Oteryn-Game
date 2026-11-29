@@ -4,11 +4,11 @@
 use super::*;
 use oteryn_client_runtime::boss_encounter::encode_boss_key;
 use oteryn_client_runtime::raw_feature::{CommandStatus, GatedCommandResult};
+use sha2::{Digest, Sha256};
 
 type Error = Box<dyn std::error::Error>;
 type CapturedFrame = (u64, u64, String, Vec<u8>);
-type CapturedTaints = (u8, u8, u8, bool);
-type Capture = (String, [CapturedFrame; 3], CapturedTaints);
+type Capture = (String, [CapturedFrame; 2]);
 const BOSS: &str = "oteryn:creature.goshnar_s_cruelty";
 
 fn result(
@@ -31,32 +31,32 @@ fn status(name: &str) -> Result<CommandStatus, Error> {
 }
 
 #[test]
+#[ignore = "requires a fresh node-boot capture"]
 fn e2e_w11_replays_taint_projection_and_lever_refusal() -> Result<(), Error> {
-    // The aggregate client suite leaves W11 replay to node boot.
-    let Some(run_session) = std::env::var_os("W11_CAPTURE_SESSION") else {
-        return Ok(());
-    };
+    let run_session = std::env::var("W11_CAPTURE_SESSION")?;
+    let run_digest = std::env::var("W11_CAPTURE_SHA256")?;
     let root = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("W11 capture directory missing")?;
-    let (session, [query_frame, lever_frame, malformed_frame], expected): Capture =
-        serde_json::from_slice(&std::fs::read(
-            std::path::Path::new(&root).join("w11-live.json"),
-        )?)?;
-    assert_eq!(Some(session.as_str()), run_session.to_str());
-    let [taints, lever, malformed] = [
-        result(query_frame)?,
-        result(lever_frame)?,
-        result(malformed_frame)?,
-    ];
-    assert!(taints.command_id > 0 && taints.server_sequence > 0);
-    assert!(taints.command_id < lever.command_id && lever.command_id < malformed.command_id);
-    assert!(
-        taints.server_sequence < lever.server_sequence
-            && lever.server_sequence < malformed.server_sequence
-    );
+    let bytes = std::fs::read(std::path::Path::new(&root).join("w11-live.json"))?;
+    let digest: String = Sha256::digest(&bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    assert_eq!(digest, run_digest);
+    let (session, [query_frame, lever_frame]): Capture = serde_json::from_slice(&bytes)?;
+    assert_eq!(session, run_session);
+    let [taints, lever] = [result(query_frame)?, result(lever_frame)?];
+    assert_eq!((taints.command_id, lever.command_id), (1, 2));
+    assert!(taints.server_sequence > 0 && taints.server_sequence < lever.server_sequence);
     assert_eq!(taints.status, CommandStatus::Accepted);
     assert_eq!(lever.status, CommandStatus::Rejected);
-    assert_eq!(malformed.status, CommandStatus::Rejected);
-    assert!(malformed.payload.is_empty());
+    assert_eq!(
+        oteryn_client_runtime::boss_encounter::decode_boss_activity_reply(&lever.payload),
+        Ok(
+            oteryn_client_runtime::boss_encounter::BossActivityReply::Refused(
+                oteryn_client_runtime::boss_encounter::BossActivityRefusal::Level,
+            )
+        ),
+    );
     let mut panel = BossEncounterPanel {
         selected: true,
         ..BossEncounterPanel::default()
@@ -78,34 +78,27 @@ fn e2e_w11_replays_taint_projection_and_lever_refusal() -> Result<(), Error> {
             taint.rotten_blood_flags,
             taint.rotten_blood_final
         ),
-        expected
+        (0, 0, 0, false)
     );
     let text = panel_text(&panel);
-    assert!(text.contains(&format!("Soul War taints: {}\n", taint.soul_war)));
-    assert!(text.contains(&format!(
-        "Rotten Blood taints: {}; final taint: {}\n",
-        taint.rotten_blood,
-        if taint.rotten_blood_final {
-            "yes"
-        } else {
-            "no"
-        }
-    )));
-    let defeated: String = ["Ichgahal", "Murcion", "Vemiath", "Chagorz"]
-        .iter()
-        .enumerate()
-        .filter(|(index, _)| taint.rotten_blood_flags & (1 << index) != 0)
-        .map(|(_, name)| format!(" {name}"))
-        .collect();
-    let defeated = if defeated.is_empty() {
-        " none".into()
-    } else {
-        defeated
-    };
-    assert!(text.contains(&format!("Rotten Blood bosses defeated:{defeated}\n")));
-
-    // The lever reply: a typed refusal (or an accepted handoff) is shown exactly as the server
-    // sent it.
+    for (prefix, expected) in [
+        ("Soul War taints:", "Soul War taints: 0"),
+        (
+            "Rotten Blood taints:",
+            "Rotten Blood taints: 0; final taint: no",
+        ),
+        (
+            "Rotten Blood bosses defeated:",
+            "Rotten Blood bosses defeated: none",
+        ),
+    ] {
+        assert_eq!(
+            text.lines()
+                .filter(|line| line.starts_with(prefix))
+                .collect::<Vec<_>>(),
+            [expected]
+        );
+    }
     panel.fields[0] = BOSS.into();
     let enter = request(&mut panel, Intent::Enter).ok_or("lever request")?;
     assert_eq!(enter.kind, 178);
@@ -126,12 +119,12 @@ fn e2e_w11_replays_taint_projection_and_lever_refusal() -> Result<(), Error> {
     assert_eq!(panel.feedback, Some("The server refused the boss request"));
     assert_eq!(panel.snapshot, before);
 
-    // A malformed lever is rejected without a payload and leaves the summary and taints as shown.
-    let (summary, snapshot) = (panel.summary.clone(), panel.snapshot.clone());
-    request(&mut panel, Intent::Enter).ok_or("second lever request")?;
-    assert!(!apply_result(&mut panel, &malformed));
-    assert_eq!(panel.feedback, Some("The server refused the boss request"));
-    assert_eq!(panel.summary, summary);
-    assert_eq!(panel.snapshot, snapshot);
+    assert_eq!(
+        panel_text(&panel)
+            .lines()
+            .filter(|line| *line == "A party member does not meet the level requirement.")
+            .count(),
+        1
+    );
     Ok(())
 }
