@@ -317,6 +317,11 @@ impl DevClientSession {
             })
     }
 
+    /// Sends one logout and hands over the transport for terminal frame inspection.
+    pub async fn begin_logout_drain(self) -> Result<(TcpTlsStream, u64), SessionError> {
+        self.session.begin_logout_drain().await
+    }
+
     /// The session used by the native feature adapters. Qualification code deliberately uses
     /// this instead of manufacturing command frames or decoding replies itself.
     pub fn session_mut(&mut self) -> &mut Session<TcpTlsStream> {

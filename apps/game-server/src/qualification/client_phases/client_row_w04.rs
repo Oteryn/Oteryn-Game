@@ -78,13 +78,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     observation.drain(&mut client)?;
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("Badger observation logout refused".into());
-    }
-    observation.drain(&mut client)?;
-    drop(client);
+    observation.logout(client).await?;
     let mut fresh = connect_world(clients, 0xfc).await?;
     let fresh_session = uuid_text(fresh.join_snapshot().game_session_id.as_bytes());
     if session == fresh_session {
@@ -195,6 +189,75 @@ impl RaidObservation {
                 self.capacity, fresh.capacity
             )
             .into());
+        }
+        Ok(())
+    }
+
+    pub(super) async fn logout(&mut self, mut client: DevClientSession) -> TestResult {
+        use oteryn_protocol_oteryn::{
+            MessageType,
+            achievement_notices::STATE_DOMAIN_ACCOUNT_ACHIEVEMENT_NOTICES,
+            decode_state_delta, decode_wire_envelope,
+            world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+            world_spatial_entities::{
+                DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2, DeltaSidecar, EntityFields,
+                decode_world_spatial_entities_delta_with_sidecar,
+            },
+            zones_nologout::{STATE_DOMAIN_SERVER_MESSAGES, decode_server_notification},
+        };
+
+        self.drain(&mut client)?;
+        let mut last_sequence = client.last_server_sequence();
+        let fields = EntityFields::selected(client.selected_capabilities());
+        let (mut stream, command_id) = client.begin_logout_drain().await?;
+        let frames =
+            super::harness_support::drain_through_logout(&mut stream, command_id, &[]).await?;
+        for frame in frames {
+            let envelope = decode_wire_envelope(&frame)?;
+            let sequence = envelope.server_sequence();
+            if sequence != 0 {
+                if last_sequence.checked_add(1) != Some(sequence) {
+                    return Err(format!("unexpected logout frame sequence {sequence}").into());
+                }
+                last_sequence = sequence;
+            }
+            if envelope.message_type() != MessageType::StateDelta {
+                continue;
+            }
+            let delta = decode_state_delta(envelope.payload())?;
+            match delta.domain_id {
+                STATE_DOMAIN_ACCOUNT_ACHIEVEMENT_NOTICES => {
+                    return Err("unexpected achievement publication during Badger logout".into());
+                }
+                STATE_DOMAIN_SERVER_MESSAGES => {
+                    let notice = decode_server_notification(delta.payload)
+                        .map_err(|error| format!("invalid logout server message: {error:?}"))?;
+                    if matches!(
+                        notice.message,
+                        ServerMessage::Warning(_)
+                            | ServerMessage::Advance(_)
+                            | ServerMessage::BossDefeated(_)
+                    ) {
+                        return Err(format!(
+                            "unexpected announcement during Badger logout: {notice:?}"
+                        )
+                        .into());
+                    }
+                }
+                STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY
+                    if delta.delta_type == DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2 =>
+                {
+                    let (_, _, sidecar) =
+                        decode_world_spatial_entities_delta_with_sidecar(delta.payload, fields)
+                            .map_err(|error| {
+                                format!("invalid logout visibility delta: {error:?}")
+                            })?;
+                    if let Some(DeltaSidecar::InventoryCapacity(update)) = sidecar {
+                        self.observe_capacity(update)?;
+                    }
+                }
+                _ => {}
+            }
         }
         Ok(())
     }

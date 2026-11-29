@@ -222,13 +222,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
 
     observation.drain(&mut client)?;
     let session = client.join_snapshot().game_session_id;
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step=fresh-admission observed=logout-refused".into());
-    }
-    observation.drain(&mut client)?;
-    drop(client);
+    observation.logout(client).await?;
     let mut fresh = connect_world(clients, 0xb5).await?;
     if fresh.join_snapshot().game_session_id == session {
         return Err("step=fresh-admission observed=reused-session".into());
