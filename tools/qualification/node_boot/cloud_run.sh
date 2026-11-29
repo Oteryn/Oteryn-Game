@@ -132,10 +132,13 @@ replay_imbuement_capture() {
   fi
   if [[ "$status" == 0 ]] &&
     p21_capture_matches "$log" "$capture_dir" &&
-    E2E_ALL_CAPTURE_DIR="$capture_dir" cargo +1.100.0 test --locked -p oteryn-client-ui --lib "$test" -- --exact >"$replay_log" 2>&1 &&
+    E2E_ALL_CAPTURE_DIR="$capture_dir" cargo +1.100.0 test --locked -p oteryn-client-ui --lib "$test" -- --ignored --exact >"$replay_log" 2>&1 &&
     grep -Fqx "test $test ... ok" "$replay_log" &&
-    E2E_ALL_CAPTURE_DIR="$capture_dir" cargo +1.100.0 test --locked -p oteryn-client --lib "$input_test" -- --ignored --exact >>"$replay_log" 2>&1 &&
-    grep -Fqx "test $input_test ... ok" "$replay_log"; then
+    grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay_log" &&
+    E2E_ALL_CAPTURE_DIR="$capture_dir" cargo +1.100.0 test --locked -p oteryn-client --lib "$input_test" -- --ignored --exact >"$replay_log.input" 2>&1 &&
+    grep -Fqx "test $input_test ... ok" "$replay_log.input" &&
+    grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay_log.input" &&
+    p21_capture_matches "$log" "$capture_dir"; then
     printf 'SEAM_EVIDENCE e2e_all scenario=P21.client status=PASS seconds=%s evidence=live-capture-replayed\n' "$((SECONDS - started))" >>"$log"
     return 0
   fi
