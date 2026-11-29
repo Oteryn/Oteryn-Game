@@ -1543,8 +1543,12 @@ impl<'r> AdmissionRetryBudget<'r> {
     /// lock refresh (NODEBOOT-1): a busy holder is retried, waiting for its return, for at most
     /// [`COMMAND_HOLDER_WINDOW`], then the command fails closed as before.
     fn for_command(root: &'r DurabilityRoot) -> Self {
+        Self::for_holder_window(root, COMMAND_HOLDER_WINDOW)
+    }
+
+    fn for_holder_window(root: &'r DurabilityRoot, window: Duration) -> Self {
         Self {
-            deadline: tokio::time::Instant::now() + COMMAND_HOLDER_WINDOW,
+            deadline: tokio::time::Instant::now() + window,
             backoff: RECONCILE_BACKOFF,
             stale_rounds: FRESH_ADMISSION_ROUNDS,
             root: Some(root),
@@ -1680,16 +1684,49 @@ impl<'r> AdmissionRetryBudget<'r> {
     /// busy holder) under [`Self::retries_unavailable`]; any other refusal is final (DEFLAKE-3).
     async fn retry_unavailable<T>(
         &self,
+        step: impl AsyncFnMut() -> Result<T, AdmissionRefusal>,
+    ) -> Result<T, AdmissionRefusal> {
+        self.retry_unavailable_at(None, step).await
+    }
+
+    async fn retry_unavailable_at<T>(
+        &self,
+        stage: Option<&'static str>,
         mut step: impl AsyncFnMut() -> Result<T, AdmissionRefusal>,
     ) -> Result<T, AdmissionRefusal> {
+        let mut wait = stage.and_then(|stage| logout::LogoutFenceWait::for_budget(stage, self));
         loop {
-            match step().await {
-                Ok(value) => return Ok(value),
+            match logout::LogoutFenceWait::attempt(&mut wait, step()).await {
+                Ok(value) => {
+                    logout::LogoutFenceWait::recovered(wait);
+                    return Ok(value);
+                }
                 Err(refusal) => {
-                    if !self.retries_unavailable(refusal).await {
+                    if !logout::LogoutFenceWait::retry(&mut wait, self, refusal, false).await {
                         return Err(refusal);
                     }
                 }
+            }
+        }
+    }
+
+    /// Retries errors that prove the operation could not acquire a holder.
+    async fn retry_holder<T, E>(
+        &self,
+        mut step: impl AsyncFnMut() -> Result<T, E>,
+        busy: impl Fn(&E) -> bool,
+    ) -> Result<T, E> {
+        loop {
+            match step().await {
+                Err(error) if busy(&error) => {
+                    if !self
+                        .retries_unavailable(AdmissionRefusal::Unavailable)
+                        .await
+                    {
+                        return Err(error);
+                    }
+                }
+                result => return result,
             }
         }
     }
@@ -1700,20 +1737,47 @@ impl<'r> AdmissionRetryBudget<'r> {
         &self,
         mut step: impl AsyncFnMut() -> Result<T, crate::durability::DurabilityError>,
     ) -> Result<T, crate::durability::DurabilityError> {
+        let mut wait = logout::LogoutFenceWait::for_budget("command_guard", self);
         loop {
-            match step().await {
+            match logout::LogoutFenceWait::attempt(&mut wait, step()).await {
                 Err(
                     error @ (crate::durability::DurabilityError::RootUnavailable
                     | crate::durability::DurabilityError::RootPassDeadlineExceeded),
                 ) => {
-                    if !self
-                        .retries_unavailable(AdmissionRefusal::Unavailable)
-                        .await
+                    if !logout::LogoutFenceWait::retry(
+                        &mut wait,
+                        self,
+                        AdmissionRefusal::Unavailable,
+                        false,
+                    )
+                    .await
                     {
                         return Err(error);
                     }
                 }
-                result => return result,
+                result => {
+                    if result.is_ok() {
+                        logout::LogoutFenceWait::recovered(wait);
+                    }
+                    return result;
+                }
+            }
+        }
+    }
+
+    /// Retry a read or idempotent prepare step while its owner still has time.
+    async fn retry_preparation<T>(
+        &self,
+        mut step: impl AsyncFnMut() -> Result<T, crate::durability::DurabilityError>,
+    ) -> Result<T, crate::durability::DurabilityError> {
+        loop {
+            let result = step().await;
+            if !result.as_ref().is_err_and(transient_preparation)
+                || !self
+                    .retries_unavailable(AdmissionRefusal::Unavailable)
+                    .await
+            {
+                return result;
             }
         }
     }
@@ -1745,10 +1809,23 @@ impl<'r> AdmissionRetryBudget<'r> {
     }
 }
 
+/// These failures occur before a successful semantic commit. Read-only and
+/// replay-safe preparation can try again under the owning operation's budget.
+fn transient_preparation(error: &crate::durability::DurabilityError) -> bool {
+    use crate::durability::{DurabilityError, SqlxFailureClass};
+    matches!(
+        error,
+        DurabilityError::RootUnavailable
+            | DurabilityError::RootPassDeadlineExceeded
+            | DurabilityError::Database(SqlxFailureClass::RetryableStatement)
+    )
+}
+
 fn post_entry_checkout_refusal(error: crate::durability::DurabilityError) -> AdmissionRefusal {
-    match error {
-        crate::durability::DurabilityError::RootUnavailable => AdmissionRefusal::Unavailable,
-        _ => AdmissionRefusal::Rejected,
+    if transient_preparation(&error) {
+        AdmissionRefusal::Unavailable
+    } else {
+        AdmissionRefusal::Rejected
     }
 }
 
