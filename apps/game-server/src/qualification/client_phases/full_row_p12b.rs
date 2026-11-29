@@ -15,6 +15,20 @@ use sqlx::Connection;
 pub(super) const ROW_INDEX: usize = 278;
 pub(super) const CLIENT_ROW_INDEX: usize = 306;
 const EXPECTED_BADGES: [u8; 1] = [9];
+// The fresh Knight has not departed the tutorial. The pinned Newhaven area
+// records the temple islet as its additional component (area.island.newhaven).
+const TUTORIAL_TEMPLE: TilePos = TilePos {
+    x: 32536,
+    y: 32514,
+    floor: -7,
+};
+
+fn death_cell(at: TilePos) -> Vec<u8> {
+    let mut cell = i32::from(at.x).to_be_bytes().to_vec();
+    cell.extend_from_slice(&i32::from(at.y).to_be_bytes());
+    cell.extend_from_slice(&(-i16::from(at.floor)).to_be_bytes());
+    cell
+}
 
 async fn reply_badges(
     clients: &SeamClients<'_>,
@@ -464,32 +478,65 @@ async fn lose_eligibility(clients: &SeamClients<'_>, client: &mut DevClientSessi
                 }
             }
         }
-        if seen_dragon && damaged_by_dragon && tile(client.world_spatial().actor_position)? == town
-        {
+        let position = tile(client.world_spatial().actor_position)?;
+        if seen_dragon && damaged_by_dragon && position == TUTORIAL_TEMPLE {
             break;
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(format!(
-                "P12b eligibility loss did not respawn: dragon_visible={seen_dragon} dragon_damage={damaged_by_dragon}"
+                "P12b eligibility loss did not respawn: dragon_visible={seen_dragon} dragon_damage={damaged_by_dragon} position={position:?}"
             )
             .into());
         }
     }
 
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
-    let receipt: Vec<(i64, i64, i64, i64)> = sqlx::query_as(
-        "SELECT level_before, level_after, experience_before, experience_after
-         FROM game_character_death_receipts WHERE character_id=encode($1,'hex')::uuid
+    let receipts = sqlx::query(
+        "SELECT death_occurrence_id::text AS id, level_before, level_after,
+                experience_before, experience_after, committed_at,
+                death_spatial_position, respawn_position
+         FROM game_character_death_receipts
+         WHERE character_id=encode($1,'hex')::uuid
+           AND death_world_id=encode($2,'hex')::uuid
+           AND death_channel_id=encode($3,'hex')::uuid
          ORDER BY committed_at DESC, death_occurrence_id DESC LIMIT 2",
     )
     .bind(clients.characters[0].as_slice())
+    .bind(clients.world.as_slice())
+    .bind(clients.channel.as_slice())
     .fetch_all(&mut database)
     .await?;
+    let [receipt] = receipts.as_slice() else {
+        return Err(format!(
+            "P12b expected exactly one death receipt, got {}",
+            receipts.len()
+        )
+        .into());
+    };
+    use sqlx::Row;
+    let progression: (i64, i64, i64, i64) = (
+        receipt.try_get("level_before")?,
+        receipt.try_get("level_after")?,
+        receipt.try_get("experience_before")?,
+        receipt.try_get("experience_after")?,
+    );
     expect(
-        receipt == [(2, 1, 100, 0)],
+        progression == (2, 1, 100, 0),
         "eligibility-loss-receipt",
-        receipt,
+        progression,
     )?;
+    let death_position: Vec<u8> = receipt.try_get("death_spatial_position")?;
+    let respawn: Vec<u8> = receipt.try_get("respawn_position")?;
+    expect(
+        death_position == death_cell(encounter) && respawn == death_cell(TUTORIAL_TEMPLE),
+        "eligibility-loss-positions",
+        (&death_position, &respawn),
+    )?;
+    let id: String = receipt.try_get("id")?;
+    let committed_at: i64 = receipt.try_get("committed_at")?;
+    evidence(&format!(
+        "P12b death-receipt id={id} committed_at={committed_at} position={encounter:?} respawn={TUTORIAL_TEMPLE:?}"
+    ));
     expect_account_levels(clients, &[1, 499]).await?;
     let combat_deadline = tokio::time::Instant::now() + Duration::from_secs(60);
     while !client
@@ -710,6 +757,12 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
         fresh_peer.join_snapshot().game_session_id,
     )?;
     expect_account_levels(clients, &[1, 499]).await?;
+    let position = tile(fresh_peer.world_spatial().actor_position)?;
+    expect(
+        position == TUTORIAL_TEMPLE,
+        "post-loss-relog-temple",
+        position,
+    )?;
     let after_loss_relog =
         reply_badges(clients, &mut fresh_peer, Some("p12b-after-loss.bin")).await?;
     expect(
