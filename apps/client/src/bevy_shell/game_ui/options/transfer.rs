@@ -95,18 +95,19 @@ fn activate(
                 let saved = owner.settings.preferences.clone();
                 owner.edit_preferences(|draft| *draft = saved);
             }
-            owner.settings.feedback =
-                if !matches!(action, Action::Export) && owner.settings.preference_save_pending() {
-                    "Saving preferences…"
-                } else {
-                    match action {
-                        Action::Export => "Options exported",
-                        Action::Import => "Options imported and saved",
-                        Action::Restore => "Backup restored and saved",
-                        Action::Defaults => "Defaults restored and saved",
-                    }
+            owner.settings.feedback = if !matches!(action, Action::Export)
+                && owner.settings.preference_transfer_pending()
+            {
+                crate::play::SettingsState::PREFERENCE_TRANSFER_PENDING
+            } else {
+                match action {
+                    Action::Export => "Options exported",
+                    Action::Import => "Options imported and saved",
+                    Action::Restore => "Backup restored and saved",
+                    Action::Defaults => "Defaults restored and saved",
                 }
-                .into();
+            }
+            .into();
         }
         Err(error) => owner.settings.feedback = error.to_string(),
     }
@@ -576,19 +577,23 @@ mod tests {
         let corrupt = root.join("corrupt.json");
         let invalid = b"{";
         std::fs::write(&corrupt, invalid)?;
+        println!(
+            "FIXTURE G05 corrupt-import path={} bytes=1",
+            corrupt.display()
+        );
         let active_before = std::fs::read(&active)?;
         let backup_before = std::fs::read(&backup)?;
         enter_path(&mut app, &corrupt)?;
         press_built(&mut app, "misc.transfer.import")?;
         finish_transfer(&mut app)?;
-        let owner = app.world().non_send::<HostOwner>();
         let decode_error = PreferenceStore::read_transfer(&corrupt)
             .err()
             .ok_or("invalid preferences were decoded")?;
-        assert_eq!(
-            owner.settings.feedback,
-            format!("Applied for this session; could not save: {decode_error}")
-        );
+        assert_feedback(
+            &mut app,
+            &format!("Could not transfer options: {decode_error}"),
+        )?;
+        let owner = app.world().non_send::<HostOwner>();
         assert_eq!(owner.settings.preferences, overwritten);
         assert_eq!(owner.preferences_draft(), Some(&overwritten));
         assert_eq!(std::fs::read(&active)?, active_before);

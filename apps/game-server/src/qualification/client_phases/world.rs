@@ -256,6 +256,8 @@ include!("full_row_g02_mount.rs");
 include!("full_row_g03_mount.rs");
 include!("full_row_g04_mount.rs");
 include!("full_row_g05_mount.rs");
+#[path = "harness_support.rs"]
+mod harness_support;
 include!("full_row_g06_mount.rs");
 include!("full_row_g07_mount.rs");
 include!("full_row_g08_mount.rs");
@@ -1094,8 +1096,7 @@ pub(super) async fn journeys(
     const G05_ROW_INDEX: usize = 237;
     let (result, logout, attempts, busy_timed_out) =
         if groups.runs("rows") && e2e_row_selected(G05_ROW_INDEX) {
-            let outcome = client.session_mut().logout().await?;
-            (outcome.result, format!("{outcome:?}"), 1, false)
+            harness_support::asserted_logout(&mut client, clients.url).await?
         } else {
             logout_retrying_busy(&mut client).await?
         };

@@ -69,21 +69,17 @@ async fn desktop_relog(clients: &SeamClients<'_>, root: &Path) -> TestResult {
         return Err("G05 first admission did not enter the logout-safe town".into());
     }
     client_test_while_admitted(&mut first, root, &character, "transfer").await?;
-    let logout = first.session_mut().logout().await?;
-    if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("G05 first logout refused: {logout:?}").into());
-    }
+    harness_support::asserted_logout(&mut first, clients.url).await?;
     drop(first);
     let mut second = connect_world(clients, 0x76).await?;
     if tile(second.world_spatial().actor_position)? != TOWN {
         return Err("G05 relog did not restore the town position".into());
     }
     client_test_while_admitted(&mut second, root, &character, "reopen").await?;
-    let logout = second.session_mut().logout().await?;
-    if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("G05 relog cleanup refused: {logout:?}").into());
-    }
-    evidence(&format!("G05_SETTINGS_RELOG_CHECK PASS character={character}"));
+    harness_support::asserted_logout(&mut second, clients.url).await?;
+    evidence(&format!(
+        "G05_SETTINGS_RELOG_CHECK PASS character={character}"
+    ));
     Ok(())
 }
 
@@ -108,13 +104,9 @@ async fn client_test_while_admitted(
     }
 }
 
-async fn run_client_test(
-    test: &'static str,
-    relog: Option<(&Path, &str, &str)>,
-) -> TestResult {
-    let relog = relog.map(|(root, character, phase)| {
-        (root.to_owned(), character.to_owned(), phase.to_owned())
-    });
+async fn run_client_test(test: &'static str, relog: Option<(&Path, &str, &str)>) -> TestResult {
+    let relog = relog
+        .map(|(root, character, phase)| (root.to_owned(), character.to_owned(), phase.to_owned()));
     // Cargo compilation has its own hard deadline. The watchdog resumes
     // after the bounded subprocess wait.
     verdict::Harness::global().bounded_wait(
@@ -129,7 +121,8 @@ async fn run_client_test(
     let child_relog = relog.clone();
     let output = tokio::task::spawn_blocking(move || {
         let mut command = std::process::Command::new("timeout");
-        command.args([
+        command
+            .args([
                 "--kill-after=10s",
                 &format!("{TEST_TIMEOUT_SECONDS}s"),
                 "cargo",
@@ -148,10 +141,12 @@ async fn run_client_test(
                 "--exact",
                 "--format",
                 "pretty",
+                "--show-output",
             ])
             .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
         if let Some((root, character, phase)) = child_relog {
-            command.env("OTERYN_G05_SETTINGS_DIR", root)
+            command
+                .env("OTERYN_G05_SETTINGS_DIR", root)
                 .env("OTERYN_G05_CHARACTER", character)
                 .env("OTERYN_G05_PHASE", phase);
         }
@@ -178,7 +173,9 @@ async fn run_client_test(
         if marker != format!("{phase}:{character}\n") {
             return Err(format!("G05 settings verification marker mismatch for {phase}").into());
         }
-        evidence(&format!("G05_DESKTOP_PHASE_CHECK PASS phase={phase} character={character}"));
+        evidence(&format!(
+            "G05_DESKTOP_PHASE_CHECK PASS phase={phase} character={character}"
+        ));
     }
     Ok(())
 }

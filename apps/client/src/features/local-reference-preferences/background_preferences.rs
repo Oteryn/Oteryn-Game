@@ -2,6 +2,8 @@ use super::settings_actions::PreferenceSaveCompletion;
 use super::*;
 
 impl SettingsState {
+    #[cfg(bevy_shell)]
+    pub(crate) const PREFERENCE_TRANSFER_PENDING: &str = "Transferring options…";
     pub(crate) fn use_background_preferences(&mut self) {
         self.background_preferences = true;
     }
@@ -20,6 +22,9 @@ impl SettingsState {
         let mut completion = PreferenceSaveCompletion::default();
         let mut failure = None;
         let mut saved = false;
+        let mut transfer_failed = false;
+        let transferring = self.preference_transfer_pending()
+            && self.feedback == Self::PREFERENCE_TRANSFER_PENDING;
         if let Some(results) = self
             .store
             .as_mut()
@@ -38,7 +43,19 @@ impl SettingsState {
                 completion.replaced = true;
                 self.accept_replaced(restored);
             }
-            failure = results.into_iter().find_map(Result::err);
+            if transferring {
+                // Replacement is the final queued operation. An earlier save can
+                // fail even when the replacement publishes its full snapshot.
+                transfer_failed = !matches!(results.last(), Some(Ok(Some(_))));
+                if !transfer_failed {
+                    self.feedback = tr!("Applied and saved").into();
+                }
+            }
+            failure = if transferring {
+                results.into_iter().last().and_then(Result::err)
+            } else {
+                results.into_iter().find_map(Result::err)
+            };
             saved = self.session_save.is_none() && self.feedback == "Saving preferences…";
         }
         self.outgoing_stores.retain_mut(|store| {
@@ -66,10 +83,14 @@ impl SettingsState {
             self.feedback = tr!("Applied and saved").into();
         }
         if let Some(error) = failure {
-            let message = lfmt!(
-                "Applied for this session; could not save: {error}",
-                error = error
-            );
+            let message = if transfer_failed {
+                lfmt!("Could not transfer options: {error}", error = error)
+            } else {
+                lfmt!(
+                    "Applied for this session; could not save: {error}",
+                    error = error
+                )
+            };
             self.feedback.clone_from(&message);
             completion.error = Some(message);
         }
