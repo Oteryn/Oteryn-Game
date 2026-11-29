@@ -786,15 +786,27 @@ BASE=/x; MAP_REVISION=m; WP5_PKI=/x; ADMIN_URL=u; WORLD_ID=w; CHANNEL_ID=c; WP5_
 ACCOUNT_ID=a; SECOND_ACCOUNT_ID=b; FRESH_KEY_ID=f; FRESH_SEED_HEX=s
 RECOVERY_KEY_ID=r; RECOVERY_SEED_HEX=t
 PACKET_ACCOUNT_ID=p; SECOND_PACKET_ACCOUNT_ID=q; LIGHT_ACCOUNT_ID=l
+EXIVA_ACCOUNT_ID=x; F5_C17A_ACCOUNT=f17a; F5_C17C_ACCOUNT=f17c; F5_C13_ACCOUNT=f13
+F5_C18A_ACCOUNT=f18a; F5_C17D_ACCOUNT=f17d; C11_UNASSIGNED_ACCOUNT=c11u
+C11_KNIGHT_ACCOUNT=c11k; C12_MONK_ACCOUNT=c12m; S13_ACCOUNT=s13; W19A_ACCOUNT=w19a
+C05_TARGET_ACCOUNT=c05; S13_PEER_ACCOUNT=s13p; C06_CASTER_ACCOUNT=c06c; C06_PEER_ACCOUNT=c06p
+W18_ACCOUNT=w18; C01_ACCOUNT=c01; C20D_ACCOUNT=c20d; C19B_ACCOUNT=c19b
+C10_FULL_ACCOUNT=c10f; C10_CLIENT_ACCOUNT=c10c; G17_ACCOUNT=g17; G01_ACCOUNT=g01
+WORK=$PWD; node_log=$PWD/node.log
 EXTRA_WORLD_ACCOUNTS=(e); NODE_GAMEPLAY_ENV=(); NODE_CLOCK_FEATURES=(); NODE_SPAWN_FEATURES=()
 declare -A STATUS=()
 sleep() { :; }
+psql_admin() { cat >/dev/null; echo 'FIXTURE g17_history'; }
+evidence() { printf '%s\n' "$*"; }
 """
         script += function("node_boot_row_selection") + "\n" + function("seam_stages")
         script += "\nseam_stages\n"
         with tempfile.TemporaryDirectory() as work:
             package = Path(work, "apps", "game-server")
             package.mkdir(parents=True)
+            fixture = Path(work, "tools", "qualification", "node_boot", "g17_history.sql")
+            fixture.parent.mkdir(parents=True)
+            fixture.touch()
             executable = Path(work, "test-binary")
             executable.write_text(
                 '#!/bin/bash\ncase "$1" in\n'
