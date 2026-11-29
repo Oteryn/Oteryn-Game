@@ -1706,6 +1706,10 @@ pub static ROWS: &[TradeRow] = &[
     TradeRow { category: 11, item_id: 25691, buy: 0, sell: 120, sub_type: 0, source_line: 1774 },
     TradeRow { category: 11, item_id: 3575, buy: 0, sell: 5000, sub_type: 0, source_line: 1775 },
     TradeRow { category: 11, item_id: 25699, buy: 0, sell: 12000, sub_type: 0, source_line: 1776 },
+    // Global Cyclopedia items.jsonl (source_line).
+    TradeRow { category: 1, item_id: 44065, buy: 434028, sell: 0, sub_type: 500, source_line: 4868 },
+    TradeRow { category: 1, item_id: 44066, buy: 1562500, sell: 0, sub_type: 1800, source_line: 4869 },
+    TradeRow { category: 1, item_id: 44067, buy: 12500000, sell: 0, sub_type: 14400, source_line: 4870 },
 ];
 
 #[rustfmt::skip]
