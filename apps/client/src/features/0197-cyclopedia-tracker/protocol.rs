@@ -2,7 +2,9 @@ use crate::play::{Outbox, mailbox::lock};
 use oteryn_client_runtime::raw_feature::GatedCommandResult;
 impl Outbox {
     pub(in crate::play) fn cyclopedia_tracker_initialize(&self, selected: bool) {
-        lock(&self.0).cyclopedia_tracker.selected = selected;
+        let mut mailbox = lock(&self.0);
+        mailbox.cyclopedia_tracker.selected = selected;
+        mailbox.tracker_domain_payload = None;
     }
     pub(in crate::play) fn cyclopedia_tracker_result(&self, result: &GatedCommandResult) {
         let panel = &mut lock(&self.0).cyclopedia_tracker;
@@ -13,6 +15,11 @@ impl Outbox {
     }
     pub(in crate::play) fn cyclopedia_tracker_push(&self, payload: Vec<u8>) {
         let mut mailbox = lock(&self.0);
+        // Repeated publish calls see the same native domain snapshot until a new
+        // delta arrives. Reapplying it would overwrite newer command replies.
+        if mailbox.tracker_domain_payload.as_ref() == Some(&payload) {
+            return;
+        }
         let old_bosses = mailbox.capture_boss_tracker.take();
         let panel = &mut mailbox.cyclopedia_tracker;
         let old_bestiary = panel.bestiary_snapshot.clone();
@@ -56,6 +63,7 @@ impl Outbox {
             *counter = counter.wrapping_add(u64::from(event));
         }
         mailbox.capture_boss_tracker = latest;
+        mailbox.tracker_domain_payload = Some(payload);
     }
 }
 

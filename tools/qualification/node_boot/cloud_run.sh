@@ -116,7 +116,7 @@ replay_tracker_capture() {
     printf 'SEAM_EVIDENCE e2e_all scenario=P22d.client status=FAIL seconds=0 evidence=replay:p22d_replays_live_tracker_widget cause=server-failed\n' >>"$log"
     return 1
   fi
-  binding=$(sed -nE 's/^SEAM_EVIDENCE e2e_capture scenario=P22d\.full status=CAPTURED seconds=[0-9.]+ evidence=([a-f0-9-]+:[0-9]+:[0-9]+:[0-9]+:[0-9]+:[a-f0-9-]+:[0-9]+)$/\1/p' "$log")
+  binding=$(sed -nE 's/^SEAM_EVIDENCE e2e_capture scenario=P22d\.full status=CAPTURED seconds=[0-9.]+ evidence=([a-f0-9-]+:[0-9]+:[0-9]+:[0-9]+:[0-9]+:[a-f0-9-]+:[0-9]+:[a-f0-9]{64})$/\1/p' "$log")
   if [[ "$boot_status" == 0 && -n "$binding" && "$binding" != *$'\n'* ]] &&
     P22D_CAPTURE_DIR="$capture_dir" P22D_CAPTURE_BINDING="$binding" cargo +1.100.0 test --locked -p oteryn-client --lib "$test" -- --ignored --exact >"$replay_log" 2>&1 &&
     grep -Fqx "test $test ... ok" "$replay_log" &&

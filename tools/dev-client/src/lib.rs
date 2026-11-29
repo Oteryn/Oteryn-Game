@@ -43,6 +43,10 @@ use std::fmt;
 use std::io;
 use std::net::SocketAddr;
 use std::num::NonZeroU32;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use std::time::{Duration, Instant};
 
 pub use oteryn_client_runtime as client_runtime;
@@ -235,6 +239,90 @@ pub async fn connect_and_join(request: JoinRequest<'_>) -> Result<JoinSnapshot, 
 /// `connect_and_join`'s full join, but keeps the admitted connection: see
 /// `oteryn_session::Session` for the sequence, revision and liveness discipline it carries.
 pub async fn connect_session(request: JoinRequest<'_>) -> Result<DevClientSession, DevClientError> {
+    connect_session_recording(request, None).await
+}
+
+/// Wire bytes from an explicitly selected qualification session. Outgoing recording starts
+/// after bootstrap, so the signed admission material never enters the capture.
+#[derive(Clone, Default)]
+pub struct WireRecording(Arc<Mutex<WireBytes>>);
+
+#[derive(Default)]
+pub struct WireBytes {
+    pub server: Vec<u8>,
+    pub client: Vec<u8>,
+    record_client: bool,
+}
+
+impl fmt::Debug for WireRecording {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("WireRecording").finish_non_exhaustive()
+    }
+}
+
+impl WireRecording {
+    pub fn take(&self) -> WireBytes {
+        std::mem::take(&mut *self.0.lock().expect("wire recording lock"))
+    }
+}
+
+#[derive(Debug)]
+pub struct ObservedTlsStream {
+    tls: TcpTlsStream,
+    recording: Option<WireRecording>,
+}
+
+impl AsyncRead for ObservedTlsStream {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        let this = self.get_mut();
+        let start = buf.filled().len();
+        let result = Pin::new(&mut this.tls).poll_read(cx, buf);
+        if let Poll::Ready(Ok(())) = &result
+            && let Some(recording) = &this.recording
+        {
+            recording.0.lock().expect("wire recording lock")
+                .server.extend_from_slice(&buf.filled()[start..]);
+        }
+        result
+    }
+}
+
+impl AsyncWrite for ObservedTlsStream {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        bytes: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        let this = self.get_mut();
+        let result = Pin::new(&mut this.tls).poll_write(cx, bytes);
+        if let Poll::Ready(Ok(written)) = &result
+            && let Some(recording) = &this.recording
+        {
+            let mut recording = recording.0.lock().expect("wire recording lock");
+            if recording.record_client {
+                recording.client.extend_from_slice(&bytes[..*written]);
+            }
+        }
+        result
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.get_mut().tls).poll_flush(cx)
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.get_mut().tls).poll_shutdown(cx)
+    }
+}
+
+pub async fn connect_session_recording(
+    request: JoinRequest<'_>,
+    recording: Option<WireRecording>,
+) -> Result<DevClientSession, DevClientError> {
     let started = Instant::now();
     let stream = oteryn_session_tcp::connect(TcpConnect {
         address: request.address,
@@ -245,7 +333,7 @@ pub async fn connect_session(request: JoinRequest<'_>) -> Result<DevClientSessio
     .await
     .map_err(|error| contextualize_transport(error, started))?;
     let session = Session::admit(
-        stream,
+        ObservedTlsStream { tls: stream, recording: recording.clone() },
         Admission {
             appearance_items: None,
             schema_revision: request.schema_revision,
@@ -261,6 +349,9 @@ pub async fn connect_session(request: JoinRequest<'_>) -> Result<DevClientSessio
         let last_frame = join_last_frame(&error);
         contextualize_session(error, "join_snapshot", started, last_frame)
     })?;
+    if let Some(recording) = recording {
+        recording.0.lock().expect("wire recording lock").record_client = true;
+    }
     Ok(DevClientSession { session, started })
 }
 
@@ -274,7 +365,7 @@ pub async fn resume_session(
     let stream = oteryn_session_tcp::connect(transport)
         .await
         .map_err(|error| contextualize_transport(error, started))?;
-    let session = Session::resume(stream, previous, recovery)
+    let session = Session::resume(ObservedTlsStream { tls: stream, recording: None }, previous, recovery)
         .await
         .map_err(|error| contextualize_session(error, "resume", started, "unknown"))?;
     Ok(DevClientSession { session, started })
@@ -287,7 +378,7 @@ pub use oteryn_session_tcp::TcpConnect as RecoveryTransport;
 /// dev client's error type. Dropping it closes the connection.
 #[derive(Debug)]
 pub struct DevClientSession {
-    session: Session<TcpTlsStream>,
+    session: Session<ObservedTlsStream>,
     started: Instant,
 }
 
@@ -319,7 +410,7 @@ impl DevClientSession {
 
     /// The session used by the native feature adapters. Qualification code deliberately uses
     /// this instead of manufacturing command frames or decoding replies itself.
-    pub fn session_mut(&mut self) -> &mut Session<TcpTlsStream> {
+    pub fn session_mut(&mut self) -> &mut Session<ObservedTlsStream> {
         &mut self.session
     }
 

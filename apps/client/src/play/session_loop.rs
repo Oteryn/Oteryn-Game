@@ -16,6 +16,20 @@ pub use super::stepper::Stepper;
 mod scope_transition;
 use scope_transition::{publish_scope_transition, query_initial_returner, reset_modal};
 
+/// Execute the native feature request and deliver tracker replies to the same mailbox
+/// used by the live widget.
+pub(super) async fn exchange_feature(
+    session: &mut impl Stepper,
+    outbox: &Outbox,
+    command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+) -> Result<oteryn_session::GatedCommandResult, oteryn_session::SessionError> {
+    let result = session.feature(command).await?;
+    if command.capability == oteryn_protocol_oteryn::cyclopedia_tracker::CAPABILITY_CYCLOPEDIA_TRACKER_V1 {
+        outbox.cyclopedia_tracker_result(&result);
+    }
+    Ok(result)
+}
+
 /// Initializes the live map, sends commands and services session liveness.
 pub async fn run_session<T: Stepper>(
     session: T,
@@ -228,7 +242,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 let item_scope = outbox.bar_action_scope();
                 let started = std::time::Instant::now();
                 outbox.feature_sent(command.capability);
-                match session.feature(&command).await {
+                match exchange_feature(&mut session, &outbox, &command).await {
                 Ok(result) => {
                     outbox.performance_command_result(started.elapsed());
                     let mount_accepted = command.capability == 502 && result.status == oteryn_session::CommandStatus::Accepted;
@@ -260,7 +274,6 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                         195 | 448 => outbox.weapon_proficiency_result(&result),
                         148 if command.kind == 6121 => outbox.gem_presentation_result(&command, &result),
                         148 => outbox.wheel_presentation_result(&command, &result),
-                        197 => outbox.cyclopedia_tracker_result(&result),
                         199 => outbox.cyclopedia_character_result(&result),
                         225 => outbox.boss_difficulty_result(&result),
                         497 => outbox.sanction_record_result(&result),

@@ -117,152 +117,314 @@ fn tracker_widgets_round_trip_admitted_commands_and_keep_independent_state()
 }
 
 #[test]
+fn repeated_admission_snapshot_does_not_replace_a_newer_tracker_reply() {
+    let (link, _, outbox) = crate::play::play_channel();
+    outbox.cyclopedia_tracker_initialize(true);
+    let admission = encode_snapshot(&TrackerSnapshot {
+        boss: false,
+        entries: vec![],
+    })
+    .unwrap();
+    outbox.cyclopedia_tracker_push(admission.clone());
+    let added = TrackerSnapshot {
+        boss: false,
+        entries: vec![TrackerEntry {
+            creature_key: "oteryn:creature.rat".into(),
+            kill_count: 0,
+            thresholds: [10, 100, 500],
+            completed: false,
+        }],
+    };
+    outbox.cyclopedia_tracker_result(&GatedCommandResult {
+        command_id: 1,
+        status: CommandStatus::Accepted,
+        server_sequence: 1,
+        payload: encode_snapshot(&added).unwrap(),
+    });
+    outbox.cyclopedia_tracker_push(admission);
+    assert_eq!(
+        link.cyclopedia_tracker_panel().bestiary_snapshot,
+        Some(added)
+    );
+}
+
+#[test]
 #[ignore = "requires the fresh P22d capture from the live node-boot wrapper"]
 fn p22d_replays_live_tracker_widget() -> Result<(), Box<dyn std::error::Error>> {
-    use crate::combat_input::{CombatCommand, CombatReport};
+    use crate::combat_input::PlayCommand;
     use crate::play::{
-        Stepper, play_channel, session_initialize::initialize, session_stepper::publish,
+        play_channel, session_initialize::initialize_admission, session_loop::exchange_feature,
+        session_stepper::publish,
     };
-    use oteryn_protocol_oteryn::cyclopedia_tracker::CAPABILITY_CYCLOPEDIA_TRACKER_V1;
-    use oteryn_session::{LogoutResult, SessionError, SessionEvent, StepDirection, StepOutcome};
-    use std::time::Duration;
-
-    // Replay the exact snapshots exposed at the native Stepper boundary.
-    struct TrackerCapture {
-        payload: Option<Vec<u8>>,
-        selected: bool,
-    }
-
-    impl Stepper for TrackerCapture {
-        fn feature_snapshot(&self, domain: u32) -> Option<Vec<u8>> {
-            self.payload
-                .clone()
-                .filter(|_| domain == 98 && self.selected)
-        }
-
-        fn feature_selected(&self, capability: u32) -> bool {
-            capability == CAPABILITY_CYCLOPEDIA_TRACKER_V1 && self.selected
-        }
-
-        fn drain(&mut self) -> Vec<SessionEvent> {
-            Vec::new()
-        }
-
-        async fn step(&mut self, _: StepDirection) -> Result<StepOutcome, SessionError> {
-            Err(SessionError::SessionUnusable)
-        }
-
-        async fn serve(&mut self, _: Duration) -> Result<(), SessionError> {
-            Err(SessionError::SessionUnusable)
-        }
-
-        async fn combat(&mut self, _: CombatCommand) -> Result<CombatReport, SessionError> {
-            Err(SessionError::SessionUnusable)
-        }
-
-        async fn logout(&mut self) -> Result<Option<LogoutResult>, SessionError> {
-            Err(SessionError::SessionUnusable)
-        }
-    }
     use oteryn_client_ui::cyclopedia_tracker::bestiary_rows;
-    use std::path::PathBuf;
+    use oteryn_protocol_oteryn::{
+        MessageType, actor_spell, attack, cyclopedia_character as character,
+        cyclopedia_tracker as tracker, decode_wire_envelope, world_spatial,
+    };
+    use oteryn_session::{Admission, CharacterId, Session, read_frame};
+    use std::future::Future;
+    use std::pin::Pin;
+    use std::task::{Context, Poll};
+    use std::time::Duration;
+    use tokio::io::{AsyncRead, ReadBuf};
 
-    let directory = PathBuf::from(std::env::var("P22D_CAPTURE_DIR")?);
+    const RAT: &str = "oteryn:creature.rat";
+
+    // Keep the replay transport open at the end of the capture. The real Session
+    // services idle pushes until its deadline, with no synthetic EOF or frames.
+    struct CapturedInput<'a>(&'a [u8]);
+    impl AsyncRead for CapturedInput<'_> {
+        fn poll_read(
+            self: Pin<&mut Self>,
+            _: &mut Context<'_>,
+            buf: &mut ReadBuf<'_>,
+        ) -> Poll<std::io::Result<()>> {
+            let input = &mut self.get_mut().0;
+            if input.is_empty() {
+                return Poll::Pending;
+            }
+            let length = input.len().min(buf.remaining());
+            buf.put_slice(&input[..length]);
+            *input = &input[length..];
+            Poll::Ready(Ok(()))
+        }
+    }
+
+    fn drive<T>(task: impl Future<Output = T>) -> T {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("P22d replay runtime")
+            .block_on(task)
+    }
+
+    let directory = std::path::PathBuf::from(std::env::var("P22D_CAPTURE_DIR")?);
     let binding = std::fs::read_to_string(directory.join("binding"))?;
     assert_eq!(binding, std::env::var("P22D_CAPTURE_BINDING")?);
     let fields: Vec<_> = binding.split(':').collect();
     let [
-        session,
-        before_sequence,
-        after_sequence,
-        before,
-        after,
-        relog_session,
+        live_id,
+        add_sequence,
+        refresh_sequence,
+        "0",
+        "1",
+        relog_id,
         relog_sequence,
+        seal,
     ] = fields.as_slice()
     else {
         return Err("malformed P22d capture binding".into());
     };
-    assert_eq!(session.len(), 36);
-    assert_eq!(relog_session.len(), 36);
-    assert_ne!(session, relog_session);
-    let _: u64 = relog_sequence.parse()?;
-    assert!(before_sequence.parse::<u64>()? < after_sequence.parse::<u64>()?);
-    let before = before.parse::<u32>()?;
-    let after = after.parse::<u32>()?;
-    assert_eq!((before, after), (0, 1));
-    let offered =
-        crate::play::feature_0179_hotkey_equip::view::supported_capabilities([0; 16], None);
-    let selected = offered.contains(&CAPABILITY_CYCLOPEDIA_TRACKER_V1);
-    assert!(
-        selected,
-        "native admission must offer the live-selected tracker capability"
+    let add_sequence: u64 = add_sequence.parse()?;
+    let refresh_sequence: u64 = refresh_sequence.parse()?;
+    let relog_sequence: u64 = relog_sequence.parse()?;
+    assert!(add_sequence < refresh_sequence);
+    assert_ne!(live_id, relog_id);
+    let live_server = std::fs::read(directory.join("live-server.bin"))?;
+    let live_client = std::fs::read(directory.join("live-client.bin"))?;
+    let relog_server = std::fs::read(directory.join("relog-server.bin"))?;
+    let relog_client = std::fs::read(directory.join("relog-client.bin"))?;
+    let character = std::fs::read(directory.join("character.bin"))?;
+    use sha2::{Digest, Sha256};
+    let mut computed = Sha256::new();
+    for bytes in [
+        &live_server,
+        &live_client,
+        &relog_server,
+        &relog_client,
+        &character,
+    ] {
+        computed.update((bytes.len() as u64).to_le_bytes());
+        computed.update(bytes);
+    }
+    let computed: String = computed
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    assert_eq!(computed, *seal);
+    let character_id = CharacterId::decode(&character)?;
+    let offered = crate::play::feature_0179_hotkey_equip::view::supported_capabilities(
+        *character_id.as_bytes(),
+        None,
     );
-
-    let (link, mut commands, outbox) = play_channel();
+    let admission = Admission {
+        appearance_items: None,
+        schema_revision: 1,
+        character_id,
+        admission_material: b"offline-replay",
+        client_build_id: "oteryn-dev-client/world-qualification",
+        supported_capabilities: &offered,
+        deadline: Duration::from_secs(1),
+    };
     let rat_rows = |link: &crate::play::PlayLink| {
         bestiary_rows(&link.cyclopedia_tracker_panel())
             .into_iter()
-            .filter(|row| row.creature_key == "oteryn:creature.rat")
-            .map(|row| row.kill_count)
+            .map(|row| (row.creature_key.clone(), row.kill_count))
             .collect::<Vec<_>>()
     };
-    let mut held = Vec::new();
-    let mut capture = TrackerCapture {
-        payload: None,
-        selected,
-    };
-    initialize(&capture, &outbox)?;
-    assert!(link.cyclopedia_tracker_panel().selected);
-    link.cyclopedia_tracker_change(false, Intent::Add, "oteryn:creature.rat");
-    let Ok(crate::combat_input::PlayCommand::Feature(request)) = commands.try_recv() else {
-        return Err("tracker did not send the Add request".into());
-    };
-    assert_eq!(request.capability, CAPABILITY_CYCLOPEDIA_TRACKER_V1);
-    assert_eq!(request.kind, 383);
-    assert_eq!(request.payload, b"\x01oteryn:creature.rat");
-    let before_result = std::fs::read_to_string(directory.join("before-result"))?;
-    let fields: Vec<_> = before_result.split(':').collect();
-    let [command_id, server_sequence, status] = fields.as_slice() else {
-        return Err("malformed P22d Add result metadata".into());
-    };
-    assert_eq!(*server_sequence, *before_sequence);
-    assert_eq!(status.parse::<u32>()?, CommandStatus::Accepted as u32);
-    outbox.cyclopedia_tracker_result(&GatedCommandResult {
-        command_id: command_id.parse()?,
-        status: CommandStatus::Accepted,
-        server_sequence: server_sequence.parse()?,
-        payload: std::fs::read(directory.join("before.bin"))?,
-    });
-    assert_eq!(rat_rows(&link), [before]);
-    assert_ne!(
-        rat_rows(&link),
-        [after],
-        "stale widget would satisfy the post-state"
-    );
-    link.cyclopedia_tracker_widget_toggle(false);
-    assert!(link.cyclopedia_tracker_panel().bestiary_widget_open);
-    let Ok(crate::combat_input::PlayCommand::Feature(read)) = commands.try_recv() else {
-        return Err("opening the tracker did not send the Read request".into());
-    };
-    assert_eq!(
-        (read.capability, read.kind),
-        (CAPABILITY_CYCLOPEDIA_TRACKER_V1, 383)
-    );
-    assert!(read.payload.is_empty());
-    capture.payload = Some(std::fs::read(directory.join("after.bin"))?);
-    assert!(!publish(&mut capture, &outbox, &mut held));
-    assert_eq!(rat_rows(&link), [after]);
 
-    let (fresh, _commands, fresh_outbox) = play_channel();
-    let mut relog = TrackerCapture {
-        payload: Some(std::fs::read(directory.join("relog.bin"))?),
-        selected,
-    };
-    assert!(rat_rows(&fresh).is_empty());
-    initialize(&relog, &fresh_outbox)?;
-    assert!(fresh.cyclopedia_tracker_panel().selected);
-    assert!(!publish(&mut relog, &fresh_outbox, &mut Vec::new()));
-    assert_eq!(rat_rows(&fresh), [after]);
-    Ok(())
+    drive(async {
+        for (id, relog, server, client) in [
+            (*live_id, false, live_server, live_client),
+            (*relog_id, true, relog_server, relog_client),
+        ] {
+            assert!(!server.is_empty() && !client.is_empty());
+            let mut input = CapturedInput(&server);
+            let mut output = Vec::new();
+            let transport = tokio::io::join(&mut input, &mut output);
+            let mut session = Session::admit(transport, admission).await?;
+            let admitted_id = session.join_snapshot().game_session_id;
+            let admitted_hex: String = admitted_id
+                .as_bytes()
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect();
+            assert_eq!(admitted_hex, id.replace('-', ""));
+            assert!(session.is_selected(tracker::CAPABILITY_CYCLOPEDIA_TRACKER_V1));
+            let (link, mut commands, outbox) = play_channel();
+            let mut held = Vec::new();
+            initialize_admission(&session, &outbox)?;
+            publish(&mut session, &outbox, &mut held);
+            assert!(link.cyclopedia_tracker_panel().selected);
+            assert_eq!(
+                rat_rows(&link),
+                if relog {
+                    vec![(RAT.to_owned(), 1)]
+                } else {
+                    vec![]
+                }
+            );
+            let mut captured = client.as_slice();
+            let mut tracker_commands = 0;
+            while !captured.is_empty() {
+                let frame = read_frame(&mut captured).await?;
+                let envelope = decode_wire_envelope(&frame)?;
+                if envelope.message_type() != MessageType::ClientCommand {
+                    // Native Session mirrors captured liveness probes on its own.
+                    continue;
+                }
+                let command = envelope.client_command(envelope.connection_generation())?;
+                let payload = command.payload;
+                match command.command_type {
+                    tracker::COMMAND_TYPE_BESTIARY_TRACKER => {
+                        tracker_commands += 1;
+                        let request = match (relog, tracker_commands) {
+                            (false, 2) => {
+                                link.cyclopedia_tracker_change(false, Intent::Add, RAT);
+                                let PlayCommand::Feature(request) = commands.try_recv()? else {
+                                    return Err(
+                                        "tracker Add did not enqueue a feature command".into()
+                                    );
+                                };
+                                request
+                            }
+                            (false, 1 | 3) | (true, 1) => {
+                                link.cyclopedia_tracker_widget_toggle(false);
+                                assert!(link.cyclopedia_tracker_panel().bestiary_widget_open);
+                                let PlayCommand::Feature(request) = commands.try_recv()? else {
+                                    return Err(
+                                        "opening tracker did not enqueue a Read command".into()
+                                    );
+                                };
+                                request
+                            }
+                            _ => return Err("unexpected tracker command in capture".into()),
+                        };
+                        assert_eq!(request.kind, command.command_type);
+                        assert_eq!(request.payload, payload);
+                        let reply = exchange_feature(&mut session, &outbox, &request).await?;
+                        assert_eq!(reply.command_id, command.command_id);
+                        assert_eq!(reply.status, CommandStatus::Accepted);
+                        if !relog && tracker_commands == 1 {
+                            link.cyclopedia_tracker_widget_toggle(false);
+                            assert!(!link.cyclopedia_tracker_panel().bestiary_widget_open);
+                        }
+                        if !relog && tracker_commands == 2 {
+                            assert_eq!(reply.server_sequence, add_sequence);
+                        }
+                        assert_eq!(
+                            rat_rows(&link),
+                            if relog {
+                                vec![(RAT.to_owned(), 1)]
+                            } else if tracker_commands == 1 {
+                                vec![]
+                            } else {
+                                vec![(RAT.to_owned(), 0)]
+                            },
+                        );
+                    }
+                    character::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB => {
+                        session
+                            .gated_command(
+                                character::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
+                                command.command_type,
+                                payload,
+                            )
+                            .await?;
+                    }
+                    world_spatial::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => {
+                        let direction = world_spatial::decode_step_intent_selected(
+                            session.selected_capabilities(),
+                            payload,
+                        )
+                        .map_err(|error| format!("{error:?}"))?;
+                        session.step(direction).await?;
+                    }
+                    attack::COMMAND_TYPE_ATTACK_TARGET_INTENT => {
+                        session
+                            .attack_target(
+                                attack::decode_attack_target_intent(payload)
+                                    .map_err(|error| format!("{error:?}"))?
+                                    .as_ref(),
+                            )
+                            .await?;
+                    }
+                    attack::COMMAND_TYPE_FIGHT_MODES_INTENT => {
+                        session
+                            .set_fight_modes(
+                                &attack::decode_fight_modes_intent(payload)
+                                    .map_err(|error| format!("{error:?}"))?,
+                            )
+                            .await?;
+                    }
+                    actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT => {
+                        let cast = actor_spell::decode_spell_cast_intent(payload)
+                            .map_err(|error| format!("{error:?}"))?;
+                        session
+                            .cast_spell(cast.spell, cast.target, cast.aim_at_target)
+                            .await?;
+                    }
+                    _ => {
+                        return Err(
+                            format!("unexpected replay command {}", command.command_type).into(),
+                        );
+                    }
+                }
+                publish(&mut session, &outbox, &mut held);
+            }
+            assert_eq!(tracker_commands, if relog { 1 } else { 3 });
+            session.service_liveness(Duration::from_millis(100)).await?;
+            publish(&mut session, &outbox, &mut held);
+            assert_eq!(rat_rows(&link), [(RAT.to_owned(), 1)]);
+            assert!(link.cyclopedia_tracker_panel().bestiary_widget_open);
+            if relog {
+                assert!(session.last_server_sequence() >= relog_sequence);
+                assert!(session.raw_cyclopedia_tracker_delta().is_none());
+            } else {
+                assert_eq!(
+                    session
+                        .raw_cyclopedia_tracker_delta()
+                        .map(|delta| delta.server_sequence),
+                    Some(refresh_sequence)
+                );
+            }
+            drop(session);
+            assert!(input.0.is_empty());
+            let mut sent = output.as_slice();
+            read_frame(&mut sent).await?; // Offline bootstrap; no live grant is copied.
+            assert_eq!(sent, client);
+        }
+        Ok(())
+    })
 }

@@ -151,6 +151,7 @@ pub(super) struct Mailbox {
     pub(super) capture_attackers: std::collections::BTreeSet<Option<oteryn_session::EntityRef>>,
     pub(super) capture_boss_tracker:
         Option<oteryn_client_runtime::cyclopedia_tracker::TrackerSnapshot>,
+    pub(super) tracker_domain_payload: Option<Vec<u8>>,
     pub(super) combat_capture: crate::screenshots::CombatCaptureFacts,
     pub(super) connection: ConnectionInputs,
     #[cfg(bevy_shell)]

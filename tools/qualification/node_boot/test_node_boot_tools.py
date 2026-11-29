@@ -804,7 +804,7 @@ cargo() {
   printf 'test result: ok. %s passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.01s\n' "$P22D_TEST_PASS_COUNT"
 }
 """
-        binding = "01a22372-809a-7127-829d-f3392f37470b:9:74:0:1:01a22376-5e33-7795-bb1e-dcb274365878:0"
+        binding = "01a22372-809a-7127-829d-f3392f37470b:9:74:0:1:01a22376-5e33-7795-bb1e-dcb274365878:0:" + "a" * 64
         with tempfile.TemporaryDirectory() as temp:
             log = Path(temp, "row.log")
             for passed, accepted in [(1, True), (2, False), (0, False)]:
