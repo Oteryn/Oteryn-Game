@@ -326,7 +326,7 @@ fn check_shield_hit(
     )
 }
 
-async fn walk_once(
+pub(super) async fn walk_once(
     client: &mut oteryn_dev_client::DevClientSession,
     world: &BundleWorld,
     path: &[StepDirection],
@@ -547,7 +547,7 @@ async fn journey(row: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
     let identity = character_prep::dedicated_character(clients, "NODE_BOOT_Q_I05_ACCOUNT").await?;
     let clients = &identity.clients(clients);
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
-    let mut client = connect_character(clients, 0xb0, 0).await?;
+    let mut client = super::client_row_i05::prepare_loot_character(clients, 0xc2).await?;
     let result: TestResult = async {
         if !client
             .selected_capabilities()

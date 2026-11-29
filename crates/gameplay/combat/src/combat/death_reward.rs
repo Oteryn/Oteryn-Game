@@ -479,7 +479,12 @@ async fn settle_loot(
             ));
         }
     };
-    let mut plan: LootPlan = plan_creature_loot(loot_plan_seed(death), loot_table_ref, loot_table)
+    let seed = loot_plan_seed(death);
+    #[cfg(feature = "qualification-loot")]
+    if oteryn_gameplay_items::loot_plan::qualification::consume_i05(seed) {
+        eprintln!("FIXTURE row=I05 event=loot_rng_consumed death={death:?} chance_draw=0");
+    }
+    let mut plan: LootPlan = plan_creature_loot(seed, loot_table_ref, loot_table)
         .map_err(CombatDeathRewardLootError::Plan)?;
     if let Some(claim) = &tutorial_corruptor {
         if claim.source_outputs().len() != claim.items().len() {

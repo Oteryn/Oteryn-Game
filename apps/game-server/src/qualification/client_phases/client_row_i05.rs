@@ -33,7 +33,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     let base = provisioning::item_reference(&index, ENERGY_RING)?;
     let active = provisioning::item_reference(&index, ACTIVE_ENERGY_RING)?;
 
-    let mut client = connect_character(clients, 0xb2, 0).await?;
+    let mut client = prepare_loot_character(clients, 0xc0).await?;
     acquire_ring(&mut client, clients, base, active).await?;
     harness_support::asserted_logout(&mut client, clients.url).await?;
 
@@ -156,7 +156,8 @@ pub(super) async fn committed_capacity(
     })?;
     let carried = inventory.iter().try_fold(0_u64, |carried, item| {
         let weight = match item.definition.as_str() {
-            "oteryn:item.tibia.i2854" => 1_800,
+            "oteryn:item.tibia.i2854" | "oteryn:item.tibia.i3003" => 1_800,
+            "oteryn:item.tibia.i3276" | "oteryn:item.tibia.i3457" => 3_500,
             "oteryn:item.tibia.i3051" | "oteryn:item.tibia.i3088" => 80,
             _ => return Err(format!("i05-no-global-weight-for:{}", item.definition).into()),
         };
@@ -165,6 +166,53 @@ pub(super) async fn committed_capacity(
     let committed =
         InventoryCapacity::from_carried(capacity, carried).ok_or("i05-capacity-out-of-range")?;
     Ok((committed, carried))
+}
+
+pub(super) async fn prepare_loot_character(
+    clients: &SeamClients<'_>,
+    tag: u8,
+) -> TestResult<oteryn_dev_client::DevClientSession> {
+    let mut client = connect_character(clients, tag, 0).await?;
+    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+    evidence(&format!(
+        "FIXTURE row=I05 session={session} vocation=knight level=100 equipment=hatchet,rope,shovel"
+    ));
+    request_fixture_control(session, "--profile", "knight".into()).await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
+    let mut client = connect_character(clients, tag + 1, 0).await?;
+    let hatchet = provisioning::item_reference(&provisioning::item_index()?, 3276)?;
+    let inventory = client.inventory().ok_or("i05-fixture-inventory-missing")?;
+    let mut carried = inventory
+        .entries
+        .iter()
+        .filter(|item| item.item_definition_ref == hatchet);
+    let source = carried
+        .next()
+        .filter(|item| item.count.get() == 1)
+        .ok_or("i05-fixture-hatchet-missing")?
+        .handle;
+    if carried.next().is_some()
+        || inventory
+            .equipment
+            .iter()
+            .any(|slot| slot.slot == items::EquipmentSlot::RightHand)
+    {
+        return Err("i05-fixture-hatchet-custody-mismatch".into());
+    }
+    let moved = move_ring(
+        client.session_mut(),
+        source,
+        items::ItemMoveDestination::Equipment(items::EquipmentSlot::RightHand),
+    )
+    .await?;
+    if !moved.value.equipment.iter().any(|slot| {
+        slot.slot == items::EquipmentSlot::RightHand
+            && slot.item.handle == source
+            && slot.item.item_definition_ref == hatchet
+    }) {
+        return Err("i05-fixture-hatchet-equip-mismatch".into());
+    }
+    Ok(client)
 }
 
 pub(super) async fn acquire_ring(
@@ -185,7 +233,223 @@ pub(super) async fn acquire_ring(
     {
         return Err("i05-ring-preexists-acquisition".into());
     }
-    super::full_e2ef3::hunt_for_energy_ring(client, clients, base).await?;
+    const CREATURE: &str = "oteryn:creature.energy_elemental";
+    // Global Energy Elemental drops Energy Rings:
+    // https://tibia.fandom.com/wiki/Energy_Ring
+    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
+    let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
+    let world = load_world(
+        bytes,
+        &pin,
+        WorldId::decode(&clients.world)?,
+        ChannelId::decode(&clients.channel)?,
+    )?;
+    let start = tile(client.world_spatial().actor_position)?;
+    let snapshot = world.clone();
+    let path = route_work(client, move || {
+        route(&snapshot, start, |at| {
+            snapshot
+                .base()
+                .tile(at.x, at.y, at.floor)
+                .is_some_and(|tile| !tile.protection_zone())
+                && [
+                    StepDirection::North,
+                    StepDirection::East,
+                    StepDirection::South,
+                    StepDirection::West,
+                ]
+                .into_iter()
+                .filter(|direction| destination(&snapshot, at, *direction).is_some())
+                .count()
+                    >= 3
+        })
+        .ok_or("i05-loot-route-no-open-ground".into())
+    })
+    .await?;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    super::full_row_i05::walk_once(client, world, &path, &mut database).await?;
+
+    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+    let previous = client
+        .inventory()
+        .ok_or("i05-loot-baseline-missing")?
+        .clone();
+    let spawn = request_spawn(session.clone(), format!("{CREATURE}/i05-ring")).await?;
+    let target = parse_spawned_entity(&spawn)?;
+    evidence(&format!(
+        "FIXTURE_PLACEMENT row=I05 session={session} creature={CREATURE} entity={target:?}"
+    ));
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    while client
+        .world_entities()
+        .and_then(|entities| entities.get(&target))
+        .is_none()
+    {
+        loot_frame(client, deadline).await?;
+        check_item_events(client.take_events(), None)?;
+    }
+    if client
+        .world_entities()
+        .and_then(|entities| entities.get(&target))
+        .is_none_or(|entity| entity.kind != oteryn_dev_client::EntityKind::Creature)
+    {
+        return Err(format!("i05-loot-spawn-kind-mismatch:{target:?}").into());
+    }
+    use oteryn_protocol_oteryn::attack::{AttackIntentDisposition, ChaseMode, FightModes};
+    let modes = client
+        .session_mut()
+        .set_fight_modes(&FightModes {
+            chase: ChaseMode::Chase,
+            ..FightModes::DEFAULT
+        })
+        .await?;
+    if modes.disposition != AttackIntentDisposition::Ok || modes.status != CommandStatus::Accepted {
+        return Err(format!("i05-loot-mode-refused:{modes:?}").into());
+    }
+    let attack = client.session_mut().attack_target(Some(&target)).await?;
+    if attack.disposition != AttackIntentDisposition::Ok || attack.status != CommandStatus::Accepted
+    {
+        return Err(format!("i05-loot-attack-refused:{attack:?}").into());
+    }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+    while client
+        .world_entities()
+        .and_then(|entities| entities.get(&target))
+        .is_some()
+    {
+        loot_frame(client, deadline).await?;
+        check_item_events(client.take_events(), None)?;
+    }
+    let receipt = committed_hunt_death_observed(
+        client,
+        clients,
+        Some(clients.characters[0]),
+        CREATURE,
+        target,
+        tokio::time::Instant::now() + Duration::from_secs(10),
+        |events| check_item_events(events, None),
+    )
+    .await?;
+    let corpse_id = receipt.actor.corpse_identity();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
+    let corpse = loop {
+        if let Some(corpse) = client.world_entities().and_then(|entities| {
+            entities.iter().find(|entity| {
+                entity.entity.identity == corpse_id
+                    && entity.kind == oteryn_dev_client::EntityKind::Corpse
+            })
+        }) {
+            break match corpse.detail {
+                oteryn_dev_client::EntityDetail::Object {
+                    item_handle: Some(handle),
+                    ..
+                }
+                | oteryn_dev_client::EntityDetail::ObjectWithAppearance {
+                    item_handle: Some(handle),
+                    ..
+                } => handle,
+                _ => return Err("i05-no-server-corpse-handle".into()),
+            };
+        }
+        loot_frame(client, deadline).await?;
+        check_item_events(client.take_events(), None)?;
+    };
+    let opened = client.use_item(corpse).await?;
+    if opened.status != CommandStatus::Accepted
+        || opened.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
+    {
+        return Err(format!("i05-loot-open-refused:{opened:?}").into());
+    }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let open_sequence = opened.result_server_sequence + 1;
+    let loot = loop {
+        let mut opened = None;
+        for event in client.take_events() {
+            match event {
+                oteryn_dev_client::SessionEvent::OpenContainer(delta)
+                    if delta.value.container_handle == Some(corpse)
+                        && delta.server_sequence == open_sequence
+                        && opened.is_none() =>
+                {
+                    opened = Some(delta.value);
+                }
+                other => check_item_events(vec![other], None)?,
+            }
+        }
+        if let Some(loot) = opened {
+            break loot;
+        }
+        loot_frame(client, deadline).await?;
+    };
+    let rings = loot
+        .entries
+        .iter()
+        .filter(|item| item.item_definition_ref == base)
+        .collect::<Vec<_>>();
+    let [ring] = rings.as_slice() else {
+        return Err(format!(
+            "i05-energy-elemental-ring-drop-count:{}:target={target:?}:corpse={corpse}",
+            rings.len()
+        )
+        .into());
+    };
+    if ring.count.get() != 1 {
+        return Err(format!("i05-corpse-ring-quantity:{}", ring.count).into());
+    }
+    let moved = client
+        .move_item(&items::ItemMoveIntent {
+            source: ring.handle,
+            destination: items::ItemMoveDestination::MainBackpack,
+        })
+        .await?;
+    let result_sequence = moved.result_server_sequence;
+    let command_id = moved.command_id;
+    if moved.status != CommandStatus::Accepted || moved.outcome != items::ItemMoveOutcome::Moved {
+        return Err(format!(
+            "i05-loot-move-refused:command_id={command_id}:sequence={result_sequence}:{moved:?}"
+        )
+        .into());
+    }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let mut inventory_seen = false;
+    let mut corpse_seen = false;
+    let mut expected_corpse = loot.clone();
+    expected_corpse
+        .entries
+        .retain(|item| item.handle != ring.handle);
+    while !inventory_seen || !corpse_seen {
+        for event in client.take_events() {
+            match event {
+                oteryn_dev_client::SessionEvent::Inventory(delta) if !inventory_seen => {
+                    let handle = ring_custody(&delta.value, base, active, false)?;
+                    if delta.server_sequence != result_sequence + 2
+                        || !corpse_seen
+                        || handle != ring.handle
+                        || without_handle(&delta.value, handle) != previous
+                        || client.inventory() != Some(&delta.value)
+                    {
+                        return Err(format!("i05-loot-inventory-frame-mismatch:{delta:?}").into());
+                    }
+                    inventory_seen = true;
+                    evidence(&format!(
+                        "I05_ACQUIRED creature={target:?} corpse={corpse} command_id={command_id} server_sequence={} carried_handle={handle}",
+                        delta.server_sequence
+                    ));
+                }
+                oteryn_dev_client::SessionEvent::OpenContainer(delta)
+                    if !corpse_seen
+                        && delta.value == expected_corpse
+                        && delta.server_sequence == result_sequence + 1 =>
+                {
+                    corpse_seen = true;
+                }
+                other => check_item_events(vec![other], None)?,
+            }
+        }
+        if !inventory_seen || !corpse_seen {
+            loot_frame(client, deadline).await?;
+        }
+    }
     ring_custody(
         client.inventory().ok_or("i05-loot-inventory-missing")?,
         base,
@@ -207,6 +471,21 @@ pub(super) async fn acquire_ring(
         client.service_liveness(Duration::from_millis(100)).await?;
         check_item_events(client.take_events(), None)?;
     }
+}
+
+async fn loot_frame(
+    client: &mut oteryn_dev_client::DevClientSession,
+    deadline: tokio::time::Instant,
+) -> TestResult {
+    if tokio::time::Instant::now() >= deadline {
+        return Err("i05-loot-wire-deadline".into());
+    }
+    client
+        .session_mut()
+        .service_one_frame(Duration::from_millis(50))
+        .await?;
+    verdict::Harness::global().progress("i05-acquisition");
+    Ok(())
 }
 
 #[derive(Debug, PartialEq, Eq, sqlx::FromRow)]

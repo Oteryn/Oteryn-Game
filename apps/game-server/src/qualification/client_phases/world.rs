@@ -695,6 +695,18 @@ async fn committed_hunt_death(
     target: oteryn_dev_client::EntityRef,
     deadline: tokio::time::Instant,
 ) -> TestResult<HuntDeath> {
+    committed_hunt_death_observed(client, clients, principal, key, target, deadline, |_| Ok(())).await
+}
+
+async fn committed_hunt_death_observed(
+    client: &mut oteryn_dev_client::DevClientSession,
+    clients: &SeamClients<'_>,
+    principal: Option<[u8; 16]>,
+    key: &str,
+    target: oteryn_dev_client::EntityRef,
+    deadline: tokio::time::Instant,
+    mut observe: impl FnMut(Vec<oteryn_dev_client::SessionEvent>) -> TestResult,
+) -> TestResult<HuntDeath> {
     use crate::foundation::{
         ActorLocalGeneration, ActorLocalId, ActorRef, ExactActorRef, ScopeOwnershipGeneration,
     };
@@ -773,7 +785,7 @@ async fn committed_hunt_death(
                 });
             }
             client.service_liveness(Duration::from_millis(100)).await?;
-            client.take_events();
+            observe(client.take_events())?;
         }
     })
     .await

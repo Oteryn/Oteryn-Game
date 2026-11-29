@@ -235,6 +235,75 @@ impl LootPlanDeathKey {
     }
 }
 
+/// One I05 chance draw for an explicitly placed creature. The exact death
+/// key survives a settlement retry so the existing mint receipts can replay.
+#[cfg(feature = "qualification-loot")]
+pub mod qualification {
+    use super::LootPlanDeathKey;
+    use std::sync::Mutex;
+
+    static I05_DRAW: Mutex<Option<(LootPlanDeathKey, bool)>> = Mutex::new(None);
+
+    pub fn arm_i05(death: LootPlanDeathKey) -> bool {
+        I05_DRAW.lock().is_ok_and(|mut draw| {
+            if draw.is_some_and(|(_, consumed)| !consumed) {
+                return false;
+            }
+            *draw = Some((death, false));
+            true
+        })
+    }
+
+    pub fn consume_i05(death: LootPlanDeathKey) -> bool {
+        I05_DRAW.lock().is_ok_and(|mut draw| {
+            if let Some((key, consumed)) = draw.as_mut()
+                && *key == death
+                && !*consumed
+            {
+                *consumed = true;
+                return true;
+            }
+            false
+        })
+    }
+
+    pub(super) fn chance_draw(
+        death: LootPlanDeathKey,
+        table: &str,
+        item: &str,
+        roll: u8,
+    ) -> Option<u64> {
+        (roll == 0
+            && table == "oteryn:loot.creature.energy_elemental"
+            && item == "oteryn:item.tibia.i3051"
+            && I05_DRAW
+                .lock()
+                .is_ok_and(|draw| draw.is_some_and(|(key, _)| key == death)))
+        .then_some(0)
+    }
+
+    #[test]
+    fn i05_chance_is_scoped_and_consumed_once() {
+        let death = LootPlanDeathKey::new([41; 16], [42; 16], 2, 3, 4);
+        let other = LootPlanDeathKey::new([41; 16], [42; 16], 2, 3, 5);
+        let table = "oteryn:loot.creature.energy_elemental";
+        let ring = "oteryn:item.tibia.i3051";
+        assert!(arm_i05(death));
+        assert!(!arm_i05(other));
+        assert_eq!(chance_draw(other, table, ring, 0), None);
+        assert_eq!(
+            chance_draw(death, table, "oteryn:item.tibia.i3031", 0),
+            None
+        );
+        assert_eq!(chance_draw(death, table, ring, 1), None);
+        assert_eq!(chance_draw(death, table, ring, 0), Some(0));
+        assert!(!consume_i05(other));
+        assert!(consume_i05(death));
+        assert!(!consume_i05(death));
+        assert_eq!(chance_draw(death, table, ring, 0), Some(0));
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DrawKind {
     Chance,
@@ -355,6 +424,14 @@ fn roll_entries(
                 DrawKind::BoostedChance(roll)
             },
         );
+        #[cfg(feature = "qualification-loot")]
+        let chance = qualification::chance_draw(
+            death,
+            &reference.production_key,
+            &entry.item.production_key,
+            roll,
+        )
+        .unwrap_or(chance);
         let factor = loot_factor_percent(deterministic_draw(
             death,
             reference,

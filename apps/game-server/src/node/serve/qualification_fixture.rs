@@ -300,6 +300,14 @@ async fn spawn_placed(
     key: &str,
     refuse: impl Fn(&'static str, Option<&str>) -> String,
 ) -> String {
+    #[cfg(feature = "qualification-spawn")]
+    let scoped_i05 = key == "oteryn:creature.energy_elemental/i05-ring";
+    #[cfg(feature = "qualification-spawn")]
+    let key = if scoped_i05 {
+        "oteryn:creature.energy_elemental"
+    } else {
+        key
+    };
     let budget = SpawnBudget::new(tokio::time::Instant::now());
     let placed = spawn_with_watchdog(budget.reply_deadline, async |published| {
         Box::pin(place(
@@ -310,6 +318,25 @@ async fn spawn_placed(
     .await;
     match placed {
         Ok(Ok(creature)) => {
+            #[cfg(feature = "qualification-spawn")]
+            if scoped_i05 {
+                let actor = creature.actor;
+                let Some(channel) = actor.channel_id() else {
+                    return refuse("i05_loot_scope", None);
+                };
+                use oteryn_gameplay_items::loot_plan::{LootPlanDeathKey, qualification};
+                let key = LootPlanDeathKey::new(
+                    *actor.world_id().as_bytes(),
+                    *channel.as_bytes(),
+                    actor.scope_generation().get(),
+                    actor.actor_local_id(),
+                    actor.actor_local_generation(),
+                );
+                if !qualification::arm_i05(key) {
+                    return refuse("i05_loot_already_armed", None);
+                }
+                eprintln!("FIXTURE row=I05 event=loot_rng_armed actor={actor:?} chance_draw=0");
+            }
             let identity = creature
                 .actor
                 .placement_identity()

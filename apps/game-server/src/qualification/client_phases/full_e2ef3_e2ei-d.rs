@@ -154,18 +154,6 @@ pub(super) fn load_hunt_world(
     Ok((metadata, world))
 }
 
-pub(in crate::qualification) async fn hunt_for_energy_ring(
-    client: &mut DevClientSession,
-    clients: &SeamClients<'_>,
-    base: NonZeroU32,
-) -> TestResult {
-    let (metadata, world) = load_hunt_world(clients)?;
-    hunt_for(client, world, &metadata.spawns, 3051, |client| {
-        carried(client, base).is_some()
-    })
-    .await
-}
-
 pub(super) async fn hunt_for_carried_gold(
     client: &mut DevClientSession,
     world: &QualificationWorld,
