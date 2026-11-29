@@ -3,7 +3,7 @@
 //! `apps/client/src/features/0054-training/protocol.rs`.
 use super::client_row_p15::training_reply;
 use super::full_row_p14::{
-    begin_statue_exchange, general_stats, offline_payload, offline_status_matches, prepare_premium,
+    TrainingCollateral, general_stats, offline_payload, offline_status_matches, prepare_premium,
     training_receipt, verify_no_training_collateral, verify_statue_close, verify_training_relog,
     walk_first_attempt,
 };
@@ -183,7 +183,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
                 return Err(format!("P14 precondition already had a selected skill: {before_training:?}").into());
             }
             let inventory = client.session_mut().inventory().cloned().ok_or("missing initial inventory")?;
-            begin_statue_exchange(&mut client)?;
+            let mut collateral = TrainingCollateral::default();
+            collateral.begin(&mut client)?;
             let refused_request = offline_payload(NonZeroU64::MAX);
             let (refused_frame, refused, refused_envelope) =
                 offline(&mut client, &refused_request, CommandStatus::Rejected).await?;
@@ -201,7 +202,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
                     "unknown handle changed session, inventory, or exact training state: {before_training:?}->{after_training:?}"
                 ).into());
             }
-            verify_no_training_collateral(&mut client, before_position)?;
+            verify_no_training_collateral(&mut client, before_position, &mut collateral)?;
             capture(capture_dir, "p14-refused.bin", &refused_envelope)?;
 
             let from = tile(client.world_spatial().actor_position)?;
@@ -209,13 +210,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
                 adjacent(at, STATUE)
             })
             .ok_or("no reachable authored statue")?;
-            walk_first_attempt(&mut client, world, &path).await?;
+            walk_first_attempt(&mut client, world, &path, &mut collateral).await?;
             let statue = map_statue_handle(&mut client, reference)?;
             let statue_position = client.world_spatial().actor_position;
             if training_receipt(clients.url, character, before_session.as_bytes()).await?.is_some() {
                 return Err("P14 client session already had a training logout receipt".into());
             }
-            begin_statue_exchange(&mut client)?;
+            collateral.begin(&mut client)?;
             let selected_request = offline_payload(statue);
             let (selected_frame, selected, selected_envelope) = offline(&mut client, &selected_request, CommandStatus::Accepted).await?;
             if selected.disposition != 3
@@ -225,7 +226,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             {
                 return Err(format!("statue reply={selected:?}").into());
             }
-            verify_statue_close(&mut client, statue_position).await?;
+            verify_statue_close(&mut client, statue_position, &mut collateral).await?;
             capture(capture_dir, "p14-selected.bin", &selected_envelope)?;
             Ok::<_, Box<dyn std::error::Error>>((
                 before_session, refused_frame, refused_request, refused_envelope, selected_frame,
@@ -244,7 +245,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         )
         .await?;
         verify_pinned_skill(relog_skill)?;
-        super::full_row_p14::verify_cleanup_logout(&mut fresh).await?;
+        super::full_row_p14::verify_cleanup_logout(&mut fresh, &mut TrainingCollateral::default())
+            .await?;
         Ok::<_, Box<dyn std::error::Error>>(relog_pool)
     })
     .await

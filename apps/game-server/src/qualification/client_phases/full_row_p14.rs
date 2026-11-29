@@ -89,13 +89,20 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let character = &scope.characters[0];
     let before_training = durable_training_state(clients.url, character).await?;
     let before_position = client.world_spatial().actor_position;
-    begin_statue_exchange(&mut client)?;
+    let inventory = client
+        .session_mut()
+        .inventory()
+        .cloned()
+        .ok_or("missing initial inventory")?;
+    let mut collateral = TrainingCollateral::default();
+    collateral.begin(&mut client)?;
     let refused = training(&mut client, NonZeroU64::MAX, CommandStatus::Rejected).await?;
     if !offered
         || refused != TrainingResult::REFUSED
         || client.join_snapshot().game_session_id != before_session
         || general_stats(&mut client).await? != before_pool
         || durable_training_state(clients.url, character).await? != before_training
+        || client.session_mut().inventory() != Some(&inventory)
     {
         return Err(format!(
             "step=refusal observed=capability-offered:{offered},reply:{refused:?},pool-before:{before_pool},pool-after:{:?} need=capability-54-and-refused-result-without-state-delta",
@@ -103,14 +110,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
-    verify_no_training_collateral(&mut client, before_position)?;
+    verify_no_training_collateral(&mut client, before_position, &mut collateral)?;
     evidence("P14_CHECK step=1 status=PASS observed=capability-54");
     evidence("P14_CHECK step=2 status=PASS observed=rejected-frame,disposition-4,no-pool-delta");
 
     let from = tile(client.world_spatial().actor_position)?;
     let path = route(world, from, |at| adjacent(at, STATUE))
         .ok_or("step=walk-to-statue observed=no-reachable-pinned-statue")?;
-    walk_first_attempt(&mut client, world, &path).await?;
+    walk_first_attempt(&mut client, world, &path, &mut collateral).await?;
     let statue = map_statue_handle(&mut client, reference)?;
     if training_receipt(clients.url, character, before_session.as_bytes())
         .await?
@@ -119,7 +126,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("P14 statue session already had a training logout receipt".into());
     }
     let position = client.world_spatial().actor_position;
-    begin_statue_exchange(&mut client)?;
+    collateral.begin(&mut client)?;
     let selected = training(&mut client, statue, CommandStatus::Accepted).await?;
     if selected == TrainingResult::REFUSED {
         let current_pool = general_stats(&mut client).await?;
@@ -145,7 +152,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
-    let ended = verify_statue_close(&mut client, position).await?;
+    let ended = verify_statue_close(&mut client, position, &mut collateral).await?;
     evidence(&format!(
         "P14_CHECK step=3 status=PASS observed=walked,statue-handle-{},disposition-3,revision-{},pool-seconds-{},server-ended-session-{ended}",
         statue.get(),
@@ -166,20 +173,24 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     evidence(&format!(
         "P14_CHECK step=4 status=PASS observed=fresh-session,durable-pool-minutes-{fresh_pool}"
     ));
-    let book = probe_training_book(&mut fresh, world, &bytes, &index).await;
-    verify_cleanup_logout(&mut fresh).await?;
+    let mut relog_collateral = TrainingCollateral::default();
+    let book = probe_training_book(&mut fresh, world, &bytes, &index, &mut relog_collateral).await;
+    verify_cleanup_logout(&mut fresh, &mut relog_collateral).await?;
     book
 }
 
-pub(super) async fn verify_cleanup_logout(client: &mut DevClientSession) -> TestResult {
+pub(super) async fn verify_cleanup_logout(
+    client: &mut DevClientSession,
+    collateral: &mut TrainingCollateral,
+) -> TestResult {
     let position = client.world_spatial().actor_position;
-    begin_statue_exchange(client)?;
+    collateral.begin(client)?;
     if client.session_mut().logout().await?.result
         != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
     {
         return Err("step=final-logout observed=refused need=accepted-ordinary-logout".into());
     }
-    verify_no_training_collateral(client, position)
+    verify_no_training_collateral(client, position, collateral)
 }
 
 pub(super) async fn verify_training_relog(
@@ -189,7 +200,6 @@ pub(super) async fn verify_training_relog(
     before_session: [u8; 16],
     selected: TrainingResult,
 ) -> TestResult<(u16, i16)> {
-    await_initial_capacity(fresh).await?;
     let fresh_pool = general_stats(fresh).await?;
     let (revision, pool_seconds, before_skill, selected_skill, after_skill) =
         training_receipt(database_url, character, &before_session)
@@ -250,6 +260,7 @@ async fn probe_training_book(
     world: &BundleWorld,
     bytes: &[u8],
     index: &crate::content::item_ref::ItemDefinitionIndex,
+    collateral: &mut TrainingCollateral,
 ) -> TestResult {
     let reference = index.definition_ref("Item", BOOK, "definition-r1")
         .ok_or("step=offline-training-book observed=unindexed-i11441; source:content/items/definitions/items-01000-01499.json:1")?;
@@ -257,7 +268,8 @@ async fn probe_training_book(
     let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
         positions.iter().any(|book| adjacent(at, *book))
     }).ok_or("step=offline-training-book observed=no-reachable-i11441-placement; source:content/items/definitions/items-01000-01499.json:1")?;
-    walk_first_attempt(client, world, &path).await?;
+    collateral.begin(client)?;
+    walk_first_attempt(client, world, &path, collateral).await?;
     let handle = adjacent_map_handle(client, &[reference], &positions)
         .ok_or("step=offline-training-book observed=no-live-i11441-handle")?;
     use oteryn_protocol_oteryn::{server_modal as modal, world_object::UseDisposition};
@@ -271,7 +283,7 @@ async fn probe_training_book(
         return Err("step=offline-training-book modal already open before use".into());
     }
     let position = client.world_spatial().actor_position;
-    begin_statue_exchange(client)?;
+    collateral.begin(client)?;
     let observed = client.use_item(handle).await?;
     if observed.status != CommandStatus::Accepted
         || observed.disposition != UseDisposition::Committed
@@ -285,7 +297,7 @@ async fn probe_training_book(
         )
         .into());
     }
-    verify_no_training_collateral(client, position)?;
+    verify_no_training_collateral(client, position, collateral)?;
     evidence("P14_CHECK step=5 status=PASS observed=book-training-instructions");
     Ok(())
 }
@@ -351,48 +363,39 @@ fn adjacent_map_handle(
         })
 }
 
-/// The capacity sidecar is published after admission. Observe it before the
-/// training exchange so any later capacity delta is evidence of a change.
-async fn await_initial_capacity(client: &mut DevClientSession) -> TestResult {
-    use oteryn_dev_client::native_session::SessionEvent;
-    use oteryn_protocol_oteryn::inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1;
-
-    if !client
-        .selected_capabilities()
-        .contains(&CAPABILITY_INVENTORY_CAPACITY_V1)
-    {
-        return Ok(());
-    }
-    verdict::indexed_timeout(Duration::from_secs(10), async {
-        loop {
-            let events = client.take_events();
-            if !client.take_duplicate_outcomes().is_empty() {
-                return Err("duplicate outcome before initial inventory capacity".into());
-            }
-            if events
-                .iter()
-                .any(|event| matches!(event, SessionEvent::InventoryCapacity(_)))
-            {
-                return Ok(());
-            }
-            client.service_liveness(Duration::from_millis(250)).await?;
-        }
-    })
-    .await
-    .map_err(|_| "initial inventory capacity was not published")?
+#[derive(Default)]
+pub(super) struct TrainingCollateral {
+    capacity_seen: bool,
 }
 
-pub(super) fn begin_statue_exchange(client: &mut DevClientSession) -> TestResult {
-    client.take_events();
-    if !client.take_duplicate_outcomes().is_empty() {
-        return Err("P14 received a duplicate command outcome before selecting the statue".into());
+impl TrainingCollateral {
+    // The advisory sidecar is first published asynchronously after admission.
+    // A second publication in the same session would change the baseline.
+    fn observe_capacity(&mut self) -> TestResult {
+        if std::mem::replace(&mut self.capacity_seen, true) {
+            return Err("P14 received another inventory capacity publication".into());
+        }
+        Ok(())
     }
-    Ok(())
+
+    pub(super) fn begin(&mut self, client: &mut DevClientSession) -> TestResult {
+        use oteryn_dev_client::native_session::SessionEvent;
+        for event in client.take_events() {
+            if matches!(event, SessionEvent::InventoryCapacity(_)) {
+                self.observe_capacity()?;
+            }
+        }
+        if !client.take_duplicate_outcomes().is_empty() {
+            return Err("P14 received a duplicate command outcome before the exchange".into());
+        }
+        Ok(())
+    }
 }
 
 pub(super) async fn verify_statue_close(
     client: &mut DevClientSession,
     position: ActorPosition,
+    collateral: &mut TrainingCollateral,
 ) -> TestResult<String> {
     let ended = match client.service_liveness(Duration::from_secs(5)).await {
         Err(error) if server_closed_transport(&error) => error.to_string(),
@@ -403,21 +406,25 @@ pub(super) async fn verify_statue_close(
             .into());
         }
     };
-    verify_no_training_collateral(client, position)?;
+    verify_no_training_collateral(client, position, collateral)?;
     Ok(ended)
 }
 
 pub(super) fn verify_no_training_collateral(
     client: &mut DevClientSession,
     position: ActorPosition,
+    collateral: &mut TrainingCollateral,
 ) -> TestResult {
     use oteryn_dev_client::native_session::SessionEvent;
     for event in client.take_events() {
         let changed = match &event {
             SessionEvent::WorldSpatial(delta) => delta.value.actor_position != position,
             SessionEvent::WorldSpatialEntities(delta) => delta.value.actor_position != position,
+            SessionEvent::InventoryCapacity(_) => {
+                collateral.observe_capacity()?;
+                false
+            }
             SessionEvent::Inventory(_)
-            | SessionEvent::InventoryCapacity(_)
             | SessionEvent::OpenContainer(_)
             | SessionEvent::ContainerViews(_)
             | SessionEvent::AchievementEarned(_) => true,
@@ -439,6 +446,7 @@ pub(super) async fn walk_first_attempt(
     client: &mut DevClientSession,
     world: &BundleWorld,
     path: &[StepDirection],
+    collateral: &mut TrainingCollateral,
 ) -> TestResult {
     for &direction in path {
         let before = tile(client.world_spatial().actor_position)?;
@@ -456,7 +464,7 @@ pub(super) async fn walk_first_attempt(
             .into());
         }
         verdict::Harness::global().progress("walk");
-        client.take_events();
+        collateral.begin(client)?;
     }
     Ok(())
 }
@@ -559,7 +567,6 @@ fn decode_training_result(bytes: &[u8]) -> Option<TrainingResult> {
 pub(super) async fn prepare_premium(client: &mut DevClientSession, row: &str) -> TestResult {
     use oteryn_protocol_oteryn::{character_info, premium_overview};
 
-    await_initial_capacity(client).await?;
     character_prep::grant_premium(client).await?;
     let reply = client
         .session_mut()
@@ -662,6 +669,14 @@ fn instructional_dialog(reply: &oteryn_protocol_oteryn::server_modal::Reply) -> 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn collateral_accepts_a_delayed_initial_capacity_only_once() -> super::TestResult {
+        let mut collateral = super::TrainingCollateral::default();
+        collateral.observe_capacity()?;
+        assert!(collateral.observe_capacity().is_err());
+        Ok(())
+    }
+
     #[test]
     fn accepts_training_instructions_but_not_an_unrelated_dialog() {
         use oteryn_protocol_oteryn::server_modal::{Dialog, Reply};
