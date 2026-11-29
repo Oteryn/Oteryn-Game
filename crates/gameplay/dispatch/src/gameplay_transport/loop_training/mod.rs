@@ -20,6 +20,12 @@ use oteryn_protocol_oteryn::loop_training::{
 use std::{collections::HashMap, sync::Arc};
 use tokio::sync::Mutex;
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static LOGOUT_TRAINING_FENCE_BARRIER:
+        Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
+
 pub(in crate::gameplay_transport) struct TrainingRuntime {
     pub config: Option<Arc<TrainingRates>>,
     sessions: Mutex<HashMap<GameSessionId, Session>>,
@@ -253,7 +259,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if selected.is_some_and(|(bound, _)| bound != item) {
             return None;
         }
-        let fence = self.training_fence(item).await?;
+        #[cfg(test)]
+        if let Ok(barrier) = LOGOUT_TRAINING_FENCE_BARRIER.try_with(Arc::clone) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+        }
+        // The shared holder can still be in use after logout preflight.
+        // Wait for it only for these reads, before preparing the release write.
+        let fence = super::AdmissionRetryBudget::for_command(self.root)
+            .retry_durability("training_session", || self.training_fence_durable(item))
+            .await
+            .ok()??;
         let selected = selected.map(|(_, skill)| skill);
         let house = if let Some(actor) = admitted.runtime_actor {
             let runtime = self.runtime.lock().await;
