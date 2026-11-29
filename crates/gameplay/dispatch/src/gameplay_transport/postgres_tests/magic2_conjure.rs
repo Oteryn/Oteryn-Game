@@ -15,6 +15,81 @@ use std::num::NonZeroU32;
 
 const BLANK: &str = "oteryn:item.tibia.i3147";
 const MISSILE: &str = "oteryn:item.tibia.i3198";
+const SIMPLE_ARROW: &str = "oteryn:item.tibia.i21470";
+// Tibia's spell library lists Amount and Mana separately for Arrow Call.
+const ARROW_CALL_COUNT: u32 = 30;
+const ARROW_CALL_MANA: u32 = 30;
+
+#[test]
+fn arrow_call_resolves_global_quantity_and_mana_from_production_content() -> TestResult {
+    use crate::content::native_gameplay::NativeGameplayInput;
+    use crate::spell::executable_catalog::compile;
+    use crate::spell::{
+        CasterPremium, CasterState, Cooldowns, OperationalCastFacts, ResolvedEffect, Vocation,
+        chain::TilePosition, harmony::HarmonyMultiplier, resolve_cast_with_operational_facts,
+    };
+    use oteryn_simulation_determinism::SemanticTimeMicros;
+
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../content/spells.manifest.json");
+    let input = NativeGameplayInput::from_manifest(&manifest).map_err(debug)?;
+    let catalog = compile(&input.catalog.bytes, &input.catalog.sha256).map_err(debug)?;
+    let spell = catalog
+        .entries
+        .iter()
+        .find(|entry| entry.header.name == "Arrow Call")
+        .ok_or("Arrow Call")?
+        .definition
+        .as_ref()
+        .map_err(debug)?;
+    let caster = CasterState {
+        vocation: Vocation::Paladin,
+        level: 1,
+        magic_level: 0,
+        harmony_multiplier: HarmonyMultiplier::ONE,
+        mana: ARROW_CALL_MANA,
+        max_mana: ARROW_CALL_MANA,
+        soul: 1,
+        premium: CasterPremium::NotCurrent,
+        learned: Default::default(),
+        attack_skill: 10,
+        attack_value: 7,
+        attack_factor: 1.0,
+        shielding_skill: 10,
+        melee_weapon: false,
+        shield_defense: None,
+    };
+    let facts = OperationalCastFacts {
+        caster_position: TilePosition { x: 0, y: 0, floor: 0 },
+        target_position: None,
+        target: None,
+        line_of_sight_clear: None,
+        direction_available: false,
+        wheel_unlocked: None,
+        in_protection_zone: false,
+        target_tile_solid: None,
+        target_tile_creature: None,
+    };
+    let cast = resolve_cast_with_operational_facts(
+        spell,
+        &caster,
+        &Cooldowns::default(),
+        SemanticTimeMicros::from_micros(0),
+        &facts,
+        &mut |minimum, _| minimum,
+    )
+    .map_err(debug)?;
+    assert_eq!(cast.mana_spent, ARROW_CALL_MANA);
+    assert_eq!(
+        cast.effects,
+        [ResolvedEffect::Conjure {
+            reagent: None,
+            result: 21470,
+            count: ARROW_CALL_COUNT,
+        }]
+    );
+    Ok(())
+}
 
 #[test]
 fn magic2_conjure_postgres_full_bag_rolls_back_then_merges_mints_and_replays() -> TestResult {
@@ -194,7 +269,7 @@ async fn scenario(
         })
     };
     // Without a bag, use a reagent-free spell so the failure reaches the destination writer.
-    let intent = find(if full || missing_reagent { 3198 } else { 3447 })?;
+    let intent = find(if full || missing_reagent { 3198 } else { 21470 })?;
     assert!(
         AdmissionRetryBudget::for_root(&session, &h.root)
             .retry_until(async || owner.ensure_source_map_initialized().await)
@@ -271,11 +346,14 @@ async fn scenario(
         let state = states.get(&runtime, actor, session).ok_or("caster")?;
         assert_eq!(state.character_facts().max_soul, 100);
     }
-    assert_eq!(after.1.mana, before.1.mana - if full { 350 } else { 100 });
+    assert_eq!(
+        after.1.mana,
+        before.1.mana - if full { 350 } else { ARROW_CALL_MANA }
+    );
     assert_eq!(after.1.soul, before.1.soul - if full { 2 } else { 1 });
     assert_eq!(quantity(&h, BLANK).await?, i64::from(full));
     if !full {
-        assert_eq!(quantity(&h, "oteryn:item.tibia.i3447").await?, 10);
+        assert_eq!(quantity(&h, SIMPLE_ARROW).await?, i64::from(ARROW_CALL_COUNT));
     }
     assert_eq!(quantity(&h, MISSILE).await?, if full { 105 } else { 0 });
     assert_eq!(receipt_count(&h).await?, 1);

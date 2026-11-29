@@ -398,6 +398,50 @@ def apply_monk_attack_parity(catalog):
                     del effect["mitigated_by"]
 
 
+def _apply_arrow_call_quantity(catalog):
+    entry = next(
+        entry
+        for entry in catalog["bundles"]
+        if entry["bundle"]["spell"]["identity"]["key"] == "candidate:spell/arrow_call"
+    )
+    spell = entry["bundle"]["spell"]
+    conjure = spell["execution"]["conjure"]
+    ledger = pathlib.Path(__file__).with_name("conjure-source-resolutions.json")
+    fact = json.loads(ledger.read_text(encoding="utf-8"))["spells"]["arrow call"]
+    if (
+        spell["carrier"] != fact["carrier"]
+        or spell["words"] != fact["words"]
+        or spell["reference_spell_id"] != fact["reference_spell_id"]
+        or conjure["result"]["key"] != f"candidate:item/{fact['result_item_id']}"
+        or conjure["count"] not in (fact["previous"], fact["value"])
+    ):
+        raise ValueError("unexpected Arrow Call conjure profile")
+    if conjure["count"] == fact["value"]:
+        return
+
+    source = fact["source"]
+    manifest = entry["manifest"]
+    source_index = manifest["sources"].index(source)
+    conjure["count"] = fact["value"]
+    manifest["entries"].append(
+        {
+            "destination": "/spell/spell/execution/conjure/count",
+            "kind": "field",
+            "source_field": fact["source_field"] + "/quantity",
+            "source_file": source["title"],
+            "source_index": source_index,
+            "source_line": 1,
+            "status": "mapped",
+            "resolution": (
+                f"The official Tibia spell library gives Amount {fact['value']} "
+                "(https://www.tibia.com/library/?subtopic=spells&spell=arrowcall). "
+                f"Fandom revision {source['revision_id']} identifies the result as Simple Arrows."
+            ),
+        }
+    )
+    _bind_manifest(entry)
+
+
 def apply_owner_decisions(catalog):
     # PKG1R2, owner 2026-10-30; Global revs 1189762 / 1182654.
     # Keep donor provenance, with the accepted viewport/LOS rule in compiler input.
@@ -426,6 +470,7 @@ def apply_owner_decisions(catalog):
 
     for entry in catalog["bundles"]:
         _apply_c18b_entry(entry)
+    _apply_arrow_call_quantity(catalog)
     apply_monk_attack_parity(catalog)
     return catalog
 
