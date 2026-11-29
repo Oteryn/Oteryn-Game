@@ -448,7 +448,8 @@ where
             COMMAND_TYPE_HOTKEY_EQUIP => {
                 Dispatch::ItemMove(ItemMoveOutcome::Rejected, Vec::new(), None)
             }
-            oteryn_protocol_oteryn::daily_boost::COMMAND_TYPE_DAILY_BOOST_QUERY
+            oteryn_protocol_oteryn::cyclopedia_character::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB
+            | oteryn_protocol_oteryn::daily_boost::COMMAND_TYPE_DAILY_BOOST_QUERY
             | oteryn_protocol_oteryn::party_skull::COMMAND_TYPE_PARTY_SKULL_QUERY => {
                 Dispatch::Reply(
                     crate::foundation::CommandStatus::Rejected,
