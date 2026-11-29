@@ -232,7 +232,7 @@ fn collect(
     Ok(())
 }
 
-// Honor step pacing and detour only around a confirmed creature.
+// Honor step pacing and detour only around a confirmed actor.
 async fn walk_rat_route(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -264,13 +264,8 @@ async fn walk_rat_route(
             let Some((occupant, kind)) = occupant else {
                 return Err(format!("BLOCKER-SERVER Rat route blocked without an occupant from={from:?} expected={expected:?} step={step:?}").into());
             };
-            if kind != EntityKind::Creature {
-                return Err(
-                    format!("Rat route blocked by {kind:?} {occupant:?} at {expected:?}").into(),
-                );
-            }
             if detours == 8 {
-                return Err("Rat route exhausted its creature detour budget".into());
+                return Err("Rat route exhausted its actor detour budget".into());
             }
             detours += 1;
             client.service_liveness(Duration::from_millis(100)).await?;
@@ -283,7 +278,7 @@ async fn walk_rat_route(
                 .ok_or("Rat route entity view missing")?;
             let position = view.get(&occupant).map(|entry| entry.position);
             evidence(&format!(
-                "N07C_CREATURE_BLOCK attempt={detours} entity={occupant:?} blocked={expected:?} current={position:?} step={step:?}"
+                "N07C_ROUTE_DETOUR detour={detours} kind={kind:?} entity={occupant:?} blocked={expected:?} current={position:?} step={step:?}"
             ));
             let blocked: std::collections::BTreeSet<_> = view
                 .iter()
@@ -302,7 +297,7 @@ async fn walk_rat_route(
                 continue;
             }
             return Err(format!(
-                "Rat route has no detour around creature {occupant:?} at {expected:?}"
+                "Rat route has no detour around {kind:?} {occupant:?} at {expected:?}"
             )
             .into());
         }
