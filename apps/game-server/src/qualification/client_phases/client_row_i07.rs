@@ -713,6 +713,30 @@ fn covers_last_capacity_change(audit: &CapacityAudit, sequence: u64) -> bool {
         .is_some_and(|change| sequence > change.0)
 }
 
+fn require_capacity_after(
+    client: &mut oteryn_dev_client::DevClientSession,
+    audit: &CapacityAudit,
+    command: u64,
+    reply: u64,
+) -> TestResult {
+    let observed = first_capacity_frame(client, audit)?.map(|(_, sequence, _)| sequence);
+    require_capacity_coverage(command, reply, observed)
+}
+
+fn require_capacity_coverage(command: u64, reply: u64, observed: Option<u64>) -> TestResult {
+    if !observed.is_some_and(|sequence| sequence > reply) {
+        return Err(format!("I07 command {command} at {reply} lacks a capacity publication before the barrier (last={observed:?})").into());
+    }
+    Ok(())
+}
+
+#[test]
+fn i07_stale_intermediate_capacity_cannot_be_coalesced() -> TestResult {
+    assert!(require_capacity_coverage(3, 8, None).is_err());
+    assert!(require_capacity_coverage(3, 8, Some(8)).is_err());
+    require_capacity_coverage(3, 8, Some(10))
+}
+
 fn require_next_capacity(command: u64, reply_sequence: u64, observed_sequence: u64) -> TestResult {
     if reply_sequence.checked_add(1) != Some(observed_sequence) {
         return Err(format!(
@@ -1091,6 +1115,10 @@ impl Capture<'_> {
             CapacityCause::Command(reply.command_id),
             weight,
         )?;
+        if weight != 0 {
+            quick_loot_reply_barrier(client).await?;
+            require_capacity_after(client, &self.capacity, reply.command_id, reply.server_sequence)?;
+        }
         if self.full
             && matches!(
                 request.action,
@@ -1879,6 +1907,7 @@ async fn run_journey(
             -i07_item_weight(id)?,
         )?;
         quick_loot_reply_barrier(&mut client).await?;
+        require_capacity_after(&mut client, &capture.capacity, command_id, reply_sequence)?;
         let mut published = false;
         for event in client.take_events() {
             match event {
@@ -2686,7 +2715,6 @@ async fn run_journey(
         .loot_all(&mut fresh, 28, true, &remainder_outcomes)
         .await?;
     let (command, reply_sequence) = capture.previous;
-    quick_loot_reply_barrier(&mut fresh).await?;
     let (_, capacity_sequence, _) = first_capacity_frame(&mut fresh, &capture.capacity)?
         .ok_or("I07 missing capacity before the post-loot barrier")?;
     require_next_capacity(command, reply_sequence, capacity_sequence)?;
@@ -2824,6 +2852,13 @@ async fn run_journey(
         return Err("I07 cap merge donors were not all retired and empty".into());
     }
     evidence("I07_MERGE_DONOR lifecycle=retired quantity=0 after_relog=true donors=food,gold");
+    use oteryn_protocol_oteryn::daily_reward::{CAPABILITY_DAILY_REWARD_V2, returner};
+    if readback.selected_capabilities().contains(&CAPABILITY_DAILY_REWARD_V2) {
+        // The shipped session starts with the Returner query when negotiated.
+        readback.session_mut()
+            .gated_command(CAPABILITY_DAILY_REWARD_V2, returner::QUERY, &[])
+            .await?;
+    }
     capture_restore(&mut readback, capture_dir, "restore").await?;
     let inventory = readback
         .inventory()
@@ -3585,18 +3620,43 @@ fn require_main_backpack(
         })
 }
 
+fn require_backpack_order(
+    entries: &[oteryn_protocol_oteryn::item_view::ItemEntry],
+    expected: &[oteryn_protocol_oteryn::item_view::ItemEntry],
+) -> TestResult {
+    if entries != expected {
+        return Err(format!("I07 backpack display order differs: expected={expected:?} actual={entries:?}").into());
+    }
+    Ok(())
+}
+
+#[test]
+fn i07_reordered_backpack_view_fails() -> TestResult {
+    use oteryn_protocol_oteryn::item_view::ItemEntry;
+    let entry = |id: u16| ItemEntry {
+        appearance_id: id,
+        handle: std::num::NonZeroU64::new(u64::from(id)).unwrap(),
+        item_definition_ref: std::num::NonZeroU32::new(u32::from(id)).unwrap(),
+        count: std::num::NonZeroU32::new(1).unwrap(),
+        sub_type: 0,
+    };
+    let expected = [entry(1), entry(2)];
+    require_backpack_order(&expected, &expected)?;
+    assert!(require_backpack_order(&[expected[1], expected[0]], &expected).is_err());
+    Ok(())
+}
+
 async fn require_open_backpack(
     client: &mut oteryn_dev_client::DevClientSession,
     backpack: oteryn_protocol_oteryn::item_view::ItemEntry,
 ) -> TestResult {
     use oteryn_dev_client::SessionEvent;
     use oteryn_protocol_oteryn::container_tree::{ContainerViewIntent, ContainerViewOutcome};
-    let mut expected = client
+    let expected = client
         .inventory()
         .ok_or("I07 relog inventory absent")?
         .entries
         .clone();
-    expected.sort_unstable_by_key(|item| item.handle);
     require_no_logout_custody(client.take_events())?;
     let session = client.session_mut();
     let command_id = session.next_command_id();
@@ -3618,17 +3678,15 @@ async fn require_open_backpack(
                 let [view] = delta.value.views.as_slice() else {
                     return Err("I07 relog backpack open must publish exactly one view".into());
                 };
-                let mut entries = view.entries.clone();
-                entries.sort_unstable_by_key(|item| item.handle);
                 if delta.server_sequence <= reply_sequence
                     || opened_sequence.replace(delta.server_sequence).is_some()
                     || view.container_handle != backpack.handle
                     || view.parent_handle.is_some()
                     || view.browse.is_some()
-                    || entries != expected
                 {
                     return Err(format!("I07 relog backpack view mismatch: {delta:?}").into());
                 }
+                require_backpack_order(&view.entries, &expected)?;
             } else if logout_custody_event(&event) {
                 return Err(
                     format!("I07 relog backpack open changed other custody: {event:?}").into(),
@@ -3700,7 +3758,7 @@ fn i07_audit_rejects_stale_capacity_global_cap_and_offset_inbox() -> TestResult 
 fn i07_live_inventory_rejects_swapped_loot_order() -> TestResult {
     use oteryn_protocol_oteryn::item_view::{CharacterInventory, ItemEntry};
     use std::num::{NonZeroU32, NonZeroU64};
-    let entry = |id| ItemEntry {
+    let entry = |id: u16| ItemEntry {
         appearance_id: id,
         handle: NonZeroU64::new(u64::from(id)).unwrap(),
         item_definition_ref: NonZeroU32::new(u32::from(id)).unwrap(),

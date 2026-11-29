@@ -214,6 +214,37 @@ impl CapturedSession {
         Ok(())
     }
 
+    pub(super) fn restore_on_admission(
+        mut self,
+        command_id: u64,
+        sequence: u64,
+    ) -> Result<oteryn_client_ui::quick_loot::Panel> {
+        use crate::play::session_loop::Stepper;
+        let (link, commands, outbox) = crate::play::play_channel();
+        let first = if self.session.daily_reward_selected() {
+            command_id.checked_sub(1).ok_or("missing Returner command")?
+        } else {
+            command_id
+        };
+        self.setup_before(first, &outbox)?;
+        self.set_limit(sequence)?;
+        let session = self.session;
+        self.runtime.block_on(async move {
+            let task = tokio::spawn(crate::play::session_loop::run_session(session, commands, outbox));
+            let panel = tokio::time::timeout(Duration::from_secs(2), async {
+                loop {
+                    let panel = link.quick_loot_panel();
+                    if panel.filter_mode.is_some() {
+                        break panel;
+                    }
+                    tokio::task::yield_now().await;
+                }
+            }).await;
+            task.abort();
+            panel.map_err(|_| "I07 shipped admission did not restore the captured settings".into())
+        })
+    }
+
     pub(super) fn restore(
         &mut self,
         command_id: u64,

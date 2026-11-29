@@ -1398,6 +1398,8 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
         assert_eq!(response.command_id, reply.command_id);
         assert_eq!(response.status, status);
         assert_eq!(response.payload, reply.payload);
+        app.update();
+        require_empty_loot_queue(&mut commands, key)?;
         let panel = link.discovery_panel().loot;
         assert_eq!(panel.pending, None);
         if matches!(key, 19 | 20 | 27) {
@@ -1461,11 +1463,11 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
     assert_ne!(restored.command_id, 0);
     assert_ne!(restored.server_sequence, 0);
     assert_eq!(restored.status, CommandStatus::Accepted as u32);
-    let mut readback = corpse_wire::CapturedSession::open(&directory, "readback")?;
+    app.update();
+    require_empty_loot_queue(&mut commands, 28)?;
+    let readback = corpse_wire::CapturedSession::open(&directory, "readback")?;
     readback.require_session(&restored.game_session_id)?;
-    readback.initialize(&outbox);
-    readback.restore(restored.command_id, restored.server_sequence, &outbox)?;
-    let panel = ui::link(&app)?.quick_loot_panel();
+    let panel = readback.restore_on_admission(restored.command_id, restored.server_sequence)?;
     assert_eq!(panel.filter_mode, Some(skip));
     assert_eq!(panel.skipped, [expected.skip].into_iter().collect());
     assert_eq!(
@@ -1486,5 +1488,30 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
         "I07_NATIVE_REPLAY session={} relog={} final={}",
         sessions[0], sessions[1], expected.final_session
     );
+    Ok(())
+}
+
+fn require_empty_loot_queue(
+    commands: &mut tokio::sync::mpsc::UnboundedReceiver<crate::combat_input::PlayCommand>,
+    probe: usize,
+) -> Result<(), Box<dyn std::error::Error>> {
+    match commands.try_recv() {
+        Err(tokio::sync::mpsc::error::TryRecvError::Empty) => Ok(()),
+        other => Err(format!("I07 probe {probe} left extra command or closed queue: {other:?}").into()),
+    }
+}
+
+#[test]
+fn i07_duplicate_final_request_fails_queue_check() -> Result<(), Box<dyn std::error::Error>> {
+    let (send, mut commands) = tokio::sync::mpsc::unbounded_channel();
+    require_empty_loot_queue(&mut commands, 28)?;
+    send.send(crate::combat_input::PlayCommand::ServerMechanic(
+        oteryn_client_runtime::server_mechanic::ServerMechanicCommand {
+            capability: 98,
+            command_type: 113,
+            payload: vec![],
+        },
+    ))?;
+    assert!(require_empty_loot_queue(&mut commands, 28).is_err());
     Ok(())
 }
