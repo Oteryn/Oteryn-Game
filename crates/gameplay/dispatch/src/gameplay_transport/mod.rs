@@ -17,7 +17,6 @@ pub mod activity_runtime;
 mod activity_terminal_release;
 pub mod actor_spell;
 mod admission_queue;
-mod adventurers_stone;
 mod analyser;
 pub mod atelier;
 mod attack;
@@ -227,6 +226,7 @@ pub mod spectate_session;
 mod spell_access_facts;
 mod spell_catalog;
 mod spell_character_facts;
+mod spell_cooldowns;
 mod spell_magnitude_facts;
 mod spell_parameter_cast;
 pub mod spell_premium_coordinator;
@@ -247,6 +247,7 @@ mod timed_item_wire;
 mod tutorial_corruptor;
 mod tutorial_movement;
 mod tutorial_session;
+mod use_receipt_recovery;
 mod viola_book;
 mod vip_presence;
 mod vocation_choice;
@@ -269,6 +270,7 @@ use bundle_map_position::bundle_world_map;
 pub use coin_market::reconcile_coin_market;
 pub use connection::{GameplayIdlePolicy, IDLE_LIVENESS, quest_log};
 pub use last_position::LastPositionFlush;
+pub use npc_command::validate_quest_reward_offers;
 pub use npc_talk::NpcTalkBook;
 pub use paced_movement::{AutoWalkRoute, AutoWalkTarget};
 pub use promotion_login::PremiumSessions;
@@ -1503,19 +1505,11 @@ const HOLDER_RETRY_FLOOR: Duration = Duration::from_millis(50);
 /// its lane meanwhile, so the window stays short of the root recovery window.
 const COMMAND_HOLDER_WINDOW: Duration = Duration::from_secs(1);
 
-fn root_holder_busy(error: &crate::durability::DurabilityError) -> bool {
-    matches!(error, crate::durability::DurabilityError::RootUnavailable)
-}
-
-fn progression_holder_busy(
-    error: &crate::durability::character_progression::CharacterProgressionError,
-) -> bool {
-    matches!(
-        error,
-        crate::durability::character_progression::CharacterProgressionError::Unavailable(
-            crate::durability::DurabilityError::RootUnavailable,
-        )
-    )
+#[cfg(test)]
+tokio::task_local! {
+    static FIRST_ADMISSION_DEADLINE: std::cell::Cell<Option<
+        tokio::sync::oneshot::Sender<tokio::time::Instant>,
+    >>;
 }
 
 impl<'r> AdmissionRetryBudget<'r> {
@@ -1534,25 +1528,14 @@ impl<'r> AdmissionRetryBudget<'r> {
     /// lock refresh (NODEBOOT-1): a busy holder is retried, waiting for its return, for at most
     /// [`COMMAND_HOLDER_WINDOW`], then the command fails closed as before.
     fn for_command(root: &'r DurabilityRoot) -> Self {
-        Self::for_holder_window(root, COMMAND_HOLDER_WINDOW)
-    }
-
-    fn for_holder_window(root: &'r DurabilityRoot, window: Duration) -> Self {
         Self {
-            deadline: tokio::time::Instant::now() + window,
+            deadline: tokio::time::Instant::now() + COMMAND_HOLDER_WINDOW,
             backoff: RECONCILE_BACKOFF,
             stale_rounds: FRESH_ADMISSION_ROUNDS,
             root: Some(root),
             _foreground: root.foreground_demand().ok(),
             waiter: std::sync::OnceLock::new(),
         }
-    }
-
-    /// Leave time for the acquired pass to finish within one liveness interval.
-    fn holder_wait_window() -> Duration {
-        connection::IDLE_LIVENESS
-            .interval
-            .saturating_sub(crate::durability::DB_PASS_DEADLINE)
     }
 
     /// [`Self::new`] whose retries wait for `root`'s holder instead of sleeping blind
@@ -1604,8 +1587,8 @@ impl<'r> AdmissionRetryBudget<'r> {
     }
 
     /// Whether a step that ended on `refusal` is retried. Only an unavailable outcome (such
-    /// as a busy durability holder) is transient. A queued owner can use the last partial
-    /// backoff while its deadline still permits a checkout. With a root, the attempt
+    /// as a busy durability holder) is transient: it waits at most one backoff, unless the
+    /// retry would start past the window, which fails closed at once. With a root, the attempt
     /// queues for the holder from its first retry on: a returned holder is its turn once every
     /// owner refused before it is served, and it then retries at once, ahead of later owners and
     /// of the background passes that poll the holder on their own cadence. A retrier woken
@@ -1613,31 +1596,35 @@ impl<'r> AdmissionRetryBudget<'r> {
     /// (NODEBOOT-1). Any other retry after a return starts no earlier than
     /// [`HOLDER_RETRY_FLOOR`].
     async fn retries_unavailable(&self, refusal: AdmissionRefusal) -> bool {
-        self.retries_unavailable_with(refusal, || {}).await
-    }
-
-    async fn retries_unavailable_with(
-        &self,
-        refusal: AdmissionRefusal,
-        on_retry: impl FnOnce(),
-    ) -> bool {
         let now = tokio::time::Instant::now();
-        if refusal != AdmissionRefusal::Unavailable
-            || now >= self.deadline
-            || (self.root.is_none() && now + self.backoff >= self.deadline)
-        {
+        if refusal != AdmissionRefusal::Unavailable || now + self.backoff >= self.deadline {
             // A given-up owner holds no later owner back.
             if let Some(Some(waiter)) = self.waiter.get() {
                 waiter.stop_waiting();
             }
             return false;
         }
-        on_retry();
+        self.wait_before_retry(now, now + self.backoff).await;
+        true
+    }
+
+    /// Evidence custody has confirmed a pre-SQL holder refusal. Keep its queue
+    /// place through the remaining window, including a partial final backoff.
+    async fn retries_holder_until_deadline(&self) -> bool {
+        let now = tokio::time::Instant::now();
+        if now >= self.deadline {
+            return false;
+        }
+        self.wait_before_retry(now, (now + self.backoff).min(self.deadline))
+            .await;
+        tokio::time::Instant::now() < self.deadline
+    }
+
+    async fn wait_before_retry(&self, now: tokio::time::Instant, latest: tokio::time::Instant) {
         match self.root {
             Some(root) => {
                 let _ = self.waiter.get_or_init(|| root.holder_waiter());
                 let earliest = now + HOLDER_RETRY_FLOOR;
-                let latest = (now + self.backoff).min(self.deadline);
                 if !root.wait_holder_turn(earliest, latest).await {
                     // A retired holder cannot emit a return notification. Service
                     // real readiness within this same retry window, then retry on
@@ -1651,107 +1638,26 @@ impl<'r> AdmissionRetryBudget<'r> {
                     tokio::time::sleep_until(retry_at).await;
                 }
             }
-            None => tokio::time::sleep(self.backoff).await,
+            None => tokio::time::sleep_until(latest).await,
         }
-        if tokio::time::Instant::now() < self.deadline {
-            return true;
-        }
-        if let Some(Some(waiter)) = self.waiter.get() {
-            waiter.stop_waiting();
-        }
-        false
     }
 
     /// Runs one durable `step` of the attempt, retrying an unavailable outcome (such as a
     /// busy holder) under [`Self::retries_unavailable`]; any other refusal is final (DEFLAKE-3).
     async fn retry_unavailable<T>(
         &self,
-        step: impl AsyncFnMut() -> Result<T, AdmissionRefusal>,
-    ) -> Result<T, AdmissionRefusal> {
-        self.retry_unavailable_at(None, step).await
-    }
-
-    async fn retry_unavailable_at<T>(
-        &self,
-        stage: Option<&'static str>,
         mut step: impl AsyncFnMut() -> Result<T, AdmissionRefusal>,
     ) -> Result<T, AdmissionRefusal> {
-        let mut wait = stage.and_then(|stage| logout::LogoutFenceWait::for_budget(stage, self));
         loop {
-            match logout::LogoutFenceWait::attempt(&mut wait, step()).await {
-                Ok(value) => {
-                    logout::LogoutFenceWait::recovered(wait);
-                    return Ok(value);
-                }
+            match step().await {
+                Ok(value) => return Ok(value),
                 Err(refusal) => {
-                    if !logout::LogoutFenceWait::retry(&mut wait, self, refusal, false).await {
+                    if !self.retries_unavailable(refusal).await {
                         return Err(refusal);
                     }
                 }
             }
         }
-    }
-
-    /// Retries errors that prove the operation could not acquire a holder.
-    async fn retry_holder<T, E>(
-        &self,
-        mut step: impl AsyncFnMut() -> Result<T, E>,
-        busy: impl Fn(&E) -> bool,
-    ) -> Result<T, E> {
-        loop {
-            match step().await {
-                Err(error) if busy(&error) => {
-                    if !self
-                        .retries_unavailable(AdmissionRefusal::Unavailable)
-                        .await
-                    {
-                        return Err(error);
-                    }
-                }
-                result => return result,
-            }
-        }
-    }
-
-    /// Retry a known checkout miss with the identity of the competing holder.
-    async fn retry_logged_holder<T, E>(
-        &self,
-        purpose: &'static str,
-        mut step: impl AsyncFnMut() -> Result<T, E>,
-        busy: impl Fn(&E) -> bool,
-    ) -> Result<T, E> {
-        let mut wait = None;
-        let result = self
-            .retry_holder(
-                async || {
-                    let result = step().await;
-                    if result.as_ref().is_err_and(&busy) && wait.is_none() {
-                        wait = Some((
-                            tokio::time::Instant::now(),
-                            self.root
-                                .and_then(DurabilityRoot::checked_out_semantic_pass),
-                        ));
-                    }
-                    result
-                },
-                &busy,
-            )
-            .await;
-        if let Some((started, observed)) = wait {
-            let (owner, held_ms) = observed.map_or(("none".to_owned(), 0), |(site, held)| {
-                (site.to_string(), held.as_millis())
-            });
-            let waited_ms = started.elapsed().as_millis();
-            let outcome = if result.as_ref().is_err_and(&busy) {
-                "holder_busy"
-            } else {
-                "retry_finished"
-            };
-            operator_event(&format!(
-                "event=session_holder_wait purpose={purpose} owner={owner} held_ms={held_ms} waited_ms={waited_ms} outcome={outcome}"
-            ));
-        }
-        result
     }
 
     /// Retry only transient pre-dispatch holder failures, retaining the exact
@@ -1760,30 +1666,20 @@ impl<'r> AdmissionRetryBudget<'r> {
         &self,
         mut step: impl AsyncFnMut() -> Result<T, crate::durability::DurabilityError>,
     ) -> Result<T, crate::durability::DurabilityError> {
-        let mut wait = logout::LogoutFenceWait::for_budget("command_guard", self);
         loop {
-            match logout::LogoutFenceWait::attempt(&mut wait, step()).await {
+            match step().await {
                 Err(
                     error @ (crate::durability::DurabilityError::RootUnavailable
                     | crate::durability::DurabilityError::RootPassDeadlineExceeded),
                 ) => {
-                    if !logout::LogoutFenceWait::retry(
-                        &mut wait,
-                        self,
-                        AdmissionRefusal::Unavailable,
-                        false,
-                    )
-                    .await
+                    if !self
+                        .retries_unavailable(AdmissionRefusal::Unavailable)
+                        .await
                     {
                         return Err(error);
                     }
                 }
-                result => {
-                    if result.is_ok() {
-                        logout::LogoutFenceWait::recovered(wait);
-                    }
-                    return result;
-                }
+                result => return result,
             }
         }
     }

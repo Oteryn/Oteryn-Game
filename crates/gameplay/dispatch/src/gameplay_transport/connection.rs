@@ -33,6 +33,28 @@ pub(super) async fn test_analyser_route(
     }
 }
 
+#[cfg(test)]
+pub(super) async fn test_use_frame(
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    frame: &[u8],
+    items: &mut Option<SessionItemView>,
+) -> Option<UseOutcome> {
+    let command = crate::foundation::decode_wire_envelope(frame)
+        .ok()?
+        .client_command(admitted.continuity.connection_generation)
+        .ok()?;
+    if command.command_type != oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT {
+        return None;
+    }
+    let actor = admitted.runtime_actor?;
+    match routing::use_item::route(owner, actor, admitted, command, items, &mut None, &None).await?
+    {
+        routing::Dispatch::Use(outcome) => Some(outcome),
+        _ => None,
+    }
+}
+
 mod serve;
 use crate::combat_pickup::GroundPickupError;
 use routing::Dispatch;
@@ -336,6 +358,7 @@ pub struct SessionContinuity {
     pub overlay_revision: u64,
     /// Last complete own-actor vitals state actually transmitted.
     pub vitals_revision: u64,
+    pub cooldown_revision: u64,
     /// `ACCOUNT_ACHIEVEMENT_NOTICES` (domain 13, ACHIEVEMENT-0 §5): `None` when the session did
     /// not select capability 8, which production never does before capability negotiation is
     /// composed. Otherwise the domain's revision: 0 at the session's first snapshot, plus 1 for
@@ -402,6 +425,7 @@ impl SessionContinuity {
         presentation_revision: 0,
         overlay_revision: 0,
         vitals_revision: 0,
+        cooldown_revision: 0,
         achievement_notice_revision: None,
         selected_capabilities: SelectedCapabilities::NONE,
         house_input_pending: None,
@@ -499,6 +523,10 @@ pub enum AdmissionRefusal {
     Rejected,
     /// The owning authority could not decide; nothing was admitted.
     Unavailable,
+    /// Fresh admission exhausted its wait for the single PostgreSQL holder.
+    PostgresHolderUnavailable {
+        waited: std::time::Duration,
+    },
     /// Refused with an N8 admission refusal code (ARCH-LOGIN-FIRST-PACKETS-V1 §1.2); nothing
     /// was admitted. The client receives the code in one `ProtocolError` before the close.
     Classified(FoundationProtocolError),
@@ -508,6 +536,18 @@ pub enum AdmissionRefusal {
     /// Sent as `RECOVERY_CAPABILITY_REQUIRED` (1118, CP D1187); no claim is released and no
     /// recovery grant is consumed.
     RecoveryCapabilityRequired,
+}
+
+impl AdmissionRefusal {
+    pub(super) fn protocol_error(self) -> Option<FoundationProtocolError> {
+        match self {
+            Self::Classified(error) => Some(error),
+            Self::PostgresHolderUnavailable { .. } => {
+                Some(FoundationProtocolError::AdmissionRootUnavailable)
+            }
+            _ => None,
+        }
+    }
 }
 
 /// N8: the one pre-admission refusal frame is written and flushed within this bound, or dropped.
@@ -545,7 +585,10 @@ pub(super) fn report_admission_refusal(refusal: AdmissionRefusal) {
             )
         }
         AdmissionRefusal::Unavailable => ("unavailable", None),
-        AdmissionRefusal::Classified(error) => ("classified", Some(error)),
+        AdmissionRefusal::Classified(_) => ("classified", refusal.protocol_error()),
+        AdmissionRefusal::PostgresHolderUnavailable { .. } => {
+            ("unavailable", refusal.protocol_error())
+        }
         AdmissionRefusal::Queued(_) => ("queued", None),
         AdmissionRefusal::RecoveryCapabilityRequired => ("recovery_capability", None),
     };
@@ -965,7 +1008,7 @@ where
         Ok(admitted) => admitted,
         Err(refusal) => {
             report_admission_refusal(refusal);
-            if let AdmissionRefusal::Classified(error) = refusal {
+            if let Some(error) = refusal.protocol_error() {
                 // N8: exactly one ProtocolError at generation 0, then close. A slow or
                 // failed peer write changes nothing: the refusal already stands.
                 let _ = tokio::time::timeout(
@@ -1389,15 +1432,26 @@ fn item_view_delta(
     delta: &ItemViewDelta,
 ) -> Option<(u64, Vec<u8>)> {
     let delta_sequence = sequence.checked_add(1)?;
-    let frame = encode_state_delta(
-        generation,
-        delta_sequence,
-        delta.domain_id,
-        delta.from,
-        delta.to,
-        delta.delta_type,
-        &delta.payload,
-    )
+    let frame = if delta.npc_purchase_command_ids.is_empty() {
+        encode_state_delta(
+            generation,
+            delta_sequence,
+            delta.domain_id,
+            delta.from,
+            delta.to,
+            delta.delta_type,
+            &delta.payload,
+        )
+    } else {
+        oteryn_protocol_oteryn::encode_npc_purchase_inventory_delta(
+            generation,
+            delta_sequence,
+            delta.from,
+            delta.to,
+            &delta.payload,
+            &delta.npc_purchase_command_ids,
+        )
+    }
     .ok()?;
     Some((delta_sequence, frame))
 }

@@ -620,7 +620,12 @@ pub trait FreshAdmissionAuthority {
         std::future::pending()
     }
 
-    /// A durable Newhaven kit changed carried items; consume its bounded display notification.
+    /// Channel-local revision for deadline changes that may affect inventory.
+    fn item_deadline_epoch(&self) -> u64 {
+        0
+    }
+
+    /// Consume the bounded display notification for a background inventory change.
     fn take_newhaven_inventory_changed(&self, _session: GameSessionId) -> bool {
         false
     }
@@ -860,6 +865,16 @@ pub trait FreshAdmissionAuthority {
         _visible: bool,
     ) -> impl Future<Output = Result<Option<UseOutcome>, ()>> {
         async { Ok(None) }
+    }
+
+    fn destroy_map_bars(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+        _source: ItemKey,
+        _target: super::super::house_destroy::wooden_bars::Target,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Option<UseOutcome>> + Send + '_>> {
+        Box::pin(async { None })
     }
 
     fn observe_house_destroy(
@@ -1144,6 +1159,23 @@ pub trait FreshAdmissionAuthority {
                 return None;
             }
             self.depot(actor, command, intent, item).await
+        }
+    }
+
+    /// Selects the regular depot address or a capability-627 town compartment.
+    fn depot_request(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        request: oteryn_protocol_oteryn::depot::DepotRequest,
+        item: Option<ItemKey>,
+    ) -> impl Future<Output = Option<DepotObservation>> {
+        async move {
+            if request.cross_town {
+                return None;
+            }
+            self.depot_at(actor, command, request.intent, request.slot, item)
+                .await
         }
     }
 
@@ -1666,6 +1698,26 @@ pub trait FreshAdmissionAuthority {
         _game_session_id: GameSessionId,
     ) -> impl Future<Output = Option<(u64, ActorVitals)>> {
         async { None }
+    }
+
+    fn observe_join_vitals(
+        &self,
+        actor: ExactActorRef,
+        admitted: AdmittedSession,
+        house: bool,
+    ) -> impl Future<Output = super::super::spell_cooldowns::JoinVitals> {
+        async move {
+            let vitals = if house {
+                self.observe_house_vitals(actor, admitted).await
+            } else {
+                self.observe_vitals(actor, admitted.game_session_id).await
+            };
+            (vitals, None)
+        }
+    }
+
+    fn cooldown_clock_us(&self) -> u64 {
+        0
     }
 
     fn observe_house_vitals(

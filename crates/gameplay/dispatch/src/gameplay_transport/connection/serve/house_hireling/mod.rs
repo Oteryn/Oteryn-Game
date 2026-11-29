@@ -9,6 +9,7 @@ pub(super) mod step;
 pub(super) use reply::result;
 
 pub(super) struct State {
+    pub(super) cooldowns: Option<super::cooldowns::CooldownFeed>,
     spell_catalog: Option<super::spell_catalog::SessionCatalog>,
     actor: ExactActorRef,
     enabled: bool,
@@ -554,6 +555,13 @@ impl State {
         } else {
             authority.observe_house_vitals(self.actor, *admitted).await
         };
+        let frames = super::cooldowns::frames(
+            authority,
+            self.cooldowns.as_ref(),
+            &mut admitted.continuity,
+            None,
+        )?;
+        super::cooldowns::write_batch(stream, &frames, None).await?;
         if let Some((_, vitals)) = &current
             && self
                 .capacity_vitals_max
@@ -616,6 +624,13 @@ impl State {
                 .await
         {
             self.npc(stream, authority, admitted, &update).await?;
+        }
+        if self
+            .items
+            .as_ref()
+            .is_some_and(|view| view.inventory_refresh_pending)
+        {
+            self.refresh_inventory(stream, authority, admitted).await?;
         }
         self.spatial(stream, authority, admitted, true).await?;
         let Some(view) = self.visibility.as_ref() else {

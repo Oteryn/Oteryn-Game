@@ -1,4 +1,4 @@
-//! Retain command outcomes and publish their results and ordered domain updates.
+//! Terminalize and send the result before ordered domain updates and relocation.
 
 use super::*;
 
@@ -13,7 +13,6 @@ pub(super) async fn write_frame<W: AsyncWrite + Unpin>(
     )
     .await
     .map_err(|_| {
-        super::super::super::tcp_tls::FrameFailure::Write(std::io::ErrorKind::TimedOut).record();
         std::io::Error::new(
             std::io::ErrorKind::TimedOut,
             "gameplay frame write timed out",
@@ -66,26 +65,23 @@ pub(super) async fn finish<S, A>(
     session: &mut ServeState,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
     dispatch: Dispatch,
-    mut result: Vec<u8>,
-    mut outcome: CommandOutcome,
+    batch: (Vec<Vec<u8>>, Vec<u8>),
+    outcome: CommandOutcome,
 ) -> Result<(), ServeEnd>
 where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
+    let (cooldown_frames, result) = batch;
     if session
         .commands
         .terminalize_with(command.command_id, &result, || {
-            if !matches!(dispatch, Dispatch::Unavailable) {
-                authority.player_trade_terminalized(
-                    session.admitted.game_session_id,
-                    command.command_id,
-                );
-            }
+            authority
+                .player_trade_terminalized(session.admitted.game_session_id, command.command_id)
         })
         .is_none()
     {
-        return Err(ServeEnd::server("serve_state_unavailable"));
+        return Err(ServeEnd::Disconnected);
     }
     session.admitted.continuity.next_command_id = session.commands.next_command_id();
     if matches!(dispatch, Dispatch::Depot(_))
@@ -94,49 +90,6 @@ where
         // Carry reserved display ordinals across resume, even if writing the reply fails.
         session.admitted.continuity.item_view = view.continuity();
     }
-    let mut result_sequence = result::next_sequence(session)?;
-    let mut relocation_seq = None;
-    if !matches!(dispatch, Dispatch::Unavailable)
-        && command.command_type == oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
-        && outcome.npc_relocation.is_some()
-        && authority
-            .current_activity_connection(session.admitted)
-            .game_session_id
-            == session.admitted.game_session_id
-    {
-        // Retain the committed semantic result before awaiting the spatial and map
-        // writes. Replay encodes that result at the resumed stream's next sequence
-        // after its snapshot. The original reply gets its live sequence below.
-        let published = Box::pin(emit_command_relocation(
-            stream,
-            authority,
-            session,
-            outcome.npc_relocation.take(),
-        ))
-        .await;
-        if let Err(end) = published {
-            // Preserve the retained result's reservation even if the first
-            // relocation frame failed. Resume still owns the committed command.
-            session.sequence = session.sequence.max(result_sequence);
-            session.admitted.continuity.server_sequence = session.sequence;
-            return Err(end);
-        }
-        relocation_seq = Some(session.sequence);
-        result_sequence = result::next_sequence(session)?;
-        let payload = decode_wire_envelope(&result)
-            .and_then(|envelope| oteryn_protocol_oteryn::decode_command_result(envelope.payload()))
-            .map_err(|_| ServeEnd::server("serve_state_unavailable"))?;
-        result = encode_command_result(
-            session.generation,
-            result_sequence,
-            command.command_id,
-            payload.status,
-            payload.payload,
-        )
-        .map_err(|_| ServeEnd::server("serve_state_unavailable"))?;
-    }
-    session.sequence = result_sequence;
-    session.admitted.continuity.server_sequence = session.sequence;
     if matches!(
         dispatch,
         Dispatch::Logout(LogoutResult::Accepted)
@@ -148,7 +101,9 @@ where
         // the transport closes cleanly; a failed write is no control loss either. A second
         // logout read before this result is still the `LOGOUT-RL-01` protocol error, but the
         // committed release keeps this a logout end.
-        if write_frame(stream, &result).await.is_ok()
+        if cooldowns::write_batch(stream, &cooldown_frames, Some(&result))
+            .await
+            .is_ok()
             && (!outcome.second_logout
                 || send_error(
                     stream,
@@ -166,18 +121,7 @@ where
         }
         return Err(ServeEnd::LoggedOut);
     }
-    write_frame(stream, &result)
-        .await
-        .map_err(|_| ServeEnd::server("serve_state_unavailable"))?;
-    if let Some(relocation_seq) = relocation_seq {
-        operator_event(&format!(
-            "event=use_relocation_published command_id={} relocation_seq={relocation_seq} use_result_seq={result_sequence}",
-            command.command_id,
-        ));
-    }
-    if matches!(dispatch, Dispatch::Unavailable) {
-        return Ok(());
-    }
+    cooldowns::write_batch(stream, &cooldown_frames, Some(&result)).await?;
     // Native movement can commit an activity return and retire this actor.
     // Send its command result first; the serve loop then crosses the existing
     // scope barrier before observing any destination-owned state.
@@ -197,8 +141,8 @@ where
             )
             .await);
         }
-        if let Some(kind) = outcome.lost_while_logging_out {
-            return Err(ServeEnd::Transport(TransportEnd::Read(kind)));
+        if outcome.lost_while_logging_out {
+            return Err(ServeEnd::Disconnected);
         }
     }
     emit(
@@ -244,7 +188,12 @@ where
         Dispatch::Reply(status, payload)
             if routing::store::is_committed_claim(command.command_type, *status, payload)
     );
-    if committed_store_claim {
+    let committed_arena_entry = matches!(
+        &dispatch,
+        Dispatch::Reply(CommandStatus::Accepted, payload)
+            if routing::arena_match::is_committed_entry(command, payload)
+    );
+    if committed_store_claim || committed_arena_entry {
         session.inventory_capacity_refresh_at = None;
     }
     match dispatch {
@@ -262,7 +211,7 @@ where
                 text,
             )
             .await
-            .ok_or_else(|| ServeEnd::server("serve_state_unavailable"))?;
+            .ok_or(ServeEnd::Disconnected)?;
         }
         Dispatch::Step(outcome, _) => {
             effects::step(stream, authority, session, outcome).await?;
@@ -278,12 +227,12 @@ where
                 let Some((delta_sequence, frame)) =
                     item_view_delta(session.generation, session.sequence, &delta)
                 else {
-                    return Err(ServeEnd::server("serve_state_unavailable"));
+                    return Err(ServeEnd::Disconnected);
                 };
                 session.sequence = delta_sequence;
                 session.admitted.continuity.server_sequence = session.sequence;
                 if write_frame(stream, &frame).await.is_err() {
-                    return Err(ServeEnd::server("frame_write_refused"));
+                    return Err(ServeEnd::Disconnected);
                 }
             }
         }
@@ -293,12 +242,12 @@ where
             let Some((delta_sequence, frame)) =
                 item_view_delta(session.generation, session.sequence, &delta)
             else {
-                return Err(ServeEnd::server("serve_state_unavailable"));
+                return Err(ServeEnd::Disconnected);
             };
             session.sequence = delta_sequence;
             session.admitted.continuity.server_sequence = session.sequence;
             if write_frame(stream, &frame).await.is_err() {
-                return Err(ServeEnd::server("frame_write_refused"));
+                return Err(ServeEnd::Disconnected);
             }
         }
         Dispatch::Stash(reply) => {
@@ -306,18 +255,18 @@ where
                 .selected_capabilities
                 .contains(oteryn_protocol_oteryn::stash::CAPABILITY_STASH_V1)
             {
-                return Err(ServeEnd::server("serve_state_unavailable"));
+                return Err(ServeEnd::Disconnected);
             }
             let revision = session
                 .stash_revision
                 .checked_add(1)
-                .ok_or_else(|| ServeEnd::server("sequence_exhausted"))?;
+                .ok_or(ServeEnd::Disconnected)?;
             let sequence = session
                 .sequence
                 .checked_add(1)
-                .ok_or_else(|| ServeEnd::server("sequence_exhausted"))?;
+                .ok_or(ServeEnd::Disconnected)?;
             let payload = oteryn_protocol_oteryn::stash::encode_stash_reply(&reply)
-                .map_err(|_| ServeEnd::server("frame_encode_failed"))?;
+                .map_err(|_| ServeEnd::Disconnected)?;
             let frame = oteryn_protocol_oteryn::encode_state_delta(
                 session.generation,
                 sequence,
@@ -327,16 +276,16 @@ where
                 1,
                 &payload,
             )
-            .map_err(|_| ServeEnd::server("serve_state_unavailable"))?;
+            .map_err(|_| ServeEnd::Disconnected)?;
             write_frame(stream, &frame)
                 .await
-                .map_err(|_| ServeEnd::server("frame_write_refused"))?;
+                .map_err(|_| ServeEnd::Disconnected)?;
             session.stash_revision = revision;
             session.sequence = sequence;
             session.admitted.continuity.server_sequence = sequence;
             if reply.outcome == oteryn_protocol_oteryn::stash::StashOutcome::Committed {
                 let Some(view) = session.item_view.as_mut() else {
-                    return Err(ServeEnd::server("serve_state_unavailable"));
+                    return Err(ServeEnd::Disconnected);
                 };
                 if item_use_view_refresh::refresh(
                     stream,
@@ -350,7 +299,7 @@ where
                 .await
                 .is_none()
                 {
-                    return Err(ServeEnd::server("serve_state_unavailable"));
+                    return Err(ServeEnd::Disconnected);
                 }
             }
         }
@@ -360,7 +309,7 @@ where
                 oteryn_protocol_oteryn::container_batch::Reply::Committed(_)
             ) {
                 let Some(view) = session.item_view.as_mut() else {
-                    return Err(ServeEnd::server("serve_state_unavailable"));
+                    return Err(ServeEnd::Disconnected);
                 };
                 if item_use_view_refresh::refresh(
                     stream,
@@ -374,14 +323,14 @@ where
                 .await
                 .is_none()
                 {
-                    return Err(ServeEnd::server("serve_state_unavailable"));
+                    return Err(ServeEnd::Disconnected);
                 }
             }
         }
         Dispatch::Depot(reply) => {
             if reply.outcome == oteryn_protocol_oteryn::depot::DepotOutcome::Moved {
                 let Some(view) = session.item_view.as_mut() else {
-                    return Err(ServeEnd::server("serve_state_unavailable"));
+                    return Err(ServeEnd::Disconnected);
                 };
                 if item_use_view_refresh::refresh(
                     stream,
@@ -395,7 +344,7 @@ where
                 .await
                 .is_none()
                 {
-                    return Err(ServeEnd::server("serve_state_unavailable"));
+                    return Err(ServeEnd::Disconnected);
                 }
             }
         }
@@ -411,7 +360,8 @@ where
                     == u32::from(oteryn_protocol_oteryn::mail::COMMAND_TYPE_MAIL)
                     && payload.as_slice()
                         == [oteryn_protocol_oteryn::mail::MailOutcome::TextWritten as u8])
-                || (committed_store_claim && session.item_view.is_some()) =>
+                || ((committed_store_claim || committed_arena_entry)
+                    && session.item_view.is_some()) =>
         {
             if command.command_type
                 == oteryn_protocol_oteryn::depot_search::COMMAND_TYPE_DEPOT_SEARCH
@@ -419,7 +369,7 @@ where
                 session.inventory_capacity_refresh_at = None;
             }
             let Some(view) = session.item_view.as_mut() else {
-                return Err(ServeEnd::server("serve_state_unavailable"));
+                return Err(ServeEnd::Disconnected);
             };
             if item_use_view_refresh::refresh(
                 stream,
@@ -433,7 +383,7 @@ where
             .await
             .is_none()
             {
-                return Err(ServeEnd::server("serve_state_unavailable"));
+                return Err(ServeEnd::Disconnected);
             }
         }
         Dispatch::Reply(CommandStatus::Accepted, _)
@@ -456,11 +406,11 @@ where
             let next = session
                 .market_revision
                 .checked_add(1)
-                .ok_or_else(|| ServeEnd::server("sequence_exhausted"))?;
+                .ok_or(ServeEnd::Disconnected)?;
             let sequence = session
                 .sequence
                 .checked_add(1)
-                .ok_or_else(|| ServeEnd::server("sequence_exhausted"))?;
+                .ok_or(ServeEnd::Disconnected)?;
             let frame = encode_state_delta(
                 session.generation,
                 sequence,
@@ -470,24 +420,24 @@ where
                 1,
                 &payload,
             )
-            .map_err(|_| ServeEnd::server("serve_state_unavailable"))?;
+            .map_err(|_| ServeEnd::Disconnected)?;
             session.market_revision = next;
             session.sequence = sequence;
             session.admitted.continuity.server_sequence = sequence;
             write_frame(stream, &frame)
                 .await
-                .map_err(|_| ServeEnd::server("frame_write_refused"))?;
+                .map_err(|_| ServeEnd::Disconnected)?;
         }
         Dispatch::QuestLog(domain) => {
             let Some((delta_sequence, frame)) =
                 quest_log_delta(session.generation, session.sequence, &domain)
             else {
-                return Err(ServeEnd::server("serve_state_unavailable"));
+                return Err(ServeEnd::Disconnected);
             };
             session.sequence = delta_sequence;
             session.admitted.continuity.server_sequence = session.sequence;
             if write_frame(stream, &frame).await.is_err() {
-                return Err(ServeEnd::server("frame_write_refused"));
+                return Err(ServeEnd::Disconnected);
             }
         }
         // CHAT-WIRE-1: the lines reach the hearers' domain 12 on their own ticks. CHAT-2B: an
@@ -504,13 +454,13 @@ where
                     DELTA_TYPE_CHAT_ROOMS_V1,
                     &encode_chat_rooms(rooms),
                 ) else {
-                    return Err(ServeEnd::server("frame_encode_failed"));
+                    return Err(ServeEnd::Disconnected);
                 };
                 session.sequence = delta_sequence;
                 session.admitted.continuity.server_sequence = session.sequence;
                 session.admitted.continuity.chat_revision = chat_revision;
                 if write_frame(stream, &frame).await.is_err() {
-                    return Err(ServeEnd::server("frame_write_refused"));
+                    return Err(ServeEnd::Disconnected);
                 }
             }
             refresh::channel_list(stream, authority, session).await?;
@@ -537,13 +487,13 @@ where
                 session.sequence,
                 state,
             ) else {
-                return Err(ServeEnd::server("serve_state_unavailable"));
+                return Err(ServeEnd::Disconnected);
             };
             if let Some((delta_sequence, frame)) = change {
                 session.sequence = delta_sequence;
                 session.admitted.continuity.server_sequence = session.sequence;
                 if write_frame(stream, &frame).await.is_err() {
-                    return Err(ServeEnd::server("frame_write_refused"));
+                    return Err(ServeEnd::Disconnected);
                 }
             }
         }
@@ -561,7 +511,7 @@ where
                 .await
                 .is_none()
             {
-                return Err(ServeEnd::server("serve_state_unavailable"));
+                return Err(ServeEnd::Disconnected);
             }
         }
         Dispatch::UseItem(_, None)
@@ -578,7 +528,6 @@ where
         | Dispatch::Training(_)
         | Dispatch::Logout(LogoutResult::Accepted | LogoutResult::Busy)
         | Dispatch::House(_)
-        | Dispatch::Unavailable
         | Dispatch::Unregistered => {}
     }
     refresh::sounds(stream, authority, session).await?;
@@ -588,27 +537,6 @@ where
     if training_logged_out {
         return Err(ServeEnd::LoggedOut);
     }
-    if npc_relocation.is_some() {
-        Box::pin(emit_command_relocation(
-            stream,
-            authority,
-            session,
-            npc_relocation,
-        ))
-        .await?;
-    }
-    if observe_achievements {
-        achievement_notices::refresh(stream, authority, session).await?;
-    }
-    Ok(())
-}
-
-async fn emit_command_relocation<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
-    stream: &mut S,
-    authority: &A,
-    session: &mut ServeState,
-    npc_relocation: Option<WorldSpatialObservation>,
-) -> Result<(), ServeEnd> {
     if newhaven_travel_transport::emit_relocation(
         stream,
         authority,
@@ -627,7 +555,10 @@ async fn emit_command_relocation<S: AsyncWrite + Unpin, A: FreshAdmissionAuthori
     .await
     .is_none()
     {
-        return Err(ServeEnd::server("serve_state_unavailable"));
+        return Err(ServeEnd::Disconnected);
+    }
+    if observe_achievements {
+        achievement_notices::refresh(stream, authority, session).await?;
     }
     Ok(())
 }

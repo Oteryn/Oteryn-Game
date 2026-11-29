@@ -309,18 +309,6 @@ impl DurabilityRoot {
 }
 
 impl DurabilityRoot {
-    pub async fn world_cake_receipt_exists(
-        &self,
-        command: CommandRef,
-        deadline: tokio::time::Instant,
-    ) -> Result<bool, DurabilityError> {
-        self.retained_receipt_exists(
-            "SELECT EXISTS(SELECT 1 FROM game_cake_bite_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric)",
-            command,
-            deadline,
-        ).await
-    }
-
     /// Probe immutable command history before the current map can hide the eaten
     /// placement. Current session/node authority is re-proved; no old actor is restored.
     #[allow(clippy::too_many_arguments)]
@@ -332,7 +320,7 @@ impl DurabilityRoot {
         command: CommandRef,
         intent: Vec<u8>,
         content: [u8; 32],
-        deadline: tokio::time::Instant,
+        candidate: bool,
     ) -> Result<Option<UseDisposition>, DurabilityError> {
         if command.game_session_id() != fence.game_session_id {
             return Ok(Some(UseDisposition::StaleState));
@@ -341,9 +329,14 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass_by(deadline)?.run(move|holder,deadline|Box::pin(async move{
+        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&record).await?;
+            if !candidate {
+                let historical:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_cake_bite_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric)")
+                    .bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).fetch_one(&mut *tx).await?;
+                if !historical{commit_semantic_read(tx,deadline).await?;return Ok(None)}
+            }
             if assert_current_equipment_in_transaction(&mut tx,&record,&node,&fence,Some(command),content).await.is_err(){return Ok(Some(UseDisposition::StaleState))}
             sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:cake-command:'||encode($1,'hex')||':'||$2,0))")
                 .bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).execute(&mut *tx).await?;
@@ -403,6 +396,19 @@ impl DurabilityRoot {
                 .bind(world.as_bytes().as_slice()).bind(year).bind(fence.character_id.as_bytes().as_slice())
                 .bind(actor.as_slice()).bind(movement_revision.to_string()).bind(epoch.to_string())
                 .bind(position).bind(i32::from(source)).fetch_one(&mut *tx).await?;
+            // Crystal movements_cake_base_isle.lua:15-23 grants on stage-three
+            // Cake Base entry, even when the Brutus errand is armed or complete.
+            if matches!(source, 12090..=12095) && matches!(outcome.as_str(), "armed" | "complete") {
+                let event = [actor.as_slice(), &movement_revision.to_be_bytes(), &epoch.to_be_bytes()].concat();
+                super::account_achievement::grant_missing(
+                    &mut tx,
+                    fence.character_id,
+                    &["oteryn:achievement/i_did_my_part"],
+                    "oteryn:cake-isle",
+                    &event,
+                )
+                .await?;
+            }
             commit_semantic_transaction(tx, deadline).await?;
             Ok(outcome)
         })).await

@@ -6,7 +6,7 @@ use oteryn_protocol_oteryn::chat::{COMMAND_TYPE_CHAT_INTENT, ChatDisposition};
 
 pub(super) struct CommandOutcome {
     pub(super) second_logout: bool,
-    pub(super) lost_while_logging_out: Option<std::io::ErrorKind>,
+    pub(super) lost_while_logging_out: bool,
     pub(super) npc_relocation: Option<WorldSpatialObservation>,
     pub(super) training_logged_out: bool,
 }
@@ -96,7 +96,7 @@ where
             session.sequence += 1; // begin checked the successor before encoding the replay.
             session.admitted.continuity.server_sequence = session.sequence;
             if write_frame(stream, &frame).await.is_err() {
-                return Err(ServeEnd::server("serve_state_unavailable"));
+                return Err(ServeEnd::Disconnected);
             }
             return Ok(());
         }
@@ -116,6 +116,11 @@ where
             RejectionStage::Throttled.log(command.command_id);
         }
         let mut dispatch = integrity::refusal(session, command.command_type);
+        session.sequence = session
+            .sequence
+            .checked_add(1)
+            .ok_or(ServeEnd::Disconnected)?;
+        session.admitted.continuity.server_sequence = session.sequence;
         let result = result::encode(session, command, &mut dispatch)?;
         return outbound::finish(
             stream,
@@ -123,10 +128,10 @@ where
             session,
             command,
             dispatch,
-            result,
+            (Vec::new(), result),
             CommandOutcome {
                 second_logout: false,
-                lost_while_logging_out: None,
+                lost_while_logging_out: false,
                 npc_relocation: None,
                 training_logged_out: false,
             },
@@ -145,10 +150,8 @@ where
     let mut input_permit = authority
         .enter_input(session.admitted.game_session_id)
         .await;
-    let guard_deferred = input_permit.is_some()
-        && guards(authority, &mut session.admitted, command)
-            .await?
-            .is_some();
+    let guard_deferred =
+        input_permit.is_some() && !guards(authority, &mut session.admitted, command).await?;
     if guard_deferred && !session.reconcile_original_bank {
         drop(input_permit.take());
     }
@@ -173,7 +176,7 @@ where
     // LOGOUT-RL-01: a second logout read before the first one's result.
     let second_logout = false;
     // A read that failed while a logout ran: the peer is gone once the result is written.
-    let lost_while_logging_out = None;
+    let lost_while_logging_out = false;
     // CAP-NEG-1: a command type owned by a capability the session did not select is refused
     // like an unregistered one, before any decode or authority call.
     // OPS-SAVE-2: the permit is held while the command runs, not while its result is
@@ -192,7 +195,7 @@ where
     if input_permit.is_none() && session.reconcile_original_bank {
         // No current input grant: do not run money work, and do not falsely terminate an
         // accepted original command whose retained Bank status has not been classified.
-        return Err(ServeEnd::server("command_outcome_unavailable"));
+        return Err(ServeEnd::Disconnected);
     }
     let retained_bank = if input_permit.is_some() && session.reconcile_original_bank {
         let outcome = authority
@@ -206,7 +209,11 @@ where
             )
             .await;
         if outcome.as_ref().is_some_and(|outcome| outcome.unknown) {
-            return Err(ServeEnd::server("command_outcome_unavailable"));
+            operator_event(&format!(
+                "event=command_unavailable stage=retained_npc_receipt_unknown command_type={} command_id={}",
+                command.command_type, command.command_id,
+            ));
+            return Err(ServeEnd::Disconnected);
         }
         session.reconcile_original_bank = false;
         outcome
@@ -235,7 +242,7 @@ where
             .training_activity(session.admitted, command.command_type)
             .await
     {
-        return Err(ServeEnd::server("command_outcome_unavailable"));
+        return Err(ServeEnd::Disconnected);
     }
     let mut outcome = CommandOutcome {
         second_logout,
@@ -306,7 +313,7 @@ where
                 session
                     .commands
                     .buffer_step(command)
-                    .ok_or_else(|| ServeEnd::server("command_continuity_invalid"))?;
+                    .ok_or(ServeEnd::Disconnected)?;
                 // Pacing throttled this input; the buffered original is charged only once.
                 session
                     .integrity
@@ -358,7 +365,7 @@ where
         match walked {
             autowalk::WalkOutcome::Arrived if input_permit.is_some() => {
                 // The walk already published its steps. Only relocation by the retried USE
-                // needs a spatial update before its result.
+                // needs another spatial update after its result.
                 if before_use.is_some() {
                     before_use = authority.observe(session.actor).await;
                 }
@@ -395,29 +402,76 @@ where
             .quest_callback_unresolved(session.admitted.game_session_id)
             .await
     {
-        dispatch = route::command_unavailable(command, "use_item_callback_unavailable");
+        return Err(ServeEnd::Disconnected);
     }
     dispatch = bank_inventory(authority, session, dispatch).await?;
     drop(input_permit);
-    dispatch = match dispatch {
-        Dispatch::Appearance(None) => {
-            route::command_unavailable(command, "appearance_outcome_unavailable")
+    if matches!(dispatch, Dispatch::Appearance(None) | Dispatch::House(None)) {
+        return Err(ServeEnd::Disconnected);
+    }
+    if matches!(dispatch, Dispatch::Vip(None)) {
+        return Err(ServeEnd::Disconnected);
+    }
+    let cast_revision = match &dispatch {
+        Dispatch::Spell(cast) | Dispatch::ParameterSpell(cast, _) => {
+            cast.vitals.map(|(revision, _)| revision)
         }
-        Dispatch::House(None) => route::command_unavailable(command, "house_outcome_unavailable"),
-        Dispatch::Vip(None) => route::command_unavailable(command, "vip_outcome_unavailable"),
-        other => other,
+        _ => None,
     };
+    let cooldown_frames = cooldowns::frames(
+        authority,
+        session.cooldowns.as_ref(),
+        &mut session.admitted.continuity,
+        cast_revision,
+    )?;
+    session.sequence = session.admitted.continuity.server_sequence;
+    let Some(result_sequence) = session.sequence.checked_add(1) else {
+        return Err(ServeEnd::Disconnected);
+    };
+    session.sequence = result_sequence;
+    session.admitted.continuity.server_sequence = session.sequence;
     outcome.training_logged_out =
         matches!(&dispatch, Dispatch::Training(result) if result.disposition == 3);
-    // The refusal is a command receipt only. It must never emit owner effects.
-    let result = if guard_deferred && matches!(dispatch, Dispatch::Unregistered) {
-        let mut refusal = guard_refusal(session.selected_capabilities, command)?;
+    // Encode a typed refusal without running STEP or CHAT post-dispatch effects.
+    let result = if guard_deferred
+        && matches!(dispatch, Dispatch::Unregistered)
+        && session
+            .selected_capabilities
+            .command_selected(command.command_type)
+    {
+        let mut refusal = match command.command_type {
+            COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => Dispatch::Step(StepOutcome::rejected(), 0),
+            COMMAND_TYPE_CHAT_INTENT => Dispatch::Chat(
+                ChatIntentResult {
+                    disposition: ChatDisposition::Rejected,
+                    wait_seconds: 0,
+                },
+                None,
+            ),
+            oteryn_protocol_oteryn::pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT => {
+                Dispatch::Attack(oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected)
+            }
+            oteryn_protocol_oteryn::daily_boost::COMMAND_TYPE_DAILY_BOOST_QUERY
+            | oteryn_protocol_oteryn::party_skull::COMMAND_TYPE_PARTY_SKULL_QUERY => {
+                Dispatch::Reply(
+                    crate::foundation::CommandStatus::Rejected,
+                    oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
+                )
+            }
+            _ => Dispatch::Unregistered,
+        };
         result::encode(session, command, &mut refusal)?
     } else {
         result::encode(session, command, &mut dispatch)?
     };
     outbound::finish(
-        stream, authority, session, command, dispatch, result, outcome,
+        stream,
+        authority,
+        session,
+        command,
+        dispatch,
+        (cooldown_frames, result),
+        outcome,
     )
     .await?;
     if no_path {
@@ -429,109 +483,9 @@ where
             &TutorialNotice::StatusText("There is no way.".into()),
         )
         .await
-        .ok_or_else(|| ServeEnd::server("command_outcome_unavailable"))?;
+        .ok_or(ServeEnd::Disconnected)?;
     }
     Ok(())
-}
-
-pub(super) fn guard_refusal(
-    selected: SelectedCapabilities,
-    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
-) -> Result<Dispatch, ServeEnd> {
-    use oteryn_protocol_oteryn::{
-        COMMAND_BUSY_REFUSAL,
-        account_achievements::COMMAND_TYPE_ACCOUNT_ACHIEVEMENTS_QUERY,
-        actor_spell::{
-            COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT, SpellCastDisposition,
-            encode_spell_cast_result,
-        },
-        actor_spell_v2::{
-            COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_PARAMETERS_V2, ParameterSpellCastResult,
-            encode_parameter_spell_cast_result,
-        },
-        appearance::{COMMAND_TYPE_APPEARANCE_CHANGE, ChangeResult},
-        attack::{
-            AttackIntentDisposition, COMMAND_TYPE_ATTACK_TARGET_INTENT,
-            COMMAND_TYPE_FIGHT_MODES_INTENT, encode_attack_intent_result,
-        },
-        capability_tables::GATED,
-        chat::encode_chat_intent_result,
-        item_view::{COMMAND_TYPE_ITEM_MOVE_INTENT, ItemMoveOutcome},
-        logout::{COMMAND_TYPE_LOGOUT_INTENT, LogoutResult, decode_logout_intent},
-        pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
-        world_object::COMMAND_TYPE_USE_INTENT,
-    };
-    let command_type = command.command_type;
-    if !selected.command_selected(command_type) {
-        return Ok(Dispatch::Unregistered);
-    }
-    let rejected = crate::foundation::CommandStatus::Rejected;
-    Ok(match command_type {
-        COMMAND_TYPE_LOGOUT_INTENT => {
-            if decode_logout_intent(command.payload).is_ok() {
-                Dispatch::Logout(LogoutResult::Busy)
-            } else {
-                Dispatch::Unregistered
-            }
-        }
-        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => Dispatch::Step(StepOutcome::rejected(), 0),
-        COMMAND_TYPE_USE_INTENT => Dispatch::Use(UseOutcome::rejected()),
-        COMMAND_TYPE_ITEM_MOVE_INTENT => {
-            Dispatch::ItemMove(ItemMoveOutcome::Rejected, Vec::new(), None)
-        }
-        COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT => Dispatch::Reply(
-            rejected,
-            encode_spell_cast_result(SpellCastDisposition::Rejected),
-        ),
-        COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_PARAMETERS_V2 => Dispatch::Reply(
-            rejected,
-            encode_parameter_spell_cast_result(&ParameterSpellCastResult {
-                disposition: SpellCastDisposition::Rejected,
-                feedback: None,
-                editor: None,
-            })
-            .map_err(|_| ServeEnd::server("serve_state_unavailable"))?,
-        ),
-        COMMAND_TYPE_CHAT_INTENT => Dispatch::Reply(
-            rejected,
-            encode_chat_intent_result(&ChatIntentResult {
-                disposition: ChatDisposition::Rejected,
-                wait_seconds: 0,
-            })
-            .map_err(|_| ServeEnd::server("serve_state_unavailable"))?,
-        ),
-        COMMAND_TYPE_ATTACK_TARGET_INTENT
-        | COMMAND_TYPE_FIGHT_MODES_INTENT
-        | COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT => Dispatch::Reply(
-            rejected,
-            encode_attack_intent_result(AttackIntentDisposition::Rejected),
-        ),
-        COMMAND_TYPE_APPEARANCE_CHANGE => {
-            let (status, payload) = appearance_change::result(ChangeResult::Rejected)
-                .ok_or_else(|| ServeEnd::server("serve_state_unavailable"))?;
-            Dispatch::Reply(status, payload)
-        }
-        oteryn_protocol_oteryn::forge_preview::COMMAND_TYPE_FORGE_PREVIEW => {
-            let Some(request) =
-                oteryn_protocol_oteryn::forge_preview::Request::decode(command.payload)
-            else {
-                return Ok(Dispatch::Unregistered);
-            };
-            let payload = crate::gameplay_transport::forge_preview::refused_reply(request.nonce)
-                .ok_or_else(|| ServeEnd::server("serve_state_unavailable"))?;
-            Dispatch::Reply(rejected, payload)
-        }
-        COMMAND_TYPE_ACCOUNT_ACHIEVEMENTS_QUERY => {
-            Dispatch::Reply(rejected, COMMAND_BUSY_REFUSAL.to_vec())
-        }
-        _ if GATED
-            .iter()
-            .any(|(_, commands, _)| commands.contains(&command_type)) =>
-        {
-            Dispatch::Reply(rejected, COMMAND_BUSY_REFUSAL.to_vec())
-        }
-        _ => Dispatch::Unregistered,
-    })
 }
 
 async fn bank_inventory<A>(
@@ -557,10 +511,10 @@ where
                     )
                     .await
                     else {
-                        return Err(ServeEnd::server("command_outcome_unavailable"));
+                        return Err(ServeEnd::Disconnected);
                     };
                     let Ok(delta) = view.inventory_committed(inventory) else {
-                        return Err(ServeEnd::server("command_outcome_unavailable"));
+                        return Err(ServeEnd::Disconnected);
                     };
                     session.admitted.continuity.item_view = view.continuity();
                     deltas.extend(delta);
@@ -573,51 +527,11 @@ where
 }
 
 /// Keep holder contention distinct from lost authority in both command loops.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum InputGuard {
-    House,
-    Activity,
-}
-
-impl InputGuard {
-    fn name(self) -> &'static str {
-        match self {
-            Self::House => "house_transfer_input",
-            Self::Activity => "activity_transfer_input",
-        }
-    }
-}
-
 pub(super) async fn guards<A: FreshAdmissionAuthority>(
     authority: &A,
     admitted: &mut AdmittedSession,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
-) -> Result<Option<InputGuard>, ServeEnd> {
-    let generation = admitted.continuity.connection_generation;
-    let logout = command.command_type == COMMAND_TYPE_LOGOUT_INTENT
-        && admitted
-            .continuity
-            .selected_capabilities
-            .command_selected(command.command_type)
-        && decode_logout_intent(command.payload).is_ok();
-    let guards = input_guards(authority, admitted, command);
-    if logout {
-        crate::gameplay_transport::logout::with_logout_command(
-            generation,
-            command.command_id,
-            guards,
-        )
-        .await
-    } else {
-        guards.await
-    }
-}
-
-async fn input_guards<A: FreshAdmissionAuthority>(
-    authority: &A,
-    admitted: &mut AdmittedSession,
-    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
-) -> Result<Option<InputGuard>, ServeEnd> {
+) -> Result<bool, ServeEnd> {
     let house_input = match admitted.continuity.house_input_pending {
         Some(false) => Ok(()),
         pending => {
@@ -629,34 +543,30 @@ async fn input_guards<A: FreshAdmissionAuthority>(
         }
     };
     let failure = match house_input {
-        Err(error) => Some((InputGuard::House, error)),
+        Err(error) => Some(("house_transfer_input", error)),
         Ok(()) => authority
-            .activity_transfer_input(*admitted, command.command_id)
+            .activity_transfer_input(*admitted)
             .await
             .err()
-            .map(|error| (InputGuard::Activity, error)),
+            .map(|error| ("activity_transfer_input", error)),
     };
     let Some((guard, error)) = failure else {
-        return Ok(None);
+        return Ok(true);
     };
     let kind = match error {
         crate::durability::DurabilityError::RootUnavailable => "holder_busy",
         crate::durability::DurabilityError::RootPassDeadlineExceeded => "deadline",
         _ => {
             operator_event(&format!(
-                "event=command_guard_failed guard={} command_type={} command_id={}",
-                guard.name(),
-                command.command_type,
-                command.command_id,
+                "event=command_guard_failed guard={guard} command_type={} command_id={}",
+                command.command_type, command.command_id,
             ));
-            return Err(ServeEnd::server("command_outcome_unavailable"));
+            return Err(ServeEnd::Disconnected);
         }
     };
     operator_event(&format!(
-        "event=command_guard_deferred guard={} kind={kind} command_type={} command_id={}",
-        guard.name(),
-        command.command_type,
-        command.command_id,
+        "event=command_guard_deferred guard={guard} kind={kind} command_type={} command_id={}",
+        command.command_type, command.command_id,
     ));
-    Ok(Some(guard))
+    Ok(false)
 }

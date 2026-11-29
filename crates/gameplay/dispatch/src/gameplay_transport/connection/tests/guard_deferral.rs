@@ -169,6 +169,16 @@ fn guard_case(
                         1,
                         &oteryn_protocol_oteryn::ClientCommandValue { command_id: 1, command_type, payload: &payload },
                     )?
+                } else if command_type == oteryn_protocol_oteryn::pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT {
+                    use oteryn_protocol_oteryn::pvp_expert::{ExpertFightModes, ExpertMode, encode_expert_fight_modes};
+                    let payload = encode_expert_fight_modes(&ExpertFightModes {
+                        modes: FightModes::DEFAULT,
+                        expert: ExpertMode::Dove,
+                    });
+                    oteryn_protocol_oteryn::encode_client_command(
+                        1,
+                        &oteryn_protocol_oteryn::ClientCommandValue { command_id: 1, command_type, payload: &payload },
+                    )?
                 } else if command_type == COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT {
                     let payload = encode_spell_cast_intent(&SpellCastIntent {
                         spell: std::num::NonZeroU32::MIN,
@@ -294,6 +304,13 @@ fn guard_case(
                                         disposition: ChatDisposition::Rejected,
                                         wait_seconds: 0,
                                     })
+                                );
+                            }
+                            oteryn_protocol_oteryn::pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT => {
+                                assert_eq!(results[0].payload, &[0x08, 0x06]);
+                                assert_eq!(
+                                    oteryn_protocol_oteryn::attack::decode_attack_intent_result(results[0].payload),
+                                    Ok(oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected)
                                 );
                             }
                             oteryn_protocol_oteryn::pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT => {
