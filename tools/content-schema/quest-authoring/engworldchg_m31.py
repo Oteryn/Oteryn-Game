@@ -150,7 +150,7 @@ def expected(root=ROOT):
                    "requires_premium": recipe["requirements"]["premium"],
                    "minimum_level": recipe["requirements"]["min_level"],
                    "journal": {"name": definition["display_name"], "objectives": [s["objective"] for s in stages]},
-                   "runtime_enabled": key in {"fire_from_the_earth", "fury_gates", "grimvale", "hive_born", "hive_outpost", "kingsday", "insectoid_invasion"},
+                   "runtime_enabled": key in {"fire_from_the_earth", "fury_gates", "grimvale", "hive_born", "hive_outpost", "kingsday", "insectoid_invasion", "lumberjack"},
                    "phase_track": track(key), "tracks": [], "world_callbacks": [],
                    "npc_callbacks": [], "counters": [], "stage_bindings": {},
                    "completion": {"callbacks": [], "counter_track": None, "counter_target": None},
@@ -231,9 +231,13 @@ def expected(root=ROOT):
     p = programs["lumberjack"]
     p["achievement"] = "oteryn:achievement/whistle_blower"
     world(p, "clearing", position(32418, 31701, 7), 4518, (-1, 0), 1, ["s1"], trigger="step_in")
-    npc(p, "chip", "chip", "work", (1, 1), 2, ["s2"])
-    npc(p, "report", "queen_eloise", "lumberjack", (2, 2), 4, ["s3", "s4"],
-        achievement=p["achievement"], completes=True)
+    chip = npc(p, "chip", "chip", "work", (-1, 1), 2, ["s2"])
+    chip["keywords"].extend(["job", "wood", "logging"])
+    chip["reply"] = ["Shh... I don't really have a job. I need the wood I chop here, though."]
+    report = npc(p, "report", "queen_eloise", "lumberjack", (2, 2), 4, ["s3", "s4"],
+                 achievement=p["achievement"], completes=True)
+    report["keywords"].append("chip")
+    report["reply"] = ["Thank you for reporting the logging in the Fields of Glory."]
 
     p = programs["fire_from_the_earth"]
     p["achievement"] = "oteryn:achievement/fire_from_the_earth"

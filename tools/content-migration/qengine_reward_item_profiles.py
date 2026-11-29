@@ -150,6 +150,8 @@ IDS |= {7253}
 IDS |= {22008}
 # M01c Fanfare: copper key is numbered by the existing key MINT owner.
 IDS |= {2973}
+# Ghostsilver Lantern checks for this carried old silver key.
+IDS |= {23733}
 # Hunter Outfits: the four source music sheets are dropped by cultists and used
 # from carried custody to learn their respective verses.
 IDS |= {6087, 6088, 6089, 6090}

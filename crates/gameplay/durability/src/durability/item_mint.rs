@@ -80,8 +80,10 @@ pub const CORPSE_MATERIALIZATION_PURPOSE_KEY: &str = "CORPSE_MATERIALIZATION";
 /// advisory lock -- never re-decided here.
 pub(super) const COMBAT01_CORPSES_PER_SCOPE_MAX: i64 = 64;
 // Terminal Koshei remains stop taking corpse slots at the committed transform.
-// This independent ceiling bounds the retirement backlog during worker outages.
-pub(super) const KOSHEI_REMAINS_HEADROOM: i64 = 64;
+// Reserve space for every Koshei corpse the former combined cap allowed. Count
+// its whole chain at mint so a later permanent transform needs no new slot.
+pub(super) const KOSHEI_REMAINS_HEADROOM: i64 = 128;
+const KOSHEI_CORPSE_KEY: &str = "oteryn:item.tibia.i7535";
 
 /// Equality on the full tagged cause tuple, parameters `$1..$10`; never a hash.
 macro_rules! cause_key {
@@ -1422,10 +1424,11 @@ impl DurabilityRoot {
                     // D3 §4.2: the per-scope corpse-cap advisory lock, taken
                     // before fence_is_live and before this MINT's own insert
                     // -- never a freeze-time-only count.
-                    let (live_corpses, all_corpses) =
+                    let (live_corpses, koshei_corpses) =
                         corpse_cap_recount(&mut tx, &frozen.request.cause.death).await?;
                     if live_corpses >= COMBAT01_CORPSES_PER_SCOPE_MAX
-                        || all_corpses >= COMBAT01_CORPSES_PER_SCOPE_MAX + KOSHEI_REMAINS_HEADROOM
+                        || (frozen.request.cause.loot_table.production_key == KOSHEI_CORPSE_KEY
+                            && koshei_corpses >= KOSHEI_REMAINS_HEADROOM)
                     {
                         return Ok(Err(ItemMintError::CapacityExceeded));
                     }
@@ -2275,8 +2278,9 @@ async fn corpse_cap_recount(
     .execute(&mut **tx)
     .await?;
     let counts = sqlx::query_as(
-        "SELECT count(*) FILTER (WHERE NOT (r.loot_table_production_key='oteryn:item.tibia.i7535'
-           AND i.definition_production_key='oteryn:item.tibia.i7540')), count(*) FROM game_item_ground_locations g \
+        "SELECT count(*) FILTER (WHERE NOT (r.loot_table_production_key=$5
+           AND i.definition_production_key='oteryn:item.tibia.i7540')),
+           count(*) FILTER (WHERE r.loot_table_production_key=$5) FROM game_item_ground_locations g \
            JOIN game_item_mint_receipts r ON r.item_instance_id = g.item_instance_id \
            JOIN game_item_instances i ON i.item_instance_id = g.item_instance_id \
           WHERE g.world_id = encode($1,'hex')::uuid AND g.channel_id IS NOT DISTINCT FROM encode($2,'hex')::uuid \
@@ -2287,6 +2291,7 @@ async fn corpse_cap_recount(
     .bind(death.channel_bytes())
     .bind(CORPSE_MATERIALIZATION_PURPOSE_KEY)
     .bind(death.instance_bytes())
+    .bind(KOSHEI_CORPSE_KEY)
     .fetch_one(&mut **tx)
     .await?;
     Ok(counts)

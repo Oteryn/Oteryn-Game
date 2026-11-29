@@ -218,12 +218,19 @@ pub(super) fn scenario(case: Case) -> TestResult {
             match case {
                 Case::CarriedLanternClue { has_key } => {
                     assert!(native.item_policy_for_source_id(23733).is_some_and(|policy| policy.record().admission.materializable));
-                    let expected = if has_key { "have the key" } else { "need its key" };
-                    assert!(lines.iter().any(|line| matches!(
-                        line,
-                        oteryn_protocol_oteryn::chat::ChatLine::Private { text, .. }
-                        if text.contains("hidden door") && text.contains(expected)
-                    )), "{lines:?}");
+                    let clue = if has_key {
+                        "The lantern reveals a hidden door. You have the key to open it."
+                    } else {
+                        "The lantern reveals a hidden door. You need its key to open it."
+                    };
+                    assert!(
+                        lines.iter().any(|line| matches!(
+                            line,
+                            oteryn_protocol_oteryn::chat::ChatLine::Private { text, .. }
+                            if text == clue
+                        )),
+                        "{lines:?}"
+                    );
                 }
                 _ => {
                     let clock = crate::world_clock::WorldClockSource::new(
