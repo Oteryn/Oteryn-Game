@@ -247,6 +247,7 @@ pub(in crate::qualification) struct AllowedDelta<'a> {
 pub(in crate::qualification) struct CapacityChange {
     after_sequence: u64,
     weight_delta: i64,
+    capacity_delta: i64,
     command_id: Option<u64>,
 }
 
@@ -272,8 +273,22 @@ impl CapacityChange {
         Ok(Self {
             after_sequence: envelope.server_sequence(),
             weight_delta,
+            capacity_delta: 0,
             command_id: Some(command_id),
         })
+    }
+
+    /// A level transition already observed in the actor vitals stream.
+    pub(in crate::qualification) fn from_level_change(
+        after_sequence: u64,
+        capacity_delta: i64,
+    ) -> Self {
+        Self {
+            after_sequence,
+            weight_delta: 0,
+            capacity_delta,
+            command_id: None,
+        }
     }
 
     pub(in crate::qualification) fn from_fixture(
@@ -290,6 +305,7 @@ impl CapacityChange {
         Ok(Self {
             after_sequence,
             weight_delta,
+            capacity_delta: 0,
             command_id: None,
         })
     }
@@ -347,6 +363,20 @@ impl CapacityAssertions {
         let Some(DeltaSidecar::InventoryCapacity(current)) = sidecar else {
             return Ok(());
         };
+        self.observe_capacity(current, sequence, expected_change)
+    }
+
+    pub(in crate::qualification) fn require_publication(&self) -> TestResult {
+        self.last.ok_or("missing admission capacity publication")?;
+        Ok(())
+    }
+
+    pub(in crate::qualification) fn observe_capacity(
+        &mut self,
+        current: InventoryCapacity,
+        sequence: u64,
+        expected_change: &mut Option<CapacityChange>,
+    ) -> TestResult {
         match self.last {
             None => {
                 if current != self.committed_at_admission || sequence != self.initial_sequence {
@@ -374,9 +404,11 @@ impl CapacityAssertions {
                     .carried
                     .checked_add_signed(change.weight_delta)
                     .ok_or("capacity weight delta overflow")?;
-                let expected =
-                    InventoryCapacity::from_carried(u64::from(previous.capacity), carried)
-                        .ok_or("capacity expected value out of range")?;
+                let capacity = u64::from(previous.capacity)
+                    .checked_add_signed(change.capacity_delta)
+                    .ok_or("capacity level delta overflow")?;
+                let expected = InventoryCapacity::from_carried(capacity, carried)
+                    .ok_or("capacity expected value out of range")?;
                 if current != expected {
                     return Err(format!("capacity command={:?} after_sequence={} expected {expected:?}, got {current:?}", change.command_id, change.after_sequence).into());
                 }
@@ -531,10 +563,16 @@ mod tests;
 /// Correlation for one asserted hit in a live capture. EntityRef includes the incarnation.
 #[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::qualification) struct DamageKey {
-    pub target: EntityRef,
-    pub command_id: u64,
-    pub server_sequence: u64,
+pub(in crate::qualification) enum DamageKey {
+    Command {
+        target: EntityRef,
+        command_id: u64,
+        server_sequence: u64,
+    },
+    Native {
+        attacker: EntityRef,
+        ordinal: usize,
+    },
 }
 
 /// Exact integer HP values as reported by the authoritative source.
@@ -561,8 +599,16 @@ pub(in crate::qualification) fn server_damage_oracle(
     asserted: DamageValue,
     evidence: &[ServerDamageEvidence],
 ) -> TestResult<()> {
-    if key.command_id == 0 || key.server_sequence == 0 {
-        return Err("damage evidence requires a nonzero command ID and sequence".into());
+    if matches!(
+        key,
+        DamageKey::Command { command_id: 0, .. }
+            | DamageKey::Command {
+                server_sequence: 0,
+                ..
+            }
+            | DamageKey::Native { ordinal: 0, .. }
+    ) {
+        return Err("damage evidence requires a nonzero correlation".into());
     }
     let mut matching = evidence.iter().filter(|record| record.key == key);
     let record = matching

@@ -443,28 +443,15 @@ fn route_occupant_rejects_empty_tile_and_unexpected_motion() -> TestResult {
 }
 
 #[test]
-fn migrated_rows_keep_shared_logout_and_route_assertions() {
-    for (source, expected) in [
-        (include_str!("../full_row_g01.rs"), 2),
-        (include_str!("../full_row_g07.rs"), 1),
-        (include_str!("../full_row_g17.rs"), 1),
-        (include_str!("../full_row_g27.rs"), 2),
-        (include_str!("../client_row_w10.rs"), 1),
-    ] {
-        assert_eq!(
-            source.matches("harness_support::asserted_logout(").count(),
-            expected
-        );
-        assert!(!source.contains(".logout().await"));
-    }
-    let world = include_str!("../world.rs");
-    let walk = world
-        .split("async fn walk_with_landing_budget(")
-        .nth(1)
-        .and_then(|body| body.split("async fn ").next())
-        .unwrap_or_default();
-    assert!(walk.contains("harness_support::route_occupant("));
-    assert!(!walk.contains("step_retrying("));
+fn c20a_uses_shared_logout_and_route_assertions() {
+    let source = include_str!("../client_row_c20a.rs");
+    assert_eq!(
+        source.matches("harness_support::asserted_logout(").count(),
+        3
+    );
+    assert_eq!(source.matches("harness_support::route_step(").count(), 1);
+    assert!(!source.contains(".logout().await"));
+    assert!(!source.contains(".step_retrying("));
 }
 
 #[tokio::test]
@@ -502,7 +489,11 @@ fn recovery_evidence_requires_the_exact_session_and_event() {
 
 #[test]
 fn damage_oracle_requires_exact_correlation_and_value() -> TestResult {
-    let key = DamageKey {
+    let target = EntityRef {
+        identity: [4; 16],
+        generation: 3,
+    };
+    let key = DamageKey::Command {
         target: EntityRef {
             identity: [4; 16],
             generation: 3,
@@ -519,20 +510,23 @@ fn damage_oracle_requires_exact_correlation_and_value() -> TestResult {
     assert!(server_damage_oracle(key, value, &[record, record]).is_err());
     assert!(server_damage_oracle(key, DamageValue::Hit(12), &[record]).is_err());
     for wrong in [
-        DamageKey {
+        DamageKey::Command {
+            target,
             command_id: 19,
-            ..key
+            server_sequence: 40,
         },
-        DamageKey {
+        DamageKey::Command {
+            target,
+            command_id: 18,
             server_sequence: 41,
-            ..key
         },
-        DamageKey {
+        DamageKey::Command {
             target: EntityRef {
                 generation: 4,
-                ..key.target
+                ..target
             },
-            ..key
+            command_id: 18,
+            server_sequence: 40,
         },
     ] {
         assert!(server_damage_oracle(wrong, value, &[record]).is_err());

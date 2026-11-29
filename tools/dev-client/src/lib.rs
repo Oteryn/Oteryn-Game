@@ -43,7 +43,11 @@ use std::fmt;
 use std::io;
 use std::net::SocketAddr;
 use std::num::NonZeroU32;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 pub use oteryn_client_runtime as client_runtime;
 pub use oteryn_client_ui as client_ui;
@@ -235,6 +239,14 @@ pub async fn connect_and_join(request: JoinRequest<'_>) -> Result<JoinSnapshot, 
 /// `connect_and_join`'s full join, but keeps the admitted connection: see
 /// `oteryn_session::Session` for the sequence, revision and liveness discipline it carries.
 pub async fn connect_session(request: JoinRequest<'_>) -> Result<DevClientSession, DevClientError> {
+    connect_session_with_capture(request, None).await
+}
+
+/// Record plaintext transport traffic for a qualification Session replay.
+pub async fn connect_session_with_capture(
+    request: JoinRequest<'_>,
+    capture: Option<WireCapture>,
+) -> Result<DevClientSession, DevClientError> {
     let started = Instant::now();
     let stream = oteryn_session_tcp::connect(TcpConnect {
         address: request.address,
@@ -245,7 +257,7 @@ pub async fn connect_session(request: JoinRequest<'_>) -> Result<DevClientSessio
     .await
     .map_err(|error| contextualize_transport(error, started))?;
     let session = Session::admit(
-        stream,
+        CaptureTransport { stream, capture },
         Admission {
             appearance_items: None,
             schema_revision: request.schema_revision,
@@ -274,20 +286,123 @@ pub async fn resume_session(
     let stream = oteryn_session_tcp::connect(transport)
         .await
         .map_err(|error| contextualize_transport(error, started))?;
-    let session = Session::resume(stream, previous, recovery)
-        .await
-        .map_err(|error| contextualize_session(error, "resume", started, "unknown"))?;
+    let session = Session::resume(
+        CaptureTransport {
+            stream,
+            capture: None,
+        },
+        previous,
+        recovery,
+    )
+    .await
+    .map_err(|error| contextualize_session(error, "resume", started, "unknown"))?;
     Ok(DevClientSession { session, started })
 }
 
 pub use oteryn_session::{Recovery, RecoveryState};
 pub use oteryn_session_tcp::TcpConnect as RecoveryTransport;
 
+/// In-memory capture of the plaintext bytes transferred by the actual TLS stream.
+#[derive(Clone, Default)]
+pub struct WireCapture(Arc<Mutex<(Vec<u8>, Vec<u8>)>>);
+
+impl WireCapture {
+    pub fn inbound_len(&self) -> io::Result<usize> {
+        Ok(self
+            .0
+            .lock()
+            .map_err(|_| io::Error::other("wire capture poisoned"))?
+            .0
+            .len())
+    }
+
+    /// Consume the captured traffic and remove the credential-bearing ClientBootstrap.
+    pub async fn finish(self) -> Result<(Vec<u8>, Vec<u8>), SessionError> {
+        let (incoming, outgoing) = std::mem::take(
+            &mut *self
+                .0
+                .lock()
+                .map_err(|_| io::Error::other("wire capture poisoned"))?,
+        );
+        let mut commands = outgoing.as_slice();
+        oteryn_session::read_frame(&mut commands).await?;
+        Ok((incoming, commands.to_vec()))
+    }
+}
+
+pub struct CaptureTransport {
+    stream: TcpTlsStream,
+    capture: Option<WireCapture>,
+}
+
+impl fmt::Debug for CaptureTransport {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("CaptureTransport")
+            .finish_non_exhaustive()
+    }
+}
+
+impl AsyncRead for CaptureTransport {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        let start = buf.filled().len();
+        match Pin::new(&mut self.stream).poll_read(cx, buf) {
+            Poll::Ready(Ok(())) => {
+                if let Some(capture) = &self.capture {
+                    capture
+                        .0
+                        .lock()
+                        .map_err(|_| io::Error::other("wire capture poisoned"))?
+                        .0
+                        .extend_from_slice(&buf.filled()[start..]);
+                }
+                Poll::Ready(Ok(()))
+            }
+            other => other,
+        }
+    }
+}
+
+impl AsyncWrite for CaptureTransport {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        match Pin::new(&mut self.stream).poll_write(cx, buf) {
+            Poll::Ready(Ok(written)) => {
+                if let Some(capture) = &self.capture {
+                    capture
+                        .0
+                        .lock()
+                        .map_err(|_| io::Error::other("wire capture poisoned"))?
+                        .1
+                        .extend_from_slice(&buf[..written]);
+                }
+                Poll::Ready(Ok(written))
+            }
+            other => other,
+        }
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.stream).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.stream).poll_shutdown(cx)
+    }
+}
+
 /// An admitted, joined game session over the TLS/TCP adapter: `oteryn_session::Session` with the
 /// dev client's error type. Dropping it closes the connection.
 #[derive(Debug)]
 pub struct DevClientSession {
-    session: Session<TcpTlsStream>,
+    session: Session<CaptureTransport>,
     started: Instant,
 }
 
@@ -319,7 +434,7 @@ impl DevClientSession {
 
     /// The session used by the native feature adapters. Qualification code deliberately uses
     /// this instead of manufacturing command frames or decoding replies itself.
-    pub fn session_mut(&mut self) -> &mut Session<TcpTlsStream> {
+    pub fn session_mut(&mut self) -> &mut Session<CaptureTransport> {
         &mut self.session
     }
 

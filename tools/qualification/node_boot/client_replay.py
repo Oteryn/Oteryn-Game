@@ -28,7 +28,7 @@ SERVER_ROW = re.compile(
     r"status=(PASS|FAIL|SKIPPED|MISSING-SERVER|MISSING-CLIENT|CAPTURED)(?:\s|$)"
 )
 PACKAGES = (
-    "apps/client", "crates/session", "crates/client-ui", "crates/client-runtime",
+    "apps/client", "apps/game-server", "crates/session", "crates/client-ui", "crates/client-runtime",
     "crates/client-domain", "tools/dev-client",
 )
 
@@ -150,10 +150,11 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
 
     if not c20a_capture_matches():
         return "capture-altered"
+    replay_features = ["--features", "qualification-unprivileged,qualification-clock"] if row.lower() == "c20a" else []
     try:
         result = subprocess.run(
             [os.environ.get("CARGO", "cargo"), "test", "--locked", "-p", package,
-             "--lib", test, "--", "--nocapture"],
+             "--lib", *replay_features, test, "--", "--nocapture"],
             cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
     except OSError:
