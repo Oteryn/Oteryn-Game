@@ -69,7 +69,9 @@ fn first_due(previous_ms: u64, minute: u16) -> u64 {
 }
 
 fn first_due_light_matches(before: u64, minute: u16, now: u64) -> bool {
-    expected_light(clock_minute(first_due(before, minute))) == expected_light(clock_minute(now))
+    let due = first_due(before, minute);
+    now < due + PUBLICATION_INTERVAL_MS
+        && expected_light(clock_minute(due)) == expected_light(clock_minute(now))
 }
 
 fn verify_clock_samples(session: &str, samples: &[(u64, u16, u8)]) -> TestResult {
@@ -293,7 +295,7 @@ async fn capture_journey(clients: &SeamClients<'_>) -> TestResult<String> {
         tokio::time::sleep_until(admission).await;
         observed.push(capture_transition(clients, transition == DAWN).await?);
     }
-    Ok(observed.join(" "))
+    Ok(observed.join(","))
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
