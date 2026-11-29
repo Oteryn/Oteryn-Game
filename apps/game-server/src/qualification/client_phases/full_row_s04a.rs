@@ -97,7 +97,11 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         started: Some(std::time::Instant::now()),
         ..Row::default()
     };
-    let result = verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(&mut row, clients))).await;
+    let result = verdict::indexed_timeout(
+        Duration::from_secs(180),
+        verdict::observe(journey(&mut row, clients)),
+    )
+    .await;
     row.finish(match result {
         Ok(result) => result,
         Err(_) => {
@@ -191,10 +195,8 @@ pub(super) async fn peer_name(
             .into());
         }
         let slice = remaining.min(Duration::from_millis(100));
-        let (watcher_live, peer_live) = tokio::join!(
-            client.service_liveness(slice),
-            peer.service_liveness(slice),
-        );
+        let (watcher_live, peer_live) =
+            tokio::join!(client.service_liveness(slice), peer.service_liveness(slice),);
         watcher_live?;
         peer_live?;
     }
@@ -210,7 +212,8 @@ async fn wait_presence(
     let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
     loop {
         client.service_liveness(Duration::from_millis(100)).await?;
-        for event in client.take_events() {
+        let mut matched = None;
+        for event in checked_events(client)? {
             if let oteryn_dev_client::SessionEvent::VipPresence(delta) = event
                 && let Some(value) = delta.value.entries.into_iter().find(|item| {
                     item.entry == entry
@@ -218,8 +221,11 @@ async fn wait_presence(
                         && announce.is_none_or(|expected| item.announce == expected)
                 })
             {
-                return Ok(value);
+                matched = Some(value);
             }
+        }
+        if let Some(value) = matched {
+            return Ok(value);
         }
         if tokio::time::Instant::now() >= deadline {
             let current = client.session_mut().vip_presence();
@@ -231,10 +237,20 @@ async fn wait_presence(
     }
 }
 
-
 pub(super) fn assert_no_collateral(client: &mut DevClientSession) -> TestResult {
+    checked_events(client).map(|_| ())
+}
+
+fn checked_events(
+    client: &mut DevClientSession,
+) -> TestResult<Vec<oteryn_dev_client::SessionEvent>> {
     use oteryn_dev_client::SessionEvent;
-    for event in client.take_events() {
+    let duplicates = client.session_mut().take_duplicate_outcomes();
+    if !duplicates.is_empty() {
+        return Err(format!("S04a duplicate outcomes: {duplicates:?}").into());
+    }
+    let events = client.take_events();
+    for event in &events {
         if matches!(
             event,
             SessionEvent::Inventory(_)
@@ -245,14 +261,14 @@ pub(super) fn assert_no_collateral(client: &mut DevClientSession) -> TestResult 
             return Err(format!("S04a unexpected collateral update: {event:?}").into());
         }
     }
-    Ok(())
+    Ok(events)
 }
 
 /// Check the durable row independently of the VIP Query projection.
 pub(super) async fn assert_saved_vip(
     clients: &SeamClients<'_>,
     entry: u64,
-    group: u64,
+    group: Option<u64>,
     revision: u64,
     consent: i16,
 ) -> TestResult {
@@ -281,11 +297,25 @@ pub(super) async fn assert_saved_vip(
     .await?;
     let watcher = uuid_text(&clients.characters[0]);
     let peer = uuid_text(&clients.characters[1]);
+    let (entries, groups, memberships) = group.map_or(
+        (
+            serde_json::Value::Null,
+            serde_json::Value::Null,
+            serde_json::Value::Null,
+        ),
+        |group| {
+            (
+                serde_json::json!([[peer, entry, "node-boot friend", 7, true]]),
+                serde_json::json!([[group, "Raid Team"]]),
+                serde_json::json!([[peer, group]]),
+            )
+        },
+    );
     let expected = serde_json::json!([
         revision,
-        [[peer, entry, "node-boot friend", 7, true]],
-        [[group, "Raid Team"]],
-        [[peer, group]],
+        entries,
+        groups,
+        memberships,
         [[watcher, peer, consent]]
     ]);
     if saved != expected {
@@ -295,9 +325,14 @@ pub(super) async fn assert_saved_vip(
 }
 
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
-    let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_Q_S04A_ACCOUNT").await?;
+    let dedicated =
+        character_prep::dedicated_character(clients, "NODE_BOOT_Q_S04A_ACCOUNT").await?;
     let (accounts, characters) = dedicated.replace_slot(clients, 0)?;
-    let clients = &SeamClients { accounts: &accounts, characters: &characters, ..*clients };
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
     let mut watcher = connect_character(clients, 0xb0, 0).await?;
     character_prep::grant_premium(&watcher).await?;
     evidence("FIXTURE row=S04a account=q_s04a input=premium");
@@ -324,9 +359,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         || initial_view["groups"] != serde_json::json!([])
         || initial_view["next_entry"].as_u64() != Some(0)
     {
-        return Err(
-            "step=query observed=view-not-empty need=fresh-vip-list".into(),
-        );
+        return Err("step=query observed=view-not-empty need=fresh-vip-list".into());
     }
     row.pass("query", (initial.revision, &initial_view));
 
@@ -336,7 +369,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         "add",
     )
     .await?;
-    if added.number == 0 || added.revision <= initial.revision {
+    if added.number == 0 || initial.revision.checked_add(1) != Some(added.revision) {
         return Err(
             format!("step=add observed=reply:{added:?} need=new-entry-and-revision-delta").into(),
         );
@@ -349,11 +382,12 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     )
     .await?;
     let after_add_view = view(&after_add, "query-after-add")?;
-    if !after_add_view["entries"].as_array().is_some_and(|entries| {
-        entries
-            .iter()
-            .any(|item| entry_number(item) == Some(entry) && item["name"].as_str() == Some(&name))
-    }) {
+    if after_add.revision != added.revision
+        || after_add_view["groups"] != initial_view["groups"]
+        || after_add_view["next_entry"].as_u64() != Some(0)
+        || !matches!(after_add_view["entries"].as_array().map(Vec::as_slice),
+            Some([item]) if entry_number(item) == Some(entry) && item["name"].as_str() == Some(&name))
+    {
         return Err(format!(
             "step=add observed=entry-absent:{after_add_view} need=added-list-delta"
         )
@@ -367,7 +401,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         "group-add",
     )
     .await?;
-    if group.number == 0 {
+    if !(4..=8).contains(&group.number) || added.revision.checked_add(1) != Some(group.revision) {
         return Err(
             format!("step=group-add observed=reply:{group:?} need=group-local-number").into(),
         );
@@ -379,8 +413,11 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         )
     })?;
     let group_readback = ok(
-        &mut watcher, &request(wire::Operation::Query, 0, ""), "query-after-group-add",
-    ).await?;
+        &mut watcher,
+        &request(wire::Operation::Query, 0, ""),
+        "query-after-group-add",
+    )
+    .await?;
     let group_view = view(&group_readback, "query-after-group-add")?;
     if group_view["groups"] != serde_json::json!([{"group": group.number, "name": "Raid Friends"}])
         || group_view["entries"] != after_add_view["entries"]
@@ -411,11 +448,17 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     )
     .await?;
     let edit_readback = ok(
-        &mut watcher, &request(wire::Operation::Query, 0, ""), "query-after-edit",
-    ).await?;
+        &mut watcher,
+        &request(wire::Operation::Query, 0, ""),
+        "query-after-edit",
+    )
+    .await?;
     let edit_view = view(&edit_readback, "query-after-edit")?;
     let edited_entry = &edit_view["entries"][0];
-    if entry_number(edited_entry) != Some(entry)
+    if group.revision.checked_add(1) != Some(edited.revision)
+        || edit_view["entries"].as_array().map(Vec::len) != Some(1)
+        || edited_entry["name"].as_str() != Some(&name)
+        || entry_number(edited_entry) != Some(entry)
         || edited_entry["description"].as_str() != Some("node-boot friend")
         || edited_entry["icon"].as_u64() != Some(7)
         || edited_entry["notify"].as_bool() != Some(true)
@@ -438,30 +481,11 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     )
     .await?;
     let retained_view = view(&retained, "query-after-group-edit")?;
-    let entry_ok = retained_view["entries"].as_array().is_some_and(|entries| {
-        entries.iter().any(|item| {
-            entry_number(item) == Some(entry)
-                && item["description"].as_str() == Some("node-boot friend")
-                && item["icon"].as_u64() == Some(7)
-                && item["notify"].as_bool() == Some(true)
-                && item["groups"].as_array().is_some_and(|groups| {
-                    groups
-                        .iter()
-                        .any(|value| value.as_u64() == Some(group.number))
-                })
-        })
-    });
-    let group_ok = retained_view["groups"].as_array().is_some_and(|groups| {
-        groups.iter().any(|item| {
-            item["group"].as_u64() == Some(group.number)
-                && item["name"].as_str() == Some("Raid Team")
-        })
-    });
+    let mut expected_renamed = edit_view;
+    expected_renamed["groups"][0]["name"] = "Raid Team".into();
     if renamed.number != group.number
         || edited.revision.checked_add(1) != Some(renamed.revision)
-        || !entry_ok
-        || !group_ok
-        || edited.revision > retained.revision
+        || retained_view != expected_renamed
         || renamed.revision != retained.revision
     {
         return Err(format!("step=groups-and-metadata observed=view:{retained_view} need=edited-entry-and-renamed-group").into());
@@ -486,22 +510,34 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         "query-after-refusal",
     )
     .await?;
-    if unchanged.revision != duplicate.revision || view(&unchanged, "query-after-refusal")? != retained_view {
+    if unchanged.revision != duplicate.revision
+        || view(&unchanged, "query-after-refusal")? != retained_view
+    {
         return Err("step=duplicate-refusal observed=view-changed need=atomic-refusal".into());
     }
     row.pass("duplicate-refusal", duplicate.code);
 
     wait_presence(
-        &mut watcher, entry, Status::Unconfirmed, Some(false), "presence-before-consent",
-    ).await?;
+        &mut watcher,
+        entry,
+        Status::Unconfirmed,
+        Some(false),
+        "presence-before-consent",
+    )
+    .await?;
     let pending = ok(
-        &mut target, &request(wire::Operation::Query, 0, ""), "target-query-pending-consent",
-    ).await?;
+        &mut target,
+        &request(wire::Operation::Query, 0, ""),
+        "target-query-pending-consent",
+    )
+    .await?;
     let pending_view = view(&pending, "target-query-pending-consent")?;
     let Some([invitation]) = pending_view["consents"].as_array().map(Vec::as_slice) else {
         return Err("step=presence-consent need=one-pending-invitation".into());
     };
-    let handle = invitation["handle"].as_u64().filter(|handle| *handle != 0)
+    let handle = invitation["handle"]
+        .as_u64()
+        .filter(|handle| *handle != 0)
         .ok_or("step=presence-consent need=valid-invitation-handle")?;
     if invitation["name"].as_str() != Some("Vip Watcher")
         || invitation["accepted"].as_bool() != Some(false)
@@ -509,11 +545,17 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         return Err("step=presence-consent need=unaccepted-invitation-from-watcher".into());
     }
     let accepted = ok(
-        &mut target, &request(wire::Operation::Accept, handle, ""), "target-accept-consent",
-    ).await?;
+        &mut target,
+        &request(wire::Operation::Accept, handle, ""),
+        "target-accept-consent",
+    )
+    .await?;
     let confirmed = ok(
-        &mut watcher, &request(wire::Operation::Query, 0, ""), "watcher-query-confirmed-entry",
-    ).await?;
+        &mut watcher,
+        &request(wire::Operation::Query, 0, ""),
+        "watcher-query-confirmed-entry",
+    )
+    .await?;
     let mut confirmed_view = retained_view;
     if confirmed_view["entries"][0]["confirmed"].as_bool() != Some(false) {
         return Err("step=presence-consent need=unconfirmed-list-entry-before-accept".into());
@@ -535,6 +577,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     .await?;
     row.pass("online-presence", online);
     harness_support::asserted_logout(&mut target, clients.url).await?;
+    assert_no_collateral(&mut target)?;
     let offline = wait_presence(
         &mut watcher,
         entry,
@@ -580,7 +623,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
-    assert_saved_vip(clients, entry, group.number, fresh.revision, 2).await?;
+    assert_saved_vip(clients, entry, Some(group.number), fresh.revision, 2).await?;
     row.pass("fresh-admission-durability", fresh.revision);
 
     let remove = ok(
@@ -589,7 +632,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         "group-remove",
     )
     .await?;
-    if remove.revision <= fresh.revision {
+    if fresh.revision.checked_add(1) != Some(remove.revision) {
         return Err(format!(
             "step=group-remove observed=reply:{remove:?} need=revisioned-code-1-delta"
         )
@@ -602,24 +645,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     )
     .await?;
     let final_value = view(&final_view, "query-after-group-remove")?;
-    let removed_from_catalogue = final_value["groups"].as_array().is_some_and(|groups| {
-        !groups
-            .iter()
-            .any(|item| item["group"].as_u64() == Some(group.number))
-    });
-    let removed_from_entry = final_value["entries"].as_array().is_some_and(|entries| {
-        entries
-            .iter()
-            .find(|item| entry_number(item) == Some(entry))
-            .is_some_and(|item| {
-                item["groups"].as_array().is_some_and(|groups| {
-                    !groups
-                        .iter()
-                        .any(|value| value.as_u64() == Some(group.number))
-                })
-            })
-    });
-    if !removed_from_catalogue || !removed_from_entry {
+    let mut expected_removed = confirmed_view;
+    expected_removed["groups"] = serde_json::json!([]);
+    expected_removed["entries"][0]["groups"] = serde_json::json!([]);
+    if final_view.revision != remove.revision || final_value != expected_removed {
         return Err(format!(
             "step=group-remove observed=view:{final_value} need=group-and-membership-removed"
         )
@@ -639,26 +668,41 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     )
     .await?;
     let queried_view = view(&queried, "query-after-entry-remove")?;
-    if queried_view["next_entry"].as_u64() != Some(0)
-        || removed.revision <= remove.revision
+    expected_removed["entries"] = serde_json::json!([]);
+    if queried_view != expected_removed
+        || remove.revision.checked_add(1) != Some(removed.revision)
         || queried.revision != removed.revision
-        || !queried_view["entries"].as_array().is_some_and(|entries| {
-            entries
-                .iter()
-                .all(|item| entry_number(item).is_some_and(|number| number != entry))
-        })
     {
         return Err(
             "step=entry-remove observed=stale-revision-or-listed-entry need=durable-entry-removal"
                 .into(),
         );
     }
-    row.pass("entry-remove", removed.revision);
+    let removed_session = watcher.join_snapshot().game_session_id;
     assert_no_collateral(&mut watcher)?;
     harness_support::asserted_logout(&mut watcher, clients.url).await?;
     assert_no_collateral(&mut watcher)?;
     harness_support::asserted_logout(&mut target, clients.url).await?;
-    row.pass("logout", "both-accepted");
+    assert_no_collateral(&mut target)?;
+    drop(watcher);
+    let mut watcher = connect_character(clients, 0xb4, 0).await?;
+    let persisted = ok(
+        &mut watcher,
+        &request(wire::Operation::Query, 0, ""),
+        "fresh-query-after-removal",
+    )
+    .await?;
+    if watcher.join_snapshot().game_session_id == removed_session
+        || persisted.revision != removed.revision
+        || view(&persisted, "fresh-query-after-removal")? != expected_removed
+    {
+        return Err("step=entry-remove need=exact-empty-list-after-fresh-admission".into());
+    }
+    assert_saved_vip(clients, entry, None, persisted.revision, 2).await?;
+    harness_support::asserted_logout(&mut watcher, clients.url).await?;
+    assert_no_collateral(&mut watcher)?;
+    row.pass("entry-remove", removed.revision);
+    row.pass("logout", "all-accepted");
     Ok(())
 }
 
