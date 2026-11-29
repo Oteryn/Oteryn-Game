@@ -489,7 +489,6 @@ impl crate::play::Outbox {
     }
 }
 
-#[cfg(bevy_shell)]
 fn i07_last_loot_notice(text: &str) -> Option<&str> {
     text.lines().last()?.strip_prefix("[Loot] ")
 }
@@ -507,6 +506,7 @@ fn i07_replay_rejects_a_contradictory_loot_notice() {
     );
 }
 
+#[cfg(bevy_shell)]
 #[test]
 #[ignore = "requires this run's I07 node-boot capture"]
 fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::error::Error>> {
