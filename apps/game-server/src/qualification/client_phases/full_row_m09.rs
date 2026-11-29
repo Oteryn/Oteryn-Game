@@ -25,8 +25,7 @@
 use super::*;
 use oteryn_dev_client::{DevClientSession, ItemEntry};
 use oteryn_protocol_oteryn::world_object::{
-    MapUseTarget, UseDisposition, UseIntent, UseTarget, WorldObjectTarget, decode_use_result,
-    encode_item_use_intent,
+    MapUseTarget, UseDisposition, WorldObjectTarget, decode_use_result,
 };
 use std::collections::BTreeSet;
 use std::fs;
@@ -169,22 +168,76 @@ fn target(world: &BundleWorld, object: MapObject) -> TestResult<WorldObjectTarge
     })
 }
 
+pub(super) async fn inventory_publication(
+    client: &mut DevClientSession,
+    command_committed: bool,
+) -> TestResult {
+    use oteryn_dev_client::SessionEvent;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let mut updates = 0;
+    loop {
+        for event in client.take_events() {
+            match event {
+                SessionEvent::Inventory(_) => updates += 1,
+                SessionEvent::OpenContainer(_) | SessionEvent::ContainerViews(_) => {
+                    return Err("M09 USE changed container custody".into());
+                }
+                _ => {}
+            }
+        }
+        if updates > usize::from(command_committed) {
+            return Err("M09 USE produced an unexpected inventory publication".into());
+        }
+        if updates == usize::from(command_committed) {
+            return Ok(());
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("M09 committed USE did not publish inventory".into());
+        }
+        client.service_liveness(Duration::from_millis(25)).await?;
+    }
+}
+
+pub(super) fn vendor_name_matches(display: &str, key: &str) -> bool {
+    let normalize = |value: &str| {
+        value
+            .chars()
+            .filter(char::is_ascii_alphanumeric)
+            .map(|ch| ch.to_ascii_lowercase())
+            .collect::<String>()
+    };
+    normalize(display) == normalize(key)
+}
+
+pub(super) async fn walk(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    path: &[StepDirection],
+) -> TestResult {
+    for direction in path {
+        let before = tile(client.world_spatial().actor_position)?;
+        let expected = destination(world, before, *direction).ok_or("M09 route has no landing")?;
+        harness_support::route_step(client, *direction, expected).await?;
+    }
+    Ok(())
+}
+
 async fn use_on(
     client: &mut DevClientSession,
     source: oteryn_protocol_oteryn::item_view::ItemHandle,
     target: MapUseTarget,
 ) -> TestResult<(CommandStatus, UseDisposition)> {
-    let payload = encode_item_use_intent(&UseIntent {
-        target: UseTarget::Item(source),
-        use_with: None,
-        use_with_map_item: Some(target),
-        use_with_position: None,
-    })
-    .map_err(|error| format!("M09 USE-WITH encode: {error:?}"))?;
-    let reply = client
-        .session_mut()
-        .world_context_use(&payload)
-        .await?;
+    use oteryn_dev_client::client_runtime::{item_use, world_interaction::Target};
+    let target = match target {
+        MapUseTarget::Object(object) => Target::Object(object),
+        MapUseTarget::Item(item) => Target::Item(item),
+    };
+    let payload = item_use::use_with_payload(source, &target)?;
+    let reply = client.session_mut().world_context_use(&payload).await?;
+    evidence(&format!(
+        "M09_USE command_id={} server_sequence={} status={:?}",
+        reply.command_id, reply.server_sequence, reply.status,
+    ));
     let disposition = decode_use_result(&reply.payload)
         .map_err(|error| format!("M09 USE-WITH reply status={:?}: {error:?}", reply.status))?;
     Ok((reply.status, disposition))
@@ -205,6 +258,9 @@ async fn buy(
     let wanted = index
         .definition_ref("Item", key, revision)
         .ok_or("step 1 definition reference absent")?;
+    if units(client, wanted) != 0 {
+        return Err(format!("step 1 expected empty inventory of {key} before purchase").into());
+    }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let offers: serde_json::Value = serde_json::from_slice(&fs::read(
         root.join("content/services/trade/trade-00000-00323.json"),
@@ -252,6 +308,11 @@ async fn buy(
             .and_then(|entities| {
                 entities.iter().find(|entry| {
                     entry.kind == oteryn_dev_client::EntityKind::Npc
+                        && entry
+                            .display_name
+                            .as_ref()
+                            .and_then(|value| value.as_str().ok())
+                            .is_some_and(|value| vendor_name_matches(value, name))
                         && vendor.placements.iter().any(|p| {
                             entry.position
                                 == ActorPosition {
@@ -286,7 +347,7 @@ async fn buy(
                 if npc::decode_npc_conversation(&delta.payload)
                     .map_err(|e| format!("step 1 dialogue frame: {e:?}"))?
                     .open
-                    .is_none()
+                    .is_none_or(|(reported, _)| reported != actor)
                 {
                     return Err("step 1 greeting delta did not open dialogue".into());
                 }
@@ -294,6 +355,9 @@ async fn buy(
             }
             let window = npc::decode_npc_trade_window(&delta.payload)
                 .map_err(|e| format!("step 1 trade frame: {e:?}"))?;
+            if window.open.is_none_or(|(reported, _)| reported != actor) {
+                return Err("step 1 trade window has the wrong vendor identity".into());
+            }
             let (offer_index, offer) = window
                 .offers
                 .iter()
@@ -303,9 +367,22 @@ async fn buy(
                         && offer.item_definition_ref == wanted.get()
                 })
                 .ok_or("step 1 BUY offer absent")?;
+            // TibiaWiki (Fandom), Fishing Rod and Worm item pages, July 2025 revisions.
+            let expected_unit_price = match key {
+                "oteryn:item.tibia.i3483" => 150,
+                "oteryn:item.tibia.i3492" => 1,
+                _ => return Err(format!("step 1 BUY has no Global offer for {key}").into()),
+            };
+            if offer.unit_price != expected_unit_price || offer.count != 1 {
+                return Err(
+                    format!("step 1 BUY offer does not match Global: {key} {offer:?}").into(),
+                );
+            }
             let quantity = count.div_ceil(offer.count);
             let credit = u64::from(quantity) * u64::from(offer.count);
             let before = units(client, wanted);
+            let gold = full_e2ef7::player_gold(client).await?;
+            let command_id = client.session_mut().next_command_id();
             let reply = shop::buy(
                 client.session_mut(),
                 &npc::NpcTradeIntent {
@@ -314,10 +391,14 @@ async fn buy(
                     offer_index: u32::try_from(offer_index)?,
                     side: offer.side,
                     quantity,
-                    expected_unit_price: offer.unit_price,
+                    expected_unit_price,
                 },
             )
             .await?;
+            evidence(&format!(
+                "M09_BUY command_id={command_id} server_sequence={} disposition={reply:?}",
+                client.last_server_sequence(),
+            ));
             if reply != npc::NpcIntentDisposition::Ok {
                 return Err(format!(
                     "step 1 BUY {key} reply={reply:?}; before={before}; price={}",
@@ -326,6 +407,12 @@ async fn buy(
                 .into());
             }
             settle(client).await?;
+            let after_gold = full_e2ef7::player_gold(client).await?;
+            if gold.checked_sub(u64::from(expected_unit_price) * u64::from(quantity))
+                != Some(after_gold)
+            {
+                return Err(format!("step 1 BUY gold debit mismatch: {gold}->{after_gold}").into());
+            }
             if !purchase_observed(before, units(client, wanted), credit) {
                 return Err(format!(
                     "step 1 BUY delta missing for {key}: before={before} after={}",
@@ -350,6 +437,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     )?;
     let index = provisioning::item_index()?;
     let mut client = connect_world(clients, 0xb9).await?;
+    full_e2ef7::earn_gold(&mut client, world, 151).await?;
     let rod_ref = buy(&mut client, world, &index, "oteryn:item.tibia.i3483", 1).await?;
     let worm_ref = buy(&mut client, world, &index, "oteryn:item.tibia.i3492", 1).await?;
     let fish_ref = reference(&index, 3578)?;
@@ -378,68 +466,48 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         .ok_or("step 2 no reachable authored fishing water")?;
     walk(&mut client, world, &water.0).await?;
     let rod = carried(&client, rod_ref).ok_or("step 2 rod not directly carried")?;
-    let before_fish = units(&client, fish_ref);
-    let mut committed = None;
-    for attempt in 1..=40 {
-        let worms = units(&client, worm_ref);
-        let fish = units(&client, fish_ref);
-        let reply = use_on(
-            &mut client,
-            rod.handle,
-            MapUseTarget::Object(target(world, water.1)?),
-        )
-        .await?;
-        settle(&mut client).await?;
-        match reply {
-            (CommandStatus::Accepted, UseDisposition::NothingToUse) if units(&client, worm_ref) == worms && units(&client, fish_ref) == fish => {}
-            (CommandStatus::Accepted, UseDisposition::Committed) if units(&client, worm_ref) + 1 == worms && units(&client, fish_ref) == fish + 1 => { committed = Some((attempt, reply)); break; }
-            observed => return Err(format!("step 2 fishing reply/delta mismatch: observed={observed:?}; worms={worms}->{}; fish={fish}->{}", units(&client, worm_ref), units(&client, fish_ref)).into()),
-        }
+    let worms = units(&client, worm_ref);
+    let fish = units(&client, fish_ref);
+    client.take_events();
+    let committed = use_on(
+        &mut client,
+        rod.handle,
+        MapUseTarget::Object(target(world, water.1)?),
+    )
+    .await?;
+    if committed != (CommandStatus::Accepted, UseDisposition::Committed) {
+        return Err(format!("step 2 fishing refused: {committed:?}").into());
     }
-    let committed = committed.ok_or_else(|| {
-        format!(
-            "step 2 fishing: 40 native attempts produced no Committed reply; fish={}->{}",
-            before_fish,
-            units(&client, fish_ref)
-        )
-    })?;
+    inventory_publication(&mut client, true).await?;
+    if committed != (CommandStatus::Accepted, UseDisposition::Committed)
+        || units(&client, worm_ref).checked_add(1) != Some(worms)
+        || fish.checked_add(1) != Some(units(&client, fish_ref))
+    {
+        return Err(format!(
+            "step 2 fishing reply/delta mismatch: {committed:?}; worms={worms}->{}; fish={fish}->{}",
+            units(&client, worm_ref), units(&client, fish_ref),
+        ).into());
+    }
     if units(&client, rod_ref) != 1 {
         return Err("step 2 committed fishing consumed rod".into());
     }
     row.pass("fishing-replies-and-deltas", committed);
 
-    // Retain the first-catch proof even if the character arrived with spare bait
-    // or the vendor sold a bundle. Put the remainder on the ground through ITEM_MOVE.
-    while let Some(bait) = carried(&client, worm_ref) {
-        let before = units(&client, worm_ref);
-        let at = client.world_spatial().actor_position;
-        let moved = client.move_item(&oteryn_dev_client::ItemMoveIntent {
-            source: bait.handle,
-            destination: oteryn_dev_client::ItemMoveDestination::Ground(
-                oteryn_protocol_oteryn::item_view::WorldTilePosition {
-                    x: at.x, y: at.y, floor: at.floor,
-                },
-            ),
-        }).await?;
-        settle(&mut client).await?;
-        if moved.outcome != oteryn_dev_client::ItemMoveOutcome::Moved
-            || units(&client, worm_ref) != before - u64::from(bait.count.get())
-        {
-            return Err(format!("step=clear-spare-bait observed={moved:?} before={before} after={}", units(&client, worm_ref)).into());
-        }
-    }
     if units(&client, worm_ref) != 0 {
-        return Err("step=clear-spare-bait observed=remaining-bait-outside-backpack".into());
+        return Err("step 3 no-bait refusal requires zero worms after the asserted catch".into());
     }
     let fish = units(&client, fish_ref);
+    let before_refusal = client.inventory().cloned();
     let refusal = use_on(
         &mut client,
         rod.handle,
         MapUseTarget::Object(target(world, water.1)?),
     )
     .await?;
-    settle(&mut client).await?;
+    client.service_liveness(Duration::from_millis(50)).await?;
+    inventory_publication(&mut client, false).await?;
     if refusal != (CommandStatus::Accepted, UseDisposition::NothingToUse)
+        || client.inventory() != before_refusal.as_ref()
         || units(&client, fish_ref) != fish
         || units(&client, rod_ref) != 1
     {
@@ -509,8 +577,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         );
         let second = use_on(&mut client, knife.handle, MapUseTarget::Item(corpse_handle)).await?;
         settle(&mut client).await?;
-        if second.0 == CommandStatus::Accepted
-            && second.1 != UseDisposition::Committed
+        if second == (CommandStatus::Accepted, UseDisposition::NothingToUse)
             && inventory_signature(&client)? == after_skin
             && client
                 .world_entities()
@@ -532,27 +599,76 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         ))
     };
 
-    let old_session = client.join_snapshot().game_session_id;
-    let durable = inventory_signature(&client)?;
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step 5 logout refused".into());
-    }
-    drop(client);
-    let fresh = connect_world(clients, 0xba).await?;
-    if fresh.join_snapshot().game_session_id == old_session
-        || inventory_signature(&fresh)? != durable
-    {
-        return Err(
-            "step 5 fresh admission changed durable M09 custody or reused the session".into(),
-        );
-    }
+    let durable = logout_and_relog(client, clients).await?;
     row.pass("fresh-admission-durable-custody", durable);
     if let Some(error) = skin_error {
         return Err(error.into());
     }
     Ok(())
+}
+
+pub(super) async fn logout_and_relog(
+    mut client: DevClientSession,
+    clients: &SeamClients<'_>,
+) -> TestResult<Vec<(u32, u32, u32)>> {
+    let old_session = client.join_snapshot().game_session_id;
+    let durable = inventory_signature(&client)?;
+    let before_release = durable_custody(clients).await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
+    drop(client);
+    let fresh = connect_world(clients, 0xba).await?;
+    if fresh.join_snapshot().game_session_id == old_session
+        || inventory_signature(&fresh)? != durable
+        || durable_custody(clients).await? != before_release
+    {
+        return Err(
+            "step 5 fresh admission changed durable M09 custody or reused the session".into(),
+        );
+    }
+    Ok(durable)
+}
+
+async fn durable_custody(clients: &SeamClients<'_>) -> TestResult<Vec<String>> {
+    use sqlx::Connection;
+    let mut connection = sqlx::PgConnection::connect(clients.url).await?;
+    let custody = sqlx::query_scalar(
+        "WITH RECURSIVE carried AS (
+             SELECT item_instance_id, NULL::uuid AS parent, 0::numeric AS ordinal,
+                    0::smallint AS slot, 0 AS depth, ARRAY[item_instance_id] AS trail
+             FROM game_item_container_slots WHERE character_id=encode($1,'hex')::uuid
+             UNION ALL
+             SELECT item_instance_id, NULL::uuid, 0::numeric, slot, 0, ARRAY[item_instance_id]
+             FROM game_character_equipment_slots WHERE character_id=encode($1,'hex')::uuid
+         ), contents AS (
+             SELECT * FROM carried
+             UNION ALL
+             SELECT child.item_instance_id, child.parent_item_instance_id,
+                    child.placement_ordinal, contents.slot, contents.depth+1,
+                    contents.trail||child.item_instance_id
+             FROM contents JOIN (
+                 SELECT item_instance_id, parent_item_instance_id, placement_ordinal
+                 FROM game_item_container_entries WHERE character_id=encode($1,'hex')::uuid
+                 UNION ALL
+                 SELECT item_instance_id, parent_item_instance_id, placement_ordinal
+                 FROM game_item_nested_entries
+             ) child ON child.parent_item_instance_id=contents.item_instance_id
+             WHERE contents.depth<9 AND NOT child.item_instance_id=ANY(contents.trail)
+         )
+         SELECT jsonb_build_array(i.item_instance_id, i.definition_production_key,
+                   i.definition_revision_ref, i.quantity, i.lifecycle,
+                   c.parent, c.ordinal, c.slot, c.depth)::text
+         FROM contents c JOIN game_item_instances i USING(item_instance_id)
+         WHERE i.world_id=encode($2,'hex')::uuid AND i.lifecycle=1
+         ORDER BY i.item_instance_id LIMIT 511",
+    )
+    .bind(clients.characters[1].as_slice())
+    .bind(clients.world.as_slice())
+    .fetch_all(&mut connection)
+    .await?;
+    if custody.is_empty() || custody.len() > 510 {
+        return Err("M09 durable custody is empty or exceeded the readback bound".into());
+    }
+    Ok(custody)
 }
 
 fn inventory_signature(client: &DevClientSession) -> TestResult<Vec<(u32, u32, u32)>> {
@@ -627,7 +743,11 @@ async fn hunt_corpse(
         .and_then(|entities| {
             entities.iter().find(|entry| {
                 entry.kind == oteryn_dev_client::EntityKind::Creature
-                    && entry.display_name.as_ref().and_then(|name| name.as_str().ok()) == Some("Minotaur")
+                    && entry
+                        .display_name
+                        .as_ref()
+                        .and_then(|name| name.as_str().ok())
+                        == Some("Minotaur")
                     && entry.position.floor == at.floor
                     && entry
                         .position
@@ -639,7 +759,9 @@ async fn hunt_corpse(
         })
         .copied()
         .ok_or("step=skinning-hunt observed=no-live-minotaur-in-melee-range")?;
-    let previous_corpses: Vec<_> = client.world_entities().into_iter()
+    let previous_corpses: Vec<_> = client
+        .world_entities()
+        .into_iter()
         .flat_map(|entities| entities.iter())
         .filter(|entry| entry.kind == oteryn_dev_client::EntityKind::Corpse)
         .map(|entry| entry.entity)
@@ -655,7 +777,8 @@ async fn hunt_corpse(
     let deadline = tokio::time::Instant::now() + Duration::from_secs(45);
     loop {
         settle(client).await?;
-        let Some(live) = client.world_entities()
+        let Some(live) = client
+            .world_entities()
             .and_then(|entities| entities.iter().find(|entry| entry.entity == target.entity))
         else {
             break;
@@ -680,21 +803,36 @@ async fn hunt_corpse(
         .ok_or_else(|| "step 4 kill published no corpse item handle".into())
 }
 
-
 fn purchase_observed(before: u64, after: u64, expected_credit: u64) -> bool {
     expected_credit > 0 && before.checked_add(expected_credit) == Some(after)
 }
 
-fn non_leather_inventory(client: &DevClientSession, leather: NonZeroU32) -> TestResult<oteryn_protocol_oteryn::item_view::CharacterInventory> {
-    let mut inventory = client.inventory().cloned().ok_or("step=skinning-yield missing=inventory")?;
-    inventory.entries.retain(|item| item.item_definition_ref != leather);
+fn non_leather_inventory(
+    client: &DevClientSession,
+    leather: NonZeroU32,
+) -> TestResult<oteryn_protocol_oteryn::item_view::CharacterInventory> {
+    let mut inventory = client
+        .inventory()
+        .cloned()
+        .ok_or("step=skinning-yield missing=inventory")?;
+    inventory
+        .entries
+        .retain(|item| item.item_definition_ref != leather);
     Ok(inventory)
 }
 
 fn skin_yield_matches(before: &[(u32, u32, u32)], after: &[(u32, u32, u32)], leather: u32) -> bool {
-    let count = |items: &[(u32, u32, u32)]| items.iter().filter(|item| item.0 == leather).map(|item| u64::from(item.1)).sum::<u64>();
+    let count = |items: &[(u32, u32, u32)]| {
+        items
+            .iter()
+            .filter(|item| item.0 == leather)
+            .map(|item| u64::from(item.1))
+            .sum::<u64>()
+    };
     count(before).checked_add(1) == Some(count(after))
-        && before.iter().filter(|item| item.0 != leather)
+        && before
+            .iter()
+            .filter(|item| item.0 != leather)
             .eq(after.iter().filter(|item| item.0 != leather))
 }
 #[cfg(test)]
@@ -711,9 +849,17 @@ mod tests {
     fn review_second_skinning_requires_one_leather_and_preserves_other_items() {
         let before = [(41, 1, 0), (73, 2, 0)];
         assert!(!skin_yield_matches(&before, &before, 52));
-        assert!(skin_yield_matches(&before, &[(41, 1, 0), (52, 1, 0), (73, 2, 0)], 52));
+        assert!(skin_yield_matches(
+            &before,
+            &[(41, 1, 0), (52, 1, 0), (73, 2, 0)],
+            52
+        ));
         assert!(!skin_yield_matches(&before, &[(52, 1, 0), (73, 2, 0)], 52));
-        assert!(!skin_yield_matches(&before, &[(41, 1, 0), (52, 1, 0), (73, 3, 0)], 52));
+        assert!(!skin_yield_matches(
+            &before,
+            &[(41, 1, 0), (52, 1, 0), (73, 3, 0)],
+            52
+        ));
     }
 
     #[test]

@@ -208,6 +208,8 @@ impl<S: SessionStream> Session<S> {
         )
         .await?;
 
+        self.retain_qualification_frame(&frame)?;
+
         loop {
             let (message_type, server_sequence, result_payload) =
                 self.read_sequenced_push("CommandResult").await?;
@@ -360,6 +362,7 @@ impl<S: SessionStream> Session<S> {
             let envelope = decode_wire_envelope(&frame)?;
             envelope.validate(Direction::ServerToClient, true)?;
             self.check_generation(&envelope)?;
+            self.retain_qualification_frame(&frame)?;
             if let Some(error) = self.terminal_protocol_error(&envelope)? {
                 return Err(error);
             }

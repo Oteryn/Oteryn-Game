@@ -22,6 +22,7 @@ pub struct RawReplayDelta {
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct ReplayRetention {
+    pub(super) qualification_frames: Option<(usize, Vec<Vec<u8>>)>,
     pub(super) world_snapshot: Option<Arc<GatedSnapshot>>,
     pub(super) world_sequence: u64,
     pub(super) world_deltas: VecDeque<RawReplayDelta>,
@@ -47,6 +48,32 @@ pub(super) fn retain_delta(
 }
 
 impl<S> Session<S> {
+    /// Begin retaining original post-admission frames for a bounded qualification exchange.
+    pub fn begin_qualification_capture(&mut self) {
+        self.replay.qualification_frames = Some((0, Vec::new()));
+    }
+
+    /// Stop the scoped capture and return its original validated frame bytes.
+    pub fn finish_qualification_capture(&mut self) -> Option<Vec<Vec<u8>>> {
+        self.replay
+            .qualification_frames
+            .take()
+            .map(|(_, frames)| frames)
+    }
+
+    pub(super) fn retain_qualification_frame(&mut self, frame: &[u8]) -> Result<(), SessionError> {
+        if let Some((size, frames)) = &mut self.replay.qualification_frames {
+            if frame.len() > (16 * 1024 * 1024usize).saturating_sub(*size) || frames.len() >= 4096 {
+                return Err(SessionError::Io(std::io::Error::other(
+                    "qualification capture exceeded its frame or byte budget",
+                )));
+            }
+            *size += frame.len();
+            frames.push(frame.to_vec());
+        }
+        Ok(())
+    }
+
     /// Most recent applied world entity deltas, oldest first, since the latest world snapshot.
     /// The oldest entries are evicted at [`REPLAY_DELTA_LIMIT`].
     pub fn raw_world_entity_deltas(&self) -> &VecDeque<RawReplayDelta> {

@@ -3,15 +3,15 @@
 //! Concrete player scenario derived from the M09 matrix/re-audit row and the shared
 //! inventory-delta seam used by fishing and skinning/gathering yields:
 //! 1. Admit the node-boot Character and BUY a fishing rod (3483) and worms (3492).
-//! 2. Walk beside authored water and send native USE-WITH until `Committed`; assert one worm
+//! 2. Walk beside authored water and send one native USE-WITH and require `Committed`; assert one worm
 //!    consumed, one fish (3578) minted, and the rod retained, then capture the applied payload.
-//! 3. Drain the bait and assert USE-WITH returns `NothingToUse` without changing fish or rod
+//! 3. Require zero remaining bait and assert USE-WITH returns `NothingToUse` without changing fish or rod
 //!    custody. The full M09 journey separately covers the skinning producer of this same payload.
+use super::full_row_m09::walk;
 use super::*;
 use oteryn_dev_client::{DevClientSession, ItemEntry};
 use oteryn_protocol_oteryn::world_object::{
-    MapUseTarget, UseDisposition, UseIntent, UseTarget, WorldObjectTarget, decode_use_result,
-    encode_item_use_intent,
+    MapUseTarget, UseDisposition, WorldObjectTarget, decode_use_result,
 };
 use std::collections::BTreeSet;
 use std::fs;
@@ -21,6 +21,7 @@ const ACTIONS: &[&str] = &[
     "player-acquired-rod-and-bait",
     "fishing-replies-and-deltas",
     "no-bait-refusal",
+    "fresh-admission-durable-custody",
 ];
 
 struct Row {
@@ -52,7 +53,7 @@ impl Row {
         evidence(&format!(
             "e2e_all scenario=M09.client status={} seconds={:.3}",
             if result.is_ok() && ACTIONS.iter().all(|a| self.passed.contains(a)) {
-                "PASS"
+                "CAPTURED"
             } else {
                 "FAIL"
             },
@@ -156,17 +157,17 @@ async fn use_on(
     source: oteryn_protocol_oteryn::item_view::ItemHandle,
     target: MapUseTarget,
 ) -> TestResult<(CommandStatus, UseDisposition)> {
-    let payload = encode_item_use_intent(&UseIntent {
-        target: UseTarget::Item(source),
-        use_with: None,
-        use_with_map_item: Some(target),
-        use_with_position: None,
-    })
-    .map_err(|error| format!("M09 USE-WITH encode: {error:?}"))?;
-    let reply = client
-        .session_mut()
-        .world_context_use(&payload)
-        .await?;
+    use oteryn_dev_client::client_runtime::{item_use, world_interaction::Target};
+    let target = match target {
+        MapUseTarget::Object(object) => Target::Object(object),
+        MapUseTarget::Item(item) => Target::Item(item),
+    };
+    let payload = item_use::use_with_payload(source, &target)?;
+    let reply = client.session_mut().world_context_use(&payload).await?;
+    evidence(&format!(
+        "M09_USE command_id={} server_sequence={} status={:?}",
+        reply.command_id, reply.server_sequence, reply.status,
+    ));
     let disposition = decode_use_result(&reply.payload)
         .map_err(|error| format!("M09 USE-WITH reply status={:?}: {error:?}", reply.status))?;
     Ok((reply.status, disposition))
@@ -187,7 +188,7 @@ async fn buy(
     let wanted = index
         .definition_ref("Item", key, revision)
         .ok_or("step 1 definition reference absent")?;
-    if units(client, wanted) >= u64::from(count) {
+    if units(client, wanted) != 0 {
         return Err(format!(
             "step 1 BUY {key} was not run: observed existing inventory count={}",
             units(client, wanted)
@@ -241,6 +242,11 @@ async fn buy(
             .and_then(|entities| {
                 entities.iter().find(|entry| {
                     entry.kind == oteryn_dev_client::EntityKind::Npc
+                        && entry
+                            .display_name
+                            .as_ref()
+                            .and_then(|value| value.as_str().ok())
+                            .is_some_and(|value| full_row_m09::vendor_name_matches(value, name))
                         && vendor.placements.iter().any(|p| {
                             entry.position
                                 == ActorPosition {
@@ -275,7 +281,7 @@ async fn buy(
                 if npc::decode_npc_conversation(&delta.payload)
                     .map_err(|e| format!("step 1 dialogue frame: {e:?}"))?
                     .open
-                    .is_none()
+                    .is_none_or(|(reported, _)| reported != actor)
                 {
                     return Err("step 1 greeting delta did not open dialogue".into());
                 }
@@ -283,6 +289,9 @@ async fn buy(
             }
             let window = npc::decode_npc_trade_window(&delta.payload)
                 .map_err(|e| format!("step 1 trade frame: {e:?}"))?;
+            if window.open.is_none_or(|(reported, _)| reported != actor) {
+                return Err("step 1 trade window has the wrong vendor identity".into());
+            }
             let (offer_index, offer) = window
                 .offers
                 .iter()
@@ -292,9 +301,24 @@ async fn buy(
                         && offer.item_definition_ref == wanted.get()
                 })
                 .ok_or("step 1 BUY offer absent")?;
-            let missing = u64::from(count).saturating_sub(units(client, wanted));
-            let quantity = u32::try_from(missing.div_ceil(u64::from(offer.count)))?;
+            // TibiaWiki (Fandom), Fishing Rod and Worm item pages, July 2025 revisions.
+            let expected_unit_price = match key {
+                "oteryn:item.tibia.i3483" => 150,
+                "oteryn:item.tibia.i3492" => 1,
+                _ => return Err(format!("step 1 BUY has no Global price for {key}").into()),
+            };
+            if offer.unit_price != expected_unit_price || offer.count != 1 {
+                return Err(
+                    format!("step 1 BUY offer does not match Global: {key} {offer:?}").into(),
+                );
+            }
+            let quantity = count;
             let before = units(client, wanted);
+            if key == "oteryn:item.tibia.i3492" {
+                client.session_mut().begin_qualification_capture();
+            }
+            let gold = full_e2ef7::player_gold(client).await?;
+            let command_id = client.session_mut().next_command_id();
             let reply = shop::buy(
                 client.session_mut(),
                 &npc::NpcTradeIntent {
@@ -303,10 +327,14 @@ async fn buy(
                     offer_index: u32::try_from(offer_index)?,
                     side: offer.side,
                     quantity,
-                    expected_unit_price: offer.unit_price,
+                    expected_unit_price,
                 },
             )
             .await?;
+            evidence(&format!(
+                "M09_BUY command_id={command_id} server_sequence={} disposition={reply:?}",
+                client.last_server_sequence(),
+            ));
             if reply != npc::NpcIntentDisposition::Ok {
                 return Err(format!(
                     "step 1 BUY {key} reply={reply:?}; before={before}; price={}",
@@ -315,7 +343,13 @@ async fn buy(
                 .into());
             }
             settle(client).await?;
-            if units(client, wanted) < u64::from(count) {
+            let after_gold = full_e2ef7::player_gold(client).await?;
+            if gold.checked_sub(u64::from(expected_unit_price) * u64::from(quantity))
+                != Some(after_gold)
+            {
+                return Err(format!("step 1 BUY gold debit mismatch: {gold}->{after_gold}").into());
+            }
+            if units(client, wanted) != u64::from(count) {
                 return Err(format!(
                     "step 1 BUY delta missing for {key}: before={before} after={}",
                     units(client, wanted)
@@ -328,42 +362,57 @@ async fn buy(
     Err(format!("step 1 no reachable served NPC offer for {key}").into())
 }
 
-fn capture_inventory(client: &mut DevClientSession) {
-    let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
-        return;
-    };
-    let inventory = client.take_events().into_iter().rev().find_map(|event| match event {
-        oteryn_dev_client::SessionEvent::Inventory(delta) => Some(delta.value),
-        _ => None,
-    });
-    let Some(inventory) = inventory else {
-        evidence("M09_CLIENT_CAPTURE write-error=no inventory delta followed committed fishing");
-        return;
-    };
-    let payload = match oteryn_protocol_oteryn::item_view::encode_character_inventory(&inventory) {
-        Ok(payload) => payload,
-        Err(error) => {
-            evidence(&format!("M09_CLIENT_CAPTURE write-error=encode {error:?}"));
-            return;
-        }
-    };
-    let expected = inventory
-        .entries
-        .iter()
-        .map(|entry| format!("{} {}\n", entry.item_definition_ref, entry.count))
-        .collect::<String>();
-    let root = std::path::Path::new(&root);
-    for result in [
-        std::fs::write(root.join("m09-inventory.bin"), payload),
-        std::fs::write(root.join("m09-expected.txt"), expected),
-    ] {
-        if let Err(error) = result {
-            evidence(&format!("M09_CLIENT_CAPTURE write-error={error}"));
-        }
+fn publish_capture(
+    root: &Path,
+    client: &mut DevClientSession,
+    catch_command: u64,
+    refusal_command: u64,
+    definitions: [NonZeroU32; 3],
+) -> TestResult {
+    use sha2::{Digest, Sha256};
+    use std::io::Write;
+
+    let frames = client
+        .session_mut()
+        .finish_qualification_capture()
+        .ok_or("M09 capture was not started")?;
+    if frames.is_empty() {
+        return Err("M09 raw capture is empty".into());
     }
+    let session = client.join_snapshot().game_session_id;
+    let mut capture = b"M09W1".to_vec();
+    capture.extend(session.as_bytes());
+    for value in [catch_command, refusal_command] {
+        capture.extend(value.to_be_bytes());
+    }
+    for definition in definitions {
+        capture.extend(definition.get().to_be_bytes());
+    }
+    for frame in frames {
+        capture.extend(u32::try_from(frame.len())?.to_be_bytes());
+        capture.extend(frame);
+    }
+    let digest = Sha256::digest(&capture)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    let mut file = fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(root.join("m09-wire.bin"))?;
+    file.write_all(&capture)?;
+    evidence(&format!(
+        "M09_CAPTURE sha256={digest} session={} catch_command={catch_command} refusal_command={refusal_command}",
+        uuid_text(session.as_bytes()),
+    ));
+    Ok(())
 }
 
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
+    let capture_root = std::path::PathBuf::from(required("E2E_ALL_CAPTURE_DIR")?);
+    if capture_root.join("m09-wire.bin").exists() {
+        return Err("M09 capture path already exists".into());
+    }
     let bytes = fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
@@ -374,8 +423,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     )?;
     let index = provisioning::item_index()?;
     let mut client = connect_world(clients, 0xb9).await?;
+    full_e2ef7::earn_gold(&mut client, world, 151).await?;
     let rod_ref = buy(&mut client, world, &index, "oteryn:item.tibia.i3483", 1).await?;
-    let worm_ref = buy(&mut client, world, &index, "oteryn:item.tibia.i3492", 40).await?;
+    let worm_ref = buy(&mut client, world, &index, "oteryn:item.tibia.i3492", 1).await?;
     let fish_ref = reference(&index, 3578)?;
     row.pass(
         "player-acquired-rod-and-bait",
@@ -402,64 +452,65 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         .ok_or("step 2 no reachable authored fishing water")?;
     walk(&mut client, world, &water.0).await?;
     let rod = carried(&client, rod_ref).ok_or("step 2 rod not directly carried")?;
-    let before_fish = units(&client, fish_ref);
-    let mut committed = None;
-    for attempt in 1..=40 {
-        let worms = units(&client, worm_ref);
-        let fish = units(&client, fish_ref);
-        let reply = use_on(
-            &mut client,
-            rod.handle,
-            MapUseTarget::Object(target(world, water.1)?),
-        )
-        .await?;
-        settle(&mut client).await?;
-        match reply {
-            (CommandStatus::Accepted, UseDisposition::NothingToUse) if units(&client, worm_ref) == worms && units(&client, fish_ref) == fish => {}
-            (CommandStatus::Accepted, UseDisposition::Committed) if units(&client, worm_ref) + 1 == worms && units(&client, fish_ref) == fish + 1 => { committed = Some((attempt, reply)); break; }
-            observed => return Err(format!("step 2 fishing reply/delta mismatch: observed={observed:?}; worms={worms}->{}; fish={fish}->{}", units(&client, worm_ref), units(&client, fish_ref)).into()),
-        }
+    let worms = units(&client, worm_ref);
+    let fish = units(&client, fish_ref);
+    let catch_command = client.session_mut().next_command_id();
+    client.take_events();
+    let committed = use_on(
+        &mut client,
+        rod.handle,
+        MapUseTarget::Object(target(world, water.1)?),
+    )
+    .await?;
+    if committed != (CommandStatus::Accepted, UseDisposition::Committed) {
+        return Err(format!("step 2 fishing refused: {committed:?}").into());
     }
-    let committed = committed.ok_or_else(|| {
-        format!(
-            "step 2 fishing: 40 native attempts produced no Committed reply; fish={}->{}",
-            before_fish,
-            units(&client, fish_ref)
-        )
-    })?;
+    full_row_m09::inventory_publication(&mut client, true).await?;
+    if committed != (CommandStatus::Accepted, UseDisposition::Committed)
+        || units(&client, worm_ref).checked_add(1) != Some(worms)
+        || fish.checked_add(1) != Some(units(&client, fish_ref))
+    {
+        return Err(format!(
+            "step 2 fishing reply/delta mismatch: {committed:?}; worms={worms}->{}; fish={fish}->{}",
+            units(&client, worm_ref), units(&client, fish_ref),
+        ).into());
+    }
     if units(&client, rod_ref) != 1 {
         return Err("step 2 committed fishing consumed rod".into());
     }
     row.pass("fishing-replies-and-deltas", committed);
-    capture_inventory(&mut client);
 
-    while units(&client, worm_ref) > 0 {
-        let reply = use_on(
-            &mut client,
-            rod.handle,
-            MapUseTarget::Object(target(world, water.1)?),
-        )
-        .await?;
-        settle(&mut client).await?;
-        if reply.0 != CommandStatus::Accepted {
-            return Err(format!("step 3 bait-drain reply={reply:?}").into());
-        }
+    if units(&client, worm_ref) != 0 {
+        return Err("step 3 no-bait refusal requires zero worms after the asserted catch".into());
     }
     let fish = units(&client, fish_ref);
+    let refusal_command = client.session_mut().next_command_id();
+    let before_refusal = client.inventory().cloned();
     let refusal = use_on(
         &mut client,
         rod.handle,
         MapUseTarget::Object(target(world, water.1)?),
     )
     .await?;
-    settle(&mut client).await?;
+    client.service_liveness(Duration::from_millis(50)).await?;
+    full_row_m09::inventory_publication(&mut client, false).await?;
     if refusal != (CommandStatus::Accepted, UseDisposition::NothingToUse)
+        || client.inventory() != before_refusal.as_ref()
         || units(&client, fish_ref) != fish
         || units(&client, rod_ref) != 1
     {
         return Err(format!("step 3 no-bait refusal mismatch: reply={refusal:?}").into());
     }
     row.pass("no-bait-refusal", refusal);
+    publish_capture(
+        &capture_root,
+        &mut client,
+        catch_command,
+        refusal_command,
+        [rod_ref, worm_ref, fish_ref],
+    )?;
+    let durable = full_row_m09::logout_and_relog(client, clients).await?;
+    row.pass("fresh-admission-durable-custody", durable);
 
     Ok(())
 }

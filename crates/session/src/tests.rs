@@ -83,7 +83,6 @@ mod e2e_m07;
 #[path = "tests/e2e_m08.rs"]
 mod e2e_m08;
 #[path = "tests/e2e_m09.rs"]
-mod e2e_m09;
 #[path = "tests/e2e_m11a.rs"]
 mod e2e_m11a;
 #[path = "tests/e2e_p11.rs"]
