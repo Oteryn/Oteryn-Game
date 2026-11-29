@@ -729,6 +729,13 @@ async fn talk(
         return Err(format!("N02 {text:?} expected {expected:?}, got {conversation:?}").into());
     }
     if text == "yes" {
+        if reply.server_sequence.checked_add(2) != Some(delta.server_sequence) {
+            return Err(format!(
+                "N02 promotion publications must start at the receipt: reply={reply:?} conversation_sequence={}",
+                delta.server_sequence
+            )
+            .into());
+        }
         audit.expected_change = Some(CapacityChange::after_receipt(
             reply.status,
             reply.command_id,
@@ -880,7 +887,7 @@ impl EventAudit {
             match event {
                 SessionEvent::InventoryCapacity(delta) => {
                     if self.expected_change.is_some()
-                        && promotion.and_then(|sequence| sequence.checked_add(2))
+                        && promotion.and_then(|sequence| sequence.checked_add(1))
                             != Some(delta.server_sequence)
                     {
                         return Err(format!(
@@ -895,7 +902,7 @@ impl EventAudit {
                     )?;
                 }
                 SessionEvent::Inventory(delta)
-                    if promotion.and_then(|sequence| sequence.checked_add(1))
+                    if promotion.and_then(|sequence| sequence.checked_sub(1))
                         == Some(delta.server_sequence)
                         && self.expected_inventory.is_some() =>
                 {

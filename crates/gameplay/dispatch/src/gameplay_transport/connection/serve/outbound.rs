@@ -467,29 +467,23 @@ where
         }
         // NPC-CMD-1a: the whole domain 7 payload, then the domain 8 window (NPC-CMD-1b-read),
         // follow the result, to the speaker alone.
-        Dispatch::NpcTrade(_, update, deltas) | Dispatch::NpcShop(_, _, update, deltas) => {
+        Dispatch::NpcTrade(_, update, deltas) => {
+            let publishes_inventory = !deltas.is_empty();
             effects::npc_trade(authority, stream, session, update, deltas).await?;
-        }
-        Dispatch::Npc(_, update, inventory_changed) => {
-            effects::npc(authority, stream, session, update).await?;
-            if inventory_changed {
-                if let Some(view) = session.item_view.as_mut()
-                    && item_use_view_refresh::refresh(
-                        stream,
-                        authority,
-                        session.actor,
-                        &mut session.admitted,
-                        view,
-                        session.container_views.as_mut(),
-                        &mut session.sequence,
-                    )
-                    .await
-                    .is_none()
-                {
-                    return Err(ServeEnd::Disconnected);
-                }
+            // Native talk purchases commit through the trade variant. Complete their
+            // inventory, conversation and capacity publications before reading the next command.
+            if publishes_inventory
+                && command.command_type
+                    == u32::from(oteryn_protocol_oteryn::npc_service::COMMAND_TYPE_NPC_TALK_INTENT)
+            {
                 inventory_capacity::refresh(stream, authority, session).await?;
             }
+        }
+        Dispatch::NpcShop(_, _, update, deltas) => {
+            effects::npc_trade(authority, stream, session, update, deltas).await?;
+        }
+        Dispatch::Npc(_, update, _) => {
+            effects::npc(authority, stream, session, update).await?;
         }
         Dispatch::Attack(_) => {
             pvp_expert::refresh(stream, authority, session).await?;
