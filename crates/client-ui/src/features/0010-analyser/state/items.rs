@@ -68,31 +68,32 @@ impl Panel {
             seconds,
         )
     }
-    pub fn loot_value(&self) -> u64 {
-        self.loot
-            .iter()
-            .filter(|(id, _)| {
-                self.item_info
-                    .get(id)
-                    .is_some_and(|info| info.coin_worth == 0)
-            })
-            .fold(self.gold, |total, (id, row)| {
-                total.saturating_add(
-                    row.count
-                        .saturating_mul(self.loot_prices.get(id).copied().unwrap_or(0)),
-                )
-            })
+    /// Non-currency loot prices. Currency is already included in the gold observation.
+    pub(in crate::analyser) fn loot_unit_value(&self, item: u32) -> Option<u64> {
+        let info = self.item_info.get(&item)?;
+        if info.coin_worth != 0 {
+            return None;
+        }
+        self.loot_prices
+            .get(&item)
+            .copied()
+            .or_else(|| self.npc_prices.get(&item).copied().flatten())
     }
+
+    pub fn loot_value(&self) -> u64 {
+        self.loot.iter().fold(self.gold, |total, (item, row)| {
+            total.saturating_add(
+                row.count
+                    .saturating_mul(self.loot_unit_value(*item).unwrap_or(0)),
+            )
+        })
+    }
+
     pub fn loot_values(&self, seconds: u64) -> Vec<u64> {
         let prices = self
-            .loot_prices
-            .iter()
-            .filter(|(id, _)| {
-                self.item_info
-                    .get(id)
-                    .is_some_and(|info| info.coin_worth == 0)
-            })
-            .map(|(id, value)| (*id, *value))
+            .loot
+            .keys()
+            .filter_map(|item| self.loot_unit_value(*item).map(|price| (*item, price)))
             .collect();
         valued_history(
             &self.loot,

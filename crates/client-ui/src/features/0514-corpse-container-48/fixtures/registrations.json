@@ -3,16 +3,28 @@
     "mechanic": "0514-corpse-container-48",
     "kind": "handlers",
     "id": "0514-corpse-container-48-open-corpse",
-    "status": "unsupported",
+    "status": "supported",
     "commands": [],
     "direction": "server_to_client",
-    "reason": "The native client has no domain-11 open-container view yet (0004-item-view-move is unsupported); the session and dev-client decode up to 48 corpse entries under capability 514.",
+    "capability": 514,
+    "entry": "state.rs::apply",
+    "push_messages": [
+      "OpenContainer"
+    ],
+    "reducer": "state.rs::apply",
+    "test": "state.rs::container_tree_corpse_projection_reopens_only_from_a_new_update",
     "not_applicable": {
-      "state": "The session retains every decoded OpenContainerV1 entry; capability 514 only raises the bound to 48.",
-      "protocol": "The session selects the capability-514 open-container codec for snapshots and deltas; legacy sessions receive at most 30 entries.",
-      "view": "No native domain-11 container view exists; the dev-client lists the decoded entries.",
-      "input": "The corpse bound is server-owned and takes no client input.",
-      "settings": "The corpse container bound has no setting."
+      "protocol": "Session decodes the 48-entry domain-11 projection when capability 514 is selected.",
+      "view": "The native inventory renders the domain-11 corpse window alongside the tree windows.",
+      "input": "The corpse rows use the inventory item actions.",
+      "settings": "The corpse container bound follows session negotiation."
     }
+  },
+  {
+    "mechanic": "0514-corpse-container-48",
+    "kind": "panels",
+    "id": "0514-corpse-container-48-panel",
+    "status": "supported",
+    "entry": "state.rs::current"
   }
 ]

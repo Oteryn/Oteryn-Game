@@ -10,13 +10,15 @@ impl Outbox {
         mailbox.highscores.selected = selected;
         mailbox.highscores.loyalty_selected = loyalty;
     }
-    pub(in crate::play) fn highscores_catalogue_initialize(&self, selected: bool) {
+    pub(in crate::play) fn highscores_catalogue_initialize(&self, selected: bool, battleye: bool) {
         let mut mailbox = lock(&self.0);
         let panel = &mut mailbox.highscores;
         panel.catalogue_selected = selected;
         panel.catalogue_pending = false;
         panel.catalogue_loaded = false;
         panel.catalogue.clear();
+        panel.battleye_selected = selected && battleye;
+        panel.battleye.clear();
         if selected {
             panel.reply = None;
         } else {

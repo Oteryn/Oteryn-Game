@@ -84,6 +84,19 @@ mod hotkey_equip_transport;
 #[path = "features/0004-item-view-move/protocol.rs"]
 pub mod item_movement;
 mod join;
+/// Negotiated player and own-actor observation codecs used with `Session::gated_command`.
+pub mod live_status {
+    pub use oteryn_protocol_oteryn::actor_spell::{
+        CAPABILITY_ACTOR_LIVE_STATE_V1, COMMAND_TYPE_MANA_SHIELD_REMAINING,
+        decode_mana_shield_remaining,
+    };
+    pub use oteryn_protocol_oteryn::attack::decode_attack_target_intent as decode_follow_state;
+    pub use oteryn_protocol_oteryn::target_move::COMMAND_TYPE_FOLLOW_STATE;
+    pub use oteryn_protocol_oteryn::zones_nologout::{
+        CAPABILITY_PLAYER_STATUS_V1, COMMAND_TYPE_PLAYER_STATUS_QUERY, PlayerPresence,
+        PlayerStatus, decode_player_status_query, encode_player_status_query,
+    };
+}
 mod map_transport;
 mod outcomes;
 mod player_trade_transport;
@@ -111,7 +124,7 @@ use join::JoinAcceptance;
 pub use oteryn_protocol_oteryn::coin_market;
 pub use oteryn_protocol_oteryn::coin_transfer;
 pub use oteryn_protocol_oteryn::depot::{
-    DepotAction, DepotEntry, DepotIntent, DepotOutcome, DepotReply,
+    DepotAction, DepotEntry, DepotIntent, DepotOutcome, DepotReply, DepotRequest,
 };
 /// Guild command and query wire values for the selected client feature.
 pub use oteryn_protocol_oteryn::guild;
@@ -408,6 +421,7 @@ pub struct Session<S> {
     inventory_revision: u64,
     container_revision: u64,
     inventory: Option<CharacterInventory>,
+    inventory_npc_purchase_ids: Vec<u64>,
     open_container: Option<OpenContainer>,
     container_views: Option<container_tree::ContainerViews>,
     /// `Some` exactly when capability 7 is selected.

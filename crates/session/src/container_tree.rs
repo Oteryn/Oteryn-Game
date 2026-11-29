@@ -103,3 +103,26 @@ impl<S: SessionStream> Session<S> {
         self.poison_on_error(outcome).map(Some)
     }
 }
+
+/// Decode the metadata from a command-6375 exchange. The entries arrive in its following
+/// domain-14 revision, so the caller must retain the result sequence with the metadata.
+pub fn decode_container_seek_result(
+    seek: ContainerSeek,
+    result: &GatedCommandResult,
+) -> Result<Option<ContainerPage>, SessionError> {
+    if result.status == CommandStatus::Rejected && result.payload.is_empty() {
+        return Ok(None);
+    }
+    if result.status != CommandStatus::Accepted {
+        return Err(SessionError::InconsistentCommandResult {
+            command_id: result.command_id,
+            status: result.status,
+        });
+    }
+    ContainerPage::decode(&result.payload)
+        .filter(|page| page.offset == seek.offset && page.page_size == seek.page_size)
+        .ok_or(SessionError::ItemView(
+            item_view::ItemViewWireError::Malformed,
+        ))
+        .map(Some)
+}

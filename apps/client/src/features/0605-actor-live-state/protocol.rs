@@ -1,0 +1,181 @@
+use crate::play::{
+    Outbox, Stepper,
+    mailbox::{Mailbox, lock},
+};
+#[cfg(bevy_shell)]
+use crate::{combat_input::PlayCommand, play::PlayLink};
+use oteryn_client_runtime::raw_feature::FeatureCommand;
+#[cfg(bevy_shell)]
+use oteryn_client_ui::{actor_live_state, player_status};
+use oteryn_session::{
+    CommandStatus, EntityKind, EntityRef, GatedCommandResult, SessionEvent, WorldSpatialEntity,
+    live_status::*,
+};
+
+fn visible(entities: &[WorldSpatialEntity], target: EntityRef, players_only: bool) -> bool {
+    entities.iter().any(|entity| {
+        entity.entity == target
+            && (entity.kind == EntityKind::Player
+                || (!players_only && entity.kind == EntityKind::Creature))
+    })
+}
+
+fn handles(command: &FeatureCommand) -> bool {
+    matches!(
+        (command.capability, command.kind),
+        (
+            CAPABILITY_PLAYER_STATUS_V1,
+            COMMAND_TYPE_PLAYER_STATUS_QUERY
+        ) | (
+            CAPABILITY_ACTOR_LIVE_STATE_V1,
+            COMMAND_TYPE_FOLLOW_STATE | COMMAND_TYPE_MANA_SHIELD_REMAINING,
+        )
+    )
+}
+
+#[cfg(bevy_shell)]
+impl PlayLink {
+    pub(crate) fn player_status_panel(&self) -> (bool, Option<(EntityRef, PlayerStatus)>) {
+        let mailbox = lock(&self.mailbox);
+        (
+            mailbox.player_status.selected,
+            mailbox.player_status.value(),
+        )
+    }
+
+    pub(crate) fn request_player_status(&self, target: EntityRef) {
+        let Some(command) = player_status::protocol::request(target) else {
+            return;
+        };
+        let mut mailbox = lock(&self.mailbox);
+        if !mailbox.world_input_blocked()
+            && visible(&mailbox.entities_wire, target, true)
+            && mailbox.player_status.begin(target)
+            && self.commands.send(PlayCommand::Feature(command)).is_err()
+        {
+            mailbox.player_status.finish(target, None);
+        }
+    }
+
+    pub(crate) fn actor_live_state(&self) -> (bool, Option<EntityRef>, Option<u32>) {
+        let mailbox = lock(&self.mailbox);
+        let state = &mailbox.actor_live_state;
+        (state.selected, state.follow, state.shield)
+    }
+
+    pub(crate) fn refresh_actor_live_state(&self) -> bool {
+        let mut mailbox = lock(&self.mailbox);
+        if mailbox.world_input_blocked() || !mailbox.actor_live_state.selected {
+            return false;
+        }
+        let state = &mut mailbox.actor_live_state;
+        let request = |command| self.commands.send(PlayCommand::Feature(command)).is_ok();
+        if !state.follow_pending {
+            state.follow_pending = request(actor_live_state::protocol::follow_request());
+        }
+        if !state.shield_pending {
+            state.shield_pending = request(actor_live_state::protocol::shield_request());
+        }
+        state.follow_pending || state.shield_pending
+    }
+}
+
+impl Outbox {
+    pub(in crate::play) fn live_status_initialize(&self, session: &impl Stepper) {
+        let mut mailbox = lock(&self.0);
+        mailbox.player_status.selected = session.feature_selected(CAPABILITY_PLAYER_STATUS_V1);
+        mailbox.actor_live_state.selected =
+            session.feature_selected(CAPABILITY_ACTOR_LIVE_STATE_V1);
+        mailbox.reset_live_status();
+    }
+
+    pub(in crate::play) fn live_status_preflight(&self, command: &FeatureCommand) -> bool {
+        if !handles(command) || self.live_status_current(command) {
+            return true;
+        }
+        self.live_status_result(command, None);
+        false
+    }
+
+    fn live_status_current(&self, command: &FeatureCommand) -> bool {
+        let mailbox = lock(&self.0);
+        !mailbox.world_input_blocked()
+            && match command.kind {
+                COMMAND_TYPE_PLAYER_STATUS_QUERY => decode_player_status_query(&command.payload)
+                    .is_some_and(|target| {
+                        mailbox.player_status.is_current(target)
+                            && visible(&mailbox.entities_wire, target, true)
+                    }),
+                COMMAND_TYPE_FOLLOW_STATE => mailbox.actor_live_state.follow_pending,
+                COMMAND_TYPE_MANA_SHIELD_REMAINING => mailbox.actor_live_state.shield_pending,
+                _ => false,
+            }
+    }
+
+    pub(in crate::play) fn apply_live_status(
+        &self,
+        command: &FeatureCommand,
+        result: &GatedCommandResult,
+    ) {
+        if handles(command) {
+            // Apply after the session has published any visibility or scope changes.
+            self.live_status_result(command, Some(result));
+        }
+    }
+
+    fn live_status_result(&self, command: &FeatureCommand, result: Option<&GatedCommandResult>) {
+        let mut mailbox = lock(&self.0);
+        let payload = result
+            .filter(|result| {
+                !mailbox.world_input_blocked() && result.status == CommandStatus::Accepted
+            })
+            .map(|result| result.payload.as_slice());
+        match command.kind {
+            COMMAND_TYPE_PLAYER_STATUS_QUERY => {
+                if let Some(target) = decode_player_status_query(&command.payload) {
+                    let value = payload
+                        .filter(|_| visible(&mailbox.entities_wire, target, true))
+                        .and_then(PlayerStatus::decode);
+                    mailbox.player_status.finish(target, value);
+                }
+            }
+            COMMAND_TYPE_FOLLOW_STATE => {
+                let target = payload
+                    .and_then(|bytes| decode_follow_state(bytes).ok().flatten())
+                    .filter(|&target| visible(&mailbox.entities_wire, target, false));
+                mailbox.actor_live_state.finish_follow(target);
+            }
+            kind => {
+                debug_assert_eq!(kind, COMMAND_TYPE_MANA_SHIELD_REMAINING);
+                mailbox
+                    .actor_live_state
+                    .finish_shield(payload.and_then(decode_mana_shield_remaining));
+            }
+        }
+    }
+}
+
+impl Mailbox {
+    pub(in crate::play) fn reset_live_status(&mut self) {
+        self.player_status.reset();
+        self.actor_live_state.reset();
+    }
+
+    pub(in crate::play) fn retain_live_status_targets(&mut self, entities: &[WorldSpatialEntity]) {
+        self.player_status
+            .retain_visible(|target| visible(entities, target, true));
+        self.actor_live_state
+            .retain_visible(|target| visible(entities, target, false));
+    }
+
+    pub(in crate::play) fn live_status_visibility(&mut self, events: &[SessionEvent]) {
+        for event in events {
+            if let SessionEvent::WorldSpatialEntities(delta) = event {
+                self.player_status
+                    .retain_visible(|target| !delta.value.leave.contains(&target));
+                self.actor_live_state
+                    .retain_visible(|target| !delta.value.leave.contains(&target));
+            }
+        }
+    }
+}

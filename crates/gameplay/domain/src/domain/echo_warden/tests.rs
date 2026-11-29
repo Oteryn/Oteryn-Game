@@ -5,7 +5,7 @@ fn current_outcome_families_keep_exact_counts_and_bestiary_chance() -> Result<()
     for completed in [false, true] {
         let threshold = if completed { 20 } else { 10 };
         for roll in 1..=100 {
-            let plan = EchoRaidPlan::select(roll, completed, false, 7)?;
+            let plan = EchoRaidPlan::select(roll, completed, false, WARDEN_ADDS)?;
             assert_eq!(
                 plan.outcome(),
                 if roll <= threshold {
@@ -14,16 +14,23 @@ fn current_outcome_families_keep_exact_counts_and_bestiary_chance() -> Result<()
                     EchoOutcome::Regular
                 }
             );
-            assert_eq!(plan.spawn_count(), 8);
+            assert_eq!(
+                plan.spawn_count(),
+                if roll <= threshold {
+                    WARDEN_ADDS + 1
+                } else {
+                    8
+                }
+            );
         }
-        let influenced = EchoRaidPlan::select(100, completed, true, 12)?;
+        let influenced = EchoRaidPlan::select(100, completed, true, WARDEN_ADDS)?;
         assert_eq!(influenced.outcome(), EchoOutcome::Influenced);
         assert_eq!(influenced.spawn_count(), 4);
         assert_eq!(influenced.variant_at(0), None);
         assert_eq!(influenced.spawn_delay_ms(1), Some(SPAWN_STEP_MS));
     }
-    assert!(EchoRaidPlan::select(0, false, false, 7).is_err());
-    assert!(EchoRaidPlan::select(101, false, false, 7).is_err());
+    assert!(EchoRaidPlan::select(0, false, false, WARDEN_ADDS).is_err());
+    assert!(EchoRaidPlan::select(101, false, false, WARDEN_ADDS).is_err());
     Ok(())
 }
 
@@ -139,21 +146,37 @@ fn portal_ttl_starts_when_it_appears_not_when_the_creature_dies() {
 }
 
 #[test]
-fn raid_always_starts_one_warden_and_seven_to_twelve_minions() -> Result<(), EchoWardenError> {
-    for minions in 7..=12 {
-        let raid = EchoRaidPlan::new(minions)?;
-        assert_eq!(raid.minion_count(), minions);
-        assert_eq!(raid.spawn_count(), minions + 1);
-        assert_eq!(raid.variant_at(0), Some(EchoVariant::Warden));
-        assert_eq!(raid.spawn_delay_ms(0), Some(0));
-        for index in 1..=minions {
-            assert_eq!(raid.variant_at(index), Some(EchoVariant::Minion));
-            assert_eq!(raid.spawn_delay_ms(index), Some(u64::from(index - 1) * 400));
-        }
-        assert_eq!(raid.variant_at(minions + 1), None);
-        assert_eq!(raid.spawn_delay_ms(minions + 1), None);
+fn warden_raid_spawns_exactly_four_normal_escorts() -> Result<(), EchoWardenError> {
+    let raid = EchoRaidPlan::new(WARDEN_ADDS)?;
+    assert_eq!(raid.minion_count(), 4);
+    assert_eq!(raid.spawn_count(), 5);
+    assert_eq!(raid.variant_at(0), Some(EchoVariant::Warden));
+    for index in 1..=4 {
+        assert_eq!(raid.variant_at(index), Some(EchoVariant::Minion));
     }
-    for invalid in [0, 6, 13, u8::MAX] {
+    assert_eq!(raid.variant_at(5), None);
+    Ok(())
+}
+
+#[test]
+fn warden_minions_deal_twenty_percent_more_damage() {
+    assert_eq!(EchoVariant::Minion.attack_percent(), 120);
+}
+
+#[test]
+fn raid_staggers_four_minions_and_rejects_other_counts() -> Result<(), EchoWardenError> {
+    let raid = EchoRaidPlan::new(WARDEN_ADDS)?;
+    assert_eq!(raid.minion_count(), WARDEN_ADDS);
+    assert_eq!(raid.spawn_count(), WARDEN_ADDS + 1);
+    assert_eq!(raid.variant_at(0), Some(EchoVariant::Warden));
+    assert_eq!(raid.spawn_delay_ms(0), Some(0));
+    for index in 1..=WARDEN_ADDS {
+        assert_eq!(raid.variant_at(index), Some(EchoVariant::Minion));
+        assert_eq!(raid.spawn_delay_ms(index), Some(u64::from(index - 1) * 400));
+    }
+    assert_eq!(raid.variant_at(WARDEN_ADDS + 1), None);
+    assert_eq!(raid.spawn_delay_ms(WARDEN_ADDS + 1), None);
+    for invalid in [0, WARDEN_ADDS - 1, WARDEN_ADDS + 1, u8::MAX] {
         assert_eq!(
             EchoRaidPlan::new(invalid),
             Err(EchoWardenError::InvalidDraw)
@@ -204,8 +227,7 @@ fn warden_and_minion_stats_preserve_donor_scaling_and_rounding() {
     assert_eq!(EchoVariant::Minion.health(101), Some(151));
     assert_eq!(EchoVariant::Minion.health(102), Some(153));
     assert_eq!(EchoVariant::Warden.attack_percent(), 150);
-    // The Lua aura raises health; it does not apply the Warden attack multiplier to minions.
-    assert_eq!(EchoVariant::Minion.attack_percent(), 100);
+    assert_eq!(EchoVariant::Minion.attack_percent(), 120);
     assert_eq!(EchoVariant::Warden.health(u64::MAX), None);
     assert_eq!(EchoVariant::Minion.health(u64::MAX), None);
     assert_eq!(

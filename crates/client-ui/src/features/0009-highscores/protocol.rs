@@ -1,6 +1,6 @@
 use super::{Action, HighscoresPanel};
 use oteryn_client_runtime::highscores::{
-    command,
+    catalogue, command,
     wire::{HighscoresQuery, decode_highscores_result},
 };
 use oteryn_client_runtime::server_mechanic::{
@@ -21,9 +21,17 @@ pub fn request(p: &mut HighscoresPanel, action: Action) -> Option<ServerMechanic
         p.query = None;
         p.reply = None;
         p.feedback = None;
+        let (capability, command_type) = if p.battleye_selected {
+            (
+                catalogue::CAPABILITY_BATTLEYE,
+                catalogue::COMMAND_BATTLEYE_CATALOGUE,
+            )
+        } else {
+            (catalogue::CAPABILITY, catalogue::COMMAND_CATALOGUE)
+        };
         return Some(ServerMechanicCommand {
-            capability: 507,
-            command_type: 6244,
+            capability,
+            command_type,
             payload: Vec::new(),
         });
     }
@@ -140,13 +148,24 @@ pub fn apply_result(p: &mut HighscoresPanel, r: &ServerMechanicResponse) {
     if p.catalogue_pending {
         p.catalogue_pending = false;
         p.pending = false;
-        if matches!(
+        let decoded = matches!(
             r.status,
             CommandStatus::Accepted | CommandStatus::DuplicateReplay
-        ) && let Ok(catalogue) =
-            oteryn_client_runtime::highscores::catalogue::decode_catalogue(&r.payload)
-        {
+        )
+        .then(|| {
+            if p.battleye_selected {
+                catalogue::decode_battleye_catalogue(&r.payload).map(|rows| {
+                    rows.into_iter()
+                        .map(|row| (row.entry, (row.entry.world, row.battleye)))
+                        .unzip()
+                })
+            } else {
+                catalogue::decode_catalogue(&r.payload).map(|entries| (entries, Default::default()))
+            }
+        });
+        if let Some(Ok((catalogue, battleye))) = decoded {
             p.catalogue = catalogue;
+            p.battleye = battleye;
             p.catalogue_loaded = true;
             p.feedback = None;
         } else {

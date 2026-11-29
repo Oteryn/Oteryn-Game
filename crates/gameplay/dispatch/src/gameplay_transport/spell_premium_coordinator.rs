@@ -456,7 +456,7 @@ impl SpellPremiumCoordinator {
             }
         }
     }
-    fn read_now(&self) -> Option<TrustedNow> {
+    pub(super) fn read_now(&self) -> Option<TrustedNow> {
         self.clock
             .as_ref()
             .and_then(|clock| clock.read_current_window())

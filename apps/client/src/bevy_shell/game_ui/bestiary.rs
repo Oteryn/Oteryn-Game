@@ -11,7 +11,10 @@ use super::{
     modal::ModalGuard,
 };
 use bevy::{input_focus::InputFocus, prelude::*, ui_widgets::Activate};
-use oteryn_client_ui::charm_progression::{Intent, Panel};
+use oteryn_client_ui::{
+    charm_progression::{Intent, Panel},
+    quick_loot,
+};
 
 #[derive(Component)]
 struct CreatureSearch;
@@ -27,6 +30,11 @@ enum Kind {
     Search(bool),
     Catalogue(usize),
     Select(u16),
+    LootFilter {
+        row: usize,
+        mode: quick_loot::QuickLootFilterMode,
+        remove: bool,
+    },
     Progress,
     /// Choose the charm (by its 1-based index) the charm actions apply to.
     Charm(u32),
@@ -46,6 +54,7 @@ struct State {
     generation: u64,
     serial: u64,
     snapshot: Option<Panel>,
+    loot_snapshot: Option<quick_loot::Panel>,
     root: Option<Entity>,
     load_catalogue: bool,
     /// Every charm catalogue page is still to be loaded for this opening.
@@ -112,6 +121,7 @@ fn project(
             commands.entity(root).despawn();
         }
         state.snapshot = None;
+        state.loot_snapshot = None;
         state.load_catalogue = false;
         state.load_charms = false;
         state.charm_cursor = None;
@@ -176,7 +186,11 @@ fn project(
             state.confirm = Some((intent, fee));
         }
     }
-    if state.snapshot.as_ref() == Some(&panel) && state.shown == state.confirm {
+    let loot = (!panel.catalogue.drops.is_empty()).then(|| play.link.discovery_panel().loot);
+    if state.snapshot.as_ref() == Some(&panel)
+        && state.loot_snapshot == loot
+        && state.shown == state.confirm
+    {
         return;
     }
     if let Some(root) = state.root.take() {
@@ -194,9 +208,11 @@ fn project(
         &skins,
         control,
         &panel,
+        loot.as_ref(),
         state.confirm,
     ));
     state.snapshot = Some(panel);
+    state.loot_snapshot = loot;
     state.shown = state.confirm;
 }
 fn perform(owner: &HostOwner, state: &mut State, control: Control, search: Option<String>) {
@@ -239,6 +255,26 @@ fn perform(owner: &HostOwner, state: &mut State, control: Control, search: Optio
         {
             play.link.charm_progression_edit(1, race.to_string());
             play.link.bestiary_catalogue_request(2);
+        }
+        Kind::LootFilter { row, mode, remove } => {
+            let Some(definition) = panel
+                .catalogue
+                .drops
+                .get(row)
+                .and_then(|drop| drop.definition)
+                .map(std::num::NonZeroU32::get)
+            else {
+                return;
+            };
+            let loot = play.link.discovery_panel().loot;
+            if loot_contains(&loot, mode, definition) == remove {
+                let action = if remove {
+                    quick_loot::Action::Remove { mode, definition }
+                } else {
+                    quick_loot::Action::Add { mode, definition }
+                };
+                play.link.quick_loot_action(action);
+            }
         }
         Kind::Charm(charm)
             if panel.reply.as_ref().is_some_and(|reply| {
@@ -283,6 +319,16 @@ fn perform(owner: &HostOwner, state: &mut State, control: Control, search: Optio
         | Kind::CharmAction(Intent::Query)
         | Kind::Confirm(_)
         | Kind::Close => {}
+    }
+}
+fn loot_contains(
+    loot: &quick_loot::Panel,
+    mode: quick_loot::QuickLootFilterMode,
+    definition: u32,
+) -> bool {
+    match mode {
+        quick_loot::QuickLootFilterMode::Skip => loot.skipped.contains(&definition),
+        quick_loot::QuickLootFilterMode::Accept => loot.accepted.contains(&definition),
     }
 }
 fn activate(
@@ -336,3 +382,7 @@ fn clear_focus(focus: &mut InputFocus, root: Entity, parents: &Query<&ChildOf>) 
         current = parents.get(entity).ok().map(ChildOf::parent);
     }
 }
+
+#[cfg(test)]
+#[path = "bestiary/gap_tests.rs"]
+mod gap_tests;

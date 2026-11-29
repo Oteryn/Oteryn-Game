@@ -8,8 +8,21 @@ impl Outbox {
         oteryn_client_ui::daily_reward::apply_details(&mut lock(&self.0).daily_reward, response);
     }
 
-    pub(in crate::play) fn daily_reward_initialize(&self, selected: bool) {
-        lock(&self.0).daily_reward.selected = selected;
+    pub(in crate::play) fn daily_reward_initialize(&self, selected: bool, access_selected: bool) {
+        let mut mailbox = lock(&self.0);
+        let panel = &mut mailbox.daily_reward;
+        if panel.access_selected || access_selected {
+            panel.access = None;
+            panel.wall = None;
+            panel.details = None;
+            panel.pending = false;
+            panel.details_pending = false;
+            panel.details_attempted = false;
+            panel.claim_receipts = Default::default();
+            panel.feedback = None;
+        }
+        panel.selected = selected;
+        panel.access_selected = access_selected;
     }
     pub(in crate::play) fn daily_reward_result(&self, response: &DailyRewardResponse) {
         oteryn_client_ui::daily_reward::apply_result(&mut lock(&self.0).daily_reward, response);

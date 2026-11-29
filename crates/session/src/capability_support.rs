@@ -67,6 +67,7 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     imbuement::CAPABILITY_IMBUE_V1,
     task_board::CAPABILITY_TASK_BOARD_V1,
     oteryn_protocol_oteryn::server_save_countdown::CAPABILITY_SERVER_SAVE_COUNTDOWN_V1,
+    property_services::player_report::CAPABILITY_PLAYER_REPORT_V1,
     // CL26s1: private-channel prerequisite of public channels (259); ids stay ascending.
     chat::private_channel::CAPABILITY_CHAT_PRIVATE_CHANNEL_V1,
     oteryn_protocol_oteryn::npc_shop::CAPABILITY_NPC_SHOP_V1,
@@ -198,18 +199,41 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::channel_switch::CAPABILITY_SOCIAL_CHANNEL_V1,
     // CORPSE48: domain 11 shows up to 48 corpse entries (requires 4).
     oteryn_protocol_oteryn::item_view::CAPABILITY_CORPSE_CONTAINER_48_V1,
+    oteryn_protocol_oteryn::house::CAPABILITY_HOUSE_GUILD_ACL_V1,
     // Party join and leave notices on domain 57 (576, requires 42 and 92).
     party::CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V1,
+    quest_log::CAPABILITY_QUEST_MISSION_TRACKING_V1,
+    task_board::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_V1,
+    daily_reward::CAPABILITY_DAILY_REWARD_ACCESS_V1,
+    oteryn_protocol_oteryn::imbuement_details::CAPABILITY_IMBUEMENT_AFFORDABILITY_V1,
+    highscores_catalogue::CAPABILITY_BATTLEYE,
+    death_protection::CAPABILITY_DEATH_AND_BLESSINGS_V1,
+    property_services::player_report::CAPABILITY_RULE_VIOLATION_V1,
+    oteryn_protocol_oteryn::store::browse::CAPABILITY_HOME_V1,
+    oteryn_protocol_oteryn::store::CAPABILITY_NAME_INPUT_V1,
     oteryn_protocol_oteryn::npc_shop::CAPABILITY_NPC_SHOP_OPTIONS_V1,
     player_trade::CAPABILITY_PLAYER_TRADE_ARTWORK_V1,
     party::CAPABILITY_PARTY_REVOKE_V1,
     world_object::CAPABILITY_POTION_UTTERANCE_V1,
     world_object::CAPABILITY_GAMEPLAY_OCCURRENCES_V1,
+    death_protection::CAPABILITY_COMBAT_OCCURRENCES_V1,
+    oteryn_protocol_oteryn::item_inscription::CAPABILITY_ITEM_INSCRIPTION_ATTRIBUTION_V1,
+    analyser_party::CAPABILITY_ANALYSER_PARTY_INTERVAL_V1,
+    analyser_party::CAPABILITY_ANALYSER_PARTY_VALUATION_V1,
+    analyser_catalogue::CAPABILITY_ANALYSER_NPC_PRICES_V1,
+    oteryn_protocol_oteryn::zones_nologout::CAPABILITY_PLAYER_STATUS_V1,
+    cyclopedia_character::CAPABILITY_CYCLOPEDIA_MOVEMENT_SPEED_V1,
     property_services::loop_training::CAPABILITY_OFFLINE_TRAINING_CHOICE_V1,
+    oteryn_protocol_oteryn::actor_spell::CAPABILITY_ACTOR_LIVE_STATE_V1,
+    oteryn_protocol_oteryn::container_tree::CAPABILITY_CONTAINER_PAGES_V1,
     actor_spell_v2::CAPABILITY_ACTOR_SPELL_PARAMETERS_V2,
+    property_services::charm_progression::catalogue::quick_loot::CAPABILITY,
     cyclopedia_character::gallery::owned::CAPABILITY,
     account_achievements::CAPABILITY_ACHIEVEMENT_COMPLETION_FILTER_V1,
+    animus_mastery::CAPABILITY_ANIMUS_MASTERY_XP_V1,
+    oteryn_protocol_oteryn::house::CAPABILITY_HOUSE_AUCTION_ORDER_V1,
     oteryn_protocol_oteryn::presentation::CAPABILITY_ACTOR_COOLDOWN_DELTAS_V1,
+    npc_service::CAPABILITY_NPC_PURCHASE_ATTRIBUTION_V1,
 ];
 
 /// Capabilities supported by the raw command/snapshot/delta routes, including opt-in
@@ -228,6 +252,7 @@ const CLIENT_GATED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1,
     CAPABILITY_CONTAINER_TREE_V1,
     quest_log::CAPABILITY_QUEST_LOG_V1,
+    quest_log::CAPABILITY_QUEST_MISSION_TRACKING_V1,
     CAPABILITY_ATTACK_V1,
     oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
     oteryn_protocol_oteryn::world_clock::CAPABILITY_WORLD_LIGHT_V1,
@@ -255,6 +280,7 @@ const CLIENT_GATED_CAPABILITIES: &[u32] = &[
     imbuement::CAPABILITY_IMBUE_V1,
     task_board::CAPABILITY_TASK_BOARD_V1,
     oteryn_protocol_oteryn::server_save_countdown::CAPABILITY_SERVER_SAVE_COUNTDOWN_V1,
+    property_services::player_report::CAPABILITY_PLAYER_REPORT_V1,
     oteryn_protocol_oteryn::npc_shop::CAPABILITY_NPC_SHOP_V1,
     oteryn_protocol_oteryn::creature_push::CAPABILITY_CREATURE_PUSH_V1,
     oteryn_protocol_oteryn::channel_list::CAPABILITY_CHANNEL_LIST_V1,
@@ -328,13 +354,32 @@ const CLIENT_GATED_CAPABILITIES: &[u32] = &[
     // WU26 own sanction record, command 6240.
     oteryn_protocol_oteryn::sanction_record::CAPABILITY_SANCTION_RECORD_V1,
     highscores_catalogue::CAPABILITY,
+    highscores_catalogue::CAPABILITY_BATTLEYE,
     oteryn_protocol_oteryn::tutorial_vocation::CAPABILITY_TUTORIAL_VOCATION_V1,
     oteryn_protocol_oteryn::server_info::CAPABILITY_SERVER_INFO_V1,
     oteryn_protocol_oteryn::item_inscription::CAPABILITY_ITEM_INSCRIPTION_READ_V1,
+    oteryn_protocol_oteryn::item_inscription::CAPABILITY_ITEM_INSCRIPTION_ATTRIBUTION_V1,
     // chsw in-game Channel switch, commands 6247, 6248 and 6251.
     oteryn_protocol_oteryn::channel_switch::CAPABILITY_CHANNEL_SWITCH_V1,
     // chsw Channel on Party, VIP and Guild rows (513).
     oteryn_protocol_oteryn::channel_switch::CAPABILITY_SOCIAL_CHANNEL_V1,
+    animus_mastery::CAPABILITY_ANIMUS_MASTERY_XP_V1,
+    oteryn_protocol_oteryn::zones_nologout::CAPABILITY_PLAYER_STATUS_V1,
+    oteryn_protocol_oteryn::actor_spell::CAPABILITY_ACTOR_LIVE_STATE_V1,
+    analyser_party::CAPABILITY_ANALYSER_PARTY_INTERVAL_V1,
+    analyser_party::CAPABILITY_ANALYSER_PARTY_VALUATION_V1,
+    analyser_catalogue::CAPABILITY_ANALYSER_NPC_PRICES_V1,
+    oteryn_protocol_oteryn::store::browse::CAPABILITY_HOME_V1,
+    oteryn_protocol_oteryn::store::CAPABILITY_NAME_INPUT_V1,
+    property_services::player_report::CAPABILITY_RULE_VIOLATION_V1,
+    death_protection::CAPABILITY_DEATH_AND_BLESSINGS_V1,
+    death_protection::CAPABILITY_COMBAT_OCCURRENCES_V1,
+    oteryn_protocol_oteryn::imbuement_details::CAPABILITY_IMBUEMENT_AFFORDABILITY_V1,
+    daily_reward::CAPABILITY_DAILY_REWARD_ACCESS_V1,
+    task_board::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_V1,
+    oteryn_protocol_oteryn::house::CAPABILITY_HOUSE_GUILD_ACL_V1,
+    oteryn_protocol_oteryn::house::CAPABILITY_HOUSE_AUCTION_ORDER_V1,
+    oteryn_protocol_oteryn::container_tree::CAPABILITY_CONTAINER_PAGES_V1,
     property_services::loop_training::CAPABILITY_OFFLINE_TRAINING_CHOICE_V1,
 ];
 
@@ -363,6 +408,9 @@ mod target_move_tests {
         assert!(gated_routes().any(|(id, commands, _)| id == 64 && commands.contains(&81)));
     }
 }
+
+#[cfg(test)]
+mod player_report_tests;
 
 #[cfg(test)]
 mod creature_push_tests {

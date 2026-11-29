@@ -6,7 +6,7 @@ use crate::{
     },
 };
 #[cfg(bevy_shell)]
-use oteryn_client_runtime::container_tree::ContainerView;
+use oteryn_client_runtime::container_tree::{ContainerPage, ContainerView};
 use oteryn_client_runtime::inventory::MoveRequest;
 use oteryn_session::ItemMoveDestination;
 use tokio::sync::mpsc::UnboundedSender;
@@ -33,8 +33,31 @@ impl PlayLink {
         destination: &ContainerView,
         include: impl Fn(&oteryn_session::ItemEntry) -> bool,
     ) -> bool {
-        let included: std::collections::BTreeSet<_> = source
-            .entries
+        self.container_move_bound(source, destination, None, include)
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn container_move_loaded_bound(
+        &self,
+        source: &ContainerView,
+        destination: &ContainerView,
+        page: ContainerPage,
+        entries: &[oteryn_session::ItemEntry],
+        include: impl Fn(&oteryn_session::ItemEntry) -> bool,
+    ) -> bool {
+        self.container_move_bound(source, destination, Some((page, entries)), include)
+    }
+
+    #[cfg(bevy_shell)]
+    fn container_move_bound(
+        &self,
+        source: &ContainerView,
+        destination: &ContainerView,
+        loaded: Option<(ContainerPage, &[oteryn_session::ItemEntry])>,
+        include: impl Fn(&oteryn_session::ItemEntry) -> bool,
+    ) -> bool {
+        let included: std::collections::BTreeSet<_> = loaded
+            .map_or(source.entries.as_slice(), |(_, entries)| entries)
             .iter()
             .filter(|entry| include(entry))
             .map(|entry| entry.handle)
@@ -51,11 +74,19 @@ impl PlayLink {
         {
             return false;
         }
+        if loaded.is_some_and(|(page, entries)| {
+            mailbox.containers.contents_page(source) != Some(page)
+                || entries.len() != usize::from(page.total)
+                || entries.get(usize::from(page.offset)..) != Some(source.entries.as_slice())
+        }) {
+            return false;
+        }
         begin_for(
             &mut mailbox,
             &self.commands,
             source.view_id,
             destination.view_id,
+            loaded.map(|(_, entries)| entries),
             |entry| included.contains(&entry.handle),
         )
     }
@@ -69,13 +100,14 @@ pub(in crate::play) fn begin(
     let Some(source) = mailbox.containers.active else {
         return false;
     };
-    begin_for(mailbox, commands, source, destination_view, |_| true)
+    begin_for(mailbox, commands, source, destination_view, None, |_| true)
 }
 fn begin_for(
     mailbox: &mut Mailbox,
     commands: &UnboundedSender<PlayCommand>,
     source_view: u8,
     destination_view: u8,
+    loaded: Option<&[oteryn_session::ItemEntry]>,
     include: impl Fn(&oteryn_session::ItemEntry) -> bool,
 ) -> bool {
     let movement = &mailbox.item_movement;
@@ -104,16 +136,20 @@ fn begin_for(
     }) else {
         return false;
     };
+    let entries = loaded.unwrap_or(&source.entries);
     if source.browse.is_some()
         || destination.browse.is_some()
         || source.container_handle == destination.container_handle
-        || source.entries.is_empty()
-        || source.entries.len() > 255
+        || entries.is_empty()
+        || entries.len() > 255
     {
         return false;
     }
-    let requests: Vec<_> = source
-        .entries
+    if loaded.is_none() && !mailbox.containers.has_all_contents(source) {
+        mailbox.containers.feedback = Some(tr!("Item move refused"));
+        return false;
+    }
+    let requests: Vec<_> = entries
         .iter()
         .filter(|entry| include(entry))
         .map(|entry| MoveRequest {

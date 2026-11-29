@@ -106,6 +106,83 @@ impl PlayLink {
             }
         }
     }
+    #[cfg(bevy_shell)]
+    pub(crate) fn container_page_seek(
+        &self,
+        view_id: u8,
+        handle: ItemHandle,
+        current: oteryn_session::container_tree::ContainerPage,
+        action: oteryn_client_ui::container_tree::pages::PageAction,
+    ) -> bool {
+        let mut mailbox = lock(&self.mailbox);
+        if mailbox.world_input_blocked() || mailbox.inventory_shutdown {
+            return false;
+        }
+        let Some(seek) = mailbox.containers.request_page(view_id, handle, current, action) else {
+            return false;
+        };
+        self.enqueue_page_seek(&mut mailbox, seek)
+    }
+    #[cfg(bevy_shell)]
+    pub(crate) fn container_load_contents_page(
+        &self,
+        source: &oteryn_session::container_tree::ContainerView,
+        offset: u16,
+    ) -> bool {
+        let mut mailbox = lock(&self.mailbox);
+        if mailbox.world_input_blocked()
+            || mailbox.inventory_shutdown
+            || mailbox.item_movement.pending
+            || mailbox.item_movement.dragged.is_some()
+            || mailbox.item_movement.prompt.is_some()
+        {
+            return false;
+        }
+        let width = source
+            .capacity
+            .min(oteryn_session::container_tree::MAX_CONTAINER_VIEW_ENTRIES as u8);
+        let Some(seek) = mailbox.containers.request_contents_page(source, offset, width) else {
+            return false;
+        };
+        self.enqueue_page_seek(&mut mailbox, seek)
+    }
+    #[cfg(bevy_shell)]
+    pub(crate) fn container_contents_refused(&self) {
+        lock(&self.mailbox).containers.feedback = Some(tr!("Item move refused"));
+    }
+    #[cfg(bevy_shell)]
+    pub(crate) fn container_refresh_pages(&self) {
+        let mut mailbox = lock(&self.mailbox);
+        if !mailbox.world_input_blocked()
+            && !mailbox.inventory_shutdown
+            && !mailbox.item_movement.pending
+            && mailbox.item_movement.dragged.is_none()
+            && mailbox.item_movement.prompt.is_none()
+            && let Some(seek) = mailbox
+                .containers
+                .request_page_refresh_at(tokio::time::Instant::now().into_std())
+        {
+            self.enqueue_page_seek(&mut mailbox, seek);
+        }
+    }
+    #[cfg(bevy_shell)]
+    fn enqueue_page_seek(
+        &self,
+        mailbox: &mut crate::play::mailbox::Mailbox,
+        seek: oteryn_session::container_tree::ContainerSeek,
+    ) -> bool {
+        if let Some(command) = oteryn_client_ui::container_tree::pages::seek_command(seek)
+            && self.commands.send(PlayCommand::Feature(command)).is_ok()
+        {
+            return true;
+        }
+        mailbox.containers.apply_page_result(seek, None);
+        false
+    }
+    #[cfg(bevy_shell)]
+    pub(crate) fn corpse_dismiss(&self, handle: ItemHandle) {
+        lock(&self.mailbox).containers.dismiss_corpse(handle);
+    }
     pub fn container_open_selected(&self) -> bool {
         self.container_request(|panel| panel.open_selected())
     }

@@ -9,9 +9,20 @@ pub fn request_details(panel: &mut DailyRewardPanel) -> Option<FeatureCommand> {
     panel.details_pending = true;
     panel.details_attempted = true;
     panel.feedback = None;
+    let (capability, kind) = if panel.access_selected {
+        (
+            daily_reward::CAPABILITY_DAILY_REWARD_ACCESS_V1,
+            daily_reward::details::COMMAND_TYPE_WITH_RESET,
+        )
+    } else {
+        (
+            daily_reward::CAPABILITY_DAILY_REWARD_V2,
+            daily_reward::details::COMMAND_TYPE,
+        )
+    };
     Some(FeatureCommand {
-        capability: 182,
-        kind: daily_reward::details::COMMAND_TYPE,
+        capability,
+        kind,
         payload: vec![],
     })
 }
@@ -29,12 +40,12 @@ pub fn apply_details(panel: &mut DailyRewardPanel, result: &GatedCommandResult) 
         return false;
     }
     match daily_reward::details::Details::decode(&result.payload) {
-        Ok(details) => {
+        Ok(details) if details.next_reset_at.is_some() == panel.access_selected => {
             panel.details = Some(details);
             panel.feedback = None;
             true
         }
-        Err(_) => {
+        _ => {
             panel.feedback = Some("Invalid reward catalogue/history reply");
             false
         }

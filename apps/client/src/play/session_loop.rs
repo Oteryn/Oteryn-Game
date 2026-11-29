@@ -13,6 +13,7 @@ const IDLE_SLICE: Duration = Duration::from_millis(20);
 
 pub use super::stepper::Stepper;
 
+mod feature_result;
 mod scope_transition;
 use scope_transition::{publish_scope_transition, query_initial_returner, reset_modal};
 
@@ -225,6 +226,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 }
             },
             Ok(PlayCommand::Feature(command)) => {
+                if !outbox.live_status_preflight(&command) { continue; }
                 let item_scope = outbox.bar_action_scope();
                 let started = std::time::Instant::now();
                 outbox.feature_sent(command.capability);
@@ -234,48 +236,6 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                     let mount_accepted = command.capability == 502 && result.status == oteryn_session::CommandStatus::Accepted;
                     match command.capability {
                         502 if !mount_accepted => outbox.mount_result(result.status),
-                        7 => outbox.console_result(&result),
-                        10 => outbox.analyser_result(&command, &result),
-                        63 => outbox.market_details_result(&command, &result),
-                        72 if command.kind==oteryn_client_runtime::task_board::task_board::soulpit::COMMAND_TYPE => outbox.soulseal_result(&command,&result),
-                        72 | 474 => outbox.task_board_full_result(&result),
-                        14 => outbox.player_trade_container_result(&result),
-                        25 | 67 | 87 => outbox.properties_result(&command, &result),
-                        53 => outbox.world_event_result(&result),
-                        54 | 55 | 115 | 150 | 207 | 511 => outbox.properties_result(&command, &result),
-                        39 | 49 | 57 | 134 => outbox.properties_result(&command, &result),
-                        97 if command.kind == 113 && command.payload == [5] => outbox.premium_game_result(&command,&result),
-                        97 | 149 => outbox.properties_result(&command, &result),
-                        59 | 86 | 99 => outbox.properties_result(&command, &result),
-                        76 | 103 | 146 | 152 | 447 => outbox.properties_result(&command, &result),
-                        117 => outbox.boss_encounter_result(&result),
-                        151 => outbox.daily_boost_result(&result),
-                        182 => match command.kind {
-                            738=>outbox.daily_reward_details_result(&result),
-                            oteryn_session::daily_reward::returner::QUERY | oteryn_session::daily_reward::returner::CLAIM =>outbox.daily_reward_returner_result(command.kind,&result),
-                            _ => {}
-                        },
-                        132 => outbox.trade_inspection_result(&command, &result),
-                        170 => outbox.arena_result(&result),
-                        195 | 448 => outbox.weapon_proficiency_result(&result),
-                        148 if command.kind == 6121 => outbox.gem_presentation_result(&command, &result),
-                        148 => outbox.wheel_presentation_result(&command, &result),
-                        197 => outbox.cyclopedia_tracker_result(&result),
-                        199 => outbox.cyclopedia_character_result(&result),
-                        225 => outbox.boss_difficulty_result(&result),
-                        497 => outbox.sanction_record_result(&result),
-                        512 => outbox.channel_switch_result(&command, &result),
-                        504 => outbox.tutorial_vocation_result(&result),
-                        250 => outbox.hireling_management_result(&result),
-                        272 => outbox.market_funds_result(&result),
-                        276 => outbox.condition_status_result(&result),
-                        384 => outbox.mechanics_status_result(&result),
-                        277 => outbox.rest_status_result(&result),
-                        278 => outbox.battle_instinct_status_result(&result),
-                        279 | 370 => outbox.skill_progress_result(&result),
-                        280 => outbox.party_effects_result(&result),
-                        381 => outbox.potion_durations_result(&result),
-                        382 => outbox.death_protection_result(&result),
                         449 => {
                             outbox.spellbook_details_result(&result);
                             for info_command in outbox.server_info_spell_commands() {
@@ -288,15 +248,25 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                         },
                         500 => if let Some(query)=oteryn_session::server_info::Query::decode(&command.payload) {outbox.server_info_result(&query,&result);},
                         463 => outbox.bar_item_cooldowns_result(item_scope, &result),
+                        oteryn_session::animus_mastery::CAPABILITY_ANIMUS_MASTERY_XP_V1
+                            if command.kind == oteryn_session::animus_mastery::COMMAND_TYPE_ANIMUS_MASTERY_XP_QUERY =>
+                                outbox.animus_result(&result),
+                        oteryn_session::animus_mastery::CAPABILITY_ANIMUS_MASTERY_XP_V1 =>
+                            outbox.bestiary_animus_xp_result(&command, &result),
+                        oteryn_session::daily_reward::CAPABILITY_DAILY_REWARD_ACCESS_V1
+                            if command.kind == oteryn_session::daily_reward::details::COMMAND_TYPE_WITH_RESET =>
+                                outbox.daily_reward_details_result(&result),
                         oteryn_session::property_services::loop_training::CAPABILITY_OFFLINE_TRAINING_CHOICE_V1
                             if outbox.training_choice_result(&command, &result) =>
                         {
                             outbox.logged_out();
                             return;
                         }
-                        _ => {}
+                        _ => feature_result::apply_feature_result(&outbox, &command, &result),
                     }
-                    publish(&mut session, &outbox, &mut held);
+                    if !publish(&mut session, &outbox, &mut held) {
+                        outbox.apply_live_status(&command, &result);
+                    }
                     // The exchange can drain own-actor motion received before the reply.
                     if mount_accepted {
                         outbox.mount_result(result.status);
@@ -324,7 +294,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                         64 => outbox.target_move_result(&request, &response),
                         82 => outbox.creature_push_result(&response),
                         98 | 132 | 200 | 232 | 285 => outbox.discovery_result(request.capability, &response),
-                        9 | 507 => outbox.highscores_result(&response),
+                        9 | 507 | oteryn_session::highscores_catalogue::CAPABILITY_BATTLEYE => outbox.highscores_result(&response),
                         17 if request.command_type == oteryn_session::battle_metadata::COMMAND_TYPE_BATTLE_METADATA_QUERY => outbox.battle_metadata_result(&response),
                         14 => outbox.browse_field_result(&response),
                         152 => outbox.item_forge_result(&response),
@@ -336,6 +306,9 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                         450 if request.command_type == oteryn_client_runtime::server_modal::COMMAND_TYPE_HIRELING_STORE_SELECTION => outbox.store_result(&response),
                         179 => outbox.hotkey_equip_result(&response),
                         230 => outbox.browse_field_result(&response),
+                        oteryn_client_runtime::cui3::store::browse::CAPABILITY_HOME_V1
+                        | oteryn_client_runtime::cui3::store::CAPABILITY_NAME_INPUT_V1 =>
+                            outbox.store_extension_result(request.command_type, &response),
                         _ => {}
                     }
                     publish(&mut session, &outbox, &mut held);

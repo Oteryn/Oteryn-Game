@@ -1,6 +1,8 @@
 //! The Battle List widget (BattleList.qml): a row of 20x20 filter buttons, a menu with the
 //! saved lists and the list editor (which holds the sort order), and 22 px creature rows. Live rows retain both the
 //! admitted session and target generation.
+#[path = "battle/live_status.rs"]
+pub(super) mod live_status;
 #[path = "battle/marks.rs"]
 pub(super) mod marks;
 #[path = "battle/portrait.rs"]
@@ -17,6 +19,7 @@ pub(super) struct Snapshot {
     generation: Option<u64>,
     rows: Vec<WorldSpatialEntity>,
     group_lengths: Vec<usize>,
+    live_status: (bool, bool),
     active: usize,
     lists: Vec<BattleListPreferences>,
     menu: bool,
@@ -201,6 +204,9 @@ pub(super) fn project(
     };
     let generation = owner.generation();
     let panel = play.link.battle_panel();
+    let (player_status, _) = play.link.player_status_panel();
+    let (actor_status, follow, _) = play.link.actor_live_state();
+    let live_status = (player_status, actor_status);
     let pvp = play.link.pvp_expert_panel();
     let active = play.link.active_battle_list();
     let groups: Vec<_> = (0..owner.settings.preferences.battle_lists.len())
@@ -257,6 +263,8 @@ pub(super) fn project(
             .is_some_and(|combat| combat.target == Some(frame.0));
         let next = BorderColor::all(if selected {
             Color::srgb_u8(220, 40, 40)
+        } else if follow == Some(frame.0) {
+            Color::srgb_u8(30, 188, 68)
         } else {
             Color::NONE
         });
@@ -276,6 +284,7 @@ pub(super) fn project(
         });
     if shown.generation == Some(generation)
         && shown.group_lengths == lengths
+        && shown.live_status == live_status
         && same_rows
         && shown.active == active
         && shown.lists == lists
@@ -396,6 +405,7 @@ pub(super) fn project(
                 row,
                 disabled,
                 &panel,
+                live_status,
                 regions.battle,
             );
         }
@@ -413,6 +423,7 @@ pub(super) fn project(
     commands.entity(regions.battle).add_child(label);
     shown.generation = Some(generation);
     shown.group_lengths = lengths;
+    shown.live_status = live_status;
     shown.rows = rows;
     shown.active = active;
     shown.lists = lists;
@@ -516,3 +527,7 @@ mod combat_tests {
 #[cfg(test)]
 #[path = "../../../features/0017-attack/tests/bevy_health.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "battle/live_state_tests.rs"]
+mod live_state_tests;
