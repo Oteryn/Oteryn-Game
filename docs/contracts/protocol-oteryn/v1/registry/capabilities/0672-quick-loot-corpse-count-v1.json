@@ -1,0 +1,13 @@
+{
+  "id": 672,
+  "name": "QUICK_LOOT_CORPSE_COUNT_V1",
+  "owner_decision": "S7 b33-i07a",
+  "owner": "Character quick-loot item loop",
+  "requires": [
+    4,
+    98
+  ],
+  "command_types": [],
+  "state_domains": [],
+  "offered": true
+}

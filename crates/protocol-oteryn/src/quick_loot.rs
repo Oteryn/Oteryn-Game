@@ -10,6 +10,7 @@ pub const COMMAND_TYPE_QUICK_LOOT: u32 = 114;
 pub const CAPABILITY_QUICK_LOOT_DESTINATIONS_V1: u32 = 607;
 pub const COMMAND_TYPE_QUICK_LOOT_DESTINATIONS: u32 = 6376;
 pub const COMMAND_TYPE_QUICK_LOOT_DISTRIBUTE: u32 = 6377;
+pub const CAPABILITY_QUICK_LOOT_CORPSE_COUNT_V1: u32 = 672;
 pub const MAX_QUICK_LOOT_REQUEST_BYTES: usize = 64;
 pub const MAX_QUICK_LOOT_RESULT_BYTES: usize = 32_768;
 pub const MAX_QUICK_LOOT_RESULTS: usize = 1_280;
@@ -138,6 +139,7 @@ pub struct QuickLootItemResult {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuickLootResult {
     pub items: Vec<QuickLootItemResult>,
+    pub committed_corpse_count: Option<u32>,
 }
 
 /// Command 114's result when the request selects a single item by handle.
@@ -721,6 +723,9 @@ pub fn encode_quick_loot_result(result: &QuickLootResult) -> WireResult<Vec<u8>>
         push_nonzero_varint_field(&mut row, 2, u64::from(item.accepted));
         push_message_field(&mut out, 1, &row);
     }
+    if let Some(count) = result.committed_corpse_count {
+        push_varint_field(&mut out, 2, u64::from(count));
+    }
     if out.len() > MAX_QUICK_LOOT_RESULT_BYTES {
         return Err(QuickLootWireError::LimitExceeded);
     }
@@ -731,7 +736,11 @@ pub fn decode_quick_loot_result(payload: &[u8]) -> WireResult<QuickLootResult> {
         return Err(QuickLootWireError::LimitExceeded);
     }
     let mut items = Vec::new();
+    let mut committed_corpse_count = None;
     read_fields(payload, |number, wire, input, cursor| {
+        if (number, wire) == (2, 0) {
+            return set_once(&mut committed_corpse_count, read_uint32(input, cursor)?);
+        }
         if (number, wire) != (1, 2) {
             return malformed();
         }
@@ -757,7 +766,10 @@ pub fn decode_quick_loot_result(payload: &[u8]) -> WireResult<QuickLootResult> {
         });
         Ok(())
     })?;
-    let result = QuickLootResult { items };
+    let result = QuickLootResult {
+        items,
+        committed_corpse_count,
+    };
     if encode_quick_loot_result(&result)? != payload {
         return malformed();
     }
@@ -972,6 +984,7 @@ mod tests {
     #[test]
     fn accepted_and_skipped_round_trip() -> WireResult<()> {
         let r = QuickLootResult {
+            committed_corpse_count: None,
             items: vec![
                 QuickLootItemResult {
                     item: [1; 16],
@@ -988,8 +1001,30 @@ mod tests {
         Ok(())
     }
     #[test]
+    fn quick_loot_result_corpse_count_preserves_legacy_bytes() -> WireResult<()> {
+        let legacy = b"\x0a\x14\x0a\x10\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x10\x01";
+        let mut result = decode_quick_loot_result(legacy)?;
+        assert_eq!(result.committed_corpse_count, None);
+        assert_eq!(encode_quick_loot_result(&result)?, legacy);
+
+        let mut extended = legacy.to_vec();
+        extended.extend_from_slice(&[0x10, 1]);
+        result.committed_corpse_count = Some(1);
+        assert_eq!(encode_quick_loot_result(&result)?, extended);
+        assert_eq!(decode_quick_loot_result(&extended), Ok(result));
+        let empty = QuickLootResult {
+            items: Vec::new(),
+            committed_corpse_count: Some(0),
+        };
+        assert_eq!(encode_quick_loot_result(&empty)?, [0x10, 0]);
+        assert_eq!(decode_quick_loot_result(&[0x10, 0]), Ok(empty));
+        Ok(())
+    }
+
+    #[test]
     fn maximum_bounded_quick_loot_result_fits_the_wire() -> WireResult<()> {
         let result = QuickLootResult {
+            committed_corpse_count: Some(1),
             items: vec![
                 QuickLootItemResult {
                     item: [1; 16],
@@ -1021,6 +1056,7 @@ mod tests {
         assert!(decode_quick_loot_request(&[0; MAX_QUICK_LOOT_REQUEST_BYTES + 1]).is_err());
         assert!(decode_quick_loot_result(&vec![0; MAX_QUICK_LOOT_RESULT_BYTES + 1]).is_err());
         let oversized = QuickLootResult {
+            committed_corpse_count: None,
             items: vec![
                 QuickLootItemResult {
                     item: [1; 16],

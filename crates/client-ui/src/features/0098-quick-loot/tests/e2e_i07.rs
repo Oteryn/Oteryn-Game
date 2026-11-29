@@ -72,8 +72,11 @@ fn fixture(skip: u32, accept: u32) -> Result<Capture, Error> {
         fallback_to_main: true,
         ..loot_all
     };
-    let payload = encode_quick_loot_result(&QuickLootResult { items: Vec::new() })
-        .map_err(|error| format!("{error:?}"))?;
+    let payload = encode_quick_loot_result(&QuickLootResult {
+        items: Vec::new(),
+        committed_corpse_count: None,
+    })
+    .map_err(|error| format!("{error:?}"))?;
     let probes = [
         add(QuickLootFilterMode::Skip, skip),
         add(QuickLootFilterMode::Accept, accept),

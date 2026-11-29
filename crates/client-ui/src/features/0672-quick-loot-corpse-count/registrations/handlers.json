@@ -1,0 +1,24 @@
+{
+  "mechanic": "0672-quick-loot-corpse-count",
+  "kind": "handlers",
+  "id": "0672-quick-loot-corpse-count-result",
+  "status": "supported",
+  "commands": [],
+  "shared_commands": [
+    114
+  ],
+  "direction": "server_to_client",
+  "capability": 672,
+  "entry": "view.rs::result_notice",
+  "push_messages": [
+    "QuickLootResultV1"
+  ],
+  "reducer": "view.rs::result_notice",
+  "test": "view.rs::i07_repeat_notice_uses_committed_corpse_count",
+  "not_applicable": {
+    "state": "The quick-loot panel holds the decoded result.",
+    "protocol": "The shared quick-loot codec decodes the optional result field.",
+    "input": "The existing quick-loot commands request the result.",
+    "settings": "The result field follows session negotiation."
+  }
+}

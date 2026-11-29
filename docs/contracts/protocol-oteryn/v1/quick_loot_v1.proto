@@ -27,6 +27,11 @@ enum QuickLootClickOutcomeV1 {
 }
 message QuickLootResultV1 {
   repeated QuickLootItemResultV1 items = 1;
+  optional uint32 committed_corpse_count = 2;
+}
+
+// Result for Click with a selected item handle.
+message QuickLootSelectedClickResultV1 {
   optional QuickLootClickOutcomeV1 selected_outcome = 2;
 }
 

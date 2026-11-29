@@ -8,6 +8,7 @@ use crate::durability::item_loop_move::QuickLootCommand;
 use crate::{durability::DurabilityError, foundation::CommandStatus};
 use oteryn_protocol_oteryn::quick_loot::{self as wire, QuickLootRefusal};
 use crate::foundation::{CommandId, CommandRef};
+use oteryn_protocol_oteryn::quick_loot::CAPABILITY_QUICK_LOOT_CORPSE_COUNT_V1;
 
 pub struct OpenLootSelection {
     pub corpse_identity: [u8; 16],
@@ -266,6 +267,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     premium,
                     input,
                     selected_corpse: corpse,
+                    include_committed_corpse_count: admitted
+                        .continuity
+                        .selected_capabilities
+                        .contains(CAPABILITY_QUICK_LOOT_CORPSE_COUNT_V1),
                 },
             )
             .await;
