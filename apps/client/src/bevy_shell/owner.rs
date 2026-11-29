@@ -655,6 +655,10 @@ impl N07dHost {
         self.0.update();
     }
 
+    pub(crate) fn close_replay_transport(&mut self) {
+        self.0.world_mut().non_send_mut::<HostOwner>().retire_play();
+    }
+
     pub(crate) fn logged_out(&self) -> bool {
         let owner = self.0.world().non_send::<HostOwner>();
         assert!(owner.play.is_some() || owner.status.contains("Logged out."));

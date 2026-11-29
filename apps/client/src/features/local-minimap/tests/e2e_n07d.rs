@@ -422,6 +422,18 @@ async fn verify(
     })
     .await
     .map_err(|_| "N07d periodic exploration save did not complete")??;
+    host.view_mut()?.set_live_map(&map)?;
+    {
+        let cache = super::lock(&host.view()?.minimap);
+        assert_eq!(
+            cache.cells, first_colors,
+            "N07d repeated snapshot changed exploration"
+        );
+        assert!(
+            !cache.cells_dirty,
+            "N07d repeated snapshot dirtied exploration"
+        );
+    }
     let marker = Marker {
         x: origin.x,
         y: origin.y,
@@ -657,6 +669,7 @@ async fn verify(
         character,
         checkpoints: checkpoints.iter(),
         peer: None,
+        worker: None,
     };
     let relogged_map = relogs.admit(host, &second, &second_id).await?;
     assert_eq!(binding(&relogged_map), pinned_binding);
@@ -682,8 +695,7 @@ async fn verify(
         assert_eq!(minimap.cells, remembered);
         assert_eq!(minimap.markers, std::slice::from_ref(&marker));
     }
-    // The marker is one tile west of the actor. The glyph's left border covers
-    // the edge of this tile, so sample its interior in the rendered image.
+    // The saved marker is immediately west of the actor's crosshair.
     let marker_tile = oteryn_renderer::TileCoord::new(
         15 + marker.x - destination.x,
         12 + marker.y - destination.y,
@@ -691,14 +703,14 @@ async fn verify(
     let [marker_x, marker_y] = oteryn_client_ui::minimap::view()?.tile_to_screen(marker_tile);
     let stride = (oteryn_client_ui::minimap::COLUMNS * oteryn_client_ui::minimap::TILE_PX) as usize;
     assert_eq!(
-        pixels[44 * stride + 56],
-        [255, 220, 40, 255],
-        "N07d player crosshair border"
+        pixels[49 * stride + 61],
+        [255, 255, 255, 255],
+        "N07d white player crosshair on town terrain"
     );
     assert_eq!(
         pixels[(marker_y as usize + 2) * stride + marker_x as usize + 2],
         palette_rgba(180),
-        "N07d restored mark must appear beneath the transparent part of the actor glyph"
+        "N07d restored mark must remain visible beside the actor crosshair"
     );
     check_markers(host, &cache_path, marker, Some(&mut relogs)).await?;
     assert_eq!(relogs.checkpoints.len(), 0);
@@ -721,7 +733,7 @@ async fn verify(
         host.view()?.minimap_camera(),
         (destination.x, destination.y, destination.floor, zoom, true)
     );
-    Ok(())
+    relogs.finish(host).await
 }
 
 #[cfg(bevy_shell)]
@@ -957,11 +969,36 @@ async fn wait_for_saved_marks(
 }
 
 #[cfg(bevy_shell)]
+async fn require_final_peer_eof(peer: &mut DuplexStream) -> Result<(), Error> {
+    if tokio::io::AsyncReadExt::read(peer, &mut [0]).await? != 0 {
+        return Err("N07d unexpected command after final admission".into());
+    }
+    Ok(())
+}
+
+#[cfg(bevy_shell)]
+#[tokio::test]
+async fn n07d_final_peer_rejects_buffered_command_after_client_closes() -> Result<(), Error> {
+    let (mut client, mut peer) = tokio::io::duplex(8);
+    client.write_all(&[1]).await?;
+    drop(client);
+    let error = tokio::spawn(async move { require_final_peer_eof(&mut peer).await })
+        .await?
+        .expect_err("buffered command must fail the replay");
+    assert_eq!(
+        error.to_string(),
+        "N07d unexpected command after final admission"
+    );
+    Ok(())
+}
+
+#[cfg(bevy_shell)]
 struct MarkerRelogs<'a> {
     world: &'a str,
     character: CharacterId,
     checkpoints: std::slice::Iter<'a, (Envelope, Envelope)>,
     peer: Option<tokio::task::JoinHandle<Result<(), Error>>>,
+    worker: Option<tokio::task::JoinHandle<()>>,
 }
 
 #[cfg(bevy_shell)]
@@ -999,12 +1036,7 @@ impl MarkerRelogs<'_> {
                     .map_err(|error| format!("{error:?}"))?;
                 peer.write_all(&payload).await?;
             } else {
-                // Keep the final replay transport alive until the session is dropped.
-                assert_eq!(
-                    tokio::io::AsyncReadExt::read(&mut peer, &mut [0]).await?,
-                    0,
-                    "N07d unexpected command after final admission"
-                );
+                require_final_peer_eof(&mut peer).await?;
             }
             Ok(())
         }));
@@ -1014,9 +1046,26 @@ impl MarkerRelogs<'_> {
             .world_map_snapshot()
             .ok_or("N07d checkpoint snapshot missing")?;
         let (link, commands, outbox) = crate::play::play_channel();
-        tokio::spawn(crate::play::run_session(session, commands, outbox));
+        self.worker = Some(tokio::spawn(crate::play::run_session(
+            session, commands, outbox,
+        )));
         host.admit(view, link);
         Ok(map)
+    }
+
+    async fn finish(&mut self, host: &mut crate::bevy_shell::N07dHost) -> Result<(), Error> {
+        host.close_replay_transport();
+        tokio::time::timeout(Duration::from_secs(5), self.join_transport())
+            .await
+            .map_err(|_| "N07d final replay transport did not close")?
+    }
+
+    async fn join_transport(&mut self) -> Result<(), Error> {
+        let peer = self.peer.take().ok_or("N07d replay peer missing")?;
+        let worker = self.worker.take().ok_or("N07d replay worker missing")?;
+        peer.await??;
+        worker.await?;
+        Ok(())
     }
 
     async fn checkpoint(
@@ -1035,14 +1084,12 @@ impl MarkerRelogs<'_> {
         let (x, y, floor) = host.view()?.satellite_player();
         let old_binding = super::lock(&host.view()?.minimap).binding;
         host.logout()?;
-        let peer = self.peer.take().ok_or("N07d checkpoint peer missing")?;
         tokio::time::timeout(Duration::from_secs(5), async {
-            while host.view().is_ok() {
+            while !host.logged_out() {
                 host.poll_owner();
                 tokio::task::yield_now().await;
             }
-            peer.await??;
-            Ok::<_, Error>(())
+            self.join_transport().await
         })
         .await
         .map_err(|_| "N07d checkpoint logout did not retire")??;
@@ -1160,28 +1207,26 @@ async fn check_markers(
         [marker.clone()]
     );
     host.click_minimap_button("Cancel mark")?;
-    if relogs.is_none() {
-        let before_invalid_floor = std::fs::read(path)?;
-        host.view()?.take_minimap_feedback();
-        host.open_mark_editor_for_target((marker.x, marker.y, -5))?;
-        host.enter_mark_description(&marker.label)?;
-        host.click_minimap_button("Save mark")?;
-        assert_eq!(
-            host.view()?.take_minimap_feedback(),
-            format!(
-                "Map mark: {}",
-                oteryn_client_ui::tr!(
-                    "Use map coordinates 0-65535, floor 0 to 15 and a label of up to 128 bytes"
-                )
-            ),
-        );
-        assert_eq!(
-            super::lock(&host.view()?.minimap).markers,
-            std::slice::from_ref(&marker)
-        );
-        assert_eq!(std::fs::read(path)?, before_invalid_floor);
-        host.click_minimap_button("Cancel mark")?;
-    }
+    let before_invalid_floor = std::fs::read(path)?;
+    host.view()?.take_minimap_feedback();
+    host.open_mark_editor_for_target((marker.x, marker.y, -5))?;
+    host.enter_mark_description(&marker.label)?;
+    host.click_minimap_button("Save mark")?;
+    assert_eq!(
+        host.view()?.take_minimap_feedback(),
+        format!(
+            "Map mark: {}",
+            oteryn_client_ui::tr!(
+                "Use map coordinates 0-65535, floor 0 to 15 and a label of up to 128 bytes"
+            )
+        ),
+    );
+    assert_eq!(
+        super::lock(&host.view()?.minimap).markers,
+        std::slice::from_ref(&marker)
+    );
+    assert_eq!(std::fs::read(path)?, before_invalid_floor);
+    host.click_minimap_button("Cancel mark")?;
     host.open_mark_menu_at_cell(cell)?;
     host.click_minimap_button("Edit Mark")?;
     host.enter_mark_description("")?;
@@ -1288,6 +1333,26 @@ fn replay_fixture_view(root: std::path::PathBuf) -> Result<crate::play::PlayView
         }],
     })?;
     Ok(view)
+}
+
+#[cfg(bevy_shell)]
+#[test]
+fn n07d_crosshair_uses_white_on_land_and_black_on_snow() -> Result<(), Error> {
+    let root = tempfile::tempdir()?;
+    let view = replay_fixture_view(root.path().to_owned())?;
+    let cache = view.minimap.clone();
+    let mut host = crate::bevy_shell::N07dHost::new(true)?;
+    host.admit(view, crate::play::play_channel().0);
+    let stride = (oteryn_client_ui::minimap::COLUMNS * oteryn_client_ui::minimap::TILE_PX) as usize;
+    for (ground, expected) in [(180, [255, 255, 255, 255]), (179, [0, 0, 0, 255])] {
+        super::lock(&cache).cells.insert((7, 100, 200), ground);
+        host.view_mut()?.rebuild()?;
+        let pixels = host.minimap_pixels()?;
+        assert_eq!(pixels[49 * stride + 60], expected);
+        assert_eq!(pixels[48 * stride + 61], expected);
+        assert_eq!(pixels[48 * stride + 60], palette_rgba(ground));
+    }
+    Ok(())
 }
 
 #[cfg(bevy_shell)]

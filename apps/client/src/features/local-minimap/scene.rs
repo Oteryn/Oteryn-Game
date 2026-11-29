@@ -2,7 +2,7 @@
 use crate::play::feature_local_minimap::state::SharedMinimap;
 use crate::scene::Scene;
 use oteryn_client_ui::minimap::{COLUMNS, ROWS, TILE_PX, view};
-use oteryn_renderer::world::{BLACK_CELL, MARKER_CELL, PALETTE_CELL, TARGET_CELL};
+use oteryn_renderer::world::{BLACK_CELL, MARKER_CELL, PALETTE_CELL};
 use oteryn_renderer::{AtlasImage, BatchError, QuadInstance, SpriteBatch, TileCoord, TileView};
 
 impl Scene {
@@ -141,15 +141,21 @@ impl Scene {
                 self.own.y.saturating_sub(map.y).div_euclid(map.zoom) + 12,
             );
             if view.contains(cell) {
-                let marker = TileView::new(TileCoord::new(0, 0), 12, COLUMNS, ROWS)?;
-                sprites.push_offset(
-                    &marker,
-                    atlas,
-                    TileCoord::new(0, 0),
-                    TARGET_CELL,
-                    [cell.x * TILE_PX as i32 - 4, cell.y * TILE_PX as i32 - 4],
-                    12,
-                )?;
+                // Global Automap uses a white crosshair and a black one on snow (#CCFFFF).
+                let key = (self.minimap_floor, self.own.x, self.own.y);
+                let ground = map
+                    .cells
+                    .get(&key)
+                    .or_else(|| self.world.minimap_colors.get(&key));
+                let color = if ground == Some(&179) { 0 } else { 215 };
+                let at = view.tile_to_screen(cell);
+                for (offset, size) in [([0.0, 1.0], [4.0, 2.0]), ([1.0, 0.0], [2.0, 4.0])] {
+                    sprites.push_quad(QuadInstance {
+                        position: [at[0] + offset[0], at[1] + offset[1]],
+                        size,
+                        uv: color_uv(color),
+                    })?;
+                }
             }
         }
         Ok(())
