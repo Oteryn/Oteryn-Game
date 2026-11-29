@@ -332,6 +332,21 @@ mod journey {
         let amulet = provisioning::item_reference(&index, 3057)?;
         let mut database = sqlx::PgConnection::connect(clients.url).await?;
         assert_purchase_balance(&mut database, clients, &client, [50, 0, 5]).await?;
+        let actor = harness_support::exact_visible_actor(
+            client.world_entities().ok_or("C20b Eremo visibility missing before greeting")?.iter(),
+            npc,
+            "Eremo",
+        )?;
+        let speaker = tile(client.world_spatial().actor_position)?;
+        let target = tile(actor.position)?;
+        if speaker != adjacent || actor.kind != oteryn_dev_client::EntityKind::Npc
+            || speaker.floor != target.floor
+            || speaker.x.abs_diff(target.x).max(speaker.y.abs_diff(target.y))
+                > oteryn_protocol_oteryn::npc_service::TALK_RANGE_TILES
+        {
+            return Err(format!("C20b exact Eremo {npc:?} outside greeting geometry: speaker={speaker:?} target={target:?}").into());
+        }
+        evidence(&format!("C20b greeting target={npc:?} speaker={speaker:?} target_tile={target:?}"));
         death_custody::buy_amulet(&mut client, npc, amulet).await?;
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         let source = loop {

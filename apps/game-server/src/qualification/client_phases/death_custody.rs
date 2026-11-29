@@ -54,18 +54,26 @@ pub(super) async fn buy_amulet(
 ) -> TestResult {
     use oteryn_dev_client::client_runtime::npc_shop;
     use oteryn_protocol_oteryn::npc_service as wire;
-    let greeting = npc_shop::talk(
-        client.session_mut(),
-        &wire::NpcTalkIntent {
-            npc_actor: npc,
-            text: "hi".into(),
-        },
-    )
-    .await?;
-    if greeting != wire::NpcIntentDisposition::Ok {
-        return Err(format!("Amulet of Loss greeting refused: {greeting:?}").into());
+    let payload = wire::encode_npc_talk_intent(&wire::NpcTalkIntent {
+        npc_actor: npc,
+        text: "hi".into(),
+    })
+    .map_err(|error| format!("Amulet of Loss greeting encode: {error:?}"))?;
+    let greeting = client
+        .session_mut()
+        .gated_command(wire::CAPABILITY_NPC_SERVICE_V1, wire::COMMAND_TYPE_NPC_TALK_INTENT, &payload)
+        .await?;
+    let disposition = wire::decode_npc_intent_result(&greeting.payload);
+    super::evidence(&format!(
+        "Amulet of Loss greeting session={:?} npc={npc:?} reply={greeting:?} disposition={disposition:?}",
+        client.join_snapshot().game_session_id,
+    ));
+    if greeting.status != oteryn_protocol_oteryn::CommandStatus::Accepted
+        || disposition != Ok(wire::NpcIntentDisposition::Ok)
+    {
+        return Err(format!("Amulet of Loss greeting refused: {greeting:?} disposition={disposition:?}").into());
     }
-    let greeting_boundary = client.last_server_sequence();
+    let greeting_boundary = greeting.server_sequence;
     let reply = client
         .session_mut()
         .read_gated_delta(wire::STATE_DOMAIN_NPC_CONVERSATION, 1)
