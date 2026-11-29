@@ -121,7 +121,9 @@ replay_tracker_capture() {
   binding=$(sed -nE 's/^SEAM_EVIDENCE e2e_capture scenario=P22d\.full status=CAPTURED seconds=[0-9.]+ evidence=([a-f0-9-]+:[0-9]+:[0-9]+:[0-9]+:[0-9]+:[a-f0-9-]+:[0-9]+)$/\1/p' "$log")
   if [[ "$boot_status" == 0 && -n "$binding" && "$binding" != *$'\n'* ]] &&
     P22D_CAPTURE_DIR="$capture_dir" P22D_CAPTURE_BINDING="$binding" cargo +1.100.0 test --locked -p oteryn-client --lib "$test" -- --ignored --exact >"$replay_log" 2>&1 &&
-    grep -Fqx "test $test ... ok" "$replay_log"; then
+    grep -Fqx "test $test ... ok" "$replay_log" &&
+    [[ $(grep -c '^test result:' "$replay_log") == 1 ]] &&
+    grep -Eq '^test result: ok[.] 1 passed; 0 failed; 0 ignored; 0 measured; [0-9]+ filtered out; finished in [0-9.]+s$' "$replay_log"; then
     printf 'SEAM_EVIDENCE e2e_all scenario=P22d.full status=PASS seconds=%s evidence=live-and-durable-tracker-widget-replayed\n' "$((SECONDS - started))" >>"$log"
     return 0
   fi

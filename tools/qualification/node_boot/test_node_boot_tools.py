@@ -706,6 +706,30 @@ class CloudRunSummaryTests(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 0 if selected else 1)
 
+    def test_tracker_replay_requires_one_named_passing_test(self):
+        cloud = (HERE / "cloud_run.sh").read_text()
+        helper = cloud[cloud.index("replay_tracker_capture()"):cloud.index("if [[ ${1:-} == --summarize ]]")]
+        mock = """
+cargo() {
+  printf '%s\n' 'test play::tests::feature_0197_cyclopedia_tracker::p22d_replays_live_tracker_widget ... ok'
+  printf 'test result: ok. %s passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.01s\n' "$P22D_TEST_PASS_COUNT"
+}
+"""
+        binding = "01a22372-809a-7127-829d-f3392f37470b:9:74:0:1:01a22376-5e33-7795-bb1e-dcb274365878:0"
+        with tempfile.TemporaryDirectory() as temp:
+            log = Path(temp, "row.log")
+            for passed, accepted in [(1, True), (2, False), (0, False)]:
+                with self.subTest(passed=passed):
+                    log.write_text(f"SEAM_EVIDENCE e2e_capture scenario=P22d.full status=CAPTURED seconds=1 evidence={binding}\n")
+                    result = subprocess.run(
+                        ["bash", "-c", helper + mock + 'replay_tracker_capture "$1" "$2" "$3" 0',
+                         "test", str(log), temp, str(Path(temp, "replay.log"))],
+                        capture_output=True,
+                        env={**os.environ, "P22D_TEST_PASS_COUNT": str(passed)},
+                    )
+                    self.assertEqual(result.returncode, 0 if accepted else 1)
+                    self.assertIn(f"scenario=P22d.full status={'PASS' if accepted else 'FAIL'}", log.read_text())
+
     def test_tracker_replay_selection_matches_the_registered_row(self):
         cloud = (HERE / "cloud_run.sh").read_text()
         helper = cloud[cloud.index("selected_tracker_replay()"):cloud.index("replay_tracker_capture()")]
