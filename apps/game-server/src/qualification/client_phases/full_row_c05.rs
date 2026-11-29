@@ -13,7 +13,7 @@ use super::*;
 use oteryn_dev_client::{
     ChatDisposition, ChatIntent, ChatLine, ChatSpeechMode, DevClientSession, SessionEvent,
 };
-use oteryn_protocol_oteryn::{exiva, logout::LogoutResult};
+use oteryn_protocol_oteryn::{actor_spell::ActorVitals, exiva, logout::LogoutResult};
 
 const PROTECTED_FEEDBACK: &str =
     "The character you are trying to find with Exiva is currently protected from your spell.";
@@ -24,7 +24,8 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     character_prep::declare_seeded("C05", "level-8-exiva-build", "learn and cast Exiva");
     let started = std::time::Instant::now();
     let result =
-        verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await;
+        verdict::indexed_timeout(Duration::from_secs(150), verdict::observe(journey(clients)))
+            .await;
     let result = match result {
         Ok(result) => result,
         Err(_) => Err("step deadline: observed timeout while awaiting C05 server reply".into()),
@@ -99,24 +100,69 @@ pub(super) async fn cast(
     client: &mut DevClientSession,
     target: &str,
 ) -> TestResult<(oteryn_dev_client::ChatOutcome, Vec<String>)> {
+    cast_checked(client, target, None).await
+}
+
+async fn cast_full(
+    client: &mut DevClientSession,
+    target: &str,
+    expected: CommandStatus,
+) -> TestResult<(oteryn_dev_client::ChatOutcome, Vec<String>)> {
+    cast_checked(client, target, Some(expected)).await
+}
+
+fn verify_commit(log: &str, session: &str, command: u64, before: u32, after: u32) -> TestResult {
+    let prefix = format!("SEAM_EVIDENCE exiva_commit {session} {command} ");
+    let mut records = log.lines().filter_map(|line| line.strip_prefix(&prefix));
+    let record = records
+        .next()
+        .ok_or("C05 missing command-correlated Exiva commit")?;
+    if records.next().is_some() {
+        return Err("C05 duplicate Exiva commits".into());
+    }
+    let values = record
+        .split_ascii_whitespace()
+        .map(str::parse::<u64>)
+        .collect::<Result<Vec<_>, _>>()?;
+    if !matches!(values.as_slice(), [now, ready, debit_before, debit_after]
+        if *now > 0 && now.checked_add(2_000_000) == Some(*ready)
+            && *debit_before == u64::from(before) && *debit_after == u64::from(after)
+            && before.checked_sub(20) == Some(after))
+    {
+        return Err(format!("C05 invalid Exiva debit or cooldown evidence: {record}").into());
+    }
+    Ok(())
+}
+
+async fn cast_checked(
+    client: &mut DevClientSession,
+    target: &str,
+    expected: Option<CommandStatus>,
+) -> TestResult<(oteryn_dev_client::ChatOutcome, Vec<String>)> {
     check_quiet(client, None)?;
     let before = client
         .actor_vitals()
         .copied()
         .ok_or("C05 caster vitals absent")?;
+    if expected.is_some() && before.mana != before.max_mana {
+        return Err("C05 full cast requires a full mana pool".into());
+    }
     let reply = client
         .chat(&ChatIntent::Say {
             mode: ChatSpeechMode::Say,
             text: format!("exiva \"{target}\""),
         })
         .await?;
+    if expected.is_some_and(|status| status != reply.status) {
+        return Err(format!("C05 unexpected cast status: {reply:?}").into());
+    }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let mut messages = Vec::new();
     let mut debit = ManaDebit::default();
     let mut previous = before;
     loop {
         for event in client.take_events() {
-            check_collateral(&event)?;
+            check_cast_collateral(&event)?;
             match event {
                 SessionEvent::ChatLine(delta) => {
                     if let ChatLine::Private { speaker_name, text } = delta.value
@@ -126,6 +172,9 @@ pub(super) async fn cast(
                     }
                 }
                 SessionEvent::ActorVitals(delta) => {
+                    if expected == Some(CommandStatus::Rejected) {
+                        require_unchanged_vitals(before, delta.value)?;
+                    }
                     check_vitals(
                         previous,
                         delta.value,
@@ -138,9 +187,9 @@ pub(super) async fn cast(
                 _ => {}
             }
         }
-        // A refusal has no cooldown. Its exact private reply completes this
-        // wait, and subsequent command exchanges still validate the wire tail.
-        if (reply.status == CommandStatus::Rejected && !messages.is_empty())
+        // The full row observes the complete refusal window, including after
+        // feedback. The client row keeps its existing feedback-driven wait.
+        if (expected.is_none() && reply.status == CommandStatus::Rejected && !messages.is_empty())
             || tokio::time::Instant::now() >= deadline
         {
             break;
@@ -149,6 +198,20 @@ pub(super) async fn cast(
     }
     if reply.status == CommandStatus::Accepted && !debit.observed {
         return Err("C05 accepted cast emitted no 20-mana debit".into());
+    }
+    if expected == Some(CommandStatus::Accepted) {
+        let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+        let log = std::fs::read_to_string(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
+        verify_commit(
+            &log,
+            &session,
+            reply.command_id,
+            before.mana,
+            before
+                .mana
+                .checked_sub(20)
+                .ok_or("C05 insufficient anchor mana")?,
+        )?;
     }
     check_duplicates(client)?;
     Ok((reply, messages))
@@ -208,6 +271,51 @@ pub(super) async fn logout_caster(client: &mut DevClientSession) -> TestResult {
         .copied()
         .ok_or("C05 logout vitals absent")?;
     logout_checked(client, Some(before)).await
+}
+
+fn require_unchanged_vitals(before: ActorVitals, after: ActorVitals) -> TestResult {
+    if before != after {
+        return Err(format!("C05 refused cast changed vitals: {before:?} -> {after:?}").into());
+    }
+    Ok(())
+}
+
+async fn wait_full_mana(
+    client: &mut DevClientSession,
+    target: &mut DevClientSession,
+) -> TestResult {
+    // Ten natural +2 ticks at the unfed six-second period restore the paid debit.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+    verdict::Harness::global().bounded_wait(deadline, "C05 natural mana refill");
+    let mut previous = *client.actor_vitals().ok_or("C05 refill vitals absent")?;
+    while previous.mana != previous.max_mana {
+        if tokio::time::Instant::now() >= deadline {
+            return Err("C05 mana did not refill naturally before denial".into());
+        }
+        tokio::try_join!(
+            client.service_liveness(Duration::from_millis(50)),
+            target.service_liveness(Duration::from_millis(50)),
+        )?;
+        check_quiet(target, None)?;
+        for event in client.take_events() {
+            check_cast_collateral(&event)?;
+            match event {
+                SessionEvent::ActorVitals(delta) => {
+                    check_vitals(previous, delta.value, false)?;
+                    previous = delta.value;
+                }
+                SessionEvent::ChatLine(delta)
+                    if matches!(&delta.value,
+                    ChatLine::Private { speaker_name, .. } if speaker_name == "Game") =>
+                {
+                    return Err("C05 unexpected late private Game reply during refill".into());
+                }
+                _ => {}
+            }
+        }
+        check_duplicates(client)?;
+    }
+    Ok(())
 }
 
 fn check_vitals(
@@ -272,6 +380,15 @@ fn check_duplicates(client: &mut DevClientSession) -> TestResult {
         return Err(format!("C05 unexpected duplicate replies: {duplicates:?}").into());
     }
     Ok(())
+}
+
+fn check_cast_collateral(event: &SessionEvent) -> TestResult {
+    if let SessionEvent::InventoryCapacity(delta) = event
+        && (delta.value.capacity, delta.value.free) != (67_000, 44_730)
+    {
+        return Err(format!("C05 stale or changed caster capacity: {delta:?}").into());
+    }
+    check_collateral(event)
 }
 
 fn check_collateral(event: &SessionEvent) -> TestResult {
@@ -351,17 +468,18 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .actor_vitals()
         .copied()
         .ok_or("initial privacy step missing caster vitals")?;
-    let (default_reply, default_messages) = cast(&mut caster, &target_name).await?;
+    let (default_reply, default_messages) =
+        cast_full(&mut caster, &target_name, CommandStatus::Rejected).await?;
     if default_reply.status != CommandStatus::Rejected
         || default_reply.disposition != ChatDisposition::Rejected
         || caster
             .actor_vitals()
-            .is_none_or(|after| after.mana < before_default.mana)
+            .is_none_or(|after| after != &before_default)
         || default_messages != [PROTECTED_FEEDBACK]
     {
         return Err(format!(
-            "initial privacy step expected protected refusal and no debit before any settings write; got {default_reply:?} {default_messages:?} mana_debited={}",
-            caster.actor_vitals().is_none_or(|after| after.mana < before_default.mana),
+            "initial privacy step expected protected refusal and no debit before any settings write; got {default_reply:?} {default_messages:?} vitals_changed={}",
+            caster.actor_vitals().is_none_or(|after| after != &before_default),
         ).into());
     }
     evidence("C05_CHECK initial-privacy PASS untouched-target-protected-no-cost");
@@ -379,7 +497,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         ACTIONS[0]
     ));
 
-    let (reply, messages) = cast(&mut caster, &target_name).await?;
+    let (reply, messages) = cast_full(&mut caster, &target_name, CommandStatus::Accepted).await?;
     if reply.status != CommandStatus::Accepted
         || reply.disposition != ChatDisposition::Ok
         || messages != [format!("{target_name} is standing next to you.")]
@@ -395,6 +513,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         ACTIONS[1]
     ));
 
+    wait_full_mana(&mut caster, &mut target).await?;
     if setting(&mut target, &[0, 0]).await? != [1] {
         return Err("deny step missing committed [1] reply".into());
     }
@@ -411,17 +530,17 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .actor_vitals()
         .copied()
         .ok_or("refusal step missing vitals")?;
-    let (refused, messages) = cast(&mut caster, &target_name).await?;
+    let (refused, messages) = cast_full(&mut caster, &target_name, CommandStatus::Rejected).await?;
     let after_refusal = caster
         .actor_vitals()
         .copied()
         .ok_or("refusal step missing post-cast vitals")?;
     if refused.status != CommandStatus::Rejected
         || refused.disposition != ChatDisposition::Rejected
-        || before_refusal.mana > after_refusal.mana
+        || before_refusal != after_refusal
         || messages != [PROTECTED_FEEDBACK]
     {
-        return Err(format!("refusal step observed status={:?} disposition={:?} replies={messages:?} mana_debited={}", refused.status, refused.disposition, before_refusal.mana > after_refusal.mana).into());
+        return Err(format!("refusal step observed status={:?} disposition={:?} replies={messages:?} vitals_changed={}", refused.status, refused.disposition, before_refusal != after_refusal).into());
     }
     evidence(&format!("C05_CHECK {} PASS protected-no-cost", ACTIONS[3]));
 
@@ -443,14 +562,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .actor_vitals()
         .copied()
         .ok_or("fresh refusal missing vitals")?;
-    let (refused, messages) = cast(&mut caster, &target_name).await?;
+    let (refused, messages) = cast_full(&mut caster, &target_name, CommandStatus::Rejected).await?;
     let after = caster
         .actor_vitals()
         .copied()
         .ok_or("fresh refusal missing post-cast vitals")?;
     if refused.status != CommandStatus::Rejected
         || refused.disposition != ChatDisposition::Rejected
-        || before.mana > after.mana
+        || before != after
         || messages != [PROTECTED_FEEDBACK]
     {
         return Err(format!(
@@ -489,6 +608,58 @@ mod tests {
         assert!(ManaDebit::default().observe(90, 68).is_err());
         assert!(ManaDebit::default().observe(90, 72).is_err());
         Ok(())
+    }
+
+    #[test]
+    fn a_delayed_refusal_debit_cannot_supply_the_locates_commit() -> TestResult {
+        let mut wire = ManaDebit::default();
+        wire.observe(90, 70)?;
+        assert!(wire.observed);
+        let wrong_command = "SEAM_EVIDENCE exiva_commit session 2 10 2000010 90 70";
+        assert!(verify_commit(wrong_command, "session", 3, 90, 70).is_err());
+        let no_debit = "SEAM_EVIDENCE exiva_commit session 3 10 2000010 90 90";
+        assert!(verify_commit(no_debit, "session", 3, 90, 70).is_err());
+        let wrong_deadline = "SEAM_EVIDENCE exiva_commit session 3 10 2000011 90 70";
+        assert!(verify_commit(wrong_deadline, "session", 3, 90, 70).is_err());
+        verify_commit(
+            "SEAM_EVIDENCE exiva_commit session 3 10 2000010 90 70",
+            "session",
+            3,
+            90,
+            70,
+        )
+    }
+
+    #[test]
+    fn refusal_rejects_a_regeneration_sized_grant() -> TestResult {
+        let before = ActorVitals {
+            mana: 70,
+            max_mana: 90,
+            ..Default::default()
+        };
+        let grant = ActorVitals { mana: 72, ..before };
+        assert!(require_unchanged_vitals(before, grant).is_err());
+        assert!(require_unchanged_vitals(grant, before).is_err());
+        require_unchanged_vitals(before, before)
+    }
+
+    #[test]
+    fn cast_rejects_stale_capacity_even_with_unchanged_weight() -> TestResult {
+        let capacity = |capacity, free| {
+            SessionEvent::InventoryCapacity(oteryn_dev_client::AppliedDelta {
+                server_sequence: 7,
+                base_revision: 1,
+                new_revision: 2,
+                value: oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity {
+                    capacity,
+                    free,
+                },
+            })
+        };
+        let stale = capacity(60_000, 37_730);
+        check_collateral(&stale)?;
+        assert!(check_cast_collateral(&stale).is_err());
+        check_cast_collateral(&capacity(67_000, 44_730))
     }
 
     #[test]

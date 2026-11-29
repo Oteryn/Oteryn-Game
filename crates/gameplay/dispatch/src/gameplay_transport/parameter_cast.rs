@@ -1284,9 +1284,25 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             // Phase 2: no awaited work, allocation, new random draw or fallible branch.
             let attempt=window.install();
             if let Some(mut installation)=attempt.installation{
+                #[cfg(feature = "qualification-cast-evidence")]
+                let exiva_evidence = (attempt.definition.production_key == "candidate:spell/find_person")
+                    .then(|| {
+                        let cost = &installation.request.cost;
+                        let deadline = cost.cooldowns_after.iter()
+                            .find(|(key, _)| key == "spell:candidate:spell/find_person")
+                            .map_or(0, |(_, deadline)| *deadline);
+                        let now = attempt.batch.now_us.map_or(0, |now| now.get());
+                        format!("SEAM_EVIDENCE exiva_commit {} {} {now} {deadline} {} {}",
+                            super::super::canonical_uuid(session.as_bytes()), command_id,
+                            cost.mana_before, cost.mana_after)
+                    });
                 installation.training.install_into(&mut installation.paid);
                 installation.player.install_rebind_training(installation.paid);
                 let _=install_owner_batch(&mut runtime,&mut states,installation.physical,Some(installation.player),checked);
+                #[cfg(feature = "qualification-cast-evidence")]
+                if let Some(line) = exiva_evidence {
+                    eprintln!("{line}");
+                }
                 // NPC-TALK-2: a caster the spell relocated out of talk range ends its conversation.
                 owner.states.chat.close_out_of_range(&runtime,session);
             }
