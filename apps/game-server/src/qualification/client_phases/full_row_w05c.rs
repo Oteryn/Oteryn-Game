@@ -794,14 +794,27 @@ pub(super) async fn recognize_trader(
     {
         return Err(format!("step=Rashid-mission result_sequence={result} observed={conversation:?} need=Global-recognition-and-one-native-12-to-13-completion").into());
     }
-    let mut achievement_seen = false;
-    check_publications(client, |event| match event {
-        SessionEvent::AchievementEarned(delta) =>
-            !std::mem::replace(&mut achievement_seen, true)
-            && delta.value.key == "oteryn:achievement/recognised_trader",
-        _ => false,
-    })?;
-    evidence(&format!("W05c_RECOGNITION actor={actor:?} result_sequence={result} publication_sequence={}", delta.server_sequence));
+    use oteryn_protocol_oteryn::achievement_notices::{
+        STATE_DOMAIN_ACCOUNT_ACHIEVEMENT_NOTICES, decode_achievement_earned,
+    };
+    let achievement = client.session_mut()
+        .read_gated_delta(STATE_DOMAIN_ACCOUNT_ACHIEVEMENT_NOTICES, 1)
+        .await?;
+    let earned = decode_achievement_earned(&achievement.payload)
+        .map_err(|error| format!("Rashid achievement delta: {error:?}"))?;
+    if achievement.server_sequence <= delta.server_sequence
+        || (achievement.base_revision, achievement.new_revision) != (0, 1)
+        || earned.key != "oteryn:achievement/recognised_trader"
+        || earned.name != "Recognised Trader"
+        || (earned.watermark.fact_count, earned.watermark.total_points) != (1, 3)
+    {
+        return Err(format!("step=Rashid-mission-achievement observed={earned:?}").into());
+    }
+    check_events(client, None)?;
+    evidence(&format!(
+        "W05c_RECOGNITION actor={actor:?} result_sequence={result} publication_sequence={} achievement_sequence={}",
+        delta.server_sequence, achievement.server_sequence
+    ));
     Ok(())
 }
 
