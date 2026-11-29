@@ -1,5 +1,4 @@
 //! Advisory coherent read. The exact point-budget reader is shared with the unchanged writer.
-use crate::durability::db::commit_semantic_read;
 use super::*;
 use crate::durability::db::commit_semantic_read;
 use crate::durability::item_transfer::CurrentCharacterItemFence;

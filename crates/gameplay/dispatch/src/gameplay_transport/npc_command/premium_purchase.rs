@@ -105,21 +105,8 @@ pub(super) async fn apply(
         .revision_sequencer
         .acquire(pending.fence.character_id)
         .await;
-    let holder_budget =
-        crate::gameplay_transport::AdmissionRetryBudget::for_command(admission.root);
-    let fence = match super::npc_gameplay_fence(
-        admission,
-        command,
-        "premium_purchase_fence",
-        &holder_budget,
-    )
-    .await
-    {
-        Ok(fence) => fence,
-        Err(NpcIntentDisposition::RateLimited) => {
-            return NpcTalkOutcome::only(NpcIntentDisposition::RateLimited);
-        }
-        Err(_) => return unknown(),
+    let Ok(Some(fence)) = admission.current_quest_fence(command.game_session_id).await else {
+        return unknown();
     };
     if fence.item_fence() != pending.fence {
         return rejected();
@@ -227,17 +214,6 @@ pub(super) async fn apply(
     };
     let Some(gate) = admission.premium_coordinator else {
         return rejected();
-    };
-    // Wait outside the purchase transaction. The snapshot publisher may need its database
-    // holder to finish fencing the response before it can update the consumer cache.
-    let Ok(_publication) = tokio::time::timeout(
-        crate::durability::ROOT_RECOVERY_WINDOW,
-        gate.consumer().lock_snapshot_publication(account),
-    )
-    .await
-    else {
-        // The purchase transaction has not checked for an existing receipt yet.
-        return unknown();
     };
     match slot
         .commit_npc_purchase(

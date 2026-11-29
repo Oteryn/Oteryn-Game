@@ -83,7 +83,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                             return None;
                         };
                         admitted.continuity.item_view = view.continuity();
-                        if attribute_purchase && cfg!(feature = "qualification-cast-evidence") {
+                        if attribute_purchase && cfg!(feature = "qualification-clock") {
                             transport::operator_event(&format!(
                                 "event=qualification_npc_purchase_inline session={} command_id={}",
                                 transport::format_connection_trace(*admitted.game_session_id.as_bytes()),

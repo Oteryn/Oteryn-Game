@@ -1,7 +1,6 @@
 //! CHARINFO durable title facts. Writes are fenced by the existing reconciled
 //! Character authority and never copy the native facts used for qualification.
 
-use crate::durability::db::commit_semantic_read;
 use super::DurabilityRoot;
 use super::character_authority::{
     CharacterAuthorityError, ReconciledCharacterAuthority, assert_recovery_fence,

@@ -118,11 +118,6 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             .await
             .map_err(|_| ServeEnd::Disconnected)?
             .ok_or(ServeEnd::Disconnected)?;
-        // House has its own wire projection, but shares the activity input guard.
-        authority
-            .activity_scope_snapshot(&mut admitted)
-            .await
-            .map_err(|_| ServeEnd::Disconnected)?;
         let sequence = admitted
             .continuity
             .server_sequence
@@ -437,9 +432,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     if decode_logout_intent(command.payload).is_err() {
                         Dispatch::Unregistered
                     } else {
-                        let outcome = queue
-                            .logout(stream, authority, admitted, command.command_id)
-                            .await?;
+                        let outcome = queue.logout(stream, authority, admitted).await?;
                         second_logout = outcome.second;
                         lost_while_logging_out = outcome.lost;
                         outcome.dispatch

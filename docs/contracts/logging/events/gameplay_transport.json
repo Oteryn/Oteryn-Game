@@ -3,6 +3,52 @@
   "owner": "crates",
   "events": [
     {
+      "event": "qualification_clock_snapshot",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session",
+        "utc_ms"
+      ],
+      "codes": [],
+      "note": "Qualification-only clock sample used for the admitted WorldClock snapshot."
+    },
+    {
+      "event": "qualification_clock_delta",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session",
+        "server_sequence",
+        "utc_ms"
+      ],
+      "codes": [],
+      "note": "Qualification-only clock sample used for the corresponding WorldClock delta."
+    },
+    {
+      "event": "qualification_watch_clock",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session",
+        "command_id",
+        "utc_ms"
+      ],
+      "codes": [],
+      "note": "Qualification-only clock sample used when processing the committed watch USE."
+    },
+    {
+      "event": "qualification_npc_purchase_inline",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session",
+        "command_id"
+      ],
+      "codes": [],
+      "note": "Qualification-only confirmation that the NPC purchase inventory projection was obtained during command dispatch."
+    },
+    {
       "event": "admission_entry_decision",
       "level": "info",
       "span": false,
@@ -77,12 +123,15 @@
       "note": "Merged quest mechanics owner refusal; pending obligations are retained."
     },
     {
-      "event": "command_disconnected",
-      "level": "info",
+      "event": "boss_activity_unavailable",
+      "level": "warn",
       "span": false,
-      "fields": ["command_type", "command_id", "stage", "kind"],
+      "fields": [
+        "cause",
+        "stage"
+      ],
       "codes": [],
-      "note": "Command execution diagnostics include the failing stage and error kind without recording command payloads."
+      "note": "#3547: boss activity command ended without a reply; stage names the closed exit site. Native handoff failures also include a fixed cause token. No player identifiers, payloads or raw errors."
     },
     {
       "event": "command_guard_deferred",
@@ -183,14 +232,6 @@
       "note": "Node boot diagnostics (NBDIAG, #3057)."
     },
     {
-      "event": "container_view_refused",
-      "level": "info",
-      "span": false,
-      "fields": ["command_id", "error", "reason"],
-      "codes": [],
-      "note": "A read-only container view or page could not be projected."
-    },
-    {
       "event": "control_loss_grace",
       "level": "warn",
       "span": false,
@@ -233,14 +274,6 @@
       "note": "PR3106: listener control-loss result reported only when it changes; kind is recorded, resumed_history, terminal, unknown, not_applicable or refused. No player identifiers, payloads or raw errors."
     },
     {
-      "event": "drome_use_probe_failed",
-      "level": "info",
-      "span": false,
-      "fields": ["command_id", "stage"],
-      "codes": [],
-      "note": "Cube or Kooldown Aid USE could not classify its receipt or prepare a new use."
-    },
-    {
       "event": "fresh_admission_pending",
       "level": "warn",
       "span": false,
@@ -249,21 +282,6 @@
       ],
       "codes": [],
       "note": "PR3106: post-commit admission continuation awaiting spell repair; phase is spell_facts or automatic_spells. No player identifiers, payloads or raw errors."
-    },
-    {
-      "event": "holder_checkout_retry",
-      "level": "warn",
-      "span": false,
-      "fields": [
-        "command_id",
-        "stage",
-        "attempt",
-        "waited_ms",
-        "bound_ms",
-        "owner"
-      ],
-      "codes": [],
-      "note": "A wire logout checkout failed and the existing budget permits another attempt."
     },
     {
       "event": "hotkey_equip_rejected",
@@ -329,100 +347,10 @@
       "level": "info",
       "span": false,
       "fields": [
-        "stage",
-        "ms"
+        "stage"
       ],
       "codes": [],
       "note": "NBFIX: closed logout refusal stage; no account, session or authentication material."
-    },
-    {
-      "event": "logout_release_retry",
-      "level": "info",
-      "span": false,
-      "fields": [
-        "stage",
-        "ms"
-      ],
-      "codes": [],
-      "note": "Closed name of the release prerequisite that deferred logout before the terminal transaction."
-    },
-    {
-      "event": "logout_fence_exhausted",
-      "level": "warn",
-      "span": false,
-      "fields": [
-        "session_gen",
-        "command_id",
-        "stage",
-        "waited_ms",
-        "attempts",
-        "bound_ms",
-        "dominant_owner"
-      ],
-      "codes": [],
-      "note": "A wire logout stage could not retry within its remaining holder budget."
-    },
-    {
-      "event": "logout_fence_recovered",
-      "level": "warn",
-      "span": false,
-      "fields": [
-        "session_gen",
-        "command_id",
-        "stage",
-        "waited_ms",
-        "attempts",
-        "bound_ms",
-        "dominant_owner"
-      ],
-      "codes": [],
-      "note": "A wire logout stage succeeded after a bounded holder retry."
-    },
-    {
-      "event": "qualification_clock_snapshot",
-      "level": "warn",
-      "span": false,
-      "fields": [
-        "session",
-        "utc_ms"
-      ],
-      "codes": [],
-      "note": "Qualification-only clock sample used for the admitted WorldClock snapshot."
-    },
-    {
-      "event": "qualification_clock_delta",
-      "level": "warn",
-      "span": false,
-      "fields": [
-        "session",
-        "server_sequence",
-        "utc_ms"
-      ],
-      "codes": [],
-      "note": "Qualification-only clock sample used for the corresponding WorldClock delta."
-    },
-    {
-      "event": "qualification_watch_clock",
-      "level": "warn",
-      "span": false,
-      "fields": [
-        "session",
-        "command_id",
-        "utc_ms"
-      ],
-      "codes": [],
-      "note": "Qualification-only clock sample used when processing the committed watch USE."
-    },
-    {
-      "event": "qualification_npc_purchase_inline",
-      "level": "warn",
-      "span": false,
-      "fields": [
-        "session",
-        "command_id"
-      ],
-      "codes": [],
-      "note": "Qualification-only confirmation that the NPC purchase inventory projection was obtained during command dispatch."
     },
     {
       "event": "logout_unknown",
@@ -464,14 +392,6 @@
       "note": "PR3056 test-only (cfg(test)): finite native profile boundary observations for actual pinned Primal/Bakragore rooms. Phase and class are static source tokens only; no identifiers, numeric clocks, payloads or raw errors. No production logging or authority is added."
     },
     {
-      "event": "npc_command_busy",
-      "level": "info",
-      "span": false,
-      "fields": ["command_id", "stage"],
-      "codes": [],
-      "note": "An NPC command returned RateLimited after its bounded holder wait. Stage identifies the refused read or checkout."
-    },
-    {
       "event": "party_refused",
       "level": "warn",
       "span": false,
@@ -492,14 +412,6 @@
       ],
       "codes": [],
       "note": "NBTRADE-1: a player trade offer, accept or look refused with Rejected; intent is offer, accept or look, cause names the refusal (refusal_*, durability_*, retry_budget_exhausted, native_gameplay_missing, book_poisoned, other). No player identifiers, payloads or raw errors."
-    },
-    {
-      "event": "quest_encounter_arrival_refused",
-      "level": "info",
-      "span": false,
-      "fields": ["callback", "destination", "error", "member", "origin"],
-      "codes": [],
-      "note": "An authored encounter arrival failed its movement proof before any member moved."
     },
     {
       "event": "release_deferred",
@@ -684,30 +596,6 @@
       ],
       "codes": [],
       "note": "A bounded structured replacement for legacy transport operator diagnostics."
-    },
-    {
-      "event": "use_dispatch_refused",
-      "level": "info",
-      "span": false,
-      "fields": ["command_id", "reason"],
-      "codes": [],
-      "note": "USE input or read-only view projection was refused before publishing a change."
-    },
-    {
-      "event": "use_dispatch_unresolved",
-      "level": "info",
-      "span": false,
-      "fields": ["command_id", "path"],
-      "codes": [],
-      "note": "The USE route could not establish control or a terminal effect outcome."
-    },
-    {
-      "event": "use_receipt_refused",
-      "level": "info",
-      "span": false,
-      "fields": ["command_id", "stage"],
-      "codes": [],
-      "note": "An ordinary USE receipt or its live preflight could not be classified."
     },
     {
       "event": "visibility_refresh_refused",

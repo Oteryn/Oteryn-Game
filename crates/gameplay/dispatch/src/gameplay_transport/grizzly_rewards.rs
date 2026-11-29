@@ -9,24 +9,19 @@ use crate::durability::reward_claim_mint::{
     RewardClaimMintError, RewardClaimMintRequest, RewardClaimRefusal,
 };
 use crate::foundation::{CommandId, CommandRef, ExactActorRef};
-
-pub(super) enum GrizzlyRewardDelivery {
-    NoChange,
-    NoRoom,
-    RefreshInventory,
-}
+use oteryn_protocol_oteryn::world_object::UseDisposition;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Called after an accepted Grizzly utterance, with its spell lane released. Full
     /// bags/capacity retain the durable entitlement, retried by a later utterance even
-    /// after relog. Refresh inventory only if the mint may have changed custody.
+    /// after relog. `Committed` requests the ordinary inventory refresh.
     pub(super) async fn deliver_grizzly_reward(
         &self,
         actor: ExactActorRef,
         command: UseCommand,
-    ) -> GrizzlyRewardDelivery {
+    ) -> Option<UseDisposition> {
         let Some(expected) = command.item_fence else {
-            return GrizzlyRewardDelivery::NoChange;
+            return Some(UseDisposition::Rejected);
         };
         let pending = match self
             .root
@@ -34,23 +29,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         {
             Ok(Some(pending)) => pending,
-            Ok(None) => return GrizzlyRewardDelivery::NoChange,
-            Err(_) => return GrizzlyRewardDelivery::NoChange,
+            Ok(None) => return None,
+            Err(_) => return Some(UseDisposition::Rejected),
         };
         let Some(_permit) = self.spell_lane_permit().await else {
-            return GrizzlyRewardDelivery::NoChange;
+            return Some(UseDisposition::Rejected);
         };
         let Ok(Some(fence)) = self.current_quest_fence(command.game_session_id).await else {
-            return GrizzlyRewardDelivery::NoChange;
+            return Some(UseDisposition::Rejected);
         };
         if fence.item_fence() != expected {
-            return GrizzlyRewardDelivery::NoChange;
+            return Some(UseDisposition::Rejected);
         }
         let Some(native) = self
             .active_generation
             .and_then(|generation| generation.native_gameplay())
         else {
-            return GrizzlyRewardDelivery::NoChange;
+            return Some(UseDisposition::Rejected);
         };
         let item = {
             let runtime = self.runtime.lock().await;
@@ -71,14 +66,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             && lease.generation() == fence.character_lease_generation
                     })
             {
-                return GrizzlyRewardDelivery::NoChange;
+                return Some(UseDisposition::Rejected);
             }
             let Some(index) = pinned_index(&runtime, self.active_generation) else {
-                return GrizzlyRewardDelivery::NoChange;
+                return Some(UseDisposition::Rejected);
             };
             let key = format!("oteryn:item.tibia.i{}", pending.item_source_id);
             let Some(revision) = index.revision(&key) else {
-                return GrizzlyRewardDelivery::NoChange;
+                return Some(UseDisposition::Rejected);
             };
             let Ok(item) = generation_item_facts(
                 native,
@@ -88,7 +83,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     revision_ref: revision.into(),
                 },
             ) else {
-                return GrizzlyRewardDelivery::NoChange;
+                return Some(UseDisposition::Rejected);
             };
             item
         };
@@ -98,14 +93,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         {
             Ok(Some(bag)) => bag,
-            Ok(None) => return GrizzlyRewardDelivery::NoRoom,
-            Err(_) => return GrizzlyRewardDelivery::NoChange,
+            Ok(None) => return Some(UseDisposition::NoRoom),
+            Err(_) => return Some(UseDisposition::Rejected),
         };
         let Ok(backpack) = generation_item_facts(native, &bag.backpack.definition) else {
-            return GrizzlyRewardDelivery::NoChange;
+            return Some(UseDisposition::Rejected);
         };
         let Ok(id) = CommandId::new(command.command_id) else {
-            return GrizzlyRewardDelivery::NoChange;
+            return Some(UseDisposition::Rejected);
         };
         let request = RewardClaimMintRequest {
             backpack_outputs: false,
@@ -146,29 +141,37 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.character,
                 self.holder,
                 fence.item_fence(),
-                request,
+                request.clone(),
                 &NativeItemWeights(native),
             )
             .await;
-        match outcome {
+        Some(match outcome {
             Ok(_) => {
                 self.states.loop_ground.invalidate();
-                GrizzlyRewardDelivery::RefreshInventory
+                UseDisposition::Committed
             }
-            Err(RewardClaimMintError::Unavailable(
-                crate::durability::DurabilityError::RootUnavailable,
-            )) => GrizzlyRewardDelivery::NoChange,
             Err(RewardClaimMintError::Unavailable(_)) => {
-                // An ambiguous mint can have changed custody. Read the authoritative inventory.
+                // The transaction may already have minted the Item. Invalidating a
+                // projection grants nothing; the next inventory read remains durable.
                 self.states.loop_ground.invalidate();
-                GrizzlyRewardDelivery::RefreshInventory
+                if self
+                    .root
+                    .reconcile_grizzly_reward(self.character, fence.character_id, request)
+                    .await
+                    .is_ok_and(|receipt| receipt.is_some())
+                {
+                    self.states.loop_ground.invalidate();
+                    UseDisposition::Committed
+                } else {
+                    UseDisposition::Rejected
+                }
             }
             Err(RewardClaimMintError::Refused(
                 RewardClaimRefusal::MainBackpackFull
                 | RewardClaimRefusal::CarryingCapacity
                 | RewardClaimRefusal::NoMainBackpack,
-            )) => GrizzlyRewardDelivery::NoRoom,
-            Err(_) => GrizzlyRewardDelivery::NoChange,
-        }
+            )) => UseDisposition::NoRoom,
+            Err(_) => UseDisposition::Rejected,
+        })
     }
 }

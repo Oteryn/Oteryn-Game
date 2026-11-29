@@ -76,37 +76,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         actor: ExactActorRef,
         command: UseCommand,
-        source: &super::item_ref_admission::UseSourceHint,
+        item: ItemKey,
     ) -> Option<Option<UseOutcome>> {
-        let Some(ItemKey::Instance(id)) = source.key else {
+        let ItemKey::Instance(id) = item else {
             return None;
         };
         let fence = command.item_fence?;
-        match source
-            .candidate(self, command, "converter_candidate", |definition| {
-                matches!(
-                    definition.production_key.as_str(),
-                    GOLD_CONVERTER
-                        | TEMPORARY_GOLD_CONVERTER
-                        | MAGIC_CONVERTER_INACTIVE
-                        | MAGIC_CONVERTER_ACTIVE
-                )
-            })
+        let backpack = self
+            .root
+            .read_character_backpack(self.character, fence.character_id)
             .await
-        {
-            Ok(true) => {}
-            Ok(false) => return None,
-            Err(refusal) => return Some(Some(refusal.into())),
-        }
-        let backpack = match self.read_use_backpack(fence).await {
-            Ok(backpack) => backpack?,
-            Err(_) => {
-                return Some(Some(super::use_receipt_refused(
-                    command,
-                    "converter_inventory",
-                )));
-            }
-        };
+            .ok()??;
         let entry = backpack
             .entries
             .iter()
@@ -496,7 +476,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         item: ItemKey,
         replay_only: bool,
     ) -> Option<Option<UseOutcome>> {
-        let Some(ItemKey::Instance(id)) = source.key else {
+        let ItemKey::Instance(id) = item else {
             return None;
         };
         let fence = command.item_fence?;
@@ -563,9 +543,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.states.command_ingress.set_use_receipt(reference, None);
             return None;
         }
-        let inventory = match self.read_use_inventory(fence).await {
+        let inventory = match self
+            .root
+            .read_item_use_inventory(self.character, self.holder, fence)
+            .await
+        {
             Ok(inventory) => inventory,
-            Err(_) => return Some(Some(super::use_receipt_refused(command, "coin_inventory"))),
+            Err(_) => return Some(None),
         };
         let coin = inventory
             .backpack

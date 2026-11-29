@@ -23,7 +23,7 @@ pub(super) fn legacy(commit: &TaskBoardCommit) -> Option<wire::TaskBoardReply> {
             task_board::talisman_upgrade_cost_for_path(path, balances.talisman_levels[path])
                 .unwrap_or(0)
         }),
-        tasks,
+        tasks: Vec::new(),
     })
 }
 

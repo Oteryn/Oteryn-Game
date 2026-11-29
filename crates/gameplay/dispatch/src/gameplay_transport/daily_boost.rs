@@ -13,12 +13,6 @@ pub enum DailyBoostReply {
     Unavailable,
 }
 
-#[cfg(test)]
-tokio::task_local! {
-    pub(in crate::gameplay_transport) static DAILY_BOOST_CHECKOUT_PROBE:
-        std::cell::Cell<Option<std::sync::Arc<super::composed_admission::HolderCheckoutProbe>>>;
-}
-
 pub(super) fn offered(
     base: &[super::capabilities::OfferedCapability],
     available: bool,
@@ -112,25 +106,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .daily_boost()
                 .is_some_and(|choice| choice.reset_epoch == self.reset_epoch)
         {
-            let runtime = tokio::time::timeout_at(budget.deadline, self.runtime.lock())
-                .await
-                .map_err(|_| DurabilityError::RootPassDeadlineExceeded)?;
-            runtime.owner_fence().map_err(|_| DurabilityError::Unavailable)?;
-            if self
-                .active_generation
-                .and_then(crate::content::ActiveGeneration::native_gameplay)
-                .is_some_and(|native| {
-                    native.source_digest() != runtime.content_pin().server_artifact_digest()
-                })
-            {
-                return Err(DurabilityError::Unavailable);
-            }
-            if !refresh
-                && runtime.daily_boost().is_some_and(|choice| choice.reset_epoch == self.reset_epoch)
-            {
-                return Ok(());
-            }
+            return Ok(());
         }
+        // Small qualification worlds with no eligible pools have no boosted mechanic.
         let pools = self.daily_boost_pools();
         if pools.0.is_empty() || pools.1.is_empty() {
             return Ok(());
@@ -252,24 +230,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(_) => DailyBoostReply::Unavailable,
         }
     }
-
-    fn daily_boost_session_is_current(
-        runtime: &crate::foundation::ChannelRuntimeV1,
-        admitted: AdmittedSession,
-        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
-    ) -> bool {
-        runtime.owner_fence().is_ok()
-            && fence.runtime_scope == RuntimeScopeRefV1::channel(admitted.world_id, admitted.channel_id)
-            && fence.scope_ownership_generation == runtime.binding().scope_generation()
-            && runtime.binding().world_id() == admitted.world_id
-            && runtime.binding().channel_id() == Some(admitted.channel_id)
-            && admitted.runtime_actor.is_some_and(|actor| {
-                runtime
-                    .player_control_facts(actor, admitted.game_session_id)
-                    .is_ok_and(|facts| facts.control_loss.is_none())
-            })
-    }
-
 }
 
 macro_rules! authority_methods {
