@@ -2,9 +2,13 @@
 use super::*;
 use super::{client_row_p20, full_e2ef6};
 use oteryn_dev_client::{DevClientSession, SessionEvent};
+use oteryn_protocol_oteryn::container_tree::{
+    ContainerView, ContainerViewIntent, ContainerViewOutcome,
+};
 use oteryn_protocol_oteryn::death_protection::{
     CAPABILITY_DEATH_PROTECTION_V1, COMMAND_TYPE_DEATH_PROTECTION_QUERY, DeathProtectionReply,
 };
+use oteryn_protocol_oteryn::item_view::{CharacterInventory, ItemEntry, ItemHandle};
 use sha2::{Digest, Sha256};
 use std::io::Write as _;
 use std::num::NonZeroU32;
@@ -13,6 +17,8 @@ const ROW: &str = "C20c.client";
 const SHIELDING: &str = "oteryn:blessing.the_spiritual_shielding";
 const BLESSING_PRICE: u64 = 2_000;
 const CRYSTAL_GOLD: u64 = 10_000;
+const BASKET_PRICE: u64 = 6;
+const ROPE_PRICE: u64 = 50;
 const ATTACKER_AXE: u32 = 3276;
 const TWIST: &str = "oteryn:blessing.twist_of_fate";
 
@@ -120,6 +126,21 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
         .checked_add(CRYSTAL_GOLD)
         .ok_or("C20c gold overflow")?;
     assert_gold(&mut victim, &coins, funded_gold).await?;
+    let basket = provisioning::item_reference(&item_index, 2855)?;
+    let rope = provisioning::item_reference(&item_index, 3003)?;
+    let nested = prepare_nested_basket(
+        &mut victim,
+        world,
+        &metadata.npcs,
+        &metadata.spawns,
+        basket,
+        rope,
+    )
+    .await?;
+    let funded_gold = funded_gold - BASKET_PRICE - ROPE_PRICE;
+    assert_gold(&mut victim, &coins, funded_gold).await?;
+    let inventory_before_blessings = without_coins(&victim, &coins)?;
+    victim.take_events();
     buy(
         &mut victim,
         world,
@@ -130,6 +151,7 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
     )
     .await?;
     assert_gold(&mut victim, &coins, funded_gold - BLESSING_PRICE).await?;
+    assert_purchase_inventory(&mut victim, &coins, &inventory_before_blessings, &nested)?;
     if full_e2ef6::blessings(&mut victim).await? != [SHIELDING] {
         return Err("C20c regular blessing purchase did not change ownership exactly".into());
     }
@@ -143,8 +165,20 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
     )
     .await?;
     assert_gold(&mut victim, &coins, funded_gold - 2 * BLESSING_PRICE).await?;
+    assert_purchase_inventory(&mut victim, &coins, &inventory_before_blessings, &nested)?;
     if full_e2ef6::blessings(&mut victim).await? != [SHIELDING, TWIST] {
         return Err("C20c must hold both regular and Twist protections before the kill".into());
+    }
+
+    relog(&mut victim, clients, 0xc6, 1).await?;
+    assert_gold(&mut victim, &coins, funded_gold - 2 * BLESSING_PRICE).await?;
+    let durable = open_nested_basket(&mut victim, basket).await?;
+    if item_contents(&durable.entries) != item_contents(&nested.entries)
+        || full_e2ef6::blessings(&mut victim).await? != [SHIELDING, TWIST]
+    {
+        return Err(
+            "C20c purchases or nested basket contents changed after fresh admission".into(),
+        );
     }
 
     let mut attacker =
@@ -179,7 +213,11 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
         .actor_vitals()
         .ok_or("C20c respawn vitals missing")?
         .health;
+    let inventory_after_death = inventory_contents(&victim)?;
     relog(&mut victim, clients, 0xc5, 1).await?;
+    if inventory_contents(&victim)? != inventory_after_death {
+        return Err("C20c inventory changed between the death and fresh admission".into());
+    }
     let (saved, bytes, sequence) = protection(&mut victim).await?;
     let blessings = full_e2ef6::blessings(&mut victim).await?;
     let progression = full_e2ef6::progress(&mut victim).await?;
@@ -464,6 +502,62 @@ async fn buy(
     (seller, display_name): (&str, &str),
     name: &str,
 ) -> TestResult {
+    let npc = approach_vendor(client, world, npcs, spawns, seller, display_name).await?;
+    client_row_p20::talk(client, npc, "hi").await?;
+    let (_, quote) = client_row_p20::talk(client, npc, name).await?;
+    if quote
+        != [format!(
+            "Do you want to buy {name} at the price for your current level?"
+        )]
+    {
+        return Err(format!("C20c {seller} quote differs: {quote:?}").into());
+    }
+    let (_, confirm) = client_row_p20::talk(client, npc, "yes").await?;
+    if confirm != ["You have received the blessing."] {
+        return Err(format!("C20c {seller} purchase refused: {confirm:?}").into());
+    }
+    leave_vendor(client, npc).await
+}
+
+async fn leave_vendor(
+    client: &mut DevClientSession,
+    npc: oteryn_dev_client::EntityRef,
+) -> TestResult {
+    use oteryn_dev_client::client_runtime::npc_shop;
+    use oteryn_protocol_oteryn::npc_service as wire;
+
+    tokio::time::sleep(Duration::from_millis(260)).await;
+    let disposition = npc_shop::talk(
+        client.session_mut(),
+        &wire::NpcTalkIntent {
+            npc_actor: npc,
+            text: "bye".into(),
+        },
+    )
+    .await?;
+    if disposition != wire::NpcIntentDisposition::Ok {
+        return Err(format!("C20c vendor farewell refused: {disposition:?}").into());
+    }
+    let delta = client
+        .session_mut()
+        .read_gated_delta(wire::STATE_DOMAIN_NPC_CONVERSATION, 1)
+        .await?;
+    let conversation = wire::decode_npc_conversation(&delta.payload)
+        .map_err(|error| format!("C20c vendor farewell delta: {error:?}"))?;
+    if conversation.open.is_some() {
+        return Err("C20c vendor conversation remained open after farewell".into());
+    }
+    Ok(())
+}
+
+async fn approach_vendor(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    npcs: &oteryn_world_bundle::npc::Table,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    seller: &str,
+    display_name: &str,
+) -> TestResult<oteryn_dev_client::EntityRef> {
     let npc = npcs
         .npcs
         .iter()
@@ -483,53 +577,320 @@ async fn buy(
     )
     .ok_or_else(|| format!("C20c no route to {seller}"))?;
     full_e2ef6::walk_once(client, world, &path).await?;
-    let basis = spatial_basis::current(client)?;
-    let npc_position = ActorPosition {
-        x: i32::from(placement.x),
-        y: i32::from(placement.y),
-        floor: basis.floor(placement.floor),
-    };
-    let npc = {
-        let entities = client
-            .world_entities()
-            .ok_or("C20c NPC visibility missing")?;
-        let mut matches = entities.iter().filter(|entity| {
-            entity.kind == oteryn_dev_client::EntityKind::Npc
-                && entity.position == npc_position
-                && entity
-                    .display_name
-                    .is_some_and(|label| label.as_str() == Ok(display_name))
-        });
-        let entity_ref = matches
-            .next()
-            .map(|entity| entity.entity)
-            .ok_or_else(|| format!("C20c {seller} is absent at its authored placement"))?;
-        if matches.next().is_some() {
-            return Err(format!("C20c {seller} visibility is ambiguous").into());
-        }
-        harness_support::exact_visible_actor(entities.iter(), entity_ref, display_name)?.entity
-    };
-    client_row_p20::talk(client, npc, "hi").await?;
-    let (_, quote) = client_row_p20::talk(client, npc, name).await?;
-    if quote
-        != [format!(
-            "Do you want to buy {name} at the price for your current level?"
-        )]
-    {
-        return Err(format!("C20c {seller} quote differs: {quote:?}").into());
+    let entities = client
+        .world_entities()
+        .ok_or("C20c NPC visibility missing")?;
+    let mut named = entities.iter().filter(|entry| {
+        entry.kind == oteryn_dev_client::EntityKind::Npc
+            && entry
+                .display_name
+                .is_some_and(|label| label.as_str() == Ok(display_name))
+    });
+    let id = named
+        .next()
+        .ok_or_else(|| format!("C20c {seller} is absent"))?
+        .entity;
+    if named.next().is_some() {
+        return Err(format!("C20c {seller} visibility is ambiguous").into());
     }
-    let (_, confirm) = client_row_p20::talk(client, npc, "yes").await?;
-    if confirm != ["You have received the blessing."] {
-        return Err(format!("C20c {seller} purchase refused: {confirm:?}").into());
+    Ok(harness_support::exact_visible_actor(entities.iter(), id, display_name)?.entity)
+}
+
+async fn prepare_nested_basket(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    npcs: &oteryn_world_bundle::npc::Table,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    basket: NonZeroU32,
+    rope: NonZeroU32,
+) -> TestResult<ContainerView> {
+    use oteryn_dev_client::client_runtime::npc_shop;
+    use oteryn_protocol_oteryn::item_view::{ItemMoveDestination, ItemMoveIntent, ItemMoveOutcome};
+    use oteryn_protocol_oteryn::npc_service as wire;
+
+    let npc = approach_vendor(client, world, npcs, spawns, "oteryn:npc.gorn", "Gorn").await?;
+    client_row_p20::talk(client, npc, "hi").await?;
+    tokio::time::sleep(Duration::from_millis(260)).await;
+    let reply = npc_shop::talk(
+        client.session_mut(),
+        &wire::NpcTalkIntent {
+            npc_actor: npc,
+            text: "trade".into(),
+        },
+    )
+    .await?;
+    if reply != wire::NpcIntentDisposition::Ok {
+        return Err(format!("C20c Gorn trade dialog refused: {reply:?}").into());
+    }
+    let delta = client
+        .session_mut()
+        .read_gated_delta(wire::STATE_DOMAIN_NPC_TRADE_WINDOW, 1)
+        .await?;
+    let window = wire::decode_npc_trade_window(&delta.payload)
+        .map_err(|error| format!("C20c Gorn trade window: {error:?}"))?;
+    let (seller, catalogue_revision) = window.open.ok_or("C20c Gorn trade window closed")?;
+    if seller != npc {
+        return Err("C20c shop window has the wrong NPC actor".into());
+    }
+    let existing_handles = client
+        .inventory()
+        .ok_or("C20c initial shop inventory absent")?
+        .entries
+        .iter()
+        .map(|entry| entry.handle)
+        .collect::<Vec<_>>();
+    for (definition, price) in [(basket, BASKET_PRICE), (rope, ROPE_PRICE)] {
+        let (index, offer) = window
+            .offers
+            .iter()
+            .enumerate()
+            .find(|(_, offer)| {
+                offer.side == wire::NpcTradeSide::Buy
+                    && offer.item_definition_ref == definition.get()
+            })
+            .ok_or("C20c basket or rope offer missing")?;
+        if u64::from(offer.unit_price) != price {
+            return Err(format!(
+                "C20c shop quote for {definition} was {}, expected {price}",
+                offer.unit_price
+            )
+            .into());
+        }
+        tokio::time::sleep(Duration::from_millis(260)).await;
+        let disposition = npc_shop::buy(
+            client.session_mut(),
+            &wire::NpcTradeIntent {
+                npc_actor: npc,
+                catalogue_revision,
+                offer_index: u32::try_from(index)?,
+                side: offer.side,
+                quantity: 1,
+                expected_unit_price: offer.unit_price,
+            },
+        )
+        .await?;
+        if disposition != wire::NpcIntentDisposition::Ok {
+            return Err(format!("C20c shop buy for {definition} refused: {disposition:?}").into());
+        }
+    }
+    leave_vendor(client, npc).await?;
+    client.service_liveness(Duration::from_millis(500)).await?;
+    let inventory = client.inventory().ok_or("C20c shop inventory absent")?;
+    let bought: Vec<_> = inventory
+        .entries
+        .iter()
+        .filter(|entry| {
+            entry.item_definition_ref == rope && !existing_handles.contains(&entry.handle)
+        })
+        .collect();
+    let [rope_entry] = bought.as_slice() else {
+        return Err("C20c shop must deliver exactly one new rope instance".into());
+    };
+    if rope_entry.count.get() != 1 {
+        return Err("C20c shop rope quantity differs".into());
+    }
+    let rope_handle = rope_entry.handle;
+    let view = open_nested_basket(client, basket).await?;
+    if !view.entries.is_empty() {
+        return Err("C20c purchased basket was not empty".into());
+    }
+    let reply = client
+        .move_item(&ItemMoveIntent {
+            source: rope_handle,
+            destination: ItemMoveDestination::Container(view.container_handle, None),
+        })
+        .await?;
+    if reply.status != CommandStatus::Accepted || reply.outcome != ItemMoveOutcome::Moved {
+        return Err(format!("C20c nested rope move refused: {reply:?}").into());
+    }
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let observed = basket_view(client, view.container_handle)?;
+            if item_contents(&observed.entries) == [(rope.get(), 1, 0)] {
+                return Ok(observed.clone());
+            }
+            client.service_liveness(Duration::from_millis(25)).await?;
+        }
+    })
+    .await
+    .map_err(|_| "C20c rope never appeared in the basket")?
+}
+
+async fn open_nested_basket(
+    client: &mut DevClientSession,
+    definition: NonZeroU32,
+) -> TestResult<ContainerView> {
+    let inventory = client.inventory().ok_or("C20c basket inventory missing")?;
+    let root = inventory
+        .main_backpack
+        .ok_or("C20c main backpack missing")?
+        .handle;
+    let mut baskets = inventory
+        .entries
+        .iter()
+        .filter(|entry| entry.item_definition_ref == definition);
+    let child = baskets.next().ok_or("C20c basket missing")?.handle;
+    if baskets.next().is_some() {
+        return Err("C20c inventory contains multiple baskets".into());
+    }
+    for handle in [root, child] {
+        let outcome = client
+            .session_mut()
+            .container_view(ContainerViewIntent::Open {
+                handle,
+                replace_view: None,
+            })
+            .await?;
+        if outcome != Some(ContainerViewOutcome::Opened) {
+            return Err(format!("C20c container {handle} refused open: {outcome:?}").into());
+        }
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while basket_view(client, handle).is_err() {
+                client.service_liveness(Duration::from_millis(25)).await?;
+            }
+            TestResult::Ok(())
+        })
+        .await
+        .map_err(|_| "C20c opened container view did not arrive")??;
+    }
+    let view = basket_view(client, child)?;
+    if view.parent_handle != Some(root) {
+        return Err("C20c basket was not presented beneath the main backpack".into());
+    }
+    Ok(view.clone())
+}
+
+fn basket_view(client: &mut DevClientSession, handle: ItemHandle) -> TestResult<&ContainerView> {
+    client
+        .session_mut()
+        .container_views()
+        .and_then(|state| {
+            state
+                .views
+                .iter()
+                .find(|view| view.container_handle == handle)
+        })
+        .ok_or_else(|| format!("C20c container view {handle} missing").into())
+}
+
+fn without_coins(
+    client: &DevClientSession,
+    coins: &[(u32, u64); 3],
+) -> TestResult<CharacterInventory> {
+    let mut view = client.inventory().ok_or("C20c inventory missing")?.clone();
+    view.entries.retain(|entry| {
+        !coins
+            .iter()
+            .any(|(coin, _)| *coin == entry.item_definition_ref.get())
+    });
+    Ok(view)
+}
+
+fn item_contents(entries: &[ItemEntry]) -> Vec<(u32, u32, u32)> {
+    entries
+        .iter()
+        .map(|item| {
+            (
+                item.item_definition_ref.get(),
+                item.count.get(),
+                item.sub_type,
+            )
+        })
+        .collect()
+}
+
+fn inventory_contents(client: &DevClientSession) -> TestResult<Vec<(u32, u32, u32)>> {
+    let inventory = client
+        .inventory()
+        .ok_or("C20c committed inventory missing")?;
+    if !inventory.equipment.is_empty() {
+        return Err("C20c victim equipment unexpectedly changed after being stowed".into());
+    }
+    let backpack = inventory
+        .main_backpack
+        .ok_or("C20c victim main backpack disappeared")?;
+    Ok(item_contents(
+        &[&[backpack], inventory.entries.as_slice()].concat(),
+    ))
+}
+
+fn assert_purchase_inventory(
+    client: &mut DevClientSession,
+    coins: &[(u32, u64); 3],
+    before: &CharacterInventory,
+    nested: &ContainerView,
+) -> TestResult {
+    if &without_coins(client, coins)? != before
+        || basket_view(client, nested.container_handle)? != nested
+    {
+        return Err("C20c blessing purchase changed non-gold inventory or nested contents".into());
+    }
+    let mut inventory_updates = 0;
+    for event in client.take_events() {
+        match event {
+            SessionEvent::Inventory(delta) => {
+                inventory_updates += 1;
+                let mut snapshot = delta.value;
+                snapshot.entries.retain(|entry| {
+                    !coins
+                        .iter()
+                        .any(|(coin, _)| *coin == entry.item_definition_ref.get())
+                });
+                if &snapshot != before {
+                    return Err(
+                        "C20c blessing purchase emitted a collateral inventory frame".into(),
+                    );
+                }
+            }
+            SessionEvent::ContainerViews(delta) if !delta.value.views.contains(nested) => {
+                return Err(
+                    "C20c blessing purchase emitted a collateral nested-container frame".into(),
+                );
+            }
+            SessionEvent::OpenContainer(_)
+            | SessionEvent::NpcTradeWindow(_)
+            | SessionEvent::NpcConversation(_) => {
+                return Err(format!(
+                    "C20c unexpected purchase frame in domain {}",
+                    event.domain_id()
+                )
+                .into());
+            }
+            _ => {}
+        }
+    }
+    if inventory_updates != 1 || !client.session_mut().take_duplicate_outcomes().is_empty() {
+        return Err(format!("C20c purchase should have one inventory delta and no duplicate reply, observed {inventory_updates} inventory deltas").into());
     }
     Ok(())
 }
 
 async fn logout(client: &mut DevClientSession) -> TestResult {
+    // Previous commands have checked their own publications. Inspect the deltas from logout.
+    client.take_events();
     let outcome = client.session_mut().logout().await?;
-    if outcome.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+    if outcome.status != CommandStatus::Accepted
+        || outcome.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
+    {
         return Err(format!("C20c first logout refused: {outcome:?}").into());
     }
+    for event in client.take_events() {
+        let domain = event.domain_id();
+        if matches!(
+            domain,
+            oteryn_protocol_oteryn::item_view::STATE_DOMAIN_CHARACTER_INVENTORY
+                | oteryn_protocol_oteryn::item_view::STATE_DOMAIN_OPEN_CONTAINER
+                | oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS
+                | oteryn_protocol_oteryn::npc_service::STATE_DOMAIN_NPC_TRADE_WINDOW
+                | oteryn_protocol_oteryn::npc_service::STATE_DOMAIN_NPC_CONVERSATION
+        ) {
+            return Err(format!("C20c unexpected logout publication in domain {domain}").into());
+        }
+    }
+    if !client.session_mut().take_duplicate_outcomes().is_empty() {
+        return Err("C20c duplicate reply through logout".into());
+    }
+    client.session_mut().confirm_logout_closed().await?;
     Ok(())
 }
 

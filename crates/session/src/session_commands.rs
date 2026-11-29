@@ -298,6 +298,34 @@ impl<S: SessionStream> Session<S> {
         self.poison_on_error(outcome)
     }
 
+    /// Waits for the transport to close after an accepted logout, rejecting any trailing bytes.
+    pub async fn confirm_logout_closed(&mut self) -> Result<(), SessionError> {
+        use tokio::io::AsyncReadExt as _;
+
+        if !self.unusable {
+            return Err(SessionError::SessionUnusable);
+        }
+        let mut byte = [0];
+        match bounded(
+            self.deadline,
+            "close after logout",
+            self.stream.read(&mut byte),
+        )
+        .await
+        {
+            Ok(0) => Ok(()),
+            Ok(_) => Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "unexpected frame after accepted logout",
+            )
+            .into()),
+            Err(SessionError::Io(error)) if error.kind() == std::io::ErrorKind::UnexpectedEof => {
+                Ok(())
+            }
+            Err(error) => Err(error),
+        }
+    }
+
     pub(super) async fn exchange_logout(&mut self) -> Result<LogoutOutcome, SessionError> {
         let result = self
             .send_and_read_result(
