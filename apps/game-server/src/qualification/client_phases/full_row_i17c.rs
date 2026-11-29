@@ -1539,6 +1539,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
             format!("I17c reloaded quiver observed={reloaded}; expected={credited}").into(),
         );
     }
+    check_step_frames(
+        &mut fresh,
+        &fresh_inventory,
+        &[],
+        Some(QuiverFrames::Arrow(quiver_handle, arrow, &[ARROWS])),
+    )?;
     move_quiver_filler(&mut fresh, quiver_handle, arrow, false).await?;
     if quiver_arrows(clients).await? != 0 {
         return Err("I17c arrow handle did not remove the durable stack".into());
