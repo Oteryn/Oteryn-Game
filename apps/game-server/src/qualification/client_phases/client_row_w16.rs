@@ -6,7 +6,6 @@ use oteryn_dev_client::{EntityKind, EntityRef, SessionEvent};
 use oteryn_protocol_oteryn::npc_service as wire;
 use sha2::{Digest, Sha256};
 
-const NPC: &str = "oteryn:npc.wayland_smythers";
 const NAME: &str = "Wayland Smythers";
 // TibiaWiki's Venore placement, independent of the compiled bundle.
 pub(super) const VENORE: ActorPosition = ActorPosition {
@@ -79,9 +78,73 @@ fn is_wayland(kind: EntityKind, name: Option<&str>, position: ActorPosition) -> 
 
 type Session<S> = oteryn_dev_client::native_session::Session<S>;
 
+fn position(cell: TilePos) -> ActorPosition {
+    ActorPosition {
+        x: i32::from(cell.x),
+        y: i32::from(cell.y),
+        floor: -i16::from(cell.floor),
+    }
+}
+
+fn approach_route(
+    start: ActorPosition,
+    next: impl Fn(TilePos, StepDirection) -> Option<TilePos>,
+) -> TestResult<Vec<StepDirection>> {
+    expect_position("ordinary admission", start, position(TOWN))?;
+    let goal = tile(APPROACH)?;
+    find_route(TOWN, |cell| cell == goal, next)
+        .map_err(|visited| format!("W16 no route from town to Venore ({visited} visited)").into())
+}
+
 async fn drive<S: oteryn_dev_client::native_session::SessionStream>(
     session: &mut Session<S>,
+    world: &BundleWorld,
+    live: bool,
 ) -> TestResult {
+    // Plan once from the admitted town. Every landing must then be earned by STEP.
+    let next = |cell, direction| destination(world, cell, direction);
+    let route = approach_route(session.world_spatial().actor_position, next)?;
+    let mut at = TOWN;
+    for direction in route {
+        let landing = next(at, direction).ok_or("W16 planned edge disappeared")?;
+        let outcome = session.step(direction).await?;
+        if outcome.disposition == StepDisposition::Blocked {
+            let occupants = session
+                .world_entities()
+                .into_iter()
+                .flat_map(|roster| roster.iter())
+                .filter(|entity| entity.position == position(landing))
+                .map(|entity| entity.entity);
+            let occupant = harness_support::route_occupant(
+                session.world_spatial().actor_position == position(at),
+                occupants,
+            )
+            .map_err(|error| format!("W16 blocked: {outcome:?}: {error}"))?;
+            return Err(format!("W16 blocked by {occupant:?}: {outcome:?}").into());
+        }
+        harness_support::route_step(&outcome, position(landing))?;
+        for event in session.take_events() {
+            check_collateral(&event)?;
+            if let Some((sequence, observed)) = spatial_position(&event) {
+                let expected = if sequence <= outcome.result_server_sequence {
+                    at
+                } else {
+                    landing
+                };
+                expect_position("town-to-Venore publication", observed, position(expected))?;
+            }
+        }
+        at = landing;
+        if live {
+            verdict::Harness::global().progress("W16 approach step");
+            tokio::time::sleep(Duration::from_millis(u64::from(outcome.step_wait_ms))).await;
+        }
+    }
+    expect_position(
+        "Wayland approach",
+        session.world_spatial().actor_position,
+        APPROACH,
+    )?;
     let mut actors = session
         .world_entities()
         .ok_or("W16 entity snapshot absent")?
@@ -314,30 +377,18 @@ pub(super) fn check_logout_tail<S: oteryn_dev_client::native_session::SessionStr
     Ok(())
 }
 
-async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
+async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<String> {
     let fixture = character_prep::dedicated_character(clients, "NODE_BOOT_W16_ACCOUNT").await?;
     let fixture_clients = fixture.clients(clients);
     let initial = &fixture_clients;
-    let mut setup = connect_character(initial, 0x89, 0).await?;
-    let setup_position = setup.world_spatial().actor_position;
-    wait_combat_clear(setup.session_mut(), setup_position).await?;
-    harness_support::asserted_logout(&mut setup, initial.url).await?;
-    check_logout_tail(setup.session_mut(), setup_position)?;
-    drop(setup);
     let capture = oteryn_dev_client::WireCapture::default();
-    let mut client = super::full_row_w16::stage_with_capture(
-        initial,
-        0x8b,
-        NPC,
-        APPROACH,
-        Some(capture.clone()),
-    )
-    .await?;
+    let mut client =
+        connect_character_with_capture(initial, 0x8b, 0, Some(capture.clone())).await?;
     let session = client.join_snapshot().game_session_id;
     let inventory = client.inventory().cloned();
     let containers = client.session_mut().container_views().cloned();
     let stored_inventory = durable_inventory(initial).await?;
-    drive(client.session_mut()).await?;
+    drive(client.session_mut(), world, true).await?;
     harness_support::asserted_logout(&mut client, initial.url).await?;
     check_logout_tail(client.session_mut(), LANDING)?;
     if client.inventory() != inventory.as_ref()
@@ -361,6 +412,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         LANDING,
     )?;
     require_committed_position(initial, LANDING).await?;
+    if let Some(snapshot) = fresh
+        .session_mut()
+        .gated_snapshot(wire::STATE_DOMAIN_NPC_CONVERSATION)
+    {
+        let conversation = wire::decode_npc_conversation(&snapshot.payload)
+            .map_err(|error| format!("W16 invalid relog conversation snapshot: {error:?}"))?;
+        require_closed_relog_conversation(&conversation)?;
+    }
     if fresh.inventory() != inventory.as_ref()
         || fresh.session_mut().container_views() != containers.as_ref()
         || durable_inventory(initial).await? != stored_inventory
@@ -390,6 +449,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         "live-capture={} session={session} sha256={proof}",
         directory.display()
     ))
+}
+
+fn require_closed_relog_conversation(conversation: &wire::NpcConversation) -> TestResult {
+    if conversation.open.is_some() || !conversation.lines.is_empty() {
+        return Err("W16 fresh admission restored a conversation".into());
+    }
+    Ok(())
 }
 
 pub(super) async fn durable_inventory(
@@ -460,6 +526,21 @@ fn capture_proof(server: &[u8], commands: &[u8], character: &[u8]) -> String {
         .collect()
 }
 
+fn qualification_bundle() -> TestResult<&'static BundleWorld> {
+    load_world(
+        std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?,
+        &serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?,
+        WorldId::decode(
+            &crate::node::uuid_bytes(&required("NODE_BOOT_WORLD_ID")?)
+                .ok_or("invalid W16 world id")?,
+        )?,
+        ChannelId::decode(
+            &crate::node::uuid_bytes(&required("NODE_BOOT_CHANNEL_ID")?)
+                .ok_or("invalid W16 channel id")?,
+        )?,
+    )
+}
+
 #[test]
 #[ignore = "requires this invocation's live W16 capture"]
 fn w16_native_dialogue_replay() -> TestResult {
@@ -472,6 +553,7 @@ fn w16_native_dialogue_replay() -> TestResult {
     }
     let expected_session = required("NODE_BOOT_W16_CAPTURE_SESSION")?;
     let character_id = crate::foundation::CharacterId::decode(&character)?;
+    let world = qualification_bundle()?;
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
@@ -492,16 +574,19 @@ fn w16_native_dialogue_replay() -> TestResult {
                 {
                     return Err("W16 replay admission belongs to a different session".into());
                 }
-                drive(session).await?;
+                drive(session, world, false).await?;
                 harness_support::asserted_replay_logout(session).await?;
                 check_logout_tail(session, LANDING)
             },
         ))
 }
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients)))
-        .await
+pub(super) async fn run_packet(clients: &SeamClients<'_>, world: &BundleWorld) {
+    match verdict::indexed_timeout(
+        Duration::from_secs(1200),
+        verdict::observe(journey(clients, world)),
+    )
+    .await
     {
         Ok(Ok(observed)) => evidence(&format!(
             "e2e_capture scenario=W16.client status=CAPTURED evidence={observed}"
@@ -519,9 +604,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn fixture_differs_from_asserted_walk_landing() -> TestResult {
-        assert!(expect_position("target-walk-landing", APPROACH, LANDING).is_err());
-        expect_position("target-walk-landing", LANDING, LANDING)
+    #[ignore = "requires the compiled W16 qualification bundle"]
+    fn w16_compiled_town_to_wayland_route() -> TestResult {
+        let world = qualification_bundle()?;
+        let route = approach_route(position(TOWN), |cell, direction| {
+            destination(world, cell, direction)
+        })?;
+        println!("W16 town-to-Wayland STEP count={}", route.len());
+        assert!(!route.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn staged_admission_and_broken_approach_both_fail() {
+        assert!(
+            approach_route(APPROACH, |_, _| panic!(
+                "staged admission reached the route planner"
+            ))
+            .is_err()
+        );
+        assert!(approach_route(position(TOWN), |_, _| None).is_err());
+    }
+
+    #[test]
+    fn relog_rejects_stale_dialogue() -> TestResult {
+        let mut conversation = wire::NpcConversation::default();
+        require_closed_relog_conversation(&conversation)?;
+        conversation.lines.push("stale greeting".to_owned());
+        assert!(require_closed_relog_conversation(&conversation).is_err());
+        Ok(())
     }
 
     #[test]

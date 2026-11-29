@@ -356,6 +356,9 @@ WORK=.
                 self.assertEqual(result.stdout.splitlines()[0], selected)
                 accounts = result.stdout.splitlines()[1:]
                 self.assertEqual(accounts.count('01934f10-7c00-7000-8000-000000000023'), bool(selected))
+                self.assertEqual(accounts.count('01934f10-7c00-7000-8000-000000000024'),
+                                 selected == 'W16.full')
+                self.assertEqual(len(accounts), len(set(accounts)))
 
     def test_fresh_world_has_disjoint_core_packet_mp_and_sweep_fixtures(self):
         fixtures = section('readonly ACCOUNT_ID=', 'readonly FRESH_KEY_ID=')

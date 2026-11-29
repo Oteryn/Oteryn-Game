@@ -20,6 +20,7 @@ readonly SECOND_PACKET_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000004
 readonly C16C_ACCOUNT_ID=01934f10-7c00-7000-8000-00000000000f
 readonly W10_ACCOUNT_ID=01934f10-7c00-7000-8000-00000000000e
 readonly G01_ACCOUNT=01934f10-7c00-7000-8000-000000000021
+readonly W16_FULL_ACCOUNT=01934f10-7c00-7000-8000-000000000024
 readonly W16_ACCOUNT=01934f10-7c00-7000-8000-000000000023
 readonly G17_ACCOUNT=01934f10-7c00-7000-8000-000000000020
 readonly W11_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000022
@@ -220,7 +221,7 @@ if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_SPELLS" == 0 ]]; then
   w16_rows="$(node_boot_row_selection w16)"
 fi
 if [[ -n "${w16_rows:-}" ]]; then
-  WORLD_REGIONS+=";128,125;132,127;133,126"
+  WORLD_REGIONS+=";127,126;128,126;128,125;132,127;133,126"
 fi
 # Extend only the indexed W11 run with its published contacts and boss cells.
 w11_rows=""
@@ -245,6 +246,7 @@ if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
   BOOTSTRAP_ACCOUNTS+=("$PACKET_ACCOUNT_ID" "$SECOND_PACKET_ACCOUNT_ID" "${EXTRA_WORLD_ACCOUNTS[@]}" "$LIGHT_ACCOUNT_ID" "$W10_ACCOUNT_ID" "$C16C_ACCOUNT_ID" "$G17_ACCOUNT" "$G01_ACCOUNT")
   [[ -z "$w11_rows" ]] || BOOTSTRAP_ACCOUNTS+=("$W11_ACCOUNT_ID")
   [[ -z "${w16_rows:-}" ]] || BOOTSTRAP_ACCOUNTS+=("$W16_ACCOUNT")
+  if grep -Fxq W16.full <<< "${w16_rows:-}"; then BOOTSTRAP_ACCOUNTS+=("$W16_FULL_ACCOUNT"); fi
 fi
 readonly BOOTSTRAP_ACCOUNTS
 source "$GAME_SOURCE/tools/qualification/node_boot/activation_wait.sh"
@@ -1521,7 +1523,11 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
     if [[ "$account" == "$W16_ACCOUNT" ]]; then
       operation=01934f10-7c04-7023-805b-3b1122334423
       name="Summer Route Player"
-      evidence "FIXTURE row=W16 account=$account operation=$operation"
+      evidence "FIXTURE row=W16.client account=$account operation=$operation"
+    elif [[ "$account" == "$W16_FULL_ACCOUNT" ]]; then
+      operation=01934f10-7c04-7024-805b-3b1122334424
+      name="Summer Population Player"
+      evidence "FIXTURE row=W16.full account=$account operation=$operation"
     else
       operation="${INTENT_OPERATIONS[$index]}"
       name="${INTENT_NAMES[$index]}"
@@ -1622,7 +1628,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     test_env+=("OTERYN_E2E_ROW_BATCH=$row_batch")
     extra_accounts="$(IFS=,; echo "${EXTRA_WORLD_ACCOUNTS[*]}")"
     test_env+=("NODE_BOOT_EXTRA_WORLD_ACCOUNTS=$extra_accounts" "NODE_BOOT_G17_ACCOUNT=$G17_ACCOUNT" "NODE_BOOT_G01_ACCOUNT=$G01_ACCOUNT")
-    test_env+=("NODE_BOOT_W16_ACCOUNT=$W16_ACCOUNT")
+    test_env+=("NODE_BOOT_W16_ACCOUNT=$W16_ACCOUNT" "NODE_BOOT_W16_FULL_ACCOUNT=$W16_FULL_ACCOUNT")
     [[ -z "$w11_rows" ]] || test_env+=("NODE_BOOT_W11_ACCOUNT=$W11_ACCOUNT_ID")
     test_env+=("NODE_BOOT_PACKET_ACCOUNT_ID=$PACKET_ACCOUNT_ID" "NODE_BOOT_PACKET_SECOND_ACCOUNT_ID=$SECOND_PACKET_ACCOUNT_ID" "NODE_BOOT_LIGHT_ACCOUNT_ID=$LIGHT_ACCOUNT_ID" "NODE_BOOT_W10_ACCOUNT_ID=$W10_ACCOUNT_ID" "NODE_BOOT_C16C_ACCOUNT_ID=$C16C_ACCOUNT_ID")
   fi
@@ -1696,7 +1702,8 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
         return 1
       fi
       sha256sum "${files[@]}" > "$w16_capture/capture.sha256" || return 1
-      NODE_BOOT_W16_CAPTURE_DIR="$w16_capture" NODE_BOOT_W16_CAPTURE_SESSION="$session" \
+      env "${test_env[@]}" NODE_BOOT_WORLD_ID="$WORLD_ID" NODE_BOOT_CHANNEL_ID="$CHANNEL_ID" \
+        NODE_BOOT_W16_CAPTURE_DIR="$w16_capture" NODE_BOOT_W16_CAPTURE_SESSION="$session" \
         NODE_BOOT_W16_CAPTURE_PROOF="$proof" "${test_command[@]}" "$replay" \
         "${test_separator[@]}" --ignored --exact --nocapture 2>&1 | tee "$replay_log" || return 1
       grep -Fxq "test $replay ... ok" "$replay_log" || return 1

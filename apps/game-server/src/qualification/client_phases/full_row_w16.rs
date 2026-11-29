@@ -105,7 +105,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
-    let fixture = character_prep::dedicated_character(clients, "NODE_BOOT_W16_ACCOUNT").await?;
+    let fixture = character_prep::dedicated_character(clients, "NODE_BOOT_W16_FULL_ACCOUNT").await?;
     let fixture_clients = fixture.clients(clients);
     let clients = &fixture_clients;
     let mut client = connect_character(clients, 0xb6, 0).await?;

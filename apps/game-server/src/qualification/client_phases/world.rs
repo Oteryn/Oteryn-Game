@@ -2613,7 +2613,7 @@ pub(super) async fn journeys(
             }
             if e2e_row_selected(214) || w16_full_selected {
                 verdict::indexed("W16.client", async {
-                    client_row_w16::run_packet(clients).await;
+                    client_row_w16::run_packet(clients, world).await;
                     release_row_characters(clients).await
                 })
                 .await;
