@@ -46,11 +46,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         }
         let fence = query_fence(admitted)?;
-        let death = self
-            .root
-            .read_latest_character_death(self.character, self.holder, fence)
-            .await
-            .ok()?;
+        let mut attempted = false;
+        let death = super::loop_move::projection_read(
+            self.root,
+            async || {
+                if attempted {
+                    super::transport_diagnostic(
+                        "death_protection Retry substep=latest_receipt reason=holder_busy",
+                    );
+                }
+                attempted = true;
+                self.root
+                    .read_latest_character_death(self.character, self.holder, fence)
+                    .await
+            },
+            super::progression_holder_busy,
+        )
+        .await?;
         let Some((death, pvp, _)) = death else {
             return Some(vec![0]);
         };
