@@ -564,8 +564,8 @@ impl DurabilityRoot {
     }
 
     /// Drain one decayed corpse from durable state alone: one step per entry
-    /// still live in its container (in ordinal order, each its own freeze and
-    /// commit), then the corpse's own step. An entry that is no longer in the
+    /// still live below it (contents before their containers, each with its
+    /// own freeze and commit), then the corpse's own step. An entry that is no longer in the
     /// corpse by the time its step runs (picked up) is skipped, never retired.
     /// Resuming after a partial drain simply finds fewer live entries.
     pub async fn retire_decayed_corpse(
@@ -587,6 +587,7 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
+                    let bound = oteryn_gameplay_items::loot_plan::COMBAT01_LOOT_PLAN_ITEMS_MAX;
                     // A corpse has at most 48 direct entries. Each dropped
                     // player container has at most 500 retained descendants.
                     const MAX_TREE_ITEMS: usize = CORPSE_CONTAINER_ENTRIES_MAX * 501;

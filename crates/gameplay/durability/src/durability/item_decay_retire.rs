@@ -628,6 +628,17 @@ async fn apply_retire(
                 (DeathEntryKind::Corpse, step.corpse_item_instance_id),
                 |entry| (entry.kind, entry.parent),
             );
+            if kind == DeathEntryKind::Nested && matches!(step.cause, RetireCause::CorpseDecay) {
+                let removed: i64 = sqlx::query_scalar(
+                    "SELECT game_corpse_decay_remove_nested(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid)",
+                )
+                .bind(item)
+                .bind(parent.as_slice())
+                .bind(reservation.transaction_id.as_slice())
+                .fetch_one(&mut **tx)
+                .await?;
+                u64::try_from(removed).map_err(|_| DurabilityError::InvalidStoredState)?
+            } else {
             let query = match kind {
                 DeathEntryKind::Direct => "DELETE FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid AND parent_item_instance_id=encode($2,'hex')::uuid AND placement_ordinal=$3::text::numeric(20,0)",
                 DeathEntryKind::Nested => "DELETE FROM game_item_nested_entries WHERE item_instance_id=encode($1,'hex')::uuid AND parent_item_instance_id=encode($2,'hex')::uuid AND placement_ordinal=$3::text::numeric(20,0)",

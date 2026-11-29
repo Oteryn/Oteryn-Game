@@ -19,6 +19,7 @@ enum Case {
     DiceStreak,
     Trumpet,
     LiveTrumpet,
+    LiveTrumpet,
     RuntimeRoleTrumpet,
     Rocket,
     Hat,
@@ -116,6 +117,11 @@ fn novelty_dice_three_sixes_reset_and_replay_grants_once() -> TestResult {
 #[test]
 fn novelty_trumpet_commits_original_absolute_deadline() -> TestResult {
     run_case(Case::Trumpet)
+}
+#[test]
+fn novelty_carried_trumpet_expiry_pushes_inventory_to_idle_session() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else { return Ok(()) };
+    run_case(Case::LiveTrumpet)
 }
 #[test]
 fn novelty_carried_trumpet_expiry_pushes_inventory_to_idle_session() -> TestResult {

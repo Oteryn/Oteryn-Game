@@ -422,6 +422,13 @@ pub(super) fn scenario(case: Case) -> TestResult {
             )
             .fetch_one(&harness.pool)
             .await?;
+            assert_eq!(receipts, 1);
+            eprintln!("W19 POSTGRES_CASE_COMPLETED novelty_items case={case:?}");
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
             assert_eq!(
                 restored,
                 1,

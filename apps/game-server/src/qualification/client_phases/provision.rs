@@ -30,6 +30,7 @@ pub(in crate::qualification) async fn provision_profile(
     let vocation = match profile {
         "explorer" => "knight",
         "c16c-sorcerer" => "sorcerer",
+        crate::node::serve::W11_BOSS_PROFILE => "knight",
         _ => profile,
     };
     let (max_health, max_mana, _) = oteryn_gameplay_characters::vitals::maxima(
