@@ -110,7 +110,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("fixed chair 2358 belongs to a house".into());
     }
     let mut ordinal = None;
-    oteryn_world_bundle::bundle::visit(&bytes, |manifest, sector| {
+    let bundle = oteryn_world_bundle::bundle::visit(&bytes, |manifest, sector| {
         for tile in sector.tiles {
             if (tile.x, tile.y, sector.floor) != (at.x, at.y, at.floor) {
                 continue;
@@ -133,17 +133,18 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let ordinal = ordinal.ok_or("compiled I09 tile omitted fixed chair 2358")?;
     let definitions = provisioning::item_index()?;
     let expected = provisioning::item_reference(&definitions, 2359)?;
+    let approach = TilePos { x: 32356, ..at };
+    let (aruda_home, aruda_radius) = aruda_wander_area(&bundle.npcs)?;
+    let path = approach_route(world, approach, aruda_home, aruda_radius)?;
+    evidence(&format!(
+        "I09_ROUTE_ASSERTION steps={} start={TOWN:?} approach={approach:?} aruda={aruda_home:?} radius={aruda_radius}",
+        path.len()
+    ));
     let mut client = connect_world(clients, 0xc9).await?;
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let initial_capacity = committed_capacity(&mut database, clients.characters[1]).await?;
     await_capacity("initial", &mut client, initial_capacity).await?;
-    let approach = TilePos { x: 32356, ..at };
-    let path = route(
-        world,
-        tile(client.world_spatial().actor_position)?,
-        |cell| cell == approach,
-    )
-    .ok_or("no route to fixed chair approach at 32356,32206,7")?;
+    require_actor_tile(tile(client.world_spatial().actor_position)?, TOWN)?;
     walk_once(&mut client, world, &path).await?;
     if tile(client.world_spatial().actor_position)? != approach {
         return Err("I09 arrived outside the fixed chair approach".into());
@@ -386,12 +387,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             }
             require_release_state(&mut database, &observer_id, clients.characters[0], false)
                 .await?;
-            let observer_start = tile(observer.world_spatial().actor_position)?;
-            let path = route(world, observer_start, |cell| cell == approach).ok_or_else(|| {
-                format!(
-                    "I09 no route from {observer_start:?} to fixed public approach {approach:?}"
-                )
-            })?;
+            require_actor_tile(tile(observer.world_spatial().actor_position)?, TOWN)?;
             walk_once(&mut observer, world, &path).await?;
             require_actor_tile(tile(observer.world_spatial().actor_position)?, approach)?;
             assert_chair(&mut observer, target, item)?;
@@ -470,6 +466,104 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .as_bytes(),
     )?;
     evidence(&format!("I09_ORIGINAL_FRAME_BINDING {binding}"));
+    Ok(())
+}
+
+#[cfg(feature = "qualification-i09")]
+fn aruda_wander_area(npcs: &oteryn_world_bundle::npc::Table) -> TestResult<(TilePos, u16)> {
+    use oteryn_gameplay_npc::npc_actor::NpcWalkBook;
+
+    const ARUDA: &str = "oteryn:npc.aruda";
+    let npc = npcs
+        .npcs
+        .iter()
+        .find(|npc| npc.key == ARUDA)
+        .ok_or("I09 Aruda missing from the pinned world bundle")?;
+    let [placement] = npc.placements.as_slice() else {
+        return Err("I09 expected one Aruda placement in the pinned world bundle".into());
+    };
+    let home = TilePos {
+        x: placement.x,
+        y: placement.y,
+        floor: placement.floor,
+    };
+    let staged = std::path::PathBuf::from(required("NODE_BOOT_NPC_DATA")?);
+    let digest = std::fs::read_to_string(staged.join("PROJECT_SHA256"))?;
+    let catalogue =
+        crate::content::load_data_only_npc_catalogue(&staged.join("content/world"), digest.trim())?;
+    let model = catalogue.service_model_for_project()?;
+    let walks = NpcWalkBook::from_catalogue(&catalogue, &model)
+        .map_err(|error| format!("I09 pinned NPC walk profiles: {error:?}"))?;
+    let radius = walks
+        .profile(ARUDA)
+        .ok_or("I09 Aruda has no pinned walk profile")?
+        .radius_tiles;
+    Ok((home, radius))
+}
+
+#[cfg(feature = "qualification-i09")]
+fn outside_wander_area(cell: TilePos, home: TilePos, radius: u16) -> bool {
+    cell.floor != home.floor || cell.x.abs_diff(home.x).max(cell.y.abs_diff(home.y)) > radius
+}
+
+#[cfg(feature = "qualification-i09")]
+fn approach_route(
+    world: &BundleWorld,
+    approach: TilePos,
+    aruda_home: TilePos,
+    aruda_radius: u16,
+) -> TestResult<Vec<StepDirection>> {
+    route_avoiding(
+        world,
+        TOWN,
+        |cell| cell == approach,
+        |cell| outside_wander_area(cell, aruda_home, aruda_radius),
+    )
+    .ok_or_else(|| {
+        "I09 no route to the fixed public chair approach outside Aruda's wander area".into()
+    })
+}
+
+#[cfg(feature = "qualification-i09")]
+#[test]
+fn i09_fixed_approach_route_excludes_arudas_wander_area() -> TestResult {
+    let Some(bundle) = std::env::var_os("OTERYN_I09_ROUTE_TEST_BUNDLE") else {
+        return Ok(());
+    };
+    let bytes = std::fs::read(bundle)?;
+    let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
+    let world = load_world(
+        bytes.clone(),
+        &pin,
+        WorldId::decode(&v7(0x03, 0x01))?,
+        ChannelId::decode(&v7(0x03, 0x02))?,
+    )?;
+    let bundle = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let (home, radius) = aruda_wander_area(&bundle.npcs)?;
+    assert_eq!(
+        home,
+        TilePos {
+            x: 32368,
+            y: 32214,
+            floor: -7
+        }
+    );
+    let refused = TilePos { x: 32369, ..home };
+    assert!(!outside_wander_area(refused, home, radius));
+    let approach = TilePos {
+        x: 32356,
+        y: 32206,
+        floor: -7,
+    };
+    let mut cell = TOWN;
+    for dir in approach_route(world, approach, home, radius)? {
+        cell = destination(world, cell, dir).ok_or("I09 route has no landing")?;
+        assert!(
+            outside_wander_area(cell, home, radius),
+            "I09 route entered Aruda's wander area at {cell:?} (radius {radius})"
+        );
+    }
+    assert_eq!(cell, approach);
     Ok(())
 }
 
