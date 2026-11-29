@@ -1,7 +1,9 @@
 //! P01 source-qualified native charm forwarding; existing owners retain every non-charm path.
 use super::*;
 use crate::foundation::owner_timer::SemanticTimeMicros;
+use crate::gameplay_transport::prey::PreyActivity;
 use crate::player_lethal::*;
+use oteryn_gameplay_progression::prey::difficulty::PreyActivityKind;
 
 pub(in crate::gameplay_transport) struct CharmSourceVitals<'a> {
     pub states: &'a mut ChannelSpellStates,
@@ -326,6 +328,21 @@ impl PlayerLethalVitals for CharmSourceVitals<'_> {
                     oteryn_protocol_oteryn::damage_element::DamageElement::Untyped
                 }),
             );
+            if !is_parry
+                && removed > 0
+                && let Some(snapshot) = &snapshot
+            {
+                self.states.prey_activity(
+                    runtime,
+                    target,
+                    session,
+                    PreyActivity {
+                        creature: &snapshot.state.policy.definition_key,
+                        kind: PreyActivityKind::DealtDamage,
+                        now: now.get(),
+                    },
+                );
+            }
             if result.health_after == 0
                 && let Some(principal) = principal
             {
