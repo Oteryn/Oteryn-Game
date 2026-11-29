@@ -1121,23 +1121,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     1,
                     now.get(),
                 );
-                let perfect =
-                    if !extension
-                        && selected.weapon.ranged.as_ref().is_some_and(|r| {
-                            matches!(r.damage, ranged::RangedDamage::Distance { .. })
-                        })
-                    {
-                        runtime
-                            .read_actor_position(entry.actor)
-                            .ok()
-                            .zip(runtime.read_actor_position(target).ok())
-                            .map_or(0, |(from, to)| {
-                                let (from, to) = (from.position(), to.position());
-                                offence.perfect_damage(from.x.abs_diff(to.x), from.y.abs_diff(to.y))
-                            })
-                    } else {
-                        0
-                    };
+                let perfect = perfect_shot::damage(
+                    &runtime,
+                    (entry.actor, target),
+                    selected.weapon.ranged.as_deref(),
+                    extension,
+                    |dx, dy| offence.perfect_damage(dx, dy),
+                )
+                .unwrap_or_default();
                 let magic = selected
                     .weapon
                     .ranged
@@ -1186,10 +1177,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             }
                         },
                     )?;
+                    parts[0] = parts[0].saturating_add(perfect).max(0);
                     if magic {
                         parts.swap(0, 1);
                     }
-                    parts[0] = parts[0].saturating_add(perfect).max(0);
                     Some(elite_attack_components(parts, talisman.elite(&race_key)))
                 };
                 let Some(final_parts) = finish(prey) else {
@@ -1930,26 +1921,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }) else {
             return;
         };
-        let perfect_damage = if !hit.extension
-            && hit
-                .weapon
-                .ranged
-                .as_ref()
-                .is_some_and(|r| matches!(r.damage, ranged::RangedDamage::Distance { .. }))
-        {
-            let offence =
-                equipped_offence::attacker_offence(states, runtime, hit.actor, hit.session);
-            let Some((from, to)) = runtime
-                .read_actor_position(hit.actor)
-                .ok()
-                .zip(runtime.read_actor_position(hit.target).ok())
-            else {
-                return;
-            };
-            let (from, to) = (from.position(), to.position());
-            offence.perfect_damage(from.x.abs_diff(to.x), from.y.abs_diff(to.y))
-        } else {
-            0
+        let Some(perfect_damage) = perfect_shot::damage(
+            runtime,
+            (hit.actor, hit.target),
+            hit.weapon.ranged.as_deref(),
+            hit.extension,
+            |dx, dy| {
+                equipped_offence::attacker_offence(states, runtime, hit.actor, hit.session)
+                    .perfect_damage(dx, dy)
+            },
+        ) else {
+            return;
         };
         let parts = if hit.weapon.ranged.is_some() {
             let Some(read) = &ranged_damage else {

@@ -398,7 +398,13 @@ pub(super) fn loadout(
                     Some(weapon.clone()),
                 ),
                 ProjectV2RangedWeapon::Wand(magic) | ProjectV2RangedWeapon::Rod(magic) => (
-                    magic.range_cells,
+                    // TibiaWiki BR supplies the Eldritch wands' attack ranges.
+                    // The pinned Canary entries omit this field and default to one cell.
+                    match weapon.definition.production_key.as_str() {
+                        "oteryn:item.tibia.i36668" => 4,
+                        "oteryn:item.tibia.i36669" => 6,
+                        _ => magic.range_cells,
+                    },
                     RangedDamage::Magic {
                         min: magic.damage_min,
                         max: magic.damage_max,
