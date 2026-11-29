@@ -2969,9 +2969,10 @@ mod tests {
         let mut transitions = catalogue.transitions.clone();
         for suffix in ["book", "epaulettes"] {
             let key = format!("oteryn:quest-reward/l2-battle-mage-{suffix}-complete");
-            let transition = transitions.remove(&key).ok_or(key)?;
+            let transition = transitions.remove(&key);
+            assert!(transition.is_some(), "{key}");
             assert!(
-                transition.completes,
+                transition.is_some_and(|transition| transition.completes),
                 "either second addon completes the quest"
             );
         }

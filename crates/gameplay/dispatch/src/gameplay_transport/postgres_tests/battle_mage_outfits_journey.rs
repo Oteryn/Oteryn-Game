@@ -12,7 +12,7 @@ use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
     ControllerBinding, FirstEntryOutcome, FreshAdmissionAuthority, LogoutReply, SessionContinuity,
 };
-use crate::gameplay_transport::quest_log::QuestLogLines;
+use crate::gameplay_transport::quest_log::{QUEST_LOG_QUERY_WINDOW, QuestLogLines};
 use crate::gameplay_transport::spell_premium_coordinator::{
     SpellPremiumCoordinator, purchase_fixture,
 };
@@ -362,6 +362,10 @@ async fn journal(
     outfit: u32,
     started: bool,
 ) -> TestResult {
+    if started {
+        // Give the list and detail requests a fresh two-query window.
+        tokio::time::sleep(QUEST_LOG_QUERY_WINDOW).await;
+    }
     let command = admitted.continuity.next_command_id;
     let (status, bytes) = super::guild_wire_fixtures::exchange(
         owner,
