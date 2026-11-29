@@ -22,6 +22,28 @@ NODE_BOOT_WORLD=1 NODE_BOOT_SPELLS=0 \
 "$CARGO" test --offline --locked -p oteryn-client-runtime -p oteryn-client-domain -p oteryn-client-ui \
     -p oteryn-client -p oteryn-session -p oteryn-dev-client --lib --quiet 2>&1 | tee "$RUN/client.log" || client_status=$?
 
+# The P07 replay is capture-only and is excluded from the ordinary unit-test batch.
+# A selected P07 lane must produce the capture marker and exactly one replay verdict.
+p07_batch=${OTERYN_E2E_ROW_BATCH:-0:15}
+if [[ "$p07_batch" == all ]] ||
+   { [[ "$p07_batch" =~ ^([0-9]{1,6}):([0-9]{1,6})$ ]] &&
+     (( 162 >= 10#${BASH_REMATCH[1]} && 162 - 10#${BASH_REMATCH[1]} < 10#${BASH_REMATCH[2]} )); }; then
+    if [[ ${NODE_BOOT_E2E_ONLY:-rows} =~ (^|,)(rows|all)($|,) ]]; then
+        p07_replay=0
+        "$CARGO" test --offline --locked -p oteryn-client-ui --lib \
+            wheel_allocation::e2e_p07::e2e_p07_replays_atelier_state_and_stale_reveal \
+            -- --ignored --exact 2>&1 | tee "$RUN/p07-replay.log" || p07_replay=$?
+        if (( p07_replay != 0 )) ||
+           ! grep -q '^SEAM_EVIDENCE e2e_all scenario=P07[.]client status=CAPTURED ' "$RUN/node.log" ||
+           ! grep -q '^test result: ok[.] 1 passed; 0 failed; 0 ignored;' "$RUN/p07-replay.log"; then
+            client_status=1
+            printf 'P07.client replay=FAIL evidence=%s\n' "$RUN/p07-replay.log"
+        else
+            printf 'P07.client replay=PASS evidence=%s\n' "$RUN/p07-replay.log"
+        fi
+    fi
+fi
+
 python3 tools/qualification/e2e_all/report.py \
     --matrix apps/game-server/src/qualification/SCENARIO_MATRIX.md \
     --log "$RUN/node.log" --node-status "$node_status" --client-status "$client_status"

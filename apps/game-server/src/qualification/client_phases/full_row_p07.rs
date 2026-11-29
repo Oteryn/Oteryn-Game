@@ -135,37 +135,40 @@ pub(super) async fn live_wheel_effects(
     Ok(view.current)
 }
 
+fn added_gem(
+    response: &wheel_allocation::WheelResponse,
+    reply: &atelier::AtelierReply,
+    previous_revision: u64,
+    previous: &[atelier::GemView],
+) -> TestResult<[u8; 16]> {
+    let mut added = reply.gems.iter().filter(|gem| !previous.contains(gem));
+    let gem = added.next().ok_or("P07 reveal did not add a gem")?;
+    if response.status != CommandStatus::Accepted
+        || reply.refused
+        || previous_revision.checked_add(1) != Some(reply.revision)
+        || reply.gems.len() != previous.len() + 1
+        || added.next().is_some()
+        || previous.iter().any(|existing| existing.id == gem.id)
+        || gem.quality != 0
+        || gem.locked
+    {
+        return Err(format!("P07 reveal returned unexpected state: {reply:?}").into());
+    }
+    Ok(gem.id)
+}
+
 async fn journey(clients: &SeamClients<'_>, seen: &mut Observations) -> TestResult {
     let mut client = connect_world(clients, 0xa7).await?;
     let session = client.join_snapshot().game_session_id;
-    let (initial, initial_resources) = match query(&mut client).await {
-        Ok(value) if !value.0.refused => {
-            seen.pass("1-query-state-and-resources");
-            value
-        }
-        Ok(value) => {
-            seen.fail("1-query-state-and-resources", &value);
-            value
-        }
-        Err(error) => {
-            verdict::record_error(error.as_ref());
-            seen.fail("1-query-state-and-resources", &error);
-            (
-                atelier::AtelierReply {
-                    refused: true,
-                    revision: 0,
-                    gems: Vec::new(),
-                    grades: Vec::new(),
-                    quality_quotes: Vec::new(),
-                    grade_quotes: Vec::new(),
-                },
-                Default::default(),
-            )
-        }
-    };
+    let (initial, initial_resources) = query(&mut client).await?;
+    if initial.refused {
+        return Err(format!("P07 initial Atelier query refused: {initial:?}").into());
+    }
+    seen.pass("1-query-state-and-resources");
 
     let mut revision = initial.revision;
-    let mut gem = [0; 16];
+    let mut current_gems = initial.gems;
+    let mut gem;
     let reveal = atelier::MutateRequest {
         occurrence: occurrence(session, 1),
         expected_revision: revision,
@@ -177,19 +180,11 @@ async fn journey(clients: &SeamClients<'_>, seen: &mut Observations) -> TestResu
         atelier::encode_mutate(&reveal).map_err(|e| format!("reveal encode: {e:?}"))?,
     )
     .await?;
-    match atelier_reply(&response) {
-        Ok(reply)
-            if response.status == CommandStatus::Accepted
-                && !reply.refused
-                && reply.revision > revision
-                && !reply.gems.is_empty() =>
-        {
-            revision = reply.revision;
-            gem = reply.gems[0].id;
-            seen.pass("2-reveal");
-        }
-        observed => seen.fail("2-reveal", (&response.status, observed)),
-    }
+    let revealed = atelier_reply(&response)?;
+    gem = added_gem(&response, &revealed, revision, &current_gems)?;
+    revision = revealed.revision;
+    current_gems = revealed.gems;
+    seen.pass("2-reveal");
 
     let dismantle = atelier::MutateRequest {
         occurrence: occurrence(session, 2),
@@ -202,23 +197,22 @@ async fn journey(clients: &SeamClients<'_>, seen: &mut Observations) -> TestResu
         atelier::encode_mutate(&dismantle).map_err(|e| format!("dismantle encode: {e:?}"))?,
     )
     .await?;
-    match atelier_reply(&response) {
-        Ok(reply)
-            if response.status == CommandStatus::Accepted
-                && !reply.refused
-                && reply.revision > revision =>
-        {
-            revision = reply.revision;
-            seen.pass("3-dismantle-fragments");
-        }
-        observed => seen.fail("3-dismantle-fragments", (&response.status, observed)),
+    let dismantled = atelier_reply(&response)?;
+    current_gems.retain(|row| row.id != gem);
+    if response.status != CommandStatus::Accepted
+        || dismantled.refused
+        || revision.checked_add(1) != Some(dismantled.revision)
+        || dismantled.gems != current_gems
+    {
+        return Err(format!("P07 dismantle returned unexpected state: {dismantled:?}").into());
     }
-
+    revision = dismantled.revision;
+    seen.pass("3-dismantle-fragments");
     let grade = initial
         .grades
         .first()
         .map(|row| (row.kind, row.mod_id))
-        .unwrap_or((0, 0));
+        .ok_or("P07 missing initial grade candidate")?;
     let request = atelier::MutateRequest {
         occurrence: occurrence(session, 3),
         expected_revision: revision,
@@ -237,7 +231,7 @@ async fn journey(clients: &SeamClients<'_>, seen: &mut Observations) -> TestResu
         Ok(reply)
             if response.status == CommandStatus::Accepted
                 && !reply.refused
-                && reply.revision > revision =>
+                && revision.checked_add(1) == Some(reply.revision) =>
         {
             revision = reply.revision;
             seen.pass("4-grade");
@@ -256,19 +250,10 @@ async fn journey(clients: &SeamClients<'_>, seen: &mut Observations) -> TestResu
         atelier::encode_mutate(&reveal).map_err(|e| format!("second reveal encode: {e:?}"))?,
     )
     .await?;
-    match atelier_reply(&response) {
-        Ok(reply)
-            if response.status == CommandStatus::Accepted
-                && !reply.refused
-                && reply.revision > revision
-                && !reply.gems.is_empty() =>
-        {
-            revision = reply.revision;
-            gem = reply.gems[0].id;
-            seen.pass("5-reveal-socket-candidate");
-        }
-        observed => seen.fail("5-reveal-socket-candidate", (&response.status, observed)),
-    }
+    let revealed = atelier_reply(&response)?;
+    gem = added_gem(&response, &revealed, revision, &current_gems)?;
+    revision = revealed.revision;
+    seen.pass("5-reveal-socket-candidate");
 
     let lock = atelier::SetLockRequest {
         occurrence: occurrence(session, 5),

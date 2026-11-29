@@ -17,6 +17,7 @@ struct Captured {
     query: Frames,
     stale: Frames,
     expected: String,
+    stale_command: Vec<u8>,
 }
 
 fn occurrence(byte: u8) -> [u8; 16] {
@@ -30,76 +31,25 @@ fn wire<T>(result: Result<T, impl std::fmt::Debug>) -> Result<T, Error> {
     result.map_err(|error| format!("{error:?}").into())
 }
 
-fn atelier_reply(refused: bool, revision: u64) -> v2::AtelierReply {
-    v2::AtelierReply {
-        refused,
-        revision,
-        wheel_revision: 1,
-        in_temple: true,
-        premium: true,
-        vessels: Vec::new(),
-        vessel_nodes: Vec::new(),
-        vessel_node_bonus: 0,
-        resistance_capped: false,
-        gems: Vec::new(),
-        grades: Vec::new(),
-        quality_quotes: (0..3)
-            .map(|quality| v2::QualityQuote {
-                quality,
-                reveal_gold: 50_000 + u64::from(quality),
-                fragment_kind: 0,
-                fragment_min: 1,
-                fragment_max: 2,
-            })
-            .collect(),
-        grade_quotes: Vec::new(),
-    }
-}
-
-fn frames(receipt: bool, revision: u64, balances: bool) -> Result<Frames, Error> {
-    Ok(Frames {
-        receipt: wire(v2::encode_reply(&atelier_reply(receipt, revision)))?,
-        wheel: wire(wheel::encode_wheel_reply(&wheel::WheelAllocationReply {
-            refused: false,
-            revision: 1,
-            points: [0; 36],
-            vessels: None,
-        }))?,
-        atelier: wire(v2::encode_reply(&atelier_reply(false, revision)))?,
-        resources: balances.then(|| {
-            atelier::resources::encode_reply(&atelier::resources::ResourceBalances {
-                carried_gold: 123_456,
-                ..Default::default()
-            })
-        }),
-    })
-}
-
-fn fixture() -> Result<Captured, Error> {
-    Ok(Captured {
-        query: frames(false, 3, true)?,
-        stale: frames(true, 3, true)?,
-        expected: "revision=3\ngems=0\ngrades=0\nreveal_gold_q0=50000\ncarried_gold=123456\nstale_refused=true\nstale_current_revision=3\n".into(),
-    })
-}
-
 fn captured() -> Result<Captured, Error> {
-    let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
-        return fixture();
-    };
+    let path =
+        std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("P07 live capture directory absent")?;
     let path = std::path::Path::new(&path);
     let frames = |name: &str| -> Result<Frames, Error> {
         Ok(Frames {
             receipt: std::fs::read(path.join(format!("p07-{name}-receipt.bin")))?,
             wheel: std::fs::read(path.join(format!("p07-{name}-wheel.bin")))?,
             atelier: std::fs::read(path.join(format!("p07-{name}-atelier.bin")))?,
-            resources: std::fs::read(path.join(format!("p07-{name}-resources.bin"))).ok(),
+            resources: Some(std::fs::read(
+                path.join(format!("p07-{name}-resources.bin")),
+            )?),
         })
     };
     Ok(Captured {
         query: frames("query")?,
         stale: frames("stale")?,
         expected: std::fs::read_to_string(path.join("p07-expected.txt"))?,
+        stale_command: std::fs::read(path.join("p07-stale-command.bin"))?,
     })
 }
 
@@ -122,6 +72,7 @@ fn response(kind: u32, frames: &Frames) -> WheelResponse {
 }
 
 #[test]
+#[ignore = "requires a fresh live P07 capture; run via the qualification runner"]
 fn e2e_p07_replays_atelier_state_and_stale_reveal() -> Result<(), Error> {
     let captured = captured()?;
     let e = captured.expected.as_str();
@@ -165,6 +116,12 @@ fn e2e_p07_replays_atelier_state_and_stale_reveal() -> Result<(), Error> {
     assert_eq!(reveal.kind, v2::COMMAND_TYPE_ATELIER_V2_MUTATE);
     let sent = wire(v2::decode_mutate(&reveal.payload))?;
     assert_eq!(sent.expected_revision, revision);
+    let live = wire(v2::decode_mutate(&captured.stale_command))?;
+    assert_eq!(live.mutation, sent.mutation);
+    assert_eq!(
+        live.expected_revision,
+        revision.checked_add(99).ok_or("revision overflow")?
+    );
     assert!(apply_result(
         &mut panel,
         &response(v2::COMMAND_TYPE_ATELIER_V2_MUTATE, &captured.stale)
@@ -179,7 +136,7 @@ fn e2e_p07_replays_atelier_state_and_stale_reveal() -> Result<(), Error> {
         after.revision.to_string(),
         value(e, "stale_current_revision")?
     );
-    assert_eq!(after.gems, state.gems);
+    assert_eq!(after, state);
     assert_eq!(
         panel
             .confirmed_resources
