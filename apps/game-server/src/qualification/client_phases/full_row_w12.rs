@@ -177,6 +177,7 @@ async fn paced_probe(
         || outcome.step_wait_ms == 0
         || !outcome
             .world_spatial_delta
+            .as_ref()
             .is_some_and(|delta| delta.value.actor_position == expected)
     {
         return Err(Failure::new(
