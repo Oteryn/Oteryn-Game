@@ -15,9 +15,7 @@ mod journey {
         world: &BundleWorld,
         spawns: &oteryn_world_bundle::spawn::Table,
     ) -> TestResult {
-        use oteryn_protocol_oteryn::{
-            CommandStatus, cyclopedia_character as stats, logout::LogoutResult,
-        };
+        use oteryn_protocol_oteryn::{CommandStatus, cyclopedia_character as stats};
         character_prep::declare_seeded(
             "C20b.client",
             "sorcerer level 9",
@@ -61,10 +59,9 @@ mod journey {
         }
         let effects = |inventory: &oteryn_dev_client::CharacterInventory| {
             inventory.entries.is_empty()
-                && inventory
-                    .main_backpack
-                    .as_ref()
-                    .is_some_and(|bag| bag.item_definition_ref == replacement && bag.count.get() == 1)
+                && inventory.main_backpack.as_ref().is_some_and(|bag| {
+                    bag.item_definition_ref == replacement && bag.count.get() == 1
+                })
         };
 
         let home = world
@@ -74,8 +71,12 @@ mod journey {
             .and_then(|id| world.base().subareas.town(id))
             .and_then(|town| town.temple)
             .ok_or("C20b default temple missing")?;
-        let temple = spatial_basis::current(&mut client)?.position(TilePos { x: home.x, y: home.y, floor: home.floor });
-        travel_to_spawn(&mut client, world, spawns, "oteryn:creature.poison_spider").await?;
+        let temple = spatial_basis::current(&mut client)?.position(TilePos {
+            x: home.x,
+            y: home.y,
+            floor: home.floor,
+        });
+        let attacker = approach_poison_spider(&mut client, world, spawns).await?;
         let encounter = client.world_spatial().actor_position;
         if encounter == temple {
             return Err("C20b lethal encounter coincides with temple".into());
@@ -88,6 +89,15 @@ mod journey {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
         verdict::Harness::global().bounded_wait(deadline, "C20b lethal encounter");
         let mut damaged = false;
+        let mut encounter_creatures: std::collections::BTreeSet<_> = client
+            .world_entities()
+            .ok_or("C20b encounter entity projection missing")?
+            .iter()
+            .filter(|entity| entity.kind == oteryn_dev_client::EntityKind::Creature)
+            .map(|entity| entity.entity)
+            .collect();
+        let mut attributed = false;
+        let mut replacement_seen = false;
         loop {
             client.service_liveness(Duration::from_millis(100)).await?;
             for event in client.take_events() {
@@ -104,7 +114,44 @@ mod journey {
                         }
                         damaged |= delta.value.health < health;
                     }
+                    oteryn_dev_client::SessionEvent::WorldSpatialEntities(delta) => {
+                        encounter_creatures.extend(
+                            delta
+                                .value
+                                .enter
+                                .iter()
+                                .chain(&delta.value.update)
+                                .filter(|entity| {
+                                    entity.kind == oteryn_dev_client::EntityKind::Creature
+                                })
+                                .map(|entity| entity.entity),
+                        );
+                    }
+                    oteryn_dev_client::SessionEvent::AnalyserAttributedFacts(delta) => {
+                        for fact in delta.value {
+                            if let Some(source) = fact.attacker {
+                                if !encounter_creatures.contains(&source) {
+                                    return Err(format!(
+                                        "C20b attacker not bound to a visible creature {source:?} at sequence {}",
+                                        delta.server_sequence
+                                    ).into());
+                                }
+                                attributed |= source == attacker;
+                                evidence(&format!(
+                                    "C20b damage sequence={} attacker={source:?} fact={:?}",
+                                    delta.server_sequence, fact.fact
+                                ));
+                            }
+                        }
+                    }
                     oteryn_dev_client::SessionEvent::Inventory(delta) => {
+                        if replacement_seen || !effects(&delta.value) {
+                            return Err(format!(
+                                "C20b unexpected death inventory delta: {delta:?}"
+                            )
+                            .into());
+                        }
+                        replacement_seen = true;
                         evidence(&format!(
                             "C20b inventory sequence={} revision={} backpack={:?} entries={}",
                             delta.server_sequence,
@@ -117,6 +164,8 @@ mod journey {
                 }
             }
             if damaged
+                && attributed
+                && replacement_seen
                 && client.world_spatial().actor_position == temple
                 && client
                     .actor_vitals()
@@ -126,18 +175,15 @@ mod journey {
                 break;
             }
             if tokio::time::Instant::now() >= deadline {
-                match tokio::time::timeout(
-                    Duration::from_secs(5),
-                    report_durable_death(clients),
-                )
-                .await
+                match tokio::time::timeout(Duration::from_secs(5), report_durable_death(clients))
+                    .await
                 {
                     Ok(Ok(())) => {}
                     Ok(Err(error)) => evidence(&format!("C20b death diagnostic failed: {error}")),
                     Err(_) => evidence("C20b death diagnostic timed out"),
                 }
                 return Err(format!(
-                    "C20b death outcome missing: damaged={damaged} position={:?} inventory={:?}",
+                    "C20b death outcome missing: damaged={damaged} attributed={attributed} position={:?} inventory={:?}",
                     client.world_spatial().actor_position,
                     client.inventory()
                 )
@@ -145,22 +191,13 @@ mod journey {
             }
         }
 
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
-        while !client
-            .session_mut()
-            .combat_state()
-            .is_some_and(|state| !state.in_fight)
-        {
-            if tokio::time::Instant::now() >= deadline {
-                return Err("C20b combat lock did not clear after temple respawn".into());
-            }
-            client.service_liveness(Duration::from_millis(100)).await?;
-        }
+        let settled = client
+            .inventory()
+            .ok_or("C20b respawn inventory missing")?
+            .clone();
+        open_empty_replacement(&mut client).await?;
         let previous = client.join_snapshot().game_session_id;
-        let logout = client.session_mut().logout().await?;
-        if logout.result != Some(LogoutResult::Accepted) {
-            return Err(format!("C20b first logout refused: {logout:?}").into());
-        }
+        drain_through_logout(&mut client, &settled).await?;
         drop(client);
         let mut client = super::super::connect_character(clients, 0xcc, 0).await?;
         let session = client.join_snapshot().game_session_id;
@@ -169,6 +206,7 @@ mod journey {
                 "C20b relog did not establish a fresh session at the respawn temple".into(),
             );
         }
+        open_empty_replacement(&mut client).await?;
         let client_session = client.session_mut();
         let (sequence, revision, payload) = client_session
             .raw_inventory_snapshot()
@@ -179,7 +217,25 @@ mod journey {
         if !effects(inventory) {
             return Err("C20b fresh admission did not retain the empty replacement bag".into());
         }
-        capture_and_replay(
+        let equipment_facts = |equipped: &oteryn_protocol_oteryn::item_view::EquippedItem| {
+            let item = equipped.item;
+            (
+                equipped.slot,
+                item.item_definition_ref,
+                item.appearance_id,
+                item.count,
+                item.sub_type,
+            )
+        };
+        if !inventory
+            .equipment
+            .iter()
+            .map(equipment_facts)
+            .eq(settled.equipment.iter().map(equipment_facts))
+        {
+            return Err("C20b fresh admission changed settled equipment".into());
+        }
+        capture_inventory(
             uuid_text(session.as_bytes()),
             sequence,
             revision,
@@ -187,6 +243,222 @@ mod journey {
             inventory,
             client_session.selected_capabilities(),
         )
+    }
+
+    async fn approach_poison_spider(
+        client: &mut oteryn_dev_client::DevClientSession,
+        world: &BundleWorld,
+        spawns: &oteryn_world_bundle::spawn::Table,
+    ) -> TestResult<oteryn_protocol_oteryn::world_spatial_entities::EntityRef> {
+        let points: Vec<_> = spawns
+            .sources
+            .iter()
+            .flat_map(|source| source.points.iter().map(move |point| (source.floor, point)))
+            .filter(|(_, point)| {
+                spawns
+                    .creatures
+                    .get(point.creature as usize)
+                    .is_some_and(|creature| creature.key == "oteryn:creature.poison_spider")
+            })
+            .collect();
+        let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
+            world
+                .base()
+                .tile(at.x, at.y, at.floor)
+                .is_some_and(|tile| !tile.protection_zone())
+                && points.iter().any(|(floor, point)| {
+                    at.floor == *floor && at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) <= 1
+                })
+        })
+        .ok_or("C20b authored Poison Spider spawn is unreachable")?;
+        for direction in path {
+            encounter_step(client, world, direction).await?;
+        }
+
+        let here = client.world_spatial().actor_position;
+        let target = client
+            .world_entities()
+            .and_then(|entities| {
+                entities
+                    .iter()
+                    .filter(|entity| {
+                        entity.kind == oteryn_dev_client::EntityKind::Creature
+                            && entity.position.floor == here.floor
+                            && entity
+                                .display_name
+                                .is_some_and(|name| name.as_str() == Ok("Poison Spider"))
+                    })
+                    .min_by_key(|entity| {
+                        entity
+                            .position
+                            .x
+                            .abs_diff(here.x)
+                            .max(entity.position.y.abs_diff(here.y))
+                    })
+            })
+            .ok_or("C20b authored encounter has no visible Poison Spider")?
+            .entity;
+        for _ in 0..32 {
+            let from = tile(client.world_spatial().actor_position)?;
+            let entities = client
+                .world_entities()
+                .ok_or("C20b encounter entity projection missing")?;
+            let target_position =
+                harness_support::exact_visible_actor(entities.iter(), target, "Poison Spider")?
+                    .position;
+            let target_tile = tile(target_position)?;
+            let path = route(world, from, |at| {
+                at.floor == target_tile.floor
+                    && at
+                        .x
+                        .abs_diff(target_tile.x)
+                        .max(at.y.abs_diff(target_tile.y))
+                        <= 1
+            })
+            .ok_or("C20b bound Poison Spider is unreachable")?;
+            let Some(&direction) = path.first() else {
+                return Ok(target);
+            };
+            encounter_step(client, world, direction).await?;
+        }
+        Err("C20b bound Poison Spider exceeded the approach budget".into())
+    }
+
+    async fn encounter_step(
+        client: &mut oteryn_dev_client::DevClientSession,
+        world: &BundleWorld,
+        direction: StepDirection,
+    ) -> TestResult {
+        let from = tile(client.world_spatial().actor_position)?;
+        let expected = destination(world, from, direction).ok_or("C20b invalid route step")?;
+        let outcome = client.step(direction).await?;
+        if outcome.disposition != StepDisposition::Moved
+            || outcome.world_spatial_delta.is_none()
+            || tile(client.world_spatial().actor_position)? != expected
+        {
+            return Err(format!(
+                "C20b first route step failed from={from:?} to={expected:?} direction={direction:?}: {outcome:?}"
+            ).into());
+        }
+        verdict::Harness::global().progress("C20b route step");
+        if outcome.step_wait_ms != 0 {
+            client
+                .service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms)))
+                .await?;
+        }
+        client.take_events();
+        Ok(())
+    }
+
+    async fn open_empty_replacement(
+        client: &mut oteryn_dev_client::DevClientSession,
+    ) -> TestResult {
+        use oteryn_protocol_oteryn::container_tree::{ContainerViewIntent, ContainerViewOutcome};
+        let handle = client
+            .inventory()
+            .and_then(|inventory| inventory.main_backpack)
+            .ok_or("C20b replacement bag missing")?
+            .handle;
+        let outcome = client
+            .session_mut()
+            .container_view(ContainerViewIntent::Open {
+                handle,
+                replace_view: None,
+            })
+            .await?;
+        if outcome != Some(ContainerViewOutcome::Opened) {
+            return Err(format!("C20b replacement bag open refused: {outcome:?}").into());
+        }
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            if let Some(views) = client.session_mut().container_views()
+                && let [view] = views.views.as_slice()
+                && view.container_handle == handle
+            {
+                if view.parent_handle.is_some() || view.browse.is_some() || !view.entries.is_empty()
+                {
+                    return Err(format!(
+                        "C20b replacement tree differs from an empty root: {view:?}"
+                    )
+                    .into());
+                }
+                return Ok(());
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return Err("C20b replacement root container view missing".into());
+            }
+            client.service_liveness(Duration::from_millis(50)).await?;
+        }
+    }
+
+    async fn drain_through_logout(
+        client: &mut oteryn_dev_client::DevClientSession,
+        settled: &oteryn_dev_client::CharacterInventory,
+    ) -> TestResult {
+        use oteryn_dev_client::SessionEvent;
+        use oteryn_protocol_oteryn::{CommandStatus, logout::LogoutResult};
+
+        let expected = client
+            .session_mut()
+            .container_views()
+            .ok_or("C20b expected replacement tree missing")?
+            .clone();
+        let mut root_updates = 0;
+        let mut check_frames = |client: &mut oteryn_dev_client::DevClientSession| -> TestResult {
+            for event in client.take_events() {
+                match event {
+                    SessionEvent::ContainerViews(delta)
+                        if delta.value == expected && root_updates == 0 =>
+                    {
+                        root_updates += 1;
+                    }
+                    SessionEvent::Inventory(_)
+                    | SessionEvent::ContainerViews(_)
+                    | SessionEvent::OpenContainer(_)
+                    | SessionEvent::AchievementEarned(_)
+                    | SessionEvent::GatedSnapshotReplaced(_)
+                    | SessionEvent::ActivityScope(_) => {
+                        return Err(format!("C20b unexpected post-respawn event: {event:?}").into());
+                    }
+                    _ => {}
+                }
+            }
+            let duplicates = client.session_mut().take_duplicate_outcomes();
+            if !duplicates.is_empty() {
+                return Err(format!("C20b late command results: {duplicates:?}").into());
+            }
+            if client.inventory() != Some(settled) {
+                return Err("C20b post-respawn inventory changed".into());
+            }
+            Ok(())
+        };
+
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+        loop {
+            check_frames(client)?;
+            if client
+                .session_mut()
+                .combat_state()
+                .is_some_and(|state| !state.in_fight)
+            {
+                break;
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return Err("C20b combat lock did not clear after temple respawn".into());
+            }
+            client.service_liveness(Duration::from_millis(100)).await?;
+        }
+        let logout = client.session_mut().logout().await?;
+        if logout.status != CommandStatus::Accepted || logout.result != Some(LogoutResult::Accepted)
+        {
+            return Err(format!("C20b first logout refused: {logout:?}").into());
+        }
+        check_frames(client)?;
+        evidence(&format!(
+            "C20b drained through logout sequence={}",
+            logout.result_server_sequence
+        ));
+        Ok(())
     }
 
     async fn report_durable_death(clients: &SeamClients<'_>) -> TestResult {
@@ -214,7 +486,7 @@ mod journey {
         Ok(())
     }
 
-    fn capture_and_replay(
+    fn capture_inventory(
         session: String,
         sequence: u64,
         revision: u64,
@@ -225,9 +497,26 @@ mod journey {
         let directory =
             std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("C20b capture directory disappeared")?;
         let directory = std::path::Path::new(&directory);
+        use oteryn_protocol_oteryn::item_view;
+        let equip_drop = selected.contains(&item_view::CAPABILITY_ITEM_EQUIP_DROP_V1);
+        let appearances = selected.contains(&item_view::CAPABILITY_ITEM_APPEARANCE_V1);
+        let backpack = inventory
+            .main_backpack
+            .as_ref()
+            .ok_or("C20b backpack missing")?;
         let expected = format!(
-            "session={session}\nsequence={sequence}\nrevision={revision}\nbackpack={}\nentries={}\nequipment={}\n",
-            usize::from(inventory.main_backpack.is_some()),
+            concat!(
+                "session={}\nsequence={}\nrevision={}\ndomain={}\nbytes={}\n",
+                "equip_drop={}\nappearances={}\nbackpack={}\nentries={}\nequipment={}\n",
+            ),
+            session,
+            sequence,
+            revision,
+            item_view::STATE_DOMAIN_CHARACTER_INVENTORY,
+            payload.len(),
+            equip_drop,
+            appearances,
+            backpack.item_definition_ref,
             inventory.entries.len(),
             inventory.equipment.len()
         );
@@ -242,23 +531,10 @@ mod journey {
                 .open(&path)?;
             std::io::Write::write_all(&mut file, bytes)?;
         }
-        use oteryn_protocol_oteryn::item_view;
-        let replay_payload = std::fs::read(directory.join("c20b-inventory.bin"))?;
-        let replay_expected = std::fs::read_to_string(directory.join("c20b-expected.txt"))?;
-        if replay_expected != expected || replay_payload != payload {
-            return Err("C20b capture differs from this admission".into());
-        }
-        let replay = item_view::decode_character_inventory_with_appearances(
-            &replay_payload,
-            selected.contains(&item_view::CAPABILITY_ITEM_EQUIP_DROP_V1),
-            selected.contains(&item_view::CAPABILITY_ITEM_APPEARANCE_V1),
-        )
-        .map_err(|error| format!("C20b fresh inventory replay rejected: {error:?}"))?;
-        if &replay != inventory {
-            return Err("C20b replay custody differs from the admitted client".into());
-        }
         evidence(&format!(
-            "C20b replay session={session} sequence={sequence} revision={revision}"
+            "C20b inventory capture session={session} sequence={sequence} revision={revision} domain={} bytes={}",
+            item_view::STATE_DOMAIN_CHARACTER_INVENTORY,
+            payload.len()
         ));
         Ok(())
     }

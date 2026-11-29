@@ -107,7 +107,7 @@ def replay_targets():
             source = path.read_text()
             if "E2E_ALL_CAPTURE_DIR" not in source:
                 continue
-            tests = set(re.findall(r"#\[test\]\s*fn (\w+)\(", source))
+            tests = set(re.findall(r"#\[test\]\s*(?:#\[ignore[^\n]*\]\s*)?fn (\w+)\(", source))
             matches = [(row, name) for row, name in registered.items() if name in tests]
             module = path.stem.removesuffix("_tests")
             if module.startswith("e2e_") and len(tests) == 1:
@@ -139,10 +139,23 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
     if not package or not server:
         return "replay-not-run"
 
+    environment = os.environ.copy()
+    test_filter = [test, "--", "--nocapture"]
+    if row == "C20b":
+        sessions = re.findall(
+            r"^SEAM_EVIDENCE C20b inventory capture session=([0-9a-f-]{36}) ",
+            log.read_text(errors="replace"), re.MULTILINE,
+        )
+        if len(sessions) != 1:
+            return "capture-missing"
+        environment["OTERYN_C20B_REPLAY_SESSION"] = sessions[0]
+        test_filter = [f"tests::e2e_c20b::{test}", "--", "--ignored", "--exact", "--nocapture"]
+
     try:
         result = subprocess.run(
             [os.environ.get("CARGO", "cargo"), "test", "--locked", "-p", package,
-             "--lib", test, "--", "--nocapture"],
+             "--lib", *test_filter],
+            env=environment,
             cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
     except OSError:
