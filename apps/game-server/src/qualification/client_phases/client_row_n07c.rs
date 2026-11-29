@@ -81,14 +81,21 @@ fn drain_aggressors(client: &mut DevClientSession, aggressors: &mut Vec<EntityRe
     Ok(())
 }
 
-fn verify_no_aggressor(client: &DevClientSession, aggressors: &[EntityRef]) -> TestResult {
+fn live_aggressor(
+    client: &DevClientSession,
+    aggressors: &[EntityRef],
+) -> TestResult<Option<EntityRef>> {
     let view = client
         .world_entities()
         .ok_or("aggressor check has no entity view")?;
-    if let Some(attacker) = aggressors.iter().find(|id| {
+    Ok(aggressors.iter().copied().find(|id| {
         view.get(id)
             .is_some_and(|entry| entry.kind == EntityKind::Creature)
-    }) {
+    }))
+}
+
+fn verify_no_aggressor(client: &DevClientSession, aggressors: &[EntityRef]) -> TestResult {
+    if let Some(attacker) = live_aggressor(client, aggressors)? {
         return Err(format!("Rat logout still has a live aggressor in view: {attacker:?}").into());
     }
     Ok(())
@@ -230,7 +237,7 @@ async fn walk_rat_route(
     client: &mut DevClientSession,
     world: &BundleWorld,
     path: &[StepDirection],
-    aggressors: &mut Vec<EntityRef>,
+    mut drain: impl FnMut(&mut DevClientSession) -> TestResult,
 ) -> TestResult {
     let center = tile(client.world_spatial().actor_position)?;
     let mut path = VecDeque::from(path.to_vec());
@@ -266,6 +273,7 @@ async fn walk_rat_route(
             }
             detours += 1;
             client.service_liveness(Duration::from_millis(100)).await?;
+            drain(client)?;
             if tile(client.world_spatial().actor_position)? != from {
                 return Err("Rat route actor moved while observing a blocked step".into());
             }
@@ -312,7 +320,7 @@ async fn walk_rat_route(
                 .service_liveness(Duration::from_millis(u64::from(step.step_wait_ms)))
                 .await?;
         }
-        drain_aggressors(client, aggressors)?;
+        drain(client)?;
     }
     Ok(())
 }
@@ -377,7 +385,51 @@ async fn travel_to_rat(
     )
     .ok_or("no reachable Rat spawn outside neighboring spawn tiles")?;
     evidence(&format!("N07C_RAT_ROUTE steps={}", path.len()));
-    walk_rat_route(client, world, &path, aggressors).await
+    walk_rat_route(client, world, &path, |client| {
+        drain_aggressors(client, aggressors)
+    })
+    .await
+}
+
+async fn retreat_for_logout(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    aggressors: &mut Vec<EntityRef>,
+    inventory_before: &CharacterInventory,
+    corpse: &OpenContainer,
+) -> TestResult {
+    let Some(attacker) = live_aggressor(client, aggressors)? else {
+        return Ok(());
+    };
+    let from = tile(client.world_spatial().actor_position)?;
+    let view = client
+        .world_entities()
+        .ok_or("Rat retreat entity view missing")?;
+    let occupied: std::collections::BTreeSet<_> = view
+        .iter()
+        .filter(|entry| &entry.entity.identity != view.own_identity())
+        .filter_map(|entry| tile(entry.position).ok())
+        .collect();
+    let path = route_avoiding(
+        world,
+        from,
+        |at| {
+            world
+                .base()
+                .tile(at.x, at.y, at.floor)
+                .is_some_and(|tile| tile.protection_zone())
+        },
+        |at| !occupied.contains(&at),
+    )
+    .ok_or("Rat retreat has no reachable protection zone")?;
+    evidence(&format!(
+        "N07C_RAT_RETREAT attacker={attacker:?} steps={}",
+        path.len()
+    ));
+    walk_rat_route(client, world, &path, |client| {
+        drain_rat_tail(client, aggressors, inventory_before, corpse)
+    })
+    .await
 }
 
 /// Fight the adjacent creature and collect every analyser fact the server pushes for the kill.
@@ -762,8 +814,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         )
         .into());
     }
-    let saved_position = client.world_spatial().actor_position;
     drain_rat_tail(&mut client, &mut aggressors, &inventory_before, &corpse)?;
+    retreat_for_logout(
+        &mut client,
+        world,
+        &mut aggressors,
+        &inventory_before,
+        &corpse,
+    )
+    .await?;
+    let saved_position = client.world_spatial().actor_position;
     verify_no_aggressor(&client, &aggressors)?;
     let combat_expiry = tokio::time::Instant::now() + Duration::from_secs(60);
     verdict::Harness::global().bounded_wait(combat_expiry, "pve-logout-lock");
