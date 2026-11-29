@@ -99,7 +99,7 @@ pub(super) async fn cast(
     client: &mut DevClientSession,
     target: &str,
 ) -> TestResult<(oteryn_dev_client::ChatOutcome, Vec<String>)> {
-    check_quiet(client)?;
+    check_quiet(client, None)?;
     let before = client
         .actor_vitals()
         .copied()
@@ -126,29 +126,23 @@ pub(super) async fn cast(
                     }
                 }
                 SessionEvent::ActorVitals(delta) => {
-                    let next = delta.value;
-                    let expected_regeneration = (previous.mana + 2).min(previous.max_mana);
-                    if next
-                        != (oteryn_protocol_oteryn::actor_spell::ActorVitals {
-                            mana: next.mana,
-                            ..previous
-                        })
-                        || (next.mana > previous.mana && next.mana != expected_regeneration)
-                        || (reply.status == CommandStatus::Rejected && next.mana < previous.mana)
-                    {
-                        return Err(format!(
-                            "C05 unexpected vitals at sequence {}: {previous:?} -> {next:?}",
-                            delta.server_sequence
-                        )
-                        .into());
-                    }
+                    check_vitals(
+                        previous,
+                        delta.value,
+                        reply.status == CommandStatus::Accepted,
+                    )
+                    .map_err(|error| format!("C05 sequence {}: {error}", delta.server_sequence))?;
                     debit.observe(previous.mana, delta.value.mana)?;
                     previous = delta.value;
                 }
                 _ => {}
             }
         }
-        if tokio::time::Instant::now() >= deadline {
+        // A refusal has no cooldown. Its exact private reply completes this
+        // wait, and subsequent command exchanges still validate the wire tail.
+        if (reply.status == CommandStatus::Rejected && !messages.is_empty())
+            || tokio::time::Instant::now() >= deadline
+        {
             break;
         }
         client.service_liveness(Duration::from_millis(50)).await?;
@@ -208,18 +202,61 @@ async fn prepare_caster(clients: &SeamClients<'_>) -> TestResult<DevClientSessio
 
 /// Validate every queued publication up to the correlated logout result. The
 /// session validates envelope sequence and rejects mismatched command results.
+pub(super) async fn logout_caster(client: &mut DevClientSession) -> TestResult {
+    let before = client
+        .actor_vitals()
+        .copied()
+        .ok_or("C05 logout vitals absent")?;
+    logout_checked(client, Some(before)).await
+}
+
+fn check_vitals(
+    before: oteryn_protocol_oteryn::actor_spell::ActorVitals,
+    after: oteryn_protocol_oteryn::actor_spell::ActorVitals,
+    allow_debit: bool,
+) -> TestResult {
+    let regeneration = (before.mana + 2).min(before.max_mana);
+    if after
+        != (oteryn_protocol_oteryn::actor_spell::ActorVitals {
+            mana: after.mana,
+            ..before
+        })
+        || (after.mana > before.mana && after.mana != regeneration)
+        || (!allow_debit && after.mana < before.mana)
+    {
+        return Err(format!("C05 unexpected vitals: {before:?} -> {after:?}").into());
+    }
+    Ok(())
+}
+
 pub(super) async fn logout(client: &mut DevClientSession) -> TestResult {
+    logout_checked(client, None).await
+}
+
+async fn logout_checked(
+    client: &mut DevClientSession,
+    vitals: Option<oteryn_protocol_oteryn::actor_spell::ActorVitals>,
+) -> TestResult {
     let reply = client.session_mut().logout().await?;
-    check_quiet(client)?;
+    check_quiet(client, vitals)?;
     if reply.status != CommandStatus::Accepted || reply.result != Some(LogoutResult::Accepted) {
         return Err(format!("C05 expected accepted logout, got {reply:?}").into());
     }
     Ok(())
 }
 
-fn check_quiet(client: &mut DevClientSession) -> TestResult {
+fn check_quiet(
+    client: &mut DevClientSession,
+    mut vitals: Option<oteryn_protocol_oteryn::actor_spell::ActorVitals>,
+) -> TestResult {
     for event in client.take_events() {
         check_collateral(&event)?;
+        if let Some(before) = vitals
+            && let SessionEvent::ActorVitals(delta) = &event
+        {
+            check_vitals(before, delta.value, false)?;
+            vitals = Some(delta.value);
+        }
         if matches!(event, SessionEvent::ChatLine(delta)
             if matches!(&delta.value, ChatLine::Private { speaker_name, .. } if speaker_name == "Game"))
         {
@@ -424,7 +461,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     evidence(&format!("C05_CHECK {} PASS durable-denial", ACTIONS[4]));
     logout(&mut target).await?;
-    logout(&mut caster).await?;
+    logout_caster(&mut caster).await?;
     Ok(())
 }
 

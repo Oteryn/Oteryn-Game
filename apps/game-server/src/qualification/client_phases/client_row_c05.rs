@@ -186,7 +186,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     require_list(&mut target, INITIAL_MODES, &[]).await?;
     require_protected(&mut caster, &target_name, "persisted restoration").await?;
     logout(&mut target).await?;
-    logout(&mut caster).await?;
+    full_row_c05::logout_caster(&mut caster).await?;
 
     let session = uuid_text(old_session.as_bytes());
     let capture = Path::new(&capture_root).join(format!("c05-{session}"));
