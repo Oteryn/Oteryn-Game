@@ -27,6 +27,7 @@ pub(super) struct ReplayRetention {
     pub(super) world_deltas: VecDeque<RawReplayDelta>,
     pub(super) appearance_sequence: Option<u64>,
     pub(super) appearance_deltas: VecDeque<RawReplayDelta>,
+    pub(super) analyser_deltas: VecDeque<RawReplayDelta>,
 }
 
 pub(super) fn retain_delta(
@@ -47,6 +48,11 @@ pub(super) fn retain_delta(
 }
 
 impl<S> Session<S> {
+    /// Most recent validated analyser delta payloads, in server sequence order.
+    pub fn raw_analyser_deltas(&self) -> &VecDeque<RawReplayDelta> {
+        &self.replay.analyser_deltas
+    }
+
     /// Most recent applied world entity deltas, oldest first, since the latest world snapshot.
     /// The oldest entries are evicted at [`REPLAY_DELTA_LIMIT`].
     pub fn raw_world_entity_deltas(&self) -> &VecDeque<RawReplayDelta> {

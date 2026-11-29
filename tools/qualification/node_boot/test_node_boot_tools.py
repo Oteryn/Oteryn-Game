@@ -572,7 +572,7 @@ n07c_client_replay "$WORK/seam.log"
             self.assertNotEqual(missing.returncode, 0)
             session = '0123456789abcdef0123456789abcdef'
             (capture / 'n07c-expected.txt').write_text(
-                f'capture_kind=typed-events-v1\nsession={session}\nsequence_before=3\nsequence_after=5\nevent_0=legacy 4 0 1 ff\n'
+                f'capture_kind=raw-analyser-v1\nsession={session}\nsequence_before=3\nsequence_after=5\nevent_0=legacy 4 0 1 ff\n'
             )
             seam_log = Path(work, 'seam.log')
             seam_log.write_text(

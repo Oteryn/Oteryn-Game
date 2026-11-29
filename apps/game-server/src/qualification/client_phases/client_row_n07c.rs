@@ -1,12 +1,12 @@
 //! N07c client capture: a real rat kill whose ANALYSER facts (state domain 15) the live session
 //! applies through `analyser_transport::apply` as legacy or attributed typed events.
-//! The dev client decodes those deltas and retains no raw payload, so this row records the
-//! complete canonical typed events (including attacker identities), selection and totals,
-//! not original `.bin` bytes. Flash behavior is outside this bounded replay. The consumer is the
+//! The row retains the original payload bytes, selection and totals. Flash behavior is outside
+//! this replay. The consumer is the
 //! analyser reducer in `apps/client/src/features/0010-analyser/protocol.rs`.
 use super::*;
 use oteryn_dev_client::client_runtime::analyser::{AnalyserFact, AnalyserImpact};
 use oteryn_dev_client::{DevClientSession, EntityKind, EntityRef, SessionEvent};
+use oteryn_protocol_oteryn::item_view::{CharacterInventory, ItemHandle};
 use oteryn_protocol_oteryn::world_map::{CAPABILITY_WORLD_MAP_VIEW_V1, MapOrigin, WorldMapViewSnapshot};
 
 fn rat_corpse_handles(map: &WorldMapViewSnapshot) -> impl Iterator<Item = (ActorPosition, std::num::NonZeroU64)> + '_ {
@@ -27,6 +27,33 @@ fn capture(bytes: &[u8]) -> TestResult {
         .create_new(true)
         .open(path)?
         .write_all(bytes)?;
+    Ok(())
+}
+
+fn check_late_grants(
+    client: &mut DevClientSession,
+    sequence_after: u64,
+    attributed: bool,
+) -> TestResult {
+    use oteryn_protocol_oteryn::analyser::{decode_analyser_facts, decode_attributed_analyser_facts};
+    for delta in client.session_mut().raw_analyser_deltas() {
+        if delta.server_sequence <= sequence_after {
+            continue;
+        }
+        let facts = if attributed {
+            decode_attributed_analyser_facts(&delta.payload)
+                .map(|facts| facts.into_iter().map(|fact| fact.fact).collect())
+        } else {
+            decode_analyser_facts(&delta.payload)
+        }
+        .map_err(|error| format!("late analyser payload: {error:?}"))?;
+        if facts.iter().any(|fact| matches!(fact,
+            AnalyserFact::Kill { .. } | AnalyserFact::Experience { .. } |
+            AnalyserFact::KillLoot { .. } | AnalyserFact::Dropped(_)
+        )) {
+            return Err(format!("late Rat grant at server sequence {}: {facts:?}", delta.server_sequence).into());
+        }
+    }
     Ok(())
 }
 
@@ -88,72 +115,70 @@ fn verify_no_aggressor(client: &DevClientSession, aggressors: &[EntityRef]) -> T
     Ok(())
 }
 
-struct RatObservation {
+struct RatObservation<'a> {
     target_selected: bool,
     last_position: ActorPosition,
+    inventory_before: &'a CharacterInventory,
+    corpse: Option<ItemHandle>,
 }
 
-/// Canonical re-encoding of complete typed events, not the discarded raw state-delta bytes.
+fn check_collateral(
+    event: &SessionEvent,
+    inventory_before: &CharacterInventory,
+    corpse: Option<ItemHandle>,
+) -> TestResult {
+    match event {
+        SessionEvent::Inventory(delta) if &delta.value != inventory_before => {
+            Err("Rat observation changed the player's carried inventory".into())
+        }
+        SessionEvent::ContainerViews(delta) if !delta.value.views.is_empty() => {
+            match delta.value.views.as_slice() {
+                [view] if Some(view.container_handle) == corpse
+                    && view.parent_handle.is_none() && view.browse.is_none() => Ok(()),
+                _ => Err("Rat observation changed unrelated or nested container views".into()),
+            }
+        }
+        _ => Ok(()),
+    }
+}
+
+fn drain_rat_tail(
+    client: &mut DevClientSession,
+    aggressors: &mut Vec<EntityRef>,
+    inventory_before: &CharacterInventory,
+    corpse: ItemHandle,
+) -> TestResult {
+    for event in client.take_events() {
+        check_collateral(&event, inventory_before, Some(corpse))?;
+        track_aggressors(&event, aggressors)?;
+    }
+    Ok(())
+}
+
+/// Record original payload bytes of the validated analyser events consumed by this fight.
 fn collect(
     client: &mut DevClientSession,
     selected: bool,
     facts: &mut Vec<AnalyserFact>,
     events: &mut Vec<String>,
     target: oteryn_dev_client::EntityRef,
-    target_state: &mut RatObservation,
+    target_state: &mut RatObservation<'_>,
     aggressors: &mut Vec<EntityRef>,
 ) -> TestResult {
-    use oteryn_protocol_oteryn::analyser::{encode_analyser_fact, encode_attributed_analyser_fact};
-    let hex = |bytes: Vec<u8>| {
-        bytes
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>()
-    };
     for event in client.take_events() {
+        check_collateral(&event, target_state.inventory_before, target_state.corpse)?;
         track_aggressors(&event, aggressors)?;
-        let (kind, sequence, base, revision, encoded) = match event {
-            SessionEvent::AnalyserFacts(delta) => {
-                if selected {
-                    return Err("selected attribution session emitted legacy analyser event".into());
-                }
-                let encoded = delta
-                    .value
-                    .iter()
-                    .map(|fact| encode_analyser_fact(fact).map(hex))
-                    .collect::<Result<Vec<_>, _>>()
-                    .map_err(|error| format!("analyser capture codec: {error:?}"))?;
+        let (kind, sequence) = match event {
+            SessionEvent::AnalyserFacts(delta) if !selected => {
                 facts.extend(delta.value);
-                (
-                    "legacy",
-                    delta.server_sequence,
-                    delta.base_revision,
-                    delta.new_revision,
-                    encoded,
-                )
+                ("legacy", delta.server_sequence)
             }
-            SessionEvent::AnalyserAttributedFacts(delta) => {
-                if !selected {
-                    return Err(
-                        "unselected attribution session emitted attributed analyser event".into(),
-                    );
-                }
-                let encoded = delta
-                    .value
-                    .iter()
-                    .map(|fact| {
-                        encode_attributed_analyser_fact(&fact.fact, fact.attacker.as_ref()).map(hex)
-                    })
-                    .collect::<Result<Vec<_>, _>>()
-                    .map_err(|error| format!("analyser capture codec: {error:?}"))?;
+            SessionEvent::AnalyserAttributedFacts(delta) if selected => {
                 facts.extend(delta.value.into_iter().map(|fact| fact.fact));
-                (
-                    "attributed",
-                    delta.server_sequence,
-                    delta.base_revision,
-                    delta.new_revision,
-                    encoded,
-                )
+                ("attributed", delta.server_sequence)
+            }
+            SessionEvent::AnalyserFacts(_) | SessionEvent::AnalyserAttributedFacts(_) => {
+                return Err("analyser event disagrees with negotiated attribution".into());
             }
             SessionEvent::ActorCombatState(delta) => {
                 target_state.target_selected |= delta.value.target == Some(target);
@@ -172,9 +197,16 @@ fn collect(
             }
             _ => continue,
         };
+        let raw = client
+            .session_mut()
+            .raw_analyser_deltas()
+            .iter()
+            .find(|delta| delta.server_sequence == sequence)
+            .ok_or("raw analyser delta no longer retained")?;
+        let hex: String = raw.payload.iter().map(|byte| format!("{byte:02x}")).collect();
         events.push(format!(
-            "{kind} {sequence} {base} {revision} {}",
-            encoded.join(",")
+            "{kind} {sequence} {} {} {hex}",
+            raw.base_revision, raw.new_revision
         ));
     }
     Ok(())
@@ -368,7 +400,8 @@ async fn fight(
     client: &mut DevClientSession,
     selected: bool,
     aggressors: &mut Vec<EntityRef>,
-) -> TestResult<(Vec<AnalyserFact>, Vec<String>)> {
+    inventory_before: &CharacterInventory,
+) -> TestResult<(Vec<AnalyserFact>, Vec<String>, ItemHandle)> {
     let here = client.world_spatial().actor_position;
     let target = client
         .world_entities()
@@ -396,6 +429,13 @@ async fn fight(
     {
         return Err("Rat attack requires an observed clear combat target".into());
     }
+    if client
+        .session_mut()
+        .container_views()
+        .is_none_or(|views| !views.views.is_empty())
+    {
+        return Err("Rat corpse proof requires an observed empty container tree".into());
+    }
     let map = client.session_mut().world_map_snapshot().ok_or("Rat fight has no native map")?;
     let existing_corpses: Vec<_> = rat_corpse_handles(&map).map(|(_, handle)| handle).collect();
     let new_corpse = |map: &WorldMapViewSnapshot, target_position: ActorPosition| {
@@ -416,6 +456,8 @@ async fn fight(
     let mut target_state = RatObservation {
         target_selected: false,
         last_position: target.position,
+        inventory_before,
+        corpse: None,
     };
     let mut facts = Vec::new();
     let mut events = Vec::new();
@@ -454,19 +496,6 @@ async fn fight(
             aggressors,
         )?;
     }
-    // Keep the trailing observation to catch duplicate settlement facts.
-    for _ in 0..8 {
-        client.service_liveness(Duration::from_millis(100)).await?;
-        collect(
-            client,
-            selected,
-            &mut facts,
-            &mut events,
-            target.entity,
-            &mut target_state,
-            aggressors,
-        )?;
-    }
     let entities = client
         .world_entities()
         .ok_or("Rat settlement has no entity observation")?;
@@ -479,6 +508,7 @@ async fn fight(
     let map = client.session_mut().world_map_snapshot().ok_or("Rat settlement has no native map")?;
     let handle = new_corpse(&map, target_state.last_position)
         .ok_or("Rat settlement has no new corpse at the target's last position")?;
+    target_state.corpse = Some(handle);
     let used = client.use_item(handle).await?;
     if used.status != CommandStatus::Accepted
         || used.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
@@ -487,17 +517,32 @@ async fn fight(
     }
     let until = tokio::time::Instant::now() + Duration::from_secs(5);
     let entries = loop {
-        if let Some(view) = client
-            .open_container()
-            .filter(|view| view.container_handle == Some(handle))
-        {
-            break view.entries.clone();
+        if let Some(views) = client.session_mut().container_views() {
+            match views.views.as_slice() {
+                [] => {}
+                [view] if view.container_handle == handle && view.parent_handle.is_none()
+                    && view.browse.is_none() => break view.entries.clone(),
+                _ => return Err("Rat corpse USE opened unrelated or nested container views".into()),
+            }
         }
         if tokio::time::Instant::now() >= until {
             return Err("Rat corpse container delta missing".into());
         }
         client.service_liveness(Duration::from_millis(50)).await?;
     };
+    // Open the fresh corpse before its first decay stage, then watch for late duplicate facts.
+    for _ in 0..8 {
+        client.service_liveness(Duration::from_millis(100)).await?;
+        collect(
+            client,
+            selected,
+            &mut facts,
+            &mut events,
+            target.entity,
+            &mut target_state,
+            aggressors,
+        )?;
+    }
     let counts = |items: Vec<(u32, u32)>| {
         let mut counts = BTreeMap::<u32, u64>::new();
         for (id, count) in items {
@@ -552,7 +597,7 @@ async fn fight(
     evidence(&format!(
         "N07C_RAT_CORPSE gold={actual_gold} cheese={actual_cheese}"
     ));
-    Ok((facts, events))
+    Ok((facts, events, handle))
 }
 
 fn line(fact: &AnalyserFact) -> String {
@@ -624,6 +669,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if !client.selected_capabilities().contains(&CAPABILITY_WORLD_MAP_VIEW_V1) {
         return Err("Rat corpse proof requires the native map capability".into());
     }
+    if !client.selected_capabilities().contains(&oteryn_protocol_oteryn::container_tree::CAPABILITY_CONTAINER_TREE_V1) {
+        return Err("Rat corpse proof requires the native container tree capability".into());
+    }
     let mut aggressors = Vec::new();
     travel_to_rat(&mut client, world, &metadata.spawns, &mut aggressors).await?;
     verdict::Harness::global().progress("rat-attack");
@@ -634,18 +682,23 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     drain_aggressors(&mut client, &mut aggressors)?;
     let combat_session = client.join_snapshot().game_session_id;
     let sequence_before = client.last_server_sequence();
-    let (facts, events) = fight(&mut client, attribution_selected, &mut aggressors).await?;
+    let inventory_before = client.inventory().cloned().ok_or("Rat fight inventory missing")?;
+    let (facts, events, corpse) =
+        fight(&mut client, attribution_selected, &mut aggressors, &inventory_before).await?;
     let sequence_after = client.last_server_sequence();
     if sequence_after <= sequence_before {
         return Err("Rat combat did not advance the admitting session's sequence".into());
     }
     let kills = facts
         .iter()
-        .filter(|fact| matches!(fact, AnalyserFact::Kill { .. }))
+        .filter(|fact| matches!(fact, AnalyserFact::Kill { race: Some(race) } if race.get() == 615))
         .count();
-    let (mut raw, mut gained, mut gold, mut items) = (0u64, 0u64, 0u64, 0u64);
+    let (mut raw, mut gained, mut gold, mut items, mut damage) = (0u64, 0u64, 0u64, 0u64, 0u64);
     for fact in &facts {
         match fact {
+            AnalyserFact::Impact(AnalyserImpact::Damage { value, .. }) => {
+                damage += u64::from(value.get());
+            }
             AnalyserFact::Experience { raw: r, gained: g } => {
                 raw += r;
                 gained += g;
@@ -665,14 +718,17 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         }
     }
     if kills != 1
+        || damage != 20
         || raw != 5
         || gained == 0
         || facts
             .iter()
-            .any(|fact| matches!(fact, AnalyserFact::Dropped(_)))
+            .any(|fact| matches!(fact, AnalyserFact::Dropped(_))
+                || matches!(fact, AnalyserFact::Kill { race } | AnalyserFact::KillLoot { race, .. }
+                    if race.is_none_or(|race| race.get() != 615)))
     {
         return Err(format!(
-            "incomplete Rat analyser settlement kills={kills} raw_xp={raw} gained_xp={gained} gold={gold}"
+            "incomplete Rat analyser settlement kills={kills} damage={damage} raw_xp={raw} gained_xp={gained} gold={gold}"
         ).into());
     }
     let expected_xp = before_xp
@@ -686,7 +742,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .into());
     }
     let saved_position = client.world_spatial().actor_position;
-    drain_aggressors(&mut client, &mut aggressors)?;
+    drain_rat_tail(&mut client, &mut aggressors, &inventory_before, corpse)?;
+    check_late_grants(&mut client, sequence_after, attribution_selected)?;
     verify_no_aggressor(&client, &aggressors)?;
     let combat_expiry = tokio::time::Instant::now() + Duration::from_secs(60);
     verdict::Harness::global().bounded_wait(combat_expiry, "pve-logout-lock");
@@ -699,10 +756,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             return Err("Rat combat did not release the observed PvE logout lock".into());
         }
         client.service_liveness(Duration::from_millis(200)).await?;
-        drain_aggressors(&mut client, &mut aggressors)?;
+        drain_rat_tail(&mut client, &mut aggressors, &inventory_before, corpse)?;
+        check_late_grants(&mut client, sequence_after, attribution_selected)?;
         verify_no_aggressor(&client, &aggressors)?;
     }
     logout(&mut client).await?;
+    drain_rat_tail(&mut client, &mut aggressors, &inventory_before, corpse)?;
+    if client.inventory() != Some(&inventory_before) {
+        return Err("Rat observation changed the player's carried inventory".into());
+    }
+    check_late_grants(&mut client, sequence_after, attribution_selected)?;
     drop(client);
     wait_character_released(clients, 1).await?;
 
@@ -731,7 +794,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     ));
     let lines: Vec<String> = facts.iter().map(line).collect();
     let mut expected = format!(
-        "capture_kind=typed-events-v1\nsession={session_hex}\nsequence_before={sequence_before}\nsequence_after={sequence_after}\nattribution_selected={attribution_selected}\ncoverage=totals-and-typed-events;flash-not-exercised\nevent_count={}\nkills={kills}\nraw_xp={raw}\ngained_xp={gained}\ngold={gold}\nloot_items={items}\nfacts={}\n",
+        "capture_kind=raw-analyser-v1\nsession={session_hex}\nsequence_before={sequence_before}\nsequence_after={sequence_after}\nattribution_selected={attribution_selected}\ncoverage=totals-and-typed-events;flash-not-exercised\nevent_count={}\nkills={kills}\nraw_xp={raw}\ngained_xp={gained}\ngold={gold}\nloot_items={items}\nfacts={}\n",
         events.len(),
         lines.join("|")
     );
@@ -747,7 +810,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         .await
     {
         Ok(Ok(observed)) => evidence(&format!(
-            "e2e_all scenario=N07c.client status=CAPTURED evidence=raw-delta-not-retained-by-dev-client;{observed}"
+            "e2e_all scenario=N07c.client status=CAPTURED evidence=raw-analyser-deltas;{observed}"
         )),
         Ok(Err(error)) => evidence(&format!(
             "e2e_all scenario=N07c.client status=FAIL evidence={error}"

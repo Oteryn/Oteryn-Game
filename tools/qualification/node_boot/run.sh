@@ -1676,7 +1676,7 @@ verdict = [
     line for line in Path(sys.argv[2]).read_text().splitlines()
     if line.startswith("SEAM_EVIDENCE e2e_capture scenario=N07c.client status=CAPTURED ")
 ]
-if (header.get("capture_kind") != "typed-events-v1"
+if (header.get("capture_kind") != "raw-analyser-v1"
         or not re.fullmatch(r"[0-9a-f]{32}", session) or len(verdict) != 1
         or marker not in verdict[0] or not 0 <= before < after):
     sys.exit("N07c capture is not bound to the live combat session")
@@ -1684,7 +1684,7 @@ events = [int(line.split()[1]) for line in capture if re.match(r"event_[0-9]+=",
 if not events or events != sorted(set(events)) or not before < events[0] <= events[-1] <= after:
     sys.exit("N07c capture contains events outside the live combat sequence")
 PY_N07C_BINDING
-  E2E_ALL_CAPTURE_DIR="$capture" cargo +1.100.0 test --locked -p oteryn-client --lib "$replay" -- --nocapture >"$WORK/n07c-replay.log" 2>&1 || {
+  E2E_ALL_CAPTURE_DIR="$capture" cargo +1.100.0 test --locked -p oteryn-client --lib "$replay" -- --ignored --nocapture >"$WORK/n07c-replay.log" 2>&1 || {
     cat "$WORK/n07c-replay.log"
     return 1
   }

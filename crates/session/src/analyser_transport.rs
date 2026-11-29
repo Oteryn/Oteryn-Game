@@ -57,6 +57,7 @@ pub(super) fn apply<S: SessionStream>(
     {
         let value = decode_attributed_analyser_facts(delta.payload).map_err(malformed)?;
         row.1 = delta.new_revision;
+        replay_capture::retain_delta(&mut session.replay.analyser_deltas, sequence, &delta);
         return Ok(SessionEvent::AnalyserAttributedFacts(AppliedDelta {
             server_sequence: sequence,
             base_revision: delta.base_revision,
@@ -66,6 +67,7 @@ pub(super) fn apply<S: SessionStream>(
     }
     let value = decode_analyser_facts(delta.payload).map_err(malformed)?;
     row.1 = delta.new_revision;
+    replay_capture::retain_delta(&mut session.replay.analyser_deltas, sequence, &delta);
     Ok(SessionEvent::AnalyserFacts(AppliedDelta {
         server_sequence: sequence,
         base_revision: delta.base_revision,

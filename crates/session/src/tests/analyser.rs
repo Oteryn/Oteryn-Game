@@ -34,6 +34,19 @@ fn analyser_selected_facts_are_typed_and_invalid_batches_preserve_revision() -> 
                 assert!(
                     matches!(event, SessionEvent::AnalyserFacts(delta) if delta.value == facts)
                 );
+                let captured = session
+                    .raw_analyser_deltas()
+                    .back()
+                    .ok_or("legacy payload not retained")?;
+                assert_eq!(
+                    (
+                        captured.server_sequence,
+                        captured.base_revision,
+                        captured.new_revision
+                    ),
+                    (41, 1, 2)
+                );
+                assert_eq!(captured.payload.as_ref(), &payload);
                 for (base, kind, payload) in [(1, 1, payload), (2, 2, vec![255]), (2, 1, vec![255])]
                 {
                     let frame = encode_state_delta(1, 42, 15, base, base + 1, kind, &payload)?;
@@ -43,6 +56,7 @@ fn analyser_selected_facts_are_typed_and_invalid_batches_preserve_revision() -> 
                             .is_err()
                     );
                     assert!(session.gated_revisions.contains(&(15, 2)));
+                    assert_eq!(session.raw_analyser_deltas().len(), 1);
                 }
                 session.selected_capabilities.clear();
                 let frame = encode_state_delta(1, 43, 15, 2, 3, 1, &[])?;
@@ -118,6 +132,11 @@ fn c0486_selected_session_reports_the_attacker_of_a_damage_input_fact() -> Resul
                         },
                     ]
                 );
+                let captured = session
+                    .raw_analyser_deltas()
+                    .back()
+                    .ok_or("attributed payload not retained")?;
+                assert_eq!(captured.payload.as_ref(), &payload);
                 Ok(())
             })
         })
