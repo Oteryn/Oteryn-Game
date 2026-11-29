@@ -289,6 +289,33 @@ mod tests {
     use super::revision_material;
 
     #[test]
+    fn lorek_ranger_ferries_resolve_with_the_grizzly_points_gate()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let model = production_travel_model()?;
+        for (key, keyword) in [
+            ("banuta", "banuta"),
+            ("chor", "chor"),
+            ("darama", "mountain pass"),
+        ] {
+            let route = production_route(&model, "lorek", key)?
+                .ok_or_else(|| format!("missing Lorek route {key}"))?;
+            assert!(route.matches_keyword(keyword), "{key}");
+            assert!(!route.held && !route.route.premium, "{key}");
+            assert_eq!(route.route.price, 30, "{key}");
+            let [gate] = route.route.required_quest_tracks.as_slice() else {
+                return Err(format!("expected one Grizzly points gate on {key}").into());
+            };
+            assert_eq!(gate.track, "oteryn:quest-progress/storage/2500", "{key}");
+            assert_eq!((gate.minimum, gate.maximum), (20, None), "{key}");
+        }
+        for key in ["center", "centre", "west"] {
+            let route = production_route(&model, "lorek", key)?.ok_or("local Lorek route")?;
+            assert!(!route.held && route.route.required_quest_tracks.is_empty());
+        }
+        Ok(())
+    }
+
+    #[test]
     fn partial_postman_travel_callbacks_preserve_exact_donor_transitions()
     -> Result<(), Box<dyn std::error::Error>> {
         let evidence: serde_json::Value = serde_json::from_str(include_str!(
@@ -608,7 +635,7 @@ mod tests {
             .filter(|row| !row.native_addition || row.key == nargor)
             .collect::<Vec<_>>();
         assert_eq!(corrected.len(), 195);
-        assert_eq!(corrections.len() - corrected.len(), 60);
+        assert_eq!(corrections.len() - corrected.len(), 62);
         assert_eq!(sources.len(), 195);
         assert_eq!(evidence.len(), 195);
         for ((row, source), evidence) in corrected.into_iter().zip(sources).zip(evidence) {
@@ -657,6 +684,13 @@ mod tests {
                     row.quest_gate.as_deref(),
                     Some("oteryn:quest-progress/quest/u7_8/the_shattered_isles/access_to_nargor"),
                 );
+            } else if row.key == "oteryn:service.travel.lorek/darama" {
+                assert!(!row.held);
+                let [gate] = row.quest_tracks.as_slice() else {
+                    return Err("expected one Darama gate".into());
+                };
+                assert_eq!(gate.track, "oteryn:quest-progress/storage/2500");
+                assert_eq!((gate.minimum, gate.maximum), (20, None));
             } else if facts["quest_requirements"]["value"] != serde_json::json!([])
                 || !facts["travel_guard_conditions"]["value"].is_null()
                 || row.key == "oteryn:service.travel.kendra_thais/nostalgia"

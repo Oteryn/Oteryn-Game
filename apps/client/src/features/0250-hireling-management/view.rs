@@ -12,8 +12,9 @@ impl PlayLink {
 /// The hireling management window: identity and outfit rows, colours, a new name and the
 /// configuration purchases, each reviewed first and bought only on the Confirm press.
 pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail::view::form::Form {
+    use super::input::submit;
     use crate::play::feature_0115_mail::view::form::{Form, field};
-    use oteryn_client_ui::hireling_management::{Intent, outfits, panel_text, request, select};
+    use oteryn_client_ui::hireling_management::{Intent, outfits, panel_text, select};
     Form {
         title: tr!("Hireling management"),
         labels: &[
@@ -116,19 +117,21 @@ pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail:
                     return;
                 }
                 12 => {
-                    // The banker service (capability 165, command 220) of the same hireling.
-                    let panel = &mut mailbox.hireling;
-                    if let Some(command) = oteryn_client_ui::hireling::request(
-                        panel,
-                        oteryn_client_ui::hireling::Intent::Refresh,
-                    ) && commands
-                        .send(crate::combat_input::PlayCommand::Hireling(command))
-                        .is_err()
-                    {
-                        panel.pending = None;
-                        panel.feedback = Some(tr!("The session has ended"));
+                    let identity = mailbox.hireling_management.identity;
+                    mailbox.hireling.managed_identity = identity;
+                    mailbox.hireling.open = true;
+                    mailbox.hireling_picking = false;
+                    if identity.is_some() {
+                        mailbox.hireling.feedback = None;
+                        submit(&mut mailbox.hireling_management, commands, Intent::List);
+                    } else {
+                        // The legacy status query is read-only without a management selection.
+                        crate::play::feature_0165_hireling::input::submit(
+                            &mut mailbox.hireling,
+                            commands,
+                            oteryn_client_ui::hireling::Intent::Refresh,
+                        );
                     }
-                    panel.open = true;
                     return;
                 }
                 _ => {}
@@ -179,14 +182,8 @@ pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail:
                 3 => Some(Intent::List),
                 _ => None,
             };
-            if let Some(intent) = intent
-                && let Some(command) = request(p, intent)
-                && commands
-                    .send(crate::combat_input::PlayCommand::Feature(command))
-                    .is_err()
-            {
-                p.pending = None;
-                p.feedback = Some(tr!("The session has ended"));
+            if let Some(intent) = intent {
+                submit(p, commands, intent);
             }
         },
     }
