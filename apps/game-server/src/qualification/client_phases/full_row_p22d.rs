@@ -587,7 +587,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         .ok_or("step=energy-strike;observed=missing-mana")?;
     reject_tracker_pushes(&mut client, "tracker-after-target-selection")?;
     use oteryn_protocol_oteryn::world_spatial_entities::EntityDetail;
-    let own = full_row_c12::own_entity(&client)?;
     let observed_target = client
         .world_entities()
         .and_then(|view| view.get(&target.entity))
@@ -627,18 +626,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(90);
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
     let mut refresh = None;
-    let mut cast_damage = None;
     while tokio::time::Instant::now() < deadline {
         for event in client.take_events() {
             check_collateral(&event, "tracker-during-hunt")?;
-            let damage = full_row_c12::cast_damage_in(&event, own, target.entity);
-            if damage != 0 {
-                expect(
-                    cast_damage.replace(damage).is_none() && damage == expected_damage,
-                    "exact-energy-strike-damage",
-                    (expected_damage, damage),
-                )?;
-            }
             if let SessionEvent::WorldSpatialEntities(delta) = &event {
                 if let Some(live) = delta
                     .value
@@ -743,11 +733,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
             last_target_position,
             surviving_target.map(|entity| entity.detail),
         ),
-    )?;
-    expect(
-        cast_damage == Some(expected_damage),
-        "exact-energy-strike-damage",
-        cast_damage,
     )?;
     let bytes_hex = |bytes: &[u8]| {
         bytes

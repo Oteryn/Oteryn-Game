@@ -227,7 +227,7 @@ async fn wait_inventory(
     Ok(())
 }
 
-pub(super) fn own_entity(client: &DevClientSession) -> TestResult<oteryn_dev_client::EntityRef> {
+fn own_entity(client: &DevClientSession) -> TestResult<oteryn_dev_client::EntityRef> {
     let entities = client.world_entities().ok_or("own-entity-snapshot-missing")?;
     entities
         .iter()
@@ -457,7 +457,7 @@ fn read_base_damage(
 }
 
 /// Damage to `victim` in presentation batches that also carry `own`'s SpellWords in the same decision.
-pub(super) fn cast_damage_in(event: &SessionEvent, own: oteryn_dev_client::EntityRef, victim: oteryn_dev_client::EntityRef) -> u64 {
+fn cast_damage_in(event: &SessionEvent, own: oteryn_dev_client::EntityRef, victim: oteryn_dev_client::EntityRef) -> u64 {
     let SessionEvent::Presentation(delta) = event else { return 0 };
     let decisions: Vec<u32> = delta
         .value
