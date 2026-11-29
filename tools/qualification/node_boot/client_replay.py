@@ -146,7 +146,7 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
     test_args = ["--nocapture"]
     if row == "W04":
         digests = re.findall(
-            r"^SEAM_EVIDENCE e2e_all scenario=W04\.client status=CAPTURED evidence=([0-9a-f]{64})$",
+            r"^SEAM_EVIDENCE (?:e2e_all|e2e_capture) scenario=W04\.client status=CAPTURED evidence=([0-9a-f]{64})$",
             log.read_text(errors="replace"), re.MULTILINE,
         )
         if len(digests) != 1 or hashlib.sha256(

@@ -62,8 +62,9 @@ REPLAYS
 }
 
 node_boot_client_replays() {
-  local log=$1 row package case_name result=0
+  local log=$1 excluded_row=${2:-} row package case_name result=0
   while read -r row package case_name; do
+    [[ "$row" != "$excluded_row" ]] || continue
     replay_client "$log" "$E2E_ALL_CAPTURE_DIR" "$row" "$package" "$case_name" || result=1
   done < <(selected_client_replays)
   return "$result"

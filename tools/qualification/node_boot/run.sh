@@ -1270,6 +1270,13 @@ stage() { # name prerequisite... -- function
     row_capture_dir=${E2E_ALL_CAPTURE_DIR:-}
     if [[ -z "$row_capture_dir" ]]; then
       row_capture_dir=$(mktemp -d "$WORK/row-captures.XXXXXX")
+    elif [[ ! -d "$row_capture_dir" || -L "$row_capture_dir" ]] ||
+      [[ -n "$(find "$row_capture_dir" -mindepth 1 -maxdepth 1 -print -quit)" ]]; then
+      echo "NODE_BOOT_ROW_BATCH=FAIL cause=capture-directory-not-fresh"
+      STATUS[$name]="FAIL(row batch)"
+      stop_runtime_diagnostics
+      echo "::endgroup::"
+      return 0
     fi
     capture_started=$(mktemp "$WORK/capture-start.XXXXXX")
   fi
@@ -1989,12 +1996,18 @@ fi
 
 # The node boot and e2e_all entry points share the live client replay stage.
 client_replay_enabled=0
+w04_replay_selected=0
 client_replay_groups=${NODE_BOOT_E2E_ONLY:-rows}
 case ",${client_replay_groups//[[:space:]]/}," in
   *,rows,*)
     if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
       source "$GAME_SOURCE/tools/qualification/node_boot/client_replay.sh"
-      if [[ -n "$(selected_client_replays)" ]]; then
+      selected_replays="$(selected_client_replays)"
+      if grep -q '^W04[.]client ' <<< "$selected_replays"; then
+        w04_replay_selected=1
+      fi
+      if grep -qE '^[^ ]+[.]client ' <<< "$selected_replays" &&
+        grep -qv '^W04[.]client ' <<< "$selected_replays"; then
         export E2E_ALL_CAPTURE_DIR="${E2E_ALL_CAPTURE_DIR:-$WORK/client-captures}"
         mkdir -p -- "$E2E_ALL_CAPTURE_DIR"
         client_replay_enabled=1
@@ -2035,13 +2048,12 @@ else
   stage "$seam_stage_name" character_bootstrap -- seam_stages
 fi
 fi
-if [[ "$client_replay_enabled" == 1 && ! -f "$WORK/stage-$seam_stage_name.log" ]] \
-  && selected_client_replays | grep -q '^W04[.]client '; then
+if [[ "$w04_replay_selected" == 1 && ! -f "$WORK/stage-$seam_stage_name.log" ]]; then
   printf 'SEAM_EVIDENCE e2e_all scenario=W04.client status=FAIL seconds=0.000 evidence=missing-live-seam-log\n'
   fail "W04.client selected without a live seam log"
 fi
 if [[ "$client_replay_enabled" == 1 && -f "$WORK/stage-$seam_stage_name.log" ]]; then
-  stage client_replays -- node_boot_client_replays "$WORK/stage-$seam_stage_name.log"
+  stage client_replays -- node_boot_client_replays "$WORK/stage-$seam_stage_name.log" W04.client
 fi
 if [[ "$NODE_BOOT_KEEP_STACK$NODE_BOOT_REUSE_STACK" == 00 ]]; then
 if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_D150_LEGACY" == 0 ]]; then
