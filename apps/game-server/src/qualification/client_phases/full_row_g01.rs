@@ -107,10 +107,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         let (disposition, revision) = house::result(&reply.payload)?;
         observed.push_str(&format!(";bid:{disposition}:rev{revision}"));
     }
-    let logout = client.session_mut().logout().await?;
-    if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err("step=logout observed=refused".into());
-    }
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     if owned.is_none() {
         return Err(format!(
             "step=house-controls observed={observed};needed=owned-house;settlement-only:crates/gameplay/durability/src/durability/house_ownership/settlement.rs"
@@ -130,10 +127,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .rows
         .get(owned.unwrap_or(0))
         .map(|row| row.acl_revision);
-    let (result, detail, _, _) = harness_support::asserted_logout(&mut fresh, clients.url).await?;
-    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("step=logout observed={detail}").into());
-    }
+    harness_support::asserted_logout(&mut fresh, clients.url).await?;
     if durable != Some(revision) {
         return Err(format!("step=fresh observed=acl:{durable:?};needed={revision}").into());
     }

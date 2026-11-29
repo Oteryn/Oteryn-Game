@@ -76,10 +76,7 @@ async fn accepted(
 }
 
 async fn finish(client: &mut DevClientSession, clients: &SeamClients<'_>) -> TestResult {
-    let (result, detail, _, _) = harness_support::asserted_logout(client, clients.url).await?;
-    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("step=logout observed={detail}").into());
-    }
+    harness_support::asserted_logout(client, clients.url).await?;
     Ok(())
 }
 

@@ -449,7 +449,7 @@ fn migrated_rows_keep_shared_logout_and_route_assertions() {
         (include_str!("../full_row_g07.rs"), 1),
         (include_str!("../full_row_g17.rs"), 1),
         (include_str!("../full_row_g27.rs"), 2),
-        (include_str!("../client_row_w10.rs"), 1),
+        (include_str!("../client_row_s01.rs"), 2),
     ] {
         assert_eq!(
             source.matches("harness_support::asserted_logout(").count(),
