@@ -14,12 +14,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let command_id = crate::foundation::CommandId::new(command.command_id)
             .map_err(|_| crate::durability::item_transfer::ItemTransferError::InvalidInput)?;
-        self.root
-            .read_item_transfer_receipt(
-                self.character,
-                fence.character_id,
-                crate::foundation::CommandRef::new(command.game_session_id, command_id),
-            )
-            .await
+        crate::gameplay_transport::item_move::retry_receipt(
+            self.root,
+            command.game_session_id,
+            "transfer_receipt",
+            async || {
+                self.root
+                    .read_item_transfer_receipt(
+                        self.character,
+                        fence.character_id,
+                        crate::foundation::CommandRef::new(command.game_session_id, command_id),
+                    )
+                    .await
+            },
+            |error| {
+                matches!(
+                    error,
+                    crate::durability::item_transfer::ItemTransferError::Unavailable(
+                        crate::durability::DurabilityError::RootUnavailable
+                    )
+                )
+            },
+        )
+        .await
     }
 }

@@ -458,8 +458,11 @@ pub(super) async fn committed_equipment_move(
         return Some(EquipmentMoveReplay::Absent);
     };
     let command_id = CommandId::new(command.command_id).ok()?;
-    super::AdmissionRetryBudget::for_command(admission.root)
-        .retry_command_guard(async || {
+    super::item_move::retry_receipt(
+        admission.root,
+        command.game_session_id,
+        "equipment_receipt",
+        async || {
             admission
                 .root
                 .read_equipment_move_receipt(
@@ -468,9 +471,11 @@ pub(super) async fn committed_equipment_move(
                     CommandRef::new(command.game_session_id, command_id),
                 )
                 .await
-        })
-        .await
-        .ok()
+        },
+        super::root_holder_busy,
+    )
+    .await
+    .ok()
 }
 
 /// One equip or unequip of command 9 through the equipment owner. A dead actor, a pending spell
