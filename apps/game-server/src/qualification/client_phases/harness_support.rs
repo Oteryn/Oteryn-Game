@@ -198,7 +198,8 @@ async fn retry_busy_observed(
     }
 }
 
-/// Require the first movement reply and its claimed spatial publication.
+/// Require the first movement reply and the spatial delta claimed by the session reader.
+/// The reader validates and queues other domains before returning the first spatial delta.
 pub(super) fn route_step<T: std::fmt::Debug + PartialEq>(
     outcome: &oteryn_dev_client::native_session::StepOutcome,
     position: Option<T>,
@@ -209,7 +210,7 @@ pub(super) fn route_step<T: std::fmt::Debug + PartialEq>(
         || !outcome
             .world_spatial_delta
             .as_ref()
-            .is_some_and(|delta| delta.server_sequence == outcome.result_server_sequence + 1)
+            .is_some_and(|delta| delta.server_sequence > outcome.result_server_sequence)
         || position.as_ref() != Some(expected)
     {
         return Err(format!(

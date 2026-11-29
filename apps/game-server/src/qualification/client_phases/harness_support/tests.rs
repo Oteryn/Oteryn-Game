@@ -441,28 +441,49 @@ fn route_occupant_rejects_empty_tile_and_unexpected_motion() -> TestResult {
 }
 
 #[test]
-fn migrated_rows_keep_shared_logout_and_route_assertions() {
-    for (source, expected) in [
-        (include_str!("../full_row_g01.rs"), 2),
-        (include_str!("../full_row_g07.rs"), 1),
-        (include_str!("../full_row_g17.rs"), 1),
-        (include_str!("../full_row_g27.rs"), 2),
-        (include_str!("../client_row_w10.rs"), 1),
-    ] {
-        assert_eq!(
-            source.matches("harness_support::asserted_logout(").count(),
-            expected
-        );
-        assert!(!source.contains(".logout().await"));
-    }
-    let world = include_str!("../world.rs");
-    let walk = world
-        .split("async fn walk_with_landing_budget(")
-        .nth(1)
-        .and_then(|body| body.split("async fn ").next())
-        .unwrap_or_default();
-    assert!(walk.contains("harness_support::route_occupant("));
-    assert!(!walk.contains("step_retrying("));
+fn s09_keeps_shared_logout_and_route_assertions() {
+    let source = include_str!("../client_row_s09.rs");
+    assert_eq!(
+        source.matches("harness_support::asserted_logout(").count(),
+        2
+    );
+    assert_eq!(source.matches("harness_support::route_step(").count(), 1);
+    assert!(!source.contains(".logout().await"));
+}
+
+#[test]
+fn route_step_accepts_the_first_spatial_delta_after_other_domains() -> TestResult {
+    use oteryn_dev_client::native_session::{
+        AppliedDelta, StepDisposition, StepOutcome, WorldSpatialObservation,
+    };
+    let position = ActorPosition {
+        x: 32369,
+        y: 32234,
+        floor: 7,
+    };
+    let mut outcome = StepOutcome {
+        command_id: 4,
+        status: CommandStatus::Accepted,
+        disposition: StepDisposition::Moved,
+        step_wait_ms: 550,
+        result_server_sequence: 14,
+        world_spatial_delta: Some(AppliedDelta {
+            server_sequence: 17,
+            base_revision: 5,
+            new_revision: 6,
+            value: WorldSpatialObservation {
+                content_generation: [1; 32],
+                actor_position: position,
+            },
+        }),
+        world_object_overlay_delta: None,
+        gate_message_id: None,
+    };
+    route_step(&outcome, Some(position), &position)?;
+    assert!(route_step(&outcome, None, &position).is_err());
+    outcome.world_spatial_delta = None;
+    assert!(route_step(&outcome, Some(position), &position).is_err());
+    Ok(())
 }
 
 #[tokio::test]
