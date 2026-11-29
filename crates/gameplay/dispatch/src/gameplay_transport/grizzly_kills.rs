@@ -116,6 +116,7 @@ pub(super) struct FrozenGrizzlyDeath {
     recipients: Vec<Recipient>,
     pub(super) native: Vec<super::quest_kills::Recipient>,
     pub(super) source_party_at_death: Option<crate::durability::world_party::SourceDeathParty>,
+    pub(super) spike_feedback: OnceLock<Vec<OnceLock<()>>>,
     pub(super) source_party: OnceLock<Vec<[u8; 16]>>,
     native_goals: Option<native_goals::Recipient>,
 }
@@ -310,6 +311,7 @@ fn freeze_at(
         recipients,
         native,
         source_party_at_death: None,
+        spike_feedback: OnceLock::new(),
         source_party: OnceLock::new(),
         native_goals: None,
     }
