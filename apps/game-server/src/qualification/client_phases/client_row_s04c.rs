@@ -30,7 +30,10 @@ pub(super) async fn save(
             .open(root.join(name))?
             .write_all(bytes)?;
         use std::fmt::Write as _;
-        writeln!(manifest, "{:x}  {name}", Sha256::digest(bytes))?;
+        for byte in Sha256::digest(bytes) {
+            write!(manifest, "{byte:02x}")?;
+        }
+        writeln!(manifest, "  {name}")?;
         Ok(())
     };
     for (name, capture) in [("first", first), ("relog", relog)] {

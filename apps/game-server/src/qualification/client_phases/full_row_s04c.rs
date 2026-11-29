@@ -266,7 +266,7 @@ async fn logout(
     state.inspect(client.take_events())
 }
 
-pub(super) async fn journey(clients: &SeamClients<'_>, row: &str, capture: bool) -> TestResult {
+pub(super) async fn journey(clients: &SeamClients<'_>, row: &str) -> TestResult {
     let first = oteryn_dev_client::WireCapture::default();
     let relog = oteryn_dev_client::WireCapture::default();
     let mut client = connect_speaker(clients, row, 0xc4, 0, Some(first.clone())).await?;
