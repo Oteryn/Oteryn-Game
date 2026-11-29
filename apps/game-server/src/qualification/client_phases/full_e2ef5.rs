@@ -4514,7 +4514,7 @@ pub(super) async fn tile_item_client_capture(
     }
     evidence(&format!("FIXTURE row={scenario} item=3147 quantity=8"));
     character_prep::grant_item(&client, 3147, 8).await?;
-    harness_support::asserted_logout(&mut client, scope.url).await?;
+    c16d_logout(&mut client, scope.url).await?;
     client = admit_row(&scope, 0xe4, 0).await?;
     let stats = general_stats_payload(&mut client).await?;
     if level_from_stats(&stats, general_stats::selected(&client))? != 300 {
@@ -4569,8 +4569,34 @@ pub(super) async fn tile_item_client_capture(
     if !row.0.complete() {
         return Err("C16d required rune action evidence incomplete".into());
     }
-    harness_support::asserted_logout(&mut client, scope.url).await?;
+    c16d_logout(&mut client, scope.url).await?;
     Ok(capture)
+}
+
+/// Keep the shared logout fence and TLS checks, then inspect publications read
+/// while the client's terminal request was in flight.
+async fn c16d_logout(client: &mut DevClientSession, url: &str) -> TestResult {
+    let before = client.last_server_sequence();
+    harness_support::asserted_logout(client, url).await?;
+    for event in client.take_events() {
+        let changed_at = match &event {
+            SessionEvent::Inventory(delta) => delta.server_sequence,
+            SessionEvent::ContainerViews(delta) => delta.server_sequence,
+            SessionEvent::OpenContainer(delta) => delta.server_sequence,
+            SessionEvent::GatedSnapshotReplaced(delta)
+                if matches!(
+                    delta.value.domain_id,
+                    oteryn_protocol_oteryn::item_view::STATE_DOMAIN_CHARACTER_INVENTORY
+                        | oteryn_protocol_oteryn::item_view::STATE_DOMAIN_OPEN_CONTAINER
+                        | oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS
+                ) => delta.server_sequence,
+            _ => continue,
+        };
+        if changed_at > before {
+            return Err(format!("C16d late custody publication at sequence {changed_at}: {event:?}").into());
+        }
+    }
+    Ok(())
 }
 
 async fn strict_tile_rejoin(
@@ -4599,7 +4625,7 @@ async fn strict_tile_rejoin(
         .and_then(|appearance| appearance.look)
         .ok_or("C16d current own look absent")?;
     let inventory_before = tile_inventory(client)?;
-    harness_support::asserted_logout(client, clients.url).await?;
+    c16d_logout(client, clients.url).await?;
     *client = connect_character_recording(clients, tag, 0, capture.cloned()).await?;
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
     let character = clients
@@ -4643,6 +4669,27 @@ async fn strict_tile_rejoin(
         return Err(format!(
             "C16d fresh admission changed carried entries: before={inventory_before:?} after={inventory_after:?}"
         ).into());
+    }
+    let has_nested: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+             SELECT 1 FROM game_item_nested_entries nested
+             JOIN game_item_container_entries entry
+               ON entry.item_instance_id = nested.parent_item_instance_id
+               AND entry.world_id = nested.world_id
+             WHERE entry.character_id = encode($1, 'hex')::uuid
+             UNION ALL
+             SELECT 1 FROM game_item_nested_entries nested
+             JOIN game_character_equipment_slots slot
+               ON slot.item_instance_id = nested.parent_item_instance_id
+               AND slot.world_id = nested.world_id
+             WHERE slot.character_id = encode($1, 'hex')::uuid
+         )",
+    )
+    .bind(character.as_slice())
+    .fetch_one(&mut db)
+    .await?;
+    if has_nested {
+        return Err("C16d relog found unexpected nested carried items".into());
     }
     let condition: Option<serde_json::Value> = sqlx::query_scalar(
         "SELECT snapshot FROM game_character_condition_snapshots
@@ -4733,7 +4780,6 @@ fn tile_inventory(client: &DevClientSession) -> TestResult<oteryn_dev_client::Ch
     {
         item.handle =
             oteryn_dev_client::ItemHandle::new(1).ok_or("C16d invalid comparison handle")?;
-        item.appearance_id = 0;
     }
     Ok(inventory)
 }
