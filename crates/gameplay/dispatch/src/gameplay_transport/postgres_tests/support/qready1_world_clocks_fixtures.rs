@@ -26,8 +26,21 @@ async fn snapshot(h: &Harness, callback: &Callback) -> TestResult<(i64, i64, i64
         .bind(&callback.state_ops[0].track).bind(&callback.key).fetch_one(&h.pool).await?)
 }
 
+async fn reset_chest_world(owner: &mut ComposedFreshAdmission<'_, '_, '_>, h: &Harness) -> TestResult {
+    let epoch = i64::try_from(owner.reset_epoch + 1)?;
+    let world = owner.world_id;
+    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month)
+        VALUES(encode($1,'hex')::uuid,$2::bigint,$3,'map-1',$3,$3,$3,'TIBIA_SERVER_SAVE_BERLIN_06',1,clock_timestamp(),'2026-11')")
+        .bind(world.as_bytes().as_slice()).bind(epoch).bind([1_u8;32].as_slice()).execute(&h.pool).await?;
+    sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,$2::bigint)
+        ON CONFLICT(world_id) DO UPDATE SET reset_epoch=EXCLUDED.reset_epoch")
+        .bind(world.as_bytes().as_slice()).bind(epoch).execute(&h.pool).await?;
+    owner.reset_epoch = u64::try_from(epoch)?;
+    Ok(())
+}
+
 pub(super) async fn exercise(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     h: &Harness,
     callback: &Callback,
@@ -67,8 +80,7 @@ pub(super) async fn exercise(
     if captain {
         let direct_write: bool = sqlx::query_scalar(
             "SELECT has_table_privilege('oteryn_game_runtime','game_captain_iglue_chest_stock','INSERT,UPDATE,DELETE,TRUNCATE')",
-        )
-        .fetch_one(&h.pool).await?;
+        ).fetch_one(&h.pool).await?;
         assert!(!direct_write);
         sqlx::query("INSERT INTO game_captain_iglue_chest_stock(world_id, channel_id, collected_at) VALUES (encode($1,'hex')::uuid, encode($2,'hex')::uuid, $3)")
             .bind(admitted.world_id.as_bytes().as_slice())
@@ -79,9 +91,14 @@ pub(super) async fn exercise(
         assert_eq!(use_command(owner, admitted, &target, 1).await?, UseDisposition::Rejected);
         assert_eq!(snapshot(h, callback).await?, (-1, 0, 0, 0));
         h.root.advance_test_quest_clock(1)?;
+        assert_eq!(use_command(owner, admitted, &target, 2).await?, UseDisposition::Rejected);
+        assert_eq!(snapshot(h, callback).await?, (-1, 0, 0, 0));
+        reset_chest_world(owner, h).await?;
     }
     let epoch = epoch + i64::from(captain);
-    let offset = u64::from(callback.offerings.is_empty() && !captain);
+    let clock_before_use: i64 = sqlx::query_scalar("SELECT floor(extract(epoch FROM now()))::bigint")
+        .fetch_one(&h.pool).await?;
+    let first_use = if captain { 3 } else if callback.offerings.is_empty() { 1 } else { 2 };
     if !callback.offerings.is_empty() {
         assert_eq!(
             use_command(owner, admitted, &target, 1).await?,
@@ -94,48 +111,61 @@ pub(super) async fn exercise(
         }
     }
     assert_eq!(
-        use_command(owner, admitted, &target, 2 - offset).await?,
+        use_command(owner, admitted, &target, first_use).await?,
         UseDisposition::Committed
     );
     let first_target = target.clone();
     target.expected_revision = owner.bundle_map().ok_or("map")?.facts.object_revision(key);
+    if captain {
+        let available: (bool, bool) = sqlx::query_as("SELECT letter_available,salmon_available FROM game_captain_iglue_chest_stock")
+            .fetch_one(&h.pool).await?;
+        assert_eq!(available, (false, true));
+        assert_eq!(use_command(owner, admitted, &target, 4).await?, UseDisposition::Committed);
+        target.expected_revision = owner.bundle_map().ok_or("map")?.facts.object_revision(key);
+    }
+    let claims = 1 + i64::from(captain);
     let before = snapshot(h, callback).await?;
     assert_eq!(
         before,
         (
             epoch,
-            1,
-            mint_lines,
+            claims,
+            mint_lines * claims,
             if callback.offerings.is_empty() { 0 } else { 6 }
         )
     );
     assert_eq!(
-        use_command(owner, admitted, &target, 3 - offset).await?,
+        use_command(owner, admitted, &target, first_use + 1 + u64::from(captain)).await?,
         UseDisposition::Rejected
     );
     assert_eq!(snapshot(h, callback).await?, before);
     h.root.advance_test_quest_clock(wait - 1)?;
     assert_eq!(
-        use_command(owner, admitted, &target, 4 - offset).await?,
+        use_command(owner, admitted, &target, first_use + 2 + u64::from(captain)).await?,
         UseDisposition::Rejected
     );
     assert_eq!(snapshot(h, callback).await?, before);
     h.root.advance_test_quest_clock(1)?;
+    if captain { reset_chest_world(owner, h).await?; }
     for (i, input) in callback.offerings.iter().enumerate() {
         super::quest_world_callbacks_fixtures::input_item(owner, fence, input, 201 + i as u64, false)
             .await?;
     }
     assert_eq!(
-        use_command(owner, admitted, &target, 5 - offset).await?,
+        use_command(owner, admitted, &target, first_use + 3 + u64::from(captain)).await?,
         UseDisposition::Committed
     );
+    if captain {
+        target.expected_revision = owner.bundle_map().ok_or("map")?.facts.object_revision(key);
+        assert_eq!(use_command(owner, admitted, &target, 8).await?, UseDisposition::Committed);
+    }
     let after = snapshot(h, callback).await?;
     assert_eq!(
         after,
         (
             epoch + wait,
-            2,
-            mint_lines * 2,
+            claims * 2,
+            mint_lines * claims * 2,
             if callback.offerings.is_empty() { 0 } else { 12 }
         )
     );
@@ -148,7 +178,9 @@ pub(super) async fn exercise(
         .bind(admitted.channel_id.as_bytes().as_slice())
         .fetch_one(&h.pool)
         .await?;
-        assert_eq!(collected_at, epoch + wait);
+        let db_now: i64 = sqlx::query_scalar("SELECT floor(extract(epoch FROM now()))::bigint")
+            .fetch_one(&h.pool).await?;
+        assert!((clock_before_use..=db_now).contains(&collected_at));
         let rewards: Vec<(String, i64)> = sqlx::query_as(
             "SELECT i.definition_production_key,sum(i.quantity)::bigint
              FROM game_item_instances i JOIN game_item_container_entries e USING(item_instance_id)
@@ -172,19 +204,21 @@ pub(super) async fn exercise(
             .bind(admitted.channel_id.as_bytes().as_slice()).execute(&h.pool).await?;
         assert_eq!(moved.rows_affected(), 1);
         target.expected_revision = owner.bundle_map().ok_or("map")?.facts.object_revision(key);
-        assert_eq!(use_command(owner, admitted, &target, 6).await?, UseDisposition::Committed);
-        assert_eq!(snapshot(h, callback).await?, (epoch + wait, 3, 3, 0));
-        let empty: i64 = sqlx::query_scalar("SELECT count(*) FROM game_captain_iglue_chest_stock WHERE collected_at=$1")
-            .bind(epoch + wait).fetch_one(&h.pool).await?;
+        assert_eq!(use_command(owner, admitted, &target, 9).await?, UseDisposition::Committed);
+        target.expected_revision = owner.bundle_map().ok_or("map")?.facts.object_revision(key);
+        assert_eq!(use_command(owner, admitted, &target, 10).await?, UseDisposition::Committed);
+        assert_eq!(snapshot(h, callback).await?, (epoch + wait, 6, 6, 0));
+        let empty: i64 = sqlx::query_scalar("SELECT count(*) FROM game_captain_iglue_chest_stock WHERE collected_at>0 AND NOT letter_available AND NOT salmon_available")
+            .fetch_one(&h.pool).await?;
         assert_eq!(empty, 2);
         target.expected_revision = owner.bundle_map().ok_or("map")?.facts.object_revision(key);
-        assert_eq!(use_command(owner, admitted, &target, 7).await?, UseDisposition::Rejected);
+        assert_eq!(use_command(owner, admitted, &target, 11).await?, UseDisposition::Rejected);
     }
-    let before_replay = if captain { (epoch + wait, 3, 3, 0) } else { after };
+    let before_replay = if captain { (epoch + wait, 6, 6, 0) } else { after };
     assert_eq!(snapshot(h, callback).await?, before_replay);
     // A new transport retains its sequence, not its retired response cache.
     // SQL replay after reconnect is covered by qready1_world_clock_rewards.
-    let replay = use_command(owner, admitted, &first_target, 2 - offset).await;
+    let replay = use_command(owner, admitted, &first_target, first_use).await;
     assert!(
         replay
             .as_ref()

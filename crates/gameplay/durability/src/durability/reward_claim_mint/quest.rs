@@ -12,6 +12,7 @@ use crate::durability::quest_state::QuestTransitionRequest;
 use oteryn_gameplay_content::content::native_gameplay::NativeGameplayState;
 use oteryn_gameplay_quests::quest::reward_callbacks::{AccountReservation, RewardCallback};
 
+pub(crate) mod captain_stock;
 mod claim;
 pub(crate) use claim::QuestMintClaim;
 

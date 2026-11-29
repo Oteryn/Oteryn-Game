@@ -124,7 +124,7 @@ pub(super) async fn exercise(
             owner
                 .refresh_quest_session(session.game_session_id, false)
                 .await;
-            use_native(owner, session, item, UseDisposition::NotPossible).await?;
+            use_native(owner, session, item, UseDisposition::Committed).await?;
             assert_eq!(
                 progress(owner, session, authority, &track).await?,
                 i64::from(step)

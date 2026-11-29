@@ -38,6 +38,26 @@ fn qm48_mammoth_binds_live_drunk_action_and_source_storage() -> Result<(), Strin
         .iter()
         .find(|c| c.key == "oteryn:quest-callback/barbarian-test/stun-bear")
         .ok_or("missing bear stun action")?;
+    for horn in [
+        stun,
+        callbacks
+            .iter()
+            .find(|row| row.key.ends_with("/fill-horn"))
+            .ok_or("fill horn")?,
+    ] {
+        assert_eq!(horn.storage.len(), 1);
+        let guard = &horn.storage[0];
+        assert_eq!(
+            (
+                &*guard.track,
+                guard.minimum,
+                guard.maximum,
+                guard.at_least,
+                guard.set
+            ),
+            (barbarian_mead::TRACKS[0], -1, 8, true, -1)
+        );
+    }
     assert_eq!(stun.effects.reset_after_ms, Some(5_000));
     assert_eq!(callback.storage[0].track, barbarian_mead::TRACKS[0]);
     assert_eq!(

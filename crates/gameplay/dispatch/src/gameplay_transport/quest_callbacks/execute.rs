@@ -1851,7 +1851,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ) => {
                     fresh_effects = fresh || resuming_publication;
                     if fresh_effects {
-                        success_message = callback.committed_message(&committed.changes).map(str::to_owned);
+                        success_message = committed.hoard_reward.as_deref().and_then(super::committed_copy::hoard_message)
+                            .or_else(|| callback.committed_message(&committed.changes).map(str::to_owned));
                         // Crystal action_mead.lua:8-11 says both lines on the winning sip.
                         if callback.native_rule == Some(oteryn_gameplay_quests::quest::native_rules::NativeRule::BarbarianMead)
                             && committed.changes.iter().any(|change|
@@ -2386,7 +2387,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .emit_movement_effect(tile(effect.position), effect.effect);
         }
         if let Some(message) = success_preface {
-            self.states.chat.push_quest_feedback(session, message);
+            self.states
+                .chat
+                .publish_quest_speech(runtime, actor, session, message);
         }
         if fresh_effects && let Some(speech) = &callback.effects.player_speech {
             self.states
@@ -2394,7 +2397,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .publish_quest_speech(runtime, actor, session, speech);
         }
         if let Some(message) = success_message {
-            self.states.chat.push_quest_feedback(session, &message);
+            if matches!(
+                callback.key.as_str(),
+                oteryn_gameplay_quests::quest::barbarian_mead::KEY
+                    | "oteryn:quest-callback/barbarian-test/fill-horn"
+                    | "oteryn:quest-callback/barbarian-test/stun-bear"
+                    | "oteryn:quest-callback/barbarian-test/hug-bear"
+                    | "oteryn:quest-callback/qm48/mammoth"
+            ) {
+                self.states
+                    .chat
+                    .publish_quest_speech(runtime, actor, session, &message);
+            } else {
+                self.states.chat.push_quest_feedback(session, &message);
+            }
         }
         if let Some(position) = final_position {
             *position = runtime.read_actor_position(actor).ok();

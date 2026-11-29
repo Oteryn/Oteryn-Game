@@ -567,7 +567,7 @@ async fn spike(
             .enumerate()
     {
         let first = 17 + u64::try_from(index)? * 3;
-        for (id, text) in [(first, "worthy"), (first + 1, keyword), (first + 2, "yes")] {
+        for (id, text) in [(first, "worthy"), (first + 1, keyword), (first + 2, "yes please")] {
             assert_eq!(
                 talk(owner, admitted, commander, id, text).await?,
                 NpcIntentDisposition::Ok
@@ -621,9 +621,8 @@ async fn spike(
         "SELECT encode(checksum, 'hex') FROM _sqlx_migrations WHERE version=3339 AND success",
     ).fetch_one(&h.pool).await?;
     assert_eq!(checksum, "f9a7dec9820958ca2182e399c2bc46ac04b17343597a94de4ac81f28f18b23240f0c29b65598123778e56ea95b1c8d7b");
-    // Bazaar-locked roots still prove the account grant, with no Character
-    // progress row to clear before the next lifecycle case.
-    for (lifecycle, previous_progress) in [(2_i16, 1), (3, 0), (4, 1)] {
+    // Each lifecycle retains both the account grant and the owned progress.
+    for lifecycle in [2_i16, 3, 4] {
         // Reconstruct a pre-achievement purchase with one retained character.
         let mut fixture = h.pool.begin().await?;
         sqlx::query("SET LOCAL session_replication_role=replica")
@@ -634,7 +633,7 @@ async fn spike(
             ("DELETE FROM game_account_achievement_grant_requests WHERE achievement_key=$1", 1),
             (
                 "DELETE FROM game_character_achievement_progress WHERE achievement_key=$1",
-                previous_progress,
+                1,
             ),
         ] {
             let erased = sqlx::query(delete)
@@ -663,7 +662,7 @@ async fn spike(
         )
         .fetch_one(&h.pool)
         .await?;
-        assert_eq!((facts, progress), (1, (lifecycle != 2).then_some(2)), "lifecycle {lifecycle}");
+        assert_eq!((facts, progress), (1, Some(2)), "lifecycle {lifecycle}");
     }
     // An account fact written during a listing still needs its counter after cancellation.
     {
@@ -756,6 +755,10 @@ async fn spike(
                 WHERE character_id<>$1 AND achievement_key='oteryn:achievement/cave_completionist' AND progress=2")
                 .bind(alt).fetch_one(&mut *split).await?;
             assert_eq!(wrong, 1);
+            // List both the rightful earner and the character incorrectly credited by 3339.
+            sqlx::raw_sql("SET LOCAL session_replication_role=replica;
+                UPDATE game_character_roots SET lifecycle=2;
+                SET LOCAL session_replication_role=origin").execute(&mut *split).await?;
         }
         for pass in 0..2 {
             sqlx::raw_sql("DROP TABLE cave_completionist_reconciliation, cave_completionist_previous")
@@ -997,13 +1000,14 @@ async fn spike_surveys(
          WHERE lifecycle=1 AND definition_production_key='oteryn:item.tibia.i19205'",
     ).fetch_one(&h.pool).await?;
     let character = admitted.item_fence.ok_or("fence")?.character_id;
+    let last_report = count(h, "oteryn:quest-progress/spike/tracking/reported_at").await?;
     let actor = admitted.runtime_actor.ok_or("actor")?;
     let rows = oteryn_gameplay_quests::quest::reward_callbacks::load()?;
     for phase in 1..=3 {
         let key = format!("oteryn:quest-reward/l12-spike-tracking-survey-{phase}");
         let survey = rows.iter().find(|row| row.key == key)
             .and_then(|row| row.survey.as_ref()).ok_or("survey")?;
-        let (x, y, floor) = survey.presence(character.as_bytes(), 0).ok_or("presence")?;
+        let (x, y, floor) = survey.presence(character.as_bytes(), last_report).ok_or("presence")?;
         assert!((32171..=32352).contains(&x) && (32512..=32671).contains(&y));
         if phase == 1 {
             use oteryn_protocol_oteryn::world_object::{UseIntent, UseTarget, encode_item_use_intent};
@@ -1029,7 +1033,7 @@ async fn spike_surveys(
             assert_eq!(count(h, TRACK).await?, 1);
         }
         let at = MovementLocalPosition { x, y, floor };
-        assert!(survey.clue(character.as_bytes(), 0, 0, x, y, floor).is_none());
+        assert!(survey.clue(character.as_bytes(), last_report, 0, x, y, floor).is_none());
         {
             let mut runtime = owner.runtime.lock().await;
             let before = runtime.read_actor_position(actor).map_err(debug)?;
@@ -1064,8 +1068,8 @@ async fn spike_hunting(
     const REPORTED_AT: &str = "oteryn:quest-progress/spike/lower/reported_at";
     const PHASE: &str = "oteryn:quest-progress/spike/lower/phase";
     const KILLS: &str = "oteryn:quest-progress/spike/lower/kills";
-    for (tier, npc, minimum, maximum, id, occurrence) in
-        [("upper", milly, 25, 49, 101, 80), ("middle", bold, 50, 79, 111, 81)]
+    for (tier, npc, maximum, id, occurrence) in
+        [("upper", milly, 49, 101, 80), ("middle", bold, 79, 111, 81)]
     {
         use super::qengine_outfit_stories_fixtures::earn_level;
         earn_level(owner, admitted, authority, maximum).await?;
@@ -1085,10 +1089,13 @@ async fn spike_hunting(
         owner.refresh_quest_session(admitted.game_session_id, false).await;
         let outcome = talk_outcome(owner, admitted, npc, id + 3, "kill").await?;
         assert_eq!(outcome.disposition, NpcIntentDisposition::Rejected);
-        assert_eq!(
-            outcome.conversation.ok_or("level refusal")?.lines,
-            [format!("Sorry, you are not on the required range of levels [{minimum}-{maximum}].")]
-        );
+        let lines = outcome.conversation.ok_or("cooldown refusal")?.lines;
+        let [line] = lines.as_slice() else { return Err("expected one cooldown refusal".into()); };
+        let seconds: i64 = line.strip_prefix("Sorry, you have to wait ")
+            .and_then(|s| s.strip_suffix(" seconds before this task gets available again."))
+            .ok_or("cooldown wording")?.parse()?;
+        let now = crate::gameplay_transport::unix_seconds().ok_or("clock")?;
+        assert!((72000 - (now - reported)..=72000).contains(&seconds));
         let _ = talk(owner, admitted, npc, id + 4, "bye").await?;
     }
     let native = owner

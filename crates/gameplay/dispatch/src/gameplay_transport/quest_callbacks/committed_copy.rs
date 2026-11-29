@@ -2,6 +2,21 @@
 use super::*;
 use crate::durability::quest_state::CommittedQuestTransition;
 
+pub(super) fn hoard_message(item: &str) -> Option<String> {
+    let treasure = match item {
+        "oteryn:item.tibia.i3035" => "a platinum coins",
+        "oteryn:item.tibia.i3029" => "some gems",
+        "oteryn:item.tibia.i3089" => "a life ring",
+        "oteryn:item.tibia.i3039" => "a red gem",
+        "oteryn:item.tibia.i237" => "a mana potion",
+        "oteryn:item.tibia.i236" => "a health potion",
+        _ => return None,
+    };
+    Some(format!(
+        "It is impossible to take along all of the treasures here. But you pick out {treasure}"
+    ))
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) fn apply_committed_quest_copy(
         &self,
@@ -9,23 +24,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         fresh: bool,
         committed: &CommittedQuestTransition,
     ) {
-        if fresh && let Some(item) = committed.hoard_reward.as_deref() {
-            let treasure = match item {
-                "oteryn:item.tibia.i3035" => Some("a platinum coins"),
-                "oteryn:item.tibia.i3029" => Some("some gems"),
-                "oteryn:item.tibia.i3089" => Some("a life ring"),
-                "oteryn:item.tibia.i3039" => Some("a red gem"),
-                "oteryn:item.tibia.i237" => Some("a mana potion"),
-                "oteryn:item.tibia.i236" => Some("a health potion"),
-                _ => None,
-            };
-            if let Some(treasure) = treasure {
-                self.states.chat.push_quest_feedback(
-                    session,
-                    &format!("It is impossible to take along all of the treasures here. But you pick out {treasure}"),
-                );
-            }
-        }
         if let Ok(mut sessions) = self.states.quest_sessions.lock()
             && let Some(entry) = sessions.get_mut(&session)
         {

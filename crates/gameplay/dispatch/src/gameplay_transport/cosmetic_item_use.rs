@@ -921,7 +921,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .survey_allows_use(actor, command, callback.survey.as_ref())
             .await?
         {
-            return Ok(Some(outcome(UseDisposition::NotPossible)));
+            return Ok(Some(outcome(UseDisposition::Committed)));
         }
         // Lane -> Character sequence -> runtime is retained through COMMIT.
         // The proof's borrow prevents detaching a live target snapshot.
@@ -1034,6 +1034,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ) {
             if samples_corpse {
                 self.states.loop_ground.invalidate();
+            }
+            if callback.survey.is_some() && matches!(result, QuestTransitionOutcome::Committed(_)) {
+                for line in &callback.reply {
+                    self.states
+                        .chat
+                        .push_quest_feedback(command.game_session_id, line);
+                }
             }
             self.refresh_quest_session(command.game_session_id, false)
                 .await;

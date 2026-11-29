@@ -4082,7 +4082,8 @@ def build():
                     "npc": "oteryn:npc." + npc,
                     "crystal_keyword": True,
                     "keywords": ["kill"],
-                    "topic": 0,
+                    "topic": 24,
+                    "any_topic": True,
                     "next_topic": 24,
                     "minimum_level": level,
                     "storage": [storage(phase, 0, 0, preserve=True)],
@@ -4091,7 +4092,6 @@ def build():
                         {
                             # Crystal checks the "kill" request's level even when
                             # a prior offer is awaiting confirmation.
-                            "any_topic": True,
                             "maximum_level": ceiling,
                             "failure_reply": [
                                 f"This hunt is for levels {level} through {ceiling}."
@@ -4114,6 +4114,25 @@ def build():
                 },
             ]
         )
+        request = offers[-2]
+        targets = {"upper": "demon skeletons", "middle": "crystalcrushers", "lower": "drillworms"}
+        offers.extend([
+            {
+                "npc": request["npc"], "keywords": [report], "crystal_keyword": True,
+                "topic": 1, "next_topic": 0, "storage": [storage(phase, 0, 0, preserve=True)],
+                "reply": ["You have not started that mission."],
+            },
+            {
+                "npc": request["npc"], "keywords": [report], "crystal_keyword": True,
+                "topic": 1, "next_topic": 0,
+                "storage": [storage(phase, 1, 1, preserve=True), storage(kills, 0, 0, maximum=6, preserve=True)],
+                "reply": [f"Gnowful! Just go out to the caves and kill at least seven {targets[tier]}."],
+            },
+            {
+                **request, "next_topic": 0, "storage": [storage(phase, 1, 1, preserve=True)],
+                "reply": ["You have already started that mission."],
+            },
+        ])
         add(
             "l12-spike-" + tier + "-accept",
             "spike_task",
