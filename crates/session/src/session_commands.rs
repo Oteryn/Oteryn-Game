@@ -307,7 +307,16 @@ impl<S: SessionStream> Session<S> {
 
     /// Call after an accepted logout. Any trailing application byte or
     /// transport read error fails; on TLS only close_notify produces clean EOF.
-    pub async fn drain_through_logout(&mut self) -> Result<(), SessionError> {
+    pub async fn drain_through_logout(&mut self, outcome: LogoutOutcome) -> Result<(), SessionError> {
+        if !self.unusable
+            || outcome.status != CommandStatus::Accepted
+            || outcome.result != Some(LogoutResult::Accepted)
+            || outcome.result_server_sequence != self.last_server_sequence
+        {
+            return Err(SessionError::Io(io::Error::other(
+                "logout drain requires the accepted terminal reply",
+            )));
+        }
         let mut trailing = [0];
         let count = bounded(
             self.deadline,

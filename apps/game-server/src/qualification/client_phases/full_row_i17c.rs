@@ -6,7 +6,6 @@ use oteryn_protocol_oteryn::container_tree::{
 };
 use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
 use oteryn_protocol_oteryn::item_view::{EquipmentSlot, EquippedItem, ItemHandle};
-use oteryn_protocol_oteryn::logout::LogoutResult;
 use sqlx::Connection;
 
 const SHIELD: u32 = 3412;
@@ -283,27 +282,6 @@ async fn hotkey(
     Ok(())
 }
 
-async fn logout_once(
-    request: impl Future<
-        Output = Result<
-            oteryn_dev_client::native_session::LogoutOutcome,
-            oteryn_dev_client::SessionError,
-        >,
-    >,
-) -> TestResult {
-    let reply = request.await?;
-    if reply.status != CommandStatus::Accepted || reply.result != Some(LogoutResult::Accepted) {
-        return Err(format!("I17c logout refused: {reply:?}").into());
-    }
-    Ok(())
-}
-
-pub(super) async fn logout(client: &mut DevClientSession) -> TestResult {
-    logout_once(client.session_mut().logout()).await?;
-    client.session_mut().drain_through_logout().await?;
-    Ok(())
-}
-
 struct AuditedClient {
     client: DevClientSession,
     expected_capacity: InventoryCapacity,
@@ -393,6 +371,9 @@ fn require_capacity(expected: InventoryCapacity, observed: InventoryCapacity) ->
     Ok(())
 }
 
+// CapacityAssertions::observe_delta consumes raw spatial sidecars. This row checks
+// the decoded DevClientSession events and derives committed weight independently
+// from the item tree and catalogue, inputs the shared wire helper requires.
 async fn expected_capacity(clients: &SeamClients<'_>) -> TestResult<InventoryCapacity> {
     use crate::content::{ReferenceItemField::Known, native_gameplay::ItemProfilesDocument};
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
@@ -500,31 +481,12 @@ async fn audit_admission(
     Ok(audited)
 }
 
-async fn logout_committed(
-    client: &mut DevClientSession,
-    clients: &SeamClients<'_>,
-) -> TestResult<()> {
-    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
-    logout_once(client.session_mut().logout()).await?;
-    let mut db = sqlx::PgConnection::connect(clients.url).await?;
-    let state: i16 = sqlx::query_scalar(
-        "SELECT session_state FROM game_durability_reconnect_sessions WHERE game_session_id=$1::uuid",
-    ).bind(session).fetch_one(&mut db).await?;
-    if state != 3 {
-        return Err(
-            format!("I17c logout acknowledged before committed release (state={state})").into(),
-        );
-    }
-    client.session_mut().drain_through_logout().await?;
-    Ok(())
-}
-
 async fn relog(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
 ) -> TestResult<AuditedClient> {
     let previous = client.join_snapshot().game_session_id;
-    logout_committed(client, clients).await?;
+    harness_support::asserted_logout(client, clients.url).await?;
     let fresh = connect_character(clients, TAG, 0).await?;
     if fresh.join_snapshot().game_session_id == previous {
         return Err("I17c relog reused the previous session".into());
@@ -1582,7 +1544,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
         return Err("I17c arrow handle round trip changed durable quantity".into());
     }
     let fresh_inventory = inventory(&fresh)?;
-    logout_committed(&mut fresh, clients).await?;
+    harness_support::asserted_logout(&mut fresh, clients.url).await?;
     check_step_frames(
         &mut fresh,
         &fresh_inventory,
@@ -1622,7 +1584,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
 #[cfg(test)]
 mod tests {
     use super::*;
-    use oteryn_dev_client::native_session::LogoutOutcome;
     use oteryn_protocol_oteryn::{container_tree::ContainerView, item_view::ItemEntry};
 
     #[test]
@@ -1703,26 +1664,6 @@ mod tests {
                     .is_err(),
                 "a repaired frame must not excuse an earlier custody error"
             );
-        }
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn first_logout_refusal_is_terminal() -> TestResult {
-        for result in [None, Some(LogoutResult::Busy)] {
-            let mut requests = 0;
-            let response = logout_once(async {
-                requests += 1;
-                Ok(LogoutOutcome {
-                    command_id: 1,
-                    status: CommandStatus::Rejected,
-                    result,
-                    result_server_sequence: 1,
-                })
-            })
-            .await;
-            assert!(response.is_err(), "refusal became success: {result:?}");
-            assert_eq!(requests, 1);
         }
         Ok(())
     }
