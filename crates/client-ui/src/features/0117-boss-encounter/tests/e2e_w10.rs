@@ -103,11 +103,16 @@ impl Probe {
     }
 }
 
-fn replay(root: Option<&Path>) -> Result<(), Error> {
-    replay_probes(root, false)
+fn replay(root: &Path) -> Result<(), Error> {
+    replay_probes(&fs::read_to_string(root.join("w10-expected.txt"))?, |key| {
+        Probe::load(root, key)
+    })
 }
 
-fn replay_probes(root: Option<&Path>, original: bool) -> Result<(), Error> {
+fn replay_probes(
+    expected: &str,
+    mut read_probe: impl FnMut(&str) -> Result<Probe, Error>,
+) -> Result<(), Error> {
     let mut panel = BossEncounterPanel {
         selected: true,
         ..BossEncounterPanel::default()
@@ -116,17 +121,14 @@ fn replay_probes(root: Option<&Path>, original: bool) -> Result<(), Error> {
     let mut previous_command_id = 0;
     let mut previous_server_sequence = 0;
     let mut observed = String::new();
-    for (index, (key, level, hazard_state)) in [
+    for (key, level, hazard_state) in [
         ("initial", None, (1, 1)),
         ("query", None, (2, 1)),
         ("select", Some(2), (2, 2)),
         ("locked", Some(3), (2, 2)),
         ("unchanged", None, (2, 2)),
         ("relog", None, (2, 2)),
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    ] {
         let refused = key == "locked";
         let status = if refused {
             CommandStatus::Rejected
@@ -139,11 +141,7 @@ fn replay_probes(root: Option<&Path>, original: bool) -> Result<(), Error> {
         } else {
             &[unlocked, selected]
         };
-        let probe = match root {
-            Some(root) if original => Probe::load_original(root, key)?,
-            Some(root) => Probe::load(root, key)?,
-            None => fixture(index, level, status, expected_payload.to_vec()),
-        };
+        let probe = read_probe(key)?;
         match key {
             "initial" => session = probe.session_id,
             "relog" => {
@@ -173,7 +171,7 @@ fn replay_probes(root: Option<&Path>, original: bool) -> Result<(), Error> {
         previous_command_id = probe.reply.command_id;
         previous_server_sequence = probe.reply.server_sequence;
         let selection = hazard::decode_request(&probe.request)?;
-        assert_eq!(selection, level.map(u16::from), "{key}");
+        assert_eq!(selection, level, "{key}");
         let intent = match selection {
             Some(level) => {
                 panel.fields[2] = level.to_string();
@@ -212,10 +210,6 @@ fn replay_probes(root: Option<&Path>, original: bool) -> Result<(), Error> {
             )?;
         }
     }
-    let expected = match root {
-        Some(root) => fs::read_to_string(root.join("w10-expected.txt"))?,
-        None => EXPECTED.into(),
-    };
     assert_eq!(observed, expected);
     Ok(())
 }
@@ -310,7 +304,10 @@ fn fixture(index: usize, level: Option<u8>, status: CommandStatus, payload: Vec<
 fn e2e_w10_replays_hazard_state_selection_and_locked_refusal() -> Result<(), Error> {
     let root =
         std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("missing current W10 capture directory")?;
-    replay_probes(Some(Path::new(&root)), true)
+    let root = Path::new(&root);
+    replay_probes(&fs::read_to_string(root.join("w10-expected.txt"))?, |key| {
+        Probe::load_original(root, key)
+    })
 }
 
 struct TempDir(std::path::PathBuf);
@@ -365,7 +362,7 @@ fn write_capture() -> Result<TempDir, Error> {
 
 #[test]
 fn e2e_w10_replays_session_bound_capture() -> Result<(), Error> {
-    replay(Some(&write_capture()?.0))
+    replay(&write_capture()?.0)
 }
 
 #[test]
@@ -375,7 +372,7 @@ fn e2e_w10_rejects_reused_session_reply() -> Result<(), Error> {
         root.0.join("w10-select.json"),
         root.0.join("w10-unchanged.json"),
     )?;
-    let result = replay(Some(&root.0));
+    let result = replay(&root.0);
     assert_eq!(
         result.err().map(|error| error.to_string()).as_deref(),
         Some("unchanged: command_id did not increase within the session")
@@ -390,7 +387,7 @@ fn e2e_w10_rejects_invalid_relog_uuid() -> Result<(), Error> {
     let mut binding: serde_json::Value = serde_json::from_slice(&fs::read(&path)?)?;
     binding["game_session_id"] = "unknown".into();
     fs::write(path, serde_json::to_vec(&binding)?)?;
-    let result = replay(Some(&root.0));
+    let result = replay(&root.0);
     assert_eq!(
         result.err().map(|error| error.to_string()).as_deref(),
         Some("w10-relog: invalid game_session_id UUIDv7")
@@ -407,7 +404,7 @@ fn e2e_w10_rejects_reused_server_sequence_with_new_command_id() -> Result<(), Er
     let mut binding: serde_json::Value = serde_json::from_slice(&fs::read(&path)?)?;
     binding["server_sequence"] = locked["server_sequence"].clone();
     fs::write(path, serde_json::to_vec(&binding)?)?;
-    let result = replay(Some(&root.0));
+    let result = replay(&root.0);
     assert_eq!(
         result.err().map(|error| error.to_string()).as_deref(),
         Some("unchanged: server_sequence did not increase within the session")

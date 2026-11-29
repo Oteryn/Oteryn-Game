@@ -242,6 +242,9 @@ fn scenario(chest: &Chest, cohort: &[Chest]) -> TestResult {
                 .current_session_at(deps.admitted.game_session_id)
                 .await?
                 .0;
+        deps.runtime.lock().await
+            .bind_attacker_lease(deps.actor, deps.admitted.game_session_id, current.current_character_lease())
+            .map_err(debug)?;
         let fence = crate::gameplay_transport::item_fence_of(current).ok_or("fence")?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
             .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
@@ -302,6 +305,14 @@ fn scenario(chest: &Chest, cohort: &[Chest]) -> TestResult {
             }
             deps.initialize(&owner).await;
             admit_reward_character(&owner, &admitted, &chest.claim).await?;
+            if super::source_quest_rewards_fixtures::paradox_reward(&chest.claim) {
+                super::l6_paradox_fixtures::raise_level(&owner, &admitted, &authority, &h, 30)
+                    .await?;
+                super::source_quest_rewards_fixtures::seed_paradox_reward_progress(
+                    &owner, &admitted, &h,
+                )
+                .await?;
+            }
             let mut stale = admitted;
             let mut stale_fence = fence;
             stale_fence.character_lease_generation += 1;

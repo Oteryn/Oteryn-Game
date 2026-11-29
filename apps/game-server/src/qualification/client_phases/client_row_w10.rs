@@ -101,7 +101,7 @@ pub(super) async fn assert_durable(
          WHERE r.character_id=h.character_id)
          FROM game_character_hazard h WHERE character_id=encode($1,'hex')::uuid",
     )
-    .bind(clients.characters[0].as_slice())
+    .bind(clients.characters[W10_CHARACTER].as_slice())
     .fetch_one(&mut db)
     .await?;
     if recorded != expected {
@@ -115,7 +115,7 @@ pub(super) async fn assert_durable(
                     COALESCE(committed_character_revision = original_character_revision + 1, false)
              FROM game_character_hazard_receipts WHERE character_id=encode($1,'hex')::uuid",
         )
-        .bind(clients.characters[0].as_slice())
+        .bind(clients.characters[W10_CHARACTER].as_slice())
         .fetch_one(&mut db)
         .await?;
         if receipt != (2, vec![2, 2], true) {
@@ -130,26 +130,19 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let root = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("missing live capture directory")?;
     let root = Path::new(&root);
     let world = full_row_w10::primal_world(clients)?;
-    let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_W10_ACCOUNT").await?;
-    let clients = &dedicated.clients(clients);
     evidence("FIXTURE W10.client profile=w10-primal level=500");
-    character_prep::declare_seeded(
-        "W10.client",
-        "level=500",
-        "authored Primal admission minimum",
-    );
-    let mut client = connect_character(clients, 0xd0, 0).await?;
+    let mut client = connect_character(clients, 0xd0, W10_CHARACTER).await?;
     let session = client.join_snapshot().game_session_id;
     request_fixture_control(
         uuid_text(session.as_bytes()),
         "--profile",
-        "w10-primal".into(),
+        "w10-primal".to_owned(),
     )
     .await?;
     harness_support::asserted_logout(&mut client, clients.url).await?;
     drop(client);
     full_row_w10::stage_primal_challenger(clients).await?;
-    let mut client = connect_character(clients, 0xd1, 0).await?;
+    let mut client = connect_character(clients, 0xd1, W10_CHARACTER).await?;
     if client.join_snapshot().game_session_id == session
         || tile(client.world_spatial().actor_position)?
             != (TilePos {
@@ -176,7 +169,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     )
     .await?;
     assert_durable(clients, (1, 1, 0)).await?;
-    full_row_w10::defeat_primal(&mut client).await?;
+    let (_, defeated) = full_row_w10::defeat_primal(&mut client).await?;
     probe(
         &mut client,
         root,
@@ -187,6 +180,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     )
     .await?;
     assert_durable(clients, (2, 1, 0)).await?;
+    full_row_w10::assert_primal_unlock(clients, instance_session.as_bytes(), &defeated).await?;
     let select_id = probe(
         &mut client,
         root,
@@ -201,7 +195,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         "SELECT EXISTS(SELECT 1 FROM game_character_hazard_receipts WHERE character_id=encode($1,'hex')::uuid
          AND command_session_id=encode($2,'hex')::uuid AND command_id=$3::text::numeric)",
     )
-    .bind(clients.characters[0].as_slice())
+    .bind(clients.characters[W10_CHARACTER].as_slice())
     .bind(instance_session.as_bytes().as_slice())
     .bind(select_id.to_string())
     .fetch_one(&mut db).await?;
@@ -234,11 +228,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     full_row_w10::wait_for_combat_release(&mut client).await?;
     harness_support::asserted_logout(&mut client, clients.url).await?;
     drop(client);
-    let mut client = connect_character(clients, 0xd2, 0).await?;
+    let mut client = connect_character(clients, 0xd2, W10_CHARACTER).await?;
     if client.join_snapshot().game_session_id == instance_session {
         return Err("Hazard durability check reused the original game session".into());
     }
     assert_durable(clients, (2, 2, 1)).await?;
+    full_row_w10::assert_primal_unlock(clients, instance_session.as_bytes(), &defeated).await?;
     probe(
         &mut client,
         root,

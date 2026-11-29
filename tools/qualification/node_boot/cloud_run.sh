@@ -137,6 +137,9 @@ for group in "$@"; do
   wait "$child_pid" || status=$?
   child_pid=
   if [[ "$group" == rows ]]; then
+    if ! NODE_BOOT_E2E_ONLY=rows python3 tools/qualification/node_boot/client_replay.py --validate "$log"; then
+      status=1
+    fi
     E2E_ALL_CAPTURE_DIR="$capture_dir" python3 tools/qualification/node_boot/client_replay.py "$log" \
       | tee -a "$log"
     replay_pipeline=("${PIPESTATUS[@]}")

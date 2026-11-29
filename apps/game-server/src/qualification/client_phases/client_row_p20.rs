@@ -110,7 +110,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     )?;
     let mut client = connect_character(clients, 0x52, 0).await?;
     let npc = approach_npc(&mut client, world, &metadata.npcs, "oteryn:npc.king_tibianus").await?;
-    let (greeting_bytes, greeting) = talk(&mut client, npc, "hi").await?;
+    let (greeting_bytes, greeting) = talk(&mut client, npc, "Hail King!").await?;
     if greeting.is_empty() {
         return Err("hi produced an empty conversation".into());
     }

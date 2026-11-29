@@ -96,9 +96,8 @@ fn rejected(step: u8, reply: (CommandStatus, Vec<u8>)) -> StepResult {
 // Staging is limited to the offline dedicated qualification character. Reuse
 // its world and map identity from the preceding real logout.
 pub(super) async fn stage_primal_challenger(clients: &SeamClients<'_>) -> TestResult {
-    wait_character_released(clients, 0).await?;
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
-    let character = clients.characters[0].as_slice();
+    let character = clients.characters[W10_CHARACTER].as_slice();
     let (level, axe): (i64, i32) = sqlx::query_as(
         "SELECT progression.level, build.axe_level FROM game_character_progression_state progression
          JOIN game_character_build_state build USING (character_id)
@@ -147,23 +146,23 @@ pub(super) fn assert_primal_vitals(client: &DevClientSession) -> TestResult {
 
 pub(super) async fn enter_primal(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
     let from = tile(client.world_spatial().actor_position)?;
-    let path = route(world, from, |at| {
-        at == (TilePos {
-            x: 33548,
-            y: 32752,
-            floor: -14,
-        })
-    })
-    .ok_or_else(|| format!("no native route from {from:?} to the authored Primal lever"))?;
-    if path.is_empty() {
-        return Err("Primal challenger must walk onto the lever tile".into());
+    let approach = TilePos {
+        x: 33548,
+        y: 32751,
+        floor: -14,
+    };
+    let lever = TilePos {
+        x: 33548,
+        y: 32752,
+        floor: -14,
+    };
+    if from != approach || destination(world, from, StepDirection::South) != Some(lever) {
+        return Err(format!(
+            "W10 requires the exact south step from {approach:?} to {lever:?}, found {from:?}"
+        )
+        .into());
     }
-    for direction in path {
-        let origin = tile(client.world_spatial().actor_position)?;
-        let landing =
-            destination(world, origin, direction).ok_or("invalid planned W10 lever step")?;
-        harness_support::route_step(client, direction, landing).await?;
-    }
+    harness_support::route_step(client, StepDirection::South, lever).await?;
     evidence(&format!(
         "W10_CHECK step=3 status=PASS activity=lever-tile position={:?}",
         client.world_spatial().actor_position
@@ -261,7 +260,10 @@ async fn attack_once(
         .attack_target(Some(target))
         .await
         .map_err(|error| failed_error(step, error, "the first ATTACK result"))?;
-    if reply.disposition != attacks::AttackIntentDisposition::Ok {
+    if reply.status != CommandStatus::Accepted
+        || reply.disposition != attacks::AttackIntentDisposition::Ok
+    {
+        evidence(&format!("W10_REFUSAL step={step} attack={reply:?}"));
         return Err(failed(
             step,
             format!("{reply:?}"),
@@ -297,6 +299,25 @@ async fn attack_once(
             }
         }
     }
+}
+
+async fn stop_attack(client: &mut DevClientSession, step: u8) -> StepResult {
+    let reply = client
+        .session_mut()
+        .attack_target(None)
+        .await
+        .map_err(|error| failed_error(step, error, "the first attack-stop reply"))?;
+    if reply.status != CommandStatus::Accepted
+        || reply.disposition != attacks::AttackIntentDisposition::Ok
+    {
+        evidence(&format!("W10_REFUSAL step={step} attack_stop={reply:?}"));
+        return Err(failed(
+            step,
+            format!("{reply:?}"),
+            "an accepted attack stop",
+        ));
+    }
+    Ok(())
 }
 
 pub(super) async fn equip_primal_weapon(client: &mut DevClientSession) -> TestResult {
@@ -399,13 +420,51 @@ pub(super) async fn defeat_primal(
             .map_err(|error| failed_error(3, error, "continued native combat frames"))?;
         client.take_events();
     }
-    client
-        .session_mut()
-        .attack_target(None)
-        .await
-        .map_err(|error| failed_error(3, error, "an attack-stop reply"))?;
+    stop_attack(client, 3).await?;
 
     Ok((at, target.entity))
+}
+
+/// Tie the unlock to the exact Instance actor the player attacked.
+pub(super) async fn assert_primal_unlock(
+    clients: &SeamClients<'_>,
+    session: &[u8; 16],
+    target: &oteryn_dev_client::EntityRef,
+) -> TestResult {
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let character = clients.characters[W10_CHARACTER].as_slice();
+    let matches: (i64, i64) = sqlx::query_as(
+        "SELECT count(*), count(*) FILTER (WHERE k.principal_id = r.character_id
+             AND k.creature_key = 'oteryn:creature.the_primal_menace'
+             AND r.command_session_id = encode($2,'hex')::uuid
+             AND r.contributors = $1 AND r.group_minimum = 1
+             AND r.unlocked_before = 1 AND r.unlocked_after = 2 AND r.selected = 1
+             AND r.result = decode('0201','hex')
+             AND r.committed_character_revision = r.original_character_revision + 1
+             AND octet_length(r.death_key) = 53 AND get_byte(r.death_key, 0) = 2
+             AND substring(r.death_key FROM 46 FOR 8) = $3
+             AND substring(sha256(convert_to('oteryn:instance-player-placement:v1','UTF8')
+                 || substring(r.death_key FROM 2)) FROM 1 FOR 16) = $4)
+         FROM game_character_primal_hazard_receipts r
+         JOIN game_party_kill_xp_receipts k USING (death_key)
+         WHERE r.character_id = encode($1,'hex')::uuid",
+    )
+    .bind(character)
+    .bind(session.as_slice())
+    .bind(target.generation.to_be_bytes().as_slice())
+    .bind(target.identity.as_slice())
+    .fetch_one(&mut db)
+    .await?;
+    if matches != (1, 1) {
+        return Err(format!(
+            "expected one exact Primal unlock receipt for {target:?}: {matches:?}"
+        )
+        .into());
+    }
+    evidence(&format!(
+        "W10_DURABLE primal_unlock_target={target:?} count=1 transition=1/1->2/1"
+    ));
+    Ok(())
 }
 
 pub(super) async fn wait_for_combat_release(client: &mut DevClientSession) -> TestResult {
@@ -425,19 +484,15 @@ pub(super) async fn wait_for_combat_release(client: &mut DevClientSession) -> Te
 
 async fn journey(clients: &SeamClients<'_>) -> StepResult {
     let world = primal_world(clients)?;
-    let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_W10_ACCOUNT")
-        .await
-        .map_err(|error| failed_error(1, error, "a dedicated Primal challenger"))?;
-    let clients = &dedicated.clients(clients);
-    character_prep::declare_seeded("W10", "level=500", "authored Primal admission minimum");
-    let mut admitted = connect_character(clients, 0xd0, 0)
+    evidence("FIXTURE W10.full profile=w10-primal level=500");
+    let mut admitted = connect_character(clients, 0xd0, W10_CHARACTER)
         .await
         .map_err(|error| failed_error(1, error, "dedicated fixture admission"))?;
     let staged_session = admitted.join_snapshot().game_session_id;
     request_fixture_control(
         uuid_text(staged_session.as_bytes()),
         "--profile",
-        "w10-primal".into(),
+        "w10-primal".to_owned(),
     )
     .await
     .map_err(|error| failed_error(1, error, "a seeded level-500 knight build"))?;
@@ -454,7 +509,7 @@ async fn journey(clients: &SeamClients<'_>) -> StepResult {
             "offline dedicated staging beside the Primal lever",
         )
     })?;
-    let mut client = connect_character(clients, 0xd0, 0)
+    let mut client = connect_character(clients, 0xd0, W10_CHARACTER)
         .await
         .map_err(|error| failed_error(1, error, "ordinary admission beside the Primal lever"))?;
     if client.join_snapshot().game_session_id == staged_session {
@@ -512,6 +567,7 @@ async fn journey(clients: &SeamClients<'_>) -> StepResult {
         failed_error(3, error, "the authored Primal lever and instance handoff")
     })?;
     let (at, defeated) = defeat_primal(&mut client).await?;
+    let instance_session = client.join_snapshot().game_session_id;
 
     accepted(
         4,
@@ -520,6 +576,9 @@ async fn journey(clients: &SeamClients<'_>) -> StepResult {
             .map_err(|error| failed_error(4, error, "the post-kill Hazard unlock delta"))?,
         [2, 1],
     )?;
+    assert_primal_unlock(clients, instance_session.as_bytes(), &defeated)
+        .await
+        .map_err(|error| failed_error(4, error, "one exact Primal death and unlock receipt"))?;
     accepted(
         4,
         command(&mut client, Some(2))
@@ -614,11 +673,7 @@ async fn journey(clients: &SeamClients<'_>) -> StepResult {
             .map_err(|error| failed_error(4, error, "scaled combat/vitals frames"))?;
         client.take_events();
     }
-    client
-        .session_mut()
-        .attack_target(None)
-        .await
-        .map_err(|error| failed_error(4, error, "the scaled attack-stop reply"))?;
+    stop_attack(&mut client, 4).await?;
     let inventory_after = client
         .inventory()
         .ok_or_else(|| failed(4, "post_kill_inventory_missing", "the loot inventory delta"))?
@@ -641,7 +696,7 @@ async fn journey(clients: &SeamClients<'_>) -> StepResult {
         .await
         .map_err(|error| failed_error(5, error, "a committed logout with clean TLS close"))?;
     drop(client);
-    let mut client = connect_character(clients, 0xd1, 0)
+    let mut client = connect_character(clients, 0xd1, W10_CHARACTER)
         .await
         .map_err(|error| failed_error(5, error, "fresh native readmission"))?;
     if client.join_snapshot().game_session_id == old_session {
@@ -658,6 +713,9 @@ async fn journey(clients: &SeamClients<'_>) -> StepResult {
             .map_err(|error| failed_error(5, error, "the reloaded Hazard state"))?,
         [2, 2],
     )?;
+    assert_primal_unlock(clients, instance_session.as_bytes(), &defeated)
+        .await
+        .map_err(|error| failed_error(5, error, "the same exact Primal unlock after relog"))?;
     client_row_w10::assert_durable(clients, (2, 2, 3))
         .await
         .map_err(|error| {
