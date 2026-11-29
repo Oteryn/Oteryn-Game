@@ -10,9 +10,8 @@
 //!    inventory or vitals mutation.
 //! 5. Logout, obtain a fresh admission, and assert a new game-session id plus the durable
 //!    potion/meat/flask quantities and vitals observed after the committed uses.
-//! 6. Through the native hotkey encoder, attempt an uncarried consumable variant (268); assert
-//!    `NothingToUse` and no state delta. This exercises the audited missing-profile path rather
-//!    than turning a source inspection into a verdict.
+//! 6. Buy a strong health potion (236) and USE its server-issued handle. Assert
+//!    `RequirementNotMet` and unchanged inventory and vitals.
 use super::*;
 use oteryn_dev_client::{DevClientSession, SessionEvent};
 use oteryn_protocol_oteryn::world_object::UseDisposition;
@@ -24,7 +23,7 @@ const REQUIRED: &[&str] = &[
     "potion-consume-flask",
     "potion-exhaust-refusal",
     "fresh-admission",
-    "missing-variant-refusal",
+    "variant-requirement-refusal",
     "cask-keg-refill",
     "special-food",
 ];
@@ -32,7 +31,10 @@ const REQUIRED: &[&str] = &[
 // Tibia Fandom, Health Potion: npcprice = 50. The row buys two from a regular seller.
 const HEALTH_POTION_PRICE: u64 = 50;
 pub(super) const MEAT_PRICE: u64 = 5;
-const POTION_FUNDING: u32 = 100;
+// Tibia Fandom, Strong Health Potion: 115 gold and level 50 with an eligible vocation.
+const STRONG_HEALTH_POTION: u32 = 236;
+const STRONG_HEALTH_POTION_PRICE: u64 = 115;
+const POTION_FUNDING: u32 = 225;
 const POTION_PURCHASE_QUANTITY: u32 = 2;
 
 struct Row {
@@ -191,6 +193,7 @@ pub(super) async fn acquire_with_approach<const I14: bool>(
         let expected_price = match id {
             3577 => Some(MEAT_PRICE),
             266 => Some(HEALTH_POTION_PRICE),
+            STRONG_HEALTH_POTION => Some(STRONG_HEALTH_POTION_PRICE),
             _ => None,
         };
         if offer.count != 1 || expected_price.is_some_and(|price| u64::from(offer.unit_price) != price) {
@@ -243,13 +246,13 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let potion = provisioning::item_reference(&index, 266)?;
     let meat = provisioning::item_reference(&index, 3577)?;
     let flask = provisioning::item_reference(&index, 285)?;
-    let missing = provisioning::item_reference(&index, 268)?;
+    let variant = provisioning::item_reference(&index, STRONG_HEALTH_POTION)?;
     let fixture = character_prep::dedicated_character(clients, "NODE_BOOT_I14_ACCOUNT").await?;
     let scope = fixture.clients(clients);
     let mut client = connect_character(&scope, 0xb4, 0).await?;
     let seed_session = client.join_snapshot().game_session_id;
     let starting_gold = full_e2ef7::player_gold(&mut client).await?;
-    character_prep::declare_seeded("I14.full", "gold coin (3031) x100", "potion purchase funding");
+    character_prep::declare_seeded("I14.full", &format!("gold coin (3031) x{POTION_FUNDING}"), "potion purchase funding");
     character_prep::grant_item(&client, 3031, POTION_FUNDING).await?;
     logout(&mut client).await?;
     drop(client);
@@ -291,15 +294,20 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     client = connect_character(&scope, 0xb4, 0).await?;
     if client.join_snapshot().game_session_id == session || quantities(&client)? != durable || client.actor_vitals().copied() != vitals || full_e2ef7::player_gold(&mut client).await? != after_potion { return Err("fresh admission changed durable consumable state/vitals".into()); }
     row.pass("fresh-admission", "new-session exact-inventory-and-vitals");
-    // `use_item` requires a server-issued handle. The absence itself is established by the
-    // inventory frame; encode the hotkey command directly, as required for an uncarried variant.
-    let intent = oteryn_protocol_oteryn::world_object::UseIntent { target: oteryn_protocol_oteryn::world_object::UseTarget::ItemByDefinition(missing), use_with: None, use_with_map_item: None, use_with_position: None };
-    let payload = oteryn_protocol_oteryn::world_object::encode_item_use_intent(&intent).map_err(|error| format!("variant encoder: {error:?}"))?;
-    let before_missing = quantities(&client)?;
-    let reply = client.session_mut().world_context_use(&payload).await?;
-    let disposition = oteryn_protocol_oteryn::world_object::decode_use_result(&reply.payload).map_err(|error| format!("variant reply decode status={:?}: {error:?}", reply.status))?;
-    if disposition != UseDisposition::NothingToUse || quantities(&client)? != before_missing { return Err(format!("missing variant USE status={:?} reply={disposition:?}", reply.status).into()); }
-    row.pass("missing-variant-refusal", format!("status={:?} reply={disposition:?} no-delta", reply.status));
+    if quantity(&client, variant)? != 0 {
+        return Err("I14 variant already present before purchase".into());
+    }
+    let purchase = acquire_with_approach::<true>(&mut client, world, STRONG_HEALTH_POTION, 1).await?;
+    check_debit(after_potion, full_e2ef7::player_gold(&mut client).await?, STRONG_HEALTH_POTION_PRICE)?;
+    let before = client.inventory().ok_or("I14 variant inventory absent")?.clone();
+    let vitals = client.actor_vitals().copied().ok_or("I14 variant vitals absent")?;
+    let (disposition, quantity_before) = use_one(&mut client, variant).await?;
+    if quantity_before != 1 || disposition != UseDisposition::RequirementNotMet
+        || client.inventory() != Some(&before) || client.actor_vitals().copied() != Some(vitals)
+    {
+        return Err(format!("I14 carried strong health potion USE reply={disposition:?} quantity={quantity_before}").into());
+    }
+    row.pass("variant-requirement-refusal", format!("purchase_sequence={purchase} reply={disposition:?} no-delta"));
     let refill = refill_keg(&mut client, world, flask, potion).await;
     let released = logout(&mut client).await;
     refill?;
@@ -379,7 +387,7 @@ mod tests {
             "potion-consume-flask",
             "potion-exhaust-refusal",
             "fresh-admission",
-            "missing-variant-refusal",
+            "variant-requirement-refusal",
         ]);
         assert_eq!(next_step(&passed), "cask-keg-refill");
     }
