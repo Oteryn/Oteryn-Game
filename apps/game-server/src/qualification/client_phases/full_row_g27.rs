@@ -728,6 +728,42 @@ fn vip_exclusion_rejects_truncated_or_malformed_views() {
     }
 }
 
+async fn assert_inviter_premium(client: &mut DevClientSession) -> TestResult {
+    use oteryn_protocol_oteryn::premium_overview::{self, Overview, State};
+
+    let reply = client
+        .session_mut()
+        .gated_command(
+            character_info::CAPABILITY_CHARACTER_INFO_V1,
+            character_info::COMMAND_TYPE_CHARACTER_INFO,
+            &[premium_overview::OPERATION],
+        )
+        .await?;
+    let session = client.join_snapshot().game_session_id;
+    if reply.status != CommandStatus::Accepted {
+        return Err(
+            format!("step=invite-premium-preflight session={session:?} reply={reply:?}").into(),
+        );
+    }
+    let overview =
+        Overview::decode(&reply.payload).ok_or("invalid Premium overview before invite")?;
+    evidence(&format!(
+        "row=G27.full step=invite-premium-preflight session={session:?} command_id={} server_sequence={} state={:?} authority_revision={} valid_for_us={}",
+        reply.command_id,
+        reply.server_sequence,
+        overview.state,
+        overview.authority_revision,
+        overview.valid_for_us
+    ));
+    if overview.state != State::Active
+        || overview.authority_revision == 0
+        || overview.valid_for_us == 0
+    {
+        return Err(format!("step=invite-premium-preflight observed={overview:?}").into());
+    }
+    Ok(())
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let (name_a, name_b) = (
         character_name(clients, 0).await?,
@@ -789,6 +825,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err("step=free-invite observed=friendship-write".into());
     }
     database.close().await?;
+    assert_inviter_premium(&mut a).await?;
     let (code, refresh) = friends(
         &mut a,
         vip::Operation::FriendInvite,
