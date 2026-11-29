@@ -5,6 +5,8 @@ use crate::gameplay_transport::hotkey_equip::RejectionStage;
 use oteryn_protocol_oteryn::chat::{COMMAND_TYPE_CHAT_INTENT, ChatDisposition};
 
 pub(super) struct CommandOutcome {
+    #[cfg(feature = "qualification-clock")]
+    pub(super) logout_release: Option<tokio::time::Instant>,
     pub(super) second_logout: bool,
     pub(super) lost_while_logging_out: bool,
     pub(super) npc_relocation: Option<WorldSpatialObservation>,
@@ -130,6 +132,8 @@ where
             dispatch,
             (Vec::new(), result),
             CommandOutcome {
+                #[cfg(feature = "qualification-clock")]
+                logout_release: None,
                 second_logout: false,
                 lost_while_logging_out: false,
                 npc_relocation: None,
@@ -241,6 +245,8 @@ where
         return Err(ServeEnd::Disconnected);
     }
     let mut outcome = CommandOutcome {
+        #[cfg(feature = "qualification-clock")]
+        logout_release: None,
         second_logout,
         lost_while_logging_out,
         npc_relocation,
@@ -304,6 +310,8 @@ where
             None,
         )
     } else if command.command_type == COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT {
+        #[cfg(feature = "qualification-clock")]
+        let previous_deadline = session.pacer.next_due();
         match route::step(authority, session, command, arrived_while_buffered).await {
             route::StepAction::Wait(due) => {
                 session
@@ -325,7 +333,19 @@ where
                 authority.observe_gameplay_idle(session.admitted);
                 return Ok(());
             }
-            route::StepAction::Dispatch(dispatch) => dispatch,
+            route::StepAction::Dispatch(dispatch) => {
+                #[cfg(feature = "qualification-clock")]
+                if matches!(&dispatch, Dispatch::Step(step, _) if step.disposition == StepDisposition::TooEarly)
+                {
+                    step_clock_trace::refused(
+                        session,
+                        command.command_id,
+                        received_at,
+                        previous_deadline,
+                    );
+                }
+                dispatch
+            }
         }
     } else {
         route::execute(stream, authority, session, command, &mut outcome).await?
