@@ -2,6 +2,7 @@
 """Gate node boot's selected client rows on their fresh Rust replays."""
 
 import argparse
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -107,7 +108,7 @@ def replay_targets():
             source = path.read_text()
             if "E2E_ALL_CAPTURE_DIR" not in source:
                 continue
-            tests = set(re.findall(r"#\[test\]\s*fn (\w+)\(", source))
+            tests = set(re.findall(r"#\[test\]\s*(?:#\[[^\n]+\]\s*)*fn (\w+)\(", source))
             matches = [(row, name) for row, name in registered.items() if name in tests]
             module = path.stem.removesuffix("_tests")
             if module.startswith("e2e_") and len(tests) == 1:
@@ -139,11 +140,35 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
     if not package or not server:
         return "replay-not-run"
 
+    env = os.environ.copy()
+    env.pop("OTERYN_E2E_ROW_BATCH", None)
+    command = [env.get("CARGO", "cargo"), "test", "--locked", "-p", package, "--lib", test]
+    test_args = ["--nocapture"]
+    if row == "W04":
+        digests = re.findall(
+            r"^SEAM_EVIDENCE e2e_all scenario=W04\.client status=CAPTURED evidence=([0-9a-f]{64})$",
+            log.read_text(errors="replace"), re.MULTILINE,
+        )
+        if len(digests) != 1 or hashlib.sha256(
+            (captures / "w04-exchange.json").read_bytes()
+        ).hexdigest() != digests[0]:
+            return "capture-digest-mismatch"
+        env["W04_CAPTURE_SHA256"] = digests[0]
     try:
+        if row == "W04":
+            listed = subprocess.run(
+                [*command, "--", "--list"], cwd=ROOT, env=env, stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT, text=True,
+            )
+            names = re.findall(rf"^((?:\w+::)*{test}): test$", listed.stdout, re.MULTILINE)
+            if listed.returncode or len(names) != 1:
+                log.with_name(f"{log.stem}-{row}.replay.log").write_text(listed.stdout)
+                return "replay-not-run"
+            command[-1] = names[0]
+            test_args += ["--exact", "--ignored"]
         result = subprocess.run(
-            [os.environ.get("CARGO", "cargo"), "test", "--locked", "-p", package,
-             "--lib", test, "--", "--nocapture"],
-            cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            [*command, "--", *test_args], cwd=ROOT, env=env, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, text=True,
         )
     except OSError:
         return "replay-not-run"

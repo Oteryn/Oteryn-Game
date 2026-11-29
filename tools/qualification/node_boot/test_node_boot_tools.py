@@ -2,6 +2,7 @@
 """Tests for the node boot knobs, stack reuse, PostgreSQL observability, failure summary and timeline."""
 from pathlib import Path
 import importlib.util
+import hashlib
 import json
 import os
 import re
@@ -1026,6 +1027,47 @@ class CloudRunSummaryTests(unittest.TestCase):
                             'test --locked -p oteryn-session --lib '
                             'e2e_s18_say_and_whisper_echo_replay -- --nocapture',
                         ])
+
+    def test_w04_replays_exact_ignored_test_with_server_digest(self):
+        name = "e2e_w04_replays_raid_schedule_state_and_refusal"
+        exact = f"raid_schedule::e2e_w04::{name}"
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            captures = work / "captures"
+            captures.mkdir()
+            marker = work / "started"
+            marker.touch()
+            os.utime(marker, ns=(1, 1))
+            data = b"capture file bytes"
+            (captures / "w04-exchange.json").write_bytes(data)
+            digest = hashlib.sha256(data).hexdigest()
+            log = work / "node.log"
+            cargo = work / "cargo"
+            cargo.write_text(
+                "#!/bin/bash\nset -eu\n"
+                '[[ -z "${OTERYN_E2E_ROW_BATCH+x}" && "$W04_CAPTURE_SHA256" == "$EXPECTED_DIGEST" ]]\n'
+                f'if [[ "$*" == *" -- --list" ]]; then echo "{exact}: test"; exit; fi\n'
+                f'[[ "$*" == *" {exact} -- --nocapture --exact --ignored" ]]\n'
+                'echo executed >> "${0}.calls"\n'
+                f'echo "test {exact} ... ok"\n'
+                'echo "test result: ok. 1 passed; 0 failed; 0 ignored"\n'
+            )
+            cargo.chmod(0o700)
+            env = {**os.environ, "CARGO": str(cargo), "EXPECTED_DIGEST": digest,
+                   "E2E_ALL_CAPTURE_DIR": str(captures), "OTERYN_E2E_ROW_BATCH": "190:1"}
+            for evidence, expected in (("0" * 64, "FAIL cause=capture-digest-mismatch"),
+                                       (digest, "PASS")):
+                log.write_text(f"SEAM_EVIDENCE e2e_all scenario=W04.client status=CAPTURED evidence={evidence}\n")
+                result = subprocess.run(
+                    [sys.executable, str(HERE / "client_replay.py"), "--started", str(marker), str(log)],
+                    env=env, capture_output=True, text=True,
+                )
+                self.assertEqual(result.returncode, int(expected != "PASS"), result.stderr)
+                if expected == "PASS":
+                    self.assertIn("status=PASS", result.stdout)
+                else:
+                    self.assertIn("cause=capture-digest-mismatch", result.stdout)
+            self.assertEqual((work / "cargo.calls").read_text().splitlines(), ["executed"])
 
     def test_excluded_client_server_pass_has_no_replay_verdict(self):
         with tempfile.TemporaryDirectory() as tmp:
