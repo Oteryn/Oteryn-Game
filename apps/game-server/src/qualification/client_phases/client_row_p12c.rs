@@ -134,6 +134,7 @@ pub(super) async fn committed_inventory(
     // TibiaWiki Formulae, Global common 600 oz base at level two.
     let capacity = match (level, vocation.as_str()) {
         (1, "none") => 58_000,
+        (1, "knight" | "sorcerer") => 60_000,
         (8, "knight" | "sorcerer") => 67_000,
         _ => {
             return Err(format!(
