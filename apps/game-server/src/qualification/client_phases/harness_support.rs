@@ -25,6 +25,10 @@ use oteryn_protocol_oteryn::{
 use std::time::Duration;
 use tokio::io::AsyncRead;
 
+// FND-02 busy-guard payload from 0027acd9b. This older lane does not send
+// it for every command; an empty or different rejection remains terminal.
+const COMMAND_BUSY_REFUSAL: &[u8] = b"busy";
+
 type MechanicLogoutReport = (Option<LogoutResult>, String, usize, bool);
 
 /// Indexed rows retain this entry point for mechanic assertions. Send one request.
@@ -171,7 +175,7 @@ async fn retry_busy_observed(
         }
         let retry = command_type != oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT
             && result.status == CommandStatus::Rejected
-            && result.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+            && result.payload == COMMAND_BUSY_REFUSAL
             && attempt.state_unchanged;
         attempts.push(attempt);
         if !retry || attempts.len() == MAX_ATTEMPTS {
@@ -195,6 +199,54 @@ pub(super) fn route_occupant(
         .into_iter()
         .next()
         .ok_or_else(|| "Blocked route tile has no visible occupant".into())
+}
+
+/// Execute a single planned movement with its exact typed reply and position.
+pub(super) async fn route_step(
+    client: &mut DevClientSession,
+    direction: oteryn_protocol_oteryn::world_spatial::StepDirection,
+    expected: super::TilePos,
+) -> TestResult<()> {
+    use oteryn_protocol_oteryn::world_spatial::StepDisposition;
+    let before = client.world_spatial().actor_position;
+    let outcome = client.step(direction).await?;
+    if outcome.disposition == StepDisposition::Blocked {
+        let occupants = client.world_entities().into_iter().flat_map(|entities| {
+            entities.iter().filter_map(|entity| {
+                (entity.entity.identity != *entities.own_identity()
+                    && super::tile(entity.position).ok() == Some(expected))
+                .then_some(entity.entity)
+            })
+        });
+        let occupant = route_occupant(client.world_spatial().actor_position == before, occupants);
+        super::evidence(&format!(
+            "ROUTE_REFUSAL step={direction:?} tile={expected:?} occupant={occupant:?} outcome={outcome:?}"
+        ));
+        return Err(
+            format!("planned step blocked at {expected:?}: {occupant:?} {outcome:?}").into(),
+        );
+    }
+    if outcome.status != CommandStatus::Accepted
+        || outcome.disposition != StepDisposition::Moved
+        || outcome
+            .world_spatial_delta
+            .as_ref()
+            .map(|delta| super::tile(delta.value.actor_position))
+            .transpose()?
+            != Some(expected)
+        || super::tile(client.world_spatial().actor_position)? != expected
+    {
+        return Err(
+            format!("planned step from {before:?} to {expected:?} failed: {outcome:?}").into(),
+        );
+    }
+    super::verdict::Harness::global().progress("walk");
+    if outcome.step_wait_ms != 0 {
+        client
+            .service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms)))
+            .await?;
+    }
+    Ok(())
 }
 
 /// A publication the row explicitly permits once in the logout tail.
@@ -354,6 +406,36 @@ impl CapacityAssertions {
     }
 }
 
+/// Check every original capacity publication after the admitted snapshot.
+pub(super) async fn capacity_baseline(
+    mut capture: &[u8],
+    capabilities: &[u32],
+    committed: InventoryCapacity,
+    carried: u64,
+    admission_sequence: u64,
+) -> TestResult<()> {
+    let mut capacity = CapacityAssertions::new(
+        capabilities,
+        committed,
+        carried,
+        admission_sequence
+            .checked_add(1)
+            .ok_or("capacity sequence overflow")?,
+    )?;
+    while !capture.is_empty() {
+        let frame = read_frame(&mut capture).await?;
+        let envelope = decode_wire_envelope(&frame)?;
+        let sequence = envelope.server_sequence();
+        if envelope.message_type() == MessageType::StateDelta && sequence > admission_sequence {
+            capacity.observe_delta(decode_state_delta(envelope.payload())?, sequence, &mut None)?;
+        }
+    }
+    if capacity.last.is_none() {
+        return Err("missing first admission capacity publication".into());
+    }
+    Ok(())
+}
+
 /// After the asserted reply and after sending LOGOUT, reads from the raw row
 /// transport through the accepted reply for `logout_command_id`. The returned
 /// frame bodies are in wire order, including unsequenced control frames.
@@ -489,6 +571,7 @@ pub(in crate::qualification) fn exact_visible_actor<'a>(
 }
 
 #[cfg(test)]
+#[path = "harness_support/tests.rs"]
 mod tests;
 
 /// Correlation for one asserted hit in a live capture. EntityRef includes the incarnation.
@@ -552,7 +635,7 @@ pub(in crate::qualification) type ReplaySession<'a, 'wire> =
 
 /// Admit over the captured wire bytes using the production decoder and Session. The row
 /// supplies the shipped UI driver and its rendered result. Use original capture admission
-/// parameters and exclude the sensitive ClientBootstrap bytes from `expected_commands`.
+/// parameters and supply only framed ClientCommand bytes in `expected_commands`.
 #[allow(dead_code)]
 pub(in crate::qualification) async fn replay_production_path<R>(
     server_wire: &[u8],
@@ -580,7 +663,17 @@ pub(in crate::qualification) async fn replay_production_path<R>(
     }
     let mut sent = outgoing.as_slice();
     read_frame(&mut sent).await?; // Session's ClientBootstrap.
-    if sent != expected_commands {
+    let mut expected = expected_commands;
+    while !sent.is_empty() {
+        let actual = read_frame(&mut sent).await?;
+        match decode_wire_envelope(&actual)?.message_type() {
+            MessageType::LivenessAck => continue,
+            MessageType::ClientCommand
+                if !expected.is_empty() && read_frame(&mut expected).await? == actual => {}
+            _ => return Err("production replay client commands differ from the capture".into()),
+        }
+    }
+    if !expected.is_empty() {
         return Err("production replay client commands differ from the capture".into());
     }
     Ok(rendered)

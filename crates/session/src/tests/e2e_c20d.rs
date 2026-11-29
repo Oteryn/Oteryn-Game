@@ -133,9 +133,18 @@ fn original_respawn_frames_require_the_live_session_and_complete_sequence() -> R
         })
         .await?;
         sender.await??;
-        replay_respawn(capture.clone(), admission()?, id, 43, temple, 150, None)
-            .await
-            .map_err(|error| error.to_string())?;
+        replay_respawn(
+            capture.clone(),
+            admission()?,
+            id,
+            43,
+            temple,
+            150,
+            None,
+            None,
+        )
+        .await
+        .map_err(|error| error.to_string())?;
         let nonlethal = encode_state_delta(1, 41, 3, 3, 4, 1, &vitals(60)?)?;
         let start = capture
             .windows(lethal_frame.len())
@@ -150,9 +159,18 @@ fn original_respawn_frames_require_the_live_session_and_complete_sequence() -> R
                 .chain(nonlethal),
         );
         assert!(
-            replay_respawn(false_positive, admission()?, id, 43, temple, 150, None)
-                .await
-                .is_err()
+            replay_respawn(
+                false_positive,
+                admission()?,
+                id,
+                43,
+                temple,
+                150,
+                None,
+                None
+            )
+            .await
+            .is_err()
         );
         let other_session = GameSessionId::decode(&uuid_v7(9))?;
         assert!(
@@ -164,14 +182,24 @@ fn original_respawn_frames_require_the_live_session_and_complete_sequence() -> R
                 temple,
                 150,
                 None,
+                None,
             )
             .await
             .is_err()
         );
         assert!(
-            replay_respawn(capture.clone(), admission()?, id, 44, temple, 150, None)
-                .await
-                .is_err()
+            replay_respawn(
+                capture.clone(),
+                admission()?,
+                id,
+                44,
+                temple,
+                150,
+                None,
+                None
+            )
+            .await
+            .is_err()
         );
         assert!(
             replay_respawn(
@@ -181,6 +209,7 @@ fn original_respawn_frames_require_the_live_session_and_complete_sequence() -> R
                 43,
                 temple,
                 150,
+                None,
                 None,
             )
             .await

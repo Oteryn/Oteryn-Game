@@ -1637,6 +1637,20 @@ impl ChannelSpellStates {
             );
         }
         if let Some(death) = death {
+            #[cfg(feature = "qualification-cast-evidence")]
+            if let Some(attacker) = analyser_source.attacker {
+                eprintln!(
+                    "QUALIFICATION_LETHAL_HIT session={} occurrence={} attacker={} generation={} hp_before={} hp_after={} file={}:{}",
+                    super::format_connection_trace(*target_session.as_bytes()),
+                    super::format_connection_trace(*death.occurrence.as_bytes()),
+                    super::format_connection_trace(attacker.placement_identity()),
+                    attacker.actor_local_generation(),
+                    health_before,
+                    damage.health_after,
+                    file!(),
+                    line!(),
+                );
+            }
             self.deaths.push((target, target_session, death));
         }
         Some(CreatureHit {

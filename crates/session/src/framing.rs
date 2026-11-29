@@ -98,6 +98,7 @@ pub async fn write_frame<S: AsyncWrite + Unpin>(
     stream.write_all(&length.to_prefix()).await?;
     stream.write_all(body).await?;
     stream.flush().await?;
+    qualification_replay::record_outbound_command(length.to_prefix(), body);
     Ok(())
 }
 

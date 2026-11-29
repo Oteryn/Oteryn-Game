@@ -4,7 +4,29 @@ use super::*;
 use oteryn_dev_client::SessionEvent;
 use oteryn_dev_client::native_session::{Admission, qualification_replay};
 use oteryn_protocol_oteryn::analyser::{AnalyserDamageSource, AnalyserFact};
+use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
+use sha2::{Digest, Sha256};
 
+const THAIS: u32 = 8;
+// Global Portal of Citizenship defines the selected-town behavior. Its map
+// marks the portal upstairs; Crystal 201189f8 world.otbm supplies the exact town-8 spawn.
+const THAIS_TEMPLE: ActorPosition = ActorPosition {
+    x: 32_369,
+    y: 32_241,
+    floor: 7,
+};
+// Global Portal of Citizenship map marker 126.113 / 125.242 / 6.
+const THAIS_PORTAL: TilePos = TilePos {
+    x: 32_369,
+    y: 32_242,
+    floor: -6,
+};
+const CARDINAL: [StepDirection; 4] = [
+    StepDirection::North,
+    StepDirection::East,
+    StepDirection::South,
+    StepDirection::West,
+];
 const POISON_SPIDER: &str = "oteryn:creature.poison_spider";
 
 pub(super) async fn run_packet(
@@ -37,11 +59,26 @@ async fn journey(
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
 ) -> TestResult {
+    let capture_dir =
+        std::env::var_os("C20D_CAPTURE_DIR").ok_or("C20d fresh capture directory absent")?;
+    let capture_dir = std::path::PathBuf::from(capture_dir);
+    if capture_dir.symlink_metadata()?.file_type().is_symlink()
+        || capture_dir.read_dir()?.next().is_some()
+    {
+        return Err("C20d capture directory must be new and empty".into());
+    }
     let fixture = character_prep::dedicated_character(clients, "NODE_BOOT_C20D_ACCOUNT").await?;
     let scoped = fixture.clients(clients);
-    let temple = prepare_hometown(&scoped, world).await?;
+    let temple = temple_reference(world)?;
     let mut client = connect_character(&scoped, 0xc2, 0).await?;
+    let admission_sequence = client.last_server_sequence();
+    let mut db = sqlx::PgConnection::connect(scoped.url).await?;
+    let initial_items = durable_custody(&mut db, &scoped).await?;
+    if !death_receipts(&mut db, &scoped).await?.is_empty() {
+        return Err("C20d dedicated character already has a death receipt".into());
+    }
     let result: TestResult<_> = async {
+        let initial_inventory = client.inventory().cloned().ok_or("C20d admission inventory absent")?;
         let max_health = client
             .actor_vitals()
             .ok_or("C20d admission vitals absent")?
@@ -50,34 +87,70 @@ async fn journey(
         if initial == temple {
             return Err("C20d initial admission already equals the chosen temple".into());
         }
+        select_hometown(&mut client, &mut db, &scoped, world, temple).await?;
         let target = approach_spawn(&mut client, world, spawns).await?;
         let encounter = client.world_spatial().actor_position;
         if encounter == temple {
             return Err("C20d lethal encounter reached the temple before death".into());
         }
-        let mut db = sqlx::PgConnection::connect(scoped.url).await?;
-        if !death_receipts(&mut db, &scoped).await?.is_empty() {
-            return Err("C20d dedicated character already has a death receipt".into());
+        let cleared = client.session_mut().attack_target(None).await?;
+        if cleared.status != CommandStatus::Accepted
+            || cleared.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
+        {
+            return Err(format!("C20d attack clear refused: {cleared:?}").into());
         }
-        client.take_events();
-        client.session_mut().attack_target(None).await?;
+        let mut last_hit = None;
+        let mut respawn_sequence = None;
+        let mut restored_sequence = None;
         let mut damaged = false;
-        let mut hit_by_target = false;
         let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
         verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
         loop {
             client.service_liveness(Duration::from_millis(100)).await?;
             for event in client.take_events() {
+                reject_collateral(&event)?;
+                let location = match &event {
+                    SessionEvent::WorldSpatial(delta) => Some((delta.server_sequence, delta.value.actor_position)),
+                    SessionEvent::WorldSpatialEntities(delta) => Some((delta.server_sequence, delta.value.actor_position)),
+                    _ => None,
+                };
+                if let Some((sequence, position)) = location {
+                    if position == temple {
+                        respawn_sequence.get_or_insert(sequence);
+                    } else if position != encounter || respawn_sequence.is_some() {
+                        return Err(format!("C20d unexpected position at {sequence}: {position:?}").into());
+                    }
+                }
                 match event {
-                    SessionEvent::ActorVitals(delta) => damaged |= delta.value.health < delta.value.max_health,
+                    SessionEvent::ActorVitals(delta) => {
+                        let vitals = delta.value;
+                        if vitals.max_health != max_health {
+                            return Err(format!("C20d max health changed: {delta:?}").into());
+                        }
+                        if vitals.health < max_health {
+                            if restored_sequence.is_some() {
+                                return Err(format!("C20d damage after restoration: {delta:?}").into());
+                            }
+                            damaged = true;
+                        } else if damaged {
+                            if restored_sequence.replace(delta.server_sequence).is_some() {
+                                return Err(format!("C20d duplicate restored vitals: {delta:?}").into());
+                            }
+                        }
+                    }
                     SessionEvent::AnalyserAttributedFacts(delta) => {
                         for fact in delta.value {
-                            if let AnalyserFact::DamageInput { source, .. } = fact.fact {
+                            if !matches!(fact.fact, AnalyserFact::DamageInput { .. }) {
+                                return Err(format!("C20d unexpected analyser fact at {}: {fact:?}", delta.server_sequence).into());
+                            }
+                            if let AnalyserFact::DamageInput { source, value, .. } = fact.fact {
                                 match (fact.attacker, source) {
-                                    (Some(attacker), _) if attacker == target => hit_by_target = true,
+                                    (Some(attacker), AnalyserDamageSource::Creature(_)) if attacker == target => {
+                                        last_hit = Some((attacker, value.get(), delta.server_sequence));
+                                    }
                                     // Periodic creature conditions only expose the source kind.
                                     // Neither this fact nor its damage can prove attacker identity.
-                                    (None, AnalyserDamageSource::Creature(None)) => {}
+                                    (None, AnalyserDamageSource::Creature(None)) => last_hit = None,
                                     _ => return Err(format!("C20d unexpected damage attacker={:?} source={source:?}", fact.attacker).into()),
                                 }
                             }
@@ -86,7 +159,9 @@ async fn journey(
                     _ => {}
                 }
             }
-            if damaged && hit_by_target
+            if last_hit.is_some()
+                && respawn_sequence.is_some()
+                && restored_sequence.is_some()
                 && client.world_spatial().actor_position == temple
                 && client.actor_vitals().is_some_and(|vitals| {
                     vitals.health == max_health && vitals.max_health == max_health
@@ -110,78 +185,422 @@ async fn journey(
         if killer.as_deref() != Some(POISON_SPIDER) {
             return Err(format!("C20d death receipt killer differs from Poison Spider: {killer:?}").into());
         }
+        let (_, damage, hit_sequence) = last_hit.ok_or("C20d terminal attributed hit absent")?;
+        assert_terminal_hit(client.join_snapshot().game_session_id, occurrence, target, damage, hit_sequence, cleared.command_id)?;
         evidence(&format!("C20D_DEATH_RECEIPT id={occurrence} killer={POISON_SPIDER} attributed_attacker={target:?}"));
+        if client.inventory() != Some(&initial_inventory) {
+            return Err("C20d death changed the dedicated character's inventory".into());
+        }
+        let restore_sequence = restored_sequence.ok_or("C20d full-HP publication absent")?;
+        evidence(&format!("C20D_RESPAWN_PUBLICATION spatial_seq={respawn_sequence:?} vitals_seq={restore_sequence}"));
         let vitals = *client.actor_vitals().ok_or("C20d respawn vitals absent")?;
         evidence(&format!(
             "C20D_TEMPLE_RESPAWN encounter={encounter:?} temple={temple:?} health={} max_health={}",
             vitals.health, vitals.max_health
         ));
-        Ok((temple, encounter, vitals, client.last_server_sequence()))
+        Ok((temple, encounter, vitals, initial_inventory, target, damage, hit_sequence, restore_sequence, client.last_server_sequence()))
     }
     .await;
-    let capture = qualification_replay::finish_capture();
+    let capture = qualification_replay::finish_capture()
+        .ok_or("C20d inbound capture missing or exceeded its bound")?;
+    let commands = qualification_replay::finish_commands();
     let prior = client.join_snapshot().game_session_id;
-    let released = logout(&mut client).await;
-    let (temple, encounter, vitals, sequence) =
-        result.and_then(|proof| released.map(|()| proof))?;
-    drop(client);
-    let mut fresh = connect_character(&scoped, 0xc2, 0).await?;
-    if fresh.join_snapshot().game_session_id == prior
-        || fresh.world_spatial().actor_position != temple
-        || !fresh.actor_vitals().is_some_and(|saved| {
-            saved.health == vitals.max_health && saved.max_health == vitals.max_health
-        })
+    let (
+        temple,
+        encounter,
+        vitals,
+        inventory,
+        target,
+        damage,
+        hit_sequence,
+        restore_sequence,
+        sequence,
+    ) = result?;
+    let (capacity, carried) = committed_capacity(prior)?;
+    harness_support::capacity_baseline(
+        &capture,
+        client.selected_capabilities(),
+        capacity,
+        carried,
+        admission_sequence,
+    )
+    .await?;
+    let expiry = tokio::time::Instant::now() + Duration::from_secs(90);
+    verdict::Harness::global().bounded_wait(expiry, "C20d combat lock expiry");
+    while client
+        .session_mut()
+        .combat_state()
+        .ok_or("C20d combat state absent")?
+        .in_fight
     {
-        return Err("C20d fresh admission did not preserve the temple and restored health".into());
+        check_tail(&mut client, &inventory, capacity)?;
+        if tokio::time::Instant::now() >= expiry {
+            return Err("C20d combat lock never published expiry".into());
+        }
+        client.service_liveness(Duration::from_millis(100)).await?;
     }
-    evidence(&format!(
-        "C20D_TEMPLE_RELOG temple={temple:?} health={} max_health={}",
-        vitals.health, vitals.max_health
-    ));
-    logout(&mut fresh).await?;
-    let capture = capture.ok_or("C20d inbound capture missing or exceeded its bound")?;
-    let external = std::env::var_os("E2E_ALL_CAPTURE_DIR");
+    harness_support::asserted_logout(&mut client, scoped.url).await?;
+    check_tail(&mut client, &inventory, capacity)?;
+    assert_saved(&mut db, &scoped, temple, &vitals).await?;
+    drop(client);
+    qualification_replay::capture_inbound(async {
+        let mut fresh = connect_character(&scoped, 0xc2, 0).await?;
+        let fresh_admission = fresh.last_server_sequence();
+        if fresh.join_snapshot().game_session_id == prior
+            || fresh.world_spatial().actor_position != temple
+            || fresh.actor_vitals() != Some(&vitals)
+            || fresh.inventory().map(relog_items) != Some(relog_items(&inventory))
+        {
+            return Err(
+                "C20d fresh admission did not preserve the temple and restored health".into(),
+            );
+        }
+        assert_saved(&mut db, &scoped, temple, &vitals).await?;
+        if death_receipts(&mut db, &scoped).await?.len() != 1 {
+            return Err("C20d death receipt cardinality changed after relog".into());
+        }
+        evidence(&format!(
+            "C20D_TEMPLE_RELOG temple={temple:?} health={} max_health={}",
+            vitals.health, vitals.max_health
+        ));
+        if durable_custody(&mut db, &scoped).await? != initial_items {
+            return Err("C20d relog changed durable item custody".into());
+        }
+        let fresh_inventory = fresh
+            .inventory()
+            .cloned()
+            .ok_or("C20d fresh inventory absent")?;
+        check_tail(&mut fresh, &fresh_inventory, capacity)?;
+        harness_support::asserted_logout(&mut fresh, scoped.url).await?;
+        check_tail(&mut fresh, &fresh_inventory, capacity)?;
+        let (fresh_capacity, fresh_carried) =
+            committed_capacity(fresh.join_snapshot().game_session_id)?;
+        if (fresh_capacity, fresh_carried) != (capacity, carried) {
+            return Err("C20d committed capacity changed across relog".into());
+        }
+        let fresh_wire =
+            qualification_replay::finish_capture().ok_or("C20d fresh admission capture absent")?;
+        harness_support::capacity_baseline(
+            &fresh_wire,
+            fresh.selected_capabilities(),
+            fresh_capacity,
+            fresh_carried,
+            fresh_admission,
+        )
+        .await
+    })
+    .await?;
+    let commands = commands
+        .filter(|bytes| !bytes.is_empty())
+        .ok_or("C20d captured client commands absent")?;
+    let commands_path = capture_dir.join("commands.wire");
     let file_name = format!("c20d-{}.wire", uuid_text(prior.as_bytes()));
-    let path = external
-        .as_ref()
-        .map_or_else(std::env::temp_dir, std::path::PathBuf::from)
-        .join(file_name);
+    let path = capture_dir.join(file_name);
     use std::os::unix::fs::OpenOptionsExt;
-    let mut file = std::fs::OpenOptions::new()
+    let files = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .mode(0o600)
-        .open(&path)?;
+        .clone();
     use std::io::Write;
-    file.write_all(&capture)?;
-    drop(file);
-    let replay = std::fs::read(&path);
-    if external.is_none() {
-        std::fs::remove_file(&path)?;
+    files.open(&path)?.write_all(&capture)?;
+    files.open(&commands_path)?.write_all(&commands)?;
+    let marker = ReplayMarker {
+        character: scoped.characters[0],
+        session: *prior.as_bytes(),
+        sequence,
+        temple: (temple.x, temple.y, temple.floor),
+        encounter: (encounter.x, encounter.y, encounter.floor),
+        max_health: vitals.max_health,
+        attacker: (target.identity, target.generation),
+        damage,
+        hit_sequence,
+        restore_sequence,
+        digest: Sha256::digest(&capture).into(),
+        commands_digest: Sha256::digest(&commands).into(),
+    };
+    let metadata = serde_json::to_string(&marker)?;
+    let (_, test) = concat!(module_path!(), "::replays_live_c20d_temple_respawn")
+        .split_once("::")
+        .ok_or("C20d replay test path lacks a crate prefix")?;
+    let output = tokio::task::spawn_blocking(move || {
+        std::process::Command::new(std::env::current_exe()?)
+            .args([test, "--exact", "--ignored", "--show-output"])
+            .env("C20D_REPLAY_WIRE", &path)
+            .env("C20D_REPLAY_COMMANDS", &commands_path)
+            .env("C20D_REPLAY_MARKER", metadata)
+            .output()
+    })
+    .await??;
+    let mut log = output.stdout;
+    log.extend_from_slice(&output.stderr);
+    let replay_log = capture_dir.join("replay.log");
+    std::fs::write(&replay_log, &log)?;
+    let summary = "test result: ok. 1 passed; 0 failed; 0 ignored;";
+    let text = String::from_utf8_lossy(&log);
+    if !output.status.success()
+        || text
+            .lines()
+            .filter(|line| line.starts_with(summary))
+            .count()
+            != 1
+        || !text
+            .lines()
+            .any(|line| line == format!("test {test} ... ok"))
+    {
+        return Err(format!("C20d named replay failed: {text}").into());
     }
-    qualification_replay::replay_respawn(
-        replay?,
+    evidence(&format!(
+        "C20D_ORIGINAL_REPLAY status=PASS test={test} tests_passed=1 session={} sequence={sequence} capture={} log={}",
+        uuid_text(prior.as_bytes()),
+        capture_dir.display(),
+        replay_log.display()
+    ));
+    Ok(())
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct ReplayMarker {
+    character: [u8; 16],
+    session: [u8; 16],
+    sequence: u64,
+    temple: (i32, i32, i16),
+    encounter: (i32, i32, i16),
+    max_health: u32,
+    attacker: ([u8; 16], u64),
+    damage: u32,
+    hit_sequence: u64,
+    restore_sequence: u64,
+    digest: [u8; 32],
+    commands_digest: [u8; 32],
+}
+
+#[tokio::test]
+#[ignore = "Requires the original C20d capture from the current node-boot invocation"]
+async fn replays_live_c20d_temple_respawn() -> TestResult {
+    let marker: ReplayMarker = serde_json::from_str(&std::env::var("C20D_REPLAY_MARKER")?)?;
+    let capture =
+        std::fs::read(std::env::var_os("C20D_REPLAY_WIRE").ok_or("C20d replay wire absent")?)?;
+    let digest: [u8; 32] = Sha256::digest(&capture).into();
+    if digest != marker.digest {
+        return Err("C20d captured frames changed after recording".into());
+    }
+    let position = |(x, y, floor)| ActorPosition { x, y, floor };
+    let commands = std::fs::read(
+        std::env::var_os("C20D_REPLAY_COMMANDS").ok_or("C20d replay commands absent")?,
+    )?;
+    let commands_digest: [u8; 32] = Sha256::digest(&commands).into();
+    if commands_digest != marker.commands_digest {
+        return Err("C20d client commands changed after recording".into());
+    }
+    let rendered = harness_support::replay_production_path(
+        &capture,
+        &commands,
         Admission {
             appearance_items: None,
             schema_revision: 1,
-            character_id: crate::foundation::CharacterId::decode(&scoped.characters[0])?,
-            // The local replay stream discards outbound bytes.
+            character_id: crate::foundation::CharacterId::decode(&marker.character)?,
             admission_material: b"c20d-offline-replay",
             client_build_id: "oteryn-dev-client/world-qualification",
             supported_capabilities: oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES,
             deadline: Duration::from_secs(20),
         },
-        prior,
-        sequence,
-        temple,
-        vitals.max_health,
-        Some(encounter),
+        async |session| {
+            replay_controls(session, &commands).await?;
+            qualification_replay::verify_respawn(
+                session,
+                crate::foundation::GameSessionId::decode(&marker.session)?,
+                marker.sequence,
+                position(marker.temple),
+                marker.max_health,
+                Some(position(marker.encounter)),
+                Some(qualification_replay::TerminalHit {
+                    attacker: oteryn_dev_client::EntityRef {
+                        identity: marker.attacker.0,
+                        generation: marker.attacker.1,
+                    },
+                    damage: marker.damage,
+                    server_sequence: marker.hit_sequence,
+                    restore_sequence: marker.restore_sequence,
+                }),
+            )
+            .await
+            .map_err(|error| error.to_string())?;
+            Ok(oteryn_dev_client::client_ui::spell_action_bar::vitals_text(
+                session.actor_vitals(),
+            ))
+        },
     )
-    .await
-    .map_err(|error| error.to_string())?;
+    .await?;
+    let hp = format!(
+        "HP [██████████] {}/{}",
+        marker.max_health, marker.max_health
+    );
+    if !rendered.starts_with(&hp) {
+        return Err(format!("C20d native HUD did not render restored health: {rendered:?}").into());
+    }
+    evidence(&format!("C20D_NATIVE_HUD {rendered}"));
+    Ok(())
+}
+
+async fn replay_controls(
+    session: &mut harness_support::ReplaySession<'_, '_>,
+    mut commands: &[u8],
+) -> TestResult {
+    use oteryn_protocol_oteryn::attack::{
+        AttackIntentDisposition, COMMAND_TYPE_ATTACK_TARGET_INTENT, decode_attack_target_intent,
+    };
+    use oteryn_protocol_oteryn::world_spatial::{
+        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, decode_step_intent,
+    };
+    let mut cleared = false;
+    while !commands.is_empty() {
+        let bytes = oteryn_dev_client::native_session::read_frame(&mut commands).await?;
+        let envelope = oteryn_protocol_oteryn::decode_wire_envelope(&bytes)?;
+        let command = envelope.client_command(envelope.connection_generation())?;
+        if cleared || command.command_id != session.next_command_id() {
+            return Err(format!("C20d unexpected replay command {command:?}").into());
+        }
+        match command.command_type {
+            COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => {
+                let direction = decode_step_intent(command.payload)
+                    .map_err(|error| format!("C20d captured step intent: {error:?}"))?;
+                let result = session.step(direction).await?;
+                if result.status != CommandStatus::Accepted
+                    || result.disposition != StepDisposition::Moved
+                {
+                    return Err(format!("C20d replay step refused: {result:?}").into());
+                }
+                session.take_events();
+            }
+            COMMAND_TYPE_ATTACK_TARGET_INTENT
+                if decode_attack_target_intent(command.payload)
+                    .map_err(|error| format!("C20d captured attack intent: {error:?}"))?
+                    .is_none() =>
+            {
+                let result = session.attack_target(None).await?;
+                if result.status != CommandStatus::Accepted
+                    || result.disposition != AttackIntentDisposition::Ok
+                {
+                    return Err(format!("C20d replay attack clear refused: {result:?}").into());
+                }
+                cleared = true;
+            }
+            _ => return Err(format!("C20d unsupported captured control {command:?}").into()),
+        }
+    }
+    if !cleared || !session.take_duplicate_outcomes().is_empty() {
+        return Err("C20d replay missing original combat control or saw duplicate results".into());
+    }
+    Ok(())
+}
+
+fn assert_terminal_hit(
+    session: crate::foundation::GameSessionId,
+    occurrence: &str,
+    target: oteryn_dev_client::EntityRef,
+    damage: u32,
+    server_sequence: u64,
+    command_id: u64,
+) -> TestResult {
+    use harness_support::{DamageKey, DamageValue, ServerDamageEvidence, server_damage_oracle};
+    use std::io::BufRead;
+    let path =
+        std::env::var_os("NODE_BOOT_CAST_EVIDENCE_LOG").ok_or("C20d server hit log absent")?;
+    let session_text = uuid_text(session.as_bytes());
+    let mut records = Vec::new();
+    for line in std::io::BufReader::new(std::fs::File::open(path)?).lines() {
+        let line = line?;
+        let Some(fields) = line.strip_prefix("QUALIFICATION_LETHAL_HIT ") else {
+            continue;
+        };
+        let fields: BTreeMap<_, _> = fields
+            .split_whitespace()
+            .filter_map(|part| part.split_once('='))
+            .collect();
+        if fields.get("session") != Some(&session_text.as_str())
+            || fields.get("occurrence") != Some(&occurrence)
+        {
+            continue;
+        }
+        let field = |name: &str| {
+            fields
+                .get(name)
+                .copied()
+                .ok_or("malformed C20d lethal hit record")
+        };
+        records.push(ServerDamageEvidence {
+            key: DamageKey {
+                target: oteryn_dev_client::EntityRef {
+                    identity: crate::node::operator_files::hex_bytes::<16>(
+                        &field("attacker")?.replace('-', ""),
+                    )
+                    .map_err(|_| "invalid C20d attacker identity")?,
+                    generation: field("generation")?.parse()?,
+                },
+                command_id,
+                server_sequence,
+            },
+            value: DamageValue::Hp {
+                before: field("hp_before")?.parse()?,
+                after: field("hp_after")?.parse()?,
+            },
+        });
+        evidence(&line);
+    }
+    if records.len() != 1 {
+        return Err(format!(
+            "C20d expected one terminal server hit for {occurrence}, got {}",
+            records.len()
+        )
+        .into());
+    }
+    server_damage_oracle(
+        DamageKey {
+            target,
+            command_id,
+            server_sequence,
+        },
+        DamageValue::Hp {
+            before: u64::from(damage),
+            after: 0,
+        },
+        &records,
+    )
+}
+
+async fn assert_saved(
+    db: &mut sqlx::PgConnection,
+    clients: &SeamClients<'_>,
+    temple: ActorPosition,
+    vitals: &oteryn_protocol_oteryn::actor_spell::ActorVitals,
+) -> TestResult {
+    let saved: (i32, i32, i16, Option<i32>, Option<i32>, i32) = sqlx::query_as(
+        "SELECT p.tile_x, p.tile_y, p.tile_floor, p.health, p.mana, h.town_id
+         FROM game_character_last_positions p JOIN game_character_home_towns h USING (character_id)
+         WHERE p.character_id=encode($1,'hex')::uuid AND p.world_id=encode($2,'hex')::uuid",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(clients.world.as_slice())
+    .fetch_one(db)
+    .await?;
+    let pools = (
+        Some(i32::try_from(vitals.health)?),
+        Some(i32::try_from(vitals.mana)?),
+    );
+    // A null pair is the durable encoding of full health and full mana.
+    if (saved.0, saved.1, saved.2) != (temple.x, temple.y, temple.floor)
+        || u32::try_from(saved.5)? != THAIS
+        || ((saved.3, saved.4) != pools
+            && !((saved.3, saved.4) == (None, None)
+                && vitals.health == vitals.max_health
+                && vitals.mana == vitals.max_mana))
+    {
+        return Err(format!("C20d saved position, hometown or pools differ: {saved:?}").into());
+    }
     evidence(&format!(
-        "C20D_ORIGINAL_REPLAY session={} sequence={sequence}",
-        uuid_text(prior.as_bytes())
+        "C20D_DURABLE temple={temple:?} pools={pools:?} town={}",
+        saved.5
     ));
     Ok(())
 }
@@ -214,43 +633,82 @@ fn position_bytes(position: ActorPosition) -> Vec<u8> {
     .concat()
 }
 
-async fn prepare_hometown(
-    clients: &SeamClients<'_>,
-    world: &BundleWorld,
-) -> TestResult<ActorPosition> {
-    // A chosen hometown is the input to death routing. Materialize it for the
-    // dedicated fresh fixture before admission; leave death and position to Game.
-    const THAIS: u32 = 8;
+fn temple_reference(world: &BundleWorld) -> TestResult<ActorPosition> {
     let towns = &world.base().subareas;
     if towns.default_town.is_none() || towns.default_town == Some(THAIS) {
         return Err("C20d fixture requires Thais to differ from the World default".into());
     }
+    let default = towns
+        .default_town
+        .and_then(|id| towns.town(id))
+        .and_then(|town| town.temple)
+        .ok_or("C20d default temple absent")?;
     let home = towns
         .town(THAIS)
         .and_then(|town| town.temple)
         .ok_or("C20d Thais temple absent")?;
+    if home == default {
+        return Err("C20d chosen and default town share the same temple cell".into());
+    }
     let temple = ActorPosition {
         x: i32::from(home.x),
         y: i32::from(home.y),
         floor: -i16::from(home.floor),
     };
-    let mut db = sqlx::PgConnection::connect(clients.url).await?;
-    let town: i32 = sqlx::query_scalar(
-        "INSERT INTO game_character_home_towns (character_id, town_id)
-         VALUES (encode($1,'hex')::uuid, $2) RETURNING town_id",
+    if temple != THAIS_TEMPLE {
+        return Err(
+            format!("C20d World does not match the Thais temple reference: {temple:?}").into(),
+        );
+    }
+    Ok(THAIS_TEMPLE)
+}
+
+async fn select_hometown(
+    client: &mut oteryn_dev_client::DevClientSession,
+    db: &mut sqlx::PgConnection,
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    temple: ActorPosition,
+) -> TestResult {
+    let read_hometown = async |db: &mut sqlx::PgConnection| {
+        // This is the durable result of the live citizenship step.
+        sqlx::query_scalar::<_, i32>(
+            "SELECT town_id FROM game_character_home_towns WHERE character_id=encode($1,'hex')::uuid",
+        )
+        .bind(clients.characters[0].as_slice())
+        .fetch_optional(db)
+        .await
+    };
+    let before = read_hometown(db).await?;
+    if before == Some(i32::try_from(THAIS)?) {
+        return Err("C20d character already held Thais citizenship".into());
+    }
+    let portal_direction = |at: TilePos| {
+        CARDINAL.into_iter().find(|&direction| {
+            at.floor == THAIS_PORTAL.floor
+                && destination(world, at, direction) == Some(THAIS_PORTAL)
+        })
+    };
+    let from = tile(client.world_spatial().actor_position)?;
+    let path = route_avoiding(
+        world,
+        from,
+        |at| portal_direction(at).is_some(),
+        |at| at != THAIS_PORTAL,
     )
-    .bind(clients.characters[0].as_slice())
-    .bind(i32::try_from(THAIS)?)
-    .fetch_one(&mut db)
-    .await?;
-    if u32::try_from(town)? != THAIS {
-        return Err("C20d fixture hometown differs from Thais".into());
+    .ok_or("C20d Thais citizenship portal has no exact approach")?;
+    follow_route(client, world, path).await?;
+    let origin = tile(client.world_spatial().actor_position)?;
+    let direction = portal_direction(origin).ok_or("C20d citizenship portal direction absent")?;
+    harness_support::route_step(client, direction, tile(temple)?).await?;
+    let town = read_hometown(db).await?;
+    if town != Some(i32::try_from(THAIS)?) {
+        return Err(format!("C20d live citizenship did not commit Thais: {town:?}").into());
     }
     evidence(&format!(
-        "C20D_CHOSEN_HOME town={town} default={:?} temple={temple:?}",
-        towns.default_town
+        "C20D_CHOSEN_HOME prior={before:?} town={town:?} portal={THAIS_PORTAL:?} temple={temple:?}"
     ));
-    Ok(temple)
+    Ok(())
 }
 
 async fn approach_spawn(
@@ -262,15 +720,10 @@ async fn approach_spawn(
     let path = route(world, from, |at| {
         at.floor == from.floor
             && encounter_tile(world, at)
-            && [
-                StepDirection::North,
-                StepDirection::East,
-                StepDirection::South,
-                StepDirection::West,
-            ]
-            .into_iter()
-            .filter_map(|direction| destination(world, at, direction))
-            .any(|next| next.floor == at.floor && encounter_tile(world, next))
+            && CARDINAL
+                .into_iter()
+                .filter_map(|direction| destination(world, at, direction))
+                .any(|next| next.floor == at.floor && encounter_tile(world, next))
             && !spawns.sources.iter().any(|source| {
                 source.floor == at.floor
                     && source
@@ -280,13 +733,13 @@ async fn approach_spawn(
             })
     })
     .ok_or("C20d has no isolated encounter site")?;
-    for direction in path {
-        step_exact(client, world, direction).await?;
-        client.take_events();
-    }
+    follow_route(client, world, path).await?;
     let origin = client.world_spatial().actor_position;
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     let target = parse_spawned_entity(&request_spawn(session, POISON_SPIDER.into()).await?)?;
+    evidence(&format!(
+        "FIXTURE_PLACEMENT C20D_SPAWN key={POISON_SPIDER} entity={target:?} origin={origin:?}"
+    ));
     let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
     loop {
         client.service_liveness(Duration::from_millis(100)).await?;
@@ -324,6 +777,28 @@ async fn approach_spawn(
     }
 }
 
+async fn follow_route(
+    client: &mut oteryn_dev_client::DevClientSession,
+    world: &BundleWorld,
+    path: Vec<StepDirection>,
+) -> TestResult {
+    for direction in path {
+        let from = tile(client.world_spatial().actor_position)?;
+        let expected = destination(world, from, direction).ok_or("C20d invalid planned step")?;
+        harness_support::route_step(client, direction, expected).await?;
+        for event in client.take_events() {
+            reject_collateral(&event)?;
+            if matches!(event, SessionEvent::AnalyserAttributedFacts(_)) {
+                return Err(format!(
+                    "C20d received damage before the isolated encounter: {event:?}"
+                )
+                .into());
+            }
+        }
+    }
+    Ok(())
+}
+
 fn encounter_tile(world: &BundleWorld, at: TilePos) -> bool {
     world.enterable(at)
         && world
@@ -332,97 +807,121 @@ fn encounter_tile(world: &BundleWorld, at: TilePos) -> bool {
             .is_some_and(|cell| cell.walkable() && !cell.protection_zone())
 }
 
-async fn step_exact(
-    client: &mut oteryn_dev_client::DevClientSession,
-    world: &BundleWorld,
-    direction: StepDirection,
-) -> TestResult {
-    let before = client.world_spatial().actor_position;
-    let expected =
-        destination(world, tile(before)?, direction).ok_or("C20d invalid planned step")?;
-    step_exact_to(client, direction, expected).await
+fn relog_items(inventory: &oteryn_dev_client::CharacterInventory) -> Vec<(u32, u32, u32, u32)> {
+    let item = |slot, item: &oteryn_dev_client::ItemEntry| {
+        (
+            slot,
+            item.item_definition_ref.get(),
+            item.count.get(),
+            item.sub_type,
+        )
+    };
+    inventory
+        .main_backpack
+        .iter()
+        .map(|entry| item(0, entry))
+        .chain(inventory.entries.iter().map(|entry| item(1, entry)))
+        .chain(
+            inventory
+                .equipment
+                .iter()
+                .map(|entry| item(2 + entry.slot as u32, &entry.item)),
+        )
+        .collect()
 }
 
-async fn step_exact_to(
-    client: &mut oteryn_dev_client::DevClientSession,
-    direction: StepDirection,
-    expected: TilePos,
-) -> TestResult {
-    let before = client.world_spatial().actor_position;
-    let outcome = client.step(direction).await?;
-    let outcome = if outcome.disposition == StepDisposition::Blocked {
-        if client.world_spatial().actor_position != before {
-            return Err("C20d blocked step changed position".into());
-        }
-        let occupant = client
-            .world_entities()
-            .and_then(|entities| {
-                entities.iter().find(|entity| {
-                    entity.entity.identity != *entities.own_identity()
-                        && tile(entity.position).ok() == Some(expected)
-                })
-            })
-            .ok_or_else(|| {
-                format!(
-                    "BLOCKER-SERVER C20d blocked tile without an occupant: {expected:?} {outcome:?}"
-                )
-            })?;
-        if occupant.kind != oteryn_dev_client::EntityKind::Creature {
-            return Err(format!(
-                "C20d planned step blocked by {:?} at {expected:?}",
-                occupant.entity
-            )
-            .into());
-        }
-        let blocker = occupant.entity;
-        evidence(&format!(
-            "C20D_BLOCKED entity={blocker:?} tile={expected:?} sequence={}",
-            outcome.result_server_sequence
-        ));
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-        loop {
-            client.service_liveness(Duration::from_millis(100)).await?;
-            let current = client
-                .world_entities()
-                .and_then(|entities| entities.get(&blocker))
-                .ok_or("C20d lost sight of the exact blocking creature")?;
-            if tile(current.position)? != expected {
-                break;
-            }
-            if tokio::time::Instant::now() >= deadline {
-                return Err(format!("C20d creature {blocker:?} did not clear {expected:?}").into());
-            }
-        }
-        client.step(direction).await?
-    } else {
-        outcome
-    };
-    if outcome.disposition != StepDisposition::Moved
-        || outcome
-            .world_spatial_delta
-            .as_ref()
-            .map(|delta| tile(delta.value.actor_position))
-            .transpose()?
-            != Some(expected)
-        || tile(client.world_spatial().actor_position)? != expected
-    {
-        return Err(
-            format!("C20d step from {before:?} to {expected:?} failed: {outcome:?}").into(),
-        );
+async fn durable_custody(
+    db: &mut sqlx::PgConnection,
+    clients: &SeamClients<'_>,
+) -> TestResult<Vec<(String, String, i64, String)>> {
+    let rows = sqlx::query_as(
+        "WITH RECURSIVE carried(id, location) AS (
+             (SELECT item_instance_id, 'backpack'::text FROM game_item_container_slots
+              WHERE character_id=encode($1,'hex')::uuid
+              UNION ALL SELECT item_instance_id, 'entry:' || parent_item_instance_id::text || ':' || placement_ordinal
+              FROM game_item_container_entries WHERE character_id=encode($1,'hex')::uuid
+              UNION ALL SELECT item_instance_id, 'equipment:' || slot
+              FROM game_character_equipment_slots WHERE character_id=encode($1,'hex')::uuid)
+             UNION ALL SELECT n.item_instance_id, 'nested:' || n.parent_item_instance_id::text || ':' || n.placement_ordinal
+             FROM game_item_nested_entries n JOIN carried p ON n.parent_item_instance_id=p.id
+         )
+         SELECT i.item_instance_id::text, i.definition_production_key, i.quantity, c.location
+         FROM carried c JOIN game_item_instances i ON i.item_instance_id=c.id
+         ORDER BY i.item_instance_id LIMIT 501",
+    )
+    .bind(clients.characters[0].as_slice())
+    .fetch_all(db)
+    .await?;
+    if rows.len() > 500 {
+        return Err("C20d carried item limit exceeded".into());
     }
-    verdict::Harness::global().progress("walk");
-    if outcome.step_wait_ms != 0 {
-        client
-            .service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms)))
-            .await?;
+    Ok(rows)
+}
+
+fn committed_capacity(
+    session: crate::foundation::GameSessionId,
+) -> TestResult<(InventoryCapacity, u64)> {
+    use std::io::BufRead;
+    let path =
+        std::env::var_os("NODE_BOOT_CAST_EVIDENCE_LOG").ok_or("C20d capacity read log absent")?;
+    let prefix = format!(
+        "QUALIFICATION_COMMITTED_CAPACITY session={} ",
+        uuid_text(session.as_bytes())
+    );
+    for line in std::io::BufReader::new(std::fs::File::open(path)?).lines() {
+        let line = line?;
+        if let Some(fields) = line.strip_prefix(&prefix) {
+            let (capacity, carried) = fields
+                .strip_prefix("capacity=")
+                .and_then(|fields| fields.split_once(" carried="))
+                .ok_or("malformed C20d committed capacity")?;
+            let carried = carried.parse()?;
+            let capacity = InventoryCapacity::from_carried(capacity.parse()?, carried)
+                .ok_or("committed C20d capacity outside wire range")?;
+            evidence(&line);
+            return Ok((capacity, carried));
+        }
+    }
+    Err(format!("C20d committed capacity absent for {session:?}").into())
+}
+
+fn check_tail(
+    client: &mut oteryn_dev_client::DevClientSession,
+    inventory: &oteryn_protocol_oteryn::item_view::CharacterInventory,
+    capacity: InventoryCapacity,
+) -> TestResult {
+    if client.inventory() != Some(inventory) {
+        return Err("C20d logout changed inventory".into());
+    }
+    for event in client.take_events() {
+        if let SessionEvent::InventoryCapacity(delta) = &event
+            && delta.value != capacity
+        {
+            return Err(format!("C20d unexplained late capacity change: {delta:?}").into());
+        }
+        reject_collateral(&event)?;
+        if matches!(
+            event,
+            SessionEvent::ActorVitals(_) | SessionEvent::AnalyserAttributedFacts(_)
+        ) {
+            return Err(format!("C20d unexpected late event through logout: {event:?}").into());
+        }
     }
     Ok(())
 }
 
-async fn logout(client: &mut oteryn_dev_client::DevClientSession) -> TestResult {
-    let reply = client.session_mut().logout().await?;
-    if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("C20d capture logout refused: {reply:?}").into());
+fn reject_collateral(event: &SessionEvent) -> TestResult {
+    if matches!(
+        event,
+        SessionEvent::Inventory(_)
+            | SessionEvent::OpenContainer(_)
+            | SessionEvent::ContainerViews(_)
+            | SessionEvent::AchievementEarned(_)
+            | SessionEvent::NpcConversation(_)
+            | SessionEvent::NpcTradeWindow(_)
+            | SessionEvent::QuestLog(_)
+    ) {
+        return Err(format!("C20d unexpected collateral event: {event:?}").into());
     }
     Ok(())
 }

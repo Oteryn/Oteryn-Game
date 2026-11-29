@@ -391,6 +391,21 @@ where
             ),
         },
     };
+    if matches!(end, ConnectionEnd::AdmittedThenLoggedOut(_)) {
+        // The terminal command result is already flushed. Send TLS close_notify
+        // before retiring listener state so the peer can distinguish clean logout.
+        let closed = tokio::time::timeout(
+            Duration::from_secs(2),
+            tokio::io::AsyncWriteExt::shutdown(&mut stream),
+        )
+        .await;
+        if !matches!(closed, Ok(Ok(()))) {
+            operator_event_with_trace(
+                "event=serve_disconnect source=listener.logout_tls_close command_id=0 elapsed_ms=0 error=shutdown_failed",
+                trace,
+            );
+        }
+    }
     report_transport_close(&end, served, admit_started.elapsed(), trace);
     if let ConnectionEnd::AdmittedThenClosed(session, _)
     | ConnectionEnd::AdmittedThenDisconnected(session)

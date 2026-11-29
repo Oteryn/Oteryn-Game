@@ -60,6 +60,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await
             .ok()??;
+        #[cfg(feature = "qualification-cast-evidence")]
+        eprintln!(
+            "QUALIFICATION_COMMITTED_CAPACITY session={} capacity={capacity} carried={carried}",
+            super::format_connection_trace(*admitted.game_session_id.as_bytes()),
+        );
         InventoryCapacity::from_carried(capacity, carried)
     }
 }

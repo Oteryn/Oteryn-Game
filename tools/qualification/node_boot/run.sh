@@ -1579,6 +1579,12 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
       "NODE_BOOT_PVP_CHANNEL_ID=$PVP_CHANNEL_ID" "NODE_BOOT_PVP_ACCOUNT_ID=${PVP_ACCOUNT_IDS[0]}"
       "NODE_BOOT_PVP_SECOND_ACCOUNT_ID=${PVP_ACCOUNT_IDS[1]}")
   fi
+  if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
+    local replay_parent="${E2E_ALL_CAPTURE_DIR:-$WORK}"
+    local c20d_capture_dir
+    c20d_capture_dir="$(mktemp -d "$replay_parent/c20d.XXXXXX")" || return 1
+    test_env+=("C20D_CAPTURE_DIR=$c20d_capture_dir" "NODE_BOOT_ASSERTED_LOGOUT_LOG=$node_log")
+  fi
   # Row selection, fail-fast and the no-progress watchdog belong to the seam harness.
   local knob
   for knob in NODE_BOOT_E2E_ONLY NODE_BOOT_NO_FAILFAST NODE_BOOT_NO_PROGRESS_S; do
