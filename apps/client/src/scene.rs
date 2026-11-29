@@ -74,6 +74,9 @@ pub struct Scene {
     cache: appearance_cache::PresentationCache,
     own_identity: Option<[u8; 16]>,
     own_draws: Option<Vec<Draw>>,
+    own_item_appearance: Option<(u32, std::num::NonZeroU16)>,
+    #[cfg(test)]
+    own_item_rendered: Option<u32>,
     actor_draws: Vec<ActorDraw>,
     object_draws: Vec<(oteryn_session::ActorPosition, u32, Vec<Draw>)>,
     pub(crate) floor_visuals: Vec<(i16, Vec<oteryn_renderer::QuadInstance>, u8)>,
@@ -162,6 +165,9 @@ impl Scene {
             cache: appearance_cache::PresentationCache::default(),
             own_identity: None,
             own_draws: None,
+            own_item_appearance: None,
+            #[cfg(test)]
+            own_item_rendered: None,
             actor_draws: Vec::new(),
             object_draws: Vec::new(),
             actor_clocks: actor_motion::ActorClocks::default(),

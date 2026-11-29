@@ -544,44 +544,13 @@ pub(in crate::qualification) fn server_damage_oracle(
     Ok(())
 }
 
-#[allow(dead_code)]
-pub(in crate::qualification) type ReplaySession<'a, 'wire> =
-    oteryn_dev_client::native_session::Session<
-        tokio::io::Join<&'a mut &'wire [u8], &'a mut Vec<u8>>,
-    >;
+#[cfg(test)]
+#[path = "harness_support/production_replay.rs"]
+mod production_replay;
+#[cfg(test)]
+use production_replay::replay_production_path;
+#[cfg(test)]
+use oteryn_dev_client::native_session as replay_session_api;
 
-/// Admit over the captured wire bytes using the production decoder and Session. The row
-/// supplies the shipped UI driver and its rendered result. Use original capture admission
-/// parameters and exclude the sensitive ClientBootstrap bytes from `expected_commands`.
-#[allow(dead_code)]
-pub(in crate::qualification) async fn replay_production_path<R>(
-    server_wire: &[u8],
-    expected_commands: &[u8],
-    admission: oteryn_dev_client::native_session::Admission<'_>,
-    drive_ui: impl AsyncFnOnce(&mut ReplaySession<'_, '_>) -> TestResult<R>,
-) -> TestResult<R> {
-    if server_wire.is_empty() || expected_commands.is_empty() {
-        return Err("production replay requires captured server frames and client commands".into());
-    }
-    let mut unread = server_wire;
-    let mut outgoing = Vec::new();
-    let rendered = {
-        let transport = tokio::io::join(&mut unread, &mut outgoing);
-        let mut session =
-            oteryn_dev_client::native_session::Session::admit(transport, admission).await?;
-        drive_ui(&mut session).await?
-    };
-    if !unread.is_empty() {
-        return Err(format!(
-            "production replay left {} unread server bytes",
-            unread.len()
-        )
-        .into());
-    }
-    let mut sent = outgoing.as_slice();
-    read_frame(&mut sent).await?; // Session's ClientBootstrap.
-    if sent != expected_commands {
-        return Err("production replay client commands differ from the capture".into());
-    }
-    Ok(rendered)
-}
+#[cfg(test)]
+use oteryn_protocol_oteryn as replay_wire;

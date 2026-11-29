@@ -253,7 +253,7 @@ pub async fn connect_session_recording(
     .await
     .map_err(|error| contextualize_transport(error, started))?;
     let session = Session::admit(
-        ObservedStream { stream, capture },
+        ObservedStream { stream, capture: capture.clone() },
         Admission {
             appearance_items: None,
             schema_revision: request.schema_revision,
@@ -269,6 +269,10 @@ pub async fn connect_session_recording(
         let last_frame = join_last_frame(&error);
         contextualize_session(error, "join_snapshot", started, last_frame)
     })?;
+    if let Some(capture) = capture {
+        *capture.1.lock().map_err(|_| std::io::Error::other("command capture lock poisoned"))? =
+            Some(Vec::new());
+    }
     Ok(DevClientSession { session, started })
 }
 
@@ -298,13 +302,16 @@ pub async fn resume_session(
 pub use oteryn_session::{Recovery, RecoveryState};
 pub use oteryn_session_tcp::TcpConnect as RecoveryTransport;
 
-/// Capture state shared with the qualification driver. Only inbound bytes are retained.
+/// Capture state shared with the qualification driver. Bootstrap writes are excluded.
 #[derive(Clone)]
-pub struct ServerCapture(std::sync::Arc<std::sync::Mutex<Option<Vec<u8>>>>);
+pub struct ServerCapture(
+    std::sync::Arc<std::sync::Mutex<Option<Vec<u8>>>>,
+    std::sync::Arc<std::sync::Mutex<Option<Vec<u8>>>>,
+);
 
 impl Default for ServerCapture {
     fn default() -> Self {
-        Self(std::sync::Arc::new(std::sync::Mutex::new(Some(Vec::new()))))
+        Self(std::sync::Arc::new(std::sync::Mutex::new(Some(Vec::new()))), Default::default())
     }
 }
 
@@ -315,6 +322,13 @@ impl fmt::Debug for ServerCapture {
 }
 
 impl ServerCapture {
+    pub fn finish_commands(&self) -> std::io::Result<Vec<u8>> {
+        self.1.lock()
+            .map_err(|_| std::io::Error::other("command capture lock poisoned"))?
+            .take()
+            .ok_or_else(|| std::io::Error::other("command capture inactive"))
+    }
+
     pub fn finish(&self) -> std::io::Result<Vec<u8>> {
         self.0
             .lock()
@@ -368,7 +382,23 @@ impl tokio::io::AsyncWrite for ObservedStream {
         cx: &mut std::task::Context<'_>,
         bytes: &[u8],
     ) -> std::task::Poll<std::io::Result<usize>> {
-        std::pin::Pin::new(&mut self.get_mut().stream).poll_write(cx, bytes)
+        let stream = self.get_mut();
+        let result = std::pin::Pin::new(&mut stream.stream).poll_write(cx, bytes);
+        if let std::task::Poll::Ready(Ok(written)) = result
+            && let Some(capture) = &stream.capture
+        {
+            let mut capture = capture.1.lock()
+                .map_err(|_| std::io::Error::other("command capture lock poisoned"))?;
+            if let Some(recorded) = capture.as_mut() {
+                if recorded.len().saturating_add(written) > 16 * 1024 * 1024 {
+                    return std::task::Poll::Ready(Err(std::io::Error::other(
+                        "command capture exceeds 16 MiB",
+                    )));
+                }
+                recorded.extend_from_slice(&bytes[..written]);
+            }
+        }
+        result
     }
     fn poll_flush(
         self: std::pin::Pin<&mut Self>,

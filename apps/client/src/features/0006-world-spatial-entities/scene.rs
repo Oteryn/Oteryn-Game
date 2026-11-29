@@ -123,10 +123,36 @@ impl Scene {
             next.cache.reset_atlas();
         }
         next.own_identity = self.own_identity;
+        next.own_item_appearance = self.own_item_appearance;
         next.drome_hazards = std::mem::take(&mut self.drome_hazards);
         next.actor_clocks = self.actor_clocks.clone();
         *self = next;
         Ok(())
+    }
+
+    pub(crate) fn bind_own_item_appearance(
+        &mut self,
+        look: Option<&oteryn_session::Look>,
+        inventory: Option<&oteryn_session::CharacterInventory>,
+    ) -> bool {
+        let previous = self.own_item_appearance.take();
+        if let (Some(oteryn_session::Look::Item { definition_ref }), Some(inventory)) = (look, inventory) {
+            let mut ids = inventory.entries.iter()
+                .filter(|item| item.item_definition_ref.get() == *definition_ref && item.sub_type == 0)
+                .map(|item| item.appearance_id);
+            if let Some(raw) = ids.next()
+                && let Some(id) = std::num::NonZeroU16::new(raw)
+                && ids.all(|other| other == raw)
+            {
+                self.own_item_appearance = Some((*definition_ref, id));
+            }
+        }
+        previous != self.own_item_appearance
+    }
+
+    #[cfg(test)]
+    pub(crate) fn native_own_item_rendered(&self, reference: u32) -> bool {
+        self.own_item_rendered == Some(reference) && self.native_own_rendered()
     }
 
     pub fn set_presentations(
@@ -150,6 +176,10 @@ impl Scene {
         self.actor_draws.clear();
         self.object_draws.clear();
         self.own_draws = None;
+        #[cfg(test)]
+        {
+            self.own_item_rendered = None;
+        }
         self.names.clear();
         self.name_entities.clear();
         if !entries.is_empty() {
@@ -258,6 +288,19 @@ impl Scene {
                 mount,
                 Some(entity.entity),
             );
+            if is_own
+                && let Some(oteryn_session::Look::Item { definition_ref }) = entry.look.as_ref()
+                && let Some((bound, appearance)) = self.own_item_appearance
+                && bound == *definition_ref
+                && let Some(item_draws) = self.cache.world_item(appearance, entity.position, 1)
+                && !item_draws.is_empty()
+            {
+                draws = item_draws;
+                #[cfg(test)]
+                {
+                    self.own_item_rendered = Some(bound);
+                }
+            }
             if !is_own {
                 for draw in &mut draws {
                     draw.offset[0] += offset[0].round() as i32;

@@ -4478,7 +4478,7 @@ const C16D_CLIENT_TARGET: u32 = 3003;
 // Frozen representation of i3003 in the protocol's sorted Item key namespace.
 const C16D_ROPE_REF: u32 = 17_492;
 
-type C16dCapture = [(&'static str, Vec<u8>); 2];
+type C16dCapture = [(&'static str, Vec<u8>); 8];
 
 pub(super) async fn tile_item_client_capture(
     clients: &SeamClients<'_>,
@@ -4555,23 +4555,17 @@ pub(super) async fn tile_item_client_capture(
             return Err(format!("C16d training cast {} lacks exact live item exchange at sequence {receipt}", cast.command_id).into());
         }
     }
+    let drop_wire = oteryn_dev_client::ServerCapture::default();
     strict_tile_rejoin(
         &mut client,
         &scope,
         0xe5,
         &[(blank, blanks), (product, products)],
-        None,
+        Some(&drop_wire),
     )
     .await?;
-    let stats = general_stats_payload(&mut client).await?;
-    level_from_stats(&stats, general_stats::selected(&client))?;
-    let magic_level = u16::from_le_bytes(stats[13..15].try_into()?);
-    if magic_level != 4 {
-        return Err(format!("C16d fresh admission magic_level={magic_level} expected=4").into());
-    }
-    evidence("C16d.client training paid_mana=8000 fresh_magic_level=4");
     let mut row = Row::new(scenario, TILE_ITEM_ACTIONS);
-    let capture = tile_items(&mut row, &mut client, &scope, inventory).await?;
+    let capture = tile_items(&mut row, &mut client, &scope, inventory, drop_wire).await?;
     if !row.0.complete() {
         return Err("C16d required rune action evidence incomplete".into());
     }
@@ -4805,11 +4799,26 @@ fn tile_rune_debit(
     Ok(expected)
 }
 
+async fn c16d_cast(
+    client: &mut DevClientSession,
+    reference: std::num::NonZeroU32,
+    at: ActorPosition,
+) -> TestResult<(u64, u64)> {
+    let remaining = rune_quantity(client, reference)?
+        .checked_sub(1).ok_or("C16d rune unavailable")?;
+    let (reply, sequence) = rune_use(client, reference, None, Some(at)).await?;
+    if reply != oteryn_protocol_oteryn::world_object::UseDisposition::Committed {
+        return Err(format!("C16d rune refused at sequence {sequence}: {reply:?}").into());
+    }
+    Ok((sequence, remaining))
+}
+
 async fn tile_items(
     row: &mut Row,
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
     inventory: [u64; 3],
+    drop_wire: oteryn_dev_client::ServerCapture,
 ) -> TestResult<C16dCapture> {
     use oteryn_protocol_oteryn::world_map::MapDefinition;
     use sqlx::Connection;
@@ -4934,7 +4943,19 @@ async fn tile_items(
         .into());
     }
     let (sequence, placed) = tile_item_frame(client, at, target_ref, true, after).await?;
-    level(client).await?;
+    if rune_quantity(client, target_ref)? != target_count - 1 {
+        inventory_quantity(client, target_ref, target_count - 1).await?;
+    }
+    let drop_commands = drop_wire.finish_commands()?;
+    let drop_frames = drop_wire.finish()?;
+    let stats = general_stats_payload(client).await?;
+    level_from_stats(&stats, general_stats::selected(&client))?;
+    let magic_level = u16::from_le_bytes(stats[13..15].try_into()?);
+    if magic_level != 4 {
+        return Err(format!("C16d fresh admission magic_level={magic_level} expected=4").into());
+    }
+    evidence("C16d.client training paid_mana=8000 fresh_magic_level=4");
+
     if client.inventory() != Some(&dropped_inventory)
         || rune_quantity(client, target_ref)?.checked_add(1) != Some(target_count)
         || placed.len() != underlying.len() + 1
@@ -4971,6 +4992,12 @@ async fn tile_items(
         "chameleon-creature-refusal",
         tile_item_refusal(client, chameleon_ref).await?,
     );
+    let chameleon_wire = oteryn_dev_client::ServerCapture::default();
+    strict_tile_rejoin(client, clients, 0xe6, &[
+        (chameleon_ref, rune_quantity(client, chameleon_ref)?),
+        (disintegrate_ref, rune_quantity(client, disintegrate_ref)?),
+        (target_ref, target_count - 1),
+    ], Some(&chameleon_wire)).await?;
     spell_ready(client, chameleon).await?;
     let before = client
         .actor_vitals()
@@ -4979,7 +5006,7 @@ async fn tile_items(
     let expected_chameleon_inventory = tile_rune_debit(client, chameleon_ref)?;
     let started = tokio::time::Instant::now();
     let (cast_sequence, chameleon_left) =
-        cast_rune(client, chameleon, chameleon_ref, None, Some(at)).await?;
+        c16d_cast(client, chameleon_ref, at).await?;
     let expected = Look::Item {
         definition_ref: C16D_ROPE_REF,
     };
@@ -4990,6 +5017,11 @@ async fn tile_items(
         started + Duration::from_secs(5),
     )
     .await?;
+    if rune_quantity(client, chameleon_ref)? != chameleon_left {
+        inventory_quantity(client, chameleon_ref, chameleon_left).await?;
+    }
+    let chameleon_commands = chameleon_wire.finish_commands()?;
+    let chameleon_frames = chameleon_wire.finish()?;
     paid_rune(client, chameleon_ref, chameleon_left, before, chameleon).await?;
     if client.inventory() != Some(&expected_chameleon_inventory) {
         return Err("C16d Chameleon changed items beyond its one rune debit".into());
@@ -5016,6 +5048,8 @@ async fn tile_items(
         "disintegrate-floor-refusal",
         illegal_floor(client, disintegrate_ref).await?,
     );
+    let removal_wire = oteryn_dev_client::ServerCapture::default();
+    strict_tile_rejoin(client, clients, 0xe7, &quantities, Some(&removal_wire)).await?;
     spell_ready(client, disintegrate).await?;
     let before = client
         .actor_vitals()
@@ -5023,8 +5057,13 @@ async fn tile_items(
         .ok_or("C16d Disintegrate vitals absent")?;
     let expected_disintegrate_inventory = tile_rune_debit(client, disintegrate_ref)?;
     let (cast_sequence, remaining) =
-        cast_rune(client, disintegrate, disintegrate_ref, None, Some(at)).await?;
+        c16d_cast(client, disintegrate_ref, at).await?;
     let (sequence, removed) = tile_item_frame(client, at, target_ref, false, cast_sequence).await?;
+    if rune_quantity(client, disintegrate_ref)? != remaining {
+        inventory_quantity(client, disintegrate_ref, remaining).await?;
+    }
+    let removal_commands = removal_wire.finish_commands()?;
+    let removal_frames = removal_wire.finish()?;
     paid_rune(client, disintegrate_ref, remaining, before, disintegrate).await?;
     if client.inventory() != Some(&expected_disintegrate_inventory) {
         return Err("C16d Disintegrate changed items beyond its one rune debit".into());
@@ -5070,6 +5109,9 @@ async fn tile_items(
     row.pass("empty-tile-success", empty_sequence);
     row.pass("removal-fresh-admission", client.last_server_sequence());
     let wire = live_wire.finish()?;
+    if !live_wire.finish_commands()?.is_empty() {
+        return Err("C16d relog capture contains an unexpected client command".into());
+    }
     let character = clients.characters.first().ok_or("C16d character missing")?;
     let expiry_deadline = started + duration + Duration::from_secs(10);
     verdict::Harness::global().bounded_wait(expiry_deadline, "chameleon-expiry");
@@ -5093,6 +5135,12 @@ async fn tile_items(
     Ok([
         ("c16d-admission.bin", wire),
         ("c16d-character.bin", character.to_vec()),
+        ("drop-server.bin", drop_frames),
+        ("drop-client.bin", drop_commands),
+        ("chameleon-server.bin", chameleon_frames),
+        ("chameleon-client.bin", chameleon_commands),
+        ("disintegrate-server.bin", removal_frames),
+        ("disintegrate-client.bin", removal_commands),
     ])
 }
 

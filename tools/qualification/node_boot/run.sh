@@ -1195,7 +1195,7 @@ stage() { # name prerequisite... -- function
       esac
       if [[ -n "$c16d_scenario" ]]; then
         c16d_rows=$(grep -c "^SEAM_EVIDENCE e2e_all scenario=$c16d_scenario status=PASS " "$WORK/stage-$name.log" || true)
-        c16d_replays=$(grep -c "^SEAM_EVIDENCE $c16d_scenario replay=tests::e2e_c16d::e2e_c16d_item_appearance_snapshot_replay tests_passed=1 .* status=PASS$" "$WORK/stage-$name.log" || true)
+        c16d_replays=$(grep -c "^SEAM_EVIDENCE $c16d_scenario replay=play::e2e_c16d::e2e_c16d_native_drag_cast_and_render tests_passed=1 .* status=PASS$" "$WORK/stage-$name.log" || true)
         if [[ "$c16d_rows/$c16d_replays" != 1/1 ]]; then
           new_rows="${new_rows:+$new_rows,}$c16d_scenario:missing-live-replay"
         fi

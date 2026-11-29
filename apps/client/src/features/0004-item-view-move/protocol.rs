@@ -84,10 +84,8 @@ macro_rules! dispatch {
                 }
             }
             Ok(crate::combat_input::PlayCommand::MoveItem(request)) => {
-                $outbox.target_walk_replaced();
-                match $session.move_item(request).await {
-                    Ok(response) => {
-                        $outbox.item_move_result(response);
+                match $outbox.item_move_run(&mut $session, request).await {
+                    Ok(()) => {
                         $publish(&mut $session, &$outbox, &mut $held);
                         continue;
                     }
@@ -100,6 +98,17 @@ macro_rules! dispatch {
 }
 pub(in crate::play) use dispatch;
 impl Outbox {
+    pub(in crate::play) async fn item_move_run(
+        &self,
+        session: &mut impl crate::play::Stepper,
+        request: oteryn_client_runtime::inventory::MoveRequest,
+    ) -> Result<(), oteryn_session::SessionError> {
+        self.target_walk_replaced();
+        let response = session.move_item(request).await?;
+        self.item_move_result(response);
+        Ok(())
+    }
+
     pub(in crate::play) fn item_move_result(
         &self,
         response: Option<oteryn_client_runtime::inventory::MoveResponse>,

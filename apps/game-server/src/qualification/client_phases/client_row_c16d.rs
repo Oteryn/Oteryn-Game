@@ -3,7 +3,7 @@
 use super::*;
 use std::io::Write;
 
-const REPLAY_TEST: &str = "tests::e2e_c16d::e2e_c16d_item_appearance_snapshot_replay";
+const REPLAY_TEST: &str = "play::e2e_c16d::e2e_c16d_native_drag_cast_and_render";
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>, _world: &BundleWorld) {
     run(clients, "C16d.client", "NODE_BOOT_C16D_ACCOUNT").await;
@@ -46,13 +46,16 @@ async fn capture_and_replay(
             std::process::Command::new("timeout")
                 .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
                 .env("E2E_ALL_CAPTURE_DIR", directory)
+                .env("OTERYN_ASSET_DIR", std::env::var_os("OTERYN_ASSET_DIR").unwrap_or_else(|| {
+                    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").into_os_string()
+                }))
                 .args([
                     "1800s",
                     env!("CARGO"),
                     "test",
                     "--locked",
                     "-p",
-                    "oteryn-session",
+                    "oteryn-client",
                     "--lib",
                     REPLAY_TEST,
                     "--",

@@ -108,6 +108,16 @@ mod construction;
 mod activity_scope;
 #[cfg(test)]
 pub(crate) mod capture_test_support;
+#[cfg(test)]
+#[path = "../../game-server/src/qualification/client_phases/harness_support/production_replay.rs"]
+mod harness_support;
+#[cfg(test)]
+use oteryn_session as replay_session_api;
+#[cfg(test)]
+use oteryn_session::test_support::wire as replay_wire;
+#[cfg(test)]
+#[path = "play/e2e_c16d.rs"]
+mod e2e_c16d;
 mod end;
 #[path = "features/0233-touch-controls/mod.rs"]
 mod feature_0233_touch_controls;

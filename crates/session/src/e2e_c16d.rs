@@ -24,50 +24,6 @@ use world_spatial_entities::{
 };
 
 #[test]
-#[ignore = "requires a fresh live C16d capture from node boot"]
-fn e2e_c16d_item_appearance_snapshot_replay() -> Result<(), BoxError> {
-    // Global Rope is item 3003. Its wire identity in the pinned Item namespace is 17492.
-    // https://tibia.fandom.com/wiki/Rope
-    const ROPE_REFERENCE: u32 = 17_492;
-    let path = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("C16d live capture required")?;
-    let path = std::path::Path::new(&path);
-    let wire = std::fs::read(path.join("c16d-admission.bin"))?;
-    let character = std::fs::read(path.join("c16d-character.bin"))?;
-    block_on(async {
-        let mut incoming = wire.as_slice();
-        let mut sink = tokio::io::sink();
-        let session = Session::admit(
-            tokio::io::join(&mut incoming, &mut sink),
-            Admission {
-                appearance_items: None,
-                schema_revision: 1,
-                character_id: CharacterId::decode(&character)?,
-                admission_material: b"offline-replay",
-                client_build_id: "oteryn-dev-client/world-qualification",
-                supported_capabilities: CLIENT_SUPPORTED_CAPABILITIES,
-                deadline: Duration::from_secs(5),
-            },
-        )
-        .await?;
-        let own = session.world_entities().ok_or("C16d own actor missing")?;
-        let expected = appearance::Look::Item {
-            definition_ref: ROPE_REFERENCE,
-        };
-        if !session.visible_appearances().iter().any(|visible| {
-            &visible.entity.entity.identity == own.own_identity()
-                && visible.look.as_ref() == Some(&expected)
-        }) {
-            return Err("C16d post-cast actor did not replay as Global rope".into());
-        }
-        drop(session);
-        if !incoming.is_empty() {
-            return Err("C16d replay left unread server bytes".into());
-        }
-        Ok(())
-    })?
-}
-
-#[test]
 fn e2e_c16d_capture_round_trip_with_negotiated_entity_fields() -> Result<(), BoxError> {
     block_on(async {
         let (appearance, mut actor, _) = appearance_fixture::snapshot()?;

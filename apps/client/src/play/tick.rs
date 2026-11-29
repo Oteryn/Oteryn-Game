@@ -11,6 +11,21 @@ impl PlayView {
         self.last_step
     }
 
+    pub(super) fn sync_own_item_appearance(&mut self, link: &PlayLink) -> Result<(), oteryn_renderer::BatchError> {
+        if let Some(identity) = self.scene.own_identity() {
+            let look = self.appearances.iter()
+                .find(|entry| entry.entity.entity.identity == identity)
+                .and_then(|entry| entry.look.as_ref());
+            if self.scene.bind_own_item_appearance(
+                look,
+                super::mailbox::lock(&link.mailbox).inventory.inventory.as_ref(),
+            ) {
+                self.rebuild()?;
+            }
+        }
+        Ok(())
+    }
+
     /// One shell tick, never waiting on the network: applies every outcome the session task has
     /// delivered, then hands it the next step if one is due. A session end returns to login with
     /// its public class, a committed logout to character selection; a view error is a render
@@ -112,6 +127,7 @@ impl PlayView {
             .and_then(|combat| combat.target);
         self.party_summons = super::mailbox::lock(&link.mailbox).party_summons.clone();
         self.sync_spell_words(link);
+        self.sync_own_item_appearance(link).map_err(|_| UNAVAILABLE)?;
         self.project_presentation(std::time::Instant::now())
             .map_err(|_| UNAVAILABLE)?;
         let battle = link.battle_instinct_status_panel();
