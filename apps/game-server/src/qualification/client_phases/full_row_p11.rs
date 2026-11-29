@@ -185,7 +185,6 @@ async fn wait_for_lever_arrival(
 
 const CORRIDOR_Y: u16 = 31659;
 const WEAPON_ID: u32 = 3265; // Two Handed Sword, sold by Sam.
-const POTION_ID: u32 = 239; // Great Health Potion, sold by Xodet.
 const REWARD_ID: u32 = 3388;
 
 fn bag_count(client: &DevClientSession, definition: std::num::NonZeroU32) -> Option<u32> {
@@ -207,18 +206,12 @@ pub(super) fn inventory_count(
 }
 
 async fn equip_corridor_weapon(client: &mut DevClientSession) -> TestResult {
-    use oteryn_dev_client::client_runtime::inventory::MoveRequest;
+    use oteryn_dev_client::client_runtime::hotkey_equip::equip_definition;
     use oteryn_protocol_oteryn::item_view::{EquipmentSlot, ItemMoveOutcome};
     let definition = provisioning::item_reference(&provisioning::item_index()?, WEAPON_ID)?;
-    let source = client
-        .inventory()
-        .and_then(|view| {
-            view.entries
-                .iter()
-                .find(|item| item.item_definition_ref == definition)
-        })
-        .ok_or("P11 purchased sword missing")?
-        .handle;
+    if bag_count(client, definition) != Some(1) {
+        return Err("P11 expected exactly one purchased sword in the backpack".into());
+    }
     let equipped = |client: &DevClientSession| {
         client.inventory().is_some_and(|view| {
             view.equipment.iter().any(|item| {
@@ -229,18 +222,13 @@ async fn equip_corridor_weapon(client: &mut DevClientSession) -> TestResult {
     if equipped(client) {
         return Err("P11 purchased sword already equipped".into());
     }
-    let result = client
-        .session_mut()
-        .move_item_counted(MoveRequest {
-            source,
-            destination: oteryn_dev_client::ItemMoveDestination::Equipment(
-                EquipmentSlot::RightHand,
-            ),
-            count: None,
-        })
-        .await?;
-    if result.outcome != ItemMoveOutcome::Moved {
-        return Err(format!("P11 first sword equip failed: {result:?}").into());
+    // The native equip action handles the shield displaced by a two-handed weapon.
+    let command = client.next_command_id();
+    let outcome = equip_definition(client.session_mut(), definition).await?;
+    let sequence = client.last_server_sequence();
+    evidence(&format!("P11_EQUIP command={command} sequence={sequence} outcome={outcome:?}"));
+    if outcome != ItemMoveOutcome::Moved {
+        return Err(format!("P11 first sword equip failed: {outcome:?} command={command} sequence={sequence}").into());
     }
     wait_for_inventory(client, "P11 weapon equip", equipped).await
 }
@@ -494,7 +482,6 @@ async fn clear_corridor(client: &mut DevClientSession, clients: &SeamClients<'_>
         }
         targets.push(target);
     }
-    let potion = provisioning::item_reference(&item_index, POTION_ID)?;
     let mut targets = targets.into_iter().peekable();
     let mut next_step_x = u16::try_from(targets.peek().ok_or("P11 corridor target missing")?.position.x)?;
     while let Some(target) = targets.next() {
@@ -627,8 +614,12 @@ async fn clear_corridor(client: &mut DevClientSession, clients: &SeamClients<'_>
                 evidence(&format!("P11_COMBAT correlated target={:?} damage={damage} duration_server_us={duration}", target.entity));
                 assert_corridor_loot(client, handle, &item_index, &loot_report).await?;
                 verdict::Harness::global().progress("p11-corridor-corpse");
+                let health = client.actor_vitals().ok_or("P11 corridor vitals missing")?.health;
+                if health == 0 {
+                    return Err("P11 corridor fighter did not survive the kill".into());
+                }
                 evidence(&format!(
-                    "P11_COMBAT killed={:?} corpse_at={last:?}",
+                    "P11_COMBAT killed={:?} corpse_at={last:?} remaining_health={health}",
                     target.entity
                 ));
                 break;
@@ -641,39 +632,6 @@ async fn clear_corridor(client: &mut DevClientSession, clients: &SeamClients<'_>
                     target.entity
                 )
                 .into());
-            }
-            if vitals.max_health - vitals.health >= 1200 {
-                let health = vitals.health;
-                let before = bag_count(client, potion).ok_or("P11 potion inventory missing")?;
-                let handle = client
-                    .inventory()
-                    .and_then(|view| {
-                        view.entries
-                            .iter()
-                            .find(|item| item.item_definition_ref == potion)
-                    })
-                    .ok_or("P11 purchased potions exhausted")?
-                    .handle;
-                evidence(&format!(
-                    "P11_COMBAT potion_use session={} command={} after_sequence={} item={POTION_ID} hp={health} count={before}",
-                    uuid_text(client.join_snapshot().game_session_id.as_bytes()),
-                    client.next_command_id(),
-                    client.last_server_sequence()
-                ));
-                let result = client.use_item(handle).await?;
-                if result.disposition
-                    != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
-                {
-                    return Err(format!("P11 first potion use refused: {result:?}").into());
-                }
-                wait_for_inventory(client, "P11 potion", |client| {
-                    bag_count(client, potion)
-                        .is_some_and(|after| after.checked_add(1) == Some(before))
-                        && client
-                            .actor_vitals()
-                            .is_some_and(|vitals| vitals.health > health)
-                })
-                .await?;
             }
         }
         let reached_x = u16::try_from(target.position.x)?;
@@ -1314,10 +1272,8 @@ pub(super) async fn earn_and_logout(
         bytes, &pin, WorldId::decode(&clients.world)?, ChannelId::decode(&clients.channel)?,
     )?;
     let mut shopper = connect_knight(clients, 1, true).await?;
-    // TibiaWiki Global: Two Handed Sword and Great Health Potion NPC offer tables.
-    for (item, amount, seller, price) in [(WEAPON_ID, 1, "Sam", 950), (POTION_ID, 4, "Xodet", 225)] {
-        super::full_row_i14::acquire_from(&mut shopper, market, item, amount, Some((seller, price))).await?;
-    }
+    // TibiaWiki Global: Sam sells the Two Handed Sword for 950 gold.
+    super::full_row_i14::acquire_from(&mut shopper, market, WEAPON_ID, 1, Some(("Sam", 950))).await?;
     logout(clients, &mut shopper).await?;
     drop(shopper);
     for (scope, index, x) in [
