@@ -24,7 +24,10 @@ impl Title {
 
     pub(super) fn poll(&mut self, phase: Phase, focused: bool, prefs: &ReferencePreferences) {
         self.poll_with(phase, focused, prefs, |device, errors| {
-            if std::env::var_os("OTERYN_SOUND_MANIFEST").is_none() {
+            if std::env::var_os("OTERYN_SOUND_MANIFEST").is_none()
+                && std::env::var_os("OTERYN_SOUND_DIR").is_none()
+                && std::env::var_os("OTERYN_SOUND_MANIFEST_SHA256").is_none()
+            {
                 return Ok(None);
             }
             let mut output = AudioOutput::open_reporting(device, errors)?;

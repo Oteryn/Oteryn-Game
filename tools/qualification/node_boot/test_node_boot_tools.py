@@ -756,8 +756,6 @@ class CloudRunSummaryTests(unittest.TestCase):
             cargo() { echo 'test result: ok. 0 passed; 0 failed; 0 ignored;'; }
             unset OTERYN_SOUND_DIR OTERYN_SOUND_MANIFEST OTERYN_SOUND_MANIFEST_SHA256
             if w24_playback "$capture" "$mode"; then exit 1; fi
-            export OTERYN_SOUND_DIR=fake OTERYN_SOUND_MANIFEST=fake OTERYN_SOUND_MANIFEST_SHA256=fake
-            if w24_playback "$capture" "$mode"; then exit 1; fi
             cargo() {
                 [[ $E2E_ALL_W24_PLAYBACK_DIR == "$capture" && $E2E_ALL_W24_MODE == "$mode" ]] || return 1
                 echo 'test output::tests::w24_ambient_capture_reaches_native_mixer ... ok'

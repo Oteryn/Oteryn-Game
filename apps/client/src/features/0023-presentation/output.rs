@@ -8,7 +8,9 @@ use oteryn_session::PresentationSource;
 use rodio::cpal::traits::{DeviceTrait, HostTrait};
 use rodio::{Decoder, OutputStream, OutputStreamBuilder, Sink, Source};
 use std::io::Cursor;
+#[cfg(test)]
 use std::path::Path;
+use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 struct Voice {
@@ -50,13 +52,27 @@ impl AudioOutput {
         }
     }
     fn configured_catalog() -> Result<SoundCatalog, String> {
-        let manifest = std::env::var("OTERYN_SOUND_MANIFEST")
-            .map_err(|_| tr!("sound manifest not configured"))?;
+        let (dir, manifest) = match (
+            std::env::var_os("OTERYN_SOUND_DIR"),
+            std::env::var_os("OTERYN_SOUND_MANIFEST"),
+        ) {
+            (Some(dir), Some(manifest)) => (PathBuf::from(dir), PathBuf::from(manifest)),
+            (None, None) => {
+                let root = std::env::var_os(crate::map::ASSET_DIR_ENV)
+                    .filter(|value| !value.is_empty())
+                    .map(PathBuf::from)
+                    .ok_or_else(|| tr!("sound directory not configured"))?;
+                (
+                    root.join("content/assets/sounds"),
+                    root.join("imports/official/client-assets/15.30/sound-manifest.json"),
+                )
+            }
+            (Some(_), None) => return Err(tr!("sound manifest not configured").into()),
+            (None, Some(_)) => return Err(tr!("sound directory not configured").into()),
+        };
         let pin = std::env::var("OTERYN_SOUND_MANIFEST_SHA256")
             .map_err(|_| tr!("sound manifest SHA-256 not configured"))?;
-        let dir =
-            std::env::var("OTERYN_SOUND_DIR").map_err(|_| tr!("sound directory not configured"))?;
-        SoundCatalog::open(Path::new(&dir), Path::new(&manifest), &pin)
+        SoundCatalog::open(&dir, &manifest, &pin)
     }
 
     pub(crate) fn open_reporting(

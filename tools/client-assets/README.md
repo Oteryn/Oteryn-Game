@@ -52,10 +52,11 @@ python3 tools/client-assets/import_assets.py \
 sha256sum imports/official/client-assets/15.30/sound-manifest.json
 ```
 
-The runtime requires three environment settings: `OTERYN_SOUND_DIR` points to
-`content/assets/sounds`; `OTERYN_SOUND_MANIFEST` points to the resulting manifest;
-`OTERYN_SOUND_MANIFEST_SHA256` is its separately trusted SHA-256 from the command
-above. The manifest is bounded and pinned before parsing, the original metadata
+The desktop client resolves both paths under its normal `OTERYN_ASSET_DIR`
+root. For a separate sound installation, set both `OTERYN_SOUND_DIR` and
+`OTERYN_SOUND_MANIFEST` to override those paths. Set
+`OTERYN_SOUND_MANIFEST_SHA256` to the separately trusted manifest digest in
+either configuration. The manifest is bounded and pinned before parsing, the original metadata
 is verified on opening, and each audio file is verified before decoding.
 Unknown cues are silent; missing/tampered assets and device/decoder errors appear
 in the native window title. Missing audio configuration does not prevent login.
