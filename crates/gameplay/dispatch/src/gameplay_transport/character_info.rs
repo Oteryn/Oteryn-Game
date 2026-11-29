@@ -375,7 +375,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .iter()
                 .map(i64::to_string)
                 .collect::<Vec<_>>()
-                .join(",");
+                .join("_");
             super::operator_event(&format!(
                 "event=qualification_character_info_page session={session} offset={} limit={} deaths={deaths}",
                 page.offset, page.limit

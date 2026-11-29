@@ -492,7 +492,7 @@ fn require_projected_deaths(
             .iter()
             .map(i64::to_string)
             .collect::<Vec<_>>()
-            .join(",")
+            .join("_")
     );
     if !matches!(selected.as_slice(), [line] if line.split_ascii_whitespace().any(|field| field == death))
     {
@@ -514,12 +514,12 @@ fn populated_character_info_projection_rejects_same_count_wrong_offset() -> Test
             let prefix = format!(
                 "event=qualification_character_info_page session={session} offset={offset} limit=50 deaths="
             );
-            let correct = if offset == 0 { "41,31,21" } else { "31,21" };
+            let correct = if offset == 0 { "41_31_21" } else { "31_21" };
             require_projected_deaths(&format!("{prefix}{correct}"), session, offset, 50, expected)?;
             let wrong = if offset == 0 {
-                ["41,31,11", "41,21,31", "41,31,31"]
+                ["41_31_11", "41_21_31", "41_31_31"]
             } else {
-                ["31,11", "21,31", "31,31"]
+                ["31_11", "21_31", "31_31"]
             };
             for deaths in wrong {
                 assert!(
