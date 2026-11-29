@@ -136,28 +136,20 @@ async fn walk_to_rat(
         at == RAT_LANDING
     })
     .ok_or("step=route;observed=no-reachable-rat-landing")?;
-    walk_path(client, world, path).await?;
+    let (rat, attempts) = walk_path(client, world, path).await?;
+    let rat = rat.ok_or("step=hunt;observed=planned-spawn-empty")?;
+    let landing = tile(client.world_spatial().actor_position)?;
+    let target_position = tile(rat.position)?;
     expect(
-        tile(client.world_spatial().actor_position)? == RAT_LANDING,
-        "planned-landing",
-        RAT_LANDING,
-    )?;
-    let mut rats = client
-        .world_entities()
-        .into_iter()
-        .flat_map(|view| view.iter())
-        .filter(|entity| matches_rat_spawn(entity));
-    let rat = rats
-        .next()
-        .copied()
-        .ok_or("step=hunt;observed=planned-spawn-empty")?;
-    expect(
-        rats.next().is_none(),
-        "planned-spawn",
-        "ambiguous Rat occupants",
+        landing.floor == target_position.floor
+            && u32::from(landing.x.abs_diff(target_position.x))
+                + u32::from(landing.y.abs_diff(target_position.y))
+                == 1,
+        "adjacent-rat-landing",
+        (landing, rat.entity, target_position, attempts.len()),
     )?;
     evidence(&format!(
-        "p22d planned_spawn={RAT_SPAWN:?} landing={RAT_LANDING:?} entity={:?}",
+        "p22d planned_spawn={RAT_SPAWN:?} landing={landing:?} entity={:?}",
         rat.entity
     ));
     Ok(rat)
@@ -182,6 +174,7 @@ fn check_collateral(event: &SessionEvent, phase: &str) -> TestResult {
             SessionEvent::Inventory(_)
                 | SessionEvent::ContainerViews(_)
                 | SessionEvent::OpenContainer(_)
+                | SessionEvent::InventoryCapacity(_)
         ),
         phase,
         event,
@@ -248,20 +241,61 @@ async fn walk_path(
     client: &mut DevClientSession,
     world: &BundleWorld,
     path: Vec<StepDirection>,
-) -> TestResult {
+) -> TestResult<(
+    Option<oteryn_dev_client::WorldSpatialEntity>,
+    Vec<oteryn_dev_client::StepOutcome>,
+)> {
     const MAX_OCCUPIED_RESENDS: u8 = 2;
     const OCCUPIED_WAIT: Duration = Duration::from_secs(8);
     let log = std::path::PathBuf::from(required("NODE_BOOT_CAST_EVIDENCE_LOG")?);
     let session = u128::from_be_bytes(*client.join_snapshot().game_session_id.as_bytes());
     let mut resends_left = MAX_OCCUPIED_RESENDS;
+    let mut target = None;
+    let mut attempts = Vec::new();
+    let mut last_offset = None;
     for direction in path {
+        let view = client.world_entities().ok_or("missing approach view")?;
+        if target.is_none() {
+            let mut rats = view.iter().filter(|entity| matches_rat_spawn(entity));
+            target = rats.next().map(|rat| rat.entity);
+            expect(rats.next().is_none(), "ambiguous-rat-at-spawn", RAT_SPAWN)?;
+        }
         let before = tile(client.world_spatial().actor_position)?;
         let expected =
             destination(world, before, direction).ok_or("step=route;observed=no-landing")?;
+        // If the bound rat has moved onto the planned landing, the approach
+        // already ends on the adjacent free tile we just stepped onto.
+        if expected == RAT_LANDING
+            && let Some(rat) = target.and_then(|id| view.get(&id))
+            && tile(rat.position)? == expected
+            && let Some((offset, command)) = last_offset
+        {
+            let timestamp =
+                step_server_timestamp(&log, offset, session, command, StepDisposition::Moved)?;
+            evidence(&format!(
+                "p22d approach entity={:?} occupied={expected:?} adjacent={before:?} command={command} server_ts_ms={timestamp}",
+                rat.entity
+            ));
+            return Ok((Some(*rat), attempts));
+        }
         let mut retry = None;
         loop {
             let offset = std::fs::metadata(&log)?.len();
             let outcome = client.step(direction).await?;
+            attempts.push(outcome.clone());
+            if outcome.disposition != StepDisposition::Moved {
+                let timestamp = step_server_timestamp(
+                    &log,
+                    offset,
+                    session,
+                    outcome.command_id,
+                    outcome.disposition,
+                )?;
+                evidence(&format!(
+                    "p22d movement refusal server_ts_ms={timestamp} receipt={outcome:?}"
+                ));
+            }
+
             if let Some((blocker, blocked_command, blocked_ts)) = retry.take() {
                 let server_ts = step_server_timestamp(
                     &log,
@@ -284,6 +318,7 @@ async fn walk_path(
                     "walk",
                     (expected, &outcome),
                 )?;
+                last_offset = Some((offset, outcome.command_id));
                 verdict::Harness::global().progress("p22d-verified-step");
                 client
                     .service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms)))
@@ -370,7 +405,19 @@ async fn walk_path(
             retry = Some((blocker, outcome.command_id, blocked_ts));
         }
     }
-    Ok(())
+    let view = client
+        .world_entities()
+        .ok_or("missing final approach view")?;
+    let rat = match target {
+        Some(id) => view.get(&id).copied(),
+        None => {
+            let mut rats = view.iter().filter(|entity| matches_rat_spawn(entity));
+            let rat = rats.next().copied();
+            expect(rats.next().is_none(), "ambiguous-rat-at-spawn", RAT_SPAWN)?;
+            rat
+        }
+    };
+    Ok((rat, attempts))
 }
 
 async fn place_hunter(
@@ -390,7 +437,6 @@ async fn place_hunter(
         "placement-input",
         (original, STAGING_TILE),
     )?;
-    wait_character_released(clients, 1).await?;
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let placement = sqlx::query(
         "UPDATE game_character_last_positions SET tile_x=$1, tile_y=$2, write_sequence=write_sequence+1
@@ -412,7 +458,7 @@ async fn place_hunter(
     )?;
     database.close().await?;
     evidence(&format!(
-        "p22d fixture-placement from={original:?} to={STAGING_TILE:?}"
+        "FIXTURE_PLACEMENT row=P22d.full from={original:?} to={STAGING_TILE:?}"
     ));
     Ok(())
 }
@@ -436,6 +482,7 @@ async fn prepare_hunter(
         "p22d-sorcerer".to_owned(),
     )
     .await?;
+    evidence("FIXTURE row=P22d.full profile=p22d-sorcerer");
     logout(&mut client).await?;
     drop(client);
     place_hunter(clients, world, original).await?;
@@ -458,6 +505,62 @@ async fn prepare_hunter(
         (level, vitals.max_health, vitals.max_mana),
     )?;
     Ok(fresh)
+}
+
+async fn first_capacity(
+    client: &mut DevClientSession,
+    log: &std::path::Path,
+    offset: u64,
+) -> TestResult<oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity> {
+    use std::io::{BufRead, Read, Seek, SeekFrom};
+
+    let session = u128::from_be_bytes(*client.join_snapshot().game_session_id.as_bytes());
+    let prefix = format!("SEAM_EVIDENCE qualified_capacity session={session:032x} capacity=");
+    let capacity = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let mut capacity = None;
+            for event in client.take_events() {
+                if let SessionEvent::InventoryCapacity(delta) = event {
+                    expect(
+                        capacity.replace(delta.value).is_none(),
+                        "duplicate-initial-capacity",
+                        delta.server_sequence,
+                    )?;
+                } else {
+                    expect(
+                        !tracker_event(&event),
+                        "initial-capacity",
+                        "unexpected tracker push",
+                    )?;
+                    check_collateral(&event, "initial-capacity")?;
+                }
+            }
+            if let Some(capacity) = capacity {
+                return Ok::<_, Box<dyn std::error::Error>>(capacity);
+            }
+            client.service_liveness(Duration::from_millis(250)).await?;
+        }
+    })
+    .await??;
+    let mut file = std::fs::File::open(log)?;
+    file.seek(SeekFrom::Start(offset))?;
+    for line in std::io::BufReader::new(file.take(512 * 1024)).lines() {
+        let line = line?;
+        if let Some(fields) = line.strip_prefix(&prefix) {
+            let (maximum, carried) = fields
+                .split_once(" carried=")
+                .ok_or("invalid committed capacity receipt")?;
+            let maximum = maximum.parse::<u32>()?;
+            let carried = carried.parse::<u32>()?;
+            expect(
+                capacity.capacity == maximum && capacity.free == maximum.saturating_sub(carried),
+                "first-capacity-matches-committed-carry",
+                (capacity, maximum, carried),
+            )?;
+            return Ok(capacity);
+        }
+    }
+    Err("missing committed capacity receipt".into())
 }
 
 fn comparable_inventory(
@@ -601,7 +704,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
+    let capacity_log = std::path::PathBuf::from(required("NODE_BOOT_CAST_EVIDENCE_LOG")?);
+    let capacity_start = std::fs::metadata(&capacity_log)?.len();
     let mut client = prepare_hunter(clients, world).await?;
+    let initial_capacity = first_capacity(&mut client, &capacity_log, capacity_start).await?;
     let initial_inventory = comparable_inventory(&client)?;
     let initial_containers = client.session_mut().container_views().cloned();
     let initial_carried = durable_carried_items(clients).await?;
@@ -644,6 +750,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         "chase-mode",
         mode,
     )?;
+    let aggression_start = std::fs::metadata(&capacity_log)?.len();
     let target = walk_to_rat(&mut client, world, &metadata.spawns).await?;
     evidence(&format!(
         "p22d target={:?} position={:?}",
@@ -870,13 +977,20 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         target_after,
     )?;
     reject_tracker_pushes(&mut client, "tracker-after-target-clear")?;
-    leave_combat(&mut client, world).await?;
+    wait_combat_clear(&mut client, &cast_log, aggression_start, server_ts).await?;
     reject_tracker_pushes(&mut client, "tracker-before-logout")?;
     let original_session = client.join_snapshot().game_session_id;
     logout(&mut client).await?;
     reject_tracker_pushes(&mut client, "tracker-through-logout")?;
 
+    let capacity_start = std::fs::metadata(&capacity_log)?.len();
     let mut fresh = connect_world(clients, 0xd7).await?;
+    let capacity = first_capacity(&mut fresh, &capacity_log, capacity_start).await?;
+    expect(
+        capacity == initial_capacity,
+        "relog-capacity",
+        (initial_capacity, capacity),
+    )?;
     selected(&fresh)?;
     expect(
         fresh.join_snapshot().game_session_id != original_session,
@@ -960,50 +1074,72 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     Ok(("CAPTURED", binding))
 }
 
-async fn leave_combat(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
-    let here = tile(client.world_spatial().actor_position)?;
-    // Walk back to the staging road used before the hunt. The server's combat
-    // state and single logout reply establish that the player can leave there.
-    let path = route(world, here, |at| at == STAGING_TILE)
-        .ok_or("step=leave-combat;observed=no-route-to-staging-road")?;
-    expect(!path.is_empty(), "retreat-pre-state", here)?;
-    evidence(&format!(
-        "p22d retreat from={here:?} to={STAGING_TILE:?} steps={}",
-        path.len()
-    ));
-    walk_path(client, world, path).await?;
-    let position = tile(client.world_spatial().actor_position)?;
-    expect(position == STAGING_TILE, "leave-combat-position", position)?;
-    // PvE combat can remain locked for up to 60 seconds after the last hit.
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
-    verdict::Harness::global().bounded_wait(deadline, "p22d-combat-lock");
-    while let Some(remaining) = deadline.checked_duration_since(tokio::time::Instant::now()) {
-        client
-            .service_liveness(remaining.min(Duration::from_secs(1)))
-            .await?;
-        reject_tracker_pushes(client, "tracker-during-combat-lock")?;
-    }
-    // Combat state is refreshed after an attack or mode command. Reset the
-    // changed chase mode and use its pushed state to check the expired lock.
-    let reply = client
-        .session_mut()
-        .set_fight_modes(&FightModes::DEFAULT)
-        .await?;
-    expect(
-        reply.disposition == AttackIntentDisposition::Ok,
-        "restore-fight-modes",
-        reply,
-    )?;
-    client.service_liveness(Duration::from_millis(25)).await?;
-    let combat = client.session_mut().combat_state().copied();
-    expect(
-        combat.is_some_and(|state| {
-            state.modes == FightModes::DEFAULT && state.target.is_none() && !state.in_fight
-        }),
-        "combat-lock-after-retreat",
-        combat.map(|state| (state.in_fight, state.modes, state.target)),
-    )?;
-    Ok(())
+async fn wait_combat_clear(
+    client: &mut DevClientSession,
+    log: &std::path::Path,
+    offset: u64,
+    cast_at: u64,
+) -> TestResult {
+    use std::io::{BufRead, Seek, SeekFrom};
+
+    // Crystal 201189f8 config.lua.dist:40 sets pzLocked = 60 * 1000.
+    const LOCK_US: u64 = 60_000_000;
+    const SAMPLE_US: u64 = 1_000_000;
+    let session = u128::from_be_bytes(*client.join_snapshot().game_session_id.as_bytes());
+    let aggression_prefix =
+        format!("SEAM_EVIDENCE qualified_aggression session={session:032x} at_us=");
+    let sample_prefix = format!("SEAM_EVIDENCE qualified_combat session={session:032x} at_us=");
+    let mut log = std::io::BufReader::new(std::fs::File::open(log)?);
+    log.seek(SeekFrom::Start(offset))?;
+    let mut last_aggression = None;
+    let mut unlocked_at = None;
+    let mut line = String::new();
+    let mut next_line = offset;
+
+    // The local timeout is a transport watchdog. The qualification window below uses server time.
+    tokio::time::timeout(Duration::from_micros(LOCK_US + SAMPLE_US), async {
+        loop {
+            line.clear();
+            while log.read_line(&mut line)? != 0 {
+                if !line.ends_with('\n') {
+                    log.seek(SeekFrom::Start(next_line))?;
+                    break;
+                }
+                next_line += line.len() as u64;
+                if let Some(at) = line.trim_end().strip_prefix(&aggression_prefix) {
+                    let at = at.parse()?;
+                    if last_aggression.is_none_or(|last| at > last) {
+                        last_aggression = Some(at);
+                        unlocked_at = None;
+                    }
+                }
+                if let Some(fields) = line.trim_end().strip_prefix(&sample_prefix) {
+                    let (at, locked) = fields.split_once(" in_fight=").ok_or("malformed combat sample")?;
+                    let at = at.parse::<u64>()?;
+                    let locked = locked.parse::<bool>()?;
+                    if at >= cast_at
+                        && let Some(last_aggression) = last_aggression
+                        && at >= last_aggression
+                        && unlocked_at.is_none()
+                    {
+                        let elapsed = at - last_aggression;
+                        evidence(&format!("p22d combat server_ts_us={at} last_aggression_us={last_aggression} in_fight={locked}"));
+                        expect(elapsed <= LOCK_US + SAMPLE_US, "combat-lock-deadline", (at, last_aggression, locked))?;
+                        if !locked {
+                            expect(elapsed >= LOCK_US, "premature-combat-unlock", elapsed)?;
+                            unlocked_at = Some(at);
+                        }
+                    }
+                }
+                line.clear();
+            }
+            if unlocked_at.is_some() && client.session_mut().combat_state().is_some_and(|state| !state.in_fight && state.target.is_none()) {
+                return Ok(());
+            }
+            client.service_liveness(Duration::from_micros(SAMPLE_US)).await?;
+            reject_tracker_pushes(client, "tracker-during-combat-lock")?;
+        }
+    }).await.map_err(|_| "combat-lock sample transport deadline")?
 }
 
 type Verdict = (&'static str, String);
@@ -1048,13 +1184,34 @@ fn expect(ok: bool, step: &str, observed: impl std::fmt::Debug) -> TestResult {
 }
 
 async fn logout(client: &mut DevClientSession) -> TestResult {
+    let log = std::path::PathBuf::from(required("NODE_BOOT_CAST_EVIDENCE_LOG")?);
+    let offset = std::fs::metadata(&log)?.len();
+    let session = u128::from_be_bytes(*client.join_snapshot().game_session_id.as_bytes());
     let reply = client.session_mut().logout().await?;
+    evidence(&format!(
+        "p22d logout session={session:032x} reply={reply:?}"
+    ));
     expect(
         reply.status == CommandStatus::Accepted
             && reply.result == Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted),
         "logout",
-        reply.result,
-    )
+        &reply,
+    )?;
+    client.session_mut().drain_through_logout(&reply).await?;
+    use std::io::{BufRead, Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(log)?;
+    file.seek(SeekFrom::Start(offset))?;
+    let marker = format!(
+        "SEAM_EVIDENCE qualified_logout session={session:032x} command={} release=committed-before-reply",
+        reply.command_id
+    );
+    let mut receipts = 0;
+    for line in std::io::BufReader::new(file.take(512 * 1024)).lines() {
+        if line? == marker {
+            receipts += 1;
+        }
+    }
+    expect(receipts == 1, "logout-release-before-reply", receipts)
 }
 
 #[cfg(test)]

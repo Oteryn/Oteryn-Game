@@ -60,6 +60,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await
             .ok()??;
+        #[cfg(feature = "qualification-cast-evidence")]
+        {
+            let session = u128::from_be_bytes(*admitted.game_session_id.as_bytes());
+            eprintln!(
+                "SEAM_EVIDENCE qualified_capacity session={session:032x} capacity={capacity} carried={carried}"
+            );
+        }
         InventoryCapacity::from_carried(capacity, carried)
     }
 }

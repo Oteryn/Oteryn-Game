@@ -113,6 +113,14 @@ where
         // the transport closes cleanly; a failed write is no control loss either. A second
         // logout read before this result is still the `LOGOUT-RL-01` protocol error, but the
         // committed release keeps this a logout end.
+        #[cfg(feature = "qualification-cast-evidence")]
+        if matches!(dispatch, Dispatch::Logout(LogoutResult::Accepted)) {
+            let session_id = u128::from_be_bytes(*session.admitted.game_session_id.as_bytes());
+            eprintln!(
+                "SEAM_EVIDENCE qualified_logout session={session_id:032x} command={} release=committed-before-reply",
+                command.command_id,
+            );
+        }
         if cooldowns::write_batch(stream, &cooldown_frames, Some(&result))
             .await
             .is_ok()

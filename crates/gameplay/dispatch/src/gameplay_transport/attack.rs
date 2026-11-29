@@ -235,6 +235,20 @@ struct ActorAttack {
 }
 
 impl ActorAttack {
+    fn record_aggression(&mut self, at: SemanticTimeMicros, constants: &AttackConstants) {
+        self.state.record_hit(at, constants.in_fight_micros());
+        #[cfg(feature = "qualification-cast-evidence")]
+        {
+            let session = u128::from_be_bytes(*self.session.as_bytes());
+            eprintln!(
+                "SEAM_EVIDENCE qualified_aggression session={session:032x} at_us={}",
+                at.get()
+            );
+        }
+    }
+}
+
+impl ActorAttack {
     fn clear_target(&mut self) {
         self.state.clear_target();
         self.target_ref = None;
@@ -904,7 +918,7 @@ impl ChannelAttackStates {
             return;
         };
         if let Some(entry) = self.entry(runtime, actor, session) {
-            entry.state.record_hit(now, constants.in_fight_micros());
+            entry.record_aggression(now, constants);
         }
     }
 }

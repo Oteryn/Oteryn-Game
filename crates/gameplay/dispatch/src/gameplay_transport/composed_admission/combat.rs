@@ -115,6 +115,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         attack.settle_invisible_target(&runtime, &states, actor, game_session_id, now);
         let mut state = attack.combat_state(actor, game_session_id, now);
         state.in_fight |= pvp_live::logout_blocked(&states, actor, game_session_id, now);
+        #[cfg(feature = "qualification-cast-evidence")]
+        {
+            let session = u128::from_be_bytes(*game_session_id.as_bytes());
+            eprintln!(
+                "SEAM_EVIDENCE qualified_combat session={session:032x} at_us={} in_fight={}",
+                now.get(),
+                state.in_fight
+            );
+        }
         Some(state)
     }
 

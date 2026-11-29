@@ -298,6 +298,38 @@ impl<S: SessionStream> Session<S> {
         self.poison_on_error(outcome)
     }
 
+    /// Require transport EOF immediately after an accepted logout. With rustls,
+    /// a TCP EOF without TLS close_notify is an UnexpectedEof error.
+    pub async fn drain_through_logout(
+        &mut self,
+        outcome: &LogoutOutcome,
+    ) -> Result<(), SessionError> {
+        if !self.unusable
+            || outcome.status != CommandStatus::Accepted
+            || outcome.result != Some(LogoutResult::Accepted)
+            || outcome.result_server_sequence != self.last_server_sequence
+        {
+            return Err(SessionError::Io(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "logout drain requires the accepted terminal reply",
+            )));
+        }
+        let mut byte = [0];
+        let read = bounded(
+            self.deadline,
+            "logout close_notify",
+            self.stream.read(&mut byte),
+        )
+        .await?;
+        if read != 0 {
+            return Err(SessionError::Io(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "trailing data after accepted logout",
+            )));
+        }
+        Ok(())
+    }
+
     pub(super) async fn exchange_logout(&mut self) -> Result<LogoutOutcome, SessionError> {
         let result = self
             .send_and_read_result(
