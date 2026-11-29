@@ -451,73 +451,56 @@ async fn check_listing(captures: &Path, offers: &[Offer; 4]) -> TestResult {
     observer.finish().await
 }
 
-async fn check_gifts(buyer: &mut Replay, captures: &Path) -> TestResult {
-    for (amount, reply_file) in [(50, "g25-gift-refused.bin"), (25, "g25-gift.bin")] {
-        assert!(
-            buyer
-                .link()?
-                .coin_gift_control(0, ["Packet One".into(), amount.to_string()])
-        );
-        let exchange = buyer
-            .request(coin_transfer::CAPABILITY, coin_transfer::COMMAND)
-            .await?;
-        assert_eq!(
-            exchange.request.payload,
-            coin_transfer::encode(&coin_transfer::Request {
-                action: 1,
-                amount,
-                recipient: "Packet One".into(),
-                ..Default::default()
-            })
-            .map_err(|_| "invalid expected gift review request")?
-        );
-        let review = reply(captures, reply_file)?;
-        let payload = coin_transfer::decode_reply(&review.payload)
-            .map_err(|_| "invalid captured gift review")?;
-        let terms: Value = serde_json::from_str(&payload)?;
-        if amount == 25 {
-            assert_eq!(terms["transferable"], "25");
-            assert_eq!(terms["non_transferable"], "50");
-        } else {
-            assert_eq!(
-                terms,
-                serde_json::json!({"result": "insufficient_transferable"})
-            );
-        }
-        exchange
-            .reply
-            .send(review)
-            .map_err(|_| "session dropped gift reply")?;
-        let link = buyer.link()?;
-        timeout(LIMIT, async {
-            while link.store_panel().gift.pending.is_some() {
-                tokio::task::yield_now().await;
-            }
-        })
+async fn check_gift(buyer: &mut Replay, captures: &Path) -> TestResult {
+    assert!(
+        buyer
+            .link()?
+            .coin_gift_control(0, ["Packet One".into(), "25".into()])
+    );
+    let exchange = buyer
+        .request(coin_transfer::CAPABILITY, coin_transfer::COMMAND)
         .await?;
-        let store = link.store_panel();
-        let feedback = store.feedback.as_deref();
-        if amount == 50 {
-            assert_eq!(
-                feedback,
-                Some("Gift: insufficient_transferable. No local coin balance was changed.")
-            );
-            assert!(store.gift.quote.is_none() && store.gift_reviewed.is_none());
-        } else {
-            let quote = store
-                .gift
-                .quote
-                .ok_or("reviewed gift missing in client store")?;
-            assert_eq!((quote.recipient.as_str(), quote.amount), ("Packet One", 25));
-            assert_eq!(quote.quote[6] >> 4, 7);
-            assert!(
-                feedback.is_some_and(|text| text.contains("Balance: 75.")),
-                "{feedback:?}"
-            );
+    assert_eq!(
+        exchange.request.payload,
+        coin_transfer::encode(&coin_transfer::Request {
+            action: 1,
+            amount: 25,
+            recipient: "Packet One".into(),
+            ..Default::default()
+        })
+        .map_err(|_| "invalid expected gift review request")?
+    );
+    let review = reply(captures, "g25-gift.bin")?;
+    let payload =
+        coin_transfer::decode_reply(&review.payload).map_err(|_| "invalid captured gift review")?;
+    let terms: Value = serde_json::from_str(&payload)?;
+    assert_eq!(terms["result"], "ok");
+    assert_eq!(terms["transferable"], "25");
+    exchange
+        .reply
+        .send(review)
+        .map_err(|_| "session dropped gift reply")?;
+    let link = buyer.link()?;
+    timeout(LIMIT, async {
+        while link.store_panel().gift.pending.is_some() {
+            tokio::task::yield_now().await;
         }
-        assert!(store.gift.pending.is_none() && store.gift.confirmed.is_none());
-        assert!(store.gift.receipt.is_empty());
-    }
+    })
+    .await?;
+    let store = link.store_panel();
+    let quote = store
+        .gift
+        .quote
+        .ok_or("reviewed gift missing in client store")?;
+    assert_eq!((quote.recipient.as_str(), quote.amount), ("Packet One", 25));
+    assert_eq!(quote.quote[6] >> 4, 7);
+    let feedback = store.feedback.as_deref();
+    assert!(
+        feedback.is_some_and(|text| text.contains("Balance: 25.")),
+        "{feedback:?}"
+    );
+    assert!(store.gift.pending.is_none() && store.gift.confirmed.is_none());
+    assert!(store.gift.receipt.is_empty());
     Ok(())
 }
 
@@ -546,7 +529,7 @@ fn g25_replays_market_and_gift_into_client_store() -> TestResult {
                     .map_err(|_| "invalid wallet reply")?;
                 let wallet: Value = serde_json::from_str(&payload)?;
                 assert_eq!(wallet["transferable"], "25");
-                assert_eq!(wallet["non_transferable"], "50");
+                assert_eq!(wallet["reserved"], "0");
                 buyer
                     .market_reply(
                         exchange,
@@ -564,11 +547,11 @@ fn g25_replays_market_and_gift_into_client_store() -> TestResult {
                     "{rendered}"
                 );
                 assert!(
-                    rendered.contains("Balance: 75\r\nReserved: 0\r\n"),
+                    rendered.contains("Balance: 25\r\nReserved: 0\r\n"),
                     "{rendered}"
                 );
                 check_buys(&mut buyer, &captures, &offers).await?;
-                check_gifts(&mut buyer, &captures).await?;
+                check_gift(&mut buyer, &captures).await?;
                 buyer.finish().await
             })
         })?
