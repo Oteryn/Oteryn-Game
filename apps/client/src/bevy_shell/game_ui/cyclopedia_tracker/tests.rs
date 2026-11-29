@@ -489,7 +489,7 @@ fn keyboard_app() -> App {
     use bevy::{
         asset::AssetPlugin,
         input::InputPlugin,
-        input_focus::{InputDispatchPlugin, tab_navigation::TabNavigationPlugin},
+        input_focus::{InputDispatchPlugin, InputFocusPlugin, tab_navigation::TabNavigationPlugin},
         text::{RemSize, TextPlugin},
         ui_widgets::{ButtonPlugin, TextInputPlugin},
         window::WindowPlugin,
@@ -499,6 +499,7 @@ fn keyboard_app() -> App {
         MinimalPlugins,
         AssetPlugin::default(),
         InputPlugin,
+        InputFocusPlugin,
         InputDispatchPlugin,
         TabNavigationPlugin,
         WindowPlugin::default(),
@@ -580,6 +581,14 @@ fn type_key(app: &mut App, creature: &str) -> TestResult {
         window,
     });
     app.update();
+    assert_eq!(
+        app.world()
+            .get::<EditableText>(field)
+            .ok_or("tracker key editor absent")?
+            .value()
+            .to_string(),
+        creature
+    );
     Ok(())
 }
 
@@ -592,7 +601,7 @@ fn acquired_bestiary_field_accepts_typed_creature_key_and_tracks_it() -> TestRes
     reply(&mut app, &outbox, &tracker(false, &[]))?;
     let creature = "oteryn:creature.wolf";
     type_key(&mut app, creature)?;
-    click(&mut app, false, &Action::Track)?;
+    press_tracker_button(&mut app, false, &Action::Track)?;
     let add = command(&mut commands)?;
     assert_eq!(add.kind, 383);
     assert_eq!(add.payload, change(TrackerAction::Add, creature)?);
@@ -709,13 +718,13 @@ fn rejected_tracked_boss_request_preserves_feedback_on_next_frame() {
 
 fn press_tracker_button(app: &mut App, boss: bool, action: &Action) -> TestResult {
     use bevy::{
-        input::{
-            ButtonState,
-            keyboard::{Key, KeyboardInput},
+        camera::NormalizedRenderTarget,
+        picking::{
+            backend::HitData,
+            events::{Pointer, PointerClick, PointerPress, PointerRelease},
+            pointer::{Location, PointerButton, PointerId},
         },
-        input_focus::AcquireFocus,
         ui_widgets::Button,
-        window::PrimaryWindow,
     };
     let world = app.world_mut();
     let (entity, _) = world
@@ -723,21 +732,41 @@ fn press_tracker_button(app: &mut App, boss: bool, action: &Action) -> TestResul
         .iter(world)
         .find(|(_, control)| control.boss == boss && control.action == *action)
         .ok_or("tracker button absent")?;
-    let window = world
-        .query_filtered::<Entity, With<PrimaryWindow>>()
-        .single(world)?;
-    world.trigger(AcquireFocus {
-        focused_entity: entity,
-        window,
+    let pointer = Pointer::new(
+        PointerId::Mouse,
+        Location {
+            target: NormalizedRenderTarget::None {
+                width: 100,
+                height: 100,
+            },
+            position: Vec2::ZERO,
+        },
+    );
+    let button = PointerButton::Primary;
+    let hit = HitData::new(Entity::PLACEHOLDER, 0., None, None);
+    world.trigger(PointerPress {
+        entity,
+        pointer: pointer.clone(),
+        button,
+        hit: hit.clone(),
+        count: 1,
     });
-    assert_eq!(world.resource::<InputFocus>().get(), Some(entity));
-    world.write_message(KeyboardInput {
-        key_code: KeyCode::Enter,
-        logical_key: Key::Enter,
-        state: ButtonState::Pressed,
-        text: None,
-        repeat: false,
-        window,
+    world.flush();
+    assert!(world.get::<bevy::ui::Pressed>(entity).is_some());
+    world.trigger(PointerClick {
+        entity,
+        pointer: pointer.clone(),
+        button,
+        hit: hit.clone(),
+        duration: std::time::Duration::ZERO,
+        count: 1,
+    });
+    world.flush();
+    world.trigger(PointerRelease {
+        entity,
+        pointer,
+        button,
+        hit,
     });
     app.update();
     app.update();
@@ -823,7 +852,8 @@ fn e2e_p22a_replays_live_tracker_controls() -> Result<(), Box<dyn std::error::Er
                 {
                     let mut owner = app.world_mut().non_send_mut::<HostOwner>();
                     let play = owner.play.as_mut().ok_or("missing active play")?;
-                    // Present the admission scope before opening any feature.
+                    // The recorded journey starts with tracker commands. Present the
+                    // captured scope before arming unrelated native startup queries.
                     play.view
                         .tick(&play.link)
                         .map_err(|_| "initial scope presentation failed")?;
@@ -832,6 +862,9 @@ fn e2e_p22a_replays_live_tracker_controls() -> Result<(), Box<dyn std::error::Er
                 publish_replay_play(session, &outbox, &mut held);
                 let mut visible_rat = phase == 2;
                 for (index, &(boss, intent, key, rat)) in expected.iter().enumerate() {
+                    eprintln!(
+                        "P22a replay phase={phase} index={index} boss={boss} intent={intent:?}"
+                    );
                     if index < 2 {
                         toolbar(
                             &mut app,
@@ -851,10 +884,22 @@ fn e2e_p22a_replays_live_tracker_controls() -> Result<(), Box<dyn std::error::Er
                             }
                         };
                         assert!(!control_disabled(&mut app, boss, &action)?);
+                        {
+                            let owner = app.world().non_send::<HostOwner>();
+                            let play = owner.play.as_ref().ok_or("missing active play")?;
+                            assert!(!owner.modal_active(), "modal is blocking tracker control");
+                            assert!(
+                                !play.view.gameplay_input_blocked(&play.link),
+                                "gameplay is blocking tracker control"
+                            );
+                        }
                         press_tracker_button(&mut app, boss, &action)?;
                     }
+                    let request = command(&mut commands).map_err(|error| {
+                        let state = app.world().resource::<State>();
+                        format!("tracker control phase={phase} index={index} did not send: request_queued={} detail={error}", state.request.is_some())
+                    })?;
                     assert_window(&mut app, boss, !boss && visible_rat, false, true);
-                    let request = command(&mut commands)?;
                     assert_eq!(request.kind, if boss { 384 } else { 383 });
                     assert!(commands.try_recv().is_err());
 
@@ -908,6 +953,25 @@ fn e2e_p22a_replays_live_tracker_controls() -> Result<(), Box<dyn std::error::Er
 }
 
 fn assert_window(app: &mut App, boss: bool, rat: bool, refused: bool, pending: bool) {
+    let world = app.world();
+    let shown = &world.resource::<State>().shown[usize::from(boss)];
+    let mut ancestor = shown.as_ref().map(|window| window.root);
+    let row_nodes = shown
+        .as_ref()
+        .and_then(|window| world.get::<Children>(window.rows));
+    assert_eq!(
+        row_nodes.map_or(0, |children| children.len()),
+        1 + usize::from(pending || refused),
+        "boss={boss} rat={rat} pending={pending} refused={refused}"
+    );
+    while let Some(entity) = ancestor {
+        assert!(
+            world
+                .get::<Node>(entity)
+                .is_none_or(|node| node.display != Display::None)
+        );
+        ancestor = world.get::<ChildOf>(entity).map(ChildOf::parent);
+    }
     let texts = window_texts(app, boss);
     let count = |expected| {
         texts
@@ -935,5 +999,8 @@ fn assert_window(app: &mut App, boss: bool, rat: bool, refused: bool, pending: b
         .collect();
     let expected: &[&str] = if rat { &["rat: 0/250 kills"] } else { &[] };
     assert_eq!(rows, expected);
+
+    assert_eq!(count("Track"), usize::from(!boss));
+    assert_eq!(count("Refresh"), 1);
     assert_eq!(count("Stop tracking"), usize::from(rat));
 }
