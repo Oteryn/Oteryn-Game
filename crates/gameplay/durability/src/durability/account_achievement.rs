@@ -321,6 +321,28 @@ pub(super) async fn add_progress(
     if progress == Some(i64::from(total)) {
         grant_missing(tx, character_id, &[key], source_kind, event_id).await?;
     }
+    #[cfg(feature = "qualification-spawn")]
+    if key == "oteryn:achievement/petrologist" {
+        use oteryn_error_codes::{FieldValue, Level, Line};
+        let event_id = event_id
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        oteryn_error_codes::emit(
+            "oteryn-game-server",
+            &Line::new(Level::Warn, "durability", "petrologist_progress_policy")
+                .field("event_id", FieldValue::Token(&event_id))
+                .field("threshold", FieldValue::U64(u64::from(total)))
+                .field(
+                    "progress",
+                    FieldValue::U64(
+                        progress
+                            .and_then(|value| u64::try_from(value).ok())
+                            .unwrap_or_default(),
+                    ),
+                ),
+        );
+    }
     Ok(())
 }
 

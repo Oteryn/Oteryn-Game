@@ -6,6 +6,7 @@ use oteryn_protocol_oteryn::item_view::{self, CharacterInventory, ItemEntry};
 use oteryn_protocol_oteryn::world_object::{
     MapUseTarget, UseDisposition, UseIntent, UseTarget, encode_item_use_intent,
 };
+use sha2::{Digest, Sha256};
 
 // D1199 fixes the level-one Global/Newhaven baseline at 600 oz.
 const CAPACITY: u64 = 60_000;
@@ -32,7 +33,6 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
-    use sha2::{Digest, Sha256};
     use sqlx::Connection;
 
     let root = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("missing I12 capture directory")?;
@@ -47,6 +47,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let identity = character_prep::dedicated_character(clients, "NODE_BOOT_Q_I12_ACCOUNT").await?;
     let clients = &identity.clients(clients);
     let character = uuid_text(&clients.characters[0]);
+    let decision_root = crate::content::qualify_selected_native_gameplay_room(
+        WorldId::decode(&clients.world)?,
+        native_input()?,
+    )?
+    .compiled()
+    .server_digest();
     check_petrologist(&mut db, &character, None).await?;
     evidence("I12_STEP phase=fixture_admission");
     let mut fixture = connect_character(clients, 0xc2, 0).await?;
@@ -93,6 +99,18 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let stone = exact(stone_ref)?;
     let durable_before = carried(&mut db, &character).await?;
     let carried_before = global_carried_weight(&durable_before)?;
+    let stone_key = format!("oteryn:item.tibia.i{SHINY_STONE}");
+    let stones = durable_before
+        .iter()
+        .filter(|(_, key, _, _)| *key == stone_key)
+        .collect::<Vec<_>>();
+    let [(instance, _, 1, _)] = stones.as_slice() else {
+        return Err("expected exactly one durable input stone before USE".into());
+    };
+    let stone_id = crate::durability::character_authority::uuid_text(instance)
+        .map_err(|_| "invalid durable input stone UUID")?;
+    let expected_draw = refining_decision(decision_root, stone_id);
+
     let (level, vocation): (i64, String) = sqlx::query_as(
         "SELECT p.level, b.vocation FROM game_character_progression_state p
          JOIN game_character_build_state b USING (character_id) WHERE p.character_id=$1::uuid",
@@ -203,6 +221,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("I12 requires the connection trace for inventory publication".into());
     }
     let original_draw = require_direct_publication(&trace, command, reply.server_sequence)?;
+    require_draw_provenance(expected_draw, original_draw)?;
     let (wire, sent, reads) = capture.inspect(|incoming, outgoing, reads| {
         (incoming.to_vec(), outgoing.to_vec(), reads.to_vec())
     })?;
@@ -655,6 +674,37 @@ fn require_draw_reward(percentile: i16, reward: u32) -> TestResult {
     Ok(())
 }
 
+// Independent implementation of SHA256-domain-separated decision v1 for one carried stone.
+fn refining_decision(root: [u8; 32], stone: [u8; 16]) -> u64 {
+    let occurrence = Sha256::new()
+        .chain_update(b"oteryn.pick.refine.v1")
+        .chain_update(stone)
+        .chain_update(1_u32.to_be_bytes())
+        .finalize();
+    let purpose = b"pick.refine.draw";
+    let digest = Sha256::new()
+        .chain_update(b"oteryn.sim.decision.v1\0")
+        .chain_update(1_u32.to_be_bytes())
+        .chain_update(root)
+        .chain_update(&occurrence[..16])
+        .chain_update((purpose.len() as u16).to_be_bytes())
+        .chain_update(purpose)
+        .chain_update(0_u64.to_be_bytes())
+        .finalize();
+    let mut value = [0; 8];
+    value.copy_from_slice(&digest[..8]);
+    u64::from_be_bytes(value)
+}
+
+fn require_draw_provenance(expected: u64, logged: u64) -> TestResult {
+    if expected != logged {
+        return Err(
+            format!("wrong original refining draw: expected {expected}, got {logged}").into(),
+        );
+    }
+    Ok(())
+}
+
 fn require_original_draw(draw: u64, stored: i16, reward: u32) -> TestResult {
     let percentile = (draw % 100 + 1) as i16;
     if stored != percentile {
@@ -678,18 +728,23 @@ async fn check_durable(
     original_draw: u64,
     binding: &[u8],
 ) -> TestResult {
-    let receipts: Vec<(String, String, String, Vec<u8>, i16)> = sqlx::query_as(
-        "SELECT p.tool_item_instance_id::text, u.source_item_instance_id::text, u.flask_item_instance_id::text, p.wire_binding, p.percentile
+    let receipts: Vec<(String, String, String, Vec<u8>, i16, String)> = sqlx::query_as(
+        "SELECT p.tool_item_instance_id::text, u.source_item_instance_id::text, u.flask_item_instance_id::text, p.wire_binding, p.percentile, replace(u.event_id::text, '-', '')
          FROM game_item_use_records u JOIN game_pick_refinements p USING(transaction_id)
          WHERE u.character_id=$1::uuid AND u.game_session_id=$2::uuid AND u.command_id=$3::text::numeric",
     ).bind(character).bind(session).bind(command.to_string()).fetch_all(db).await?;
-    let [(pick, stone, output, actual_binding, percentile)] = receipts.as_slice() else {
+    let [(pick, stone, output, actual_binding, percentile, event_id)] = receipts.as_slice() else {
         return Err("expected exactly one durable refining receipt for the live command".into());
     };
     if actual_binding != binding {
         return Err("PostgreSQL refining receipt does not bind the captured USE payload".into());
     }
     require_original_draw(original_draw, *percentile, reward)?;
+    use std::io::BufRead as _;
+    let log = std::io::BufReader::new(std::fs::File::open(required(
+        "NODE_BOOT_ASSERTED_LOGOUT_LOG",
+    )?)?);
+    require_petrologist_threshold(log.lines(), event_id)?;
     evidence(&format!(
         "I12_REFINING_RECEIPT session={session} command_id={command} percentile={percentile} reward={reward}"
     ));
@@ -902,5 +957,56 @@ fn refining_requires_positive_direct_publication_evidence() -> TestResult {
     assert_eq!(check(&[draw, direct])?, 36);
     assert!(check(&[draw, later]).is_err());
     assert!(check(&[draw, direct, direct]).is_err());
+    Ok(())
+}
+
+fn require_petrologist_threshold(
+    lines: impl IntoIterator<Item = std::io::Result<String>>,
+    event_id: &str,
+) -> TestResult {
+    let source = format!("event_id={event_id}");
+    let mut found = false;
+    for line in lines {
+        let line = line?;
+        let fields: Vec<_> = line.split_ascii_whitespace().collect();
+        if fields.contains(&"event=petrologist_progress_policy")
+            && fields.contains(&source.as_str())
+        {
+            if found || !fields.contains(&"threshold=100") || !fields.contains(&"progress=1") {
+                return Err(format!("wrong Petrologist progress policy: {line}").into());
+            }
+            evidence(&line);
+            found = true;
+        }
+    }
+    if !found {
+        return Err("missing durable Petrologist threshold evidence".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn refining_rejects_original_decision_from_another_occurrence() -> TestResult {
+    let expected = refining_decision([2; 32], [1; 16]);
+    assert_eq!(expected, 7_696_619_715_672_708_847);
+    let wrong = refining_decision([2; 32], [3; 16]);
+    require_draw_provenance(expected, expected)?;
+    assert!(require_draw_provenance(expected, wrong).is_err());
+    Ok(())
+}
+
+#[test]
+fn refining_rejects_wrong_threshold_even_with_correct_first_stone_progress() -> TestResult {
+    let check = |threshold| {
+        require_petrologist_threshold(
+            [Ok(format!(
+                "event=petrologist_progress_policy event_id=same threshold={threshold} progress=1"
+            ))],
+            "same",
+        )
+    };
+    check(100)?;
+    assert!(check(2).is_err());
+    assert!(check(101).is_err());
     Ok(())
 }

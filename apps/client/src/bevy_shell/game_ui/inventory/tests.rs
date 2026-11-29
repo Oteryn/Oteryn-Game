@@ -938,6 +938,7 @@ fn left_smart_inventory_click_looks_at_a_blocking_item() -> TestResult {
 fn refining_backpack_app(link: PlayLink) -> Result<App, Box<dyn std::error::Error>> {
     use super::super::{GameRegions, viewport::WorldViewport};
     use bevy::window::PrimaryWindow;
+    let size = UVec2::new(1024, 720);
     let mut owner = host(link)?;
     owner
         .play
@@ -946,55 +947,81 @@ fn refining_backpack_app(link: PlayLink) -> Result<App, Box<dyn std::error::Erro
         .view
         .prime_icon_assets(std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."));
     let mut app = App::new();
-    let region = app.world_mut().spawn(Node::default()).id();
+    app.add_plugins(MinimalPlugins);
+    crate::bevy_shell::ui::window_layout::test_ui_layout(&mut app, size);
+    let root = app
+        .world_mut()
+        .spawn(Node {
+            width: percent(100.),
+            height: percent(100.),
+            flex_direction: FlexDirection::Row,
+            ..default()
+        })
+        .id();
+    let region = app
+        .world_mut()
+        .spawn((
+            Node {
+                width: px(180.),
+                ..default()
+            },
+            ChildOf(root),
+        ))
+        .id();
+    let containers = app
+        .world_mut()
+        .spawn((
+            Node {
+                width: px(500.),
+                ..default()
+            },
+            ChildOf(root),
+        ))
+        .id();
     app.world_mut().spawn((
         Window {
+            resolution: (size.x, size.y).into(),
             focused: true,
             ..default()
         },
         PrimaryWindow,
     ));
-    app.add_plugins((
-        MinimalPlugins,
-        AssetPlugin::default(),
-        bevy::ui_widgets::ButtonPlugin,
-    ))
-    .init_asset::<Font>()
-    .init_asset::<Image>()
-    .init_asset::<Mesh>()
-    .init_asset::<ColorMaterial>()
-    .init_resource::<crate::bevy_shell::scene::SceneCache>()
-    .insert_non_send(owner)
-    .init_resource::<InventoryUi>()
-    .insert_resource(UiScale(1.))
-    .insert_resource(WorldViewport {
-        origin: UVec2::ZERO,
-        size: UVec2::new(1024, 720),
-    })
-    .insert_resource(GameRegions {
-        vitals: region,
-        minimap: region,
-        equipment: region,
-        containers: region,
-        battle: region,
-        skills: region,
-        vip: region,
-        analyzers: region,
-        chat: region,
-        bars: region,
-        world: region,
-    })
-    .add_systems(Startup, crate::bevy_shell::ui::setup)
-    .add_systems(
-        Update,
-        (
-            view::project,
-            super::super::projection::prepare_item_appearances,
-            crate::bevy_shell::scene::project,
-            super::super::projection::item_appearances,
-        )
-            .chain(),
-    );
+    app.init_asset::<Font>()
+        .init_asset::<Image>()
+        .init_asset::<Mesh>()
+        .init_asset::<ColorMaterial>()
+        .init_resource::<crate::bevy_shell::scene::SceneCache>()
+        .insert_non_send(owner)
+        .init_resource::<InventoryUi>()
+        .insert_resource(UiScale(1.))
+        .insert_resource(WorldViewport {
+            origin: UVec2::ZERO,
+            size: UVec2::new(1024, 720),
+        })
+        .insert_resource(GameRegions {
+            vitals: region,
+            minimap: region,
+            equipment: region,
+            containers,
+            battle: region,
+            skills: region,
+            vip: region,
+            analyzers: region,
+            chat: region,
+            bars: region,
+            world: region,
+        })
+        .add_systems(Startup, crate::bevy_shell::ui::setup)
+        .add_systems(
+            Update,
+            (
+                view::project,
+                super::super::projection::prepare_item_appearances,
+                crate::bevy_shell::scene::project,
+                super::super::projection::item_appearances,
+            )
+                .chain(),
+        );
     crate::bevy_shell::hints::install(&mut app);
     app.update();
     Ok(app)
@@ -1033,7 +1060,7 @@ pub(crate) fn click_refining_backpack(
     use oteryn_client_ui::world_interaction::menu::Action;
 
     let mut app = refining_backpack_app(link.bevy_item_details_link())?;
-    click_refining_slot(app.world_mut(), pick.handle, PointerButton::Secondary)?;
+    click_refining_slot(&mut app, pick.handle, PointerButton::Secondary)?;
     app.update();
     let world = app.world_mut();
     let menu = world
@@ -1059,13 +1086,14 @@ pub(crate) fn click_refining_backpack(
     if !label {
         return Err("missing native Use with menu label".into());
     }
-    click_refining_entity(world, *menu_entry, PointerButton::Primary);
+    let menu_entry = *menu_entry;
+    click_refining_entity(&mut app, menu_entry, PointerButton::Primary)?;
     if !link.use_with_armed() {
         return Err("native Use with menu did not arm targeting".into());
     }
     app.update();
     require_refining_cursor(app.world_mut(), bevy::window::SystemCursorIcon::Crosshair)?;
-    click_refining_slot(app.world_mut(), stone, PointerButton::Primary)?;
+    click_refining_slot(&mut app, stone, PointerButton::Primary)?;
     if link.use_with_armed() {
         return Err("native stone click did not complete targeting".into());
     }
@@ -1073,10 +1101,11 @@ pub(crate) fn click_refining_backpack(
 }
 
 fn click_refining_slot(
-    world: &mut World,
+    app: &mut App,
     handle: oteryn_session::ItemHandle,
     button: bevy::picking::pointer::PointerButton,
 ) -> TestResult {
+    let world = app.world_mut();
     let entity = world
         .query::<(Entity, &Slot)>()
         .iter(world)
@@ -1086,44 +1115,81 @@ fn click_refining_slot(
             .then_some(entity)
         })
         .ok_or("missing native backpack click target")?;
-    click_refining_entity(world, entity, button);
-    Ok(())
+    click_refining_entity(app, entity, button)
 }
 
 fn click_refining_entity(
-    world: &mut World,
+    app: &mut App,
     entity: Entity,
     button: bevy::picking::pointer::PointerButton,
-) {
-    use bevy::picking::{
-        backend::HitData,
-        events::{PointerPress, PointerRelease},
+) -> TestResult {
+    use bevy::{
+        camera::RenderTarget,
+        picking::{
+            hover::HoverMap,
+            pointer::{Location, PointerAction, PointerId, PointerInput},
+        },
+        ui::UiGlobalTransform,
+        window::PrimaryWindow,
     };
-    let hit = || HitData::new(Entity::PLACEHOLDER, 0., None, None);
-    world.commands().trigger(PointerPress {
-        entity,
-        button,
-        pointer: pointer(),
-        hit: hit(),
-        count: 1,
-    });
-    world.flush();
-    world.commands().trigger(PointerClick {
-        entity,
-        button,
-        pointer: pointer(),
-        hit: hit(),
-        duration: std::time::Duration::ZERO,
-        count: 1,
-    });
-    world.flush();
-    world.commands().trigger(PointerRelease {
-        entity,
-        button,
-        pointer: pointer(),
-        hit: hit(),
-    });
-    world.flush();
+    let world = app.world_mut();
+    let window = world
+        .query_filtered::<Entity, With<PrimaryWindow>>()
+        .single(world)?;
+    let center = world
+        .get::<UiGlobalTransform>(entity)
+        .ok_or("no native layout")?
+        .translation;
+    let size = world
+        .get::<ComputedNode>(entity)
+        .ok_or("no native geometry")?
+        .size();
+    if !center.is_finite() || size.min_element() <= 0. {
+        return Err("native refining target has empty geometry".into());
+    }
+    let target = RenderTarget::default()
+        .normalize(Some(window))
+        .ok_or("missing pointer target window")?;
+    let location = Location {
+        target,
+        position: center,
+    };
+    app.world_mut().write_message(PointerInput::new(
+        PointerId::Mouse,
+        location.clone(),
+        PointerAction::Move { delta: Vec2::ZERO },
+    ));
+    app.update();
+    let world = app.world();
+    let hovered = world
+        .resource::<HoverMap>()
+        .get(&PointerId::Mouse)
+        .is_some_and(|hits| {
+            hits.keys().any(|hit| {
+                let mut node = Some(*hit);
+                while let Some(current) = node {
+                    if current == entity {
+                        return true;
+                    }
+                    node = world.get::<ChildOf>(current).map(ChildOf::parent);
+                }
+                false
+            })
+        });
+    if !hovered {
+        return Err(
+            format!("native refining target {entity:?} is unreachable at {center:?}").into(),
+        );
+    }
+    for action in [PointerAction::Press(button), PointerAction::Release(button)] {
+        app.world_mut().write_message(PointerInput::new(
+            PointerId::Mouse,
+            location.clone(),
+            action,
+        ));
+        app.update();
+    }
+    Ok(())
 }
 
 fn require_refining_cursor(
@@ -1257,5 +1323,27 @@ fn refining_grid_assertion_rejects_a_missing_reward_cell() -> TestResult {
     assert!(require_refining_appearance(world, reward).is_err());
     world.despawn(reward_cell);
     assert!(require_refining_cells(world, pick, stone, reward).is_err());
+    Ok(())
+}
+
+#[test]
+fn refining_mouse_rejects_an_unpickable_backpack_slot() -> TestResult {
+    use bevy::picking::pointer::PointerButton;
+    let (link, _, outbox) = play_channel();
+    let pick = entry(2, 1)?;
+    inventory(&outbox, vec![pick]);
+    let mut app = refining_backpack_app(link)?;
+    click_refining_slot(&mut app, pick.handle, PointerButton::Primary)?;
+    let world = app.world_mut();
+    let slot = world
+        .query::<(Entity, &Slot)>()
+        .iter(world)
+        .find_map(|(entity, slot)| (slot.item == Some(pick)).then_some(entity))
+        .ok_or("missing rendered pick")?;
+    world.entity_mut(slot).insert(Pickable::IGNORE);
+    let error = click_refining_entity(&mut app, slot, PointerButton::Primary)
+        .err()
+        .ok_or("unpickable slot still received mouse input")?;
+    assert!(error.to_string().contains("is unreachable"));
     Ok(())
 }
