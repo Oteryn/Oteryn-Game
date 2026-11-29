@@ -148,6 +148,10 @@ fn e2e_c03_replays_combat_pages_with_server_observed_numbers() -> TestResult {
             live.get(name.strip_suffix(".json").ok_or("C03 reply filename")?),
         )?;
         assert_eq!(
+            value["session"].as_str(),
+            directory.file_name().and_then(|name| name.to_str())
+        );
+        assert_eq!(
             value["status"].as_u64(),
             Some(CommandStatus::Accepted as u64)
         );

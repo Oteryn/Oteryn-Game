@@ -302,6 +302,15 @@ fn baseline_route(
     .ok()
 }
 
+async fn walk_exact(client: &mut DevClientSession, world: &BundleWorld, path: &[StepDirection]) -> TestResult {
+    for &direction in path {
+        let from = tile(client.world_spatial().actor_position)?;
+        let expected = destination(world, from, direction).ok_or("C03 route has no planned landing")?;
+        harness_support::route_step(client, direction, expected).await?;
+    }
+    Ok(())
+}
+
 async fn reachable_monster(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -319,7 +328,7 @@ async fn reachable_monster(
             &searched,
         )
         .ok_or_else(|| format!("no reachable compiled monster approach from {from:?}; prior approaches={searched:?}"))?;
-        walk(client, world, &path).await?;
+        walk_exact(client, world, &path).await?;
         searched.push(tile(client.world_spatial().actor_position)?);
         if let Some(target) = visible_monster(client, world).await? {
             return Ok(target);
@@ -376,7 +385,7 @@ async fn visible_monster(
                 let occupied = full_e2ef3::occupied_tiles(client);
                 let path = live_approach_route(world, here, at, &occupied);
                 if let Some(direction) = path.and_then(|path| path.first().copied()) {
-                    walk(client, world, &[direction]).await?;
+                    walk_exact(client, world, &[direction]).await?;
                 }
             }
         }
@@ -551,7 +560,7 @@ async fn strip(client: &mut DevClientSession) -> TestResult<(Vec<(items::Equipme
     Ok((stripped, clean))
 }
 
-async fn logout(client: &mut DevClientSession) -> TestResult {
+async fn logout(client: &mut DevClientSession, url: &str) -> TestResult {
     // The active combat constants give an ordinary hit a 60-second fight lock.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
     while client.session_mut().combat_state().is_none_or(|state| state.in_fight) {
@@ -561,10 +570,7 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
         }
         client.service_liveness(remaining.min(Duration::from_millis(250))).await?;
     }
-    let reply = client.session_mut().logout().await?;
-    if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("logout reply={:?}", reply.result).into());
-    }
+    harness_support::asserted_logout(client, url).await?;
     Ok(())
 }
 
@@ -738,7 +744,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         .filter(|s| s.1 == me && s.2 == Some(me))
         .collect();
     let inventory = custody(&client)?;
-    logout(&mut client).await?;
+    logout(&mut client, clients.url).await?;
     drop(client);
     let mut fresh = connect_world(clients, 0xc4).await?;
     let after = Stats::read(&mut fresh).await?;
@@ -754,7 +760,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     } else {
         row.fail("refusal-relog", format!("self-target-reply={refusal:?};self-damage={self_damage:?};inert={refusal_inert};durable={durable}"));
     }
-    logout(&mut fresh).await
+    logout(&mut fresh, clients.url).await
 }
 
 #[cfg(test)]

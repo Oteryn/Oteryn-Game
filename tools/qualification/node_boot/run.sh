@@ -1191,8 +1191,10 @@ if mode == "batch":
     print(batch if batch == "all" else f"{start}:{length}")
 elif mode == "c03":
     groups = env_text(raw_groups, "").strip()
-    if (not groups or "rows" in (group.strip() for group in groups.split(","))) and start <= 90 and 90 - start < length:
-        print("C03.client")
+    if not groups or "rows" in (group.strip() for group in groups.split(",")):
+        for index, row in ((1, "C03.full"), (90, "C03.client")):
+            if index >= start and index - start < length:
+                print(row)
 else:
     groups = env_text(raw_groups, "").strip()
     if not groups or "rows" in (group.strip() for group in groups.split(",")):
@@ -1256,6 +1258,15 @@ stage() { # name prerequisite... -- function
     fi
     if [[ "$name" == seam_stages ]]; then
       local row expected w19a
+      if [[ "$NODE_BOOT_WORLD" == 1 && "${NODE_BOOT_D150_LEGACY:-0}" == 0 ]]; then
+        for row in $(node_boot_row_selection c03); do
+          if ! stage_rows "$WORK/stage-$name.log" PASS | grep -qxF "$row" ||
+            stage_rows "$WORK/stage-$name.log" FAIL | grep -qxF "$row"; then
+            STATUS[$name]="FAIL(rows)"
+            echo "NODE_BOOT_STAGE_FAILED $name missing_c03_pass=$row"
+          fi
+        done
+      fi
       w19a="$(w19a_rows)"
       for row in $w19a; do
         case "$row" in W19a.full) expected=PASS ;; W19a.client) expected=CAPTURED ;; esac
@@ -1667,7 +1678,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     test_env+=("NODE_BOOT_C10_FULL_ACCOUNT=$C10_FULL_ACCOUNT" "NODE_BOOT_C10_CLIENT_ACCOUNT=$C10_CLIENT_ACCOUNT")
     local row_batch
     row_batch="$(node_boot_row_selection batch)"
-    if [[ "${NODE_BOOT_D150_LEGACY:-0}" == 0 && "$(node_boot_row_selection c03)" == C03.client ]]; then
+    if [[ "${NODE_BOOT_D150_LEGACY:-0}" == 0 && "$(node_boot_row_selection c03)" == *C03.client* ]]; then
       local capture_dir replay_bin
       capture_dir="$(mktemp -d "${RUNNER_TEMP:-/tmp}/c03-captures.XXXXXX")" || return 1
       printf 'C03 live captures are in %s\n' "$capture_dir"
@@ -1721,6 +1732,7 @@ PY_C03_REPLAY
   (
     cd "$test_dir"
     env "${NODE_GAMEPLAY_ENV[@]}" "${test_env[@]}" \
+      NODE_BOOT_ASSERTED_LOGOUT_LOG="${node_log:-}" \
       NODE_BOOT_SPELL_MANIFEST="$staged_manifest" \
       NODE_BOOT_CONTROL_SOCKET="$BASE/run/control.sock" \
       NODE_BOOT_ADDRESS="127.0.0.1:${NODE_BOOT_GAME_PORT:-17181}" \

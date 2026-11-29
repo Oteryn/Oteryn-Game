@@ -726,7 +726,11 @@ class KnownFailRowsTests(unittest.TestCase):
         )
         full = "e2e_all scenario=W19a.full status=PASS"
         client = "e2e_all scenario=W19a.client status=CAPTURED"
+        c03 = "\ne2e_all scenario=C03.full status=PASS\ne2e_all scenario=C03.client status=PASS"
         cases = (
+            ("1:1", "", "FAIL(rows)"),
+            ("90:1", "", "FAIL(rows)"),
+            ("90:1", "e2e_all scenario=C03.client status=PASS", "PASS"),
             ("12:1", full, "PASS"),
             ("12:1", client, "FAIL(rows)"),
             ("216:1", client, "PASS"),
@@ -735,10 +739,10 @@ class KnownFailRowsTests(unittest.TestCase):
             ("+12:+1", full, "PASS"),
             ("0:18446744073709551615", "", "FAIL(rows)"),
             ("0:18446744073709551615", full, "FAIL(rows)"),
-            ("0:18446744073709551615", full + "\n" + client, "PASS"),
+            ("0:18446744073709551615", full + "\n" + client + c03, "PASS"),
             ("18446744073709551628:1", "", "PASS"),
             ("0:18446744073709551616", "", "PASS"),
-            ("all", full + "\n" + client, "PASS"),
+            ("all", full + "\n" + client + c03, "PASS"),
             ("all", full, "FAIL(rows)"),
             ("13:1", "", "PASS"),
         )
@@ -789,6 +793,13 @@ PACKET_ACCOUNT_ID=p; SECOND_PACKET_ACCOUNT_ID=q; LIGHT_ACCOUNT_ID=l
 EXTRA_WORLD_ACCOUNTS=(e); NODE_GAMEPLAY_ENV=(); NODE_CLOCK_FEATURES=(); NODE_SPAWN_FEATURES=()
 declare -A STATUS=()
 sleep() { :; }
+node_log=/dev/null; WORK=$PWD; RUNNER_TEMP=$PWD
+for account in G01_ACCOUNT G17_ACCOUNT C01_ACCOUNT C05_TARGET_ACCOUNT C06_CASTER_ACCOUNT C06_PEER_ACCOUNT C10_CLIENT_ACCOUNT C10_FULL_ACCOUNT C11_KNIGHT_ACCOUNT C11_UNASSIGNED_ACCOUNT C12_MONK_ACCOUNT C19B_ACCOUNT C20D_ACCOUNT EXIVA_ACCOUNT_ID F5_C13_ACCOUNT F5_C17A_ACCOUNT F5_C17C_ACCOUNT F5_C17D_ACCOUNT F5_C18A_ACCOUNT S13_ACCOUNT S13_PEER_ACCOUNT W18_ACCOUNT W19A_ACCOUNT; do
+  printf -v "$account" %s fixture
+done
+cargo() {
+  printf '%s\n' '{"reason":"compiler-artifact","target":{"name":"oteryn_client_ui"},"profile":{"test":true},"executable":"/unused"}'
+}
 """
         script += function("node_boot_row_selection") + "\n" + function("seam_stages")
         script += "\nseam_stages\n"
@@ -812,8 +823,9 @@ sleep() { :; }
                         cwd=work,
                         capture_output=True,
                         text=True,
-                        check=True,
+                        check=False,
                     )
+                    self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(
                         result.stdout.splitlines()[-1], f"batch={expected}"
                     )

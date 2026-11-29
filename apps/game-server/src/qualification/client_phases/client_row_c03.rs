@@ -55,7 +55,12 @@ fn capture(
     live: &mut LiveReplies,
 ) -> TestResult {
     use std::io::Write as _;
+    let session = directory
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or("C03 capture session")?;
     let value = serde_json::json!({
+        "session": session,
         "command_id": reply.command_id,
         "status": reply.status as u8,
         "server_sequence": reply.server_sequence,
@@ -99,7 +104,7 @@ async fn named_replay(directory: &Path, live: LiveReplies) -> TestResult {
         .ok_or("C03 session directory")?;
     let marker = format!("C03_LIVE_REPLAY {session}");
     if !output.status.success()
-        || !stdout.contains(&marker)
+        || stdout.lines().filter(|line| *line == marker).count() != 1
         || stdout
             .lines()
             .filter(|line| *line == "running 1 test")
@@ -119,7 +124,13 @@ async fn named_replay(directory: &Path, live: LiveReplies) -> TestResult {
         )
         .into());
     }
-    evidence("C03_NAMED_REPLAY passed=1");
+    let log = directory.with_extension("replay.log");
+    std::fs::write(&log, &stdout)?;
+    evidence(&format!(
+        "C03_NAMED_REPLAY passed=1 capture={} replay_log={}",
+        directory.display(),
+        log.display()
+    ));
     Ok(())
 }
 
@@ -294,11 +305,8 @@ fn no_collateral(
     Ok(())
 }
 
-async fn release(client: &mut oteryn_dev_client::DevClientSession) -> TestResult {
-    let result = client.session_mut().logout().await?;
-    if result.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("C03 logout refused: {result:?}").into());
-    }
+async fn release(client: &mut oteryn_dev_client::DevClientSession, url: &str) -> TestResult {
+    harness_support::asserted_logout(client, url).await?;
     no_collateral(client, None)
 }
 
@@ -317,7 +325,11 @@ fn validate_transition(
 }
 
 fn check_original_jacket(entries: &[items::ItemEntry], chest: items::ItemEntry) -> TestResult {
-    if !entries.contains(&chest) {
+    if !entries
+        .iter()
+        .filter(|item| item.handle == chest.handle)
+        .eq([&chest])
+    {
         return Err("C03 original jacket is absent from the same-session backpack".into());
     }
     Ok(())
@@ -339,6 +351,31 @@ fn c03_rejects_an_identical_jacket_with_a_different_handle() -> TestResult {
     check_original_jacket(&[chest], chest)?;
     assert!(check_original_jacket(&[replacement], chest).is_err());
     Ok(())
+}
+
+type StoredItem = (String, Option<i16>, Option<String>, String, i64);
+
+async fn stored_custody(clients: &SeamClients<'_>) -> TestResult<Vec<StoredItem>> {
+    use sqlx::Connection as _;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    Ok(sqlx::query_as(
+        "WITH RECURSIVE carried(id, slot, parent) AS (
+             (SELECT item_instance_id, slot, NULL::uuid
+             FROM game_character_equipment_slots WHERE character_id=encode($1,'hex')::uuid
+             UNION ALL
+             SELECT item_instance_id, NULL::smallint, parent_item_instance_id
+             FROM game_item_container_entries WHERE character_id=encode($1,'hex')::uuid)
+             UNION ALL
+             SELECT e.item_instance_id, NULL::smallint, e.parent_item_instance_id
+             FROM game_item_nested_entries e JOIN carried p ON p.id=e.parent_item_instance_id
+         )
+         SELECT id::text, slot, parent::text, definition_production_key, quantity
+         FROM carried JOIN game_item_instances ON item_instance_id=id
+         ORDER BY id",
+    )
+    .bind(clients.characters[1].as_slice())
+    .fetch_all(&mut database)
+    .await?)
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
@@ -377,6 +414,35 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("C03 missing discriminating starter armour pre-state".into());
     }
 
+    let mut expected_entries = inventory.entries.clone();
+    expected_entries.push(chest);
+    let expected_equipment = inventory
+        .equipment
+        .iter()
+        .filter(|entry| entry.slot != items::EquipmentSlot::Armor)
+        .copied()
+        .collect::<Vec<_>>();
+    let expected_backpack = inventory.main_backpack;
+    let mut expected_custody = stored_custody(clients).await?;
+    use sqlx::Connection as _;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let backpack: String = sqlx::query_scalar(
+        "SELECT item_instance_id::text FROM game_item_container_slots
+         WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(clients.characters[1].as_slice())
+    .fetch_one(&mut db)
+    .await?;
+    db.close().await?;
+    let jacket = expected_custody
+        .iter_mut()
+        .find(|item| item.1 == Some(items::EquipmentSlot::Armor as i16))
+        .ok_or("C03 stored armour absent")?;
+    if jacket.3 != "oteryn:item.tibia.i3561" || jacket.4 != 1 {
+        return Err("C03 stored starter armour definition or count mismatch".into());
+    }
+    jacket.1 = None;
+    jacket.2 = Some(backpack);
     let mut live = LiveReplies::new();
     let (_, before) = record_pages(&mut client, &directory, "before", 4, 0, &mut live).await?;
     no_collateral(&mut client, None)?;
@@ -411,7 +477,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let inventory = client.inventory().ok_or("C03 post-move inventory absent")?;
     starter_inventory::check_starter(inventory, &expected)?;
     check_original_jacket(&inventory.entries, chest)?;
-    release(&mut client).await?;
+    if inventory.entries.len() != expected_entries.len()
+        || expected_entries
+            .iter()
+            .any(|item| !inventory.entries.contains(item))
+        || inventory.equipment != expected_equipment
+        || inventory.main_backpack != expected_backpack
+    {
+        return Err("C03 move changed unrelated same-session custody".into());
+    }
+    release(&mut client, clients.url).await?;
     drop(client);
 
     let mut fresh = connect_world(clients, 0xc4).await?;
@@ -432,7 +507,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     )?;
     let (relog, _) = record_pages(&mut fresh, &fresh_directory, "relog", 3, 0, &mut live).await?;
     validate_transition(&after, &relog, 0)?;
-    release(&mut fresh).await?;
+    if stored_custody(clients).await? != expected_custody {
+        return Err("C03 relog PostgreSQL custody differs from the original jacket move".into());
+    }
+    release(&mut fresh, clients.url).await?;
     verdict::indexed_timeout(Duration::from_secs(20), named_replay(&directory, live))
         .await
         .map_err(|_| "C03 named replay timed out")??;

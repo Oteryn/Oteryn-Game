@@ -197,6 +197,25 @@ pub(super) fn route_occupant(
         .ok_or_else(|| "Blocked route tile has no visible occupant".into())
 }
 
+/// Send one asserted route step and verify its exact landing.
+pub(super) async fn route_step(
+    client: &mut DevClientSession,
+    direction: super::StepDirection,
+    expected: super::TilePos,
+) -> TestResult {
+    let outcome = client.step(direction).await?;
+    let actual = super::tile(client.world_spatial().actor_position)?;
+    if outcome.status != CommandStatus::Accepted
+        || outcome.disposition != super::StepDisposition::Moved
+        || actual != expected
+    {
+        return Err(format!(
+            "route direction={direction:?} expected={expected:?} actual={actual:?} outcome={outcome:?}"
+        ).into());
+    }
+    Ok(())
+}
+
 /// A publication the row explicitly permits once in the logout tail.
 // Row migrations are separate from the shared harness lane.
 #[allow(dead_code)]
@@ -489,6 +508,7 @@ pub(in crate::qualification) fn exact_visible_actor<'a>(
 }
 
 #[cfg(test)]
+#[path = "harness_support/tests.rs"]
 mod tests;
 
 /// Correlation for one asserted hit in a live capture. EntityRef includes the incarnation.
