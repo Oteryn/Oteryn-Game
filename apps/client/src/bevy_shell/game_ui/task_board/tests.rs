@@ -70,7 +70,7 @@ fn panel() -> TaskBoardPanel {
 #[test]
 fn taskboard_bounty_rows() {
     let p = panel();
-    let rows = entries(&p, Tab::Bounty, false);
+    let rows = entries(&p, Tab::Bounty, false, Some(400));
     for text in [
         "monster0: 0/10",
         "monster1: 10/10",
@@ -123,7 +123,7 @@ fn taskboard_claim_completed() -> Result<(), &'static str> {
 fn taskboard_daily_claim_cap() -> Result<(), &'static str> {
     let mut p = panel();
     p.weekly.as_mut().ok_or("reply")?.bounty.rerolls = 10;
-    let rows = entries(&p, Tab::Bounty, false);
+    let rows = entries(&p, Tab::Bounty, false, Some(400));
     assert!(rows.iter().any(|r| r.text.contains("10 / 10")));
     assert!(
         rows.iter()
@@ -134,13 +134,13 @@ fn taskboard_daily_claim_cap() -> Result<(), &'static str> {
 #[test]
 fn taskboard_weekly_tab() {
     let p = panel();
-    let rows = entries(&p, Tab::Weekly, false);
+    let rows = entries(&p, Tab::Weekly, false, Some(400));
     assert!(rows.iter().any(|r| r.text.contains("rat: 3/10")));
     assert!(
         rows.iter()
             .any(|r| r.text.contains("41") && r.text.contains("8"))
     );
-    let rows = entries(&p, Tab::Shop, false);
+    let rows = entries(&p, Tab::Shop, false, Some(400));
     assert!(rows.iter().any(|r| matches!(r.action, Some(Kind::Buy(7)))));
 }
 #[test]
@@ -255,7 +255,7 @@ fn taskboard_open_bounty_when_no_offers() -> Result<(), &'static str> {
         r.bounty.offers.clear();
         r.bounty.active = None;
     }
-    let rows = entries(&p, Tab::Bounty, false);
+    let rows = entries(&p, Tab::Bounty, false, Some(400));
     let row = rows
         .iter()
         .find(|r| matches!(r.action, Some(Kind::OpenBounty)))
@@ -272,7 +272,7 @@ fn taskboard_open_bounty_when_no_offers() -> Result<(), &'static str> {
     );
     let offered = panel();
     assert!(
-        !entries(&offered, Tab::Bounty, false)
+        !entries(&offered, Tab::Bounty, false, Some(400))
             .iter()
             .any(|r| matches!(r.action, Some(Kind::OpenBounty)))
     );
@@ -763,6 +763,55 @@ fn soulseal_search_follows_the_server_cursor_past_nonmatching_entries()
             .query::<&Text>()
             .iter(app.world())
             .any(|t| t.0.contains("Dragon · 3 stars"))
+    );
+    Ok(())
+}
+
+#[test]
+fn weekly_master_button_is_disabled_until_the_live_level_meets_its_gate() -> Result<(), &'static str>
+{
+    let mut panel = panel();
+    let board = panel.weekly.as_mut().ok_or("weekly board")?;
+    board.weekly.started = false;
+    for (level, enabled) in [(None, false), (Some(399), false), (Some(400), true)] {
+        let rows = entries(&panel, Tab::Weekly, false, level);
+        let row = rows
+            .iter()
+            .find(|row| row.text == "Start weekly: Master")
+            .ok_or("visible Master difficulty")?;
+        assert_eq!(matches!(row.action, Some(Kind::Start(3))), enabled);
+    }
+    Ok(())
+}
+
+#[test]
+fn weekly_delivery_click_opens_quantity_confirmation_before_the_command() -> Result<(), &'static str>
+{
+    let mut panel = panel();
+    let board = panel.weekly.as_mut().ok_or("weekly board")?;
+    board.weekly.started = true;
+    board.weekly.deliveries = vec![model::task_board::full::DeliveryTask {
+        item: 21974,
+        required: 72,
+        current: 102,
+        delivered: false,
+    }];
+    let mut confirmation = None;
+    assert_eq!(
+        weekly_intent(&panel, Some(400), &mut confirmation, &Kind::Deliver(0)),
+        None
+    );
+    assert_eq!(
+        confirmation.ok_or("visible confirmation")?.prompt(),
+        "Do you really want to deliver 72x item 21974?"
+    );
+    assert_eq!(
+        weekly_intent(&panel, Some(400), &mut confirmation, &Kind::ConfirmDelivery),
+        Some(FullIntent::Deliver(0))
+    );
+    assert_eq!(
+        weekly_intent(&panel, Some(400), &mut confirmation, &Kind::ConfirmDelivery),
+        None
     );
     Ok(())
 }

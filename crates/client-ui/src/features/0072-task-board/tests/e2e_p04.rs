@@ -558,6 +558,7 @@ fn verify_master_replay(master: MasterCapture, baseline: &Reply) -> Result<(), E
     let [query, start, after] = master.boundary;
     let assignments = &master.assignments;
     let mut panel = TaskBoardPanel {
+        open: true,
         selected: true,
         ..TaskBoardPanel::default()
     };
@@ -569,8 +570,9 @@ fn verify_master_replay(master: MasterCapture, baseline: &Reply) -> Result<(), E
     );
     apply_full_result(&mut panel, &query);
     assert_eq!(panel.weekly.as_ref(), Some(baseline));
-    let request =
-        full_request(&mut panel, FullIntent::StartWeekly(3)).ok_or("Master start request")?;
+    let start_click =
+        weekly_start_click(&panel, Some(400), 3).ok_or("Master click at level 400")?;
+    let request = full_request(&mut panel, start_click).ok_or("Master start request")?;
     verify_route(&request);
     let sent = decode_request(&request.payload).map_err(|e| format!("{e:?}"))?;
     assert_eq!((sent.action, sent.selection), (5, 3));
@@ -591,6 +593,7 @@ fn verify_master_replay(master: MasterCapture, baseline: &Reply) -> Result<(), E
     let started_text = panel_text(&panel);
     verify_lock_replay(&mut panel, &master.locked, &active, &started_text)?;
     let mut fresh = TaskBoardPanel {
+        open: true,
         selected: true,
         ..TaskBoardPanel::default()
     };
@@ -658,6 +661,7 @@ fn verify_master_replay(master: MasterCapture, baseline: &Reply) -> Result<(), E
             verify_rendered_assignments(&panel_text(&readmission), &prior)?;
         } else {
             readmission = TaskBoardPanel {
+                open: true,
                 selected: true,
                 ..TaskBoardPanel::default()
             };
@@ -692,6 +696,29 @@ fn verify_master_replay(master: MasterCapture, baseline: &Reply) -> Result<(), E
         verify_rendered_shop(&text, baseline)?;
         verify_rendered_assignments(&text, &available)?;
     }
+    let slot = active
+        .weekly
+        .deliveries
+        .iter()
+        .position(|task| task.item == master.available_item)
+        .ok_or("missing live delivery slot")?;
+    let slot = u8::try_from(slot)?;
+    let confirmation = WeeklyDeliveryConfirmation::open(&readmission, slot)
+        .ok_or("eligible live delivery click did not open confirmation")?;
+    assert_eq!(
+        confirmation.prompt(),
+        format!(
+            "Do you really want to deliver {required}x item {}?",
+            master.available_item
+        )
+    );
+    assert!(!readmission.pending);
+    let confirm = confirmation
+        .confirm(&readmission)
+        .ok_or("current delivery did not confirm")?;
+    let command = full_request(&mut readmission, confirm).ok_or("confirmed delivery request")?;
+    let request = decode_request(&command.payload).map_err(|error| format!("{error:?}"))?;
+    assert_eq!((request.action, request.selection), (6, u16::from(slot)));
     Ok(())
 }
 
@@ -795,6 +822,7 @@ fn verify_refusal_header(text: &str, expected: &str) -> Result<(), Error> {
 fn verify_replay(captured: Captured) -> Result<(), Error> {
     let e = captured.expected.as_str();
     let mut panel = TaskBoardPanel {
+        open: true,
         selected: true,
         ..TaskBoardPanel::default()
     };
@@ -824,6 +852,9 @@ fn verify_replay(captured: Captured) -> Result<(), Error> {
     verify_unstarted_weekly(&text)?;
 
     // StartWeekly above the character’s level is refused and the weekly state stays the same.
+    assert!(weekly_start_click(&panel, Some(399), 3).is_none());
+    assert!(!panel.pending);
+    // The live refusal came from an adversarial wire request outside the disabled chooser.
     let start = full_request(&mut panel, FullIntent::StartWeekly(3)).ok_or("start request")?;
     verify_route(&start);
     let sent = decode_request(&start.payload).map_err(|e| format!("{e:?}"))?;
@@ -1079,5 +1110,39 @@ fn assert_invalid_results(panel: &mut TaskBoardPanel, refused: &Reply) -> Result
         Some("The server refused the Task Board action")
     );
     assert_eq!(panel.weekly.as_ref(), Some(refused));
+    Ok(())
+}
+
+#[test]
+fn p04_delivery_click_requires_confirmation_and_rejects_a_changed_assignment() -> Result<(), Error>
+{
+    let mut panel = TaskBoardPanel {
+        open: true,
+        selected: true,
+        ..TaskBoardPanel::default()
+    };
+    let mut reply = task_board::full::decode_reply(&fixture()?.query.payload)
+        .map_err(|error| format!("{error:?}"))?;
+    reply.weekly.started = true;
+    reply
+        .weekly
+        .deliveries
+        .push(task_board::full::DeliveryTask {
+            item: 813,
+            required: 72,
+            current: 102,
+            delivered: false,
+        });
+    super::apply_weekly(&mut panel, reply);
+    let display = WeeklyDeliveryConfirmation::open(&panel, 0).ok_or("confirmation must open")?;
+    assert_eq!(
+        display.prompt(),
+        "Do you really want to deliver 72x item 813?"
+    );
+    assert!(!panel.pending);
+    assert_eq!(display.confirm(&panel), Some(FullIntent::Deliver(0)));
+    let board = panel.weekly.as_mut().ok_or("board")?;
+    board.weekly.deliveries[0].required = 73;
+    assert!(display.confirm(&panel).is_none());
     Ok(())
 }

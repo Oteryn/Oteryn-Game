@@ -1227,11 +1227,20 @@ async fn verify_boundary_transcript(
             {
                 return Err("P04 replay GeneralStats differs from the admitted level".into());
             }
-            let mut panel = ui::TaskBoardPanel::default();
+            let mut panel = ui::TaskBoardPanel { open: true, ..Default::default() };
             panel.selected = session.selected_capabilities().contains(
                 &task_board::task_board::CAPABILITY_TASK_BOARD_V1,
             );
             for (intent, expected) in commands {
+                if matches!(intent, ui::FullIntent::StartWeekly(3)) {
+                    let click = ui::weekly_start_click(&panel, Some(level), 3);
+                    if (level == 399 && click.is_some())
+                        || (level == 400 && click != Some(ui::FullIntent::StartWeekly(3)))
+                    {
+                        return Err("P04 Weekly click eligibility did not match the live admitted level".into());
+                    }
+                    // The recorded adversarial request still proves the authoritative refusal.
+                }
                 let command = ui::full_request(&mut panel, intent.clone())
                     .ok_or("P04 native panel declined its recorded intent")?;
                 let reply = raw_feature::send(session, &command).await?;
@@ -1407,6 +1416,7 @@ async fn verify_boundary(
     let availability = if let Some(catalogue) = catalogue {
         let (refused, relog_lock) = send(&mut fresh, 5, 2, "p04-master-relog-locked.json").await?;
         verify_locked_difficulty(&after, &refused)?;
+        verify_unchanged_board(durable_baseline, &durable_board(database, character).await?)?;
         let proof = observe_positive_delivery(fresh, database, &clients, &after).await?;
         verify_delivery_pool(&catalogue.amounts, &production_delivery_pool()?)?;
         verify_master_pool(&catalogue.races, PRODUCTION_MASTER_CREATURES)?;

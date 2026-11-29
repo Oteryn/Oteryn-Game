@@ -1,4 +1,4 @@
-fn entries(panel: &TaskBoardPanel, tab: Tab, confirm: bool) -> Vec<Entry> {
+fn entries(panel: &TaskBoardPanel, tab: Tab, confirm: bool, level: Option<u32>) -> Vec<Entry> {
     if matches!(tab, Tab::Preferences | Tab::Soulseals) { return extras::entries(panel, tab); }
     let mut rows = Vec::new();
     let Some(r) = &panel.weekly else {
@@ -141,8 +141,8 @@ fn entries(panel: &TaskBoardPanel, tab: Tab, confirm: bool) -> Vec<Entry> {
                         task.required,
                         if task.delivered { " (delivered)" } else { "" }
                     ),
-                    (!task.delivered && task.current >= task.required)
-                        .then_some(Kind::Deliver(i as u8)),
+                    model::WeeklyDeliveryConfirmation::open(panel, i as u8)
+                        .map(|_| Kind::Deliver(i as u8)),
                 );
             }
             if !w.started {
@@ -150,7 +150,8 @@ fn entries(panel: &TaskBoardPanel, tab: Tab, confirm: bool) -> Vec<Entry> {
                     entry(
                         &mut rows,
                         format!("Start weekly: {name}"),
-                        Some(Kind::Start(i as u8)),
+                        model::weekly_start_click(panel, level, i as u8)
+                            .map(|_| Kind::Start(i as u8)),
                     );
                 }
             }

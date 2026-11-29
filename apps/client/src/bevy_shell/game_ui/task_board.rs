@@ -35,6 +35,8 @@ enum Kind {
     ConfirmReroll,
     Cancel,
     Deliver(u8),
+    ConfirmDelivery,
+    CancelDelivery,
     Start(u8),
     Search,
     Store,
@@ -105,19 +107,6 @@ fn intent(panel: &TaskBoardPanel, confirm: &mut bool, kind: &Kind) -> Option<Ful
             *confirm = false;
             None
         }
-        Kind::Deliver(slot)
-            if r.is_some_and(|r| {
-                r.weekly
-                    .deliveries
-                    .get(usize::from(*slot))
-                    .is_some_and(|t| !t.delivered && t.current >= t.required)
-            }) =>
-        {
-            Some(FullIntent::Deliver(*slot))
-        }
-        Kind::Start(value) if r.is_some_and(|r| !r.weekly.started) => {
-            Some(FullIntent::StartWeekly(*value))
-        }
         Kind::Buy(index)
             if r.is_some_and(|r| r.shop.iter().any(|o| o.index == *index && !o.bought)) =>
         {
@@ -135,6 +124,31 @@ fn intent(panel: &TaskBoardPanel, confirm: &mut bool, kind: &Kind) -> Option<Ful
         _ => None,
     }
 }
+fn weekly_intent(
+    panel: &TaskBoardPanel,
+    level: Option<u32>,
+    confirmation: &mut Option<model::WeeklyDeliveryConfirmation>,
+    kind: &Kind,
+) -> Option<FullIntent> {
+    match *kind {
+        Kind::Start(difficulty) if confirmation.is_none() => {
+            model::weekly_start_click(panel, level, difficulty)
+        }
+        Kind::Deliver(slot) if confirmation.is_none() => {
+            *confirmation = model::WeeklyDeliveryConfirmation::open(panel, slot);
+            None
+        }
+        Kind::ConfirmDelivery => confirmation
+            .take()
+            .and_then(|delivery| delivery.confirm(panel)),
+        Kind::CancelDelivery => {
+            *confirmation = None;
+            None
+        }
+        _ => None,
+    }
+}
+
 #[derive(Component)]
 struct Root;
 #[derive(Component)]
@@ -150,6 +164,8 @@ struct State {
     tab: Tab,
     confirm: bool,
     buy_talisman: bool,
+    delivery: Option<model::WeeklyDeliveryConfirmation>,
+    level: Option<u32>,
     search: String,
     category: Option<u8>,
     fight_cursor: u16,
@@ -178,7 +194,15 @@ fn project(
         .as_ref()
         .map(|p| p.link.task_board_panel())
         .filter(|p| p.open);
-    if state.seen == panel && state.generation == owner.generation() && !state.dirty {
+    let level = owner
+        .play
+        .as_ref()
+        .and_then(|play| play.link.weapon_filter_character().0);
+    if state.seen == panel
+        && state.level == level
+        && state.generation == owner.generation()
+        && !state.dirty
+    {
         return;
     }
     let draft = edits
@@ -211,6 +235,15 @@ fn project(
     {
         extras::next_matching_page(&play.link, panel, &mut state);
     }
+    if state.delivery.is_some_and(|delivery| {
+        panel
+            .as_ref()
+            .and_then(|panel| delivery.confirm(panel))
+            .is_none()
+    }) {
+        state.delivery = None;
+    }
+    state.level = level;
     state.generation = owner.generation();
     state.revision = state.revision.wrapping_add(1);
     state.dirty = false;
@@ -351,7 +384,7 @@ fn project(
     let rows = if matches!(state.tab, Tab::Preferences | Tab::Soulseals) {
         extras::filtered(panel, state.tab, &state.search, state.category)
     } else {
-        entries(panel, state.tab, state.confirm)
+        entries(panel, state.tab, state.confirm, state.level)
     };
     for row in rows {
         widget(
@@ -361,6 +394,34 @@ fn project(
             &state,
             &row.text,
             row.action.filter(|_| panel.selected && !panel.pending),
+        );
+    }
+    if state.tab == Tab::Weekly
+        && let Some(delivery) = state.delivery
+    {
+        widget(
+            &mut commands,
+            &skins,
+            frame,
+            &state,
+            &delivery.prompt(),
+            None,
+        );
+        widget(
+            &mut commands,
+            &skins,
+            frame,
+            &state,
+            "Ok",
+            Some(Kind::ConfirmDelivery),
+        );
+        widget(
+            &mut commands,
+            &skins,
+            frame,
+            &state,
+            "Cancel",
+            Some(Kind::CancelDelivery),
         );
     }
     if let Some(feedback) = panel.feedback {
@@ -457,6 +518,14 @@ fn activate(
     if !panel.open || state.seen.as_ref() != Some(&panel) {
         return;
     }
+    if state.delivery.is_some()
+        && !matches!(
+            action.kind,
+            Kind::ConfirmDelivery | Kind::CancelDelivery | Kind::Close
+        )
+    {
+        return;
+    }
     if !matches!(action.kind, Kind::ConfirmShop(_)) {
         state.shop_selection = None;
     }
@@ -505,7 +574,17 @@ fn activate(
             }
             state.dirty = true;
         }
+        Kind::Start(_) | Kind::Deliver(_) | Kind::ConfirmDelivery | Kind::CancelDelivery
+            if state.tab == Tab::Weekly =>
+        {
+            let level = play.link.weapon_filter_character().0;
+            if let Some(intent) = weekly_intent(&panel, level, &mut state.delivery, &action.kind) {
+                play.link.task_board_full_request(intent);
+            }
+            state.dirty = true;
+        }
         Kind::Close => {
+            state.delivery = None;
             play.link.task_board_set_open(false);
             state.confirm = false;
         }
@@ -515,6 +594,7 @@ fn activate(
             }
             state.extra = None;
             state.tab = tab;
+            state.delivery = None;
             state.search.clear();
             state.category = None;
             state.fight_cursor = 0;
