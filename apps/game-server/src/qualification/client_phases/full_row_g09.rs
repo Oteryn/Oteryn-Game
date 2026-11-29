@@ -1073,7 +1073,7 @@ async fn assert_relogged_purchase(
 ) -> TestResult {
     use sqlx::Connection;
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
-    let position: (i32, i32, i16) = sqlx::query_as(
+    let (x, y, floor): (i32, i32, i16) = sqlx::query_as(
         "SELECT tile_x, tile_y, tile_floor FROM game_character_last_positions
          WHERE character_id = encode($1,'hex')::uuid AND world_id = encode($2,'hex')::uuid",
     )
@@ -1081,14 +1081,8 @@ async fn assert_relogged_purchase(
     .bind(clients.world.as_slice())
     .fetch_one(&mut db)
     .await?;
-    let expected_position = (
-        i32::from(LUBO_APPROACH.x),
-        i32::from(LUBO_APPROACH.y),
-        i16::from(LUBO_APPROACH.floor),
-    );
-    if position != expected_position {
-        return Err(format!("step=fresh stored position {position:?}, expected {expected_position:?}").into());
-    }
+    fixed_position(ActorPosition { x, y, floor })
+        .map_err(|error| verdict::context("step=fresh stored position".into(), error))?;
     let receipts: Vec<(String, String, bool)> = sqlx::query_as(
         "SELECT item_instance_id::text, backpack_item_instance_id::text,
                 game_session_id = encode($2,'hex')::uuid AND command_id = $3::text::numeric
