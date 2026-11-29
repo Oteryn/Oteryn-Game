@@ -334,11 +334,11 @@ async fn capture_cast(
     .await?;
     // Once the two-second attack group ends, the eight-second spell cooldown still applies.
     fresh
-        .service_liveness(cooldown_remaining(durable_cast.cast_at_us, 2_000)?)
+        .service_liveness(cooldown_remaining(durable_cast.accepted_at, 2_000))
         .await?;
     require_cooldown(fresh.session_mut(), fresh_spell).await?;
     fresh
-        .service_liveness(cooldown_remaining(durable_cast.cast_at_us, 8_000)?)
+        .service_liveness(cooldown_remaining(durable_cast.accepted_at, 8_000))
         .await?;
     collect_hits(
         &fresh.take_events(),
@@ -407,7 +407,7 @@ async fn capture_cast(
     )
     .await?;
     fresh
-        .service_liveness(cooldown_remaining(baseline.cast_at_us, 8_000)?)
+        .service_liveness(cooldown_remaining(baseline.accepted_at, 8_000))
         .await?;
     collect_hits(
         &fresh.take_events(),
@@ -438,11 +438,10 @@ async fn capture_cast(
     Ok(())
 }
 
-pub(super) fn cooldown_remaining(cast_at_us: u64, cooldown_ms: u64) -> TestResult<Duration> {
-    // Node and harness share the host epoch. Natural expiry emits no clear frame.
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
-    let expires = Duration::from_millis(cast_at_us.div_ceil(1_000) + cooldown_ms);
-    Ok(expires.saturating_sub(now))
+pub(super) fn cooldown_remaining(accepted_at: tokio::time::Instant, cooldown_ms: u64) -> Duration {
+    // The server owner clock is process-local. Acceptance follows publication, so
+    // elapsed time since receipt is a lower bound on elapsed server cooldown time.
+    Duration::from_millis(cooldown_ms).saturating_sub(accepted_at.elapsed())
 }
 
 fn wire_boundary(received: &Mutex<Vec<u8>>) -> TestResult<usize> {
@@ -588,7 +587,7 @@ pub(super) async fn verify_individual_perks(
         )
         .await?;
         fresh
-            .service_liveness(cooldown_remaining(control.cast_at_us, 8_000)?)
+            .service_liveness(cooldown_remaining(control.accepted_at, 8_000))
             .await?;
         collect_hits(&fresh.take_events(), own, target, spell, &mut control.hits)?;
         control.verify_hits()?;
@@ -708,11 +707,12 @@ pub(super) async fn build_harmony<S: SessionStream>(
     let reply = session
         .cast_spell(spell, SpellTarget::AttackTarget, true)
         .await?;
+    let accepted_at = tokio::time::Instant::now();
     require_mechanic_acceptance(reply.status, "C12.client Swift Jab")?;
     let delta = reply
         .actor_vitals_delta
         .ok_or("C12 Swift Jab vitals missing")?;
-    let events = session.take_events();
+    let mut events = session.take_events();
     let mana_before = frame_capture::mana_before_cast(
         events.iter().filter_map(|event| match event {
             SessionEvent::ActorVitals(update) => Some((update.server_sequence, update.value.mana)),
@@ -740,15 +740,14 @@ pub(super) async fn build_harmony<S: SessionStream>(
     // Swift Jab's authored attack-group cooldown is two seconds.
     let cast_at_us = owner_cast_clock(session, &path, offset, reply.command_id)?;
     session
-        .service_liveness(cooldown_remaining(cast_at_us, 2_000)?)
+        .service_liveness(cooldown_remaining(accepted_at, 2_000))
         .await?;
     let trailing = session.take_events();
-    if !(validate_client_cast_timers(session, &events, spell, 2_000, cast_at_us)?
-        | validate_client_cast_timers(session, &trailing, spell, 2_000, cast_at_us)?)
-    {
+    collect_hits(&trailing, own, target, spell, &mut hits)?;
+    events.extend(trailing);
+    if !validate_client_cast_timers(session, &events, spell, 2_000, cast_at_us)? {
         return Err("C12 Swift Jab cooldown projection missing".into());
     }
-    collect_hits(&trailing, own, target, spell, &mut hits)?;
     let damage = committed_damage(session, target, reply.command_id, &path, offset, 0)?.committed;
     if !frame_capture::exact_hit(&hits, damage) {
         return Err(format!(
@@ -1151,7 +1150,7 @@ pub(super) async fn require_cooldown<S: SessionStream>(
 }
 
 struct CheckedCast {
-    cast_at_us: u64,
+    accepted_at: tokio::time::Instant,
     target: EntityRef,
     command: u64,
     result_sequence: u64,
@@ -1200,6 +1199,7 @@ async fn cast_checked<S: SessionStream>(
     let reply = session
         .cast_spell(spell, SpellTarget::AttackTarget, true)
         .await?;
+    let accepted_at = tokio::time::Instant::now();
     require_mechanic_acceptance(reply.status, "C12.client CAST")?;
     let delta = reply.actor_vitals_delta.ok_or("C12 cast vitals missing")?;
     let vitals = delta.value;
@@ -1247,7 +1247,7 @@ async fn cast_checked<S: SessionStream>(
         collect_hits(&trailing, own, target, spell, &mut hits)?;
     }
     let cast = CheckedCast {
-        cast_at_us,
+        accepted_at,
         target,
         command: reply.command_id,
         result_sequence: reply.result_server_sequence,

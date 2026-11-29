@@ -417,6 +417,7 @@ impl Hunt {
         )
         .await
         .map_err(|_| format!("CAST deadline=8s last-frame={sequence}"))??;
+        let accepted_at = tokio::time::Instant::now();
         require_mechanic_acceptance(outcome.status, "C12 CAST")?;
         if outcome.disposition != SpellCastDisposition::Cast {
             return Err(format!("CAST reply={outcome:?}").into());
@@ -481,10 +482,10 @@ impl Hunt {
         super::client_row_c12::require_cooldown(client.session_mut(), builder).await?;
         use super::client_row_c12::cooldown_remaining;
         client
-            .service_liveness(cooldown_remaining(cast_at_us, 2_000)?)
+            .service_liveness(cooldown_remaining(accepted_at, 2_000))
             .await?;
         super::client_row_c12::require_cooldown(client.session_mut(), spell).await?;
-        let window = tokio::time::Instant::now() + cooldown_remaining(cast_at_us, 8_000)?;
+        let window = tokio::time::Instant::now() + cooldown_remaining(accepted_at, 8_000);
         while let Some(remaining) = window.checked_duration_since(tokio::time::Instant::now()) {
             client
                 .service_liveness(remaining.min(Duration::from_millis(250)))
