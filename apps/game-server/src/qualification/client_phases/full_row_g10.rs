@@ -1,5 +1,5 @@
 //! G10: Cyclopedia titles, analyser, boss tracker and minimap markers.
-//! Live title selection, analyser currency lookup, and the native minimap replay.
+//! Live title selection, analyser currency lookup, native minimap replay, and a lever-earned cooldown.
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::client_runtime::boss_encounter as boss;
@@ -16,7 +16,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
     let mut replay_passed = false;
     let result = verdict::indexed_timeout(
-        Duration::from_secs(120),
+        Duration::from_secs(180),
         verdict::observe(journey(clients, &mut replay_passed)),
     )
     .await;
@@ -203,6 +203,188 @@ async fn boss_catalogue(client: &mut DevClientSession) -> TestResult {
             None => return Err("step=boss-catalogue;observed=missing-grand-master-oberon".into()),
         }
     }
+}
+
+// Sugar Daddy's Global cooldown is two hours: https://tibia.fandom.com/wiki/Sugar_Daddy
+const COOLDOWN_BOSS: &str = "oteryn:boss.sugar_daddy";
+const COOLDOWN_MS: i64 = 2 * 60 * 60 * 1000;
+
+async fn boss_cooldown_journey(clients: &SeamClients<'_>, carried: &[CarriedItem]) -> TestResult {
+    use oteryn_protocol_oteryn::{activity_scope::ActivityScope, boss_encounter as wire};
+
+    // Source lever staging tile. Only placement is arranged. The wire lever earns the cooldown.
+    const LEVER: ActorPosition = ActorPosition {
+        x: 33339,
+        y: 32221,
+        floor: 9,
+    };
+    const ENTRY: ActorPosition = ActorPosition {
+        x: 33372,
+        y: 32234,
+        floor: 9,
+    };
+    let character = clients.characters[0].as_slice();
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    evidence(&format!(
+        "FIXTURE_PLACEMENT row=G10.full character={} boss={COOLDOWN_BOSS} tile={LEVER:?}",
+        uuid_text(&clients.characters[0])
+    ));
+    let placed = sqlx::query(
+        "UPDATE game_character_last_positions SET tile_x=$2, tile_y=$3, tile_floor=$4
+         WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($5,'hex')::uuid
+           AND house_key IS NULL",
+    )
+    .bind(character)
+    .bind(LEVER.x)
+    .bind(LEVER.y)
+    .bind(-LEVER.floor)
+    .bind(clients.world.as_slice())
+    .execute(&mut db)
+    .await?;
+    if placed.rows_affected() != 1 {
+        return Err("step=boss-placement;needed=one-committed-channel-position".into());
+    }
+
+    let mut client = connect_character(clients, 0xd3, 0).await?;
+    if client.world_spatial().actor_position != LEVER {
+        return Err(format!(
+            "step=boss-placement;observed={:?}",
+            client.world_spatial().actor_position
+        )
+        .into());
+    }
+    let before = cooldown_snapshot(&mut client).await?;
+    if !before.cooldowns.is_empty() || before.cooldown_next.is_some() {
+        return Err(format!("step=boss-cooldown-baseline;observed={before:?}").into());
+    }
+    let source = client.join_snapshot().game_session_id;
+    let payload = wire::encode_boss_key(COOLDOWN_BOSS)
+        .map_err(|error| format!("boss lever encoder: {error:?}"))?;
+    let reply = command(
+        &mut client,
+        wire::CAPABILITY_BOSS_ENCOUNTER_V1,
+        wire::COMMAND_TYPE_BOSS_LEVER,
+        &payload,
+    )
+    .await?;
+    let outcome = wire::decode_boss_activity_reply(&reply.payload)
+        .map_err(|error| format!("step=boss-lever;reply={reply:?};decode={error:?}"))?;
+    let handoff = match (reply.status, outcome) {
+        (CommandStatus::Accepted, wire::BossActivityReply::Accepted { handoff, .. }) => handoff,
+        (status, outcome) => {
+            return Err(format!(
+                "step=boss-lever;command_id={};server_sequence={};status={status:?};outcome={outcome:?}",
+                reply.command_id, reply.server_sequence
+            ).into());
+        }
+    };
+    if client.join_snapshot().game_session_id != source {
+        return Err("step=boss-lever;observed=handoff-before-reply".into());
+    }
+    let limit = tokio::time::Instant::now() + Duration::from_secs(5);
+    while client.join_snapshot().game_session_id == source {
+        if tokio::time::Instant::now() >= limit {
+            return Err(format!("step=boss-handoff;missing={handoff:?}").into());
+        }
+        client.service_liveness(Duration::from_millis(25)).await?;
+    }
+    let instance_session = client.join_snapshot().game_session_id;
+    let scope = client
+        .session_mut()
+        .activity_scope()
+        .ok_or("step=boss-handoff;missing=activity-scope")?;
+    let ActivityScope::Instance { world, instance } = scope.scope else {
+        return Err(format!("step=boss-handoff;observed={scope:?}").into());
+    };
+    if scope.handoff != handoff
+        || scope.source_session != *source.as_bytes()
+        || scope.session != *instance_session.as_bytes()
+        || world != clients.world
+        || client.world_spatial().actor_position != ENTRY
+    {
+        return Err("step=boss-handoff;observed=wrong-session-scope-or-entry-tile".into());
+    }
+
+    // Independently read the activity's opening time, never derive it from the cooldown.
+    let opened_at: i64 = sqlx::query_scalar(
+        "SELECT activity.opened_at
+         FROM game_boss_room_activities activity
+         JOIN game_boss_room_participants participant USING (admission)
+         WHERE activity.admission=encode($1,'hex')::uuid AND activity.instance_id=encode($2,'hex')::uuid
+           AND activity.world_id=encode($3,'hex')::uuid AND activity.boss_key=$4
+           AND participant.character_id=encode($5,'hex')::uuid
+           AND participant.origin_game_session_id=encode($6,'hex')::uuid",
+    )
+    .bind(handoff.as_slice())
+    .bind(instance.as_slice())
+    .bind(world.as_slice())
+    .bind(COOLDOWN_BOSS)
+    .bind(character)
+    .bind(source.as_bytes().as_slice())
+    .fetch_one(&mut db)
+    .await?;
+    let expires = u64::try_from(
+        opened_at
+            .checked_add(COOLDOWN_MS)
+            .ok_or("boss cooldown overflow")?,
+    )?;
+    let expected = vec![(COOLDOWN_BOSS.to_owned(), expires)];
+    let after = cooldown_snapshot(&mut client).await?;
+    if after.cooldowns != expected
+        || after.cooldown_next.is_some()
+        || !(u64::try_from(opened_at)?..expires).contains(&after.now)
+        || after.progress != before.progress
+        || after.points != before.points
+        || after.progress_next != before.progress_next
+        || after.taints != before.taints
+    {
+        return Err(format!(
+            "step=boss-cooldown;opened_at={opened_at};expected={expected:?};observed={after:?}"
+        )
+        .into());
+    }
+    harness_support::asserted_logout(&mut client, clients.url).await?;
+    drop(client);
+
+    let mut fresh = connect_character(clients, 0xd4, 0).await?;
+    if fresh.join_snapshot().game_session_id == instance_session
+        || fresh.join_snapshot().game_session_id == source
+    {
+        return Err("step=boss-relog;observed=reused-session".into());
+    }
+    let retained = cooldown_snapshot(&mut fresh).await?;
+    let durable: Vec<(String, i64, Vec<u8>)> = sqlx::query_as(
+        "SELECT boss_key, available_at, uuid_send(admission) FROM game_character_boss_cooldowns
+         WHERE character_id=encode($1,'hex')::uuid ORDER BY boss_key",
+    )
+    .bind(character)
+    .fetch_all(&mut db)
+    .await?;
+    if durable
+        != [(
+            COOLDOWN_BOSS.into(),
+            i64::try_from(expires)?,
+            handoff.to_vec(),
+        )]
+        || retained.now < after.now
+        || retained.now >= expires
+        || retained
+            != (boss::Snapshot {
+                now: retained.now,
+                ..after
+            })
+        || durable_inventory(clients).await? != carried
+    {
+        return Err(
+            format!("step=boss-cooldown-relog;observed={retained:?};durable={durable:?}").into(),
+        );
+    }
+    harness_support::asserted_logout(&mut fresh, clients.url).await?;
+    evidence(&format!(
+        "G10_CHECK boss={COOLDOWN_BOSS} command_id={} server_sequence={} opened_at={opened_at} expires={expires} durable=true",
+        reply.command_id, reply.server_sequence
+    ));
+    Ok(())
 }
 
 #[derive(sqlx::FromRow, PartialEq, Eq)]
@@ -605,7 +787,7 @@ async fn journey(clients: &SeamClients<'_>, replay_passed: &mut bool) -> TestRes
         root.display()
     ));
     *replay_passed = true;
-    Err("step=boss;needed=populated-live-cooldown-and-exact-duration".into())
+    boss_cooldown_journey(clients, &carried).await
 }
 
 #[cfg(test)]
