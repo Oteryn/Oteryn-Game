@@ -42,7 +42,7 @@ const ACTIONS: &[&str] = &[
 ];
 const PROFILE: &str = "p06-wheel";
 const LEVEL: u32 = 300;
-const BASE_VITALS: (u32, u32, u32) = (1645, 8850, 100);
+pub(super) const BASE_VITALS: (u32, u32, u32) = (1645, 8850, 100);
 const CASTLE_GATE: TilePos = TilePos {
     x: 32314,
     y: 32180,
@@ -141,6 +141,57 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) -> bool {
     row.finish(result.and(cleanup))
 }
 
+pub(super) async fn check_durable_allocation(
+    clients: &SeamClients<'_>,
+    expected: &WheelAllocationReply,
+) -> TestResult {
+    use sqlx::Connection;
+
+    let [character] = clients.characters else {
+        return Err("Wheel readback requires exactly one dedicated character".into());
+    };
+    let mut connection = sqlx::PgConnection::connect(clients.url).await?;
+    let (revision, total, slots, points): (String, i32, Vec<i16>, Vec<i16>) = sqlx::query_as(
+        "SELECT w.wheel_revision::text, w.allocated_total,
+                    ARRAY(SELECT s.slot FROM game_character_wheel_slots s
+                          WHERE s.character_id = w.character_id ORDER BY s.slot),
+                    ARRAY(SELECT s.points FROM game_character_wheel_slots s
+                          WHERE s.character_id = w.character_id ORDER BY s.slot)
+             FROM game_character_wheel_state w WHERE w.character_id = encode($1, 'hex')::uuid",
+    )
+    .bind(character.as_slice())
+    .fetch_one(&mut connection)
+    .await?;
+    let expected_rows = expected
+        .points
+        .iter()
+        .enumerate()
+        .filter(|(_, points)| **points != 0)
+        .map(|(index, points)| Ok((i16::try_from(index + 1)?, i16::try_from(*points)?)))
+        .collect::<Result<Vec<_>, std::num::TryFromIntError>>()?;
+    let expected_total: i32 = expected
+        .points
+        .iter()
+        .map(|points| i32::from(*points))
+        .sum();
+    if revision.parse::<u64>()? != expected.revision
+        || total != expected_total
+        || slots.len() != points.len()
+        || slots.into_iter().zip(points).ne(expected_rows)
+    {
+        return Err(format!(
+            "durable Wheel allocation differs from revision {} and slots {:?}",
+            expected.revision, expected.points
+        )
+        .into());
+    }
+    evidence(&format!(
+        "P06_DURABLE character={} revision={revision} points={total}",
+        uuid_text(character)
+    ));
+    Ok(())
+}
+
 fn command(request: &WheelAllocationRequest) -> TestResult<WheelCommand> {
     let payload = wheel::encode_wheel_request(request)
         .map_err(|error| format!("Wheel request encoder refused test input: {error:?}"))?;
@@ -194,7 +245,10 @@ async fn send(
     Ok((response, reply, result_sequence))
 }
 
-async fn query_current(client: &mut DevClientSession, expected: &WheelAllocationReply) -> TestResult {
+async fn query_current(
+    client: &mut DevClientSession,
+    expected: &WheelAllocationReply,
+) -> TestResult {
     let (current, _, _) = send(client, &query_request()).await?;
     validate_current(&current, expected)
 }
@@ -245,6 +299,27 @@ fn validate_current(response: &WheelResponse, expected: &WheelAllocationReply) -
     Ok(())
 }
 
+pub(super) fn check_wheel_collateral(
+    step: &str,
+    events: &[oteryn_dev_client::SessionEvent],
+) -> TestResult {
+    use oteryn_dev_client::SessionEvent;
+
+    for event in events {
+        if matches!(
+            event,
+            SessionEvent::Inventory(_)
+                | SessionEvent::OpenContainer(_)
+                | SessionEvent::ContainerViews(_)
+                | SessionEvent::AchievementEarned(_)
+                | SessionEvent::PlayerTrade(_)
+        ) {
+            return Err(format!("{step} unexpected collateral frame: {event:?}").into());
+        }
+    }
+    Ok(())
+}
+
 pub(super) async fn next_vitals(
     client: &mut DevClientSession,
     step: &str,
@@ -259,6 +334,7 @@ pub(super) async fn next_vitals(
         let events = client.wait_for_events(remaining).await.map_err(|error| {
             verdict::context(format!("step={step} first ActorVitals delta absent"), error)
         })?;
+        check_wheel_collateral(step, &events)?;
         if let Some(value) = events.into_iter().find_map(|event| match event {
             oteryn_dev_client::SessionEvent::ActorVitals(delta)
                 if delta.server_sequence > result_sequence =>
@@ -294,19 +370,25 @@ const REVELATION_PRESENTATION: &[&str] = &[
 ];
 
 fn check_revelation_presentation(active: &[String]) -> TestResult {
-    if active.iter().map(String::as_str).ne(REVELATION_PRESENTATION.iter().copied()) {
+    if active
+        .iter()
+        .map(String::as_str)
+        .ne(REVELATION_PRESENTATION.iter().copied())
+    {
         return Err(format!("unexpected stage-one revelation presentation: {active:?}").into());
     }
     Ok(())
 }
 
-fn check_wheel_maxima(
+pub(super) fn check_wheel_maxima(
     observed: oteryn_protocol_oteryn::actor_spell::ActorVitals,
     expected: (u32, u32, u32),
 ) -> TestResult {
     let maxima = (observed.max_health, observed.max_mana, observed.soul);
     if maxima != expected {
-        return Err(format!("expected Wheel maxima/soul={expected:?}, observed={observed:?}").into());
+        return Err(
+            format!("expected Wheel maxima/soul={expected:?}, observed={observed:?}").into(),
+        );
     }
     Ok(())
 }
@@ -333,14 +415,6 @@ async fn own_level(client: &mut DevClientSession) -> TestResult<u32> {
         .ok_or_else(|| "Wheel progression query returned level zero".into())
 }
 
-async fn logout(client: &mut DevClientSession) -> TestResult {
-    let reply = client.session_mut().logout().await?;
-    if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("Wheel logout observed reply={reply:?}").into());
-    }
-    Ok(())
-}
-
 async fn talk_once(
     client: &mut DevClientSession,
     npc: oteryn_dev_client::EntityRef,
@@ -364,6 +438,10 @@ async fn talk_once(
     let disposition = wire::decode_npc_intent_result(&reply.payload)
         .map_err(|error| format!("step=promotion decode {text}: {error:?}"))?;
     if reply.status != CommandStatus::Accepted || disposition != wire::NpcIntentDisposition::Ok {
+        evidence(&format!(
+            "NPC_REFUSAL command_id={} server_sequence={} status={:?} disposition={disposition:?}",
+            reply.command_id, reply.server_sequence, reply.status
+        ));
         return Err(format!(
             "step=promotion {text} status={:?} disposition={disposition:?}",
             reply.status
@@ -388,27 +466,6 @@ async fn talk_once(
     }
 }
 
-async fn step_exact(
-    client: &mut DevClientSession,
-    direction: StepDirection,
-    expected: TilePos,
-) -> TestResult {
-    let from = tile(client.world_spatial().actor_position)?;
-    let outcome = client.step(direction).await?;
-    let observed = tile(client.world_spatial().actor_position)?;
-    if outcome.status != CommandStatus::Accepted
-        || outcome.disposition != StepDisposition::Moved
-        || outcome.world_spatial_delta.is_none()
-        || observed != expected
-    {
-        return Err(format!("step=promotion-walk from={from:?} direction={direction:?} expected={expected:?} observed={observed:?} reply={outcome:?}").into());
-    }
-    verdict::Harness::global().progress("promotion-walk");
-    client.take_events();
-    tokio::time::sleep(Duration::from_millis(u64::from(outcome.step_wait_ms))).await;
-    Ok(())
-}
-
 async fn walk_to(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -422,7 +479,7 @@ async fn walk_to(
         let current = tile(client.world_spatial().actor_position)?;
         let expected = destination(world, current, direction)
             .ok_or("step=promotion authored landing absent")?;
-        step_exact(client, direction, expected).await?;
+        harness_support::route_step(client, direction, expected).await?;
     }
     Ok(())
 }
@@ -458,13 +515,6 @@ async fn use_castle_gate(
     Ok(())
 }
 
-pub(super) async fn connect_eligible(clients: &SeamClients<'_>, tag: u8) -> TestResult<DevClientSession> {
-    let client = connect_character(clients, tag, 0).await?;
-    // The synthetic account has no Platform refresh route, and logout releases its cached view.
-    character_prep::grant_premium(&client).await?;
-    Ok(client)
-}
-
 pub(super) async fn prepare(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
     prepare_promotion(clients, false).await
 }
@@ -485,11 +535,15 @@ pub(super) async fn prepare_promotion(
         PROFILE.into(),
     )
     .await?;
+    evidence("FIXTURE row=P06 precondition=level vocation=sorcerer level=300");
     character_prep::grant_item(&client, 3043, 2).await?;
-    logout(&mut client).await?;
+    evidence("FIXTURE row=P06 precondition=promotion_gold item=3043 count=2");
+    character_prep::grant_premium(&client).await?;
+    evidence("FIXTURE row=P06 precondition=premium account=q_p06");
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     drop(client);
 
-    let mut client = connect_eligible(clients, 0xd6).await?;
+    let mut client = connect_character(clients, 0xd6, 0).await?;
     let world = full_e2ef7::qualification_world(clients)?;
     let bundle = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bundle, |_, _| Ok(()))?;
@@ -503,8 +557,8 @@ pub(super) async fn prepare_promotion(
     )
     .await?;
     use_castle_gate(&mut client, &gate, 0).await?;
-    step_exact(&mut client, StepDirection::North, CASTLE_GATE).await?;
-    step_exact(&mut client, StepDirection::North, CASTLE_INSIDE).await?;
+    harness_support::route_step(&mut client, StepDirection::North, CASTLE_GATE).await?;
+    harness_support::route_step(&mut client, StepDirection::North, CASTLE_INSIDE).await?;
     evidence("P06_PREP castle_gate=entered");
 
     let placements = &metadata
@@ -529,17 +583,27 @@ pub(super) async fn prepare_promotion(
         "King Tibianus",
     )
     .await?;
-    let npc = client
-        .world_entities()
-        .and_then(|snapshot| {
-            snapshot.iter().find(|entity| {
-                entity.kind == oteryn_dev_client::EntityKind::Npc
-                    && tile(entity.position).is_ok_and(|at| at == target)
-            })
-        })
-        .map(|entity| entity.entity)
-        .ok_or("step=promotion King Tibianus absent from the live entity view")?;
-    evidence("P06_PREP king_tibianus=visible");
+    let npc = {
+        let entities = client
+            .world_entities()
+            .ok_or("promotion visibility absent")?;
+        let mut kings = entities.iter().filter(|entity| {
+            entity.kind == oteryn_dev_client::EntityKind::Npc
+                && entity
+                    .display_name
+                    .as_ref()
+                    .and_then(|name| name.as_str().ok())
+                    == Some("King Tibianus")
+        });
+        let king = kings
+            .next()
+            .ok_or("King Tibianus absent from live entity view")?;
+        if kings.next().is_some() || tile(king.position)? != target {
+            return Err("promotion NPC identity or authored position mismatch".into());
+        }
+        king.entity
+    };
+    evidence(&format!("P06_PREP king_tibianus={npc:?}"));
     if talk_once(&mut client, npc, "Hail King").await?.is_empty() {
         return Err("step=promotion greeting absent".into());
     }
@@ -560,8 +624,8 @@ pub(super) async fn prepare_promotion(
         "inner castle gate",
     )
     .await?;
-    step_exact(&mut client, StepDirection::South, CASTLE_GATE).await?;
-    step_exact(&mut client, StepDirection::South, CASTLE_OUTSIDE).await?;
+    harness_support::route_step(&mut client, StepDirection::South, CASTLE_GATE).await?;
+    harness_support::route_step(&mut client, StepDirection::South, CASTLE_OUTSIDE).await?;
     use_castle_gate(&mut client, &gate, 1).await?;
     walk_to(
         &mut client,
@@ -604,7 +668,7 @@ async fn journey(
 
     // Use the presently admitted allocation as the starting point. Node boot normally
     // starts at zero, while this also makes a rerun diagnose retained state precisely.
-    if initial.points != [0; 36] {
+    if initial.revision != 0 || initial.points != [0; 36] {
         return Err(format!(
             "step 2 needs the preceding packet's clean Wheel, observed query={initial:?}; reset it through the player UI before rerunning"
         )
@@ -629,7 +693,14 @@ async fn journey(
     let partial_vitals = next_vitals(&mut client, "dedication-save", result_sequence).await?;
     query_current(&mut client, &saved_partial).await?;
     pace_mutation().await;
-    check_wheel_maxima(partial_vitals, (baseline.max_health, baseline.max_mana + 25 * 6, baseline.soul))?;
+    check_wheel_maxima(
+        partial_vitals,
+        (
+            baseline.max_health,
+            baseline.max_mana + 25 * 6,
+            baseline.soul,
+        ),
+    )?;
     let dedication = full_row_p07::live_wheel_effects(&mut client, &saved_partial, 7).await?;
     if dedication != ["Maximum mana: +150"] {
         return Err(
@@ -659,7 +730,14 @@ async fn journey(
     let full_vitals = next_vitals(&mut client, "conviction-save", result_sequence).await?;
     query_current(&mut client, &saved_full).await?;
     pace_mutation().await;
-    check_wheel_maxima(full_vitals, (baseline.max_health, baseline.max_mana + 50 * 6, baseline.soul))?;
+    check_wheel_maxima(
+        full_vitals,
+        (
+            baseline.max_health,
+            baseline.max_mana + 50 * 6,
+            baseline.soul,
+        ),
+    )?;
     let conviction = full_row_p07::live_wheel_effects(&mut client, &saved_full, 1).await?;
     if conviction
         != [
@@ -674,7 +752,7 @@ async fn journey(
     let before_stale = *client
         .actor_vitals()
         .ok_or("step 4 pre-save vitals absent")?;
-    let (_, stale, _) = send(
+    let (_, stale, stale_sequence) = send(
         &mut client,
         &request(1, v7(0xd6, 3), initial.revision, partial),
     )
@@ -687,6 +765,10 @@ async fn journey(
     let after_stale = *client
         .actor_vitals()
         .ok_or("step 4 post-save vitals absent")?;
+    evidence(&format!(
+        "WHEEL_REFUSAL request=stale_revision expected_revision={} current_revision={} server_sequence={stale_sequence}",
+        initial.revision, saved_full.revision
+    ));
     query_current(&mut client, &stale).await?;
     pace_mutation().await;
     // Compare the snapshots taken around the refusal itself, before any readback.
@@ -697,10 +779,12 @@ async fn journey(
     }
     row.pass("stale-refusal", (&stale, before_stale, after_stale));
 
-    logout(&mut client).await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     drop(client);
     let mut client = connect_character(clients, 0xd7, 0).await?;
-    let reloaded_vitals = *client.actor_vitals().ok_or("conviction admission vitals absent")?;
+    let reloaded_vitals = *client
+        .actor_vitals()
+        .ok_or("conviction admission vitals absent")?;
     let (_, reloaded, _) = send(&mut client, &query_request()).await?;
     if reloaded != saved_full
         || reloaded_vitals != after_stale
@@ -712,6 +796,7 @@ async fn journey(
         )
         .into());
     }
+    check_durable_allocation(clients, &saved_full).await?;
     row.pass("fresh-admission-save", (&reloaded, reloaded_vitals));
 
     // The first revelation requires 250 points in one domain. The native server
@@ -763,24 +848,23 @@ async fn journey(
         query_current(&mut client, &revealed).await?;
         pace_mutation().await;
         // Sorcerer slots 8, 9 and 14 contribute 50 HP and 900 mana to the maxima.
-        let expected_maxima = (baseline.max_health + 50, baseline.max_mana + 900);
-        if (vitals.max_health, vitals.max_mana) != expected_maxima {
-            return Err(format!(
-                "step=revelation-save expected maxima={expected_maxima:?} observed={vitals:?}"
-            )
-            .into());
-        }
+        let expected_maxima = (
+            baseline.max_health + 50,
+            baseline.max_mana + 900,
+            baseline.soul,
+        );
+        check_wheel_maxima(vitals, expected_maxima)?;
         let active = full_row_p07::live_wheel_effects(&mut client, &revealed, 2).await?;
         check_revelation_presentation(&active)?;
         row.pass("revelation-save", (&revealed, vitals));
-        logout(&mut client).await?;
+        harness_support::asserted_logout(&mut client, clients.url).await?;
         drop(client);
         client = connect_character(clients, 0xd9, 0).await?;
-        let retained_vitals = *client.actor_vitals().ok_or("revelation admission vitals absent")?;
+        let retained_vitals = *client
+            .actor_vitals()
+            .ok_or("revelation admission vitals absent")?;
         let (_, retained, _) = send(&mut client, &query_request()).await?;
-        if retained != revealed
-            || (retained_vitals.max_health, retained_vitals.max_mana) != expected_maxima
-        {
+        if retained != revealed || check_wheel_maxima(retained_vitals, expected_maxima).is_err() {
             return Err(format!(
                 "step=revelation-relog lost durable state: saved={revealed:?} queried={retained:?} expected_maxima={expected_maxima:?} observed={retained_vitals:?}"
             )
@@ -790,6 +874,7 @@ async fn journey(
         if retained_effects != active {
             return Err(format!("step=revelation-relog effects changed: saved={active:?} queried={retained_effects:?}").into());
         }
+        check_durable_allocation(clients, &revealed).await?;
         row.pass(
             "fresh-admission-revelation",
             (&retained, retained_vitals, retained_effects),
@@ -829,7 +914,7 @@ async fn journey(
     }
     row.pass("reset", (&reset, reset_vitals));
 
-    logout(&mut client).await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     drop(client);
     let mut final_client = connect_character(clients, 0xd8, 0).await?;
     let final_vitals = final_client.actor_vitals().copied();
@@ -846,11 +931,12 @@ async fn journey(
         )
         .into());
     }
+    check_durable_allocation(clients, &reset).await?;
     row.pass(
         "fresh-admission-reset",
         (&final_state, final_client.actor_vitals()),
     );
-    logout(&mut final_client).await?;
+    harness_support::asserted_logout(&mut final_client, clients.url).await?;
     if let Some(gap) = revelation_gap {
         return Err(gap.into());
     }
@@ -861,10 +947,12 @@ async fn journey(
 mod tests {
     use super::*;
 
-
     #[test]
     fn p06_revelation_presentation_rejects_extra_effects() -> TestResult {
-        let mut active = REVELATION_PRESENTATION.iter().map(|entry| (*entry).to_owned()).collect::<Vec<_>>();
+        let mut active = REVELATION_PRESENTATION
+            .iter()
+            .map(|entry| (*entry).to_owned())
+            .collect::<Vec<_>>();
         check_revelation_presentation(&active)?;
         active.push("another revelation: revelation stage 1".into());
         assert!(check_revelation_presentation(&active).is_err());
@@ -876,13 +964,45 @@ mod tests {
         use oteryn_protocol_oteryn::actor_spell::ActorVitals;
         let expected = (1645, 9000, 100);
         let correct = ActorVitals {
-            health: 1645, max_health: 1645, mana: 8850, max_mana: 9000,
-            soul: 100, harmony: 0, serene: false,
+            health: 1645,
+            max_health: 1645,
+            mana: 8850,
+            max_mana: 9000,
+            soul: 100,
+            harmony: 0,
+            serene: false,
         };
         check_wheel_maxima(correct, expected)?;
-        assert!(check_wheel_maxima(ActorVitals { max_health: 1646, ..correct }, expected).is_err());
-        assert!(check_wheel_maxima(ActorVitals { soul: 99, ..correct }, expected).is_err());
-        assert!(check_wheel_maxima(ActorVitals { max_mana: 8999, ..correct }, expected).is_err());
+        assert!(
+            check_wheel_maxima(
+                ActorVitals {
+                    max_health: 1646,
+                    ..correct
+                },
+                expected
+            )
+            .is_err()
+        );
+        assert!(
+            check_wheel_maxima(
+                ActorVitals {
+                    soul: 99,
+                    ..correct
+                },
+                expected
+            )
+            .is_err()
+        );
+        assert!(
+            check_wheel_maxima(
+                ActorVitals {
+                    max_mana: 8999,
+                    ..correct
+                },
+                expected
+            )
+            .is_err()
+        );
         Ok(())
     }
 

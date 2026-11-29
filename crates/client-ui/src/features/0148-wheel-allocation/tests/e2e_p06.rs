@@ -97,11 +97,48 @@ fn fixture() -> Result<Captured, Error> {
     })
 }
 
+fn verify_sequence(path: &std::path::Path) -> Result<(), Error> {
+    let mut previous = None;
+    for name in ["query", "first", "fifty", "committed", "stale", "relog"] {
+        let text = std::fs::read_to_string(path.join(format!("p06-{name}-sequence.txt")))?;
+        let session = text
+            .split_whitespace()
+            .next()
+            .ok_or("capture session missing")?;
+        let field = |key: &str| -> Result<u64, Error> {
+            let raw = text
+                .split_whitespace()
+                .find_map(|field| field.strip_prefix(key))
+                .ok_or_else(|| format!("{name} capture omitted {key}"))?;
+            Ok(raw.parse()?)
+        };
+        let command = field("command=")?;
+        let next = field("next_command=")?;
+        let before = field("before_sequence=")?;
+        let through = field("through_sequence=")?;
+        if !session.starts_with("session=") || command == 0 || command >= next || before >= through
+        {
+            return Err(format!("{name} capture has invalid session or sequence bounds").into());
+        }
+        if let Some((last_session, last_command, last_sequence)) = previous {
+            if name == "relog" {
+                if session == last_session {
+                    return Err("relog capture reused the original session".into());
+                }
+            } else if session != last_session || command != last_command || before < last_sequence {
+                return Err(format!("{name} capture broke the session or command chain").into());
+            }
+        }
+        previous = Some((session.to_owned(), next, through));
+    }
+    Ok(())
+}
+
 fn captured() -> Result<Captured, Error> {
-    let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
-        return fixture();
-    };
+    let path = std::env::var_os("E2E_ALL_CAPTURE_DIR")
+        .ok_or("P06 replay requires this invocation's live capture directory")?;
     let path = std::path::Path::new(&path);
+    verify_sequence(path)?;
     let frames = |name: &str| -> Result<Frames, Error> {
         Ok(Frames {
             receipt: std::fs::read(path.join(format!("p06-{name}-receipt.bin")))?,
@@ -146,8 +183,14 @@ fn response(kind: u32, frames: &Frames) -> WheelResponse {
 }
 
 #[test]
+#[ignore = "node boot invokes this exact test with its sealed live capture"]
 fn e2e_p06_replays_query_and_stale_revision_save() -> Result<(), Error> {
     replay(captured()?)
+}
+
+#[test]
+fn p06_replay_assertions_accept_the_unit_fixture() -> Result<(), Error> {
+    replay(fixture()?)
 }
 
 fn replay(captured: Captured) -> Result<(), Error> {
@@ -163,6 +206,13 @@ fn replay(captured: Captured) -> Result<(), Error> {
         initial,
         wire(wheel::decode_wheel_reply(&captured.query.wheel))?
     );
+    let resources = wire(atelier::resources::decode_reply(
+        captured
+            .query
+            .resources
+            .as_deref()
+            .ok_or("query resource capture missing")?,
+    ))?;
     for frames in [
         &captured.query,
         &captured.first,
@@ -171,12 +221,15 @@ fn replay(captured: Captured) -> Result<(), Error> {
         &captured.stale,
         &captured.relog,
     ] {
-        wire(atelier::resources::decode_reply(
-            frames
-                .resources
-                .as_deref()
-                .ok_or("resource capture missing")?,
-        ))?;
+        assert_eq!(
+            wire(atelier::resources::decode_reply(
+                frames
+                    .resources
+                    .as_deref()
+                    .ok_or("resource capture missing")?,
+            ))?,
+            resources
+        );
     }
     let committed = wire(wheel::decode_wheel_reply(&captured.committed.receipt))?;
     let mut committed_points = [0; 36];
@@ -216,13 +269,20 @@ fn replay(captured: Captured) -> Result<(), Error> {
         captured.query.resources,
     );
     assert!(panel.ready());
+    assert_resources(&panel, &resources);
     assert_eq!(
         panel.confirmed_wheel.as_ref().map(|w| w.revision),
         Some(revision)
     );
     assert_eq!(panel.points[CORE_SLOT].to_string(), value(e, "core_slot")?);
     let line = format!("Allocated points: {allocated}. Edited points: {allocated}.");
-    assert!(panel_text(&panel).split("\r\n").any(|l| l == line));
+    assert!(
+        panel_text(&panel)
+            .split("\r\n")
+            .filter(|l| *l == line)
+            .count()
+            == 1
+    );
 
     let mut stale_panel = None;
     for (count, expected_revision, frames, payload) in [
@@ -260,6 +320,7 @@ fn replay(captured: Captured) -> Result<(), Error> {
         assert!(apply_result(&mut panel, &response(save.kind, frames)));
         assert_eq!(panel.feedback, Some("The server confirmed the request"));
         assert_display(&panel, &receipt, count);
+        assert_resources(&panel, &resources);
         if expected_revision == revision {
             stale_panel = Some(panel.clone());
         }
@@ -270,7 +331,9 @@ fn replay(captured: Captured) -> Result<(), Error> {
     assert!(
         panel_text(&stale_panel)
             .split("\r\n")
-            .any(|line| line == "Allocated points: 25. Edited points: 50 (not saved).")
+            .filter(|line| *line == "Allocated points: 25. Edited points: 50 (not saved).")
+            .count()
+            == 1
     );
     let save = request(&mut stale_panel, Intent::Save, occurrence(4)).ok_or("stale save")?;
     let sent = wire(wheel::decode_wheel_request(&save.payload))?;
@@ -311,6 +374,7 @@ fn replay(captured: Captured) -> Result<(), Error> {
         value(e, "stale_current_revision")?
     );
     assert_display(&stale_panel, &committed, 25);
+    assert_resources(&stale_panel, &resources);
 
     let mut panel = WheelPanel {
         selected: true,
@@ -323,6 +387,7 @@ fn replay(captured: Captured) -> Result<(), Error> {
         &response(refresh.kind, &captured.relog)
     ));
     assert_display(&panel, &committed, 25);
+    assert_resources(&panel, &resources);
 
     // A refresh whose current Wheel frame is garbage leaves the confirmed state and blocks edits.
     let confirmed = panel.confirmed_wheel.clone();
@@ -339,13 +404,44 @@ fn replay(captured: Captured) -> Result<(), Error> {
     Ok(())
 }
 
+fn assert_resources(panel: &WheelPanel, expected: &atelier::resources::ResourceBalances) {
+    assert_eq!(panel.confirmed_resources.as_ref(), Some(expected));
+    let text = panel_text(panel);
+    for line in [
+        format!(
+            "Gold: {} carried; {} in bank.",
+            expected.carried_gold, expected.bank_gold
+        ),
+        format!(
+            "Unrevealed gems carried: {} lesser; {} regular; {} greater.",
+            expected.lesser_gems, expected.regular_gems, expected.greater_gems
+        ),
+        format!(
+            "Fragments carried and in Supply Stash: {} basic; {} supreme.",
+            expected.basic_fragments, expected.supreme_fragments
+        ),
+    ] {
+        assert_eq!(
+            text.split("\r\n")
+                .filter(|rendered| *rendered == line)
+                .count(),
+            1
+        );
+    }
+}
+
 fn assert_display(panel: &WheelPanel, confirmed: &wheel::WheelAllocationReply, count: u16) {
     assert!(panel.ready() && !panel.dirty());
     assert_eq!(panel.confirmed_wheel.as_ref(), Some(confirmed));
     assert_eq!(panel.points, confirmed.points);
-    assert!(panel.confirmed_resources.is_some());
     let expected = format!("Allocated points: {count}. Edited points: {count}.");
-    assert!(panel_text(panel).split("\r\n").any(|line| line == expected));
+    assert!(
+        panel_text(panel)
+            .split("\r\n")
+            .filter(|line| *line == expected)
+            .count()
+            == 1
+    );
 }
 
 #[test]

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for the node boot knobs, stack reuse, PostgreSQL observability, failure summary and timeline."""
 from pathlib import Path
+import hashlib
 import importlib.util
 import json
 import os
@@ -432,12 +433,12 @@ class P06ClientReplayTests(unittest.TestCase):
         passing_output = f'test {test_name} ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored;'
         command = """
             cargo() {
-                [[ "$E2E_ALL_CAPTURE_DIR" == "$WORK" ]] || return 99
+                [[ "$E2E_ALL_CAPTURE_DIR" == "$WORK" && "${@: -2}" == "--exact --ignored" ]] || return 99
                 printf '%s\\n' "$P06_REPLAY_OUTPUT"
                 return "$P06_REPLAY_STATUS"
             }
             seam_stage_name=seam_stages
-        """ + function('p06_client_selected') + '\n' + function('p06_client_replay') + '\np06_client_replay\n'
+        """ + function('p06_client_selected') + '\n' + function('p06_capture_matches') + '\n' + function('p06_client_replay') + '\np06_client_replay\n'
         for capture, marker, output, status, passed in (
             (False, True, f'test {test_name} ... ok', '0', False),
             (True, False, f'test {test_name} ... ok', '0', False),
@@ -450,8 +451,11 @@ class P06ClientReplayTests(unittest.TestCase):
                 with tempfile.TemporaryDirectory() as work:
                     if capture:
                         Path(work, 'p06-expected.txt').touch()
+                    manifest = f'{hashlib.sha256(b"").hexdigest()}  p06-expected.txt\n'
+                    Path(work, 'p06-sha256.txt').write_text(manifest)
+                    digest = hashlib.sha256(manifest.encode()).hexdigest()
                     Path(work, 'stage-seam_stages.log').write_text(
-                        'SEAM_EVIDENCE e2e_capture scenario=P06.client status=CAPTURED evidence=live\n'
+                        f'SEAM_EVIDENCE e2e_capture scenario=P06.client status=CAPTURED sha256={digest}\n'
                         if marker else ''
                     )
                     result = bash(command, {
@@ -461,6 +465,22 @@ class P06ClientReplayTests(unittest.TestCase):
                     })
                 self.assertEqual(result.returncode, int(not passed), result.stdout + result.stderr)
                 self.assertIn('status=' + ('PASS' if passed else 'FAIL'), result.stdout)
+
+    def test_capture_seal_rejects_a_file_substituted_after_capture(self):
+        command = function('p06_capture_matches') + '\np06_capture_matches "$EXPECTED_DIGEST"\n'
+        with tempfile.TemporaryDirectory() as work:
+            contents = b'original capture'
+            manifest = f'{hashlib.sha256(contents).hexdigest()}  p06-frame.bin\n'
+            Path(work, 'p06-sha256.txt').write_text(manifest)
+            frame = Path(work, 'p06-frame.bin')
+            env = {
+                'NODE_BOOT_P06_CAPTURE_DIR': work,
+                'EXPECTED_DIGEST': hashlib.sha256(manifest.encode()).hexdigest(),
+            }
+            frame.write_bytes(contents)
+            self.assertEqual(bash(command, env).returncode, 0)
+            frame.write_bytes(b'capture from another run')
+            self.assertNotEqual(bash(command, env).returncode, 0)
 
 
 class SeamPassThroughTests(unittest.TestCase):
@@ -757,6 +777,19 @@ class CloudRunSummaryTests(unittest.TestCase):
             result = subprocess.run(["bash", "-c", command, "test", temp],
                                     check=True, capture_output=True, text=True)
             self.assertEqual(result.stdout.strip(), str(work.resolve()))
+
+    def test_summary_includes_p06_client_replay(self):
+        with tempfile.TemporaryDirectory() as work:
+            log = Path(work, "client.log")
+            log.write_text(
+                "SEAM_EVIDENCE e2e_all scenario=P06.client status=PASS "
+                "evidence=live-capture-client-replay\nNODE_BOOT_RESULT=NODE_BOOT_PASS\n"
+            )
+            result = subprocess.run(
+                ["bash", str(HERE / "cloud_run.sh"), "--summarize", str(log), "rows"],
+                check=True, capture_output=True, text=True,
+            )
+        self.assertIn("P06.client|PASS|live-capture-client-replay", result.stdout)
 
     def test_summary_uses_full_row_verdicts_and_limits_filtered_diagnostics(self):
         result = subprocess.run(

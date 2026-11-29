@@ -1570,6 +1570,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
       "NODE_BOOT_PLATFORM_GRANT_ACCOUNTS=$C12_MONK_ACCOUNT,$C06_CASTER_ACCOUNT,$C06_PEER_ACCOUNT")
     test_env+=("NODE_BOOT_W18_ACCOUNT=$W18_ACCOUNT")
     test_env+=("NODE_BOOT_C01_ACCOUNT=$C01_ACCOUNT")
+    test_env+=("NODE_BOOT_ASSERTED_LOGOUT_LOG=$node_log")
     test_env+=("NODE_BOOT_Q_P06_ACCOUNT=$Q_P06_ACCOUNT" "NODE_BOOT_G23_ACCOUNT=$G23_ACCOUNT")
     test_env+=("NODE_BOOT_PACKET_ACCOUNT_ID=$PACKET_ACCOUNT_ID" "NODE_BOOT_PACKET_SECOND_ACCOUNT_ID=$SECOND_PACKET_ACCOUNT_ID" "NODE_BOOT_LIGHT_ACCOUNT_ID=$LIGHT_ACCOUNT_ID")
   fi
@@ -1615,23 +1616,34 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   )
 }
 
+p06_capture_matches() { (
+  cd "$NODE_BOOT_P06_CAPTURE_DIR" || exit 1
+  [[ "$1" =~ ^[0-9a-f]{64}$ ]] || exit 1
+  printf '%s  p06-sha256.txt\n' "$1" | sha256sum --check --status || exit 1
+  sha256sum --check --status --strict p06-sha256.txt
+)
+}
+
 p06_client_replay() {
   local replay=wheel_allocation::e2e_p06::e2e_p06_replays_query_and_stale_revision_save
-  local output started=$SECONDS
+  local output started=$SECONDS digest
   local seam_log="$WORK/stage-$seam_stage_name.log"
   local full_selected=0
   if p06_client_selected 57; then full_selected=1; fi
   if [[ -f "$NODE_BOOT_P06_CAPTURE_DIR/p06-expected.txt" && -f "$seam_log" ]] &&
     ! grep -q '^SEAM_EVIDENCE e2e_all scenario=P06[.]client status=FAIL ' "$seam_log" &&
-    [[ "$(grep -c '^SEAM_EVIDENCE e2e_capture scenario=P06[.]client status=CAPTURED ' "$seam_log")" == 1 ]] &&
+    digest="$(sed -n 's/^SEAM_EVIDENCE e2e_capture scenario=P06[.]client status=CAPTURED sha256=//p' "$seam_log")" &&
+    p06_capture_matches "$digest" &&
     output="$(E2E_ALL_CAPTURE_DIR="$NODE_BOOT_P06_CAPTURE_DIR" cargo +1.100.0 test --locked \
-      -p oteryn-client-ui --lib "$replay" -- --exact)" &&
+      -p oteryn-client-ui --lib "$replay" -- --exact --ignored)" &&
     grep -Fxq "test $replay ... ok" <<< "$output" &&
-    grep -Eq '^test result: ok[.] 1 passed; 0 failed; 0 ignored;' <<< "$output"; then
+    grep -Eq '^test result: ok[.] 1 passed; 0 failed; 0 ignored;' <<< "$output" &&
+    p06_capture_matches "$digest"; then
     printf '%s\n' "$output"
     printf 'SEAM_EVIDENCE e2e_all scenario=P06.client status=PASS seconds=%s.000 evidence=live-capture-client-replay\n' "$((SECONDS - started))"
     if [[ "$full_selected" == 1 ]]; then
-      if [[ "$(grep -c '^SEAM_EVIDENCE e2e_capture scenario=P06[.]full status=SERVER_VERIFIED ' "$seam_log")" != 1 ]]; then
+      if [[ "$(grep -c '^SEAM_EVIDENCE e2e_capture scenario=P06[.]full status=SERVER_VERIFIED ' "$seam_log")" != 1 ]] ||
+        grep -q '^SEAM_EVIDENCE e2e_all scenario=P06[.]full status=FAIL ' "$seam_log"; then
         printf 'SEAM_EVIDENCE e2e_all scenario=P06.full status=FAIL evidence=live-server-verdict-missing\n'
         return 1
       fi
