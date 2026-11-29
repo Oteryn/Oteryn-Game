@@ -725,18 +725,19 @@ class ChristmasFixtureTests(unittest.TestCase):
     def test_world_seam_passes_normalized_row_batch_to_journeys(self):
         script = r"""
 set -Eeuo pipefail
-GAME_SOURCE=$PWD; NODE_BOOT_LIBTEST=$1
+GAME_SOURCE=$PWD; WORK=$PWD; NODE_BOOT_LIBTEST=$1
 export OTERYN_E2E_ROW_BATCH=$2
 NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0; NODE_BOOT_LIFECYCLE=native_reference
 BASE=/x; MAP_REVISION=m; WP5_PKI=/x; ADMIN_URL=u; WORLD_ID=w; CHANNEL_ID=c; WP5_PORT=1
-ACCOUNT_ID=a; SECOND_ACCOUNT_ID=b; FRESH_KEY_ID=f; FRESH_SEED_HEX=s
+node_log=/x/node.log
+FRESH_KEY_ID=f; FRESH_SEED_HEX=s
 RECOVERY_KEY_ID=r; RECOVERY_SEED_HEX=t
-PACKET_ACCOUNT_ID=p; SECOND_PACKET_ACCOUNT_ID=q; LIGHT_ACCOUNT_ID=l
-W10_ACCOUNT_ID=w10; C16C_ACCOUNT_ID=c16c; G17_ACCOUNT=g17; G01_ACCOUNT=g01
 EXTRA_WORLD_ACCOUNTS=(e); NODE_GAMEPLAY_ENV=(); NODE_CLOCK_FEATURES=(); NODE_SPAWN_FEATURES=()
 declare -A STATUS=()
 sleep() { :; }
 """
+        accounts = re.findall(r"^readonly (?:ACCOUNT_ID|\w+_ACCOUNT(?:_ID)?)=.+$", TEXT, re.M)
+        script += "\n".join(accounts) + "\n"
         script += function("node_boot_row_selection") + "\n" + function("seam_stages")
         script += "\nseam_stages\n"
         with tempfile.TemporaryDirectory() as work:
