@@ -1919,6 +1919,19 @@ impl DurabilityRoot {
     pub fn try_issue_background_semantic_pass(
         &self,
     ) -> Result<IssuedSemanticPass, DurabilityError> {
+        self.try_issue_background_semantic_pass_by(TokioInstant::now() + self.pass_deadline())
+    }
+
+    /// Apply an earlier deadline while retaining background holder arbitration.
+    #[track_caller]
+    pub fn try_issue_background_semantic_pass_by(
+        &self,
+        deadline: TokioInstant,
+    ) -> Result<IssuedSemanticPass, DurabilityError> {
+        let now = TokioInstant::now();
+        if deadline <= now {
+            return Err(DurabilityError::RootPassDeadlineExceeded);
+        }
         let caller = std::panic::Location::caller();
         let holder = self.try_acquire_background_ready().inspect_err(|_| {
             record_holder_usage(Some(caller), None);
@@ -1927,7 +1940,7 @@ impl DurabilityRoot {
         Ok(IssuedSemanticPass {
             root: self.clone(),
             holder,
-            deadline: TokioInstant::now() + self.pass_deadline(),
+            deadline: bounded_pass_deadline(now, self.pass_deadline(), deadline),
             owner: PassOwner::checked_out(&self.holder_owner, caller, issued),
         })
     }
