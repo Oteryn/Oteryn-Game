@@ -171,7 +171,7 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log, *
         command.extend(["--features", "qualification-clock,qualification-unprivileged"])
     try:
         result = subprocess.run(
-            [*command, "--lib", test, "--", "--nocapture"],
+            [*command, "--lib", test, "--", "--nocapture", *(["--ignored"] if row == "P11" else [])],
             cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
     except OSError:

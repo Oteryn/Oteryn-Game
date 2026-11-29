@@ -184,7 +184,7 @@ async fn wait_for_lever_arrival(
 }
 
 const CORRIDOR_Y: u16 = 31659;
-const WEAPON_ID: u32 = 34083; // Soulshredder, ice two-handed sword.
+const WEAPON_ID: u32 = 30398; // Cobra Sword, knight level 220.
 const LEADER_LEVEL: u32 = 2000;
 const ANGRY_DEMON_HP: u64 = 8200;
 const REWARD_ID: u32 = 3388;
@@ -290,14 +290,14 @@ async fn corridor_step(
         let entities = client
             .world_entities()
             .ok_or("P11 step entity state missing")?;
-        let blocker = entities.iter().find(|row| {
+        let mut occupants = entities.iter().filter(|row| {
             row.position == next
                 && matches!(
                     row.kind,
                     EntityKind::Creature | EntityKind::Player | EntityKind::Npc
                 )
         });
-        let Some(blocker) = blocker else {
+        let Some(blocker) = occupants.next() else {
             if last_blocker.is_some() {
                 evidence(&format!(
                     "P11_STEP_CLEAR tile={next:?} waited_ms={}",
@@ -306,6 +306,13 @@ async fn corridor_step(
             }
             break;
         };
+        if occupants.next().is_some() {
+            return Err(format!("P11 corridor step has ambiguous occupancy at {next:?}").into());
+        }
+        super::harness_support::route_occupant(
+            client.world_spatial().actor_position == origin,
+            [blocker.entity],
+        )?;
         let window = if now - started < STEP_CLEAR_WINDOW { 1 } else { 2 };
         if last_blocker != Some((blocker.entity, window)) {
             evidence(&format!(
@@ -315,15 +322,18 @@ async fn corridor_step(
             ));
             last_blocker = Some((blocker.entity, window));
         }
+        drop(occupants);
         client
             .service_liveness((deadline - now).min(Duration::from_millis(100)))
             .await?;
     }
+    let command = client.next_command_id();
     let reply = client.step(direction).await?;
+    let sequence = client.last_server_sequence();
     let actual = tile(client.world_spatial().actor_position)?;
     if reply.disposition != StepDisposition::Moved || actual != expected {
         return Err(format!(
-            "P11 first corridor step expected={expected:?} actual={actual:?} reply={reply:?}"
+            "P11 first corridor step command={command} sequence={sequence} expected={expected:?} actual={actual:?} reply={reply:?}"
         )
         .into());
     }
@@ -373,11 +383,12 @@ async fn select_corridor_target(
 }
 
 fn corridor_target_lost(
+    target: oteryn_dev_client::EntityRef,
     acknowledgment: u64,
     observation: Option<(u64, Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>)>,
     visible: bool,
 ) -> bool {
-    visible && matches!(observation, Some((sequence, None)) if sequence > acknowledgment)
+    visible && matches!(observation, Some((sequence, observed)) if sequence > acknowledgment && observed != Some(target))
 }
 
 async fn owned_corridor_corpse(
@@ -555,12 +566,16 @@ async fn clear_corridor(client: &mut DevClientSession, clients: &SeamClients<'_>
                         || (!loot_report.is_empty() && !loot_report.ends_with('.')))
                 {
                     if !loot_report.is_empty() {
+                        if text.starts_with("Loot of ") {
+                            return Err("P11 received another loot report for the asserted attack".into());
+                        }
                         loot_report.push(' ');
                     }
                     loot_report.push_str(text);
                 }
                 if let SessionEvent::ActorCombatState(delta) = &event
                     && corridor_target_lost(
+                        target.entity,
                         attack_sequence,
                         Some((delta.server_sequence, delta.value.target)),
                         !removed,
@@ -700,6 +715,9 @@ async fn assert_corridor_loot(
     index: &crate::content::item_ref::ItemDefinitionIndex,
     observed: &str,
 ) -> TestResult {
+    if client.open_container().is_some_and(|view| view.container_handle == Some(handle)) {
+        return Err("P11 corpse must be opened by the asserted USE".into());
+    }
     let reply = client.use_item(handle).await?;
     if reply.status != CommandStatus::Accepted
         || reply.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
@@ -709,6 +727,21 @@ async fn assert_corridor_loot(
     wait_for_inventory(client, "P11 corpse view", |client| {
         client.open_container().is_some_and(|view| view.container_handle == Some(handle))
     }).await?;
+    let mut opened = false;
+    for event in client.take_events() {
+        check_unexpected_notice(&event)?;
+        if let SessionEvent::OpenContainer(delta) = event {
+            if opened || delta.server_sequence <= reply.result_server_sequence
+                || delta.value.container_handle != Some(handle)
+            {
+                return Err(format!("P11 unexpected corpse view at sequence {}", delta.server_sequence).into());
+            }
+            opened = true;
+        }
+    }
+    if !opened {
+        return Err("P11 missing new corpse view after asserted USE".into());
+    }
     let entries = &client.open_container().ok_or("P11 corpse view missing")?.entries;
     let descriptions = entries.iter().map(|entry| corridor_loot_description(index, entry))
         .collect::<Result<Vec<_>, _>>()?;
@@ -1468,7 +1501,7 @@ pub(super) async fn earn_and_logout(
         Ok(())
     };
     let (use_reply, _) = use_reward_chest(&mut client, &placement).await?;
-    if use_reply.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed {
+    if (use_reply.status, use_reply.disposition) != (CommandStatus::Accepted, oteryn_protocol_oteryn::world_object::UseDisposition::Committed) {
         return Err(format!(
             "step=granter achievement={achievement} authored chest declined: {use_reply:?}"
         )
@@ -1485,8 +1518,7 @@ pub(super) async fn earn_and_logout(
             match event {
                 SessionEvent::Inventory(delta) => {
                     let valid = match &granted_inventory {
-                        Some(inventory) => &delta.value == inventory,
-                        None if delta.value == before_claim => true,
+                        Some(_) => false,
                         None if delta.server_sequence > use_reply.result_server_sequence
                             && only_reward_added(&before_claim, &delta.value, reward) => {
                             granted_inventory = Some(delta.value);
@@ -1629,17 +1661,18 @@ pub(super) async fn earn_and_logout(
 
 pub(super) async fn check_claim(clients: &SeamClients<'_>, claim: &str, expected: bool) -> TestResult {
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
-    let present: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM game_reward_claims
-         WHERE character_id=encode($1,'hex')::uuid AND claim_family='RewardClaim' AND claim_production_key=$2)",
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_reward_claims
+         WHERE character_id=encode($1,'hex')::uuid AND claim_family='RewardClaim' AND claim_production_key=$2",
     )
     .bind(clients.characters[1].as_slice())
     .bind(claim)
     .fetch_one(&mut db)
     .await?;
     db.close().await?;
-    if present != expected {
-        return Err(format!("P11 shared claim {claim} durable state expected={expected} actual={present}").into());
+    let expected = i64::from(expected);
+    if count != expected {
+        return Err(format!("P11 shared claim {claim} durable count expected={expected} actual={count}").into());
     }
     Ok(())
 }
@@ -1689,8 +1722,18 @@ pub(super) async fn probe_relog_claim(clients: &SeamClients<'_>, proof: &GrantPr
     {
         return Err(format!("P11 claimed reward door allowed or changed normal re-entry: {refusal:?}").into());
     }
+    let step_command = client.next_command_id();
+    let step = client.step(StepDirection::East).await?;
+    let sequence = client.last_server_sequence();
+    evidence(&format!("P11_REENTRY_STEP command={step_command} sequence={sequence} reply={step:?}"));
+    if step.disposition != StepDisposition::Blocked
+        || tile(client.world_spatial().actor_position)? != refuge
+        || client.inventory() != Some(&before)
+    {
+        return Err("P11 claimed inner gate must also block the ordinary eastward step".into());
+    }
     reject_earned_notices(&mut client)?;
-    evidence("P11_CHECK persisted_shared_claim ordinary_reentry=NotPossible inventory=unchanged page=unchanged");
+    evidence("P11_CHECK persisted_shared_claim ordinary_reentry=NotPossible step=Blocked inventory=unchanged page=unchanged");
     logout(clients, &mut client).await?;
     reject_earned_notices(&mut client)?;
     if durable_carried_items(clients).await? != proof.carried {
@@ -1714,12 +1757,18 @@ fn fresh_notice(result_sequence: u64, notice_sequence: u64, observed: bool) -> b
 }
 
 fn achievement_congratulations(event: &SessionEvent) -> Option<(u64, &str)> {
-    let SessionEvent::TutorialNotice(delta) = event else { return None };
-    let oteryn_protocol_oteryn::tutorial_notices::TutorialNotice::StatusText(text) = &delta.value else {
-        return None;
+    let (sequence, text) = match event {
+        SessionEvent::TutorialNotice(delta) => match &delta.value {
+            oteryn_protocol_oteryn::tutorial_notices::TutorialNotice::StatusText(text) => (delta.server_sequence, text.as_str()),
+            _ => return None,
+        },
+        SessionEvent::ServerMessage(delta) => match &delta.value {
+            ServerMessage::StatusText(text) => (delta.server_sequence, text.as_str()),
+            _ => return None,
+        },
+        _ => return None,
     };
-    text.starts_with("Congratulations! You earned the achievement ")
-        .then_some((delta.server_sequence, text))
+    text.starts_with("Congratulations!").then_some((sequence, text))
 }
 
 pub(super) fn check_unexpected_notice(event: &SessionEvent) -> TestResult {
@@ -1904,12 +1953,12 @@ mod tests {
         use super::corridor_target_lost;
         use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
         let target = EntityRef { identity: [7; 16], generation: 1 };
-        assert!(corridor_target_lost(10, Some((11, None)), true));
-        assert!(!corridor_target_lost(10, Some((11, None)), false));
-        assert!(!corridor_target_lost(10, Some((10, None)), true));
-        assert!(!corridor_target_lost(10, Some((9, None)), true));
-        assert!(!corridor_target_lost(10, Some((11, Some(target))), true));
-        assert!(!corridor_target_lost(10, None, true));
+        assert!(corridor_target_lost(target, 10, Some((11, None)), true));
+        assert!(!corridor_target_lost(target, 10, Some((11, None)), false));
+        assert!(!corridor_target_lost(target, 10, Some((10, None)), true));
+        assert!(!corridor_target_lost(target, 10, Some((9, None)), true));
+        assert!(!corridor_target_lost(target, 10, Some((11, Some(target))), true));
+        assert!(!corridor_target_lost(target, 10, None, true));
     }
 
     #[test]

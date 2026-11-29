@@ -274,11 +274,10 @@ fn p11_capture_envelope_requires_the_exact_five_fields() -> TestResult {
 }
 
 #[test]
+#[ignore = "requires the qualification wrapper's fresh live captures"]
 fn e2e_p11_original_frame_replay() -> TestResult {
-    let Some(directory) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
-        assert!(std::env::var_os("OTERYN_P11_LIVE_PROVENANCE").is_none());
-        return Ok(());
-    };
+    let directory = std::env::var_os("E2E_ALL_CAPTURE_DIR")
+        .ok_or("P11 replay requires the fresh live capture directory")?;
     let expected = std::env::var("OTERYN_P11_LIVE_PROVENANCE")?;
     let directory = Path::new(&directory);
     if std::fs::read_to_string(directory.join("p11-provenance.json"))? != expected {
