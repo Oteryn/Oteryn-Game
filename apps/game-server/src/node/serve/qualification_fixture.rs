@@ -165,14 +165,7 @@ pub(super) async fn prepare(
         };
     // The supervisor polls other owners in the same task as the control loop.
     match Box::pin(DurabilityRoot::with_holder_owner(prepare_build(
-        root,
-        authority,
-        proof,
-        config,
-        native,
-        session,
-        profile,
-        premium,
+        root, authority, proof, config, native, session, profile, premium,
     )))
     .await
     {
@@ -988,7 +981,10 @@ async fn prepare_build(
             | ("c12-monk", MONK_ACCOUNT)
             | ("c06-sorcerer", C06_CASTER_ACCOUNT)
             | ("s13-party", PARTY_CASTER_ACCOUNT)
-            | ("w10-primal", "01934f10-7c00-7000-8000-000000000027" | "01934f10-7c00-7000-8000-00000000000e")
+            | (
+                "w10-primal",
+                "01934f10-7c00-7000-8000-000000000027" | "01934f10-7c00-7000-8000-00000000000e",
+            )
             | ("w20b-light", LIGHT_ACCOUNT)
             | ("s08-knight", PVP_KNIGHT_ACCOUNT)
             | ("s08-sorcerer", PVP_SORCERER_ACCOUNT) => {}
