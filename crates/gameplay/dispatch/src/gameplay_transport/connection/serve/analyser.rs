@@ -53,6 +53,11 @@ where
     {
         return Ok(());
     }
+    // The owner tags terminal facts with the next sequence on this connection.
+    debug_assert_eq!(
+        session.sequence,
+        session.admitted.continuity.server_sequence
+    );
     let Some(payload) = authority.analyser_next(session.admitted).await else {
         return Ok(());
     };

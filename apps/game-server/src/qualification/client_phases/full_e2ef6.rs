@@ -68,14 +68,6 @@ const STARTER: &[&str] = &[
     "relog-custody-no-second-grant",
     "second-relog-no-second-grant",
 ];
-const TEMPLE: &[&str] = &[
-    "away-from-temple",
-    "incoming-damage",
-    "in-fight-logout-refused",
-    "lethal-damage-receipt",
-    "exact-temple-full-health",
-    "relog-saved-temple-full-health",
-];
 const VOCATION: &[&str] = &[
     "oressa-reachable",
     "unquoted-confirmation-refused",
@@ -135,18 +127,6 @@ pub(super) async fn run(
     spawns: &oteryn_world_bundle::spawn::Table,
     npcs: &oteryn_world_bundle::npc::Table,
 ) {
-    // Own a connection per row: an error/timeout cannot prevent the next row's verdict.
-    let mut temple = Row::new("C20d", TEMPLE).needs(&[character_release_need(clients, 1)]);
-    let watch = temple.0.watch();
-    let result = watch
-        .bound(
-            Duration::from_secs(330),
-            "temple journey deadline; remaining actions unproven",
-            temple_respawn(&mut temple, clients, world, spawns),
-        )
-        .await;
-    temple.finish(result);
-
     first_vocation_rows(clients, world, spawns, npcs).await;
 
     let mut custody = Row::new("C20b", ITEM_LOSS).needs(&[character_release_need(clients, 1)]);
@@ -943,127 +923,6 @@ async fn starter_backpack(row: &mut Row, clients: &SeamClients<'_>) -> TestResul
     // Release this row's session even on an assertion failure; still run the next row.
     let released = logout(&mut client).await;
     result.and(released)
-}
-
-async fn temple_respawn(
-    row: &mut Row,
-    clients: &SeamClients<'_>,
-    world: &BundleWorld,
-    spawns: &oteryn_world_bundle::spawn::Table,
-) -> TestResult {
-    let mut client = connect_world(clients, 0xe3).await?;
-    let result: TestResult = async {
-        // death() has a route-less no-op path; that path cannot qualify this row.
-        if !client
-            .selected_capabilities()
-            .contains(&oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1)
-        {
-            return Err("temple journey requires the native bundle map capability".into());
-        }
-        // This unprovisioned Character has made no citizenship change. The bundle's
-        // configured hometown fixes the expected temple BEFORE observing the death.
-        let towns = &world.base().subareas;
-        let home = towns
-            .default_town
-            .and_then(|id| towns.town(id))
-            .and_then(|town| town.temple)
-            .ok_or("compiled world has no default home temple")?;
-        let basis = spatial_basis::current(&mut client)?;
-        let temple = ActorPosition {
-            x: i32::from(home.x),
-            y: i32::from(home.y),
-            floor: basis.floor(home.floor),
-        };
-        travel_to_bundle_spawn(&mut client, world, spawns, "oteryn:creature.poison_spider").await?;
-        let encounter = client.world_spatial().actor_position;
-        if encounter.floor == temple.floor
-            && encounter
-                .x
-                .abs_diff(temple.x)
-                .max(encounter.y.abs_diff(temple.y))
-                <= 8
-        {
-            return Err("lethal encounter is not away from the configured temple".into());
-        }
-        row.pass("away-from-temple", (encounter, temple));
-        client.session_mut().attack_target(None).await?;
-        client.take_events();
-        let before = client
-            .actor_vitals()
-            .ok_or("pre-death vitals absent")?
-            .health;
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(40);
-        loop {
-            client.service_liveness(Duration::from_millis(50)).await?;
-            let damage = client
-                .take_events()
-                .into_iter()
-                .find_map(|event| match event {
-                    SessionEvent::ActorVitals(delta)
-                        if delta.value.health > 0 && delta.value.health < before =>
-                    {
-                        Some(delta.value)
-                    }
-                    _ => None,
-                });
-            if let Some(vitals) = damage {
-                row.pass("incoming-damage", vitals);
-                break;
-            }
-            if tokio::time::Instant::now() >= deadline {
-                return Err("no native incoming damage frame before death deadline".into());
-            }
-        }
-        let refused = client.session_mut().logout().await?;
-        if !matches!(refused.result, Some(LogoutResult::InFight { .. })) {
-            return Err(format!("in-fight logout did not refuse: {refused:?}").into());
-        }
-        row.pass("in-fight-logout-refused", refused);
-
-        // The existing helper observes further damage, full-health spatial respawn and
-        // a new committed server death receipt. It never issues a debug kill.
-        client_death::death(&mut client, clients).await?;
-        row.pass(
-            "lethal-damage-receipt",
-            client.world_spatial().actor_position,
-        );
-        let vitals = *client.actor_vitals().ok_or("respawn vitals absent")?;
-        if client.world_spatial().actor_position != temple
-            || vitals.health == 0
-            || vitals.health != vitals.max_health
-        {
-            return Err(format!(
-                "death did not restore exact home temple and full HP: {:?} {vitals:?}",
-                client.world_spatial()
-            )
-            .into());
-        }
-        row.pass("exact-temple-full-health", (temple, vitals));
-        relog(&mut client, clients, 0xe4).await?;
-        let saved = client.actor_vitals().ok_or("respawn relog vitals absent")?;
-        if client.world_spatial().actor_position != temple
-            || saved.health != vitals.max_health
-            || saved.max_health != vitals.max_health
-        {
-            return Err("fresh admission did not retain the saved temple and full HP".into());
-        }
-        row.pass(
-            "relog-saved-temple-full-health",
-            (client.world_spatial(), saved),
-        );
-        Ok(())
-    }
-    .await;
-    // Preserve the entry position required by the pre-existing phases, even on failure.
-    let restore: TestResult = async {
-        let from = tile(client.world_spatial().actor_position)?;
-        let path = bundle_route(world, from, |at| at == TOWN)
-            .ok_or_else(|| format!("E2EF6 return route unavailable: {from:?} -> {TOWN:?}"))?;
-        walk(&mut client, world, &path).await
-    }
-    .await;
-    let released = logout(&mut client).await;
-    result.and(restore).and(released)
 }
 
 /// GeneralStats has a fixed native layout. Do not substitute a ranking snapshot:

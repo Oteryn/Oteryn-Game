@@ -488,12 +488,16 @@ async fn capacity_negotiation_requires_the_admission_frame() -> TestResult {
 }
 
 #[test]
-fn recovery_evidence_requires_the_exact_session_and_event() {
-    let line = "trace=abcd-12 event=logout_fence_recovered detail=\"session=specific\"";
-    assert_eq!(logout_recovery_trace(line, "specific"), Some("abcd-12"));
-    assert_eq!(logout_recovery_trace(line, "spec"), None);
+fn recovery_evidence_requires_the_exact_session_and_command() {
+    let line = "ts=123 trace=abcd-12 event=logout_fence_recovered session=specific command_id=19";
     assert_eq!(
-        logout_recovery_trace("trace=abcd event=other session=specific", "specific"),
+        logout_diagnostic(line, "specific", 19),
+        Some("logout_fence_recovered")
+    );
+    assert_eq!(logout_diagnostic(line, "spec", 19), None);
+    assert_eq!(logout_diagnostic(line, "specific", 9), None);
+    assert_eq!(
+        logout_diagnostic("event=other session=specific command_id=19", "specific", 19),
         None
     );
 }
@@ -505,7 +509,7 @@ fn damage_oracle_requires_exact_correlation_and_value() -> TestResult {
             identity: [4; 16],
             generation: 3,
         },
-        command_id: 18,
+        command_id: Some(18),
         server_sequence: 40,
     };
     let value = DamageValue::Hp {
@@ -518,7 +522,7 @@ fn damage_oracle_requires_exact_correlation_and_value() -> TestResult {
     assert!(server_damage_oracle(key, DamageValue::Hit(12), &[record]).is_err());
     for wrong in [
         DamageKey {
-            command_id: 19,
+            command_id: Some(19),
             ..key
         },
         DamageKey {

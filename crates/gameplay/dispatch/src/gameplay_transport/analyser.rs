@@ -50,6 +50,8 @@ struct Stream {
     /// Capability 486 selected: damage input may carry the attacker.
     attributed: bool,
     pending: AnalyserPendingQueue,
+    #[cfg(feature = "qualification-cast-evidence")]
+    lethal_facts: Vec<(usize, [u8; 16])>,
     totals: super::analyser_party::Totals,
     hunt: Option<(
         super::analyser_party::shared::Boundary,
@@ -101,6 +103,8 @@ impl AnalyserStreams {
                 generation,
                 attributed,
                 pending: AnalyserPendingQueue::default(),
+                #[cfg(feature = "qualification-cast-evidence")]
+                lethal_facts: Vec::new(),
                 totals: Default::default(),
                 hunt: None,
                 started: std::time::Instant::now(),
@@ -129,6 +133,17 @@ impl AnalyserStreams {
         fact: AnalyserFact,
         attacker: Option<ExactActorRef>,
     ) {
+        self.push_hit_with_death(actor, session, fact, attacker, None);
+    }
+
+    pub(super) fn push_hit_with_death(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        fact: AnalyserFact,
+        attacker: Option<ExactActorRef>,
+        _death_occurrence: Option<[u8; 16]>,
+    ) {
         if let Ok(mut streams) = self.0.lock()
             && let Some(held) = streams.get_mut(&session).filter(|held| held.actor == actor)
         {
@@ -151,7 +166,30 @@ impl AnalyserStreams {
                 .map(entity_ref)
                 .filter(|entity| entity.generation != 0);
             // Enrichment must never reject the gameplay outcome it observes.
+            #[cfg(not(feature = "qualification-cast-evidence"))]
             let _ = held.pending.push_attributed(&fact, attacker.as_ref());
+            #[cfg(feature = "qualification-cast-evidence")]
+            {
+                let before = held.pending.len();
+                if held
+                    .pending
+                    .push_attributed(&fact, attacker.as_ref())
+                    .is_ok()
+                {
+                    if held.pending.len() == before {
+                        held.lethal_facts.retain_mut(|(index, _)| {
+                            let Some(previous) = index.checked_sub(1) else {
+                                return false;
+                            };
+                            *index = previous;
+                            true
+                        });
+                    }
+                    if let Some(occurrence) = _death_occurrence {
+                        held.lethal_facts.push((held.pending.len() - 1, occurrence));
+                    }
+                }
+            }
         }
     }
 
@@ -216,19 +254,55 @@ impl AnalyserStreams {
         Some(())
     }
 
+    #[cfg(test)]
     pub(super) fn next(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
         generation: u64,
     ) -> Option<Vec<u8>> {
-        self.0
-            .lock()
-            .ok()?
+        self.next_sequenced(actor, session, generation, None)
+    }
+
+    pub(super) fn next_sequenced(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        generation: u64,
+        _server_sequence: Option<u64>,
+    ) -> Option<Vec<u8>> {
+        let mut streams = self.0.lock().ok()?;
+        let held = streams
             .get_mut(&session)
-            .filter(|held| held.actor == actor && held.generation == generation)?
-            .pending
-            .take_batch()
+            .filter(|held| held.actor == actor && held.generation == generation)?;
+        #[cfg(feature = "qualification-cast-evidence")]
+        let before = held.pending.len();
+        let payload = held.pending.take_batch()?;
+        #[cfg(feature = "qualification-cast-evidence")]
+        if !held.lethal_facts.is_empty() {
+            let removed = before - held.pending.len();
+            let facts =
+                oteryn_protocol_oteryn::analyser::decode_attributed_analyser_facts(&payload);
+            held.lethal_facts.retain_mut(|(index, occurrence)| {
+                if let Some(remaining) = index.checked_sub(removed) {
+                    *index = remaining;
+                    return true;
+                }
+                // The queue may prefix a Dropped fact before the actual drained entries.
+                if let (Some(sequence), Ok(facts)) = (_server_sequence, &facts) {
+                    let ordinal = facts.len() - removed + *index;
+                    eprintln!(
+                        "QUALIFICATION_LETHAL_ANALYSER session={} occurrence={} server_sequence={sequence} ordinal={ordinal} file={}:{}",
+                        super::format_connection_trace(*session.as_bytes()),
+                        super::format_connection_trace(*occurrence),
+                        file!(),
+                        line!(),
+                    );
+                }
+                false
+            });
+        }
+        Some(payload)
     }
 
     pub(super) fn impact(

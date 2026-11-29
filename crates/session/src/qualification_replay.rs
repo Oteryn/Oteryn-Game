@@ -67,7 +67,9 @@ pub struct TerminalHit {
     pub attacker: world_spatial_entities::EntityRef,
     pub damage: u32,
     pub server_sequence: u64,
+    pub fact_ordinal: usize,
     pub restore_sequence: u64,
+    pub placement_sequence: u64,
 }
 
 /// Re-admit from the original wire baseline and validate the complete sequence through respawn.
@@ -143,7 +145,8 @@ pub async fn verify_respawn<S: SessionStream>(
             MessageType::SnapshotBegin => {
                 let before = session.world_spatial.actor_position;
                 session.replace_snapshot(envelope.payload()).await?;
-                returned |= (lethal || terminal_hit.is_some())
+                returned |= terminal_hit.is_none()
+                    && lethal
                     && before != temple
                     && verified_death_cell.is_none_or(|cell| before == cell)
                     && session.world_spatial.actor_position == temple;
@@ -182,10 +185,7 @@ pub async fn verify_respawn<S: SessionStream>(
                         if let Some(hit) =
                             terminal_hit.filter(|hit| sequence == hit.server_sequence)
                         {
-                            let final_damage =
-                                delta.value.iter().rev().find(|fact| {
-                                    matches!(fact.fact, AnalyserFact::DamageInput { .. })
-                                });
+                            let final_damage = delta.value.get(hit.fact_ordinal);
                             exact_terminal_fact = final_damage.is_some_and(|fact| {
                                 fact.attacker == Some(hit.attacker)
                                     && matches!(fact.fact, AnalyserFact::DamageInput {
@@ -198,7 +198,7 @@ pub async fn verify_respawn<S: SessionStream>(
                     }
                     _ => {}
                 }
-                returned |= (lethal || terminal_hit.is_some())
+                returned |= terminal_hit.map_or(lethal, |hit| sequence == hit.placement_sequence)
                     && before != temple
                     && verified_death_cell.is_none_or(|cell| before == cell)
                     && session.world_spatial.actor_position == temple;

@@ -73,9 +73,11 @@ pub(super) async fn asserted_logout(
             let mut lines = tokio::io::BufReader::new(tokio::fs::File::open(path).await?).lines();
             let session = super::uuid_text(session.as_bytes());
             while let Some(line) = lines.next_line().await? {
-                if let Some(trace) = logout_recovery_trace(&line, &session) {
-                    super::evidence(&format!("ASSERTED_LOGOUT_RECOVERY event=logout_fence_recovered session={session} trace={trace}"));
-                    break;
+                if let Some(event) = logout_diagnostic(&line, &session, outcome.command_id) {
+                    super::evidence(&format!("ASSERTED_LOGOUT_DIAGNOSTIC {line}"));
+                    if event == "logout_fence_exhausted" {
+                        return Err(format!("asserted logout exhausted its server fence: {line}").into());
+                    }
                 }
             }
         }
@@ -83,24 +85,24 @@ pub(super) async fn asserted_logout(
     }).await
 }
 
-fn logout_recovery_trace<'a>(line: &'a str, session: &str) -> Option<&'a str> {
+fn logout_diagnostic<'a>(line: &'a str, session: &str, command_id: u64) -> Option<&'a str> {
     let fields = || line.split(|ch: char| ch.is_ascii_whitespace() || ch == '"');
-    if !fields().any(|word| word == "event=logout_fence_recovered")
+    if !fields().any(|word| word.strip_prefix("session=") == Some(session))
         || !fields().any(|word| {
-            word.strip_prefix("session=")
-                .or_else(|| word.strip_prefix("game_session_id="))
-                == Some(session)
+            word.strip_prefix("command_id=")
+                .and_then(|id| id.parse().ok())
+                == Some(command_id)
         })
     {
         return None;
     }
     fields().find_map(|word| {
-        word.strip_prefix("trace=").filter(|trace| {
-            !trace.is_empty()
-                && trace
-                    .bytes()
-                    .all(|byte| byte.is_ascii_hexdigit() || byte == b'-')
-        })
+        let event = word.strip_prefix("event=")?;
+        matches!(
+            event,
+            "holder_checkout_retry" | "logout_fence_recovered" | "logout_fence_exhausted"
+        )
+        .then_some(event)
     })
 }
 
@@ -579,7 +581,7 @@ mod tests;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::qualification) struct DamageKey {
     pub target: EntityRef,
-    pub command_id: u64,
+    pub command_id: Option<u64>,
     pub server_sequence: u64,
 }
 
@@ -607,8 +609,8 @@ pub(in crate::qualification) fn server_damage_oracle(
     asserted: DamageValue,
     evidence: &[ServerDamageEvidence],
 ) -> TestResult<()> {
-    if key.command_id == 0 || key.server_sequence == 0 {
-        return Err("damage evidence requires a nonzero command ID and sequence".into());
+    if key.command_id == Some(0) || key.server_sequence == 0 {
+        return Err("damage evidence requires a nonzero sequence and, for commanded damage, a nonzero command ID".into());
     }
     let mut matching = evidence.iter().filter(|record| record.key == key);
     let record = matching

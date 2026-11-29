@@ -777,6 +777,7 @@ const GROUPS: &[(&str, &[&str])] = &[
     ("mp", &[]),
     ("p16", &[]),
     ("rows", &[]),
+    ("temple", &[]),
 ];
 
 /// The selected journey groups; `None` runs every group.

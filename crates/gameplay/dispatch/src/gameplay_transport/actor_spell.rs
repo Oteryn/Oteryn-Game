@@ -1625,7 +1625,7 @@ impl ChannelSpellStates {
         if let Some(value) =
             std::num::NonZeroU32::new(health_before.saturating_sub(damage.health_after))
         {
-            self.analyser.push_hit(
+            self.analyser.push_hit_with_death(
                 target,
                 target_session,
                 oteryn_protocol_oteryn::analyser::AnalyserFact::DamageInput {
@@ -1634,6 +1634,7 @@ impl ChannelSpellStates {
                     source: analyser_source.source,
                 },
                 analyser_source.attacker,
+                death.map(|death| *death.occurrence.as_bytes()),
             );
         }
         if let Some(death) = death {
@@ -2085,7 +2086,7 @@ impl ChannelSpellStates {
         }
         if !replayed && let Some(value) = std::num::NonZeroU32::new(receipt.applied) {
             let hit = super::analyser::source(runtime, source);
-            self.analyser.push_hit(
+            self.analyser.push_hit_with_death(
                 target,
                 session,
                 oteryn_protocol_oteryn::analyser::AnalyserFact::DamageInput {
@@ -2094,6 +2095,7 @@ impl ChannelSpellStates {
                     source: hit.source,
                 },
                 hit.attacker,
+                receipt.death.map(|death| death.occurrence_bytes()),
             );
         }
         Some(receipt)

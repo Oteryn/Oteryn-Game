@@ -50,10 +50,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return None;
         }
-        self.states.analyser.next(
+        self.states.analyser.next_sequenced(
             actor,
             admitted.game_session_id,
             admitted.continuity.connection_generation,
+            admitted.continuity.server_sequence.checked_add(1),
         )
     }
 

@@ -2,12 +2,16 @@
 
 use super::*;
 use oteryn_dev_client::SessionEvent;
+use oteryn_dev_client::client_runtime::combat::{CombatCommand, CombatReport, run_combat};
 use oteryn_dev_client::native_session::{Admission, qualification_replay};
 use oteryn_protocol_oteryn::analyser::{AnalyserDamageSource, AnalyserFact};
 use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
+use oteryn_protocol_oteryn::logout::LogoutResult;
 use sha2::{Digest, Sha256};
 
 const THAIS: u32 = 8;
+// Global Hit Points: a level-one character starts with 150 HP.
+const MAX_HEALTH: u32 = 150;
 // Global Portal of Citizenship defines the selected-town behavior. Its map
 // marks the portal upstairs; Crystal 201189f8 world.otbm supplies the exact town-8 spawn.
 const THAIS_TEMPLE: ActorPosition = ActorPosition {
@@ -22,18 +26,22 @@ const CARDINAL: [StepDirection; 4] = [
     StepDirection::West,
 ];
 const POISON_SPIDER: &str = "oteryn:creature.poison_spider";
+// Global Poison Spider lists 0–20 physical melee damage.
+const MAX_SPIDER_MELEE: u32 = 20;
 
 pub(super) async fn run_packet(
     clients: &SeamClients<'_>,
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
+    full: bool,
 ) {
     let started = std::time::Instant::now();
+    let row = if full { "C20d.full" } else { "C20d.client" };
     // Budget for the live walk, bounded damage observation and a fresh admission.
     let result = verdict::indexed_timeout(
         Duration::from_secs(450),
         verdict::observe(qualification_replay::capture_inbound(journey(
-            clients, world, spawns,
+            clients, world, spawns, full,
         ))),
     )
     .await;
@@ -42,7 +50,7 @@ pub(super) async fn run_packet(
         evidence(&format!("C20D_CLIENT_GAP {error}"));
     }
     evidence(&format!(
-        "e2e_all scenario=C20d.client status={} seconds={:.3}",
+        "e2e_all scenario={row} status={} seconds={:.3}",
         if result.is_ok() { "PASS" } else { "FAIL" },
         started.elapsed().as_secs_f64()
     ));
@@ -52,17 +60,27 @@ async fn journey(
     clients: &SeamClients<'_>,
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
+    full: bool,
 ) -> TestResult {
     let capture_dir =
         std::env::var_os("C20D_CAPTURE_DIR").ok_or("C20d fresh capture directory absent")?;
-    let capture_dir = std::path::PathBuf::from(capture_dir);
-    if capture_dir.symlink_metadata()?.file_type().is_symlink()
-        || capture_dir.read_dir()?.next().is_some()
-    {
-        return Err("C20d capture directory must be new and empty".into());
+    let parent = std::path::PathBuf::from(capture_dir);
+    if parent.symlink_metadata()?.file_type().is_symlink() {
+        return Err("C20d capture parent is a symlink".into());
     }
-    let fixture = character_prep::dedicated_character(clients, "NODE_BOOT_C20D_ACCOUNT").await?;
+    let capture_dir = parent.join(if full { "full" } else { "client" });
+    std::fs::create_dir(&capture_dir)?;
+    let account_env = if full {
+        "NODE_BOOT_C20D_FULL_ACCOUNT"
+    } else {
+        "NODE_BOOT_C20D_ACCOUNT"
+    };
+    let fixture = character_prep::dedicated_character(clients, account_env).await?;
     let scoped = fixture.clients(clients);
+    evidence(&format!(
+        "FIXTURE C20D_ACCOUNT character={} account_env={account_env}",
+        uuid_text(&scoped.characters[0])
+    ));
     let temple = temple_reference(world)?;
     let mut db = sqlx::PgConnection::connect(scoped.url).await?;
     place_hometown(&mut db, &scoped, temple).await?;
@@ -74,10 +92,12 @@ async fn journey(
     }
     let result: TestResult<_> = async {
         let initial_inventory = client.inventory().cloned().ok_or("C20d admission inventory absent")?;
-        let max_health = client
-            .actor_vitals()
-            .ok_or("C20d admission vitals absent")?
-            .max_health;
+        let initial_vitals = *client.actor_vitals().ok_or("C20d admission vitals absent")?;
+        if initial_vitals.health != MAX_HEALTH || initial_vitals.max_health != MAX_HEALTH
+            || initial_vitals.mana != initial_vitals.max_mana
+        {
+            return Err(format!("C20d expected full admission pools with {MAX_HEALTH} HP: {initial_vitals:?}").into());
+        }
         let initial = client.world_spatial().actor_position;
         if initial == temple {
             return Err("C20d initial admission already equals the chosen temple".into());
@@ -87,12 +107,8 @@ async fn journey(
         if encounter == temple {
             return Err("C20d lethal encounter reached the temple before death".into());
         }
-        let cleared = client.session_mut().attack_target(None).await?;
-        if cleared.status != CommandStatus::Accepted
-            || cleared.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
-        {
-            return Err(format!("C20d attack clear refused: {cleared:?}").into());
-        }
+        stop_attack(client.session_mut()).await?;
+        let mut refused = false;
         let mut last_hit = None;
         let mut respawn_sequence = None;
         let mut restored_sequence = None;
@@ -118,29 +134,32 @@ async fn journey(
                 match event {
                     SessionEvent::ActorVitals(delta) => {
                         let vitals = delta.value;
-                        if vitals.max_health != max_health {
+                        if vitals.max_health != MAX_HEALTH || vitals.max_mana != initial_vitals.max_mana {
                             return Err(format!("C20d max health changed: {delta:?}").into());
                         }
-                        if vitals.health < max_health {
+                        if vitals.health < MAX_HEALTH {
                             if restored_sequence.is_some() {
                                 return Err(format!("C20d damage after restoration: {delta:?}").into());
                             }
                             damaged = true;
                         } else if damaged {
+                            if vitals.mana != initial_vitals.max_mana {
+                                return Err(format!("C20d respawn left mana unrestored: {delta:?}").into());
+                            }
                             if restored_sequence.replace(delta.server_sequence).is_some() {
                                 return Err(format!("C20d duplicate restored vitals: {delta:?}").into());
                             }
                         }
                     }
                     SessionEvent::AnalyserAttributedFacts(delta) => {
-                        for fact in delta.value {
+                        for (ordinal, fact) in delta.value.into_iter().enumerate() {
                             if !matches!(fact.fact, AnalyserFact::DamageInput { .. }) {
                                 return Err(format!("C20d unexpected analyser fact at {}: {fact:?}", delta.server_sequence).into());
                             }
                             if let AnalyserFact::DamageInput { source, value, .. } = fact.fact {
                                 match (fact.attacker, source) {
-                                    (Some(attacker), AnalyserDamageSource::Creature(_)) if attacker == target => {
-                                        last_hit = Some((attacker, value.get(), delta.server_sequence));
+                                    (Some(attacker), AnalyserDamageSource::Creature(_)) if attacker == target && value.get() <= MAX_SPIDER_MELEE => {
+                                        last_hit = Some((value.get(), delta.server_sequence, ordinal));
                                     }
                                     // Periodic creature conditions only expose the source kind.
                                     // Neither this fact nor its damage can prove attacker identity.
@@ -153,12 +172,37 @@ async fn journey(
                     _ => {}
                 }
             }
+            if full && !refused && damaged && respawn_sequence.is_none()
+                && client.session_mut().combat_state().is_some_and(|state| state.in_fight)
+            {
+                let outcome = client.session_mut().logout().await?;
+                evidence(&format!("C20D_IN_FIGHT_LOGOUT {outcome:?}"));
+                if outcome.status != CommandStatus::Rejected
+                    || !matches!(outcome.result, Some(LogoutResult::InFight { .. }))
+                    || client.inventory() != Some(&initial_inventory)
+                    || client.world_spatial().actor_position != encounter
+                {
+                    return Err(format!("C20d held combat lock did not refuse logout cleanly: {outcome:?}").into());
+                }
+                let released: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions
+                     WHERE game_session_id=encode($1,'hex')::uuid AND session_state=3)",
+                )
+                .bind(client.join_snapshot().game_session_id.as_bytes().as_slice())
+                .fetch_one(&mut db)
+                .await?;
+                if released {
+                    return Err("C20d refused logout released the live session".into());
+                }
+                refused = true;
+                continue;
+            }
             if last_hit.is_some()
                 && respawn_sequence.is_some()
                 && restored_sequence.is_some()
                 && client.world_spatial().actor_position == temple
                 && client.actor_vitals().is_some_and(|vitals| {
-                    vitals.health == max_health && vitals.max_health == max_health
+                    vitals.health == MAX_HEALTH && vitals.max_health == MAX_HEALTH
                 })
             {
                 break;
@@ -169,30 +213,34 @@ async fn journey(
                 );
             }
         }
+        if full && !refused {
+            return Err("C20d full journey omitted the asserted in-fight refusal".into());
+        }
         let receipts = death_receipts(&mut db, &scoped).await?;
-        let [(occurrence, death_cell, respawn_cell, killer)] = receipts.as_slice() else {
+        let [(occurrence, death_cell, respawn_cell, home_world_channel, killer_count, killer, _)] = receipts.as_slice() else {
             return Err("C20d requires exactly one fresh committed death receipt".into());
         };
-        if death_cell != &position_bytes(encounter) || respawn_cell != &position_bytes(temple) {
+        if !home_world_channel || death_cell != &position_bytes(encounter) || respawn_cell != &position_bytes(temple) {
             return Err("C20d death receipt does not bind the encounter to the chosen temple".into());
         }
-        if killer.as_deref() != Some(POISON_SPIDER) {
+        if *killer_count != 1 || killer.as_deref() != Some(POISON_SPIDER) {
             return Err(format!("C20d death receipt killer differs from Poison Spider: {killer:?}").into());
         }
-        let (_, damage, hit_sequence) = last_hit.ok_or("C20d terminal attributed hit absent")?;
-        assert_terminal_hit(client.join_snapshot().game_session_id, occurrence, target, damage, hit_sequence, cleared.command_id)?;
+        let (damage, hit_sequence, hit_ordinal) = last_hit.ok_or("C20d terminal attributed hit absent")?;
+        assert_terminal_hit(client.join_snapshot().game_session_id, occurrence, target, damage, hit_sequence, hit_ordinal)?;
         evidence(&format!("C20D_DEATH_RECEIPT id={occurrence} killer={POISON_SPIDER} attributed_attacker={target:?}"));
         if client.inventory() != Some(&initial_inventory) {
             return Err("C20d death changed the dedicated character's inventory".into());
         }
         let restore_sequence = restored_sequence.ok_or("C20d full-HP publication absent")?;
-        evidence(&format!("C20D_RESPAWN_PUBLICATION spatial_seq={respawn_sequence:?} vitals_seq={restore_sequence}"));
+        let respawn_sequence = respawn_sequence.ok_or("C20d temple publication absent")?;
+        evidence(&format!("C20D_RESPAWN_PUBLICATION spatial_seq={respawn_sequence} vitals_seq={restore_sequence}"));
         let vitals = *client.actor_vitals().ok_or("C20d respawn vitals absent")?;
         evidence(&format!(
             "C20D_TEMPLE_RESPAWN encounter={encounter:?} temple={temple:?} health={} max_health={}",
             vitals.health, vitals.max_health
         ));
-        Ok((temple, encounter, vitals, initial_inventory, target, damage, hit_sequence, restore_sequence, client.last_server_sequence()))
+        Ok((temple, encounter, vitals, initial_inventory, target, damage, hit_sequence, hit_ordinal, restore_sequence, respawn_sequence, client.last_server_sequence(), receipts))
     }
     .await;
     let capture = qualification_replay::finish_capture()
@@ -207,8 +255,11 @@ async fn journey(
         target,
         damage,
         hit_sequence,
+        hit_ordinal,
         restore_sequence,
+        respawn_sequence,
         sequence,
+        receipts,
     ) = result?;
     let (capacity, carried) = committed_capacity(prior)?;
     harness_support::capacity_baseline(
@@ -227,14 +278,14 @@ async fn journey(
         .ok_or("C20d combat state absent")?
         .in_fight
     {
-        check_tail(&mut client, &inventory, capacity)?;
+        check_tail(&mut client, temple, &inventory, capacity)?;
         if tokio::time::Instant::now() >= expiry {
             return Err("C20d combat lock never published expiry".into());
         }
         client.service_liveness(Duration::from_millis(100)).await?;
     }
     harness_support::asserted_logout(&mut client, scoped.url).await?;
-    check_tail(&mut client, &inventory, capacity)?;
+    check_tail(&mut client, temple, &inventory, capacity)?;
     assert_saved(&mut db, &scoped, temple, &vitals).await?;
     drop(client);
     qualification_replay::capture_inbound(async {
@@ -250,8 +301,10 @@ async fn journey(
             );
         }
         assert_saved(&mut db, &scoped, temple, &vitals).await?;
-        if death_receipts(&mut db, &scoped).await?.len() != 1 {
-            return Err("C20d death receipt cardinality changed after relog".into());
+        if death_receipts(&mut db, &scoped).await? != receipts {
+            return Err(
+                "C20d committed death receipt or killer details changed after relog".into(),
+            );
         }
         evidence(&format!(
             "C20D_TEMPLE_RELOG temple={temple:?} health={} max_health={}",
@@ -264,9 +317,9 @@ async fn journey(
             .inventory()
             .cloned()
             .ok_or("C20d fresh inventory absent")?;
-        check_tail(&mut fresh, &fresh_inventory, capacity)?;
+        check_tail(&mut fresh, temple, &fresh_inventory, capacity)?;
         harness_support::asserted_logout(&mut fresh, scoped.url).await?;
-        check_tail(&mut fresh, &fresh_inventory, capacity)?;
+        check_tail(&mut fresh, temple, &fresh_inventory, capacity)?;
         let (fresh_capacity, fresh_carried) =
             committed_capacity(fresh.join_snapshot().game_session_id)?;
         if (fresh_capacity, fresh_carried) != (capacity, carried) {
@@ -300,6 +353,7 @@ async fn journey(
     files.open(&path)?.write_all(&capture)?;
     files.open(&commands_path)?.write_all(&commands)?;
     let marker = ReplayMarker {
+        full,
         character: scoped.characters[0],
         session: *prior.as_bytes(),
         sequence,
@@ -309,7 +363,9 @@ async fn journey(
         attacker: (target.identity, target.generation),
         damage,
         hit_sequence,
+        hit_ordinal,
         restore_sequence,
+        respawn_sequence,
         digest: Sha256::digest(&capture).into(),
         commands_digest: Sha256::digest(&commands).into(),
     };
@@ -355,6 +411,7 @@ async fn journey(
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct ReplayMarker {
+    full: bool,
     character: [u8; 16],
     session: [u8; 16],
     sequence: u64,
@@ -364,7 +421,9 @@ struct ReplayMarker {
     attacker: ([u8; 16], u64),
     damage: u32,
     hit_sequence: u64,
+    hit_ordinal: usize,
     restore_sequence: u64,
+    respawn_sequence: u64,
     digest: [u8; 32],
     commands_digest: [u8; 32],
 }
@@ -400,7 +459,7 @@ async fn replays_live_c20d_temple_respawn() -> TestResult {
             deadline: Duration::from_secs(20),
         },
         async |session| {
-            replay_controls(session, &commands).await?;
+            replay_controls(session, &commands, marker.full).await?;
             qualification_replay::verify_respawn(
                 session,
                 crate::foundation::GameSessionId::decode(&marker.session)?,
@@ -415,7 +474,9 @@ async fn replays_live_c20d_temple_respawn() -> TestResult {
                     },
                     damage: marker.damage,
                     server_sequence: marker.hit_sequence,
+                    fact_ordinal: marker.hit_ordinal,
                     restore_sequence: marker.restore_sequence,
+                    placement_sequence: marker.respawn_sequence,
                 }),
             )
             .await
@@ -437,26 +498,38 @@ async fn replays_live_c20d_temple_respawn() -> TestResult {
     Ok(())
 }
 
+async fn stop_attack<S: oteryn_dev_client::native_session::SessionStream>(
+    session: &mut oteryn_dev_client::native_session::Session<S>,
+) -> TestResult {
+    let result = run_combat(session, &mut Default::default(), CombatCommand::Stop).await?;
+    if result != CombatReport::Stop(oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok) {
+        return Err(format!("C20d attack clear refused: {result:?}").into());
+    }
+    Ok(())
+}
+
 async fn replay_controls(
     session: &mut harness_support::ReplaySession<'_, '_>,
     mut commands: &[u8],
+    full: bool,
 ) -> TestResult {
     use oteryn_protocol_oteryn::attack::{
-        AttackIntentDisposition, COMMAND_TYPE_ATTACK_TARGET_INTENT, decode_attack_target_intent,
+        COMMAND_TYPE_ATTACK_TARGET_INTENT, decode_attack_target_intent,
     };
     use oteryn_protocol_oteryn::world_spatial::{
         COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, decode_step_intent,
     };
     let mut cleared = false;
+    let mut refused = false;
     while !commands.is_empty() {
         let bytes = oteryn_dev_client::native_session::read_frame(&mut commands).await?;
         let envelope = oteryn_protocol_oteryn::decode_wire_envelope(&bytes)?;
         let command = envelope.client_command(envelope.connection_generation())?;
-        if cleared || command.command_id != session.next_command_id() {
+        if command.command_id != session.next_command_id() {
             return Err(format!("C20d unexpected replay command {command:?}").into());
         }
         match command.command_type {
-            COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => {
+            COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT if !cleared => {
                 let direction = decode_step_intent(command.payload)
                     .map_err(|error| format!("C20d captured step intent: {error:?}"))?;
                 let result = session.step(direction).await?;
@@ -468,22 +541,29 @@ async fn replay_controls(
                 session.take_events();
             }
             COMMAND_TYPE_ATTACK_TARGET_INTENT
-                if decode_attack_target_intent(command.payload)
-                    .map_err(|error| format!("C20d captured attack intent: {error:?}"))?
-                    .is_none() =>
+                if !cleared
+                    && decode_attack_target_intent(command.payload)
+                        .map_err(|error| format!("C20d captured attack intent: {error:?}"))?
+                        .is_none() =>
             {
-                let result = session.attack_target(None).await?;
-                if result.status != CommandStatus::Accepted
-                    || result.disposition != AttackIntentDisposition::Ok
-                {
-                    return Err(format!("C20d replay attack clear refused: {result:?}").into());
-                }
+                stop_attack(session).await?;
                 cleared = true;
+            }
+            oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT
+                if full && cleared && !refused && command.payload.is_empty() =>
+            {
+                let outcome = session.logout().await?;
+                if outcome.status != CommandStatus::Rejected
+                    || !matches!(outcome.result, Some(LogoutResult::InFight { .. }))
+                {
+                    return Err(format!("C20d replay in-fight logout mismatch: {outcome:?}").into());
+                }
+                refused = true;
             }
             _ => return Err(format!("C20d unsupported captured control {command:?}").into()),
         }
     }
-    if !cleared || !session.take_duplicate_outcomes().is_empty() {
+    if !cleared || refused != full || !session.take_duplicate_outcomes().is_empty() {
         return Err("C20d replay missing original combat control or saw duplicate results".into());
     }
     Ok(())
@@ -495,19 +575,25 @@ fn assert_terminal_hit(
     target: oteryn_dev_client::EntityRef,
     damage: u32,
     server_sequence: u64,
-    command_id: u64,
+    fact_ordinal: usize,
 ) -> TestResult {
     use harness_support::{DamageKey, DamageValue, ServerDamageEvidence, server_damage_oracle};
     use std::io::BufRead;
     let path =
         std::env::var_os("NODE_BOOT_CAST_EVIDENCE_LOG").ok_or("C20d server hit log absent")?;
     let session_text = uuid_text(session.as_bytes());
-    let mut records = Vec::new();
+    let mut hits = Vec::new();
+    let mut publications = Vec::new();
     for line in std::io::BufReader::new(std::fs::File::open(path)?).lines() {
         let line = line?;
-        let Some(fields) = line.strip_prefix("QUALIFICATION_LETHAL_HIT ") else {
-            continue;
-        };
+        let (fields, publication) =
+            if let Some(fields) = line.strip_prefix("QUALIFICATION_LETHAL_HIT ") {
+                (fields, false)
+            } else if let Some(fields) = line.strip_prefix("QUALIFICATION_LETHAL_ANALYSER ") {
+                (fields, true)
+            } else {
+                continue;
+            };
         let fields: BTreeMap<_, _> = fields
             .split_whitespace()
             .filter_map(|part| part.split_once('='))
@@ -523,43 +609,57 @@ fn assert_terminal_hit(
                 .copied()
                 .ok_or("malformed C20d lethal hit record")
         };
-        records.push(ServerDamageEvidence {
-            key: DamageKey {
-                target: oteryn_dev_client::EntityRef {
-                    identity: crate::node::operator_files::hex_bytes::<16>(
-                        &field("attacker")?.replace('-', ""),
-                    )
-                    .map_err(|_| "invalid C20d attacker identity")?,
-                    generation: field("generation")?.parse()?,
-                },
-                command_id,
-                server_sequence,
+        evidence(&line);
+        if publication {
+            publications.push((
+                field("server_sequence")?.parse::<u64>()?,
+                field("ordinal")?.parse::<usize>()?,
+            ));
+            continue;
+        }
+        hits.push((
+            oteryn_dev_client::EntityRef {
+                identity: crate::node::operator_files::hex_bytes::<16>(
+                    &field("attacker")?.replace('-', ""),
+                )
+                .map_err(|_| "invalid C20d attacker identity")?,
+                generation: field("generation")?.parse()?,
             },
-            value: DamageValue::Hp {
+            DamageValue::Hp {
                 before: field("hp_before")?.parse()?,
                 after: field("hp_after")?.parse()?,
             },
-        });
-        evidence(&line);
+        ));
     }
-    if records.len() != 1 {
+    let ([(attacker, value)], [(published_sequence, published_ordinal)]) =
+        (hits.as_slice(), publications.as_slice())
+    else {
         return Err(format!(
-            "C20d expected one terminal server hit for {occurrence}, got {}",
-            records.len()
-        )
-        .into());
+            "C20d expected one committed hit and one analyser publication for {occurrence}, got {} and {}",
+            hits.len(), publications.len()
+        ).into());
+    };
+    if *published_ordinal != fact_ordinal {
+        return Err(format!("C20d terminal fact ordinal differs at {published_sequence}: wire={fact_ordinal} server={published_ordinal}").into());
     }
     server_damage_oracle(
         DamageKey {
             target,
-            command_id,
+            command_id: None,
             server_sequence,
         },
         DamageValue::Hp {
             before: u64::from(damage),
             after: 0,
         },
-        &records,
+        &[ServerDamageEvidence {
+            key: DamageKey {
+                target: *attacker,
+                command_id: None,
+                server_sequence: *published_sequence,
+            },
+            value: *value,
+        }],
     )
 }
 
@@ -599,17 +699,25 @@ async fn assert_saved(
     Ok(())
 }
 
+type DeathReceipt = (String, Vec<u8>, Vec<u8>, bool, i64, Option<String>, String);
+
 async fn death_receipts(
     db: &mut sqlx::PgConnection,
     clients: &SeamClients<'_>,
-) -> TestResult<Vec<(String, Vec<u8>, Vec<u8>, Option<String>)>> {
+) -> TestResult<Vec<DeathReceipt>> {
     Ok(sqlx::query_as(
-        "SELECT d.death_occurrence_id::text, d.death_spatial_position, d.respawn_position, k.creature_key
-         FROM game_character_death_receipts d LEFT JOIN game_public_death_killers k
-         ON k.death_occurrence_id=d.death_occurrence_id AND k.ordinal=0 AND k.kind='creature'
-         WHERE d.character_id=encode($1,'hex')::uuid
-         AND d.death_world_id=encode($2,'hex')::uuid
-         AND d.death_channel_id=encode($3,'hex')::uuid LIMIT 2",
+        "SELECT d.death_occurrence_id::text, d.death_spatial_position, d.respawn_position,
+                d.death_world_id=encode($2,'hex')::uuid AND d.death_channel_id=encode($3,'hex')::uuid,
+                k.count, k.final_creature,
+                jsonb_build_array(to_jsonb(d), k.details)::text
+         FROM game_character_death_receipts d
+         CROSS JOIN LATERAL (
+             SELECT count(*) AS count,
+                    max(creature_key) FILTER (WHERE ordinal=0 AND kind='creature') AS final_creature,
+                    jsonb_agg(to_jsonb(k) ORDER BY ordinal) AS details
+             FROM game_public_death_killers k WHERE k.death_occurrence_id=d.death_occurrence_id
+         ) k
+         WHERE d.character_id=encode($1,'hex')::uuid LIMIT 2",
     )
     .bind(clients.characters[0].as_slice())
     .bind(clients.world.as_slice())
@@ -779,10 +887,13 @@ fn encounter_tile(world: &BundleWorld, at: TilePos) -> bool {
             .is_some_and(|cell| cell.walkable() && !cell.protection_zone())
 }
 
-fn relog_items(inventory: &oteryn_dev_client::CharacterInventory) -> Vec<(u32, u32, u32, u32)> {
+fn relog_items(
+    inventory: &oteryn_dev_client::CharacterInventory,
+) -> Vec<(u32, u16, u32, u32, u32)> {
     let item = |slot, item: &oteryn_dev_client::ItemEntry| {
         (
             slot,
+            item.appearance_id,
             item.item_definition_ref.get(),
             item.count.get(),
             item.sub_type,
@@ -805,7 +916,7 @@ fn relog_items(inventory: &oteryn_dev_client::CharacterInventory) -> Vec<(u32, u
 async fn durable_custody(
     db: &mut sqlx::PgConnection,
     clients: &SeamClients<'_>,
-) -> TestResult<Vec<(String, String, i64, String)>> {
+) -> TestResult<Vec<(String, String)>> {
     let rows = sqlx::query_as(
         "WITH RECURSIVE carried(id, location) AS (
              (SELECT item_instance_id, 'backpack'::text FROM game_item_container_slots
@@ -817,7 +928,7 @@ async fn durable_custody(
              UNION ALL SELECT n.item_instance_id, 'nested:' || n.parent_item_instance_id::text || ':' || n.placement_ordinal
              FROM game_item_nested_entries n JOIN carried p ON n.parent_item_instance_id=p.id
          )
-         SELECT i.item_instance_id::text, i.definition_production_key, i.quantity, c.location
+         SELECT c.location, to_jsonb(i)::text
          FROM carried c JOIN game_item_instances i ON i.item_instance_id=c.id
          ORDER BY i.item_instance_id LIMIT 501",
     )
@@ -859,9 +970,17 @@ fn committed_capacity(
 
 fn check_tail(
     client: &mut oteryn_dev_client::DevClientSession,
+    temple: ActorPosition,
     inventory: &oteryn_protocol_oteryn::item_view::CharacterInventory,
     capacity: InventoryCapacity,
 ) -> TestResult {
+    let duplicates = client.session_mut().take_duplicate_outcomes();
+    if !duplicates.is_empty() {
+        return Err(format!("C20d duplicate outcomes before logout: {duplicates:?}").into());
+    }
+    if client.world_spatial().actor_position != temple {
+        return Err("C20d left the temple before logout".into());
+    }
     if client.inventory() != Some(inventory) {
         return Err("C20d logout changed inventory".into());
     }
@@ -871,10 +990,23 @@ fn check_tail(
         {
             return Err(format!("C20d unexplained late capacity change: {delta:?}").into());
         }
+        let position = match &event {
+            SessionEvent::WorldSpatial(delta) => Some(delta.value.actor_position),
+            SessionEvent::WorldSpatialEntities(delta) => Some(delta.value.actor_position),
+            _ => None,
+        };
+        if position.is_some_and(|position| position != temple) {
+            return Err(
+                format!("C20d unexpected spatial publication through logout: {event:?}").into(),
+            );
+        }
         reject_collateral(&event)?;
         if matches!(
             event,
-            SessionEvent::ActorVitals(_) | SessionEvent::AnalyserAttributedFacts(_)
+            SessionEvent::ActorVitals(_)
+                | SessionEvent::AnalyserAttributedFacts(_)
+                | SessionEvent::AnalyserFacts(_)
+                | SessionEvent::GatedSnapshotReplaced(_)
         ) {
             return Err(format!("C20d unexpected late event through logout: {event:?}").into());
         }

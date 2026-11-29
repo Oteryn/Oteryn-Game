@@ -1887,7 +1887,7 @@ pub(super) async fn journeys(
             }
             if e2e_row_selected(229) {
                 verdict::indexed("C20d.client", async {
-                    client_row_c20d::run_packet(clients, world, &metadata.spawns).await;
+                    client_row_c20d::run_packet(clients, world, &metadata.spawns, false).await;
                     release_row_characters(clients).await
                 })
                 .await;
