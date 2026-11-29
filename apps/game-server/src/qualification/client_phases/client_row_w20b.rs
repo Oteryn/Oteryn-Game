@@ -14,6 +14,13 @@ const WORDS: &str = "utevo lux";
 const EXPECTED_LIGHT: (u8, u8) = (6, 215);
 const SOURCE_DURATION_MS: u64 = 370_000;
 
+fn capture_digest(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
 fn capture(name: &str, bytes: &[u8]) -> TestResult {
     let root = required("OTERYN_W20B_CAPTURE_DIR")?;
     std::fs::File::create_new(Path::new(&root).join(name))?.write_all(bytes)?;
@@ -461,10 +468,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     capture("character.bin", character)?;
     capture("run-id", run_id.as_bytes())?;
     evidence(&format!(
-        "W20B_CAPTURE run_id={run_id} server_sha={:x} client_sha={:x} character_sha={:x}",
-        Sha256::digest(&wire.server),
-        Sha256::digest(&wire.commands),
-        Sha256::digest(character),
+        "W20B_CAPTURE run_id={run_id} server_sha={} client_sha={} character_sha={}",
+        capture_digest(&wire.server),
+        capture_digest(&wire.commands),
+        capture_digest(character),
     ));
     Ok(())
 }
@@ -480,7 +487,7 @@ async fn e2e_w20b_light_spell_replay() -> TestResult {
     }
     let read = |name: &str, key: &str| -> TestResult<Vec<u8>> {
         let bytes = std::fs::read(path.join(name))?;
-        if required(key)? != format!("{:x}", Sha256::digest(&bytes)) {
+        if required(key)? != capture_digest(&bytes) {
             return Err(format!("W20b captured {name} changed before replay").into());
         }
         Ok(bytes)
