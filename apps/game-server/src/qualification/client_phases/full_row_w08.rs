@@ -19,6 +19,7 @@ const ACTIONS: &[&str] = &[
     "soulpit-entry",
     "completion-observed",
     "fresh-admission-persistence",
+    "advertised-xp-multiplier",
     "species-xp-multiplier",
 ];
 
@@ -418,7 +419,26 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         "slot-zero Instance admission and one core consumed",
     );
 
-    // The acquisition driver must earn mastery before the completion query.
+    let instance_session = client.join_snapshot().game_session_id;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let receipts: Vec<String> = sqlx::query_scalar(
+        "SELECT r.species_key
+         FROM game_soulpit_survival_rewards r
+         JOIN game_activity_handoff_participants p USING (handoff_id, character_id)
+         JOIN game_soulpit_events e USING (handoff_id, occurrence_id)
+         WHERE p.character_id=encode($1,'hex')::uuid
+           AND p.destination_game_session_id=encode($2,'hex')::uuid
+           AND e.terminal AND e.effect ? 'Completed'
+         LIMIT 2",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(instance_session.as_bytes().as_slice())
+    .fetch_all(&mut db)
+    .await?;
+    db.close().await?;
+    if receipts.as_slice() != [MINOTAUR] {
+        return Err(format!("W08 missing exact terminal reward for {instance_session:?}: {receipts:?}").into());
+    }
     let completed = page(&mut client).await?;
     if completed.total != 1 || completed.keys.as_slice() != [MINOTAUR] {
         row.fail(
@@ -471,6 +491,22 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         "fresh-admission-persistence",
         (&durable.total, &durable.keys),
     );
+
+    let xp_query = wire::AnimusPage { offset: 0, limit: 1 }
+        .encode()
+        .ok_or("W08 XP query did not encode")?;
+    let xp = fresh.session_mut().gated_command(
+        wire::CAPABILITY_ANIMUS_MASTERY_XP_V1,
+        wire::COMMAND_TYPE_ANIMUS_MASTERY_XP_QUERY,
+        &xp_query,
+    ).await?;
+    // Global Animus Mastery gives a 2% bonus for one mastered species.
+    if xp.status != CommandStatus::Accepted
+        || wire::decode_xp_page(&xp.payload) != Some((200, durable.clone()))
+    {
+        return Err(format!("W08 expected one mastery and 200 basis points, got {xp:?}").into());
+    }
+    row.pass("advertised-xp-multiplier", 200);
 
     // Reaching this branch proves durable completion. The native client currently
     // exposes no species identity on visible actors, so selecting and proving the
