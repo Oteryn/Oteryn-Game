@@ -346,6 +346,7 @@ async fn walk_once(
             return Err(format!("{step}:walk-from-{from:?}-{direction:?}-observed-{observed:?}-expected-{expected:?}-reply-{reply:?}").into());
         }
         from = observed;
+        verdict::Harness::global().progress("walk-to-bed");
         if reply.step_wait_ms != 0 {
             client
                 .service_liveness(Duration::from_millis(u64::from(reply.step_wait_ms)))
