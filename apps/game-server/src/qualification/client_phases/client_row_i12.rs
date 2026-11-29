@@ -1,7 +1,8 @@
 //! I12: a carried pick refines one shiny stone and the native client renders the live result.
+use super::full_e2ef3::full_e2ef3_e2ei_d::{LUBO_SHOP, buy_from_lubo, hunt_for, load_hunt_world};
 use super::harness_support::{CapacityAssertions, CapacityChange, capacity_baseline};
 use super::*;
-use oteryn_dev_client::{SessionEvent, WireCapture, native_session::read_frame};
+use oteryn_dev_client::{DevClientSession, SessionEvent, WireCapture, native_session::read_frame};
 use oteryn_protocol_oteryn::item_view::{self, CharacterInventory, ItemEntry};
 use oteryn_protocol_oteryn::world_object::{
     MapUseTarget, UseDisposition, UseIntent, UseTarget, encode_item_use_intent,
@@ -20,16 +21,19 @@ const REPLAY: &str =
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
     let result =
-        verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await;
+        verdict::indexed_timeout(Duration::from_secs(360), verdict::observe(journey(clients)))
+            .await;
     let (status, detail) = match result {
         Ok(Ok(())) => ("PASS", "committed-inventory-delta-replayed".to_owned()),
         Ok(Err(error)) => ("FAIL", error.to_string().replace([' ', '\n', '\r'], "_")),
         Err(_) => ("FAIL", "timeout".to_owned()),
     };
-    evidence(&format!(
-        "SEAM_EVIDENCE e2e_all scenario=I12.client status={status} seconds={:.3} evidence={detail}",
-        started.elapsed().as_secs_f64()
-    ));
+    for row in ["I12.full", "I12.client"] {
+        evidence(&format!(
+            "SEAM_EVIDENCE e2e_all scenario={row} status={status} seconds={:.3} evidence={detail}",
+            started.elapsed().as_secs_f64()
+        ));
+    }
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
@@ -54,15 +58,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     .compiled()
     .server_digest();
     check_petrologist(&mut db, &character, None).await?;
-    evidence("I12_STEP phase=fixture_admission");
-    let mut fixture = connect_character(clients, 0xc2, 0).await?;
-    for id in [PICK, SHINY_STONE] {
-        evidence(&format!(
-            "FIXTURE row=I12 character={character} item={id} count=1"
-        ));
-        character_prep::grant_item(&fixture, id, 1).await?;
-    }
-    harness_support::asserted_logout(&mut fixture, &url).await?;
+    let achievements_before = acquire_inputs(clients, &mut db, &url, &character).await?;
 
     let capture = WireCapture::default();
     let mut client =
@@ -269,6 +265,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     .await?;
     let relog_sequence = rejoined.session_mut().last_server_sequence();
     wait_capacity(&mut rejoined, carried_after, relog_sequence + 1).await?;
+    if achievement_page(&mut rejoined).await? != achievements_before {
+        return Err("fresh admission achievement page changed after one refinement".into());
+    }
     harness_support::asserted_logout(&mut rejoined, &url).await?;
     let rejoin_wire = rejoin_capture.inspect(|wire, _, _| wire.to_vec())?;
     let mut rejoin_capacity = capacity_baseline(
@@ -344,6 +343,118 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err(format!("I12 named replay failed: {}", report.status).into());
     }
     Ok(())
+}
+
+async fn acquire_inputs(
+    clients: &SeamClients<'_>,
+    db: &mut sqlx::PgConnection,
+    url: &str,
+    character: &str,
+) -> TestResult<oteryn_protocol_oteryn::account_achievements::AccountAchievementsResult> {
+    const GOLD: u32 = 3031;
+    // Lubo's Global pick offer costs 50 gold (TibiaWiki, Lubo).
+    const PICK_PRICE: u32 = 50;
+    let (metadata, world) = load_hunt_world(clients)?;
+    let shop = LUBO_SHOP;
+    let placement = [
+        StepDirection::South,
+        StepDirection::West,
+        StepDirection::East,
+        StepDirection::North,
+    ]
+    .into_iter()
+    .filter_map(|direction| destination(&world.bundle, shop, direction))
+    .find(|at| at.floor == shop.floor)
+    .ok_or("I12 Lubo has no authored adjacent placement tile")?;
+    let mut setup = connect_character(clients, 0xc2, 0).await?;
+    evidence(&format!(
+        "FIXTURE row=I12 character={character} item={GOLD} count={PICK_PRICE}"
+    ));
+    character_prep::grant_item(&setup, GOLD, PICK_PRICE).await?;
+    harness_support::asserted_logout(&mut setup, url).await?;
+    evidence(&format!(
+        "FIXTURE_PLACEMENT row=I12 character={character} tile={placement:?}"
+    ));
+    let placed = sqlx::query(
+        "UPDATE game_character_last_positions
+         SET tile_x=$2, tile_y=$3, tile_floor=$4, write_sequence=write_sequence+1
+         WHERE character_id=$1::uuid",
+    )
+    .bind(character)
+    .bind(i32::from(placement.x))
+    .bind(i32::from(placement.y))
+    .bind(-i16::from(placement.floor))
+    .execute(db)
+    .await?;
+    if placed.rows_affected() != 1 {
+        return Err("I12 placement must update exactly one released character".into());
+    }
+
+    let mut live = connect_character(clients, 0xc5, 0).await?;
+    if tile(live.world_spatial().actor_position)? != placement {
+        return Err("I12 admission did not use the planned Lubo fixture tile".into());
+    }
+    let index = provisioning::item_index()?;
+    let pick = provisioning::item_reference(&index, PICK)?;
+    let gold = provisioning::item_reference(&index, GOLD)?;
+    let stone = provisioning::item_reference(&index, SHINY_STONE)?;
+    let has = |client: &DevClientSession, item| {
+        client.inventory().is_some_and(|inventory| {
+            inventory
+                .entries
+                .iter()
+                .any(|entry| entry.item_definition_ref == item)
+        })
+    };
+    if has(&live, pick) || has(&live, stone) {
+        return Err("I12 inputs must be acquired on the live session".into());
+    }
+    evidence("I12_STEP phase=buy_pick");
+    buy_from_lubo(
+        &mut live,
+        &world.bundle,
+        pick,
+        gold,
+        1,
+        u64::from(PICK_PRICE),
+    )
+    .await?;
+    evidence("I12_STEP phase=hunt_shiny_stone");
+    hunt_for(&mut live, world, &metadata.spawns, SHINY_STONE, |client| {
+        has(client, stone)
+    })
+    .await?;
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(150);
+    verdict::Harness::global().bounded_wait(deadline, "I12-natural-fight-expiry");
+    while !live
+        .session_mut()
+        .combat_state()
+        .is_some_and(|state| !state.in_fight)
+    {
+        if tokio::time::Instant::now() >= deadline {
+            return Err("I12 combat lock did not expire before the asserted logout".into());
+        }
+        live.service_liveness(Duration::from_secs(1)).await?;
+    }
+    let achievements = achievement_page(&mut live).await?;
+    harness_support::asserted_logout(&mut live, url).await?;
+    Ok(achievements)
+}
+
+async fn achievement_page(
+    client: &mut DevClientSession,
+) -> TestResult<oteryn_protocol_oteryn::account_achievements::AccountAchievementsResult> {
+    use oteryn_dev_client::client_runtime::account_achievements::Response;
+    let Response::Page(page) = client.session_mut().account_achievements(0).await? else {
+        return Err("I12 account achievement page was refused".into());
+    };
+    if page != Default::default() {
+        return Err(
+            format!("I12 dedicated account must have zero earned achievements: {page:?}").into(),
+        );
+    }
+    Ok(page)
 }
 
 fn require_direct_publication(trace: &str, command: u64, sequence: u64) -> TestResult<u64> {

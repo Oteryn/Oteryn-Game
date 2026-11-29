@@ -137,8 +137,9 @@ PY_I12_REPLAY
     )"
     [[ -x "$OTERYN_I12_REPLAY_BIN" ]] || blocked i12_replay_executable_missing
     replay_name=play::tests::feature_0015_item_use::pick_refining_replays_real_inventory_payload
-    "$OTERYN_I12_REPLAY_BIN" --list --ignored --exact "$replay_name" |
-      grep -Fxq "$replay_name: test" || blocked i12_named_replay_missing
+    replay_listing="$("$OTERYN_I12_REPLAY_BIN" --list --ignored --exact "$replay_name")" \
+      || blocked i12_replay_listing_failed
+    grep -Fxq "$replay_name: test" <<< "$replay_listing" || blocked i12_named_replay_missing
     export E2E_ALL_CAPTURE_DIR OTERYN_I12_REPLAY_BIN
   fi
   NODE_BOOT_UNPRIVILEGED=1 NODE_BOOT_E2E_ONLY="$group" \
@@ -147,10 +148,12 @@ PY_I12_REPLAY
   wait "$child_pid" || status=$?
   child_pid=
   if [[ "$group" == rows && "${OTERYN_E2E_ROW_BATCH:-}" == 123:1 ]]; then
-    count=$(grep -ac '^SEAM_EVIDENCE e2e_all scenario=I12.client status=PASS ' "$log" || true)
-    if [[ "$count" != 1 ]]; then
-      status=1
-    fi
+    for row in I12.full I12.client; do
+      count=$(awk -v scenario="scenario=$row" '$1=="SEAM_EVIDENCE" && $2=="e2e_all" && $3==scenario && $4=="status=PASS" { ++n } END { print n+0 }' "$log")
+      if [[ "$count" != 1 ]]; then
+        status=1
+      fi
+    done
   fi
   summarize "$log" "$group" "$((SECONDS - started))" "$status" || failed=1
   [[ "$status" == 0 ]] || failed=1

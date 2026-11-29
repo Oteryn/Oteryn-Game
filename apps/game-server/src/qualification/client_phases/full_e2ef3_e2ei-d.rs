@@ -2,16 +2,14 @@
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::client_runtime::npc_shop;
-use oteryn_protocol_oteryn::world_object::{self, MapUseTarget, UseIntent, UseTarget};
 use oteryn_protocol_oteryn::{item_view as items, npc_service as npc, timed_item as timed};
 use std::collections::BTreeSet;
 use std::num::NonZeroU32;
 
 const I08: &str = "I08";
-const I12: &str = "I12";
 const I13: &str = "I13";
 const I15: &str = "I15";
-pub(super) const COVERED_ROWS: &[&str] = &[I08, I12, I13, I15];
+pub(super) const COVERED_ROWS: &[&str] = &[I08, I13, I15];
 
 struct Check {
     id: &'static str,
@@ -65,7 +63,6 @@ pub(super) async fn run(
     for (row, _, _, prerequisite) in SEEDED_BAGS {
         character_prep::declare_seeded(row, prerequisite, "bag conversion and persistence");
     }
-    let mut mining = Check::new(I12, "obtain-pick-and-shiny-stone");
     let mut ring = Check::new(I15, "obtain-energy-ring");
     let mut client = match observations {
         Ok(client) => client,
@@ -83,7 +80,6 @@ pub(super) async fn run(
                             .finish(Err(detail.clone().into()));
                     }
                 }
-                mining.finish(Err(detail.clone().into()));
                 ring.finish(Err(detail.into()));
                 return Err(rejoin);
             }
@@ -122,21 +118,18 @@ pub(super) async fn run(
         .and_then(|(metadata, world)| Ok((metadata, world, provisioning::item_index()?)));
     match setup {
         Ok((metadata, world, index)) => {
-            let result = refine(&mut client, clients, &mut mining, world, &metadata, &index).await;
-            mining.finish(result);
             let result =
                 energy_ring(&mut client, clients, &mut ring, world, &metadata, &index).await;
             ring.finish(result);
         }
         Err(error) => {
-            mining.finish(Err(error.to_string().into()));
             ring.finish(Err(error));
         }
     }
     Ok(client)
 }
 
-pub(super) fn load_hunt_world(
+pub(in crate::qualification) fn load_hunt_world(
     clients: &SeamClients<'_>,
 ) -> TestResult<(
     oteryn_world_bundle::bundle::Visited,
@@ -216,10 +209,7 @@ async fn rejoin(client: &mut DevClientSession, clients: &SeamClients<'_>) -> Tes
     Ok(())
 }
 
-fn decode_lubo_window(
-    selected: &[u32],
-    payload: &[u8],
-) -> TestResult<npc::NpcTradeWindow> {
+fn decode_lubo_window(selected: &[u32], payload: &[u8]) -> TestResult<npc::NpcTradeWindow> {
     super::super::full_row_i14::decode_trade_window(selected, payload)
 }
 
@@ -228,7 +218,13 @@ fn lubo_accepts_negotiated_trade_details() -> TestResult {
     use oteryn_protocol_oteryn::trade_details::{CAPABILITY_TRADE_DETAILS_V1, NpcQuoteDetails};
 
     let mut window = npc::NpcTradeWindow {
-        open: Some((oteryn_dev_client::EntityRef { identity: [1; 16], generation: 1 }, 9)),
+        open: Some((
+            oteryn_dev_client::EntityRef {
+                identity: [1; 16],
+                generation: 1,
+            },
+            9,
+        )),
         offers: vec![npc::NpcOffer {
             item_definition_ref: 42,
             side: npc::NpcTradeSide::Buy,
@@ -240,14 +236,26 @@ fn lubo_accepts_negotiated_trade_details() -> TestResult {
     let legacy = npc::encode_npc_trade_window(&window)
         .map_err(|error| format!("legacy trade fixture: {error:?}"))?;
     assert_eq!(decode_lubo_window(&[], &legacy)?, window);
-    window.details.push(NpcQuoteDetails { name: "pick".into(), maximum_quantity: 2 });
+    window.details.push(NpcQuoteDetails {
+        name: "pick".into(),
+        maximum_quantity: 2,
+    });
     let extended = npc::encode_npc_trade_window_for(&window, true)
         .map_err(|error| format!("extended trade fixture: {error:?}"))?;
-    assert_eq!(decode_lubo_window(&[CAPABILITY_TRADE_DETAILS_V1], &extended)?, window);
+    assert_eq!(
+        decode_lubo_window(&[CAPABILITY_TRADE_DETAILS_V1], &extended)?,
+        window
+    );
     Ok(())
 }
 
-pub(super) async fn buy_from_lubo(
+pub(in crate::qualification) const LUBO_SHOP: TilePos = TilePos {
+    x: 32489,
+    y: 32119,
+    floor: -7,
+};
+
+pub(in crate::qualification) async fn buy_from_lubo(
     client: &mut DevClientSession,
     world: &BundleWorld,
     item: NonZeroU32,
@@ -255,12 +263,7 @@ pub(super) async fn buy_from_lubo(
     quantity: u32,
     unit_price: u64,
 ) -> TestResult<()> {
-    // Crystal's Lubo sells the pick (50 gp) and five-slot presents (6 gp).
-    let shop = TilePos {
-        x: 32489,
-        y: 32119,
-        floor: -7,
-    };
+    let shop = LUBO_SHOP;
     walk_near(client, world, shop, 2).await?;
     let target = e2ei_c::approach_vendor(client, world, "Lubo", |at| {
         e2ei_c::near_vendor_placement(at, shop)
@@ -380,7 +383,7 @@ const WOLF_BLOCKED_LANDING: TilePos = TilePos {
     floor: -7,
 };
 
-async fn hunt_for(
+pub(in crate::qualification) async fn hunt_for(
     client: &mut DevClientSession,
     world: &QualificationWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
@@ -451,87 +454,6 @@ async fn hunt_for(
         }
     }
     Err(format!("{key}: acquisition budget exhausted after {attempts} kills from {sources:?}; inventory={:?}", client.inventory()).into())
-}
-
-async fn refine(
-    client: &mut DevClientSession,
-    clients: &SeamClients<'_>,
-    check: &mut Check,
-    world: &QualificationWorld,
-    metadata: &oteryn_world_bundle::bundle::Visited,
-    index: &crate::content::item_ref::ItemDefinitionIndex,
-) -> TestResult<()> {
-    let pick = provisioning::item_reference(index, 3456)?;
-    let stone = provisioning::item_reference(index, 10310)?;
-    let gold = provisioning::item_reference(index, 3031)?;
-    if carried(client, pick).is_none() {
-        hunt_for_carried_gold(client, world, &metadata.spawns, gold, 50).await?;
-        buy_from_lubo(client, &world.bundle, pick, gold, 1, 50).await?;
-    }
-    if carried(client, stone).is_none() {
-        hunt_for(client, world, &metadata.spawns, 10310, |client| {
-            carried(client, stone).is_some()
-        })
-        .await?;
-    }
-    let source = carried(client, pick).ok_or("pick 3456 absent after acquisition")?;
-    let target = carried(client, stone).ok_or("Shiny Stone 10310 absent after acquisition")?;
-    let mut expected = quantities(client)?;
-    let quantity = expected
-        .get_mut(&stone.get())
-        .ok_or("stone quantity absent")?;
-    *quantity -= 1;
-    if *quantity == 0 {
-        expected.remove(&stone.get());
-    }
-    let allowed = [3043, 3031, 3035, 3028]
-        .map(|id| provisioning::item_reference(index, id))
-        .into_iter()
-        .collect::<TestResult<Vec<_>>>()?;
-    let payload = world_object::encode_item_use_intent(&UseIntent {
-        target: UseTarget::Item(source),
-        use_with: None,
-        use_with_map_item: Some(MapUseTarget::Item(target)),
-        use_with_position: None,
-    })
-    .map_err(|error| format!("pick USE intent: {error:?}"))?;
-    check.action = "use-with";
-    let response = client.session_mut().world_context_use(&payload).await?;
-    let disposition = world_object::decode_use_result(&response.payload)
-        .map_err(|error| format!("pick USE result: {error:?}"))?;
-    if response.status != CommandStatus::Accepted
-        || disposition != world_object::UseDisposition::Committed
-    {
-        return Err(format!(
-            "pick 3456 USE with stone 10310: {:?}/{disposition:?}",
-            response.status
-        )
-        .into());
-    }
-    check.action = "stone-consumed";
-    let saved = wait(client, Duration::from_secs(5), |client| {
-        let observed = quantities(client).ok()?;
-        (observed.get(&stone.get()) == expected.get(&stone.get())).then_some(observed)
-    })
-    .await?;
-    check.action = "retained-draw";
-    if !allowed.into_iter().any(|reference| {
-        let mut candidate = expected.clone();
-        *candidate.entry(reference.get()).or_default() += 1;
-        candidate == saved
-    }) {
-        return Err(
-            format!("pick refinement before reward={expected:?} observed={saved:?}").into(),
-        );
-    }
-    check.action = "relogin-refinement";
-    rejoin(client, clients).await?;
-    let observed = quantities(client)?;
-    if observed != saved {
-        return Err(format!("refinement before={saved:?} after={observed:?}").into());
-    }
-    check.action = "retained-draw";
-    Err(format!("SERVER-GAP original refinement command={} reply={:?}/{disposition:?}; reloaded-inventory={observed:?}; retained refining draw needs the original session command ID (mining/mod.rs:112, :132); world_context_use allocates a new ID (session_exchange.rs:188)", response.command_id, response.status).into())
 }
 
 fn equipped(client: &DevClientSession, active: NonZeroU32) -> Option<items::ItemHandle> {

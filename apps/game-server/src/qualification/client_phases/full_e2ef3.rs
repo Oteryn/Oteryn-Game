@@ -16,7 +16,7 @@ mod e2ei_c;
 mod full_e2ef3_e2ei_b;
 
 #[path = "full_e2ef3_e2ei-d.rs"]
-mod full_e2ef3_e2ei_d;
+pub(super) mod full_e2ef3_e2ei_d;
 
 struct Row {
     id: &'static str,
@@ -55,11 +55,6 @@ const ROWS: &[Row] = &[
         id: "I09",
         source: "crates/gameplay/dispatch/src/gameplay_transport/item_transform.rs:16",
         missing: "approach-unbound-nonhouse-furniture,use-rotate,assert-definition-and-collision",
-    },
-    Row {
-        id: "I12",
-        source: "crates/gameplay/dispatch/src/gameplay_transport/mining/mod.rs:67",
-        missing: "obtain-pick-and-shiny-stone,use-with,stone-consumed,retained-draw,relogin-refinement",
     },
     Row {
         id: "I13",

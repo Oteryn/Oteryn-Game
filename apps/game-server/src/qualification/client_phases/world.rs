@@ -2021,7 +2021,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(123) {
-                verdict::indexed("I12.client", async {
+                verdict::indexed("I12.full", async {
                     client_row_i12::run_packet(clients).await;
                     release_row_characters(clients).await
                 })
