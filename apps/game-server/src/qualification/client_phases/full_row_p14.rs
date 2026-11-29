@@ -12,8 +12,7 @@
 //!    remain present.
 //! 5. Find and use the donor training book (11441); require its instructional dialog.
 use super::client_row_p14::{
-    STATUE, STATUE_KEY, durable_training_state, map_statue_handle, verify_pinned_skill,
-    verify_statue_placement,
+    STATUE, STATUE_KEY, durable_training_state, map_statue_handle, verify_statue_placement,
 };
 use super::*;
 use oteryn_dev_client::{DevClientError, DevClientSession};
@@ -25,17 +24,29 @@ use oteryn_protocol_oteryn::world_map::{MapDefinition, MapOrigin};
 use std::num::{NonZeroU32, NonZeroU64};
 
 const BOOK: &str = "oteryn:item.tibia.i11441";
-const BOOK_HEADING: &str = "Information on Offline Training:";
+const BOOK_POSITION: TilePos = TilePos {
+    x: 32352,
+    y: 32234,
+    floor: -7,
+};
+// Global Tibia, Offline Training (Book).
+const BOOK_TEXT_SHA256: [u8; 32] = [
+    0x38, 0x87, 0xe5, 0x73, 0x64, 0x6b, 0xad, 0x1b, 0xa7, 0x92, 0xd2, 0x04, 0x18, 0x93, 0x29, 0x61,
+    0x34, 0x8c, 0x10, 0x62, 0xd7, 0x55, 0x30, 0x54, 0xa6, 0xe3, 0x88, 0x19, 0x20, 0xb1, 0x6a, 0x1a,
+];
+const EARNED_TRAINING_WAIT: Duration = Duration::from_secs(661);
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result =
-        verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(clients)))
-            .await;
+    let result = verdict::indexed_timeout(
+        EARNED_TRAINING_WAIT + Duration::from_secs(180),
+        verdict::observe(journey(clients)),
+    )
+    .await;
     let result = match result {
         Ok(result) => result,
         Err(_) => {
-            Err("step=journey observed=timeout-180s need=reachable-statue-and-replies".into())
+            Err("step=journey observed=timeout-with-offline-training-wait need=reachable-statue-and-replies".into())
         }
     };
     if let Err(error) = &result {
@@ -158,16 +169,19 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         selected.pool_seconds,
     ));
 
+    drop(client);
+    let offline_until = tokio::time::Instant::now() + EARNED_TRAINING_WAIT;
+    verdict::Harness::global().bounded_wait(offline_until, "offline-training");
+    tokio::time::sleep_until(offline_until).await;
     let mut fresh = connect_character(&scope, 0xb5, 0).await?;
-    let (fresh_pool, skill) = verify_training_relog(
+    let fresh_pool = verify_earned_settlement(
         &mut fresh,
         clients.url,
         character,
-        *before_session.as_bytes(),
+        before_session.as_bytes(),
         selected,
     )
     .await?;
-    verify_pinned_skill(skill)?;
     evidence(&format!(
         "P14_CHECK step=4 status=PASS observed=fresh-session,durable-pool-minutes-{fresh_pool}"
     ));
@@ -176,6 +190,86 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let book = probe_training_book(&mut fresh, world, &bytes, &index, &mut relog_collateral).await;
     verify_cleanup_logout(&mut fresh, &mut relog_collateral).await?;
     book
+}
+
+async fn verify_earned_settlement(
+    fresh: &mut DevClientSession,
+    database_url: &str,
+    character: &[u8; 16],
+    previous: &[u8; 16],
+    selected: TrainingResult,
+) -> TestResult<u16> {
+    use sqlx::Connection;
+    let mut database = sqlx::PgConnection::connect(database_url).await?;
+    let fresh_session = fresh.join_snapshot().game_session_id;
+    let (elapsed, pool, distance, shielding) = sqlx::query_as::<_, (i64, Vec<i32>, Vec<i64>, Vec<i64>)>(
+        "SELECT (s.training_created_at_us - prior.committed_at_us) / 1000000,
+                ARRAY[b.offline_pool_s_after, live.offline_pool_s],
+                ARRAY[old.distance_level_after::bigint, old.distance_tries_after,
+                      b.distance_level_after::bigint, b.distance_tries_after,
+                      live.distance_level::bigint, live.distance_tries],
+                ARRAY[old.shielding_level_after::bigint, old.shielding_tries_after,
+                      b.shielding_level_after::bigint, b.shielding_tries_after,
+                      live.shielding_level::bigint, live.shielding_tries]
+         FROM game_character_training_markers m
+         JOIN game_character_build_receipts b USING (build_occurrence_id)
+         JOIN game_character_build_state live ON live.character_id=m.character_id
+         JOIN game_durability_reconnect_sessions s ON s.game_session_id=m.game_session_id
+          AND s.character_id=m.character_id AND s.character_lease_generation=m.lease_generation
+         JOIN game_character_training_markers prior ON prior.game_session_id=s.training_predecessor_session
+          AND prior.character_id=m.character_id
+         JOIN game_character_build_receipts old ON old.build_occurrence_id=prior.build_occurrence_id
+         WHERE m.character_id=encode($1,'hex')::uuid
+           AND prior.game_session_id=encode($2,'hex')::uuid AND prior.cause='logout'
+           AND m.game_session_id=encode($3,'hex')::uuid AND m.cause='offline_settlement'
+           AND b.cause='offline_settlement' AND m.selected_skill=-1
+           AND prior.selected_skill=5 AND old.offline_skill_after=5
+           AND old.committed_character_revision::text=$4
+           AND old.offline_pool_s_after=$5 AND b.offline_pool_s_before=$5
+           AND b.offline_skill_before=5 AND b.offline_skill_after=-1 AND live.offline_skill=-1
+           AND (b.distance_level_before,b.distance_tries_before,b.shielding_level_before,b.shielding_tries_before)
+               = (old.distance_level_after,old.distance_tries_after,old.shielding_level_after,old.shielding_tries_after)",
+    )
+    .bind(character.as_slice())
+    .bind(previous.as_slice())
+    .bind(fresh_session.as_bytes().as_slice())
+    .bind(selected.revision.to_string())
+    .bind(i32::try_from(selected.pool_seconds)?)
+    .fetch_optional(&mut database)
+    .await?
+    .ok_or("P14 missing fresh earned settlement linked to the Distance logout")?;
+    let displayed = general_stats(fresh).await?;
+    check_earned_training(elapsed, &pool, &distance, &shielding, displayed)?;
+    Ok(displayed)
+}
+
+fn check_earned_training(
+    elapsed: i64,
+    pool: &[i32],
+    distance: &[i64],
+    shielding: &[i64],
+    displayed: u16,
+) -> TestResult {
+    let trained = elapsed - 600;
+    // This journey exercises the starter's first minute of earned practice.
+    // Distance gets 12 tries/minute and Shielding one try per four seconds.
+    // Both remain below the first level-up threshold in this observation window.
+    if !(60..=120).contains(&trained) {
+        return Err(format!("P14 earned training elapsed {elapsed}s outside 660..=720s").into());
+    }
+    let expected_pool = 43_200 - i32::try_from(trained)?;
+    let distance_gain = trained / 5;
+    let shielding_gain = trained / 4;
+    if pool != [expected_pool; 2]
+        || i32::from(displayed) != expected_pool / 60
+        || distance != [10, 0, 10, distance_gain, 10, distance_gain]
+        || shielding != [10, 0, 10, shielding_gain, 10, shielding_gain]
+    {
+        return Err(format!(
+            "P14 earned {trained}s expected pool={expected_pool}, Distance={distance_gain}, Shielding={shielding_gain}; observed pool={pool:?} displayed={displayed} Distance={distance:?} Shielding={shielding:?}"
+        ).into());
+    }
+    Ok(())
 }
 
 pub(super) async fn verify_cleanup_logout(
@@ -322,13 +416,13 @@ async fn probe_training_book(
 ) -> TestResult {
     let reference = index.definition_ref("Item", BOOK, "definition-r1")
         .ok_or("step=offline-training-book observed=unindexed-i11441; source:content/items/definitions/items-01000-01499.json:1")?;
-    let positions = placement_positions(bytes, &[reference], Some(BOOK_HEADING))?;
+    verify_book_placement(bytes, reference)?;
     let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        positions.iter().any(|book| adjacent(at, *book))
+        adjacent(at, BOOK_POSITION)
     }).ok_or("step=offline-training-book observed=no-reachable-i11441-placement; source:content/items/definitions/items-01000-01499.json:1")?;
     collateral.begin(client)?;
     walk_first_attempt(client, world, &path, collateral).await?;
-    let handle = adjacent_map_handle(client, &[reference], &positions)
+    let handle = pinned_book_handle(client, reference)
         .ok_or("step=offline-training-book observed=no-live-i11441-handle")?;
     use oteryn_protocol_oteryn::{server_modal as modal, world_object::UseDisposition};
     if !client
@@ -364,61 +458,60 @@ fn adjacent(a: TilePos, b: TilePos) -> bool {
     a.floor == b.floor && a.x.abs_diff(b.x).max(a.y.abs_diff(b.y)) <= 1
 }
 
-fn placement_positions(
-    bytes: &[u8],
-    references: &[NonZeroU32],
-    heading: Option<&str>,
-) -> TestResult<Vec<TilePos>> {
-    let mut positions = Vec::new();
+fn verify_book_placement(bytes: &[u8], reference: NonZeroU32) -> TestResult {
+    let mut count = 0;
     oteryn_world_bundle::bundle::visit(bytes, |manifest, sector| {
         for tile in sector.tiles {
-            if tile.items.iter().any(|item| {
-                item.depth == 0
-                    && heading.is_none_or(|heading| {
-                        item.attrs
-                            .text
-                            .as_deref()
-                            .and_then(|text| text.lines().next())
-                            == Some(heading)
+            if (tile.x, tile.y, sector.floor)
+                == (BOOK_POSITION.x, BOOK_POSITION.y, BOOK_POSITION.floor)
+            {
+                count += tile
+                    .items
+                    .iter()
+                    .filter(|item| {
+                        item.depth == 0
+                            && reference.get() == manifest.palette[item.palette as usize].id + 1
+                            && item.attrs.text.as_deref().is_some_and(complete_book_text)
                     })
-                    && references.iter().any(|reference| {
-                        reference.get() == manifest.palette[item.palette as usize].id + 1
-                    })
-            }) {
-                positions.push(TilePos {
-                    x: tile.x,
-                    y: tile.y,
-                    floor: sector.floor,
-                });
+                    .count();
             }
         }
         Ok(())
     })?;
-    Ok(positions)
+    if count != 1 {
+        return Err(format!(
+            "P14 expected one complete {BOOK} at {BOOK_POSITION:?}, found {count}"
+        )
+        .into());
+    }
+    Ok(())
 }
 
-fn adjacent_map_handle(
-    client: &mut DevClientSession,
-    references: &[NonZeroU32],
-    positions: &[TilePos],
-) -> Option<ItemHandle> {
+fn pinned_book_handle(client: &mut DevClientSession, reference: NonZeroU32) -> Option<ItemHandle> {
     let snapshot = client.session_mut().world_map_snapshot()?;
     let player = tile(client.world_spatial().actor_position).ok()?;
-    snapshot
-        .tiles
+    if !adjacent(player, BOOK_POSITION) {
+        return None;
+    }
+    book_handle_at(&snapshot.tiles, reference)
+}
+
+fn book_handle_at(
+    tiles: &[oteryn_protocol_oteryn::world_map::MapTile],
+    reference: NonZeroU32,
+) -> Option<ItemHandle> {
+    let mut handles = tiles
         .iter()
-        .filter(|map_tile| {
-            tile(map_tile.position).is_ok_and(|at| adjacent(player, at) && positions.contains(&at))
-        })
-        .flat_map(|map_tile| &map_tile.items)
-        .find_map(|item| match (item.definition, item.origin) {
-            (MapDefinition::Item(reference), MapOrigin::Handle(handle))
-                if references.contains(&reference) =>
-            {
+        .filter(|entry| tile(entry.position).is_ok_and(|at| at == BOOK_POSITION))
+        .flat_map(|entry| &entry.items)
+        .filter_map(|item| match (item.definition, item.origin) {
+            (MapDefinition::Item(actual), MapOrigin::Handle(handle)) if actual == reference => {
                 Some(handle)
             }
             _ => None,
-        })
+        });
+    let handle = handles.next()?;
+    handles.next().is_none().then_some(handle)
 }
 
 #[derive(Default)]
@@ -728,19 +821,17 @@ async fn book_modal(
     }
 }
 
+fn complete_book_text(text: &str) -> bool {
+    use sha2::{Digest, Sha256};
+    <[u8; 32]>::from(Sha256::digest(text.as_bytes())) == BOOK_TEXT_SHA256
+}
+
 fn instructional_dialog(reply: &oteryn_protocol_oteryn::server_modal::Reply) -> bool {
     use oteryn_protocol_oteryn::server_modal::Reply;
     let Reply::Dialog(dialog) = reply else {
         return false;
     };
-    let text = dialog.message.to_ascii_lowercase();
-    (dialog
-        .title
-        .to_ascii_lowercase()
-        .contains("offline training")
-        || text.contains("offline training"))
-        && text.contains("statue")
-        && (text.contains("log out") || text.contains("logged out") || text.contains("logout"))
+    dialog.title == "Information on Offline Training" && complete_book_text(&dialog.message)
 }
 
 #[cfg(test)]
@@ -768,26 +859,58 @@ mod tests {
     }
 
     #[test]
-    fn accepts_training_instructions_but_not_an_unrelated_dialog() {
+    fn requires_the_complete_global_book_transcript() {
         use oteryn_protocol_oteryn::server_modal::{Dialog, Reply};
-        let mut dialog = Dialog {
+        let dialog = Dialog {
             id: 1,
             title: "Information on Offline Training".into(),
-            message: "Premium characters can use a training statue and log out to train offline."
-                .into(),
+            message: "Use a statue to log out and train while offline.".into(),
             choices: vec![],
-            buttons: vec![(1, "OK".into())],
-            default_button: None,
-            cancel_button: None,
+            buttons: vec![(1, "Close".into())],
+            default_button: Some(1),
+            cancel_button: Some(1),
             image: None,
         };
-        assert!(super::instructional_dialog(&Reply::Dialog(dialog.clone())));
-        dialog.message = "Use a statue to be logged out of the game and train the skills associated with that statue.".into();
-        assert!(super::instructional_dialog(&Reply::Dialog(dialog.clone())));
-        dialog.title = "Market".into();
-        dialog.message = "Sell your items.".into();
         assert!(!super::instructional_dialog(&Reply::Dialog(dialog)));
-        assert!(!super::instructional_dialog(&Reply::None));
+    }
+
+    #[test]
+    fn earned_relog_rejects_a_default_pool_and_missing_skill_gains() -> super::TestResult {
+        let distance = [10, 0, 10, 12, 10, 12];
+        let shielding = [10, 0, 10, 15, 10, 15];
+        check_earned_training(661, &[43_139; 2], &distance, &shielding, 718)?;
+        assert!(check_earned_training(661, &[43_200; 2], &distance, &shielding, 720).is_err());
+        let unchanged = [10, 0, 10, 0, 10, 0];
+        assert!(check_earned_training(661, &[43_139; 2], &unchanged, &shielding, 718).is_err());
+        assert!(check_earned_training(661, &[43_139; 2], &distance, &unchanged, 718).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn a_neighboring_copy_cannot_supply_the_pinned_book_handle() -> super::TestResult {
+        use oteryn_protocol_oteryn::world_map::{MapItem, MapTile};
+        let reference = NonZeroU32::new(10).ok_or("book test reference")?;
+        let handle = NonZeroU64::MIN;
+        let mut entry = MapTile {
+            position: ActorPosition {
+                x: i32::from(BOOK_POSITION.x) + 1,
+                y: i32::from(BOOK_POSITION.y),
+                floor: -i16::from(BOOK_POSITION.floor),
+            },
+            items: vec![MapItem {
+                definition: MapDefinition::Item(reference),
+                origin: MapOrigin::Handle(handle),
+                count: 1,
+                sub_type: 0,
+                appearance_id: 11_441,
+            }],
+            more: false,
+            ground_speed: 100,
+        };
+        assert!(book_handle_at(std::slice::from_ref(&entry), reference).is_none());
+        entry.position.x -= 1;
+        assert_eq!(book_handle_at(&[entry], reference), Some(handle));
+        Ok(())
     }
 
     #[test]
