@@ -16,15 +16,36 @@ pub(super) async fn provision_at_level(
     expected_level: u32,
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
     let profile = std::env::var("NODE_BOOT_PROFILE").unwrap_or_else(|_| "sorcerer".into());
-    provision_profile(client, clients, index, expected_level, &profile).await
+    let require_first_logout = matches!(profile.as_str(), "sorcerer-120" | "monk-120");
+    provision_build(
+        client,
+        clients,
+        index,
+        expected_level,
+        &profile,
+        require_first_logout,
+    )
+    .await
 }
 
+/// Provision a row's explicit profile and require the first logout reply to succeed.
 pub(in crate::qualification) async fn provision_profile(
+    client: oteryn_dev_client::DevClientSession,
+    clients: &SeamClients<'_>,
+    index: usize,
+    expected_level: u32,
+    profile: &str,
+) -> TestResult<oteryn_dev_client::DevClientSession> {
+    provision_build(client, clients, index, expected_level, profile, true).await
+}
+
+async fn provision_build(
     mut client: oteryn_dev_client::DevClientSession,
     clients: &SeamClients<'_>,
     index: usize,
     expected_level: u32,
     profile: &str,
+    require_first_logout: bool,
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
     let socket = required("NODE_BOOT_CONTROL_SOCKET")?;
     let vocation = match profile {
@@ -33,7 +54,6 @@ pub(in crate::qualification) async fn provision_profile(
         "monk-120" => "monk",
         _ => profile,
     };
-    let crosshair = matches!(profile, "sorcerer-120" | "monk-120");
     let (max_health, max_mana, _) = oteryn_gameplay_characters::vitals::maxima(
         vocation,
         expected_level,
@@ -62,11 +82,14 @@ pub(in crate::qualification) async fn provision_profile(
     if !status.success() {
         return Err("node-boot fenced build provisioning failed".into());
     }
-    if crosshair {
+    if require_first_logout {
         let logout = client.session_mut().logout().await?;
-        if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-            return Err(format!("crosshair fixture setup logout refused: {logout:?}").into());
+        if logout.status != oteryn_protocol_oteryn::CommandStatus::Accepted
+            || logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
+        {
+            return Err(format!("fixture setup first logout refused: {logout:?}").into());
         }
+        client.session_mut().drain_through_logout(logout).await?;
     } else {
         let (result, logout, attempts, busy_timed_out) =
             client_world::logout_retrying_busy(&mut client).await?;
