@@ -3973,16 +3973,21 @@ fn qualification_town_route_detours_around_live_wolf() -> TestResult {
 
 /// Checks the original wire tail of a single asserted C08 logout.
 async fn c08_wait_first_capacity(client: &mut oteryn_dev_client::DevClientSession) -> TestResult {
-    use oteryn_dev_client::SessionEvent;
+    use oteryn_protocol_oteryn::world_spatial_entities::{
+        DeltaSidecar, EntityFields, decode_world_spatial_entities_delta_with_sidecar,
+    };
 
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     loop {
-        if client
-            .take_events()
-            .iter()
-            .any(|event| matches!(event, SessionEvent::InventoryCapacity(_)))
-        {
-            return Ok(());
+        let session = client.session_mut();
+        let fields = EntityFields::selected(session.selected_capabilities());
+        for delta in session.raw_world_entity_deltas() {
+            let (_, _, sidecar) =
+                decode_world_spatial_entities_delta_with_sidecar(&delta.payload, fields)
+                    .map_err(|error| format!("C08 spatial sidecar decode: {error:?}"))?;
+            if matches!(sidecar, Some(DeltaSidecar::InventoryCapacity(_))) {
+                return Ok(());
+            }
         }
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
         if remaining.is_zero() {
