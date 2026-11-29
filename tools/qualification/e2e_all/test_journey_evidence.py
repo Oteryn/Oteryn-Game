@@ -44,17 +44,19 @@ class JourneyEvidenceTests(unittest.TestCase):
         self.assertNotIn('fn month_day', source)
         for owner in ['game_world_reset_active', 'game_world_reset_epochs',
                       'game_world_event_epochs', 'seasonal_calendar_revision',
-                      'seasonal_event_keys', "AT TIME ZONE 'Europe/Berlin'", 'seasonal_at']:
+                      'seasonal_event_keys', "AT TIME ZONE 'Europe/Berlin'", 'expected_g33_season']:
             self.assertIn(owner, source)
+        self.assertNotIn('content_schedule()', source)
+        self.assertNotIn('"SKIPPED"', source)
         self.assertIn('server-active-seasonal-window-closed', source)
         self.assertIn('missing-active-seasonal-decision', source)
 
     def test_g33_closed_decision_token_is_accepted_by_strict_report_parser(self):
         found = results(
-            'SEAM_EVIDENCE e2e_all scenario=G33.full status=SKIPPED seconds=1 '
+            'SEAM_EVIDENCE e2e_all scenario=G33.full status=FAIL seconds=1 '
             'evidence=content:server-active-seasonal-window-closed-epoch-42-activated-date-11-12'
         )
-        self.assertEqual(found['G33.full'][0], 'SKIPPED')
+        self.assertEqual(found['G33.full'][0], 'FAIL')
         self.assertNotIn(';epoch=', (PHASES / 'full_row_g33.rs').read_text())
 
 if __name__ == '__main__':

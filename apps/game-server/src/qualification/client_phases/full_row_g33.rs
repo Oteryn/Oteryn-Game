@@ -4,13 +4,13 @@
 //! immutable Europe/Berlin activated_at decision, retained across restart and clock passage.
 //! 1. Admit the node-boot character and log out (proves the run can reach the world).
 //! 2. Read the active epoch's persisted seasonal keys through read-only evidence SQL.
-//! 3. Only a verified closed server-active decision is content SKIPPED. Missing/unknown
-//!    decisions and active seasons without scripted Cake/Santa placements remain FAIL.
+//! 3. A closed window fails qualification because it cannot exercise the seasonal actions.
 use super::*;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(60), verdict::observe(journey(clients))).await;
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(60), verdict::observe(journey(clients))).await;
     let (status, detail) = match result {
         Ok(Ok(detail)) => detail,
         Ok(Err(error)) => ("FAIL", token(&error.to_string())),
@@ -26,20 +26,13 @@ fn token(value: &str) -> String {
     value.split_whitespace().collect::<Vec<_>>().join("-")
 }
 
-fn seasonal_verdict(events: &[String]) -> (&'static str, String) {
-    if events
-        .iter()
-        .any(|key| matches!(key.as_str(), "piece_of_cake" | "christmas"))
-    {
-        (
-            "FAIL",
-            "needed:scripted-cake-extraction-spot-and-santa-npc-placement".to_owned(),
-        )
-    } else {
-        (
-            "SKIPPED",
-            "content:server-active-seasonal-window-closed".to_owned(),
-        )
+// TibiaWiki BR A Piece of Cake (rev. 420248) and Christmas (rev. 431702).
+// Dates refer to the Berlin server save, with an exclusive ending save.
+fn expected_g33_season(month: u8, day: u8) -> Option<&'static str> {
+    match (month, day) {
+        (2, 21..=26) => Some("piece_of_cake"),
+        (12, 12..=30) => Some("christmas"),
+        _ => None,
     }
 }
 
@@ -70,16 +63,22 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(&'static str, String)
     }
     let month = u8::try_from(month)?;
     let day = u8::try_from(day)?;
-    let expected =
-        oteryn_gameplay_foundation::scheduled_events::content_schedule().seasonal_at(month, day);
-    if events.iter().map(String::as_str).collect::<Vec<_>>() != expected {
+    let expected = expected_g33_season(month, day);
+    let mut actual = events
+        .iter()
+        .map(String::as_str)
+        .filter(|key| matches!(*key, "piece_of_cake" | "christmas"));
+    if actual.next() != expected || actual.next().is_some() {
         return Err(
             format!("step=seasonal observed=epoch-{epoch}-decision-calendar-mismatch").into(),
         );
     }
-    let (status, detail) = seasonal_verdict(&events);
+    let detail = match expected {
+        Some(_) => "needed:scripted-cake-extraction-spot-and-santa-npc-placement",
+        None => "content:server-active-seasonal-window-closed",
+    };
     Ok((
-        status,
+        "FAIL",
         format!("{detail}-epoch-{epoch}-activated-date-{month:02}-{day:02}"),
     ))
 }
@@ -89,32 +88,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn active_epoch_seasonal_keys_control_verdict_instead_of_process_date() {
-        for season in ["piece_of_cake", "christmas"] {
-            assert_eq!(seasonal_verdict(&[season.into()]).0, "FAIL");
-        }
-        let closed = seasonal_verdict(&["halloween".into()]);
-        assert_eq!(closed.0, "SKIPPED");
-        assert!(
-            closed
-                .1
-                .starts_with("content:server-active-seasonal-window-closed")
-        );
-        assert_eq!(seasonal_verdict(&[]).0, "SKIPPED");
-    }
-
-    #[test]
     fn windows_are_start_inclusive_end_exclusive() {
-        let in_window = |(month, day)| {
-            let events = oteryn_gameplay_foundation::scheduled_events::content_schedule()
-                .seasonal_at(month, day)
-                .into_iter()
-                .map(str::to_owned)
-                .collect::<Vec<_>>();
-            seasonal_verdict(&events).0 == "FAIL"
-        };
-        assert!(in_window((2, 21)) && in_window((2, 26)) && !in_window((2, 27)));
-        assert!(in_window((12, 12)) && in_window((12, 30)) && !in_window((12, 31)));
-        assert!(!in_window((11, 10)));
+        assert_eq!(expected_g33_season(2, 20), None);
+        assert_eq!(expected_g33_season(2, 21), Some("piece_of_cake"));
+        assert_eq!(expected_g33_season(2, 26), Some("piece_of_cake"));
+        assert_eq!(expected_g33_season(2, 27), None);
+        assert_eq!(expected_g33_season(12, 11), None);
+        assert_eq!(expected_g33_season(12, 12), Some("christmas"));
+        assert_eq!(expected_g33_season(12, 30), Some("christmas"));
+        assert_eq!(expected_g33_season(12, 31), None);
     }
 }

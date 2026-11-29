@@ -1371,7 +1371,7 @@ node_complete_assignment() {
         "$WORLD_ID" "$CHANNEL_ID" "$WORLD_DIGEST" "$MAP_REVISION" "$g33_date" "$g33_season"
     } | psql_admin oteryn_node_boot)"
     [[ "$g33_epoch" == 1 ]] || { fail "G33 epoch fixture"; return 1; }
-    evidence "world_epoch=1 source=qualification_fixture row=G33.full seasonal_event=$g33_season activated_date=$g33_date"
+    evidence "FIXTURE world_epoch=1 source=qualification_fixture row=G33.full seasonal_event=$g33_season activated_date=$g33_date"
   fi
   local -a report_args=()
   assignment_report_args
@@ -1401,7 +1401,7 @@ node_complete_assignment() {
     } | psql_admin oteryn_node_boot)"
     if [[ -n "${g33_season:-}" ]]; then
       [[ "$epoch_result" == $'f\nf' ]] || fail "G33 fixture epoch zero replay"
-      evidence "world_epoch_history=0 source=qualification_fixture row=G33.full replay=idempotent"
+      evidence "FIXTURE world_epoch_history=0 source=qualification_fixture row=G33.full replay=idempotent"
     else
       [[ "$epoch_result" == $'t\nf' ]] || fail "World epoch initialization/replay"
       evidence "world_epoch=0 source=control_initializer bundle=$epoch_bundle content=issued replay=idempotent"
