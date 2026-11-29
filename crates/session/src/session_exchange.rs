@@ -5,6 +5,8 @@ use super::*;
 pub struct HighscoresExchange {
     pub game_session_id: GameSessionId,
     pub request_frame: Vec<u8>,
+    pub previous_server_sequence: u64,
+    pub pushed_frames: Vec<Vec<u8>>,
     pub result_frame: Vec<u8>,
     pub error_code: u32,
 }
@@ -53,6 +55,8 @@ impl<S: SessionStream> Session<S> {
         let mut capture = HighscoresExchange {
             game_session_id: self.join_snapshot.game_session_id,
             request_frame: Vec::new(),
+            previous_server_sequence: self.last_server_sequence,
+            pushed_frames: Vec::new(),
             result_frame: Vec::new(),
             error_code: 0,
         };
@@ -299,6 +303,9 @@ impl<S: SessionStream> Session<S> {
                 // Pushed before the result (the session never predicts the next frame's domain).
                 let event = self.apply_state_delta(server_sequence, envelope.payload())?;
                 self.queue_event(event)?;
+                if let Some(capture) = capture.as_deref_mut() {
+                    capture.pushed_frames.push(result_frame);
+                }
                 continue;
             }
             let result = decode_command_result(envelope.payload())?;

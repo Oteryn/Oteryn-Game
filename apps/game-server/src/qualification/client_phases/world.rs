@@ -2704,6 +2704,9 @@ pub(super) async fn journeys(
                     release_row_characters(clients).await
                 })
                 .await;
+                if groups.runs("f7run") {
+                    full_e2ef7::run(clients).await;
+                }
             }
             if e2e_row_selected(211) {
                 verdict::indexed("W15a.client", async {

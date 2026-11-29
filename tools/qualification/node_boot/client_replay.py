@@ -132,6 +132,9 @@ def replay_targets():
             f"s11-{label}-wire.json"
             for label in ("before-catalogue", "before", "experience-catalogue", "prior", "experience",
                           "refused", "loyalty", "relog-catalogue", "relog", "relog-loyalty")
+        } | {
+            f"s11-{phase}-category-{category}-wire.json"
+            for phase in ("loyalty", "relog-loyalty") for category in range(2, 13)
         },
     )]
     return targets
@@ -139,7 +142,7 @@ def replay_targets():
 
 def s11_capture_matches(captures, names, log):
     records = re.findall(
-        r"^SEAM_EVIDENCE S11_CAPTURE name=(s11-[a-z.-]+) sha256=([a-f0-9]{64})$",
+        r"^SEAM_EVIDENCE S11_CAPTURE name=(s11-[a-z0-9.-]+) sha256=([a-f0-9]{64})$",
         log.read_text(errors="replace"), re.MULTILINE,
     )
     if len(records) != len(names) or {name for name, _ in records} != names:
@@ -208,6 +211,12 @@ def main(log, batch, validate=False):
         return batch_failure("empty-batch")
     server_rows = read_verdicts(log)
     if validate:
+        groups = {group.strip() for group in os.environ.get("NODE_BOOT_E2E_ONLY", "").split(",")}
+        if "f7run" in groups:
+            if "S11.client" not in selected:
+                return batch_failure("s11-client-required", "S11.full")
+            if server_rows.get("S11.full") != [("e2e_all", "PASS")]:
+                return batch_failure("missing-or-failed-verdict", "S11.full")
         return validate_rows(selected, registered, server_rows)
 
     rows = sorted(scenario for scenario in selected if scenario.endswith(".client"))

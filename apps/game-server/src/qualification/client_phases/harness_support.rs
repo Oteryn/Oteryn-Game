@@ -259,6 +259,90 @@ impl CapacityChange {
     }
 }
 
+/// Compute the no-change capacity baseline from the committed character's item
+/// records. This checks publication of the configured inventory; it does not
+/// use a previously emitted capacity sidecar as its expected value.
+pub(super) async fn capacity_baseline(
+    character: [u8; 16],
+    database: &mut sqlx::PgConnection,
+    client: &DevClientSession,
+    items: &[serde_json::Value],
+) -> TestResult<CapacityAssertions> {
+    let (level, vocation): (i64, String) = sqlx::query_as(
+        "SELECT p.level, b.vocation FROM game_character_progression_state p
+         JOIN game_character_build_state b USING (character_id) WHERE p.character_id=$1::uuid",
+    )
+    .bind(super::uuid_text(&character))
+    .fetch_one(database)
+    .await?;
+    // Global Capacity: a Sorcerer gains 10 oz/level. The Newhaven profile
+    // starts at 600 oz for a vocational character.
+    let per_level = match vocation.as_str() {
+        "sorcerer" | "druid" => 1_000,
+        "paladin" => 2_000,
+        "knight" | "monk" => 2_500,
+        _ => {
+            return Err(
+                format!("expected a vocational fixture, got {vocation} at level {level}").into(),
+            );
+        }
+    };
+    let gains = u64::try_from(level)?
+        .checked_sub(1)
+        .ok_or("invalid fixture level")?;
+    let total = 60_000 + gains * per_level;
+    let manifest = std::path::PathBuf::from(super::required("NODE_BOOT_SPELL_MANIFEST")?);
+    let root = manifest.parent().ok_or("manifest lacks a parent")?;
+    let manifest: serde_json::Value = serde_json::from_slice(&std::fs::read(&manifest)?)?;
+    let profiles = [
+        "item_profiles",
+        "starting_loadout_item_profiles",
+        "item_profile_updates",
+    ]
+    .into_iter()
+    .filter_map(|field| manifest[field]["path"].as_str())
+    .map(|path| -> TestResult<serde_json::Value> {
+        Ok(serde_json::from_slice(&std::fs::read(root.join(path))?)?)
+    })
+    .collect::<TestResult<Vec<_>>>()?;
+    let mut carried = 0_u64;
+    for item in items {
+        let stored = &item[0];
+        let key = stored["definition_production_key"]
+            .as_str()
+            .ok_or("item key absent")?;
+        let revision = stored["definition_revision_ref"]
+            .as_str()
+            .ok_or("item revision absent")?;
+        let quantity = stored["quantity"].as_u64().ok_or("item quantity absent")?;
+        let weight = profiles
+            .iter()
+            .rev()
+            .filter_map(|profile| profile["records"].as_array())
+            .flatten()
+            .find(|record| {
+                record["production_definition"]["production_key"].as_str() == Some(key)
+                    && record["production_definition"]["revision_ref"].as_str() == Some(revision)
+            })
+            .and_then(|record| record["semantics"]["physical"]["value"]["weight"]["value"].as_u64())
+            .ok_or_else(|| format!("committed item has no configured weight: {key} {revision}"))?;
+        carried = carried
+            .checked_add(weight.checked_mul(quantity).ok_or("weight overflow")?)
+            .ok_or("total weight overflow")?;
+    }
+    let baseline =
+        InventoryCapacity::from_carried(total, carried).ok_or("invalid committed capacity")?;
+    CapacityAssertions::new(
+        client.selected_capabilities(),
+        baseline,
+        carried,
+        client
+            .last_server_sequence()
+            .checked_add(1)
+            .ok_or("exhausted server sequence")?,
+    )
+}
+
 /// Checks capacity sidecars in wire order from admission through logout.
 #[allow(dead_code)] // Row migrations are separate from the shared harness lane.
 pub(in crate::qualification) struct CapacityAssertions {

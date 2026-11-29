@@ -106,7 +106,7 @@ fn settle(app: &mut App) -> Result {
         std::thread::yield_now();
     }
 }
-fn click(app: &mut App, kind: Kind) -> Result {
+pub(super) fn click(app: &mut App, kind: Kind) -> Result {
     let entity = app
         .world_mut()
         .query::<(Entity, &Action)>()

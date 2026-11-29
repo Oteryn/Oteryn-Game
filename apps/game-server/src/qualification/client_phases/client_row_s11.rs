@@ -2,7 +2,7 @@
 //! the original command and result envelopes, which
 //! the native Highscores panel consumes through `apply_result`
 //! (`crates/client-ui/src/features/0009-highscores/protocol.rs`).
-use super::harness_support::{CapacityAssertions, asserted_logout};
+use super::harness_support::{CapacityAssertions, asserted_logout, capacity_baseline};
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::client_runtime::{
@@ -11,14 +11,13 @@ use oteryn_dev_client::client_runtime::{
 };
 use oteryn_protocol_oteryn::{
     FoundationProtocolError, decode_command_result, decode_wire_envelope,
-    inventory_capacity::InventoryCapacity,
 };
 
 /// This admission negotiates Highscores, its Catalogue and Loyalty extensions,
 /// the World's required capabilities, and the client inventory/capacity views.
 const S11_CAPABILITIES: &[u32] = &[4, 6, 9, 11, 12, 14, 15, 18, 21, 30, 498, 507, 508];
 
-async fn connect_s11(clients: &SeamClients<'_>, tag: u8) -> TestResult<DevClientSession> {
+pub(super) async fn connect_s11(clients: &SeamClients<'_>, tag: u8) -> TestResult<DevClientSession> {
     let client = connect_character_with_capabilities(clients, tag, 1, S11_CAPABILITIES).await?;
     if client.selected_capabilities() != S11_CAPABILITIES {
         return Err(format!(
@@ -97,9 +96,10 @@ async fn capture_catalogue(
     let world = wire::WorldId::decode(&world)?;
     if status != CommandStatus::Accepted
         || code != 0
-        || !entries
+        || entries
             .iter()
-            .any(|entry| entry.world == world && entry.world_type == catalogue::WorldType::Optional)
+            .filter(|entry| entry.world == world && entry.world_type == catalogue::WorldType::Optional)
+            .count() != 1
     {
         return Err(format!(
             "S11 World catalogue status={status:?} code={code} entries={entries:?}"
@@ -141,6 +141,8 @@ async fn capture_exchange(
         "capabilities": client.selected_capabilities(),
         "request": exchange.request_frame,
         "result": exchange.result_frame,
+        "previous_server_sequence": exchange.previous_server_sequence,
+        "pushed": exchange.pushed_frames,
     });
     capture(
         &format!("s11-{label}-wire.json"),
@@ -158,7 +160,7 @@ async fn capture_exchange(
     Ok((result.status, exchange.error_code, result.payload.to_vec()))
 }
 
-fn check_collateral(
+pub(super) fn check_collateral(
     client: &mut DevClientSession,
     capacity: &mut CapacityAssertions,
     step: &str,
@@ -189,7 +191,7 @@ fn check_collateral(
     Ok(())
 }
 
-async fn committed_inventory(
+pub(super) async fn committed_inventory(
     database: &mut sqlx::PgConnection,
     character: [u8; 16],
 ) -> TestResult<Vec<serde_json::Value>> {
@@ -221,96 +223,7 @@ async fn committed_inventory(
     .await?)
 }
 
-/// Compute the no-change capacity baseline from the committed character's item
-/// records. This checks publication of the configured inventory; it does not
-/// use a previously emitted capacity sidecar as its expected value.
-async fn capacity_baseline(
-    clients: &SeamClients<'_>,
-    database: &mut sqlx::PgConnection,
-    client: &DevClientSession,
-    items: &[serde_json::Value],
-) -> TestResult<CapacityAssertions> {
-    let (level, vocation): (i64, String) = sqlx::query_as(
-        "SELECT p.level, b.vocation FROM game_character_progression_state p
-         JOIN game_character_build_state b USING (character_id) WHERE p.character_id=$1::uuid",
-    )
-    .bind(uuid_text(&clients.characters[1]))
-    .fetch_one(database)
-    .await?;
-    // Global Capacity: a Sorcerer gains 10 oz/level. The Newhaven profile
-    // starts at 600 oz for a vocational character.
-    let per_level = match vocation.as_str() {
-        "sorcerer" | "druid" => 1_000,
-        "paladin" => 2_000,
-        "knight" | "monk" => 2_500,
-        _ => {
-            return Err(format!(
-                "S11 expected a vocational fixture, got {vocation} at level {level}"
-            )
-            .into());
-        }
-    };
-    let gains = u64::try_from(level)?
-        .checked_sub(1)
-        .ok_or("S11 invalid fixture level")?;
-    let total = 60_000 + gains * per_level;
-    let manifest = std::path::PathBuf::from(required("NODE_BOOT_SPELL_MANIFEST")?);
-    let root = manifest.parent().ok_or("S11 manifest lacks a parent")?;
-    let manifest: serde_json::Value = serde_json::from_slice(&std::fs::read(&manifest)?)?;
-    let profiles = [
-        "item_profiles",
-        "starting_loadout_item_profiles",
-        "item_profile_updates",
-    ]
-    .into_iter()
-    .filter_map(|field| manifest[field]["path"].as_str())
-    .map(|path| -> TestResult<serde_json::Value> {
-        Ok(serde_json::from_slice(&std::fs::read(root.join(path))?)?)
-    })
-    .collect::<TestResult<Vec<_>>>()?;
-    let mut carried = 0_u64;
-    for item in items {
-        let stored = &item[0];
-        let key = stored["definition_production_key"]
-            .as_str()
-            .ok_or("S11 item key absent")?;
-        let revision = stored["definition_revision_ref"]
-            .as_str()
-            .ok_or("S11 item revision absent")?;
-        let quantity = stored["quantity"]
-            .as_u64()
-            .ok_or("S11 item quantity absent")?;
-        let weight = profiles
-            .iter()
-            .rev()
-            .filter_map(|profile| profile["records"].as_array())
-            .flatten()
-            .find(|record| {
-                record["production_definition"]["production_key"].as_str() == Some(key)
-                    && record["production_definition"]["revision_ref"].as_str() == Some(revision)
-            })
-            .and_then(|record| record["semantics"]["physical"]["value"]["weight"]["value"].as_u64())
-            .ok_or_else(|| {
-                format!("S11 committed item has no configured weight: {key} {revision}")
-            })?;
-        carried = carried
-            .checked_add(weight.checked_mul(quantity).ok_or("S11 weight overflow")?)
-            .ok_or("S11 total weight overflow")?;
-    }
-    let baseline =
-        InventoryCapacity::from_carried(total, carried).ok_or("S11 invalid committed capacity")?;
-    CapacityAssertions::new(
-        client.selected_capabilities(),
-        baseline,
-        carried,
-        client
-            .last_server_sequence()
-            .checked_add(1)
-            .ok_or("S11 exhausted server sequence")?,
-    )
-}
-
-async fn check_committed_page(
+pub(super) async fn check_committed_page(
     database: &mut sqlx::PgConnection,
     page: &wire::HighscoresResult,
     expected: &[wire::HighscoreRow],
@@ -361,7 +274,7 @@ fn row_text(row: &wire::HighscoreRow) -> String {
     )
 }
 
-async fn ranking_facts(
+pub(super) async fn ranking_facts(
     clients: &SeamClients<'_>,
     loyalty: bool,
 ) -> TestResult<(Vec<wire::HighscoreRow>, wire::HighscoreRow, u32, bool)> {
@@ -463,9 +376,8 @@ async fn await_loyalty_projection(
 /// Observe the node's production scheduler via committed heads. The row never
 /// takes the projection-role writer or nudges the scheduler's clock.
 async fn await_publication(clients: &SeamClients<'_>, prior: i64) -> TestResult<(u64, i64, u64)> {
-    use tokio::io::{AsyncBufReadExt, AsyncSeekExt, BufReader, SeekFrom};
-    let mut node_log = tokio::fs::File::open(required("NODE_BOOT_ASSERTED_LOGOUT_LOG")?).await?;
-    node_log.seek(SeekFrom::End(0)).await?;
+    use tokio::io::{AsyncBufReadExt, BufReader};
+    let node_log = tokio::fs::File::open(required("NODE_BOOT_ASSERTED_LOGOUT_LOG")?).await?;
     let mut events = BufReader::new(node_log).lines();
     let world = wire::WorldId::decode(&clients.world)?;
     let failed = format!("event=highscore_snapshot state=failed world={world:?} ");
@@ -519,7 +431,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if durable_items.len() > 10_000 {
         return Err("S11 durable inventory exceeded the qualification bound".into());
     }
-    let mut capacity = capacity_baseline(clients, &mut connection, &client, &durable_items).await?;
+    let mut capacity = capacity_baseline(clients.characters[1], &mut connection, &client, &durable_items).await?;
+    let (prior_snapshot, prior_time, prior_count) = sqlx::query_as::<_, (i64, i64, i32)>(
+        "SELECT s.snapshot_id, s.computed_at_ms, s.row_count
+         FROM game_world_highscore_heads h
+         JOIN game_world_highscore_snapshots s ON s.snapshot_id = h.current_snapshot_id
+         WHERE h.world_id = $1::uuid AND h.category = 1",
+    )
+    .bind(uuid_text(&clients.world))
+    .fetch_one(&mut connection)
+    .await?;
     capture_catalogue(
         &mut client,
         &mut capacity,
@@ -537,15 +458,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err(format!("step=before-metadata observed={before:?}").into());
     }
-    let (prior_snapshot, prior_time, prior_count) = sqlx::query_as::<_, (i64, i64, i32)>(
-        "SELECT s.snapshot_id, s.computed_at_ms, s.row_count
-         FROM game_world_highscore_heads h
-         JOIN game_world_highscore_snapshots s ON s.snapshot_id = h.current_snapshot_id
-         WHERE h.world_id = $1::uuid AND h.category = 1",
-    )
-    .bind(uuid_text(&clients.world))
-    .fetch_one(&mut connection)
-    .await?;
     let prior_snapshot = u64::try_from(prior_snapshot)?;
     if prior_count != 0
         || before.snapshot_id != prior_snapshot
@@ -557,16 +469,21 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err(format!("step=before-empty-cut expected_snapshot={prior_snapshot} expected_time={prior_time} persisted_rows={prior_count} observed={before:?}").into());
     }
+    // https://tibia.fandom.com/wiki/Loyalty_System
     // Global's Loyalty System awards one point per whole day of spent Premium.
     // The probe's two fixed Platform Premium histories therefore imply 41 and 73.
     let (loyalty_rows, loyalty_own, loyalty_own_page, loyalty_has_more) =
         ranking_facts(clients, true).await?;
-    if loyalty_rows.len() < 2 || loyalty_own.value != 73 {
+    if loyalty_rows.len() != 2
+        || (loyalty_rows[0].rank, loyalty_rows[0].value) != (1, 73)
+        || (loyalty_rows[1].rank, loyalty_rows[1].value) != (2, 41)
+        || loyalty_own != loyalty_rows[0] {
         return Err(
             "S11 needs two distinct paid-Premium Loyalty standings through Platform ingestion"
                 .into(),
         );
     }
+    // https://tibia.fandom.com/wiki/Highscores
     // The ordinary job publishes every 30 minutes. Close the idle session while
     // awaiting the next cut, then use a fresh admission to read the result.
     asserted_logout(&mut client, clients.url).await?;
@@ -576,7 +493,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         await_publication(clients, i64::try_from(prior_snapshot)?).await?;
     drop(client);
     let mut client = connect_s11(clients, 0x42).await?;
-    let mut capacity = capacity_baseline(clients, &mut connection, &client, &durable_items).await?;
+    let mut capacity = capacity_baseline(clients.characters[1], &mut connection, &client, &durable_items).await?;
     capture_catalogue(
         &mut client,
         &mut capacity,
@@ -641,6 +558,20 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         || error_code != FoundationProtocolError::NotSupported.code()
     {
         return Err(format!("step=refusal observed={refused:?} code={error_code}").into());
+    }
+    for category in 2..=12 {
+        let (status, _, bytes) = exchange(
+            &mut client,
+            &mut capacity,
+            &format!("loyalty-category-{category}"),
+            wire::HighscoresQuery { category, ..query },
+        ).await?;
+        require_mechanic_acceptance(status, "highscore-category-query")?;
+        let reply = wire::decode_highscores_result(&bytes)
+            .map_err(|error| format!("step=loyalty category={category} decode={error:?}"))?;
+        if reply.category != category || reply.world != page.world || reply.page != 1 {
+            return Err(format!("S11 invalid category reply: {reply:?}").into());
+        }
     }
     let (status, _, loyalty) = exchange(
         &mut client,
@@ -707,11 +638,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     drop(client);
     let mut rejoined = connect_s11(clients, 0x41).await?;
     let relog_session = rejoined.session_mut().join_snapshot().game_session_id;
-    if relog_session == session {
+    if relog_session == session || relog_session == before_session {
         return Err("S11 relog reused the original session".into());
     }
     let mut capacity =
-        capacity_baseline(clients, &mut connection, &rejoined, &durable_items).await?;
+        capacity_baseline(clients.characters[1], &mut connection, &rejoined, &durable_items).await?;
     capture_catalogue(
         &mut rejoined,
         &mut capacity,
@@ -725,6 +656,20 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .map_err(|error| format!("step=relog-decode observed={error:?}"))?;
     if after != page {
         return Err("S11 persisted ranking changed after relog".into());
+    }
+    for category in 2..=12 {
+        let (status, _, bytes) = exchange(
+            &mut rejoined,
+            &mut capacity,
+            &format!("relog-loyalty-category-{category}"),
+            wire::HighscoresQuery { category, ..query },
+        ).await?;
+        require_mechanic_acceptance(status, "highscore-category-query")?;
+        let reply = wire::decode_highscores_result(&bytes)
+            .map_err(|error| format!("step=relog-loyalty category={category} decode={error:?}"))?;
+        if reply.category != category || reply.world != page.world || reply.page != 1 {
+            return Err(format!("S11 invalid category reply: {reply:?}").into());
+        }
     }
     let (status, _, after_loyalty) = exchange(
         &mut rejoined,

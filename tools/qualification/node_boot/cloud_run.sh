@@ -85,7 +85,7 @@ fi
 
 (( $# > 0 )) || blocked missing_group
 for group in "$@"; do
-  [[ "$group" =~ ^[a-z0-9_]+$ ]] || blocked invalid_group
+  [[ "$group" =~ ^[a-z0-9_]+$ || "$group" == rows,f7run ]] || blocked invalid_group
 done
 
 uid=$(id -u 2>/dev/null) && [[ "$uid" =~ ^[0-9]+$ ]] || blocked uid_unavailable
@@ -127,7 +127,7 @@ for group in "$@"; do
   started=$SECONDS
   status=0
   capture_env=()
-  if [[ "$group" == rows ]]; then
+  if [[ "$group" == rows || "$group" == rows,f7run ]]; then
     capture_dir=$(mktemp -d "$work_dir/captures.XXXXXX") || blocked capture_dir_unavailable
     capture_env=(E2E_ALL_CAPTURE_DIR="$capture_dir")
   fi

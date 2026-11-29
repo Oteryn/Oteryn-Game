@@ -1,6 +1,8 @@
 //! Live S11 request and reply envelopes replayed at the native session boundary.
+use super::{App, HostOwner, InputFocus, Kind, Skins, State, finish, project, setup, source};
 use crate::combat_input::{CombatCommand, CombatReport};
-use crate::play::{PlayLink, Stepper, play_channel, run_session};
+use crate::play::{Stepper, play_channel, run_session};
+use bevy::prelude::*;
 use oteryn_client_runtime::highscores::{
     catalogue,
     wire::{self, HighscoreRow},
@@ -8,7 +10,7 @@ use oteryn_client_runtime::highscores::{
 use oteryn_client_runtime::server_mechanic::{
     CommandStatus, ServerMechanicCommand, ServerMechanicResponse,
 };
-use oteryn_client_ui::highscores::{Action, HighscoresPanel, panel_text};
+use oteryn_client_ui::highscores::{HighscoresPanel, panel_text};
 use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
 use oteryn_protocol_oteryn::{
     FoundationProtocolError, MessageType, decode_command_result, decode_wire_envelope,
@@ -117,7 +119,7 @@ struct LivePeer {
     root: PathBuf,
     session: String,
     capabilities: Vec<u32>,
-    exchanges: VecDeque<&'static str>,
+    exchanges: VecDeque<String>,
 }
 
 impl Stepper for LivePeer {
@@ -154,7 +156,7 @@ impl Stepper for LivePeer {
             .exchanges
             .pop_front()
             .ok_or(SessionError::SessionUnusable)?;
-        live_reply(&self.root, label, &self.session, command, 0)
+        live_reply(&self.root, &label, &self.session, command, 0)
             .map(|(_, reply)| reply)
             .map_err(|error| {
                 eprintln!("S11 native exchange {label}: {error}");
@@ -168,8 +170,8 @@ fn open_panel(
     root: &Path,
     label: &str,
     session: &str,
-    exchanges: &[&'static str],
-) -> Result<PlayLink, BoxError> {
+    exchanges: Vec<String>,
+) -> Result<App, BoxError> {
     let capture: serde_json::Value =
         serde_json::from_slice(&std::fs::read(root.join(format!("s11-{label}-wire.json")))?)?;
     let capabilities = serde_json::from_value(capture["capabilities"].clone())?;
@@ -180,7 +182,7 @@ fn open_panel(
                 root: root.into(),
                 session: session.into(),
                 capabilities,
-                exchanges: exchanges.iter().copied().collect(),
+                exchanges: exchanges.into(),
             },
             commands,
             outbox,
@@ -199,15 +201,46 @@ fn open_panel(
         modifiers: Modifiers::one(Modifier::Control),
         repeat: false,
     };
-    assert!(link.highscores_input(&[event]));
-    Ok(link)
+    let mut owner = HostOwner::new(None).map_err(|error| error.to_string())?;
+    owner.play = Some(crate::bevy_shell::owner::ActivePlay {
+        view: crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])
+            .map_err(|error| error.to_string())?,
+        link,
+    });
+    owner.route_input(&[event], false);
+    let mut app = App::new();
+    app.insert_non_send(owner)
+        .init_resource::<State>()
+        .init_resource::<InputFocus>()
+        .insert_resource(Skins {
+            buttons: source::ButtonImages {
+                up: Handle::default(),
+                down: Handle::default(),
+            },
+            checked: Handle::default(),
+            unchecked: Handle::default(),
+            frame: Handle::default(),
+            inset: Handle::default(),
+            font: Handle::default(),
+        })
+        .add_systems(Startup, setup)
+        .add_systems(Update, project)
+        .add_systems(PostUpdate, finish);
+    Ok(app)
 }
 
-fn wait_page(link: &PlayLink, category: u32) -> Result<HighscoresPanel, BoxError> {
+fn wait_page(app: &mut App, category: u32) -> Result<HighscoresPanel, BoxError> {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
-        let panel = link.highscores_panel();
-        if panel.open
+        app.update();
+        let owner = app.world().non_send::<HostOwner>();
+        let panel = owner
+            .play
+            .as_ref()
+            .ok_or("missing admitted UI owner")?
+            .link
+            .highscores_panel();
+        if app.world().resource::<State>().seen.as_ref() == Some(&panel)
             && !panel.pending
             && panel
                 .reply
@@ -255,6 +288,117 @@ fn e2e_s11_ranking_page_replays_into_the_highscores_panel() -> Result<(), BoxErr
     Ok(())
 }
 
+fn labels(initial: &[&str], phase: Option<&str>) -> Vec<String> {
+    let mut labels: Vec<_> = initial.iter().map(ToString::to_string).collect();
+    if let Some(phase) = phase {
+        labels.extend((2..=12).map(|category| format!("{phase}-category-{category}")));
+        labels.push(phase.into());
+    }
+    labels
+}
+
+fn verify_chain(root: &Path, session: &str, labels: &[String]) -> Result<(), BoxError> {
+    let mut previous = None;
+    for label in labels {
+        let capture: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(root.join(format!("s11-{label}-wire.json")))?)?;
+        assert_eq!(capture["session"].as_str(), Some(session));
+        let generation = capture["generation"].as_u64().ok_or("missing generation")?;
+        let mut sequence = capture["previous_server_sequence"]
+            .as_u64()
+            .ok_or("missing previous sequence")?;
+        let request: Vec<u8> = serde_json::from_value(capture["request"].clone())?;
+        let command_id = decode_wire_envelope(&request)?
+            .client_command(generation)?
+            .command_id;
+        if let Some((prior_generation, prior_id, prior_sequence)) = previous {
+            assert_eq!(generation, prior_generation);
+            assert_eq!(command_id.checked_sub(1), Some(prior_id));
+            assert_eq!(sequence, prior_sequence);
+        }
+        let pushed: Vec<Vec<u8>> = serde_json::from_value(capture["pushed"].clone())?;
+        for frame in &pushed {
+            let envelope = decode_wire_envelope(frame)?;
+            assert_eq!(envelope.message_type(), MessageType::StateDelta);
+            assert_eq!(envelope.connection_generation(), generation);
+            assert_eq!(envelope.server_sequence().checked_sub(1), Some(sequence));
+            sequence = envelope.server_sequence();
+        }
+        let result: Vec<u8> = serde_json::from_value(capture["result"].clone())?;
+        let envelope = decode_wire_envelope(&result)?;
+        assert_eq!(envelope.message_type(), MessageType::CommandResult);
+        assert_eq!(envelope.connection_generation(), generation);
+        assert_eq!(envelope.server_sequence().checked_sub(1), Some(sequence));
+        assert_eq!(
+            decode_command_result(envelope.payload())?.command_id,
+            command_id
+        );
+        previous = Some((generation, command_id, envelope.server_sequence()));
+    }
+    Ok(())
+}
+
+fn assert_grid(
+    app: &mut App,
+    page: &wire::HighscoresResult,
+    expected_world: &str,
+) -> Result<(), BoxError> {
+    use super::super::install::RememberScroll;
+    let world = app.world_mut();
+    let mut grids = world.query::<(&RememberScroll, &Children)>();
+    let mut grids = grids
+        .iter(world)
+        .filter(|(scroll, _)| scroll.0 == "highscores");
+    let (_, rows) = grids.next().ok_or("missing Highscores grid")?;
+    assert!(grids.next().is_none(), "stale Highscores grid");
+    let mut rows = rows.iter().copied();
+    let header = rows.next().ok_or("missing Highscores header")?;
+    let cells = |row| -> Result<Vec<&str>, BoxError> {
+        world
+            .get::<Children>(row)
+            .ok_or("missing Highscores row cells")?
+            .iter()
+            .map(|cell| {
+                Ok(world
+                    .get::<Text>(*cell)
+                    .ok_or("missing Highscores cell text")?
+                    .0
+                    .as_str())
+            })
+            .collect()
+    };
+    assert_eq!(
+        cells(header)?,
+        ["Rank", "Name", "Vocation", "World", "Level", "Points"]
+    );
+    assert_eq!(rows.len(), page.rows.len());
+    for (entity, row) in rows.zip(&page.rows) {
+        assert_eq!(
+            cells(entity)?,
+            [
+                row.rank.to_string().as_str(),
+                row.name.as_str(),
+                row.vocation.as_str(),
+                expected_world,
+                row.level.to_string().as_str(),
+                row.value.to_string().as_str(),
+            ]
+        );
+    }
+    let label = page.own_row.as_ref().map_or_else(
+        || "Your character is not ranked in this list".to_owned(),
+        |own| {
+            format!(
+                "Your rank: {} — {} | {} | level {} | {} points",
+                own.rank, own.name, own.vocation, own.level, own.value
+            )
+        },
+    );
+    let mut texts = world.query::<&Text>();
+    assert_eq!(texts.iter(world).filter(|text| text.0 == label).count(), 1);
+    Ok(())
+}
+
 fn replay() -> Result<(), BoxError> {
     let root =
         std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("S11 replay requires E2E_ALL_CAPTURE_DIR")?;
@@ -264,14 +408,28 @@ fn replay() -> Result<(), BoxError> {
     let session = value(expected, "game_session_id")?;
     let before_session = value(expected, "before_session")?;
     assert_ne!(before_session, session);
-    let before_link = open_panel(
+    let world_name = value(expected, "world")?;
+    verify_chain(
+        root,
+        before_session,
+        &labels(&["before-catalogue", "before"], None),
+    )?;
+    verify_chain(
+        root,
+        session,
+        &labels(
+            &["experience-catalogue", "prior", "experience", "refused"],
+            Some("loyalty"),
+        ),
+    )?;
+    let mut before_app = open_panel(
         &runtime,
         root,
         "before",
         before_session,
-        &["before-catalogue", "before"],
+        labels(&["before-catalogue", "before"], None),
     )?;
-    let before_panel = wait_page(&before_link, 1)?;
+    let before_panel = wait_page(&mut before_app, 1)?;
     let before_page = before_panel
         .reply
         .clone()
@@ -282,14 +440,15 @@ fn replay() -> Result<(), BoxError> {
             .any(|line| line == "No rankings on this page")
     );
 
-    let link = open_panel(
+    assert_grid(&mut before_app, &before_page, world_name)?;
+    let mut app = open_panel(
         &runtime,
         root,
         "experience",
         session,
-        &["experience-catalogue", "experience", "loyalty"],
+        labels(&["experience-catalogue", "experience"], Some("loyalty")),
     )?;
-    let panel = wait_page(&link, 1)?;
+    let panel = wait_page(&mut app, 1)?;
     let page = panel
         .reply
         .clone()
@@ -387,13 +546,8 @@ fn replay() -> Result<(), BoxError> {
         )
     );
 
-    // Global has no category 18. Verify that the real native filter keeps the
-    // current page and that the separate live wire probe got NotSupported.
-    link.highscores_request(Action::Filter {
-        category: 18,
-        vocation: 0,
-    });
-    assert_eq!(link.highscores_panel(), panel);
+    assert_grid(&mut app, &page, world_name)?;
+    // The unsupported category is a separate wire probe because it has no native control.
     let (_, refused) = live_reply(
         root,
         "refused",
@@ -405,12 +559,11 @@ fn replay() -> Result<(), BoxError> {
     assert!(response.server_sequence < refused.server_sequence);
     assert_eq!(refused.status, CommandStatus::Rejected);
     assert!(refused.payload.is_empty());
-    let loyalty_filter = Action::Filter {
-        category: 13,
-        vocation: 0,
-    };
-    link.highscores_request(loyalty_filter);
-    let panel = wait_page(&link, 13)?;
+    for category in 2..=13 {
+        super::live_tests::click(&mut app, Kind::Category)?;
+        wait_page(&mut app, category)?;
+    }
+    let panel = wait_page(&mut app, 13)?;
     let loyalty_page = panel.reply.clone().ok_or("s11 Loyalty page not stored")?;
     assert_eq!(loyalty_page.category, 13);
     assert_eq!(loyalty_page.world, page.world);
@@ -420,7 +573,7 @@ fn replay() -> Result<(), BoxError> {
         value(expected, "loyalty_snapshot")?.parse::<u64>()?
     );
     let loyalty_count: usize = value(expected, "loyalty_rows")?.parse()?;
-    assert!(loyalty_count >= 2);
+    assert_eq!(loyalty_count, 2);
     let loyalty_rows = (0..loyalty_count)
         .map(|index| parse_row(value(expected, &format!("loyalty_row{index}"))?))
         .collect::<Result<Vec<_>, BoxError>>()?;
@@ -473,17 +626,28 @@ fn replay() -> Result<(), BoxError> {
 
     let relog_session = value(expected, "relog_session")?;
     assert_ne!(session, relog_session);
-    let relog_link = open_panel(
+    assert_ne!(before_session, relog_session);
+    assert_grid(&mut app, &loyalty_page, world_name)?;
+    verify_chain(
+        root,
+        relog_session,
+        &labels(&["relog-catalogue", "relog"], Some("relog-loyalty")),
+    )?;
+    let mut relog_app = open_panel(
         &runtime,
         root,
         "relog",
         relog_session,
-        &["relog-catalogue", "relog", "relog-loyalty"],
+        labels(&["relog-catalogue", "relog"], Some("relog-loyalty")),
     )?;
-    let relog_panel = wait_page(&relog_link, 1)?;
+    let relog_panel = wait_page(&mut relog_app, 1)?;
     assert_eq!(relog_panel.reply, Some(page));
-    relog_link.highscores_request(loyalty_filter);
-    let relog_panel = wait_page(&relog_link, 13)?;
+    for category in 2..=13 {
+        super::live_tests::click(&mut relog_app, Kind::Category)?;
+        wait_page(&mut relog_app, category)?;
+    }
+    let relog_panel = wait_page(&mut relog_app, 13)?;
+    assert_grid(&mut relog_app, &loyalty_page, world_name)?;
     assert_eq!(relog_panel.reply, Some(loyalty_page));
     assert_eq!(panel_text(&relog_panel), loyalty_text);
     Ok(())

@@ -746,6 +746,21 @@ class PgObserveTests(unittest.TestCase):
 
 
 class S11ClientReplayTests(unittest.TestCase):
+    def test_full_s11_requires_both_live_verdicts_before_replay(self):
+        replay = load('client_replay')
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(
+            os.environ, {'NODE_BOOT_E2E_ONLY': 'rows,f7run'}
+        ):
+            log = Path(temporary) / 'rows.log'
+            capture = 'SEAM_EVIDENCE e2e_capture scenario=S11.client status=CAPTURED\n'
+            full = 'SEAM_EVIDENCE e2e_all scenario=S11.full status=PASS\n'
+            for lines in (capture, full):
+                log.write_text(lines)
+                self.assertEqual(replay.main(log, '210:1', validate=True), 1)
+            log.write_text(capture + full)
+            self.assertEqual(replay.main(log, '210:1', validate=True), 0)
+
+
     def test_selected_s11_requires_every_frame_and_exactly_one_replay(self):
         replay = load('client_replay')
         registry = (replay.PHASES / 'world.rs').read_text()
@@ -756,7 +771,7 @@ class S11ClientReplayTests(unittest.TestCase):
             self.assertNotIn('S11.client', replay.selected_rows(f'{adjacent}:1')[0])
         (package, test, files), = replay.replay_targets()['e2e_s11']
         self.assertEqual(package, 'oteryn-client')
-        self.assertEqual(len(files), 11)
+        self.assertEqual(len(files), 33)
         with tempfile.TemporaryDirectory() as temporary:
             capture = Path(temporary)
             log = capture / 'rows.log'

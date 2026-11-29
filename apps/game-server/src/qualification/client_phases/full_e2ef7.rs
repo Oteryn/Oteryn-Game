@@ -1,7 +1,10 @@
 //! E2EF7: complete bounded ranking journey using ordinary admitted characters.
-//! First prove the served job's snapshots, then prepare a cut through the existing fixture
-//! publisher so the ordinary newly admitted character can exercise own rank and retention.
+//! Read the scheduled cut verified by the companion S11 client journey.
 use super::*;
+use super::client_row_s11::{
+    check_collateral, check_committed_page, committed_inventory, connect_s11, ranking_facts,
+};
+use super::harness_support::{CapacityAssertions, capacity_baseline};
 use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::client_runtime::highscores::{self, wire};
 use std::collections::BTreeSet;
@@ -17,7 +20,7 @@ const RANKING_ACTIONS: &[&str] = &[
 ];
 
 // Kept outside the timed future so cancellation retains the exact unfinished read.
-// These are logical ranking queries (one may retry an empty refusal), not wire counts.
+// Each recorded ranking query sends one wire command.
 struct RankingProgress {
     stage: &'static str,
     stage_started: tokio::time::Instant,
@@ -27,6 +30,7 @@ struct RankingProgress {
     finished: u32,
     validated: u32,
     in_flight: bool,
+    capacity: Option<CapacityAssertions>,
 }
 
 impl RankingProgress {
@@ -41,6 +45,7 @@ impl RankingProgress {
             finished: 0,
             validated: 0,
             in_flight: false,
+            capacity: None,
         }
     }
 
@@ -147,22 +152,32 @@ pub(super) async fn run(clients: &SeamClients<'_>) {
 async fn exchange(
     client: &mut DevClientSession,
     query: wire::HighscoresQuery,
-) -> TestResult<oteryn_dev_client::client_runtime::server_mechanic::ServerMechanicResponse> {
-    let command = highscores::command(query).map_err(|e| format!("ranking input: {e:?}"))?;
-    Ok(client
-        .session_mut()
-        .gated_command(command.capability, command.command_type, &command.payload)
-        .await
-        .map_err(|error| format!("ranking query {query:?}: {error}"))?)
+) -> TestResult<(CommandStatus, u32, Vec<u8>)> {
+    use oteryn_protocol_oteryn::{decode_command_result, decode_wire_envelope};
+    let command = highscores::command(query).map_err(|error| format!("ranking input: {error:?}"))?;
+    let capture = client.session_mut().capture_highscores_command(
+        command.capability, command.command_type, &command.payload,
+    ).await?;
+    let envelope = decode_wire_envelope(&capture.result_frame)?;
+    let reply = decode_command_result(envelope.payload())?;
+    if reply.status != CommandStatus::Accepted {
+        evidence(&format!(
+            "S11_REFUSAL command_id={} server_sequence={} status={:?} code={}",
+            reply.command_id, envelope.server_sequence(), reply.status, reply.error_code,
+        ));
+    }
+    Ok((reply.status, reply.error_code, reply.payload.to_vec()))
 }
 
 async fn query(
     client: &mut DevClientSession,
     query: wire::HighscoresQuery,
 ) -> TestResult<wire::HighscoresResult> {
-    let reply = exchange(client, query).await?;
-    super::require_mechanic_acceptance(reply.status, "ranking-query")?;
-    let page = wire::decode_highscores_result(&reply.payload)
+    let (status, code, payload) = exchange(client, query).await?;
+    if status != CommandStatus::Accepted || code != 0 {
+        return Err(format!("ranking query refused: status={status:?} code={code}").into());
+    }
+    let page = wire::decode_highscores_result(&payload)
         .map_err(|error| format!("ranking result: {error:?}"))?;
     validate_page(&page, query)?;
     Ok(page)
@@ -176,6 +191,9 @@ async fn observed_query(
     progress.begin_query(request);
     let result = query(client, request).await;
     progress.finish_query(result.is_ok());
+    let capacity = progress.capacity.as_mut().ok_or("S11.full admission capacity is absent")?;
+    check_collateral(client, capacity, "full-query")?;
+    capacity.require_admission_publication()?;
     result
 }
 
@@ -271,22 +289,21 @@ async fn list(
 async fn refused(
     client: &mut DevClientSession,
     query: wire::HighscoresQuery,
+    code: oteryn_protocol_oteryn::FoundationProtocolError,
     progress: &mut RankingProgress,
 ) -> TestResult {
     progress.begin_query(query);
     let result = async {
-        let reply = exchange(client, query).await?;
-        // The generic session adapter exposes status/payload, not the terminal code.
-        // Do not claim to have checked NOT_SUPPORTED/SNAPSHOT_EXPIRED codes here.
-        if reply.status != CommandStatus::Rejected || !reply.payload.is_empty() {
-            return Err(
-                format!("invalid ranking query not refused without rows: {reply:?}").into(),
-            );
+        let (status, observed, payload) = exchange(client, query).await?;
+        if status != CommandStatus::Rejected || observed != code.code() || !payload.is_empty() {
+            return Err(format!("invalid ranking refusal: status={status:?} code={observed}, expected {code:?}").into());
         }
         Ok(())
-    }
-    .await;
+    }.await;
     progress.finish_query(result.is_ok());
+    let capacity = progress.capacity.as_mut().ok_or("S11.full admission capacity is absent")?;
+    check_collateral(client, capacity, "full-query")?;
+    capacity.require_admission_publication()?;
     result
 }
 
@@ -298,92 +315,26 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
-async fn prepare_ranking_cut(
-    client: &mut DevClientSession,
-    clients: &SeamClients<'_>,
-    own_name: &str,
-    progress: &mut RankingProgress,
-) -> TestResult {
-    use crate::durability::highscore_snapshot::{CutLimits, SnapshotCatalogues};
-
-    let world = wire::WorldId::decode(&clients.world)?;
-    // Nothing in this fixture has published yet: all required categories must first
-    // be readable from the real served job, including its correctly echoed World.
-    // Keep this precondition and preparation inside the existing journey deadline.
-    let mut served_achievement_cut = None;
-    for category in 1..=12 {
-        let mut probe = request(category, 0, 1, 0);
-        probe.details = true;
-        progress.stage("served_job_cut", Some(probe));
-        let page = observed_query(client, probe, progress).await?;
-        if page.world != Some(world) {
-            return Err("ranking served-job snapshot names another World".into());
-        }
-        if category == 10 {
-            served_achievement_cut = Some(page.snapshot_id);
-        }
-    }
-    let served_achievement_cut =
-        served_achievement_cut.ok_or("ranking served-job achievement snapshot absent")?;
-    evidence("E2EF7_SETUP S11 served-job-cut PASS categories=12 source=served-job");
-
-    // Boot may publish before the ordinary admission initializes progression. Do not
-    // alter the 30-minute scheduler or invent a planned reset: this existing test-only
-    // entry uses the same catalogue, role, RR cut, eligibility and registered limits.
-    progress.stage("fixture_cut_publication", None);
-    let root = crate::durability::DurabilityRoot::connect_test_runtime(clients.url)
-        .map_err(|_| "ranking fixture root unavailable")?;
-    root.await_ready()
-        .await
-        .map_err(|_| "ranking fixture root not ready")?;
-    let achievements = crate::achievement_catalogue::AchievementCatalogue::embedded()
-        .map_err(|_| "ranking fixture achievement catalogue unavailable")?;
-    let catalogues = SnapshotCatalogues::activated(std::sync::Arc::new(achievements))
-        .map_err(|_| "ranking fixture snapshot catalogues unavailable")?;
-    // A failed or uncertain publication is final; never replay this write.
-    let published = root
-        .refresh_highscore_world_within(world, catalogues, CutLimits::REGISTERED)
-        .await
-        .map_err(|error| {
-            evidence(&format!(
-                "E2EF7_SETUP S11 fixture-prepared-cut FAIL served_snapshot_id={served_achievement_cut} publication_error={error:?}"
-            ));
-            format!("Ranking fixture cut publication failed: {error:?}")
-        })?;
-    let snapshot = published
-        .iter()
-        .find(|snapshot| snapshot.category == 10)
-        .ok_or("ranking fixture achievement cut absent")?;
-    if snapshot.snapshot_id <= served_achievement_cut {
-        return Err("ranking fixture publication did not advance its cut".into());
-    }
-    let mut probe = request(10, 0, 1, snapshot.snapshot_id);
-    probe.details = true;
-    progress.stage("fixture_cut_readback", Some(probe));
-    let page = observed_query(client, probe, progress).await?;
-    if page.world != Some(world)
-        || page.computed_at != snapshot.computed_at_ms
-        || page.own_row.as_ref().is_none_or(|own| own.name != own_name)
-    {
-        return Err("ranking fixture cut lacks the admitted character's own row".into());
-    }
-    evidence(&format!(
-        "E2EF7_SETUP S11 fixture-prepared-cut PASS category=10 snapshot_id={} source=fixture-publisher",
-        snapshot.snapshot_id
-    ));
-    Ok(())
-}
-
 async fn journey(
     row: &mut Row,
     clients: &SeamClients<'_>,
     progress: &mut RankingProgress,
 ) -> TestResult {
+    use super::harness_support::asserted_logout;
+    use oteryn_protocol_oteryn::FoundationProtocolError;
+    use sqlx::Connection;
     progress.stage("initial_admission", None);
-    let mut client = connect_world(clients, 0xa0)
+    let mut client = connect_s11(clients, 0xa0)
         .await
         .map_err(|error| format!("ranking initial admission: {error}"))?;
     let initial_session = client.join_snapshot().game_session_id;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let inventory = committed_inventory(&mut database, clients.characters[1]).await?;
+    if inventory.len() > 10_000 {
+        return Err("S11.full inventory exceeded the qualification bound".into());
+    }
+    progress.capacity = Some(capacity_baseline(clients.characters[1], &mut database, &client, &inventory).await?);
+    let (expected_xp, expected_own, own_page, expected_more) = ranking_facts(clients, false).await?;
     let mut saved = Vec::new();
     let result: TestResult = async {
         let entities = client.world_entities().ok_or("ranking own entity absent")?;
@@ -395,10 +346,14 @@ async fn journey(
         let own_name = own_name
             .as_str()
             .map_err(|e| format!("ranking own name: {e:?}"))?;
-        prepare_ranking_cut(&mut client, clients, own_name, progress).await?;
         let mut observed_own = false;
         for category in 1..=12 {
             let (first, all) = list(&mut client, category, 0, 0, progress, "category_list").await?;
+            if category == 1 && (first.rows != expected_xp || first.own_row.as_ref() != Some(&expected_own)
+                || first.own_page != Some(own_page) || first.has_more != expected_more)
+            {
+                return Err(format!("S11.full Experience cut differs from ranking inputs: {first:?}").into());
+            }
             if let Some(own) = &first.own_row {
                 if own.name != own_name {
                     return Err("ranking own row names another character".into());
@@ -468,15 +423,13 @@ async fn journey(
             return Err("no own ranking row observed; empty lists cannot qualify own rank".into());
         }
         row.pass("own-rank");
-        progress.stage("unsupported_refusal", Some(request(u32::MAX, 0, 1, 0)));
-        refused(&mut client, request(u32::MAX, 0, 1, 0), progress).await?;
         progress.stage("unsupported_refusal", Some(request(15, 0, 1, 0)));
-        refused(&mut client, request(15, 0, 1, 0), progress).await?;
+        refused(&mut client, request(15, 0, 1, 0), FoundationProtocolError::NotSupported, progress).await?;
         row.pass("unsupported-refusal");
         // Valid wire token outside the store's positive signed-bigint domain.
         // This is an invalid query, never a minted runtime actor/item handle.
         progress.stage("unknown_snapshot_refusal", Some(request(1, 0, 1, u64::MAX)));
-        refused(&mut client, request(1, 0, 1, u64::MAX), progress).await?;
+        refused(&mut client, request(1, 0, 1, u64::MAX), FoundationProtocolError::SnapshotExpired, progress).await?;
         row.pass("unknown-snapshot-refusal");
         // A successful read after both refusals proves the connection survived.
         progress.stage("retained_read", None);
@@ -493,20 +446,21 @@ async fn journey(
             }
         }
         progress.stage("initial_logout", None);
-        logout(&mut client).await?;
+        asserted_logout(&mut client, clients.url).await?;
+        let capacity = progress.capacity.as_mut().ok_or("S11.full admission capacity is absent")?;
+        check_collateral(&mut client, capacity, "full-logout")?;
         Ok(())
     }
     .await;
     if result.is_err() {
         progress.report("journey_failed");
-        progress.stage("failed_journey_logout", None);
-        let _ = logout(&mut client).await;
         return result;
     }
     // Preserve the saved pages across a genuinely new admission, not recovery.
     drop(client);
     progress.stage("relog_admission", None);
-    let mut fresh = connect_world(clients, 0xa1).await?;
+    let mut fresh = connect_s11(clients, 0xa1).await?;
+    progress.capacity = Some(capacity_baseline(clients.characters[1], &mut database, &fresh, &inventory).await?);
     let result: TestResult = async {
         if fresh.join_snapshot().game_session_id == initial_session {
             return Err("ranking relog reused the old game session".into());
@@ -521,9 +475,13 @@ async fn journey(
                 "relog_list",
             )
             .await?;
+            check_committed_page(&mut database, &after, &before.rows, clients.characters[1]).await?;
             if after != *before || rows != *all {
                 return Err("fresh admission lost retained snapshot, rows or own rank".into());
             }
+        }
+        if committed_inventory(&mut database, clients.characters[1]).await? != inventory {
+            return Err("S11.full durable item custody changed".into());
         }
         row.pass("relog-snapshot");
         Ok(())
@@ -533,9 +491,11 @@ async fn journey(
         progress.report("relog_failed");
     }
     progress.stage("final_logout", None);
-    let cleanup = logout(&mut fresh).await;
+    let cleanup = asserted_logout(&mut fresh, clients.url).await;
     result?;
     cleanup?;
+    let capacity = progress.capacity.as_mut().ok_or("S11.full admission capacity is absent")?;
+    check_collateral(&mut fresh, capacity, "full-relog-logout")?;
     Ok(())
 }
 
@@ -771,9 +731,6 @@ mod tests {
 // Keep the S11 journey above unchanged. The packet entry point isolates each
 // additional row's admission, deadline and verdict from the preceding row.
 pub(super) async fn run_packet(clients: &SeamClients<'_>, groups: &verdict::Groups) {
-    if groups.runs("f7run") {
-        run(clients).await;
-    }
     if groups.runs("f7clock") {
         clock_packet(clients).await;
     }

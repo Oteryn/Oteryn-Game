@@ -895,6 +895,11 @@ sys.exit("S11.client" not in rows)
 PY_S11_SELECTED
 }
 
+s11_groups=",${NODE_BOOT_E2E_ONLY:-},"
+if [[ "${s11_groups//[[:space:]]/}" == *,f7run,* ]] && ! s11_selected; then
+  blocked s11_full_requires_client_row_210
+fi
+
 s11_seed_premium_history() {
   # Expired Premium intervals yield exactly 41 and 73 days on Platform's live
   # stream. Wait until Game knows both accounts before publishing the input.
@@ -1550,6 +1555,15 @@ PY
 character_bootstrap() { # §4.5 Characters from real Platform intents
   local index=0 account operation name requested_vocation failed=0 vocation="${NODE_BOOT_PROFILE^}"
   [[ "$NODE_BOOT_PROFILE" != explorer ]] || vocation=Knight
+  if s11_selected; then
+    await_log 'event=highscore_snapshot state=published .* category=1 ' 60
+    local initial_rows
+    initial_rows=$(psql_admin oteryn_node_boot -Atc "
+      SELECT s.row_count FROM game_world_highscore_heads h
+      JOIN game_world_highscore_snapshots s ON s.snapshot_id = h.current_snapshot_id
+      WHERE h.world_id = '$WORLD_ID'::uuid AND h.category = 1")
+    [[ "$initial_rows" == 0 ]] || fail "S11 initial Experience cut must be empty"
+  fi
   for account in "${BOOTSTRAP_ACCOUNTS[@]}"; do
     operation="${INTENT_OPERATIONS[$index]}"
     name="${INTENT_NAMES[$index]}"
