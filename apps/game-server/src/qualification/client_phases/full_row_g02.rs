@@ -16,6 +16,8 @@ use oteryn_protocol_oteryn::wheel::CAPABILITY_WHEEL_ALLOCATION_V1;
 const CORE_SLOT: usize = 20;
 const POINTS: u16 = 10;
 const LEVEL: u32 = 60;
+// TibiaWiki Formulae, “Hitpoints, Mana, and Capacity”: 5*(level+29), 5*(6*level-30).
+const LEVEL_60_SORCERER_VITALS: (u32, u32) = (445, 1650);
 const CASTLE_DOOR: TilePos = TilePos {
     x: 32314,
     y: 32180,
@@ -125,7 +127,7 @@ async fn promotion_line(
     client: &mut DevClientSession,
     npc: oteryn_dev_client::EntityRef,
     text: &str,
-) -> TestResult<Vec<String>> {
+) -> TestResult<(u64, Vec<String>)> {
     use oteryn_protocol_oteryn::npc_service as wire;
     let payload = wire::encode_npc_talk_intent(&wire::NpcTalkIntent {
         npc_actor: npc,
@@ -145,29 +147,36 @@ async fn promotion_line(
         || disposition != Ok(wire::NpcIntentDisposition::Ok)
     {
         return Err(format!(
-            "step=promotion-{text} status={:?} disposition={disposition:?}",
+            "step=promotion-{text} command_id={} server_sequence={} status={:?} disposition={disposition:?}",
+            response.command_id,
+            response.server_sequence,
             response.status
         )
         .into());
     }
-    loop {
-        let delta = client
-            .session_mut()
-            .read_gated_delta(wire::STATE_DOMAIN_NPC_CONVERSATION, 1)
-            .await?;
-        if delta.server_sequence <= response.server_sequence {
-            continue;
-        }
-        let conversation = wire::decode_npc_conversation(&delta.payload)
-            .map_err(|error| format!("step=promotion-{text} conversation={error:?}"))?;
-        if conversation.open.map(|(actor, _)| actor) != Some(npc) {
-            return Err(format!("step=promotion-{text} observed=wrong-npc-conversation").into());
-        }
-        return Ok(conversation.lines);
+    let delta = client
+        .session_mut()
+        .read_gated_delta(wire::STATE_DOMAIN_NPC_CONVERSATION, 1)
+        .await?;
+    if delta.server_sequence <= response.server_sequence {
+        return Err(format!(
+            "step=promotion-{text} command_id={} result_sequence={} observed=stale-conversation:{}",
+            response.command_id, response.server_sequence, delta.server_sequence
+        )
+        .into());
     }
+    let conversation = wire::decode_npc_conversation(&delta.payload)
+        .map_err(|error| format!("step=promotion-{text} conversation={error:?}"))?;
+    if conversation.open.map(|(actor, _)| actor) != Some(npc) {
+        return Err(format!("step=promotion-{text} observed=wrong-npc-conversation").into());
+    }
+    Ok((response.command_id, conversation.lines))
 }
 
-async fn promote(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
+async fn promote(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+) -> TestResult<(oteryn_dev_client::EntityRef, u64)> {
     use crate::map::door::AuthoredClosedDoor;
     use oteryn_protocol_oteryn::world_object::UseDisposition;
 
@@ -206,23 +215,50 @@ async fn promote(client: &mut DevClientSession, world: &BundleWorld) -> TestResu
         y: i32::from(place.y),
         floor: basis.floor(place.floor),
     };
-    let npc = client
+    let entities = client
         .world_entities()
-        .and_then(|view| {
-            view.iter().find(|actor| {
-                actor.kind == oteryn_dev_client::EntityKind::Npc && actor.position == position
-            })
-        })
-        .map(|actor| actor.entity)
-        .ok_or("step=promotion observed=no-king-at-authored-placement")?;
-    if promotion_line(client, npc, "hail king").await?.is_empty()
-        || promotion_line(client, npc, "promotion").await?
+        .ok_or("step=promotion observed=no-entity-view")?;
+    let mut kings = entities.iter().filter(|actor| {
+        actor.kind == oteryn_dev_client::EntityKind::Npc
+            && actor
+                .display_name
+                .as_ref()
+                .and_then(|name| name.as_str().ok())
+                == Some("King Tibianus")
+    });
+    let king = kings
+        .next()
+        .ok_or("step=promotion observed=king-identity-absent")?;
+    if kings.next().is_some() || king.position != position {
+        return Err("step=promotion observed=king-identity-ambiguous-or-misplaced".into());
+    }
+    let npc = king.entity;
+    drop(kings);
+    let before_gold = oteryn_dev_client::client_runtime::npc_shop::balances(client.session_mut())
+        .await?
+        .ok_or("step=promotion observed=missing-starting-balances")?;
+    if promotion_line(client, npc, "hail king").await?.1.is_empty()
+        || promotion_line(client, npc, "promotion").await?.1
             != ["Do you want to be promoted for 20000 gold coins?"]
-        || promotion_line(client, npc, "yes").await? != ["You are now promoted."]
     {
+        return Err("step=prepare observed=promotion-quote-mismatch".into());
+    }
+    let (command, lines) = promotion_line(client, npc, "yes").await?;
+    if lines != ["You are now promoted."] {
         return Err("step=prepare observed=promotion-dialogue-did-not-confirm".into());
     }
-    Ok(())
+    let after_gold = oteryn_dev_client::client_runtime::npc_shop::balances(client.session_mut())
+        .await?
+        .ok_or("step=promotion observed=missing-final-balances")?;
+    if before_gold
+        .carried_gold
+        .checked_sub(after_gold.carried_gold)
+        != Some(20_000)
+        || before_gold.bank_gold != after_gold.bank_gold
+    {
+        return Err(format!("step=promotion command_id={command} expected=20000-carried-gold-debit before={before_gold:?} after={after_gold:?}").into());
+    }
+    Ok((npc, command))
 }
 
 async fn prepare(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
@@ -238,7 +274,9 @@ async fn prepare(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
         "g02-wheel".into(),
     )
     .await?;
+    evidence("G02_FIXTURE input=profile:g02-wheel level=60 vocation=sorcerer");
     character_prep::grant_item(&client, 3043, 2).await?;
+    evidence("G02_FIXTURE input=promotion-fee item=3043 quantity=2");
     logout(&mut client).await?;
     drop(client);
 
@@ -247,13 +285,7 @@ async fn prepare(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
     let vitals = client
         .actor_vitals()
         .ok_or("step=prepare observed=no-vitals")?;
-    let (health, mana, _) = oteryn_gameplay_characters::vitals::maxima(
-        "sorcerer",
-        LEVEL,
-        oteryn_protocol_oteryn::actor_spell::MAX_VITAL_POOL,
-        oteryn_protocol_oteryn::actor_spell::MAX_SOUL,
-    )
-    .ok_or("step=prepare observed=no-level-60-vital-maxima")?;
+    let (health, mana) = LEVEL_60_SORCERER_VITALS;
     if (vitals.max_health, vitals.max_mana) != (health, mana) {
         return Err(format!(
             "step=prepare observed={vitals:?};needed=max-health:{health},max-mana:{mana}"
@@ -264,10 +296,45 @@ async fn prepare(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
         "G02_CHECK step=derived-vitals level={LEVEL} max_health={health} max_mana={mana}"
     ));
     let world = full_e2ef7::qualification_world(clients)?;
-    promote(&mut client, world).await?;
+    let (npc, command) = promote(&mut client, world).await?;
+    let session = *client.join_snapshot().game_session_id.as_bytes();
     logout(&mut client).await?;
     drop(client);
-    connect_character(clients, 0xe1, 0).await
+    let fresh = connect_character(clients, 0xe1, 0).await?;
+    assert_promotion_receipt(clients, &session, npc, command).await?;
+    Ok(fresh)
+}
+
+async fn assert_promotion_receipt(
+    clients: &SeamClients<'_>,
+    session: &[u8; 16],
+    npc: oteryn_dev_client::EntityRef,
+    command: u64,
+) -> TestResult {
+    use sqlx::Connection as _;
+
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let matched: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_character_promotions p \
+          JOIN game_character_npc_purchase_receipts r USING (character_id, purchase_occurrence_id) \
+         WHERE p.character_id = encode($1,'hex')::uuid \
+           AND r.command_session_id = encode($2,'hex')::uuid AND r.command_id = $3::text::numeric \
+           AND r.npc_key = 'oteryn:npc.king_tibianus' AND r.npc_identity = $4 \
+           AND r.npc_generation = $5::text::numeric AND r.fee_gold_units = 20000)",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(session.as_slice())
+    .bind(command.to_string())
+    .bind(npc.identity.as_slice())
+    .bind(npc.generation.to_string())
+    .fetch_one(&mut db)
+    .await?;
+    if !matched {
+        return Err(
+            format!("step=promotion-relog observed=no-exact-receipt command_id={command}").into(),
+        );
+    }
+    Ok(())
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
@@ -287,6 +354,43 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     )
     .await
     .map_err(|error| verdict::context("step=journey observed=timeout".into(), error))?
+}
+
+async fn assert_durable_wheel(
+    clients: &SeamClients<'_>,
+    revision: u64,
+    expected_slots: &[(i16, i16)],
+) -> TestResult {
+    use sqlx::Connection as _;
+
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let (stored_revision, total, slots, points): (String, i32, Vec<i16>, Vec<i16>) =
+        sqlx::query_as(
+            "SELECT w.wheel_revision::text, w.allocated_total, \
+                    ARRAY(SELECT s.slot FROM game_character_wheel_slots s \
+                          WHERE s.character_id = w.character_id ORDER BY s.slot), \
+                    ARRAY(SELECT s.points FROM game_character_wheel_slots s \
+                          WHERE s.character_id = w.character_id ORDER BY s.slot) \
+             FROM game_character_wheel_state w WHERE w.character_id = encode($1,'hex')::uuid",
+        )
+        .bind(clients.characters[0].as_slice())
+        .fetch_one(&mut db)
+        .await?;
+    let expected_total = expected_slots
+        .iter()
+        .map(|(_, points)| i32::from(*points))
+        .sum::<i32>();
+    if stored_revision.parse::<u64>()? != revision
+        || total != expected_total
+        || slots.len() != points.len()
+        || !slots
+            .into_iter()
+            .zip(points)
+            .eq(expected_slots.iter().copied())
+    {
+        return Err(format!("step=durable-wheel revision={stored_revision} total={total} expected_revision={revision} expected_slots={expected_slots:?}").into());
+    }
+    Ok(())
 }
 
 async fn verify(clients: &SeamClients<'_>, mut client: DevClientSession) -> TestResult {
@@ -327,17 +431,20 @@ async fn verify(clients: &SeamClients<'_>, mut client: DevClientSession) -> Test
             .get("g02-build")
             .ok_or("step=import observed=no-preset")?,
     )?;
-    if panel.points[CORE_SLOT] != POINTS {
+    let mut expected_points = [0; 36];
+    expected_points[CORE_SLOT] = POINTS;
+    if panel.points != expected_points {
         return Err("step=import observed=points-not-loaded".into());
     }
-    // `apply_result` overwrites `panel.points` with the server answer, so keep the import.
-    let imported = panel.points;
     press(&mut client, &mut panel, Intent::Save, 2, "save").await?;
     let saved = panel
         .confirmed_wheel
         .clone()
         .ok_or("step=save observed=no-wheel")?;
-    if saved.refused || saved.revision != initial.revision + 1 || saved.points != imported {
+    if saved.refused
+        || Some(saved.revision) != initial.revision.checked_add(1)
+        || saved.points != expected_points
+    {
         return Err(format!("step=save observed={saved:?};needed=imported-build-confirmed").into());
     }
     logout(&mut client).await?;
@@ -351,9 +458,15 @@ async fn verify(clients: &SeamClients<'_>, mut client: DevClientSession) -> Test
         .confirmed_wheel
         .clone()
         .ok_or("step=fresh observed=no-wheel")?;
-    if durable.points != imported || durable.revision != saved.revision {
+    if durable.refused || durable.points != expected_points || durable.revision != saved.revision {
         return Err(format!("step=fresh observed={durable:?};needed={saved:?}").into());
     }
+    assert_durable_wheel(
+        clients,
+        saved.revision,
+        &[(i16::try_from(CORE_SLOT + 1)?, i16::try_from(POINTS)?)],
+    )
+    .await?;
     press(&mut fresh, &mut again, Intent::Reset, 4, "reset").await?;
     let cleared = again
         .confirmed_wheel
@@ -387,6 +500,7 @@ async fn verify(clients: &SeamClients<'_>, mut client: DevClientSession) -> Test
     {
         return Err(format!("step=reset-relog observed={persisted:?};needed={cleared:?}").into());
     }
+    assert_durable_wheel(clients, cleared.revision, &[]).await?;
     logout(&mut reset_read).await
 }
 
