@@ -5,6 +5,7 @@ use oteryn_protocol_oteryn::world_map::{
     STATE_DOMAIN_WORLD_MAP_VIEW, VIEW_HEIGHT, VIEW_LEFT, VIEW_TOP, VIEW_WIDTH,
     WorldMapViewSnapshot, floors_in_view, in_window,
 };
+use std::collections::BTreeSet;
 use std::pin::Pin;
 use std::sync::Mutex;
 use std::task::{Context, Poll};
