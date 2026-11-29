@@ -887,20 +887,18 @@ async fn observe_positive_delivery(
         return Err("P04 mixed Query changed durable Stash custody or Task Board".into());
     }
     verify_experience(mixed_experience, durable_experience(database, character).await?)?;
-    for event in fresh.take_events() {
-        if matches!(event, SessionEvent::Inventory(_) | SessionEvent::OpenContainer(_)
-            | SessionEvent::ContainerViews(_) | SessionEvent::AchievementEarned(_))
-        {
-            return Err(format!("P04 mixed Query published a collateral change: {event:?}").into());
-        }
-    }
+    verify_query_custody_events(fresh.take_events())?;
     drop(fresh);
     let mut relog = connect_character_once(scope, 0x27, 0).await?;
     if relog.join_snapshot().game_session_id == fresh_session {
         return Err("P04 mixed custody readmission reused the query session".into());
     }
+    // Admission can publish inventory. Start the read-only interval after admission.
+    relog.take_events();
     let (persisted, _, _) = send_live(&mut relog, 4, 0).await?;
     verify_delivery_availability(board, &persisted, item, maximum + 2)?;
+    logout_released(&mut relog, database).await?;
+    verify_query_custody_events(relog.take_events())?;
     verify_durable_carried(&mixed_carried, &durable_carried(database, character).await?)?;
     if durable_stash(database, scope).await? != mixed_stash
         || durable_board(database, character).await? != mixed_durable_board
@@ -908,10 +906,20 @@ async fn observe_positive_delivery(
         return Err("P04 mixed Stash custody or Task Board changed after readmission".into());
     }
     verify_experience(mixed_experience, durable_experience(database, character).await?)?;
-    logout_released(&mut relog, database).await?;
     evidence(&format!("P04_DELIVERY_MIXED item={item} carried={maximum} stash=2 current={}", maximum + 2));
     evidence(&format!("P04_DELIVERY_AVAILABILITY item={item} stash=2 carried=0 after_relog=2"));
     Ok(format!("{},{},{},{item};carried={},{},{};mixed={},{},{},{maximum}", uuid_text(fresh_session.as_bytes()), frame.command_id, frame.server_sequence, uuid_text(stow_session.as_bytes()), carried_frame.command_id, carried_frame.server_sequence, uuid_text(fresh_session.as_bytes()), mixed_frame.command_id, mixed_frame.server_sequence))
+}
+
+fn verify_query_custody_events(events: Vec<SessionEvent>) -> TestResult {
+    for event in events {
+        if matches!(event, SessionEvent::Inventory(_) | SessionEvent::OpenContainer(_)
+            | SessionEvent::ContainerViews(_) | SessionEvent::AchievementEarned(_))
+        {
+            return Err(format!("P04 mixed Query published a collateral change: {event:?}").into());
+        }
+    }
+    Ok(())
 }
 
 fn verify_locked_difficulty(started: &Reply, refused: &Reply) -> TestResult {
