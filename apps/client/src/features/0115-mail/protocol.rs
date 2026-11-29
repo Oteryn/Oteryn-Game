@@ -74,6 +74,9 @@ impl Outbox {
         };
         shared.properties.character_info = oteryn_client_ui::character_info::Panel {
             selected: session.feature_selected(97),
+            title_refusal_selected: session.feature_selected(
+                oteryn_client_runtime::character_info_panel::CAPABILITY_TITLE_SELECTION_REFUSAL_V1,
+            ),
             ..Default::default()
         };
         shared.properties.raid_schedule = oteryn_client_ui::raid_schedule::Panel {
