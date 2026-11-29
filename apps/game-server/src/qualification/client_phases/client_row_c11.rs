@@ -90,7 +90,6 @@ async fn relog(
             "FIXTURE_PLACEMENT row=C11.client placement={label} from={from:?} to={target:?}"
         ));
     }
-    let previous_premium = premium_evidence(clients).await?;
     *client = connect_character(clients, 0xcd, 1).await?;
     let mut capacity = harness_support::capacity_baseline(
         client,
@@ -108,30 +107,6 @@ async fn relog(
     if client.join_snapshot().game_session_id == old {
         return Err("C11 Knight relog reused the old session".into());
     }
-    // Premium refresh runs asynchronously on admission. Wait for this session's
-    // authority evidence before issuing the single purchase or checking Wheel.
-    // Allow the normal 1/2/4/8-second refresh backoff to settle on the
-    // disposable node's single database holder while servicing the connection.
-    tokio::time::timeout(Duration::from_secs(25), async {
-        loop {
-            let observed = premium_evidence(clients).await?;
-            if let Some((revision, 1, 1)) = observed
-                && previous_premium.is_none_or(|previous| revision > previous.0)
-            {
-                evidence(&format!(
-                    "C11_PREMIUM session={label} authority_revision={revision} lifecycle_revision=1"
-                ));
-                return Ok::<_, Box<dyn std::error::Error>>(());
-            }
-            client.service_liveness(Duration::from_millis(100)).await?;
-        }
-    })
-    .await
-    .map_err(|_| {
-        format!(
-            "C11 Platform Premium evidence did not advance for {label} from {previous_premium:?}"
-        )
-    })??;
     use oteryn_dev_client::SessionEvent;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
     let mut events = client.take_events();
@@ -144,6 +119,14 @@ async fn relog(
             }
         }
         if published {
+            assert_admission_premium(client, label).await?;
+            let premium_events = client.take_events();
+            for event in &premium_events {
+                if let SessionEvent::InventoryCapacity(delta) = event {
+                    capacity.observe_capacity(delta.value, delta.server_sequence, &mut None)?;
+                }
+            }
+            events.extend(premium_events);
             return Ok((capacity, events));
         }
         if tokio::time::Instant::now() >= deadline {
@@ -154,20 +137,33 @@ async fn relog(
     }
 }
 
-async fn premium_evidence(clients: &SeamClients<'_>) -> TestResult<Option<(i64, i16, i64)>> {
-    use sqlx::Connection as _;
-    let mut db = sqlx::PgConnection::connect(clients.url).await?;
-    let observed = sqlx::query_as(
-        "SELECT e.authority_revision::bigint, e.entitlement_state, e.lifecycle_revision::bigint
-         FROM game_premium_account_fence f
-         JOIN game_premium_evidence e USING (account_id, authority_revision)
-         WHERE f.account_id=$1::text::uuid AND f.conflict_authority_revision IS NULL",
-    )
-    .bind(clients.accounts[1].as_str())
-    .fetch_optional(&mut db)
-    .await?;
-    db.close().await?;
-    Ok(observed)
+async fn assert_admission_premium(client: &mut DevClientSession, label: &str) -> TestResult {
+    use oteryn_protocol_oteryn::{character_info, premium_overview};
+    let reply = client
+        .session_mut()
+        .gated_command(
+            character_info::CAPABILITY_CHARACTER_INFO_V1,
+            character_info::COMMAND_TYPE_CHARACTER_INFO,
+            &[premium_overview::OPERATION],
+        )
+        .await?;
+    if reply.status != CommandStatus::Accepted {
+        return Err(format!("C11 {label} Premium query refused: {reply:?}").into());
+    }
+    let overview = premium_overview::Overview::decode(&reply.payload)
+        .ok_or_else(|| format!("C11 {label} malformed Premium reply: {reply:?}"))?;
+    evidence(&format!(
+        "C11_PREMIUM session={label} command={} server_sequence={} state={:?} authority_revision={} valid_for_us={}",
+        reply.command_id,
+        reply.server_sequence,
+        overview.state,
+        overview.authority_revision,
+        overview.valid_for_us
+    ));
+    if overview.state != premium_overview::State::Active || overview.valid_for_us == 0 {
+        return Err(format!("C11 {label} lacks active server Premium: {overview:?}").into());
+    }
+    Ok(())
 }
 
 // Operates only on the isolated node-boot database after terminal release. Keep all
