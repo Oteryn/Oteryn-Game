@@ -687,6 +687,7 @@ async fn walk_first_attempt(
     world: &BundleWorld,
     path: &[StepDirection],
 ) -> TestResult {
+    let center = tile(client.world_spatial().actor_position)?;
     let mut remaining: VecDeque<_> = path.iter().copied().collect();
     let mut recovered = std::collections::BTreeSet::new();
     while let Some(direction) = remaining.pop_front() {
@@ -754,6 +755,7 @@ async fn walk_first_attempt(
                 if position.is_some()
                     && let Some(detour) = route_around_occupant(
                         from,
+                        center,
                         expected,
                         &remaining,
                         |at| !occupied.contains(&at),
