@@ -320,6 +320,8 @@ include!("full_row_w09_mount.rs");
 include!("full_row_w15c_mount.rs");
 include!("full_row_w19b_mount.rs");
 include!("full_row_w19c_mount.rs");
+#[path = "harness_support.rs"]
+mod harness_support;
 include!("full_row_w19d_mount.rs");
 include!("full_row_w19e_mount.rs");
 include!("full_row_w21_mount.rs");
