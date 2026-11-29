@@ -1806,6 +1806,14 @@ impl DurabilityRoot {
         }
     }
 
+    /// Source of the current holder checkout, for contention diagnostics.
+    pub fn holder_owner_site(&self) -> Option<&'static std::panic::Location<'static>> {
+        self.holder_owner
+            .lock()
+            .ok()
+            .and_then(|owner| owner.map(|(site, ..)| site))
+    }
+
     /// Names the pass that kept the holder through a whole recovery window (NBDIAG-4).
     fn report_stuck_holder(&self) {
         let owner = self.holder_owner.lock().ok().and_then(|owner| *owner);

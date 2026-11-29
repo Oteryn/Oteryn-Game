@@ -11,7 +11,7 @@ use crate::gameplay_transport::appearance_change::observation::{Observation, Obs
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
     AdmissionRefusal, AdmittedSession, ConnectionEnd, FirstEntryOutcome, FreshAdmissionAttempt,
-    FreshAdmissionAuthority, IDLE_LIVENESS, serve_admitted,
+    FreshAdmissionAuthority, IDLE_LIVENESS, serve_admitted, with_connection_trace,
 };
 use crate::gameplay_transport::item_view::InventoryItems;
 use crate::gameplay_transport::world_spatial::{
@@ -39,6 +39,8 @@ enum Case {
     Authority,
     ObjectLook { pinned: bool },
 }
+
+const TRACE: [u8; 16] = [0x81; 16];
 
 #[test]
 fn appearance_periodic_holder_busy_postgres_keeps_live_peer_and_discards_staged_cursors()
@@ -72,10 +74,53 @@ fn run_case(case: Case) -> TestResult {
     }
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(move || scenario(case).map_err(|error| error.to_string()))?
+        .spawn(move || {
+            if !matches!(case, Case::Busy) {
+                return scenario(case).map_err(|error| error.to_string());
+            }
+            let mut result = Ok(());
+            let lines = oteryn_error_codes::capture(|| result = scenario(case));
+            result.map_err(|error| error.to_string())?;
+            assert_holder_wait_attempts(&lines).map_err(|error| error.to_string())
+        })?
         .join()
         .map_err(|_| "periodic appearance test thread panicked")??;
     Ok(())
+}
+
+fn assert_holder_wait_attempts(lines: &[String]) -> TestResult {
+    let trace = format!(
+        "trace={}",
+        crate::gameplay_transport::format_connection_trace(TRACE)
+    );
+    let mut attempts = 0;
+    let mut waited_ms = 0;
+    for line in lines.iter().filter(|line| line.contains(&trace)) {
+        if line.contains("event=session_durability_failed")
+            && line.contains("stage=appearance_observation kind=holder_busy")
+        {
+            assert!(attempts > 1, "missing holder_wait attempts before exhaustion");
+            return Ok(());
+        }
+        if line.contains("event=holder_wait") && line.contains("waiter=appearance_observation") {
+            attempts += 1;
+            let attempt = format!("attempts={attempts}");
+            assert!(line.split_whitespace().any(|field| field == attempt));
+            let owner = line
+                .split_whitespace()
+                .find_map(|field| field.strip_prefix("dominant_owner="))
+                .ok_or("holder_wait should include dominant_owner")?;
+            assert!(owner.starts_with(file!()) || file!().starts_with(owner));
+            let elapsed = line
+                .split_whitespace()
+                .find_map(|field| field.strip_prefix("waited_ms="))
+                .and_then(|value| value.parse::<u64>().ok())
+                .ok_or("holder_wait should include waited_ms")?;
+            assert!(elapsed >= waited_ms);
+            waited_ms = elapsed;
+        }
+    }
+    Err("missing appearance observation exhaustion".into())
 }
 
 // The real appearance owner and holder are exercised through serve_admitted.
@@ -319,7 +364,11 @@ fn scenario(case: Case) -> TestResult {
 
         let (mut server, mut client) = tokio::io::duplex(1 << 20);
         let serving = async {
-            let end = serve_admitted(&mut server, admitted, &projection, IDLE_LIVENESS).await;
+            let end = with_connection_trace(
+                TRACE,
+                serve_admitted(&mut server, admitted, &projection, IDLE_LIVENESS),
+            )
+            .await;
             drop(server);
             end
         };
@@ -397,6 +446,7 @@ fn scenario(case: Case) -> TestResult {
                     assert!(owner.states.spell_states.try_lock().is_ok());
                     // The previously staged position must also be discarded.
                     assert_eq!(projection.item_offset.get(), 2);
+                    expect_rejected_step(&mut client, sequence).await?;
                     drop(held);
                     let mut mapped = false;
                     let mut spatial = false;
@@ -506,6 +556,7 @@ fn scenario(case: Case) -> TestResult {
             Case::Busy => {
                 assert_eq!(ended.continuity.server_sequence, 3);
                 assert_eq!(ended.continuity.spatial_revision, 2);
+                assert_eq!(ended.continuity.next_command_id, 2);
                 assert!(projection.busy.get() > 0);
             }
             Case::Storage | Case::Authority => {
@@ -611,6 +662,10 @@ async fn observe_object_look(
     assert_eq!(sequence, if pinned { 3 } else { 1 });
     assert_eq!(mapped, pinned);
     assert_eq!(projection.object_look_refused.get(), !pinned);
+    expect_rejected_step(client, sequence).await
+}
+
+async fn expect_rejected_step(client: &mut DuplexStream, sequence: u64) -> TestResult {
     super::autowalk_fixtures::send(
         client,
         1,
