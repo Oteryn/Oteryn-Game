@@ -17,13 +17,15 @@ pub struct Observation {
     pub skipped: Vec<wire::EntityRef>,
 }
 
-/// A busy observation can defer an established observer's refresh.
+/// Some observation refusals can defer an established observer's refresh.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ObservationError {
     HolderBusy,
     /// A Character between a durable death and its respawn placement: its appearance state
     /// is fenced until the placement consumes the pending respawn. Not a lost observer.
     RespawnPending,
+    /// A visible creature's object look has no pinned Item definition.
+    ObjectLookUnavailable,
     Unavailable,
 }
 
@@ -32,6 +34,7 @@ pub(super) enum ReadFailure {
     Durable(crate::durability::DurabilityError),
     HouseAccessBusy,
     RespawnPending,
+    ObjectLookUnavailable,
 }
 
 pub(in crate::gameplay_transport) async fn observe(
@@ -95,6 +98,9 @@ pub(in crate::gameplay_transport) async fn observe_result(
                 Some(ReadFailure::Durable(error)) => Err(error),
                 Some(ReadFailure::HouseAccessBusy) => Ok(Err(ObservationError::HolderBusy)),
                 Some(ReadFailure::RespawnPending) => Ok(Err(ObservationError::RespawnPending)),
+                Some(ReadFailure::ObjectLookUnavailable) => {
+                    Ok(Err(ObservationError::ObjectLookUnavailable))
+                }
                 None => Ok(observation.ok_or(ObservationError::Unavailable)),
             }
         })
@@ -281,25 +287,26 @@ async fn observe_once(
                     note_none(admission.active_generation, "content")?.native_gameplay(),
                     "content",
                 )?;
-                let item = &note_none(
-                    native.item_policy_for_source_id(note_none(
-                        creature.state.object_look_type,
-                        "content",
-                    )?),
-                    "content",
-                )?
-                .record()
-                .production_definition;
+                let source_id = note_none(creature.state.object_look_type, "content")?;
+                let definition_ref = native.item_index().and_then(|index| {
+                    if let Some(policy) = native.item_policy_for_source_id(source_id) {
+                        let item = &policy.record().production_definition;
+                        index.definition_ref("Item", &item.production_key, &item.revision_ref)
+                    } else {
+                        // Presentation-only Items can be pinned without a gameplay policy.
+                        let key = format!("oteryn:item.tibia.i{source_id}");
+                        index.definition_ref("Item", &key, index.revision(&key)?)
+                    }
+                });
+                let Some(definition_ref) = definition_ref else {
+                    operator_event(
+                        "event=appearance_observation_failed class=content reason=object_look_item_ref",
+                    );
+                    *failure = Some(ReadFailure::ObjectLookUnavailable);
+                    return None;
+                };
                 wire::Look::Item {
-                    definition_ref: note_none(
-                        note_none(native.item_index(), "content")?.definition_ref(
-                            "Item",
-                            &item.production_key,
-                            &item.revision_ref,
-                        ),
-                        "content",
-                    )?
-                    .get(),
+                    definition_ref: definition_ref.get(),
                 }
             };
             bindings.push(wire::Binding {

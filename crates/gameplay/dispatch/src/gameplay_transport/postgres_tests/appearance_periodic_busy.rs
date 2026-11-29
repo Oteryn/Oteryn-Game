@@ -18,6 +18,12 @@ use crate::gameplay_transport::world_spatial::{
     ChannelEntities, ChannelEntity, VisibleKind, WorldSpatialObservation,
 };
 use crate::gameplay_transport::{COMMAND_HOLDER_WINDOW, ComposedFreshAdmission, item_fence_of};
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
+use oteryn_protocol_oteryn::world_clock::STATE_DOMAIN_WORLD_CLOCK;
+use oteryn_protocol_oteryn::world_spatial::{
+    COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY, StepDirection,
+    StepDisposition, decode_step_result, encode_step_intent,
+};
 use oteryn_protocol_oteryn::world_spatial_entities::{
     EntityFields, decode_world_spatial_entities_delta_with_fields,
 };
@@ -31,6 +37,7 @@ enum Case {
     Busy,
     Storage,
     Authority,
+    ObjectLook { pinned: bool },
 }
 
 #[test]
@@ -47,6 +54,16 @@ fn appearance_periodic_storage_failure_postgres_still_disconnects() -> TestResul
 #[test]
 fn appearance_periodic_authority_failure_postgres_still_disconnects() -> TestResult {
     run_case(Case::Authority)
+}
+
+#[test]
+fn appearance_periodic_unpinned_object_look_postgres_keeps_serving() -> TestResult {
+    run_case(Case::ObjectLook { pinned: false })
+}
+
+#[test]
+fn appearance_periodic_pinned_object_look_postgres_needs_no_item_policy() -> TestResult {
+    run_case(Case::ObjectLook { pinned: true })
 }
 
 fn run_case(case: Case) -> TestResult {
@@ -68,6 +85,8 @@ struct ProjectionOwner<'o, 'a, 'f, 's> {
     owner: &'o ComposedFreshAdmission<'a, 'f, 's>,
     baseline: WorldSpatialObservation,
     channel: ChannelEntities,
+    live_visibility: Cell<bool>,
+    object_look_refused: Cell<bool>,
     clock_ms: Cell<u64>,
     item_offset: Cell<i32>,
     arm: Cell<bool>,
@@ -89,7 +108,10 @@ impl FreshAdmissionAuthority for ProjectionOwner<'_, '_, '_, '_> {
         Some(self.baseline)
     }
 
-    async fn observe_visible_entities(&self, _: ExactActorRef) -> Option<ChannelEntities> {
+    async fn observe_visible_entities(&self, actor: ExactActorRef) -> Option<ChannelEntities> {
+        if self.live_visibility.get() {
+            return self.owner.observe_visible_entities(actor).await;
+        }
         let mut channel = self.channel.clone();
         let offset = self.item_offset.get();
         if offset != 0 {
@@ -163,6 +185,7 @@ impl FreshAdmissionAuthority for ProjectionOwner<'_, '_, '_, '_> {
             Err(ObservationError::Unavailable | ObservationError::RespawnPending) => {
                 self.unavailable.set(self.unavailable.get() + 1)
             }
+            Err(ObservationError::ObjectLookUnavailable) => self.object_look_refused.set(true),
             Ok(_) => {}
         }
         result
@@ -175,6 +198,8 @@ fn scenario(case: Case) -> TestResult {
             Case::Busy => "appearance_periodic_busy",
             Case::Storage => "appearance_periodic_storage",
             Case::Authority => "appearance_periodic_authority",
+            Case::ObjectLook { pinned: false } => "appearance_periodic_unpinned_object_look",
+            Case::ObjectLook { pinned: true } => "appearance_periodic_pinned_object_look",
         };
         let h = Harness::create_appearance(admin, tag).await?;
         prepare_current_session(&h).await?;
@@ -229,9 +254,12 @@ fn scenario(case: Case) -> TestResult {
             owner.offered_capabilities(),
             owner.appearance_available(),
         );
+        let mut selected = vec![4, 6, 19, 25];
+        if matches!(case, Case::ObjectLook { .. }) {
+            selected.push(appearance::CAPABILITY_FORGE_CREATURE_V1);
+        }
         admitted.continuity.selected_capabilities =
-            SelectedCapabilities::select(&offered, &[4, 6, 19, 25])
-                .ok_or("appearance capabilities")?;
+            SelectedCapabilities::select(&offered, &selected).ok_or("appearance capabilities")?;
         let projection = ProjectionOwner {
             owner: &owner,
             baseline: owner.observe(actor).await.ok_or("baseline")?,
@@ -239,6 +267,8 @@ fn scenario(case: Case) -> TestResult {
                 .observe_visible_entities(actor)
                 .await
                 .ok_or("channel")?,
+            live_visibility: Cell::new(false),
+            object_look_refused: Cell::new(false),
             clock_ms: Cell::new(0),
             item_offset: Cell::new(0),
             arm: Cell::new(false),
@@ -301,6 +331,11 @@ fn scenario(case: Case) -> TestResult {
             assert_eq!(initial.bindings.len(), 1);
             assert_eq!(initial.high_water, 1);
             assert_eq!(binding.appearance_ref, 1);
+            if let Case::ObjectLook { pinned } = case {
+                observe_object_look(&mut client, projection, actor, pinned).await?;
+                client.shutdown().await?;
+                return Ok::<(), Box<dyn std::error::Error>>(());
+            }
             let mut probes = 0;
             if matches!(case, Case::Busy) {
                 // Begin the contention window with a real live peer's ACK ready.
@@ -453,6 +488,7 @@ fn scenario(case: Case) -> TestResult {
                         "retired owner kept serving"
                     );
                 }
+                Case::ObjectLook { .. } => return Err("object look scenario was not run".into()),
             }
             client.shutdown().await?;
             Ok::<(), Box<dyn std::error::Error>>(())
@@ -478,6 +514,10 @@ fn scenario(case: Case) -> TestResult {
                 assert_eq!(ended.continuity.server_sequence, 0);
                 assert_eq!(ended.continuity.spatial_revision, 1);
             }
+            Case::ObjectLook { pinned } => {
+                assert_eq!(ended.continuity.spatial_revision, if pinned { 2 } else { 1 });
+                assert_eq!(ended.continuity.next_command_id, 2);
+            }
         }
         drop(projection);
         drop(owner);
@@ -485,6 +525,117 @@ fn scenario(case: Case) -> TestResult {
         drop(seal);
         h.cleanup().await
     })
+}
+
+async fn observe_object_look(
+    client: &mut DuplexStream,
+    projection: &ProjectionOwner<'_, '_, '_, '_>,
+    actor: ExactActorRef,
+    pinned: bool,
+) -> TestResult {
+    let native = projection
+        .owner
+        .active_generation
+        .and_then(|generation| generation.native_gameplay())
+        .ok_or("native gameplay")?;
+    let creature_key = if pinned {
+        "oteryn:creature.animated_sword"
+    } else {
+        "oteryn:creature.rootthing_cocoon"
+    };
+    let creature = {
+        let mut runtime = projection.owner.runtime.lock().await;
+        native
+            .install_companion_policies(&mut runtime)
+            .map_err(debug)?;
+        let pin = runtime.content_pin().clone();
+        let here = runtime.read_actor_position(actor).map_err(debug)?.position();
+        runtime
+            .realize_native_qualification_spawn(
+                pin,
+                creature_key,
+                crate::foundation::MovementLocalPosition {
+                    x: here.x + 1,
+                    ..here
+                },
+            )
+            .map_err(debug)?
+    };
+    let source_id = creature.state.object_look_type.ok_or("object look source")?;
+    assert!(native.item_policy_for_source_id(source_id).is_none());
+    let index = native.item_index().ok_or("pinned Item index")?;
+    let item_key = format!("oteryn:item.tibia.i{source_id}");
+    let definition_ref = index
+        .revision(&item_key)
+        .and_then(|revision| index.definition_ref("Item", &item_key, revision));
+    assert_eq!(definition_ref.is_some(), pinned);
+
+    projection.live_visibility.set(true);
+    projection.arm.set(true);
+    projection.entered.notified().await;
+    projection.clock_ms.set(150_000);
+    projection.resume.notify_one();
+    let mut sequence = 0;
+    let mut mapped = false;
+    loop {
+        let bytes = read_frame(client).await?;
+        let envelope = decode_wire_envelope(&bytes).map_err(debug)?;
+        if envelope.message_type() == MessageType::LivenessProbe {
+            acknowledge(client, envelope.payload(), sequence).await?;
+            continue;
+        }
+        assert_eq!(envelope.message_type(), MessageType::StateDelta);
+        sequence += 1;
+        assert_eq!(envelope.server_sequence(), sequence);
+        let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
+        match delta.domain_id {
+            appearance::STATE_DOMAIN_APPEARANCE if pinned => {
+                let mapping = appearance::Mappings::decode(delta.payload).map_err(debug)?;
+                let [binding] = mapping.upserts.as_slice() else {
+                    return Err("expected one creature appearance".into());
+                };
+                assert_eq!(binding.entity.identity, creature.actor.placement_identity());
+                assert_eq!(
+                    binding.look,
+                    appearance::Look::Item {
+                        definition_ref: definition_ref.ok_or("pinned look")?.get(),
+                    }
+                );
+                mapped = true;
+            }
+            STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY if pinned => assert!(mapped),
+            STATE_DOMAIN_WORLD_CLOCK => break,
+            _ => return Err("unexpected projection during object look refresh".into()),
+        }
+    }
+    assert_eq!(sequence, if pinned { 3 } else { 1 });
+    assert_eq!(mapped, pinned);
+    assert_eq!(projection.object_look_refused.get(), !pinned);
+    super::autowalk_fixtures::send(
+        client,
+        1,
+        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+        &encode_step_intent(StepDirection::North),
+    )
+    .await?;
+    loop {
+        let bytes = read_frame(client).await?;
+        let envelope = decode_wire_envelope(&bytes).map_err(debug)?;
+        if envelope.message_type() == MessageType::LivenessProbe {
+            acknowledge(client, envelope.payload(), sequence).await?;
+            continue;
+        }
+        assert_eq!(envelope.message_type(), MessageType::CommandResult);
+        let result =
+            oteryn_protocol_oteryn::decode_command_result(envelope.payload()).map_err(debug)?;
+        assert_eq!(result.command_id, 1);
+        assert_eq!(result.status, oteryn_protocol_oteryn::CommandStatus::Rejected);
+        assert_eq!(
+            decode_step_result(result.payload).map_err(debug)?,
+            StepDisposition::Rejected
+        );
+        return Ok(());
+    }
 }
 
 async fn install_temporary(
