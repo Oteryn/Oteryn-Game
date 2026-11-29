@@ -689,6 +689,8 @@ pub enum ConnectionEnd {
     AdmittedThenClosed(AdmittedSession, FoundationProtocolError),
     /// Admitted, then the peer closed or the transport failed.
     AdmittedThenDisconnected(AdmittedSession),
+    /// Admitted, then reading the next frame failed at the transport layer.
+    AdmittedThenFrameReadFailed(AdmittedSession, std::io::ErrorKind),
     /// Admitted, then the authenticated liveness cadence proved playable control lost
     /// (`DISCONNECT-PROTECTION-V1` §1). No durable session state is changed here.
     AdmittedThenControlLost(AdmittedSession),
@@ -1269,6 +1271,7 @@ where
     let ended = match end {
         ConnectionEnd::AdmittedThenClosed(current, _)
         | ConnectionEnd::AdmittedThenDisconnected(current)
+        | ConnectionEnd::AdmittedThenFrameReadFailed(current, _)
         | ConnectionEnd::AdmittedThenControlLost(current)
         | ConnectionEnd::AdmittedThenLoggedOut(current) => current,
         _ => admitted,

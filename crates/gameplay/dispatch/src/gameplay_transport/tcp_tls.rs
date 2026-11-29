@@ -65,6 +65,14 @@ impl FrameReader {
             ..Self::default()
         }
     }
+    pub(super) fn pending_frame(&self) -> (&[u8], &[u8]) {
+        let body = self.body.as_deref().unwrap_or_default();
+        (
+            &self.prefix[..self.prefix_filled],
+            &body[..self.body_filled],
+        )
+    }
+
     pub(super) async fn next<R: AsyncRead + Unpin>(
         &mut self,
         reader: &mut R,
