@@ -325,6 +325,7 @@ fn a_refused_logout_keeps_the_session_playing_and_an_accepted_one_ends_it() -> R
             Err(SessionError::SessionUnusable)
         ));
         assert_eq!(session.next_command_id(), 11);
+        session.drain_through_logout().await?;
         Ok(())
     })?
 }

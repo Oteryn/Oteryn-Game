@@ -16,16 +16,26 @@ fn capture(
     retired: &WorldSpatialEntitiesDelta,
     expected: &str,
 ) -> TestResult {
-    let Some(directory) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
-        return Ok(());
-    };
-    let directory = Path::new(&directory);
+    let directory = capture_directory()?;
     for (name, delta) in [("i06-corpse.bin", introduced), ("i06-decay.bin", retired)] {
         let bytes = encode_world_spatial_entities_delta(delta)
             .map_err(|error| format!("I06 capture encode {name}: {error:?}"))?;
-        std::fs::write(directory.join(name), bytes)?;
+        write_capture(&directory.join(name), &bytes)?;
     }
-    std::fs::write(directory.join("i06-expected.txt"), expected)?;
+    write_capture(&directory.join("i06-expected.txt"), expected.as_bytes())?;
+    Ok(())
+}
+
+fn capture_directory() -> TestResult<std::path::PathBuf> {
+    std::env::var_os("E2E_ALL_CAPTURE_DIR")
+        .map(std::path::PathBuf::from)
+        .ok_or_else(|| "I06 requires a fresh capture directory".into())
+}
+
+fn write_capture(path: &Path, bytes: &[u8]) -> TestResult {
+    use std::io::Write;
+
+    std::fs::File::create_new(path)?.write_all(bytes)?;
     Ok(())
 }
 
@@ -73,6 +83,12 @@ impl RatDeath {
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
+    let directory = capture_directory()?;
+    for name in ["i06-corpse.bin", "i06-decay.bin", "i06-expected.txt"] {
+        if directory.join(name).symlink_metadata().is_ok() {
+            return Err(format!("I06 capture already exists: {name}").into());
+        }
+    }
     const LEVEL: u32 = 100;
     const PREPARATION: character_prep::Seeded = character_prep::Seeded {
         profile: "knight",
@@ -177,16 +193,23 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             break found;
         }
         if tokio::time::Instant::now() >= kill_deadline {
-            return Err("I06 kill produced no corpse entity payload".into());
+            return Err(format!(
+                "I06 kill produced no corpse entity payload: attack={attack:?}, target={:?}",
+                target.entity
+            )
+            .into());
         }
     };
-    let EntityDetail::Object {
-        item_handle: Some(handle),
-        ..
-    } = corpse.detail
-    else {
-        return Err("I06 corpse has no item handle".into());
-    };
+    let handle = match corpse.detail {
+        EntityDetail::Object { item_handle, .. }
+        | EntityDetail::ObjectWithAppearance { item_handle, .. } => item_handle,
+        _ => None,
+    }
+    .ok_or("I06 corpse has no item handle")?;
+    let inventory = client
+        .inventory()
+        .cloned()
+        .ok_or("I06 inventory unavailable")?;
     let used = client.use_item(handle).await?;
     if used.status != CommandStatus::Accepted
         || used.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
@@ -194,15 +217,40 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err(format!("I06 corpse open refused: {used:?}").into());
     }
     let open_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    while client
-        .open_container()
-        .is_none_or(|container| container.container_handle != Some(handle))
-    {
-        client.service_liveness(Duration::from_millis(50)).await?;
-        client.take_events();
-        if tokio::time::Instant::now() >= open_deadline {
-            return Err(format!("I06 corpse container payload absent: use={used:?} expected_handle={handle:?} open={:?}", client.open_container()).into());
+    loop {
+        let mut opened = false;
+        for event in client.take_events() {
+            match event {
+                SessionEvent::OpenContainer(frame) => {
+                    if opened
+                        || frame.value.container_handle != Some(handle)
+                        || frame.value.entries.is_empty()
+                    {
+                        return Err(format!(
+                            "I06 unexpected first container publication: {frame:?}"
+                        )
+                        .into());
+                    }
+                    opened = true;
+                }
+                SessionEvent::Inventory(frame) if frame.value != inventory => {
+                    return Err(format!("I06 corpse USE changed inventory: {frame:?}").into());
+                }
+                SessionEvent::WorldSpatialEntities(frame)
+                    if frame.value.leave.contains(&corpse.entity) =>
+                {
+                    return Err("I06 corpse retired before container publication".into());
+                }
+                _ => {}
+            }
         }
+        if opened {
+            break;
+        }
+        if tokio::time::Instant::now() >= open_deadline {
+            return Err(format!("I06 corpse container publication absent: use={used:?}").into());
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
     }
     let remaining = client
         .open_container()
@@ -213,17 +261,32 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let decay_deadline = tokio::time::Instant::now() + Duration::from_secs(75);
     let retired = loop {
         client.service_liveness(Duration::from_millis(200)).await?;
-        let found = client
-            .take_events()
-            .into_iter()
-            .find_map(|event| match event {
-                SessionEvent::WorldSpatialEntities(delta)
-                    if delta.value.leave.contains(&corpse.entity) =>
+        let mut found = None;
+        for event in client.take_events() {
+            match event {
+                SessionEvent::WorldSpatialEntities(frame)
+                    if frame.value.leave.contains(&corpse.entity) =>
                 {
-                    Some(delta.value)
+                    if found.replace(frame.value).is_some() {
+                        return Err("I06 duplicate corpse retirement publication".into());
+                    }
                 }
-                _ => None,
-            });
+                SessionEvent::Inventory(frame) if frame.value != inventory => {
+                    return Err(
+                        format!("I06 corpse retirement changed inventory: {frame:?}").into(),
+                    );
+                }
+                SessionEvent::OpenContainer(frame)
+                    if frame
+                        .value
+                        .container_handle
+                        .is_some_and(|open| open != handle) =>
+                {
+                    return Err(format!("I06 unrelated container publication: {frame:?}").into());
+                }
+                _ => {}
+            }
+        }
         if let Some(found) = found {
             break found;
         }
@@ -240,7 +303,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         &format!("{} {remaining}\n", identity_text(&corpse.entity.identity)),
     )?;
     evidence(&format!(
-        "SEAM_EVIDENCE e2e_all scenario=I06.client status=PASS corpse={} remaining_loot={remaining}",
+        "SEAM_EVIDENCE I06_CAPTURE_READY corpse={} remaining_loot={remaining}",
         identity_text(&corpse.entity.identity)
     ));
     Ok(())

@@ -355,7 +355,7 @@ impl Hunt<'_> {
                 } else {
                     "target-removal"
                 };
-                return Err(format!("attack deadline;missing={missing};sources={sources:?};target={:?};position={position:?};corpses={corpses:?};stop={stop:?};restore={restore:?}", target.entity).into());
+                return Err(format!("attack deadline;missing={missing};sources={sources:?};target={:?};attack={attack:?};position={position:?};corpses={corpses:?};stop={stop:?};restore={restore:?}", target.entity).into());
             }
             client.service_liveness(Duration::from_millis(100)).await?;
         }
@@ -539,8 +539,58 @@ async fn decay(
     }
     *step = "relogin-retirement";
     travel(live, hunt.world, |cell| cell == town).await?;
-    relog(client, clients, 0xc6).await?;
+    let session_id = live.join_snapshot().game_session_id;
+    let mut db = <sqlx::PgConnection as sqlx::Connection>::connect(clients.url).await?;
+    let unlock_deadline = Instant::now() + Duration::from_secs(65);
+    verdict::Harness::global().bounded_wait(unlock_deadline, "I06 combat release");
+    while !live
+        .session_mut()
+        .combat_state()
+        .is_some_and(|state| !state.in_fight)
+    {
+        if Instant::now() >= unlock_deadline {
+            return Err("I06 combat lock did not clear before logout".into());
+        }
+        live.service_liveness(Duration::from_millis(100)).await?;
+    }
+    for event in live.take_events() {
+        if let SessionEvent::WorldSpatialEntities(frame) = event
+            && frame
+                .value
+                .enter
+                .iter()
+                .any(|entity| entity.entity == corpse.entity.entity)
+        {
+            return Err("I06 retired corpse reappeared before logout".into());
+        }
+    }
+    if quantities(live)? != before {
+        return Err("I06 inventory changed while waiting for combat release".into());
+    }
+    let logout = live.session_mut().logout().await?;
+    if logout.result != Some(LogoutResult::Accepted) {
+        return Err(format!("I06 logout refused: {logout:?}").into());
+    }
+    if !live.take_events().is_empty() {
+        return Err(format!("I06 logout received unexpected events: {logout:?}").into());
+    }
+    let released: bool = sqlx::query_scalar(
+        "SELECT session_state = 3 FROM game_durability_reconnect_sessions \
+         WHERE game_session_id = encode($1, 'hex')::uuid",
+    )
+    .bind(session_id.as_bytes().as_slice())
+    .fetch_one(&mut db)
+    .await?;
+    if !released {
+        return Err(format!("I06 release absent after logout reply: {logout:?}").into());
+    }
+    live.session_mut().drain_through_logout().await?;
+    drop(client.take());
+    *client = Some(connect_world(clients, 0xc6).await?);
     let fresh = client.as_mut().ok_or("fresh connection absent")?;
+    if fresh.join_snapshot().game_session_id == session_id {
+        return Err("I06 fresh admission reused the released session".into());
+    }
     travel(fresh, hunt.world, |cell| nearby(cell, at)).await?;
     if fresh
         .world_entities()
