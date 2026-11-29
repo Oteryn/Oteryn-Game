@@ -1,6 +1,8 @@
 //! CHARACTER-INFO-1 transport seam. Native owners resolve identity and facts.
 use crate::durability::character_title::CharacterInfoReadError;
-use oteryn_protocol_oteryn::character_info::{CharacterInfoOperation, CharacterInfoRefusal, CharacterTitle, PageRequest};
+use oteryn_protocol_oteryn::character_info::{
+    CharacterInfoOperation, CharacterInfoRefusal, CharacterTitle, PageRequest,
+};
 
 use super::{ComposedFreshAdmission, capabilities::OfferedCapability, connection::AdmittedSession};
 
@@ -96,6 +98,48 @@ pub(super) fn unix_now_ms() -> i64 {
         .unwrap_or(0)
 }
 
+async fn character_info_holder<T>(
+    budget: &super::AdmissionRetryBudget<'_>,
+    stage: &'static str,
+    mut read: impl AsyncFnMut() -> Result<T, CharacterInfoReadError>,
+) -> Result<T, CharacterInfoReadError> {
+    use crate::durability::{DurabilityError, character_authority::CharacterAuthorityError};
+    loop {
+        let result = read().await;
+        match &result {
+            Err(CharacterInfoReadError::Authority(CharacterAuthorityError::Unavailable(
+                DurabilityError::RootUnavailable,
+            ))) => {
+                if budget
+                    .retries_unavailable(super::AdmissionRefusal::Unavailable)
+                    .await
+                {
+                    super::operator_event(&format!(
+                        "event=character_info_holder state=retry stage={stage} kind=holder_busy source={}:{}",
+                        file!(),
+                        line!()
+                    ));
+                    continue;
+                }
+                super::operator_event(&format!(
+                    "event=character_info_holder state=refused stage={stage} kind=holder_busy source={}:{}",
+                    file!(),
+                    line!()
+                ));
+            }
+            Err(CharacterInfoReadError::Authority(_)) => {
+                super::operator_event(&format!(
+                    "event=character_info_holder state=refused stage={stage} kind=authority source={}:{}",
+                    file!(),
+                    line!()
+                ));
+            }
+            _ => {}
+        }
+        return result;
+    }
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// PAR-P12a/b automatic title unlock and account badge grant for `session`'s Character from
     /// its native facts. Best effort:
@@ -181,7 +225,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let character = fence.character_id;
         let now = unix_now_ms();
         match operation {
-            CharacterInfoOperation::QueryPremium => super::premium_overview::query(self, admitted).await,
+            CharacterInfoOperation::QueryPremium => {
+                super::premium_overview::query(self, admitted).await
+            }
             CharacterInfoOperation::Unlock(title) => {
                 // Read native qualification and persist the title under one session fence.
                 // A client can name a title, never supply its proof or expiry.
@@ -251,49 +297,56 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         page: PageRequest,
         now: i64,
     ) -> CharacterInfoReply {
-        // The self view runs the automatic unlock first, so it never shows a stale catalogue.
-        if target == fence.character_id
-            && self
-                .root
-                .refresh_character_titles(
-                    self.character,
-                    self.holder,
-                    fence,
-                    now,
-                    self.appearance_context().map(|(_, content)| content),
-                    self.bundle_map().map(|map| &map.overlay.base().subareas),
-                )
-                .await
-                .is_err()
-        {
-            return CharacterInfoReply::Rejected;
-        }
+        let budget = super::AdmissionRetryBudget::for_command(self.root);
         let refuse = |error| match error {
             CharacterInfoReadError::AuthorizationDenied => {
                 CharacterInfoReply::Refused(CharacterInfoRefusal::AuthorizationDenied)
             }
             CharacterInfoReadError::Authority(_) => CharacterInfoReply::Rejected,
         };
-        let mut bytes = match self
-            .root
-            .read_character_info(self.character, fence.character_id, target, page, now)
+        // The self view runs the automatic unlock first, so it never shows a stale catalogue.
+        if target == fence.character_id
+            && let Err(error) = character_info_holder(&budget, "refresh_titles", async || {
+                self.root
+                    .refresh_character_titles(
+                        self.character,
+                        self.holder,
+                        fence,
+                        now,
+                        self.appearance_context().map(|(_, content)| content),
+                        self.bundle_map().map(|map| &map.overlay.base().subareas),
+                    )
+                    .await
+                    .map_err(CharacterInfoReadError::from)
+            })
             .await
+        {
+            return refuse(error);
+        }
+        let mut bytes = match character_info_holder(&budget, "summary", async || {
+            self.root
+                .read_character_info(self.character, fence.character_id, target, page, now)
+                .await
+        })
+        .await
         {
             Ok(bytes) => bytes,
             Err(error) => return refuse(error),
         };
-        let titles = match self
-            .root
-            .read_and_requalify_character_titles(
-                self.character,
-                self.holder,
-                fence,
-                target,
-                now,
-                self.appearance_context().map(|(_, content)| content),
-                self.bundle_map().map(|map| &map.overlay.base().subareas),
-            )
-            .await
+        let titles = match character_info_holder(&budget, "read_titles", async || {
+            self.root
+                .read_and_requalify_character_titles(
+                    self.character,
+                    self.holder,
+                    fence,
+                    target,
+                    now,
+                    self.appearance_context().map(|(_, content)| content),
+                    self.bundle_map().map(|map| &map.overlay.base().subareas),
+                )
+                .await
+        })
+        .await
         {
             Ok(titles) => titles,
             Err(error) => return refuse(error),
