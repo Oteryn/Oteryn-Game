@@ -1635,10 +1635,12 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
       "${test_command[@]}"
   ) | tee "$seam_output"
   if [[ "$m01_selected" == 1 ]] || grep -q '^SEAM_EVIDENCE M01_CAPTURE_READY$' "$seam_output"; then
+    if grep -q '^SEAM_EVIDENCE e2e_all scenario=M01\.client status=FAIL' "$seam_output"; then
+      return 1
+    fi
     local replay_test=e2e_m01::replays_live_m01_receipts
     local replay_log="$WORK/m01-client-replay.log"
     if [[ $(grep -c '^SEAM_EVIDENCE M01_CAPTURE_READY$' "$seam_output") == 1 ]] \
-      && ! grep -q '^SEAM_EVIDENCE e2e_all scenario=M01\.client status=FAIL' "$seam_output" \
       && cargo +1.100.0 test --locked -p oteryn-client-runtime --lib "$replay_test" \
       -- --ignored --exact >"$replay_log" 2>&1 \
       && [[ $(grep -c '^test result:' "$replay_log") == 1 ]] \
