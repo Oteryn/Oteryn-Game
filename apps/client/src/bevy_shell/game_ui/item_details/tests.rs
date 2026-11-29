@@ -150,6 +150,7 @@ fn inspect_player_outfit(with_palette: bool) -> TestResult {
     use oteryn_client_runtime::appearance::{Catalogue, Context};
     outbox.bevy_outfit_test_panel(oteryn_client_ui::appearance::Panel {
         catalogue: with_palette.then_some(Catalogue {
+            content_revision: None,
             context: Context {
                 content_generation: [1; 32],
                 cosmetics_digest: [2; 32],
