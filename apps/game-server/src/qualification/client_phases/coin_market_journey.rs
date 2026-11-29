@@ -9,7 +9,10 @@ const AMOUNT: u64 = 25;
 const PRICE: u64 = 100;
 const GOLD: i64 = 10_000;
 
-pub(super) async fn run(clients: &SeamClients<'_>) -> TestResult<&'static str> {
+pub(super) async fn run(
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+) -> TestResult<&'static str> {
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let recipient: String = sqlx::query_scalar(
         "SELECT name FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
@@ -20,15 +23,6 @@ pub(super) async fn run(clients: &SeamClients<'_>) -> TestResult<&'static str> {
 
     wait_character_released(clients, 1).await?;
     let initial_gold = seed_bank_gold(&mut database, clients).await?;
-    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
-    let world = load_world(
-        bytes,
-        &pin,
-        WorldId::decode(&clients.world)?,
-        ChannelId::decode(&clients.channel)?,
-    )?;
-
     let mut client = connect_world(clients, 0xd5).await?;
     walk_to_depot(&mut client, world).await?;
     let balance = market_call(

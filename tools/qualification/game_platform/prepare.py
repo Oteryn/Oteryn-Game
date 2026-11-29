@@ -37,9 +37,19 @@ def main():
     extra_accounts = sys.argv[10:]
     if len(extra_accounts) not in (0, 2):
         raise ValueError("reference_accounts_missing")
+    g25 = os.environ.get("NODE_BOOT_G25_COIN_SOURCE") == "1"
+    if g25 and len(extra_accounts) != 2:
+        raise ValueError("g25_packet_accounts_missing")
     for label, account in zip(("c", "d"), extra_accounts):
         accounts.append({"accountId": account, "email": f"gpe2e-{label}-{suffix}@example.invalid", "password": secrets.token_urlsafe(48)})
     steps = [{"name": name, "entity": "account", "args": args} for name, args in zip(["accountA", "accountB", "accountC", "accountD"], accounts)]
+    if g25:
+        # The second packet account sends G25's 25-coin gift quote.
+        steps.append({"name": "g25SenderCredit", "entity": "coin-credit", "args": {
+            "accountId": extra_accounts[1],
+            "operationId": "019a0000-0000-7000-8000-0000000c0025",
+            "amount": 25,
+        }})
     steps += [
         {"name": "world", "entity": "world", "args": {"worldId": world, "name": "Entry", "region": "local"}},
         {"name": "nativeClient", "entity": "oauth-native-client", "args": {"clientId": client}},
@@ -58,7 +68,7 @@ def main():
     custody_args = shlex.quote(json.dumps({"directory": str(custody), "purpose": "fresh_admission"}))
     launcher = work / "portal-exec"
     coin_flags = ""
-    if os.environ.get("NODE_BOOT_G25_COIN_SOURCE") == "1":
+    if g25:
         coin_flags = '  export PORTAL_COIN_TRANSFERS_ENABLED=true PORTAL_COIN_MARKET_ENABLED=true\n'
     launcher.write_text("#!/usr/bin/env bash\nset -euo pipefail\nset +x\n"
                         "export OTERYN_ACCOUNT_MFA=true APP_ENV=testing\n"

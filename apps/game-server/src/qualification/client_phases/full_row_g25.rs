@@ -4,11 +4,11 @@ use super::*;
 #[path = "coin_market_journey.rs"]
 mod coin_market_journey;
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+pub(super) async fn run_packet(clients: &SeamClients<'_>, world: &BundleWorld) {
     let started = std::time::Instant::now();
     let result = verdict::indexed_timeout(
         Duration::from_secs(120),
-        verdict::observe(coin_market_journey::run(clients)),
+        verdict::observe(coin_market_journey::run(clients, world)),
     )
     .await;
     let (status, detail) = match result {

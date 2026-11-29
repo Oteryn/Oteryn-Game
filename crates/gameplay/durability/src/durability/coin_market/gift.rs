@@ -10,7 +10,8 @@ impl CoinOwner {
    if rows.len()!=1{return Ok(json!({"result":if rows.is_empty(){"recipient_not_found"}else{"ambiguous_recipient"}}));}
    let row=&rows[0];let recipient:String=row.try_get("character_id")?;let account:String=row.try_get("account_id")?;let name:String=row.try_get("name")?;
    if account==id.account()?{return Ok(json!({"result":"same_account"}));}
-   let quote:String=sqlx::query_scalar("INSERT INTO game_coin_gift_quotes(account_id,actor,world_id,session_id,connection_generation,lease_generation,recipient,recipient_account,recipient_name,amount) VALUES($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::text::numeric,$6::text::numeric,$7::uuid,$8::uuid,$9,$10) RETURNING quote_id::text").bind(id.account()?).bind(id.actor()?).bind(&id.world).bind(uuid(f.game_session_id.as_bytes())?).bind(f.connection_generation.get().to_string()).bind(f.character_lease_generation.to_string()).bind(recipient).bind(account).bind(&name).bind(r.amount as i64).fetch_one(tx).await?;
+   // The runtime role cannot execute the Character authority's UUID default.
+   let quote:String=sqlx::query_scalar("INSERT INTO game_coin_gift_quotes(quote_id,account_id,actor,world_id,session_id,connection_generation,lease_generation,recipient,recipient_account,recipient_name,amount) VALUES(pg_catalog.uuidv7(),$1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::text::numeric,$6::text::numeric,$7::uuid,$8::uuid,$9,$10) RETURNING quote_id::text").bind(id.account()?).bind(id.actor()?).bind(&id.world).bind(uuid(f.game_session_id.as_bytes())?).bind(f.connection_generation.get().to_string()).bind(f.character_lease_generation.to_string()).bind(recipient).bind(account).bind(&name).bind(r.amount as i64).fetch_one(tx).await?;
    Ok(json!({"result":"ok","quote":quote,"recipient":name,"amount":r.amount.to_string(),"expires_in_seconds":60}))
   })).await
     }
