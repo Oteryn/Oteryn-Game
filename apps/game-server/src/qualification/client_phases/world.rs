@@ -3450,7 +3450,7 @@ async fn connect_world(
     connect_character(clients, tag, 1).await
 }
 
-fn fresh_grant_material(tag: u8) -> TestResult<([u8; 32], [u8; 16])> {
+pub(super) fn fresh_grant_material(tag: u8) -> TestResult<([u8; 32], [u8; 16])> {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(1);
     let sequence = NEXT_CONNECTION

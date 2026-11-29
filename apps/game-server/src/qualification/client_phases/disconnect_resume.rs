@@ -65,6 +65,13 @@ async fn recover_inner(
     }
     evidence("mechanic=disconnect_resume phase=durable_loss_observed");
     let generation = platform_generation(clients.descriptor, &clients.accounts[1]).await?;
+    // A journey can recover both a pending STEP and a later idle loss.
+    // Recovery grants are single-use, including their attempt references.
+    let tag = match disconnect {
+        Disconnect::Idle => 0x73,
+        Disconnect::PendingStep(_) => 0x72,
+    };
+    let (nonce, _) = client_world::fresh_grant_material(tag)?;
     let token = sign_recovery(
         clients.recovery,
         &clients.accounts[1],
@@ -72,7 +79,7 @@ async fn recover_inner(
         &clients.world,
         generation,
         now_seconds()?,
-        [0x72; 32],
+        nonce,
     );
     let mut resumed = oteryn_dev_client::resume_session(
         oteryn_dev_client::RecoveryTransport {
