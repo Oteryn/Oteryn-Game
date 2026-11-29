@@ -17,6 +17,20 @@ use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
 use std::io::Write as _;
 
+pub(super) fn arm_badger_fixture(row: &str) -> TestResult {
+    if std::env::var("OTERYN_W04_FORCE_BADGER").as_deref() != Ok(row) {
+        return Err(format!("forced Badger policy unavailable for {row}").into());
+    }
+    let valve = std::env::var_os("OTERYN_W04_BADGER_ARM")
+        .ok_or("missing row-scoped Badger policy control")?;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(valve)?;
+    evidence(&format!("FIXTURE row={row} raid=raid:badger policy=armed"));
+    Ok(())
+}
+
 pub(super) fn require_badger_fixture(row: &str) -> TestResult {
     let log = std::env::var_os("NODE_BOOT_CAST_EVIDENCE_LOG")
         .ok_or("missing node evidence log for Badger policy")?;
@@ -51,7 +65,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(90);
     let mut observation = RaidObservation::begin(&mut client, deadline).await?;
-    require_badger_fixture("W04.client")?;
     let (_, initial) = query(&mut client).await?;
     observation.drain(&mut client)?;
     if !initial.raid_key.is_empty()
@@ -61,6 +74,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err(format!("expected idle schedule before Badger wave: {:?}", initial).into());
     }
+    arm_badger_fixture("W04.client")?;
     let mut wave = None;
     verdict::Harness::global().bounded_wait(deadline, "observe-badger");
     let (wave, reply) = loop {
@@ -84,6 +98,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         }
         client.service_liveness(Duration::from_secs(1)).await?;
     };
+    require_badger_fixture("W04.client")?;
     let refused = client
         .session_mut()
         .gated_command(

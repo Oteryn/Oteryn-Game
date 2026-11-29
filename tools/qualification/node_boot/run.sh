@@ -953,7 +953,8 @@ launch_node() { # PID variable, config, log, optional node environment
   printf -v "$1" '%s' "$!"
 }
 start_node() {
-  launch_node NODE_PID "$BASE/node/node.toml" "$node_log" "OTERYN_W04_FORCE_BADGER=$w04_forced_row"
+  launch_node NODE_PID "$BASE/node/node.toml" "$node_log" \
+    "OTERYN_W04_FORCE_BADGER=$w04_forced_row" "OTERYN_W04_BADGER_ARM=$WORK/w04-badger-armed"
 }
 await_log() { # pattern seconds
   for _ in $(seq 1 "$2"); do grep -q "$1" "$node_log" && return 0; sleep 1; done
@@ -1724,7 +1725,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
     test_env+=("NODE_BOOT_CAST_EVIDENCE_LOG=$node_log" "NODE_BOOT_WORLD_BUNDLE=$BASE/world/world.otbundle" "NODE_BOOT_WORLD_PIN=$BASE/world/world.json" "NODE_BOOT_MAP_REVISION=$MAP_REVISION" "RUST_MIN_STACK=${RUST_MIN_STACK:-67108864}")
     if [[ -n "$w04_forced_row" ]]; then
-      test_env+=("OTERYN_W04_FORCE_BADGER=$w04_forced_row")
+      test_env+=("OTERYN_W04_FORCE_BADGER=$w04_forced_row" "OTERYN_W04_BADGER_ARM=$WORK/w04-badger-armed")
     fi
     local extra_accounts
     extra_accounts="$(IFS=,; echo "${EXTRA_WORLD_ACCOUNTS[*]}")"

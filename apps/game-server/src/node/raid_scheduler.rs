@@ -90,6 +90,19 @@ fn source_order(raid: &CatalogueRaid) -> (u8, u16) {
     }
 }
 
+#[cfg(feature = "qualification-unprivileged")]
+fn forced_badger_row() -> Option<String> {
+    std::env::var("OTERYN_W04_FORCE_BADGER")
+        .ok()
+        .filter(|row| matches!(row.as_str(), "W04.client" | "W04.full"))
+}
+
+#[cfg(feature = "qualification-unprivileged")]
+fn badger_armed() -> bool {
+    std::env::var_os("OTERYN_W04_BADGER_ARM")
+        .is_some_and(|path| std::path::Path::new(&path).is_file())
+}
+
 fn candidates(
     catalogue: &RaidCatalogue,
     scheduler: &RaidScheduler<'_, '_, '_>,
@@ -124,12 +137,8 @@ fn candidates(
                 calendar_window: None,
             };
             #[cfg(feature = "qualification-unprivileged")]
-            if raid.key == "raid:badger"
-                && matches!(
-                    std::env::var("OTERYN_W04_FORCE_BADGER").as_deref(),
-                    Ok("W04.client" | "W04.full")
-                )
-            {
+            if raid.key == "raid:badger" && forced_badger_row().is_some() {
+                candidate.eligible &= badger_armed();
                 candidate.definition.policy =
                     oteryn_gameplay_encounter_rules::raid::RaidPolicy::Random {
                         mean_interval_s: u32::try_from(CHECK_INTERVAL_MS / 1_000)
@@ -216,6 +225,8 @@ pub(super) async fn run(scheduler: RaidScheduler<'_, '_, '_>, stop: &Cancellatio
         }
     };
     let mut next_check = 0_i64;
+    #[cfg(feature = "qualification-unprivileged")]
+    let mut badger_override_started = false;
     loop {
         let now_ms = i64::try_from(oteryn_error_codes::unix_ms()).unwrap_or(i64::MAX);
         if let Some(sites) = robbery_sites {
@@ -223,6 +234,12 @@ pub(super) async fn run(scheduler: RaidScheduler<'_, '_, '_>, stop: &Cancellatio
         }
         if scheduler.reset_epoch != 0 {
             world_changes::observe(&scheduler, generation).await;
+        }
+        #[cfg(feature = "qualification-unprivileged")]
+        let armed_now = forced_badger_row().is_some() && badger_armed();
+        #[cfg(feature = "qualification-unprivileged")]
+        if armed_now && !badger_override_started {
+            next_check = 0;
         }
         if now_ms >= next_check {
             {
@@ -236,15 +253,6 @@ pub(super) async fn run(scheduler: RaidScheduler<'_, '_, '_>, stop: &Cancellatio
             match candidates(&catalogue, &scheduler, now_ms, bundle_digest) {
                 Err(error) => eprintln!("event=raid_catalogue state=refused error={error}"),
                 Ok(candidates) => {
-                    #[cfg(feature = "qualification-unprivileged")]
-                    if let Ok(row @ ("W04.client" | "W04.full")) =
-                        std::env::var("OTERYN_W04_FORCE_BADGER").as_deref()
-                        && candidates
-                            .iter()
-                            .any(|candidate| candidate.key.as_str() == "raid:badger")
-                    {
-                        eprintln!("FIXTURE row={row} raid=raid:badger policy=certain-at-due-check");
-                    }
                     let request = RaidSchedulerCheck {
                         world: scheduler.world,
                         channel: scheduler.channel,
@@ -260,6 +268,16 @@ pub(super) async fn run(scheduler: RaidScheduler<'_, '_, '_>, stop: &Cancellatio
                         .await
                     {
                         Ok(outcome) => {
+                            #[cfg(feature = "qualification-unprivileged")]
+                            if armed_now
+                                && !badger_override_started
+                                && let Some(row) = forced_badger_row()
+                            {
+                                eprintln!(
+                                    "FIXTURE row={row} raid=raid:badger policy=certain-at-due-check"
+                                );
+                                badger_override_started = true;
+                            }
                             next_check = now_ms.saturating_add(if outcome.retry_activity {
                                 1_000
                             } else {
