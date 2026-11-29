@@ -420,3 +420,97 @@ fn reward_store_send_refusal_keeps_the_wall_open() -> TestResult {
     assert!(!owner.play.as_ref().ok_or("play")?.link.store_panel().open);
     Ok(())
 }
+
+#[test]
+#[ignore = "requires fresh G16 live captures"]
+fn e2e_g16_replays_live_shrine_claim() -> TestResult {
+    use oteryn_client_runtime::daily_reward::{
+        DailyRewardCommand, DailyRewardResponse, decode_reply,
+    };
+    use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
+    use oteryn_session::{CommandStatus, GatedCommandResult};
+
+    let Some(dir) = std::env::var_os("G16_CAPTURE_DIR") else {
+        return Err("G16 requires a live capture directory".into());
+    };
+    let dir = std::path::PathBuf::from(dir);
+    let read = |name: &str| -> Result<GatedCommandResult, Box<dyn std::error::Error>> {
+        let bytes = std::fs::read(dir.join(name))?;
+        if bytes.len() <= 20 || u32::from_le_bytes(bytes[16..20].try_into()?) != 1 {
+            return Err(format!("missing accepted payload in {name}").into());
+        }
+        Ok(GatedCommandResult {
+            command_id: u64::from_le_bytes(bytes[..8].try_into()?),
+            server_sequence: u64::from_le_bytes(bytes[8..16].try_into()?),
+            status: CommandStatus::Accepted,
+            payload: bytes[20..].to_vec(),
+        })
+    };
+    let wall = read("wall.bin")?;
+    let details = read("details.bin")?;
+    let claim = read("claim.bin")?;
+    assert!(
+        wall.command_id > 0
+            && wall.command_id < details.command_id
+            && details.command_id < claim.command_id
+    );
+    assert!(
+        wall.server_sequence > 0
+            && wall.server_sequence < details.server_sequence
+            && details.server_sequence < claim.server_sequence
+    );
+
+    let (mut app, mut commands, outbox) = fixture()?;
+    outbox.daily_reward_initialize(true);
+    app.world_mut().non_send_mut::<HostOwner>().route_input(
+        &[NormalizedInputEvent::Key {
+            code: KeyCode::new(7)?,
+            state: ButtonState::Pressed,
+            modifiers: Modifiers::one(Modifier::Control),
+            repeat: false,
+        }],
+        false,
+    );
+    assert!(matches!(
+        commands.try_recv()?,
+        PlayCommand::DailyReward(DailyRewardCommand::Query)
+    ));
+    outbox.daily_reward_result(&DailyRewardResponse {
+        status: wall.status,
+        reply: Some(decode_reply(DailyRewardCommand::Query, &wall.payload)?),
+    });
+    app.update();
+    assert!(matches!(commands.try_recv()?, PlayCommand::Feature(command)
+        if command.capability == 182 && command.kind == 738 && command.payload.is_empty()));
+    outbox.daily_reward_details_result(&details);
+    app.update();
+    let before = texts(&mut app);
+    assert!(before.contains("2 Cosmetic Tokens") && before.contains("4 Cosmetic Tokens"));
+    assert!(before.contains("Streak: 0"));
+    click(&mut app, Kind::Collect)?;
+    assert!(matches!(
+        commands.try_recv()?,
+        PlayCommand::DailyReward(DailyRewardCommand::Claim)
+    ));
+    outbox.daily_reward_result(&DailyRewardResponse {
+        status: claim.status,
+        reply: Some(decode_reply(DailyRewardCommand::Claim, &claim.payload)?),
+    });
+    app.update();
+    assert!(texts(&mut app).contains("Daily reward claimed"));
+    let panel = app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .daily_reward_panel();
+    assert!(
+        panel
+            .wall
+            .is_some_and(|wall| wall.claimed && !wall.claim_enabled)
+    );
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}

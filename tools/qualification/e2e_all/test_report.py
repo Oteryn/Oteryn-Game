@@ -47,10 +47,24 @@ class ReportTests(unittest.TestCase):
             summary([], results("SEAM_EVIDENCE e2e_all scenario=G99.full status=PASS seconds=1"),
                     additional_rows=extra, client_rows=clients)
 
+    def test_full_and_client_can_share_a_mechanic_id_and_need_separate_verdicts(self):
+        full, clients = supplemental_rows(
+            '{"full": [["G16", "Shrine"]], "client": [["G16", "Replay"]]}'
+        )
+        found = results("SEAM_EVIDENCE e2e_all scenario=G16.full status=PASS seconds=1")
+        output, complete = summary([], found, additional_rows=full, client_rows=clients)
+        self.assertIn("G16 Shrine | PASS", output)
+        self.assertIn("slice G16.client | FAIL", output)
+        self.assertFalse(complete)
+        found.update(results("SEAM_EVIDENCE e2e_all scenario=G16.client status=PASS seconds=1"))
+        output, complete = summary([], found, additional_rows=full, client_rows=clients)
+        self.assertIn("slice G16.client | PASS", output)
+        self.assertTrue(complete)
+
     def test_supplemental_registry_rejects_invalid_and_duplicate_ids(self):
         for text in [
             '{"full": [["G01", "House"], ["G01", "Duplicate"]], "client": []}',
-            '{"full": [["G01", "House"]], "client": [["G01", "Duplicate"]]}',
+            '{"full": [], "client": [["G01", "House"], ["G01", "Duplicate"]]}',
             '{"full": [["G001", "House"]], "client": []}',
             '{"full": [["G01", ""]], "client": []}',
             '{"full": [], "client": [], "extra": []}',

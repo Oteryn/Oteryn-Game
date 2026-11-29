@@ -77,10 +77,17 @@ async fn accepted(
 
 const CAPABILITY: u32 = daily::CAPABILITY_DAILY_REWARD_V2;
 
-async fn wall(client: &mut DevClientSession) -> TestResult<daily::DailyRewardWall> {
+fn decode_wall(payload: &[u8]) -> TestResult<daily::DailyRewardWall> {
     use oteryn_dev_client::client_runtime::daily_reward::{
         DailyRewardCommand, DailyRewardReply, decode_reply,
     };
+    match decode_reply(DailyRewardCommand::Query, payload)? {
+        DailyRewardReply::Wall(value) => Ok(value),
+        observed => Err(format!("step=wall observed={observed:?}").into()),
+    }
+}
+
+async fn wall(client: &mut DevClientSession) -> TestResult<daily::DailyRewardWall> {
     let payload = accepted(
         client,
         CAPABILITY,
@@ -88,10 +95,29 @@ async fn wall(client: &mut DevClientSession) -> TestResult<daily::DailyRewardWal
         &[],
     )
     .await?;
-    match decode_reply(DailyRewardCommand::Query, &payload)? {
-        DailyRewardReply::Wall(value) => Ok(value),
-        observed => Err(format!("step=wall observed={observed:?}").into()),
+    decode_wall(&payload)
+}
+
+async fn replay_reply(client: &mut DevClientSession, kind: u32, name: &str) -> TestResult<Vec<u8>> {
+    use std::io::Write;
+    gate(client, CAPABILITY)?;
+    let reply = client
+        .session_mut()
+        .gated_command(CAPABILITY, kind, &[])
+        .await?;
+    if reply.status != CommandStatus::Accepted || reply.payload.is_empty() {
+        return Err(format!("step={name} command={kind} reply={reply:?}").into());
     }
+    if let Some(dir) = std::env::var_os("G16_CAPTURE_DIR") {
+        let path = std::path::PathBuf::from(dir).join(name);
+        let mut file = std::fs::File::create_new(path)?;
+        file.write_all(&reply.command_id.to_le_bytes())?;
+        file.write_all(&reply.server_sequence.to_le_bytes())?;
+        file.write_all(&(reply.status as u32).to_le_bytes())?;
+        file.write_all(&reply.payload)?;
+        file.sync_all()?;
+    }
+    Ok(reply.payload)
 }
 
 type RewardLine = (String, i32, Option<i16>, bool);
@@ -323,7 +349,13 @@ async fn body(
     if opened.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed {
         return Err(format!("step=shrine observed={opened:?}").into());
     }
-    let ready = wall(client).await?;
+    let ready = decode_wall(
+        &replay_reply(client, daily::COMMAND_TYPE_DAILY_REWARD_QUERY, "wall.bin").await?,
+    )?;
+    let ready_table = replay_reply(client, details::COMMAND_TYPE, "details.bin").await?;
+    if details::Details::decode(&ready_table)? != table {
+        return Err("step=shrine observed=catalogue-changed-before-claim".into());
+    }
     if !ready.claim_enabled || ready.claimed || ready.lane_day != DAY {
         return Err(format!("step=shrine observed=wall:{ready:?}").into());
     }
@@ -333,13 +365,7 @@ async fn body(
     {
         return Err("step=claim observed=preexisting-epoch-receipt".into());
     }
-    let reply = accepted(
-        client,
-        CAPABILITY,
-        daily::COMMAND_TYPE_DAILY_REWARD_CLAIM,
-        &[],
-    )
-    .await?;
+    let reply = replay_reply(client, daily::COMMAND_TYPE_DAILY_REWARD_CLAIM, "claim.bin").await?;
     let result = claim_result(&reply)?;
     if result.disposition != 1 {
         return Err(format!("step=claim observed={result:?} needed=new-disposition").into());

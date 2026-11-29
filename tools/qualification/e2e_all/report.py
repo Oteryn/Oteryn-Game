@@ -173,8 +173,8 @@ def supplemental_rows(text):
     registry = json.loads(text)
     if not isinstance(registry, dict) or registry.keys() != {"full", "client"}:
         raise ValueError("invalid supplemental row registry")
-    seen = set()
     for rows in registry.values():
+        seen = set()
         if not isinstance(rows, list):
             raise ValueError("invalid supplemental row list")
         for row in rows:
@@ -192,7 +192,7 @@ def summary(rows, found, node_status=0, client_status=0, map_evidence=None,
     rows = [*rows, *additional_rows]
     known = {key for key, _ in rows}
     clients = {f"{key}.client" for key, _ in client_rows}
-    if len(known) != len(rows) or any(key.split(".")[0] in known for key in clients):
+    if len(known) != len(rows) or len(clients) != len(client_rows):
         raise ValueError("duplicate mechanic in the row registries")
     if any(scenario.split(".")[0] not in known and scenario not in clients for scenario in found):
         raise ValueError("result is not a mechanic in the matrix")
@@ -204,6 +204,10 @@ def summary(rows, found, node_status=0, client_status=0, map_evidence=None,
         )
         complete &= status == "PASS"
         output.append(f"{row_id} {name} | {status} | {seconds:.3f} | {evidence or ''}")
+    missing_replays = {f"{row}.client" for row in known} & clients - found.keys()
+    for scenario in sorted(missing_replays):
+        output.append(f"slice {scenario} | FAIL | 0.000 | registered client replay missing")
+        complete = False
     for scenario, (status, seconds, evidence) in sorted(found.items()):
         if not scenario.endswith(".full"):
             output.append(f"slice {scenario} | {status} | {seconds:.3f} | {evidence or 'bounded assertion only'}")
