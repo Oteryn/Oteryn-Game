@@ -16,8 +16,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Option<CurrentCharacterItemFence>,
         Option<last_position::AdmissionPosition>,
     ) {
+        // Start the authenticated account's pull before Wheel can restore saved pools.
+        let premium_entry = super::super::store::uuid_bytes(&request.binding().account_id)
+            .filter(|account| self.session_account(game_session_id) != Some(*account))
+            .map(|account| self.register_premium_entry(account, game_session_id));
         let phase = EntryPhase::default();
-        enter_with_retry(budget, &phase, async || {
+        let result = enter_with_retry(budget, &phase, async || {
             self.initialize_first_entry_traced(
                 request,
                 game_session_id,
@@ -28,7 +32,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await
         })
-        .await
+        .await;
+        if let Some(entry) = premium_entry {
+            entry.retain();
+        }
+        result
     }
 
     #[cfg(test)]
@@ -250,17 +258,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return (FirstEntryOutcome::RefusedUnavailable, None, None);
             }
         }
+        let account = super::super::store::uuid_bytes(&request.binding().account_id);
+        phase.set("wheel_vitals");
+        let Ok(Ok(wheel_bonus)) = tokio::time::timeout_at(
+            budget.deadline,
+            self.read_admission_wheel_vital_bonuses(
+                character_id,
+                account,
+                build.vocation(),
+                facts.level,
+                true,
+            ),
+        )
+        .await
+        else {
+            return (FirstEntryOutcome::RefusedUnavailable, None, None);
+        };
         // EQUIP-0 §4 / SPELL-LOCK-2: acquire the lane before final authority revalidation.
         phase.set("spell_lane");
         let Some(permit) = self.spell_lane_permit().await else {
             return (FirstEntryOutcome::RefusedUnavailable, None, None);
         };
-        // Character facts, monk and stance loads are data reads, never current session authority.
-        // Reject a changed root and resolve session, guard and assignment again after them.
-        let account = super::super::store::uuid_bytes(&request.binding().account_id);
-        let wheel_bonus = self
-            .admission_wheel_vital_bonuses(character_id, account, build.vocation(), facts.level)
-            .await;
+        // Character facts, monk, stance and Wheel loads are data reads. Revalidate the
+        // Character revision, session, guard and assignment before restoring the pools.
         phase.set("revalidate_character");
         let Ok(latest_character) = self
             .root

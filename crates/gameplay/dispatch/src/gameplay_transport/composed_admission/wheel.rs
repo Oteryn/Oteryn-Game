@@ -96,41 +96,84 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         vocation: &str,
         level: u32,
     ) -> Option<(u32, u32)> {
-        let ruleset = self.wheel_ruleset.as_ref()?;
-        let account = account?;
-        if level <= WHEEL_LEVEL_OFFSET || !self.premium_gate(account).await.premium_current() {
-            return None;
+        self.read_admission_wheel_vital_bonuses(character, account, vocation, level, false)
+            .await
+            .unwrap_or_default()
+    }
+
+    pub(super) async fn read_admission_wheel_vital_bonuses(
+        &self,
+        character: CharacterId,
+        account: Option<[u8; 16]>,
+        vocation: &str,
+        level: u32,
+        first_entry: bool,
+    ) -> Result<Option<(u32, u32)>, AdmissionRefusal> {
+        use AdmissionRefusal::Unavailable;
+        let (Some(ruleset), Some(account)) = (&self.wheel_ruleset, account) else {
+            return Ok(None);
+        };
+        let wait_for_premium = first_entry && self.premium.pulls_enabled();
+        if level <= WHEEL_LEVEL_OFFSET
+            || (!wait_for_premium && !self.premium_gate(account).await.premium_current())
+        {
+            return Ok(None);
         }
         let promoted = self
             .root
             .read_character_promotion(self.character, character)
             .await
-            .ok()?;
+            .map_err(|_| Unavailable)?;
         if !promoted {
-            return None;
+            return Ok(None);
         }
         let allocation = self
             .root
             .read_character_wheel(self.character, character, std::sync::Arc::clone(ruleset))
             .await
-            .ok()?;
+            .map_err(|_| Unavailable)?;
         if !allocation.current {
-            return None;
+            return Ok(None);
         }
-        let atelier = self
+        let atelier = match self
             .root
             .read_character_atelier(self.character, character)
             .await
-            .ok()
-            .flatten();
+        {
+            Ok(atelier) => atelier,
+            // Other restores keep their existing best-effort projection.
+            Err(_) if !first_entry => None,
+            Err(_) => return Err(Unavailable),
+        };
         let bonuses = super::super::spell_access_facts::project_wheel_effects(
             &allocation,
             atelier.as_ref(),
             vocation,
             level,
             promoted,
-        )?;
-        Some((bonuses.max_health, bonuses.max_mana))
+        )
+        .ok_or(Unavailable)?;
+        if wait_for_premium
+            && (bonuses.max_health != 0 || bonuses.max_mana != 0)
+            && !self.await_wheel_premium(account).await
+        {
+            return Ok(None);
+        }
+        Ok(Some((bonuses.max_health, bonuses.max_mana)))
+    }
+
+    async fn await_wheel_premium(&self, account: [u8; 16]) -> bool {
+        let Some(coordinator) = self.premium_coordinator else {
+            return false;
+        };
+        // First entry bounds this wait with its deadline. Observe the existing puller
+        // without holding the spell lane or treating a pending snapshot as Free.
+        loop {
+            if let Some(current) = coordinator.restoration_premium_current(account).await {
+                return current;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
     }
 
     fn state_wheel_bonuses(

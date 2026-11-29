@@ -7,7 +7,7 @@
 //! without newer evidence (Platform PREM-P §8.2, §8.5), so the lead leaves room for retries
 //! before it. A failed pull is retried with capped exponential backoff and jitter; a 429 or 503
 //! `Retry-After` is honoured within the cap. The one task per account is the only puller, so
-//! at most one request is in flight per account. Admission never waits on a pull: until one
+//! at most one request is in flight per account. Registration is nonblocking. Until a pull
 //! succeeds the account reads as not current. [`PremiumRefresher::release`] cancels the
 //! schedule and drops the in-memory view.
 
@@ -114,6 +114,10 @@ impl PremiumRefresher {
 
     pub fn consumer(&self) -> &PremiumConsumer {
         &self.inner.consumer
+    }
+
+    pub fn pulls_enabled(&self) -> bool {
+        self.inner.client.is_some()
     }
 
     /// Fresh admission or reconnect of `account_id`: pull before any Premium read. Returns at

@@ -392,6 +392,31 @@ impl PremiumConsumer {
         self.class(account_id, now) == PremiumClass::CurrentAuthority
     }
 
+    /// The value of the current gate once a fresh local pull can decide it. A durable
+    /// fence loaded after restart still needs a pull, including for a Free decision.
+    pub fn resolved_premium_current(&self, account_id: [u8; 16], now: TrustedNow) -> Option<bool> {
+        let accounts = self.lock();
+        let view = accounts.get(&account_id)?;
+        if view.conflicting {
+            return Some(false);
+        }
+        let fence = view.fence.as_ref()?;
+        let latest = &fence.latest;
+        if fence.conflicting {
+            return Some(false);
+        }
+        if !view.proven
+            || view.unavailable
+            || view.quarantined
+            || view.profile_b_hint_revision > latest.lifecycle_revision
+            || now.upper_us < latest.authority_issued_at_us
+            || now.upper_us >= latest.authority_valid_until_us.min(latest.refresh_after_us)
+        {
+            return None;
+        }
+        Some(classify(Some(view), Some(now)) == PremiumClass::CurrentAuthority)
+    }
+
     /// The same read as [`Self::premium_current`], with what a time-bounded projection needs.
     /// `None` for every class but `CurrentAuthority`; classified and read under one lock.
     pub fn current_premium(

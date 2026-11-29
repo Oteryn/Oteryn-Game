@@ -401,8 +401,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if std::env::var_os("OTERYN_SEAM_SPELL_MANIFEST").is_some() {
             eprintln!("SEAM_EVIDENCE spell_first_entry outcome={first_entry:?}");
         }
-        // PREM-1b: pull Premium before any Premium read; admission does not wait on it.
-        self.admit_premium(*record.account_id.as_bytes(), attempt.game_session_id);
         if let Some(entry) = premium_entry {
             entry.retain();
         }
