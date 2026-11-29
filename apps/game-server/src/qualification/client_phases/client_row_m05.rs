@@ -638,6 +638,13 @@ async fn journey(clients: &SeamClients<'_>, full: bool) -> TestResult {
         if durable_items(&mut database, &character).await? != original_items {
             return Err(format!("M05 {family} changed durable inventory custody").into());
         }
+        client = connect_world(clients, 0xc6).await?;
+        capacity = assert_admission_capacity(&mut client, total, carried).await?;
+        if visible_inventory(&client)? != original_visible
+            || durable_items(&mut database, &character).await? != original_items
+        {
+            return Err(format!("M05 {family} fresh admission changed inventory custody").into());
+        }
         let position: (i32, i32, i16) = sqlx::query_as(
             "SELECT tile_x, tile_y, tile_floor FROM game_character_last_positions
              WHERE character_id = $1::uuid AND world_id = $2::uuid",
@@ -652,13 +659,6 @@ async fn journey(clients: &SeamClients<'_>, full: bool) -> TestResult {
             return Err(
                 format!("M05 {family} durable position {position:?} differs from {at:?}").into(),
             );
-        }
-        client = connect_world(clients, 0xc6).await?;
-        capacity = assert_admission_capacity(&mut client, total, carried).await?;
-        if visible_inventory(&client)? != original_visible
-            || durable_items(&mut database, &character).await? != original_items
-        {
-            return Err(format!("M05 {family} fresh admission changed inventory custody").into());
         }
         let map = client
             .session_mut()

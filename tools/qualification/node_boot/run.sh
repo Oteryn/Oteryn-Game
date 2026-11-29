@@ -1242,6 +1242,7 @@ m05_client_replay() {
     [[ "$(grep -c '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$log")" == 1 ]] &&
     [[ "$(grep -c '^M05_NATIVE_REPLAY status=PASS transitions=4$' "$log")" == 1 ]] ||
     { fail "M05.client exact native replay did not pass"; return 1; }
+  cat -- "$log" || return 1
   printf 'SEAM_EVIDENCE e2e_all scenario=M05.client status=PASS seconds=%d.000 capture=%s replay_log=%s\n' \
     "$((SECONDS - replay_started))" "$captures/m05.wire" "$log"
 }

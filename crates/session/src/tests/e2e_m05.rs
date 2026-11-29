@@ -1,4 +1,4 @@
-//! M05 replay: `domain_dispatch.rs::Session::apply_state_delta` installs door overlay deltas,
+//! Unit coverage: `domain_dispatch.rs::Session::apply_state_delta` installs door overlay deltas,
 //! and `session_access.rs::Session::world_object_overlay` exposes the resulting client state.
 
 use super::*;
@@ -7,38 +7,25 @@ use oteryn_protocol_oteryn::world_object::{
 };
 
 #[test]
-fn real_m05_door_payloads_replay_through_session_store() -> Result<(), BoxError> {
+fn door_overlay_deltas_update_the_session_store() -> Result<(), BoxError> {
     block_on(async {
-        let (payloads, expected) = if let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-            let path = std::path::Path::new(&path);
-            (
-                ["basic-open", "basic-closed", "key-open", "key-closed"]
-                    .map(|name| std::fs::read(path.join(format!("m05-{name}.bin"))))
-                    .into_iter()
-                    .collect::<Result<Vec<_>, _>>()?,
-                std::fs::read_to_string(path.join("m05-expected.txt"))?,
-            )
-        } else {
-            let entry = |placement: &[u8], state: &[u8], revision| WorldObjectOverlayEntry {
-                content_generation: CONTENT_GENERATION,
-                placement: placement.to_vec(),
-                state: state.to_vec(),
-                revision,
-            };
-            (
-                [
-                    entry(b"m05:basic", b"open", 1),
-                    entry(b"m05:basic", b"closed", 2),
-                    entry(b"m05:key", b"open", 3),
-                    entry(b"m05:key", b"closed", 4),
-                ]
-                .iter()
-                .map(encode_world_object_overlay_delta)
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(|error| format!("M05 fixture: {error:?}"))?,
-                "open\nclosed\nopen\nclosed\n".into(),
-            )
+        let entry = |placement: &[u8], state: &[u8], revision| WorldObjectOverlayEntry {
+            content_generation: CONTENT_GENERATION,
+            placement: placement.to_vec(),
+            state: state.to_vec(),
+            revision,
         };
+        let payloads = [
+            entry(b"m05:basic", b"open", 1),
+            entry(b"m05:basic", b"closed", 2),
+            entry(b"m05:key", b"open", 3),
+            entry(b"m05:key", b"closed", 4),
+        ]
+        .iter()
+        .map(encode_world_object_overlay_delta)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| format!("M05 fixture: {error:?}"))?;
+
         let entries = payloads
             .iter()
             .map(|payload| world_object::decode_world_object_overlay_delta(payload))
@@ -123,7 +110,7 @@ fn real_m05_door_payloads_replay_through_session_store() -> Result<(), BoxError>
             states.push_str(&format!("{}\n", String::from_utf8_lossy(&visible.state)));
             base = entry.revision;
         }
-        assert_eq!(states, expected);
+        assert_eq!(states, "open\nclosed\nopen\nclosed\n");
         assert_eq!(session.world_object_overlay().len(), 2);
 
         let before = session.world_object_overlay().to_vec();
