@@ -124,6 +124,9 @@ impl ActivityHandoffOwner {
                 initiator.source.runtime_scope.world_id(),&current.content_revision,Some(origin_pin)).await? else {return Ok(None)};
             if definition!=expected || source_kind(&definition)!=Some(kind) {return Ok(None)}
             let scope=participants[0].source.runtime_scope;
+            let boosted_epoch=cooldown::current_boosted_epoch(
+                &mut tx,scope.world_id(),&definition.boss_creature_key,
+            ).await?;
             let generation=participants[0].source.scope_ownership_generation;
             let mut facts=Vec::with_capacity(participants.len());
             let mut ordinals=Vec::with_capacity(participants.len());
@@ -141,8 +144,8 @@ impl ActivityHandoffOwner {
                 let level:Option<i64>=sqlx::query_scalar("SELECT level FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid AND content_revision=$2 FOR SHARE")
                     .bind(p.source.character_id.as_bytes().as_slice()).bind(&definition.content_revision).fetch_optional(&mut *tx).await?;
                 let Some(level)=level else {return Ok(None)};
-                let cooldown:Option<i64>=sqlx::query_scalar("SELECT available_at FROM game_character_boss_cooldowns WHERE character_id=encode($1,'hex')::uuid AND boss_key=$2 FOR SHARE")
-                    .bind(p.source.character_id.as_bytes().as_slice()).bind(&definition.boss_key).fetch_optional(&mut *tx).await?;
+                let cooldown:Option<i64>=sqlx::query_scalar("SELECT CASE WHEN reset_epoch < $3::text::numeric THEN 0 ELSE available_at END FROM game_character_boss_cooldowns WHERE character_id=encode($1,'hex')::uuid AND boss_key=$2 FOR SHARE")
+                    .bind(p.source.character_id.as_bytes().as_slice()).bind(&definition.boss_key).bind(boosted_epoch.as_deref()).fetch_optional(&mut *tx).await?;
                 facts.push(ParticipantFact {character:*p.source.character_id.as_bytes(),
                     position:(p.source_position.cell.x,p.source_position.cell.y,p.source_position.cell.floor),
                     level:u32::try_from(level).map_err(|_|DurabilityError::InvalidStoredState)?,

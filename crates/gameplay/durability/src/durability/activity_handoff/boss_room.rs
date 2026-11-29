@@ -10,6 +10,7 @@ use oteryn_gameplay_encounter_rules::boss_room::{
     AdmissionRefusal, BossRoomPolicy, ParticipantFact, plan_fresh_room,
 };
 
+mod cooldown;
 mod quest_entry;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,6 +65,7 @@ pub(super) struct BossAdmissionPlan {
     definition: BossRoomDefinition,
     now: i64,
     reset_epoch: u64,
+    boosted: bool,
     difficulty: Option<i16>,
 }
 
@@ -486,6 +488,20 @@ pub(super) async fn prepare_in_transaction<
     {
         return Ok(Err(ActivityRefusal::ContentChanged));
     }
+    let world = r.destination_scope.world_id();
+    let reset: Option<String> = sqlx::query_scalar(
+        "SELECT reset_epoch::text FROM game_world_reset_read_locked(encode($1,'hex')::uuid)",
+    )
+    .bind(world.as_bytes().as_slice())
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(reset) = reset else {
+        return Ok(Err(ActivityRefusal::AuthorityRejected));
+    };
+    // Read the selection after locking the pointer so a concurrent first draw
+    // that held the exclusive lock is visible to this transaction.
+    let boosted_epoch = cooldown::current_boosted_epoch(tx, world, &definition.boss_creature_key)
+        .await?;
     let mut facts = Vec::with_capacity(r.participants.len());
     for p in &r.participants {
         if !super::quest_encounter::permits_entry(
@@ -527,8 +543,8 @@ pub(super) async fn prepare_in_transaction<
         {
             return Ok(Err(refusal));
         }
-        let cooldown:Option<i64>=sqlx::query_scalar("SELECT available_at FROM game_character_boss_cooldowns WHERE character_id=encode($1,'hex')::uuid AND boss_key=$2 FOR UPDATE")
-            .bind(p.source.character_id.as_bytes().as_slice()).bind(&r.activity_key).fetch_optional(&mut **tx).await?;
+        let cooldown:Option<i64>=sqlx::query_scalar("SELECT CASE WHEN reset_epoch < $3::text::numeric THEN 0 ELSE available_at END FROM game_character_boss_cooldowns WHERE character_id=encode($1,'hex')::uuid AND boss_key=$2 FOR UPDATE")
+            .bind(p.source.character_id.as_bytes().as_slice()).bind(&r.activity_key).bind(boosted_epoch.as_deref()).fetch_optional(&mut **tx).await?;
         facts.push(ParticipantFact {
             character: *p.source.character_id.as_bytes(),
             position: (
@@ -567,19 +583,11 @@ pub(super) async fn prepare_in_transaction<
             return Ok(Err(ActivityRefusal::AuthorityRejected));
         }
     }
-    let reset: Option<String> = sqlx::query_scalar(
-        "SELECT reset_epoch::text FROM game_world_reset_read_locked(encode($1,'hex')::uuid)",
-    )
-    .bind(r.destination_scope.world_id().as_bytes().as_slice())
-    .fetch_optional(&mut **tx)
-    .await?;
-    let Some(reset) = reset else {
-        return Ok(Err(ActivityRefusal::AuthorityRejected));
-    };
     Ok(Ok(BossAdmissionPlan {
         definition,
         now,
         reset_epoch: parse_u64(reset)?,
+        boosted: boosted_epoch.is_some(),
         difficulty,
     }))
 }
@@ -603,7 +611,7 @@ pub(super) async fn commit_in_transaction(
             now: plan.now,
             reset_epoch: plan.reset_epoch,
             cooldown_s: plan.definition.policy.cooldown_ms / 1000,
-            boosted: false,
+            boosted: plan.boosted,
         },
     )
     .await
