@@ -9,6 +9,8 @@ cd -- "$ROOT" || exit 1
 RUN="$(mktemp -d "$ROOT/.e2e-all.XXXXXX")" || exit 1
 mkdir "$RUN/captures" || exit 1
 export E2E_ALL_CAPTURE_DIR="$RUN/captures"
+P07_CAPTURE_INVOCATION=$(openssl rand -hex 32) || exit 1
+export P07_CAPTURE_INVOCATION
 readonly CARGO="${CARGO:-cargo}"
 node_status=0
 client_status=0
@@ -25,10 +27,15 @@ NODE_BOOT_WORLD=1 NODE_BOOT_SPELLS=0 \
 # The P07 replay is capture-only and is excluded from the ordinary unit-test batch.
 # A selected P07 lane must produce the capture marker and exactly one replay verdict.
 p07_batch=${OTERYN_E2E_ROW_BATCH:-0:15}
-if [[ "$p07_batch" == all ]] ||
+p07_groups=${NODE_BOOT_E2E_ONLY-}
+p07_groups=${p07_groups//[[:space:]]/}
+p07_marker='^SEAM_EVIDENCE e2e_all scenario=P07[.]client '
+if grep -q "$p07_marker" "$RUN/node.log" ||
+   [[ "$p07_batch" == all ]] ||
    { [[ "$p07_batch" =~ ^([0-9]{1,6}):([0-9]{1,6})$ ]] &&
      (( 162 >= 10#${BASH_REMATCH[1]} && 162 - 10#${BASH_REMATCH[1]} < 10#${BASH_REMATCH[2]} )); }; then
-    if [[ ${NODE_BOOT_E2E_ONLY:-rows} =~ (^|,)(rows|all)($|,) ]]; then
+    if [[ ${p07_groups:-rows} =~ (^|,)(rows|all)($|,) ]] ||
+       grep -q "$p07_marker" "$RUN/node.log"; then
         p07_replay=0
         "$CARGO" test --offline --locked -p oteryn-client-ui --lib \
             wheel_allocation::e2e_p07::e2e_p07_replays_atelier_state_and_stale_reveal \

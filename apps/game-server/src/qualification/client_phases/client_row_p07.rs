@@ -95,6 +95,24 @@ async fn eligible_client(clients: &SeamClients<'_>) -> TestResult<DevClientSessi
     Ok(client)
 }
 
+fn funded_reveal(balances: &atelier::resources::ResourceBalances) -> bool {
+    balances.lesser_gems != 0 && balances.carried_gold.saturating_add(balances.bank_gold) >= 125_000
+}
+
+#[test]
+fn stale_reveal_rejects_unfunded_or_missing_gem() {
+    let mut balances = atelier::resources::ResourceBalances {
+        carried_gold: 124_999,
+        lesser_gems: 1,
+        ..Default::default()
+    };
+    assert!(!funded_reveal(&balances));
+    balances.bank_gold = 1;
+    assert!(funded_reveal(&balances));
+    balances.lesser_gems = 0;
+    assert!(!funded_reveal(&balances));
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let root = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("P07 capture directory absent")?;
     let root = Path::new(&root);
@@ -104,6 +122,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         })
     }) {
         return Err("P07 capture directory already contains P07 evidence".into());
+    }
+    let invocation = std::env::var("P07_CAPTURE_INVOCATION")?;
+    if invocation.len() != 64 || !invocation.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err("P07 capture invocation is invalid".into());
     }
     let mut client = eligible_client(clients).await?;
     if !client
@@ -128,6 +150,32 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .as_deref()
         .and_then(|bytes| atelier::resources::decode_reply(bytes).ok())
         .ok_or("resource balance frame absent or malformed")?;
+    let receipt = wheel::decode_wheel_reply(&query.payload)
+        .map_err(|error| format!("initial Wheel receipt: {error:?}"))?;
+    if receipt.refused
+        || query
+            .wheel
+            .as_deref()
+            .and_then(|bytes| wheel::decode_wheel_reply(bytes).ok())
+            .as_ref()
+            != Some(&receipt)
+    {
+        return Err("initial Wheel receipt refused or diverged from the view".into());
+    }
+    // Global client observation, 2026-11-15, ct-wheel.md.
+    if initial
+        .quality_quotes
+        .iter()
+        .filter(|quote| quote.quality == 0)
+        .map(|quote| quote.reveal_gold)
+        .collect::<Vec<_>>()
+        != [125_000]
+        || !funded_reveal(&balances)
+    {
+        return Err(
+            format!("P07 Reveal funding or Global Lesser quote missing: {balances:?}").into(),
+        );
+    }
     let mut occurrence = [0x29; 16];
     occurrence[6] = 0x70;
     occurrence[8] = 0x80;
@@ -156,10 +204,39 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .map_err(|error| format!("stale resource frame: {error:?}"))?;
     if !receipt.refused
         || receipt.revision != initial.revision
+        || stale.wheel != query.wheel
         || after != initial
         || after_balances != balances
     {
         return Err(format!("stale Reveal was not refused unchanged: {receipt:?}").into());
+    }
+    let old_session = client.join_snapshot().game_session_id;
+    let logout = client.session_mut().logout().await?;
+    if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("P07 post-refusal logout: {logout:?}").into());
+    }
+    drop(client);
+    let dedicated =
+        character_prep::dedicated_character(clients, "NODE_BOOT_C11_KNIGHT_ACCOUNT").await?;
+    let scope = dedicated.clients(clients);
+    let mut fresh = connect_character(&scope, 0x2a, 0).await?;
+    if fresh.join_snapshot().game_session_id == old_session {
+        return Err("P07 readback reused the original session".into());
+    }
+    let (relog, durable) = send(
+        &mut fresh,
+        wheel::COMMAND_TYPE_WHEEL_ALLOCATION,
+        vec![8, 0],
+        "relog",
+        root,
+    )
+    .await?;
+    if durable != initial
+        || relog.resources != query.resources
+        || relog.wheel != query.wheel
+        || relog.payload != query.payload
+    {
+        return Err("P07 post-relog readback diverged from the initial projection".into());
     }
     let quote = initial
         .quality_quotes
@@ -177,6 +254,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         after.revision
     );
     capture(root, "p07-expected.txt", expected.as_bytes())?;
+    capture(root, "p07-invocation.txt", invocation.as_bytes())?;
     Ok(expected.replace('\n', ";"))
 }
 

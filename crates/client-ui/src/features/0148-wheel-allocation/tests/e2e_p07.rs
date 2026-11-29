@@ -16,6 +16,7 @@ struct Frames {
 struct Captured {
     query: Frames,
     stale: Frames,
+    relog: Frames,
     expected: String,
     stale_command: Vec<u8>,
 }
@@ -35,6 +36,13 @@ fn captured() -> Result<Captured, Error> {
     let path =
         std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("P07 live capture directory absent")?;
     let path = std::path::Path::new(&path);
+    let invocation = std::env::var("P07_CAPTURE_INVOCATION")?;
+    if invocation.len() != 64
+        || !invocation.bytes().all(|byte| byte.is_ascii_hexdigit())
+        || std::fs::read_to_string(path.join("p07-invocation.txt"))? != invocation
+    {
+        return Err("P07 capture belongs to another invocation".into());
+    }
     let frames = |name: &str| -> Result<Frames, Error> {
         Ok(Frames {
             receipt: std::fs::read(path.join(format!("p07-{name}-receipt.bin")))?,
@@ -48,6 +56,7 @@ fn captured() -> Result<Captured, Error> {
     Ok(Captured {
         query: frames("query")?,
         stale: frames("stale")?,
+        relog: frames("relog")?,
         expected: std::fs::read_to_string(path.join("p07-expected.txt"))?,
         stale_command: std::fs::read(path.join("p07-stale-command.bin"))?,
     })
@@ -82,8 +91,35 @@ fn e2e_p07_replays_atelier_state_and_stale_reveal() -> Result<(), Error> {
         atelier_v2: true,
         ..WheelPanel::default()
     };
+    let view = wire(wheel::decode_wheel_reply(&captured.query.wheel))?;
+    let receipt = wire(wheel::decode_wheel_reply(&captured.query.receipt))?;
+    assert!(!receipt.refused);
+    assert_eq!(receipt, view);
+    assert_eq!(captured.query.wheel, captured.stale.wheel);
+    assert_eq!(captured.query.atelier, captured.stale.atelier);
+    assert_eq!(captured.query.resources, captured.stale.resources);
+    assert_eq!(captured.query.receipt, captured.relog.receipt);
+    assert_eq!(captured.query.wheel, captured.relog.wheel);
+    assert_eq!(captured.query.atelier, captured.relog.atelier);
+    assert_eq!(captured.query.resources, captured.relog.resources);
+    let balance = wire(atelier::resources::decode_reply(
+        captured
+            .query
+            .resources
+            .as_deref()
+            .ok_or("query resources")?,
+    ))?;
+    assert!(balance.lesser_gems > 0);
+    assert!(balance.carried_gold.saturating_add(balance.bank_gold) >= 125_000);
     request(&mut panel, Intent::Refresh, occurrence(1)).ok_or("refresh")?;
     assert!(apply_result(&mut panel, &response(161, &captured.query)));
+    assert_eq!(panel.feedback, Some("The server confirmed the request"));
+    assert_eq!(panel.confirmed_wheel.as_ref(), Some(&view));
+    assert_eq!(panel.confirmed_resources, Some(balance));
+    let board = panel
+        .vessel_board
+        .clone()
+        .ok_or("initial vessel board absent")?;
     let state = panel.confirmed_atelier.clone().ok_or("atelier state")?;
     assert_eq!(state.revision, revision);
     assert_eq!(state.gems.len().to_string(), value(e, "gems")?);
@@ -93,7 +129,7 @@ fn e2e_p07_replays_atelier_state_and_stale_reveal() -> Result<(), Error> {
         .iter()
         .find(|q| q.quality == 0)
         .ok_or("quote")?;
-    assert_eq!(quote.reveal_gold.to_string(), value(e, "reveal_gold_q0")?);
+    assert_eq!(quote.reveal_gold, 125_000);
     let text = panel_text(&panel);
     let lines: Vec<&str> = text.split("\r\n").collect();
     let reveal = format!(
@@ -137,6 +173,9 @@ fn e2e_p07_replays_atelier_state_and_stale_reveal() -> Result<(), Error> {
         value(e, "stale_current_revision")?
     );
     assert_eq!(after, state);
+    assert_eq!(panel.confirmed_wheel.as_ref(), Some(&view));
+    assert_eq!(panel.confirmed_resources, Some(balance));
+    assert_eq!(panel.vessel_board.as_ref(), Some(&board));
     assert_eq!(
         panel
             .confirmed_resources
