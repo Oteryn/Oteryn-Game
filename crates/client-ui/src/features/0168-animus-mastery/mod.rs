@@ -1,6 +1,6 @@
 //! Server-owned Animus completion pages; the client never grants mastery.
 pub use oteryn_client_runtime::animus_mastery::{
-    AnimusMasteries, AnimusPage, MAX_ANIMUS_PAGE_KEYS, decode_page,
+    AnimusMasteries, AnimusPage, MAX_ANIMUS_PAGE_KEYS, decode_page, decode_xp_page,
 };
 mod input;
 mod protocol;

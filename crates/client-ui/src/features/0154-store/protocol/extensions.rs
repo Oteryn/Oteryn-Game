@@ -1,0 +1,101 @@
+//! Solicited Store Home projections and Character Name Change syntax validation.
+use super::{NameInputStatus, StorePage, StorePanel};
+use oteryn_client_runtime::{
+    cui3::store::{self, browse},
+    server_mechanic::{CommandStatus, ServerMechanicCommand, ServerMechanicResponse},
+};
+
+pub fn home(panel: &mut StorePanel) -> Option<[ServerMechanicCommand; 2]> {
+    let recent = super::browse_recent(panel, "", 0, 0)?;
+    panel.page = StorePage::Catalogue;
+    panel.home_banners = None;
+    panel.home_banners_pending = true;
+    Some([
+        recent,
+        ServerMechanicCommand {
+            capability: browse::CAPABILITY_HOME_V1,
+            command_type: browse::COMMAND_TYPE_BANNERS,
+            payload: Vec::new(),
+        },
+    ])
+}
+
+/// Store v1 supplies a displayed product title and no service-kind discriminator.
+pub fn is_name_change(panel: &StorePanel) -> bool {
+    panel.name_input_supported
+        && panel
+            .catalogue
+            .as_ref()
+            .and_then(|quote| quote.offers.first())
+            .is_some_and(|offer| offer.title == "Character Name Change")
+}
+
+pub fn name_input(panel: &mut StorePanel, name: &str) -> Option<ServerMechanicCommand> {
+    if !panel.open
+        || !panel.name_input_supported
+        || panel.pending
+        || panel.confirmed_purchase.is_some()
+    {
+        return None;
+    }
+    let payload = name.as_bytes();
+    if store::decode_name_input(payload).is_err() {
+        panel.name_input = Some((name.into(), NameInputStatus::TooLong));
+        return None;
+    }
+    let command = super::request(
+        panel,
+        ServerMechanicCommand {
+            capability: store::CAPABILITY_NAME_INPUT_V1,
+            command_type: store::COMMAND_TYPE_NAME_INPUT,
+            payload: payload.to_vec(),
+        },
+    )?;
+    panel.name_input = Some((name.into(), NameInputStatus::Checking));
+    Some(command)
+}
+
+pub(super) fn apply(panel: &mut StorePanel, result: &ServerMechanicResponse) -> bool {
+    match panel.pending_action {
+        browse::COMMAND_TYPE_RECENT => {
+            super::browser::apply_browse(panel, result);
+            if panel.home_banners_pending {
+                panel.pending = true;
+                panel.pending_action = browse::COMMAND_TYPE_BANNERS;
+            }
+        }
+        browse::COMMAND_TYPE_BANNERS => {
+            panel.pending = false;
+            panel.home_banners_pending = false;
+            panel.home_banners = accepted(result)
+                .then(|| browse::Banners::decode(&result.payload).ok())
+                .flatten();
+            if panel.home_banners.is_none() && panel.feedback.is_none() {
+                panel.feedback = Some("Store banners are unavailable".into());
+            }
+        }
+        store::COMMAND_TYPE_NAME_INPUT => {
+            panel.pending = false;
+            if let Some((_, status)) = &mut panel.name_input {
+                *status = if accepted(result) {
+                    match store::decode_name_input_result(&result.payload) {
+                        Ok(true) => NameInputStatus::Valid,
+                        Ok(false) => NameInputStatus::Invalid,
+                        Err(_) => NameInputStatus::Unavailable,
+                    }
+                } else {
+                    NameInputStatus::Unavailable
+                };
+            }
+        }
+        _ => return false,
+    }
+    true
+}
+
+fn accepted(result: &ServerMechanicResponse) -> bool {
+    matches!(
+        result.status,
+        CommandStatus::Accepted | CommandStatus::DuplicateReplay
+    )
+}

@@ -33,6 +33,7 @@ impl Mailbox {
             &mut self.player_typing,
             &entities,
         );
+        self.retain_live_status_targets(&entities);
         let native = self.native_entities(&entities);
         self.pushed.entities = Some(native);
         self.entities_wire = entities;
@@ -81,6 +82,7 @@ impl Mailbox {
         }
         self.console_events(&events);
         self.activity_scope_events(&events);
+        self.live_status_visibility(&events);
         self.channel_list_events(&events);
         self.appearance_events(&events);
         self.pvp_expert_events(&events);
@@ -242,6 +244,8 @@ impl Outbox {
         mailbox.boss_encounter_end();
         mailbox.player_trade = Default::default();
         mailbox.battle_end();
+        mailbox.actor_live_state = Default::default();
+        mailbox.player_status = Default::default();
         mailbox.stash_end();
         mailbox.depot = Default::default();
         mailbox.depot_shutdown = true;
@@ -307,6 +311,8 @@ impl Outbox {
         mailbox.boss_encounter_end();
         mailbox.player_trade = Default::default();
         mailbox.battle_end();
+        mailbox.actor_live_state = Default::default();
+        mailbox.player_status = Default::default();
         mailbox.stash_end();
         mailbox.depot = Default::default();
         mailbox.depot_shutdown = true;

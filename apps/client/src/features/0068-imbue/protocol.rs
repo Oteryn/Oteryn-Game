@@ -16,10 +16,12 @@ impl Outbox {
     pub(in crate::play) fn imbue_initialize(&self, selected: bool) {
         let mut mailbox = lock(&self.0);
         let details_selected = mailbox.imbue.details_selected;
+        let affordability_selected = mailbox.imbue.affordability_selected;
         let success_selected = mailbox.imbue.success_selected;
         mailbox.imbue = oteryn_client_ui::imbue::ImbuePanel {
             selected,
             details_selected,
+            affordability_selected,
             success_selected,
             ..Default::default()
         };
@@ -28,6 +30,14 @@ impl Outbox {
 
     pub(in crate::play) fn imbue_result(&self, response: &ImbueResponse) {
         oteryn_client_ui::imbue::apply_result(&mut lock(&self.0).imbue, response);
+    }
+
+    pub(in crate::play) fn imbue_details_result(
+        &self,
+        command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+        result: &oteryn_client_runtime::raw_feature::GatedCommandResult,
+    ) {
+        oteryn_client_ui::imbue::details::apply(&mut lock(&self.0).imbue, command, result);
     }
 }
 

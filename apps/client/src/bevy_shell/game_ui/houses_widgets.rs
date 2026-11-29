@@ -1,11 +1,11 @@
 use super::*;
 
-pub(in crate::bevy_shell::game_ui::feature_dialogs) fn build(
+pub(in crate::bevy_shell::game_ui::feature_dialogs) fn build<const N: usize>(
     commands: &mut Commands,
     skin: &Skins,
     generation: u64,
-    fields: &[String; 7],
-    retained: [Option<Entity>; 7],
+    fields: &[String; N],
+    retained: [Option<Entity>; N],
     model: &Panel,
     message: &str,
 ) -> Entity {
@@ -90,7 +90,14 @@ pub(in crate::bevy_shell::game_ui::feature_dialogs) fn build(
             "Door: x y floor / transfer date: YYYY-MM-DD HH:MM:SS UTC",
         ),
         (6, "Type CONFIRM for changes"),
+        (7, "Guild access list"),
     ] {
+        if index == 7 && !model.guild_acl_selected {
+            continue;
+        }
+        let Some(value) = fields.get(index) else {
+            continue;
+        };
         label(commands, skin, content, prompt);
         if index == 4 {
             label(
@@ -100,14 +107,22 @@ pub(in crate::bevy_shell::game_ui::feature_dialogs) fn build(
                 "Names cannot be resolved by this server for access lists; an empty list removes all members. For transfers, enter the recipient character name here.",
             );
         }
+        if index == 7 {
+            label(
+                commands,
+                skin,
+                content,
+                "Enter one @Guild or Rank@Guild selector per line. Saving replaces all guild selectors for the chosen list. An empty field clears them.",
+            );
+        }
         if let Some(field) = retained[index] {
             commands.entity(content).add_child(field);
             continue;
         }
-        let mut editable = EditableText::new(&fields[index]);
-        editable.allow_newlines = index == 4;
+        let mut editable = EditableText::new(value);
+        editable.allow_newlines = matches!(index, 4 | 7);
         editable.max_characters = Some(8192);
-        editable.visible_lines = Some(if index == 4 { 4. } else { 1. });
+        editable.visible_lines = Some(if editable.allow_newlines { 4. } else { 1. });
         let field = commands
             .spawn((
                 Field(index),
@@ -149,6 +164,8 @@ pub(in crate::bevy_shell::game_ui::feature_dialogs) fn build(
         (Some(37), "All statuses"),
         (Some(38), "Sort by name"),
         (Some(39), "Sort by area"),
+        (Some(15), "Sort by auction end"),
+        (Some(18), "Catalogue order"),
         (Some(2), "Bid"),
         (Some(10), "Show entrance map"),
         (Some(20), "Owned / incoming"),
@@ -168,8 +185,15 @@ pub(in crate::bevy_shell::game_ui::feature_dialogs) fn build(
         (Some(3), "Save guests"),
         (Some(4), "Save subowners"),
         (Some(5), "Save door"),
+        (Some(16), "Save guild guests"),
+        (Some(17), "Save guild subowners"),
         (None, "Close"),
     ] {
+        if matches!(selection, Some(15 | 18)) && !model.auction_order_selected
+            || matches!(selection, Some(16 | 17)) && !model.guild_acl_selected
+        {
+            continue;
+        }
         let button = commands
             .spawn((
                 source::button(skin.buttons.clone(), 120.),

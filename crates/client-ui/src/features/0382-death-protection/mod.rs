@@ -4,7 +4,7 @@ mod state;
 mod view;
 pub use protocol::decode;
 pub use state::{DeathProtection, DeathProtectionReply};
-pub use view::notice;
+pub use view::{notice, receipt_notice};
 #[cfg(test)]
 #[path = "tests/e2e_c20c.rs"]
 mod e2e_c20c;

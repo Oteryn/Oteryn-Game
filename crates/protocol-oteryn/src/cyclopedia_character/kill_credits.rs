@@ -3,6 +3,11 @@ use crate::character_info::{MAX_PAGE_SIZE, PageRequest};
 
 pub const COMMAND_TYPE_PLAYER_KILL_CREDITS: u32 = 6354;
 
+pub fn encode_request(page: PageRequest) -> [u8; 3] {
+    let [low, high] = page.offset.to_le_bytes();
+    [low, high, page.limit]
+}
+
 pub fn decode_request(bytes: &[u8]) -> Option<PageRequest> {
     let [low, high, limit] = bytes else {
         return None;

@@ -90,6 +90,61 @@ fn shown(delta: &ItemViewDelta) -> ContainerViews {
 }
 
 #[test]
+fn contiguous_rack_seeks_keep_scanned_handles_through_moves() {
+    let mut views = ContainerViewState::default().with_house_container_capacity();
+    let mut session = session(1).with_house_container_capacity();
+    let rack = instance(1);
+    let observe = |first| ContainerObservation::Container {
+        parent: None,
+        capacity: 25,
+        entries: (first..=125).map(|n| item(instance(n))).collect(),
+    };
+    let handle = handle_of(&session, rack);
+    let (opened, _) = run(&mut views, &mut session, open(handle), Some(observe(101)));
+    assert_eq!(opened, ContainerViewOutcome::Opened);
+    let seek = |offset, page_size| ContainerSeek {
+        view_id: 0,
+        offset,
+        page_size,
+    };
+    let (_, prefix) = views
+        .apply_page(&mut session, seek(0, 20), observe(101))
+        .expect("page result")
+        .expect("first rack page");
+    let first = handle_of(&session, instance(101));
+    let (_, tail) = views
+        .apply_page(&mut session, seek(20, 20), observe(101))
+        .expect("page result")
+        .expect("second rack page");
+    let last = handle_of(&session, instance(121));
+    let decode = |delta: &ItemViewDelta| {
+        oteryn_protocol_oteryn::container_tree::decode_container_views_with_house_capacity(
+            &delta.payload,
+            false,
+            true,
+        )
+        .expect("rack projection")
+    };
+    assert_eq!(decode(&prefix).views[0].entries.len(), 20);
+    assert_eq!(decode(&tail).views[0].entries.len(), 5);
+    assert_eq!(session.resolve(first), Some(instance(101)));
+
+    // A committed move removes the first stack. The first stack of the old tail
+    // slides off the visible page and still needs to be movable by its own handle.
+    views
+        .refresh(&mut session, &[(rack, Some(observe(102)))])
+        .expect("rack refresh")
+        .expect("moved stack delta");
+    assert_eq!(session.resolve(first), None);
+    assert_eq!(session.resolve(last), Some(instance(121)));
+    views
+        .apply_page(&mut session, seek(0, 12), observe(102))
+        .expect("page result")
+        .expect("ordinary seek");
+    assert_eq!(session.resolve(last), None);
+}
+
+#[test]
 fn the_join_snapshot_has_no_open_view_above_every_seen_revision() {
     let mut view = SessionItemView::resume(ItemViewContinuity {
         views_revision: 6,

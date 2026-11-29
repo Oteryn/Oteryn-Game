@@ -126,3 +126,30 @@ fn animus_hotkey_requires_the_exact_nonrepeating_control_a_chord()
     )?]));
     Ok(())
 }
+
+#[test]
+fn animus_xp_page_keeps_the_last_confirmed_bonus_after_a_refusal() -> Result<(), &'static str> {
+    use oteryn_client_runtime::animus_mastery::encode_xp_page;
+    let mut panel = AnimusPanel {
+        selected: true,
+        xp_selected: true,
+        ..AnimusPanel::default()
+    };
+    let keys = ["oteryn:creature.toad".into()];
+    let reply = encode_xp_page(230, 1, &keys).ok_or("XP page")?;
+    assert_eq!(
+        request(&mut panel, Intent::Refresh),
+        Some(vec![0, 0, 0, 50])
+    );
+    assert!(panel.finish(true, &reply));
+    assert_eq!(panel.keys, keys);
+    assert_eq!(panel.xp_bonus_basis_points, Some(230));
+    assert!(panel_text(&panel).contains("+2.30% XP for each mastered species"));
+
+    assert!(request(&mut panel, Intent::Refresh).is_some());
+    let legacy_reply = encode_page(1, &keys).ok_or("legacy page")?;
+    assert!(!panel.finish(true, &legacy_reply));
+    assert_eq!(panel.xp_bonus_basis_points, Some(230));
+    assert_eq!(panel.keys, keys);
+    Ok(())
+}

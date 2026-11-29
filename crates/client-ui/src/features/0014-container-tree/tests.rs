@@ -109,3 +109,156 @@ fn t038_move_all_refuses_self_unknown_empty_and_stops_at_the_first_refusal() {
     assert!(!panel.bulk.pending);
     assert!(panel.bulk.feedback.is_some());
 }
+
+#[test]
+fn container_tree_pages_match_the_command_and_view_identity() -> Result<(), &'static str> {
+    use super::pages::PageAction;
+    use oteryn_client_runtime::container_tree::ContainerPage;
+
+    let mut panel = ContainerPanel::default();
+    panel.pages_selected = true;
+    let items: Vec<_> = (1..=13).collect();
+    let initial = view(4, 100, &items);
+    panel.apply(Some(ContainerViews {
+        views: vec![initial.clone()],
+    }));
+    let first = panel.page(&initial).ok_or("missing first page")?;
+    let seek = panel
+        .request_page(4, handle(100), first, PageAction::Next)
+        .ok_or("missing seek request")?;
+    let second = ContainerPage {
+        offset: seek.offset,
+        ..first
+    };
+    panel.apply_page_result(seek, Some((20, second)));
+    assert_eq!(panel.page(&initial), Some(first));
+    assert!(panel.pending);
+
+    let latest = view(4, 100, &[13]);
+    panel.apply(Some(ContainerViews {
+        views: vec![latest.clone()],
+    }));
+    panel.apply_page_projection(21);
+    assert_eq!(panel.page(&latest), Some(second));
+    assert!(!panel.pending);
+    assert!(
+        panel
+            .request_page(4, handle(100), first, PageAction::Next)
+            .is_none()
+    );
+
+    // A server refresh can clamp the current offset after removing the last item.
+    panel.apply(Some(ContainerViews {
+        views: vec![view(4, 100, &items[..12])],
+    }));
+    assert!(panel.page_needs_refresh(4));
+    assert!(
+        panel
+            .request_page(4, handle(100), second, PageAction::Previous)
+            .is_none()
+    );
+    let reset = panel
+        .request_page(4, handle(100), second, PageAction::First)
+        .ok_or("missing explicit resync after clamped projection")?;
+    assert_eq!(reset.offset, 0);
+
+    let replacement = view(4, 200, &items);
+    panel.apply(Some(ContainerViews {
+        views: vec![replacement.clone()],
+    }));
+    assert_eq!(panel.page(&replacement), Some(first));
+    assert!(!panel.page_needs_refresh(4));
+    assert!(!panel.pending);
+    assert!(
+        panel
+            .request_page(4, handle(100), first, PageAction::Next)
+            .is_none()
+    );
+    Ok(())
+}
+
+#[test]
+fn container_page_refresh_clamps_to_the_last_remaining_page() -> Result<(), &'static str> {
+    use super::pages::PageAction;
+    use oteryn_client_runtime::container_tree::ContainerPage;
+
+    let mut panel = ContainerPanel::default();
+    panel.pages_selected = true;
+    let items: Vec<_> = (1..=25).collect();
+    let project = |panel: &mut ContainerPanel, range, sequence| {
+        let mut container = view(4, 100, &items[range]);
+        container.capacity = 25;
+        panel.apply(Some(ContainerViews {
+            views: vec![container],
+        }));
+        panel.apply_page_projection(sequence);
+    };
+    project(&mut panel, 0..25, 1);
+    for (offset, end, sequence) in [(12, 24, 2), (24, 25, 4)] {
+        let current = panel
+            .current()
+            .and_then(|view| panel.page(view))
+            .ok_or("page")?;
+        let seek = panel
+            .request_page(4, handle(100), current, PageAction::Next)
+            .ok_or("next")?;
+        assert_eq!(seek.offset, offset);
+        panel.apply_page_result(seek, Some((sequence, ContainerPage { offset, ..current })));
+        project(&mut panel, usize::from(offset)..end, sequence + 1);
+    }
+
+    project(&mut panel, 12..24, 6);
+    let probe = panel.request_page_refresh().ok_or("probe page zero")?;
+    assert_eq!(probe.offset, 0);
+    let first = ContainerPage {
+        offset: 0,
+        total: 24,
+        page_size: probe.page_size,
+    };
+    panel.apply_page_result(probe, Some((7, first)));
+    project(&mut panel, 0..12, 8);
+    let restore = panel
+        .request_page_refresh()
+        .ok_or("restore last remaining page")?;
+    assert_eq!(restore.offset, 12);
+    let last = ContainerPage {
+        offset: 12,
+        ..first
+    };
+    panel.apply_page_result(restore, Some((9, last)));
+    project(&mut panel, 12..24, 10);
+    assert_eq!(
+        panel.current().and_then(|view| panel.page(view)),
+        Some(last)
+    );
+    assert!(panel.request_page_refresh().is_none());
+    Ok(())
+}
+
+#[test]
+fn container_tree_corpse_dismiss_does_not_close_a_tree_view() {
+    use oteryn_client_runtime::container_tree::OpenContainer;
+
+    let mut panel = panel();
+    let corpse = OpenContainer {
+        container_handle: Some(handle(100)),
+        entries: vec![entry(4)],
+    };
+    panel.apply_corpse(corpse.clone());
+    panel.dismiss_corpse(handle(200));
+    assert_eq!(panel.corpse(), Some(&corpse));
+
+    panel.dismiss_corpse(handle(100));
+    assert_eq!(panel.corpse(), None);
+    assert_eq!(
+        panel.current().map(|view| view.container_handle),
+        Some(handle(100))
+    );
+    assert_eq!(panel.rows(), [entry(1), entry(2), entry(3)]);
+    panel.apply_corpse(corpse.clone());
+    assert_eq!(panel.corpse(), Some(&corpse));
+
+    panel.apply(None);
+    assert!(panel.corpse().is_none());
+    assert!(panel.current().is_none());
+}

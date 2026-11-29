@@ -428,3 +428,5 @@ fn parity_a_apply_case() -> TestResult {
     );
     Ok(())
 }
+
+mod affordability;

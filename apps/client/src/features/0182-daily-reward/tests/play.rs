@@ -69,6 +69,7 @@ impl Stepper for Peer {
                     transaction_id: Some([0, 0, 0, 0, 0, 0, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 1]),
                 })
             }
+            DailyRewardCommand::RemoteClaim => return Err(SessionError::SessionUnusable),
         };
         Ok(DailyRewardResponse {
             status: CommandStatus::Accepted,

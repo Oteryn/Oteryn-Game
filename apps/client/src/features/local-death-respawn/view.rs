@@ -18,18 +18,26 @@ impl PlayView {
             };
             let protection = self.death.current_protection().map_or_else(
                 || tr!("Protection details are unavailable for this death.").into(),
-                oteryn_client_ui::death_protection::notice,
+                |receipt| self.death.receipt_notice(receipt),
             );
-            Some(lfmt!(
-                "You are dead.\n{}\n{}\nExact experience, skill and item losses are unavailable.",
-                progress,
-                protection
-            ))
+            Some(if self.death.has_current_report() {
+                lfmt!(
+                    "You are dead.\n{}\n{}\nExact skill and item losses are unavailable.",
+                    progress,
+                    protection
+                )
+            } else {
+                lfmt!(
+                    "You are dead.\n{}\n{}\nExact experience, skill and item losses are unavailable.",
+                    progress,
+                    protection
+                )
+            })
         } else {
             self.death
                 .protection
                 .as_ref()
-                .map(oteryn_client_ui::death_protection::notice)
+                .map(|receipt| self.death.receipt_notice(receipt))
         }
     }
 }

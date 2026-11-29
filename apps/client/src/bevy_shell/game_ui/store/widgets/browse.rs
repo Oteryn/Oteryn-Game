@@ -6,7 +6,7 @@ pub(super) fn controls(
     root: Entity,
     key: Key,
     panel: &StorePanel,
-    fields: &[String; 4],
+    fields: &[String; 5],
 ) {
     let ready = panel.selected && !panel.pending && panel.confirmed_purchase.is_none();
     field(
@@ -58,5 +58,173 @@ pub(super) fn controls(
             title,
             ready,
         );
+    }
+}
+
+pub(super) fn products(
+    commands: &mut Commands,
+    skin: &Skins,
+    root: Entity,
+    key: Key,
+    panel: &StorePanel,
+    fields: &[String; 5],
+) {
+    if panel.browser.recent {
+        label(commands, skin, root, "Store Home");
+        if let Some(banners) = &panel.home_banners {
+            extensions::banner(commands, skin, root, banners);
+        }
+    }
+    controls(commands, skin, root, key, panel, fields);
+    let ready = panel.selected && !panel.pending && panel.confirmed_purchase.is_none();
+    let content = row(commands, root);
+    commands.entity(content).insert(Node {
+        flex_grow: 1.,
+        min_height: px(0.),
+        column_gap: px(8.),
+        ..default()
+    });
+    let categories = column(commands, content, px(170.), 2);
+    label(commands, skin, categories, "Categories");
+    let list = column(commands, content, px(270.), 3);
+    label(
+        commands,
+        skin,
+        list,
+        if panel.browser.recent {
+            "Recent offers"
+        } else {
+            "Products"
+        },
+    );
+    let details = column(commands, content, Val::Auto, 4);
+    label(commands, skin, details, "Description / offer details");
+    if let Some(page) = &panel.browser.page {
+        for (index, category) in page.categories.iter().enumerate() {
+            let title = if category.parent.is_empty() {
+                category.title.clone()
+            } else {
+                format!("  {}", category.title)
+            };
+            button(
+                commands,
+                skin,
+                categories,
+                key,
+                Kind::Category(index),
+                &title,
+                ready,
+            );
+        }
+        for (index, product) in page.products.iter().enumerate() {
+            let selected = index == panel.browser.selected;
+            button(
+                commands,
+                skin,
+                list,
+                key,
+                Kind::Product(index),
+                &format!(
+                    "{}{} — {} {}",
+                    if selected { "› " } else { "" },
+                    product.offer.title,
+                    product.offer.price,
+                    product.offer.currency
+                ),
+                ready,
+            );
+        }
+        if page.products.is_empty() {
+            label(
+                commands,
+                skin,
+                list,
+                if panel.browser.recent {
+                    "No recent offers on this page"
+                } else {
+                    "No products on this page"
+                },
+            );
+        }
+        let pages = row(commands, root);
+        button(
+            commands,
+            skin,
+            pages,
+            key,
+            Kind::Page(-1),
+            "Previous page",
+            ready && panel.browser.cursors.len() > 1,
+        );
+        button(
+            commands,
+            skin,
+            pages,
+            key,
+            Kind::Page(1),
+            "Next page",
+            ready && !page.next.is_empty(),
+        );
+    }
+    if let Some(quote) = &panel.catalogue
+        && let Some(offer) = quote.offers.first()
+    {
+        label(
+            commands,
+            skin,
+            details,
+            &format!(
+                "{}\nOffer: {}\nPrice: {} {}\nCatalogue: {}",
+                offer.title, offer.offer_key, offer.price, offer.currency, quote.catalog_revision
+            ),
+        );
+        if matches!(
+            offer.offer_key.as_str(),
+            "store:hireling:25440" | "store:hireling:25438" | "store:hireling:25437"
+        ) {
+            field(commands, skin, details, 0, "Hireling name", &fields[0]);
+            field(commands, skin, details, 1, "Sex (0 or 1)", &fields[1]);
+            field(
+                commands,
+                skin,
+                details,
+                2,
+                "Owned hireling UUID (optional)",
+                &fields[2],
+            );
+        }
+        if store::is_name_change(panel) {
+            extensions::name_change(commands, skin, details, key, &fields[4], ready);
+        }
+        if panel.token_supported {
+            button(
+                commands,
+                skin,
+                details,
+                key,
+                Kind::TokenPayment,
+                "Switch coins / tokens",
+                ready,
+            );
+        }
+        if panel.confirmed_purchase.is_none() {
+            button(
+                commands,
+                skin,
+                details,
+                key,
+                Kind::Buy,
+                "Buy…",
+                buy_enabled(panel),
+            );
+            if !buy_enabled(panel) && !panel.pending {
+                label(
+                    commands,
+                    skin,
+                    details,
+                    "Purchase unavailable: check balance and payment currency",
+                );
+            }
+        }
     }
 }

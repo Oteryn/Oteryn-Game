@@ -59,3 +59,41 @@ fn pc02_player_report_view_keeps_confirmed_result_during_refusal() {
     assert!(fresh.summary.is_empty());
     assert!(panel_text(&fresh).contains("Unavailable"));
 }
+
+#[test]
+fn gap_0585_conversation_refusal_preserves_the_report_receipt() {
+    use oteryn_client_runtime::{
+        player_report as wire,
+        raw_feature::{CommandStatus, FeatureCommand, GatedCommandResult},
+    };
+
+    let mut panel = Panel {
+        selected: true,
+        named_selected: true,
+        summary: "Report #42 queued".into(),
+        ..Panel::default()
+    };
+    let command = FeatureCommand {
+        capability: wire::CAPABILITY_RULE_VIOLATION_V1,
+        kind: wire::COMMAND_TYPE_RULE_VIOLATION_CONVERSATION,
+        payload: vec![2],
+    };
+    let mut result = GatedCommandResult {
+        command_id: 1,
+        server_sequence: 1,
+        status: CommandStatus::Rejected,
+        payload: wire::CONVERSATION_UNAVAILABLE.as_bytes().to_vec(),
+    };
+    assert!(request(&mut panel, command.kind));
+    apply_result(&mut panel, &command, &result);
+    assert_eq!(panel.feedback, wire::CONVERSATION_UNAVAILABLE);
+    assert_eq!(panel.summary, "Report #42 queued");
+    assert!(!panel.pending);
+
+    assert!(request(&mut panel, command.kind));
+    result.payload.clear();
+    apply_result(&mut panel, &command, &result);
+    assert_eq!(panel.feedback, "The server refused the report");
+    assert_eq!(panel.summary, "Report #42 queued");
+    assert!(!panel.pending);
+}
