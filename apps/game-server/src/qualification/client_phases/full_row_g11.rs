@@ -50,6 +50,15 @@ async fn send(
         .session_mut()
         .gated_command(capability, command, payload)
         .await?;
+    if reply.status != CommandStatus::Accepted {
+        evidence(&format!(
+            "G11_REFUSAL command={command} command_id={} server_sequence={} status={:?} payload_bytes={}",
+            reply.command_id,
+            reply.server_sequence,
+            reply.status,
+            reply.payload.len()
+        ));
+    }
     client.service_liveness(Duration::from_millis(50)).await?;
     Ok((reply.status, reply.payload))
 }
@@ -92,32 +101,40 @@ fn carried(client: &DevClientSession, definition: u32) -> Vec<(ItemHandle, u32)>
 }
 
 fn expected_quotes() -> Vec<wire::Quote> {
-    // Item 3349 admits Strike, leech, distance and the five elemental families.
-    [1, 11, 12, 16, 21, 22, 23, 24, 25]
+    // Global crossbow families, account requirements, prices and cumulative materials:
+    // https://www.tibiawiki.com.br/wiki/Crossbow
+    // https://www.tibiawiki.com.br/wiki/Imbuing
+    // Material item IDs translate the reference names into Oteryn's wire keys.
+    let recipes = [
+        (1, [(11444, 20), (10311, 25), (22728, 5)]),   // Strike
+        (11, [(9685, 25), (9633, 15), (9663, 5)]),     // Vampirism
+        (12, [(11492, 25), (20200, 25), (22730, 5)]),  // Void
+        (16, [(11464, 25), (18994, 20), (10298, 10)]), // Precision
+        (21, [(9636, 25), (5920, 5), (5954, 5)]),      // Scorch
+        (22, [(9686, 25), (9640, 20), (21194, 2)]),    // Venom
+        (23, [(9661, 25), (21801, 10), (9650, 5)]),    // Frost
+        (24, [(18993, 25), (21975, 5), (23508, 1)]),   // Electrify
+        (25, [(11484, 25), (9647, 20), (10420, 5)]),   // Reap
+    ];
+    recipes
         .into_iter()
-        .flat_map(|family| {
+        .flat_map(|(family, recipe)| {
             [(1, 7_500, false), (2, 60_000, true), (3, 250_000, true)]
                 .into_iter()
-                .map(move |(tier, gold, requires_premium)| {
-                    let recipe = oteryn_gameplay_items::imbuement::imbuement_recipe(family, tier);
-                    wire::Quote {
-                        family,
-                        tier,
-                        gold,
-                        requires_premium,
-                        recipe_available: recipe.is_some(),
-                        success_percent: 100,
-                        materials: recipe.map_or_else(Vec::new, |recipe| {
-                            recipe
-                                .materials
-                                .iter()
-                                .map(|&(key, quantity)| wire::Material {
-                                    definition_key: key.into(),
-                                    quantity,
-                                })
-                                .collect()
-                        }),
-                    }
+                .map(move |(tier, gold, requires_premium)| wire::Quote {
+                    family,
+                    tier,
+                    gold,
+                    requires_premium,
+                    recipe_available: true,
+                    success_percent: 100,
+                    materials: recipe[..usize::from(tier)]
+                        .iter()
+                        .map(|&(item_id, quantity)| wire::Material {
+                            definition_key: format!("oteryn:item.tibia.i{item_id}"),
+                            quantity,
+                        })
+                        .collect(),
                 })
         })
         .collect()
@@ -136,16 +153,16 @@ async fn verify_unissued_handle(client: &mut DevClientSession) -> TestResult {
         &wire::encode_query(handle),
     )
     .await?;
-    if status != CommandStatus::Rejected || !payload.is_empty() {
-        return Err(format!(
-            "step=unissued-handle observed={status:?}/{payload:?} needed=empty-Rejected"
-        )
-        .into());
-    }
     if client.inventory() != Some(&before) {
         return Err("step=unissued-handle observed=inventory-changed".into());
     }
-    Ok(())
+    if status == CommandStatus::Rejected && payload.is_empty() {
+        return Err("BLOCKER-SERVER step=unissued-handle observed=empty-Rejected needed=typed-unissued-item-refusal".into());
+    }
+    Err(format!(
+        "step=unissued-handle observed={status:?}/{payload:?} needed=typed-unissued-item-refusal"
+    )
+    .into())
 }
 
 async fn quotes_for(
@@ -188,28 +205,125 @@ async fn quotes_for(
     Ok(reply.quotes)
 }
 
+struct DedicatedCharacter {
+    accounts: [String; 1],
+    characters: [[u8; 16]; 1],
+}
+
+async fn dedicated_character(
+    scope: &SeamClients<'_>,
+    account_env: &str,
+) -> TestResult<DedicatedCharacter> {
+    let account = required(account_env)?;
+    let account_id = crate::node::uuid_bytes(&account).ok_or("invalid preparation account")?;
+    if scope
+        .accounts
+        .iter()
+        .any(|existing| crate::node::uuid_bytes(existing) == Some(account_id))
+    {
+        return Err("preparation account overlaps a shared fixture".into());
+    }
+    let mut database = sqlx::PgConnection::connect(scope.url).await?;
+    let rows: Vec<Vec<u8>> = sqlx::query_scalar(
+        "SELECT uuid_send(character_id) FROM game_character_roots
+         WHERE account_id=$1::uuid AND world_id=encode($2,'hex')::uuid
+           AND name='Imbuement Quote Player' LIMIT 2",
+    )
+    .bind(&account)
+    .bind(scope.world.as_slice())
+    .fetch_all(&mut database)
+    .await?;
+    database.close().await?;
+    let [row] = rows.as_slice() else {
+        return Err("preparation account must have exactly one character in this world".into());
+    };
+    Ok(DedicatedCharacter {
+        accounts: [account],
+        characters: [row.as_slice().try_into()?],
+    })
+}
+
+async fn grant_item(
+    client: &oteryn_dev_client::DevClientSession,
+    id: u32,
+    count: u32,
+) -> TestResult {
+    request_fixture_control(
+        uuid_text(client.join_snapshot().game_session_id.as_bytes()),
+        "--profile",
+        format!("item-{id}-{count}"),
+    )
+    .await
+    .map_err(|error| format!("backpack grant for item {id} x{count}: {error}"))?;
+    Ok(())
+}
+
+#[derive(Debug, PartialEq, Eq, sqlx::FromRow)]
+struct CrossbowCustody {
+    item: String,
+    owner: String,
+    parent: String,
+    position: String,
+    quantity: i64,
+}
+
+async fn crossbow_custody(clients: &SeamClients<'_>) -> TestResult<CrossbowCustody> {
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let owner = uuid_text(&clients.characters[0]);
+    let rows = sqlx::query_as::<_, CrossbowCustody>(
+        "SELECT i.item_instance_id::text AS item, e.character_id::text AS owner,
+                e.parent_item_instance_id::text AS parent,
+                e.placement_ordinal::text AS position, i.quantity
+         FROM game_item_instances i
+         JOIN game_item_container_entries e USING (item_instance_id, world_id)
+         WHERE e.character_id=$1::uuid AND i.world_id=$2::uuid AND i.lifecycle=1
+           AND i.definition_production_key='oteryn:item.tibia.i3349'",
+    )
+    .bind(&owner)
+    .bind(uuid_text(&clients.world))
+    .fetch_all(&mut database)
+    .await?;
+    let [custody]: [CrossbowCustody; 1] = rows.try_into().map_err(|rows: Vec<_>| {
+        format!(
+            "step=custody needed=one-durable-crossbow observed={}",
+            rows.len()
+        )
+    })?;
+    if custody.owner != owner || custody.quantity != 1 {
+        return Err(format!("step=custody observed={custody:?}").into());
+    }
+    Ok(custody)
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
-    character_prep::declare_seeded(
-        "G11",
-        "one imbuable weapon 3349",
-        "imbuement eligibility query",
-    );
-    let identity = character_prep::dedicated_character(clients, "NODE_BOOT_G11_ACCOUNT").await?;
-    let clients = &identity.clients(clients);
+    let identity = dedicated_character(clients, "NODE_BOOT_G11_ACCOUNT").await?;
+    let clients = &SeamClients {
+        accounts: &identity.accounts,
+        characters: &identity.characters,
+        ..*clients
+    };
     let definition = provisioning::item_reference(&provisioning::item_index()?, WEAPON)?.get();
     let mut client = connect_character(clients, 0x6f, 0).await?;
     if !carried(&client, definition).is_empty() {
         return Err("step=fixture observed=weapon-already-present".into());
     }
-    verify_unissued_handle(&mut client).await?;
-    evidence(
-        "G11_CHECK step=prestate fixture_weapon_count=0 unissued_handle=Rejected inventory=unchanged",
-    );
-    character_prep::grant_item(&client, WEAPON, 1).await?;
+    evidence("G11_CHECK step=prestate fixture_weapon_count=0");
+    evidence(&format!(
+        "FIXTURE row=G11 item={WEAPON} quantity=1 session={:?}",
+        client.join_snapshot().game_session_id
+    ));
+    grant_item(&client, WEAPON, 1).await?;
     finish(&mut client).await?;
     drop(client);
 
     let mut client = connect_character(clients, 0x70, 0).await?;
+    let custody = crossbow_custody(clients).await?;
+    let inventory = full_row_p18::durable_inventory(
+        client
+            .inventory()
+            .ok_or("missing initial inventory")?
+            .clone(),
+    );
     let outcome = verdict::observe(quotes_for(&mut client, definition)).await;
     let closed = verdict::observe(finish(&mut client)).await;
     let quotes = outcome?;
@@ -221,7 +335,18 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     drop(client);
 
     let mut fresh = connect_character(clients, 0x71, 0).await?;
+    let fresh_inventory = full_row_p18::durable_inventory(
+        fresh.inventory().ok_or("missing relog inventory")?.clone(),
+    );
+    if fresh_inventory != inventory || crossbow_custody(clients).await? != custody {
+        return Err("step=relog observed=inventory-or-crossbow-custody-changed".into());
+    }
     let checked = verdict::observe(quotes_for(&mut fresh, definition)).await;
+    let refusal = if checked.is_ok() {
+        Some(verdict::observe(verify_unissued_handle(&mut fresh)).await)
+    } else {
+        None
+    };
     let closed = verdict::observe(finish(&mut fresh)).await;
     if checked? != quotes {
         return Err("step=relog needed=quotes-unchanged-after-fresh-admission".into());
@@ -231,7 +356,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         "G11_CHECK step=relog fixture_weapon_count=1 quotes={}",
         quotes.len()
     ));
-    Ok(())
+    refusal.ok_or("unissued-handle check omitted")?
 }
 
 #[cfg(test)]
