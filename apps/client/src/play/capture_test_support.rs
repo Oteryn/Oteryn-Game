@@ -14,16 +14,7 @@ impl super::PlayLink {
 
     pub(crate) fn set_pvp_status_receipt_for_test(&self, at: std::time::Instant) -> Option<()> {
         let mut mailbox = super::mailbox::lock(&self.mailbox);
-        let status_at = mailbox.properties.party_skull.status_received_at.as_mut()?;
-        let original = std::mem::replace(status_at, at);
-        if let Some(report) = mailbox
-            .capture_pvp_reports
-            .as_mut()
-            .and_then(|reports| reports.back_mut())
-            && report.received_at == original
-        {
-            report.received_at = at;
-        }
+        *mailbox.properties.party_skull.status_received_at.as_mut()? = at;
         Some(())
     }
 }

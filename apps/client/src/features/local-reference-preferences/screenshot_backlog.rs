@@ -1,16 +1,18 @@
 //! One frame per second, bounded by age, count and 64 MiB, scoped to the current session.
 use super::{CaptureSource, Pixels, SettingsState, screenshot_directory};
-use crate::play::PlayLink;
+use crate::play::{
+    PlayLink,
+    mailbox::{Mailbox, lock},
+};
 use std::{
     collections::VecDeque,
     io,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Mutex, Weak},
     time::{Duration, Instant},
 };
 #[path = "screenshot_pvp.rs"]
 mod pvp;
-pub(crate) use pvp::PvpHitFrames;
 
 #[derive(Default)]
 pub(in super::super) struct ScreenshotRuntime {
@@ -20,7 +22,7 @@ pub(in super::super) struct ScreenshotRuntime {
     last_pvp_query: Option<Instant>,
     pvp: pvp::Engagements,
     placed_pvp: pvp::PlacedEngagements,
-    placed_pvp_polling: bool,
+    pvp_mailbox: Weak<Mutex<Mailbox>>,
     pvp_pending: usize,
     last_bestiary_query: Option<Instant>,
     activity: Option<u64>,
@@ -59,7 +61,6 @@ impl Signals {
 pub(crate) enum CaptureAction {
     Idle,
     Buffer,
-    PvpHitFrame,
     PvpSituation,
     Save,
 }
@@ -67,21 +68,11 @@ pub(crate) enum CaptureAction {
 pub(crate) struct SituationCapture {
     pub(crate) id: u64,
     directory: String,
-    candidate: Option<Arc<Pixels>>,
 }
 
 impl SituationCapture {
-    #[cfg(bevy_shell)]
-    pub(crate) fn into_cached(self) -> Option<(u64, Arc<Pixels>, String)> {
-        Some((self.id, self.candidate?, self.directory))
-    }
-
-    pub(crate) fn save(&self, fresh: impl FnOnce() -> io::Result<Pixels>) -> io::Result<PathBuf> {
-        if let Some(candidate) = &self.candidate {
-            candidate.save(&self.directory)
-        } else {
-            fresh()?.save(&self.directory)
-        }
+    pub(crate) fn save(&self, frame: &Pixels) -> io::Result<PathBuf> {
+        frame.save(&self.directory)
     }
 }
 
@@ -117,7 +108,24 @@ impl ScreenshotRuntime {
     }
 }
 
+fn set_pvp_capture(mailbox: &mut Mailbox, enabled: bool) {
+    if enabled {
+        mailbox.capture_pvp_reports.get_or_insert_with(Default::default);
+    } else {
+        mailbox.capture_pvp_reports = None;
+    }
+}
+
 impl SettingsState {
+    #[cfg(bevy_shell)]
+    pub(crate) fn bind_pvp_screenshot_session(&mut self, link: &PlayLink) {
+        self.screenshot_runtime.pvp_mailbox = Arc::downgrade(&link.mailbox);
+        set_pvp_capture(
+            &mut lock(&link.mailbox),
+            self.preferences.screenshots.triggers()[3],
+        );
+    }
+
     pub(in super::super) fn change_screenshot_triggers(&mut self, next: [bool; 13]) {
         let previous = self.preferences.screenshots.triggers();
         let runtime = &mut self.screenshot_runtime;
@@ -128,7 +136,9 @@ impl SettingsState {
                 if i == 3 {
                     runtime.pvp_pending = 0;
                     runtime.placed_pvp.cancel();
-                    runtime.placed_pvp_polling = false;
+                    if let Some(mailbox) = runtime.pvp_mailbox.upgrade() {
+                        set_pvp_capture(&mut lock(&mailbox), next[i]);
+                    }
                 }
                 if let Some(options) = &mut runtime.options {
                     options[i] = false;
@@ -180,17 +190,11 @@ impl SettingsState {
                 self.buffer_screenshot(now, source.capture(game_only)?);
                 Ok(Vec::new())
             }
-            CaptureAction::PvpHitFrame => {
-                let pixels = source.capture(game_only)?;
-                let hits = self.take_pvp_hit_frames();
-                self.buffer_pvp_hit_frames(now, hits, pixels);
-                Ok(Vec::new())
-            }
             CaptureAction::PvpSituation => {
                 let Some(capture) = self.pvp_situation_capture() else {
                     return Ok(Vec::new());
                 };
-                let path = capture.save(|| source.capture(game_only))?;
+                let path = capture.save(&source.capture(game_only)?)?;
                 self.complete_pvp_situation(capture.id);
                 Ok(vec![path])
             }
@@ -248,12 +252,10 @@ impl SettingsState {
             || runtime.activity != activity
         {
             let placed_pvp = (link.is_some() && runtime.activity == activity)
-                .then(|| (std::mem::take(&mut runtime.placed_pvp), runtime.placed_pvp_polling));
+                .then(|| std::mem::take(&mut runtime.placed_pvp));
             runtime.invalidate();
-            if let Some((mut placed_pvp, polling)) = placed_pvp {
-                placed_pvp.discard_frames();
+            if let Some(placed_pvp) = placed_pvp {
                 runtime.placed_pvp = placed_pvp;
-                runtime.placed_pvp_polling = polling;
             }
             runtime.game_only = Some(preferences.game_only);
             runtime.activity = activity;
@@ -288,8 +290,10 @@ impl SettingsState {
                 runtime.last_bestiary_query = Some(now);
             }
             {
-                let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
+                let mut mailbox = lock(&link.mailbox);
                 let mailbox = &mut *mailbox;
+                runtime.pvp_mailbox = Arc::downgrade(&link.mailbox);
+                set_pvp_capture(mailbox, triggers[3]);
                 let panel = &mailbox.properties.party_skull;
                 let hits = &mut mailbox.capture_player_hits.pending;
                 if preferences.on_player_attacking && !preferences.automatic_disabled {
@@ -298,19 +302,9 @@ impl SettingsState {
                         runtime.pvp.ignore_current_status(panel);
                     }
                     if panel.situation_attacker {
-                        if !runtime.placed_pvp_polling {
-                            // Ignore queued reports and replies to requests made before enabling capture.
-                            mailbox.capture_pvp_reports = None;
-                            hits.clear();
-                        }
-                        if enabled[3] {
-                            let reports = mailbox
-                                .capture_pvp_reports
-                                .iter_mut()
-                                .flat_map(|reports| reports.drain(..));
-                            runtime.placed_pvp.observe(now, reports, hits.drain(..));
-                        } else {
-                            hits.clear();
+                        hits.clear();
+                        if let Some(reports) = &mut mailbox.capture_pvp_reports {
+                            runtime.placed_pvp.observe(reports.ids.drain(..));
                         }
                     } else {
                         let enabled = enabled[3] && runtime.previous.is_some();
@@ -329,19 +323,12 @@ impl SettingsState {
                             &link.commands,
                             oteryn_client_ui::party_skull::Intent::PvpStatus,
                         );
-                        let panel = &mailbox.properties.party_skull;
-                        if panel.pending && panel.situation_attacker && !runtime.placed_pvp_polling {
-                            mailbox.capture_pvp_reports = Some(VecDeque::new());
-                            runtime.placed_pvp_polling = true;
-                        }
                         runtime.last_pvp_query = Some(now);
                     }
                 } else {
                     hits.clear();
                     runtime.pvp = Default::default();
                     runtime.placed_pvp.cancel();
-                    runtime.placed_pvp_polling = false;
-                    mailbox.capture_pvp_reports = None;
                     runtime.last_pvp_query = None;
                 }
             }
@@ -438,8 +425,6 @@ impl SettingsState {
             CaptureAction::Save
         } else if runtime.placed_pvp.pending().is_some() {
             CaptureAction::PvpSituation
-        } else if runtime.placed_pvp.has_hits() {
-            CaptureAction::PvpHitFrame
         } else if link.is_some()
             && limit > 0
             && runtime
@@ -452,23 +437,10 @@ impl SettingsState {
         }
     }
 
-    pub(crate) fn take_pvp_hit_frames(&mut self) -> PvpHitFrames {
-        self.screenshot_runtime.placed_pvp.take_hits()
-    }
-
-    pub(crate) fn buffer_pvp_hit_frames(&mut self, now: Instant, hits: PvpHitFrames, pixels: Pixels) {
-        let preferences = self.preferences.screenshots.effective();
-        if preferences.on_player_attacking && !preferences.automatic_disabled {
-            self.screenshot_runtime.placed_pvp.buffer_hits(now, hits, pixels);
-        }
-    }
-
     pub(crate) fn pvp_situation_capture(&self) -> Option<SituationCapture> {
-        let (id, candidate) = self.screenshot_runtime.placed_pvp.pending()?;
         Some(SituationCapture {
-            id: *id,
+            id: self.screenshot_runtime.placed_pvp.pending()?,
             directory: self.preferences.screenshots.effective().directory,
-            candidate: candidate.clone(),
         })
     }
 

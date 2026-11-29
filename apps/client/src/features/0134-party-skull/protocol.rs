@@ -23,13 +23,12 @@ pub(in crate::play) fn apply_to_mailbox(
     let panel = &mut mailbox.properties.party_skull;
     if apply(panel, command, result)
         && let Some(reports) = &mut mailbox.capture_pvp_reports
-        && let Some(received_at) = panel.status_received_at
+        && std::mem::take(&mut reports.requested)
+        && let Some(incoming) = &panel.incoming_ids
     {
-        reports.push_back(crate::screenshots::PvpCaptureReport {
-            received_at,
-            incoming: panel.incoming_attackers.clone(),
-            outgoing: panel.outgoing_ids.clone(),
-        });
+        reports
+            .ids
+            .extend(incoming.iter().chain(&panel.outgoing_ids).copied());
     }
 }
 

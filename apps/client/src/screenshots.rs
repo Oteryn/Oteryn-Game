@@ -110,11 +110,10 @@ const MAX_TRACKED_ATTACKERS: usize = 256;
 
 type Attacker = Option<oteryn_session::EntityRef>;
 
-#[derive(Debug)]
-pub(crate) struct PvpCaptureReport {
-    pub(crate) received_at: std::time::Instant,
-    pub(crate) incoming: Vec<(u64, [u8; 16], u64)>,
-    pub(crate) outgoing: Vec<u64>,
+#[derive(Debug, Default)]
+pub(crate) struct PvpCaptureReports {
+    pub(crate) requested: bool,
+    pub(crate) ids: std::collections::VecDeque<u64>,
 }
 
 #[derive(Debug, Default)]

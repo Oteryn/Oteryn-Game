@@ -149,9 +149,8 @@ pub(super) struct ConnectionInputs {
 #[derive(Debug, Default)]
 pub(super) struct Mailbox {
     pub(super) capture_player_hits: crate::screenshots::PlayerHits,
-    /// Armed by the first PvP screenshot poll after enabling capture.
-    pub(super) capture_pvp_reports:
-        Option<std::collections::VecDeque<crate::screenshots::PvpCaptureReport>>,
+    /// Armed at enable, with eligibility recorded when a status request is sent.
+    pub(super) capture_pvp_reports: Option<crate::screenshots::PvpCaptureReports>,
     pub(super) capture_boss_tracker:
         Option<oteryn_client_runtime::cyclopedia_tracker::TrackerSnapshot>,
     pub(super) combat_capture: crate::screenshots::CombatCaptureFacts,
