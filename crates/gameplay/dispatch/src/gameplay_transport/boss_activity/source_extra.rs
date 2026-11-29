@@ -1,5 +1,5 @@
-//! The shared native owner freezes both scopes before evaluating the source
-//! onUseExtra prefix; source callbacks never infer permission from a client key.
+//! The shared native owner reads the source onUseExtra prefix from a fenced
+//! roster and revalidates it before applying effects.
 use super::*;
 use crate::durability::activity_handoff::boss_room::{
     BossRoomDefinition, QualifiedBossPadExtra, QualifiedBossPadPrefix, SourceBossLeverExtra,
@@ -9,8 +9,6 @@ use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef};
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn qualify_source_pad_prefix(
         &self,
-        runtime: &ChannelRuntimeV1,
-        destination: &ChannelRuntimeV1,
         definition: &BossRoomDefinition,
         request: &ActivityEnterRequest,
         wire: [u8; 32],
@@ -20,18 +18,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             "oteryn:boss.goshnar_s_hatred" | "oteryn:boss.outburst"
         ) {
             return Ok(Ok(None));
-        }
-        runtime.owner_fence().map_err(|_| ())?;
-        destination.owner_fence().map_err(|_| ())?;
-        // Fresh private Instance isolation is the existing accepted policy;
-        // inspect the selected physical owner rather than another room's roster.
-        if destination
-            .positioned_actor_census()
-            .map_err(|_| ())?
-            .iter()
-            .any(|(_, _, session)| session.is_some())
-        {
-            return Ok(Err(ActivityRefusal::NoCapacity));
         }
         if !(definition.policy.minimum_players..=definition.policy.maximum_players)
             .contains(&request.participants.len())
@@ -75,11 +61,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(prefix) = prefix else {
             return Ok(Err(ActivityRefusal::AuthorityRejected));
         };
-        // The SQL proof describes this exact current source roster. Native
-        // position, connection and pin checks remain independent after the read.
-        for pad in prefix.pads() {
-            self.current_source_extra_actor(runtime, pad).ok_or(())?;
-        }
         Ok(Ok(Some(prefix)))
     }
     pub(in crate::gameplay_transport) fn current_source_extra_actor(

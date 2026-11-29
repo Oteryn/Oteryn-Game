@@ -1209,6 +1209,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         None,
                         pending.selected_tool.as_ref(),
                         None,
+                        None,
                     ))
                     .await
                 }
@@ -1659,6 +1660,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 publication.store(true, std::sync::atomic::Ordering::Relaxed);
             }
             let mut scene_publication = None;
+            let mut source_boss_use = None;
             let original_use = CommandRef::new(command.game_session_id, id);
             let result = Box::pin(self.execute_quest_callback(
                 &permit,
@@ -1678,10 +1680,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 read_only_gate.as_ref(),
                 selected_tool.as_ref(),
                 scene_items.as_ref().map(|_| &mut scene_publication),
+                Some(&mut source_boss_use),
             ))
             .await;
             drop(states);
             drop(runtime);
+            if let Some((after, lever)) = source_boss_use {
+                return self.execute_source_boss_lever(
+                    actor, command.game_session_id, expected,
+                    court_warlock::SourceBossUse {
+                        map, callback, key: resolved.placement_key, revision: target.expected_revision,
+                        after, cause: QuestCause::Use(original_use), lever,
+                    },
+                ).await;
+            }
             drop(slot);
             if let (Some(items), Some(scene)) = (scene_items, scene_publication) {
                 return self.commit_scene_items(
@@ -1973,6 +1985,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         observation.as_ref(),
                         optional_pvp,
                         read_only_gate.as_ref(),
+                        None,
                         None,
                         None,
                     ))

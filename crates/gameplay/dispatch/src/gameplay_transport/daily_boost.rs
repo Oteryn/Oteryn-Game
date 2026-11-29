@@ -118,13 +118,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if pools.0.is_empty() || pools.1.is_empty() {
             return Ok(());
         }
+        // Reconcile parked owner work before loading. The World selection only
+        // needs durable scope authority, so item moves can proceed during the draw.
         let permit = self.try_spell_lane_permit().await?;
+        permit
+            .check_scope(binding.runtime_scope())
+            .map_err(|_| DurabilityError::Unavailable)?;
+        drop(permit);
         let selection = self
             .root
             .prepare_daily_boost(
                 self.character,
                 self.holder,
-                &permit,
                 DailyBoostBinding {
                     scope: binding.runtime_scope(),
                     generation: binding.scope_generation().get(),
@@ -136,7 +141,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await?;
         let mut runtime = self.runtime.lock().await;
         let pin = runtime.content_pin();
-        if runtime.binding() != binding
+        if runtime.owner_fence().is_err()
+            || runtime.binding() != binding
             || (pin.activation_sequence(), pin.server_artifact_digest()) != content
             || selection.reset_epoch != epoch
             || runtime

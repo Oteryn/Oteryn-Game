@@ -24,6 +24,7 @@ pub fn catalogue_cards(panel: &BossEncounterPanel) -> Vec<&Entry> {
 }
 
 pub(super) fn cooldown_key<'a>(panel: &'a BossEncounterPanel, creature: &str) -> Option<&'a str> {
+    let room = oteryn_client_runtime::boss_encounter::soul_war_room_key(creature);
     let suffix = creature.strip_prefix("oteryn:creature.");
     panel
         .snapshot
@@ -31,8 +32,10 @@ pub(super) fn cooldown_key<'a>(panel: &'a BossEncounterPanel, creature: &str) ->
         .cooldowns
         .iter()
         .find_map(|(key, _)| {
-            (key == creature || suffix.is_some() && suffix == key.strip_prefix("oteryn:boss."))
-                .then_some(key.as_str())
+            (key == creature
+                || room == Some(key.as_str())
+                || room.is_none() && suffix.is_some() && suffix == key.strip_prefix("oteryn:boss."))
+            .then_some(key.as_str())
         })
 }
 

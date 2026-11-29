@@ -68,6 +68,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         read_only_gate: Option<&ReadOnlyGate>,
         selected_tool: Option<&([u8; 16], Vec<u8>)>,
         scene_publication: Option<&mut Option<super::scene_items::ScenePublication<'map>>>,
+        source_boss_use: Option<
+            &mut Option<(
+                crate::map::view::EntryFacts,
+                crate::durability::boss_encounter::SourceBossLever,
+            )>,
+        >,
     ) -> UseDisposition {
         // Another user may have obtained the lane after this caller's first
         // receipt check. Only the original batch or its exact receipt can
@@ -1565,23 +1571,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             );
         }
         if !close && let Some(lever) = court_warlock::source_boss_lever(callback) {
-            return self
-                .execute_source_boss_lever(
-                    runtime,
-                    states,
-                    actor,
-                    session,
-                    court_warlock::SourceBossUse {
-                        map,
-                        callback,
-                        key,
-                        revision: expected_revision,
-                        after,
-                        cause,
-                        lever,
-                    },
-                )
-                .await;
+            let Some(use_plan) = source_boss_use else {
+                return UseDisposition::Rejected;
+            };
+            *use_plan = Some((after, lever));
+            return UseDisposition::Committed;
         }
         let merchant_projected = if callback.effects.encounter.is_some() && !close {
             let disposition = if let Some(kind) = coffin {

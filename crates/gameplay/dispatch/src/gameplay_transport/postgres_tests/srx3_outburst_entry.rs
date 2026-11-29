@@ -80,15 +80,36 @@ fn srx3_outburst_actual_source_bosslever_enters_private_native_party_room_postgr
             .ok_or("native Outburst capabilities")?;
             prepare_player(&h, &owner, &mut admitted, 2).await?;
             let destination = super::activity_runtime_fixtures::allocate_ready_instance(&h, 231).await?;
+            let character = admitted.item_fence.ok_or("Outburst source fence")?.character_id;
+            sqlx::query("INSERT INTO game_character_boss_cooldowns
+                         VALUES(encode($1,'hex')::uuid,'oteryn:boss.outburst',1,encode($2,'hex')::uuid,0)")
+                .bind(character.as_bytes().as_slice())
+                .bind(super::fixture::id(91).as_slice())
+                .execute(&h.pool).await?;
+            let mut blocker = h.pool.begin().await?;
+            let pid: i32 = sqlx::query_scalar(
+                "SELECT pg_backend_pid() FROM game_character_boss_cooldowns
+                 WHERE character_id=encode($1,'hex')::uuid AND boss_key='oteryn:boss.outburst' FOR UPDATE",
+            ).bind(character.as_bytes().as_slice()).fetch_one(&mut *blocker).await?;
             let mut frames = Vec::new();
-            let (_, reply, barrier) = super::boss_activity_fixtures::exchange_capture(
-                &owner,
-                &mut admitted,
-                "oteryn:boss.outburst",
-                true,
-                &mut frames,
-            )
-            .await?;
+            let (_, reply, barrier) = {
+                let enter = super::boss_activity_fixtures::exchange_capture(
+                    &owner, &mut admitted, "oteryn:boss.outburst", true, &mut frames,
+                );
+                tokio::pin!(enter);
+                let (source_free, destination_free) = tokio::select! {
+                    result = &mut enter => return Err(format!("Outburst finished before its cooldown read: {result:?}").into()),
+                    waiting = super::boss_activity_fixtures::wait_for_blocked_query(&h.pool, pid) => {
+                        waiting?;
+                        let instance = owner.activity_runtimes.get(destination, 1).ok_or("Outburst Instance")?;
+                        let destination_free = instance.runtime.try_lock().is_ok();
+                        (owner.runtime.try_lock().is_ok(), destination_free)
+                    }
+                };
+                blocker.rollback().await?;
+                assert!(source_free && destination_free, "Outburst cooldown reads must leave both runtime guards available");
+                enter.await?
+            };
             assert!(
                 matches!(reply, wire::BossActivityReply::Accepted { .. }),
                 "actual Outburst source lever must reach the production Instance handoff: {reply:?}"

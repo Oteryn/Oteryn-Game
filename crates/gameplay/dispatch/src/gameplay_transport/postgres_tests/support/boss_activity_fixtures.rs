@@ -29,6 +29,25 @@ use oteryn_protocol_oteryn::{
     encode_client_command_for_session,
 };
 
+pub(super) async fn wait_for_blocked_query(
+    pool: &sqlx::PgPool,
+    blocker: i32,
+) -> Result<(), sqlx::Error> {
+    loop {
+        let blocked: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+                           AND $1=ANY(pg_blocking_pids(pid)))",
+        )
+        .bind(blocker)
+        .fetch_one(pool)
+        .await?;
+        if blocked {
+            return Ok(());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+    }
+}
+
 pub(super) async fn issue_content_and_reset(
     h: &Harness,
     pin: &oteryn_gameplay_content::content::channel_content_pin::ChannelContentPin,

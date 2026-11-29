@@ -19,6 +19,32 @@ pub const REWARD_CHEST_PAGE_SIZE: usize = 64;
 pub const MAX_REWARD_CHEST_QUERY_BYTES: usize = 18;
 pub const BOSS_REWARD_EXPIRY_MS: u64 = 7 * 24 * 60 * 60 * 1_000;
 
+/// Canonical room key for the Soul War lever, shared by dispatch and the boss gallery.
+pub fn soul_war_room_key(key: &str) -> Option<&'static str> {
+    Some(match key {
+        "oteryn:boss.goshnar_s_greed" | "oteryn:creature.goshnar_s_greed" => {
+            "oteryn:boss.goshnar_s_greed"
+        }
+        "oteryn:boss.goshnar_s_malice" | "oteryn:creature.goshnar_s_malice" => {
+            "oteryn:boss.goshnar_s_malice"
+        }
+        "oteryn:boss.goshnar_s_spite" | "oteryn:creature.goshnar_s_spite" => {
+            "oteryn:boss.goshnar_s_spite"
+        }
+        "oteryn:boss.goshnar_s_hatred" | "oteryn:creature.goshnar_s_hatred" => {
+            "oteryn:boss.goshnar_s_hatred"
+        }
+        "oteryn:boss.goshnar_s_cruelty" | "oteryn:creature.goshnar_s_cruelty" => {
+            "oteryn:boss.goshnar_s_cruelty"
+        }
+        "oteryn:boss.goshnar_s_megalomania"
+        | "oteryn:creature.goshnar_s_megalomania_purple"
+        | "oteryn:creature.goshnar_s_megalomania_blue"
+        | "oteryn:creature.goshnar_s_megalomania_green" => "oteryn:boss.goshnar_s_megalomania",
+        _ => return None,
+    })
+}
+
 /// Empty remains the legacy first page. Capability 224 adds the last returned
 /// death id as strict protobuf field 1; the server resolves its retained order.
 pub fn decode_reward_chest_query(payload: &[u8]) -> Result<Option<[u8; 16]>, Error> {

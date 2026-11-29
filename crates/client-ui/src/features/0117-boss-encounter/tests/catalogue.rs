@@ -200,11 +200,25 @@ fn boss_cooldown_refresh_after_gallery_updates_snapshot_and_clock() -> Result<()
 
 #[test]
 fn boss_gallery_cooldown_filter_keeps_room_key_for_admission() -> Result<(), &'static str> {
+    assert_gallery_cooldown_room("oteryn:creature.arbaziloth", "oteryn:boss.arbaziloth")
+}
+
+#[test]
+fn boss_gallery_maps_megalomania_variants_to_the_shared_room() -> Result<(), &'static str> {
+    for creature in [
+        "oteryn:creature.goshnar_s_megalomania_blue",
+        "oteryn:creature.goshnar_s_megalomania_green",
+        "oteryn:creature.goshnar_s_megalomania_purple",
+    ] {
+        assert_gallery_cooldown_room(creature, "oteryn:boss.goshnar_s_megalomania")?;
+    }
+    Ok(())
+}
+
+fn assert_gallery_cooldown_room(creature: &str, room: &str) -> Result<(), &'static str> {
     use oteryn_client_runtime::boss_encounter::{
         BossCooldownEntry, decode_boss_key, encode_bosstiary_list,
     };
-    let creature = "oteryn:creature.arbaziloth";
-    let room = "oteryn:boss.arbaziloth";
     let mut panel = BossEncounterPanel {
         selected: true,
         browser_category: BossCategory::Cooldown,

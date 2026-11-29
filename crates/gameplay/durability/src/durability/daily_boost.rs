@@ -1,9 +1,8 @@
 //! World-owned selection, serialized against server-save activation and fenced by the Channel owner.
-use super::character_authority::ReconciledCharacterAuthority;
-use super::character_progression::numeric_u64;
-use super::db::begin_type2_transaction;
+use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
+use super::character_progression::{assert_runtime_scope_fence, numeric_u64};
+use super::db::{begin_type2_transaction, lock_admission_relations};
 use super::runtime_scope_assignment::NodeIncarnationProof;
-use super::spell_owner_commit::SpellLanePermit;
 use super::{DurabilityError, DurabilityRoot};
 use crate::foundation::RuntimeScopeRefV1;
 use oteryn_gameplay_content::content::daily_boost::{DailyBoostSelection, select_daily_boost};
@@ -22,17 +21,22 @@ impl DurabilityRoot {
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         node: &NodeIncarnationProof,
-        permit: &SpellLanePermit,
         binding: DailyBoostBinding,
         pools: (Vec<String>, Vec<String>),
     ) -> Result<DailyBoostSelection, DurabilityError> {
-        let mut context = (authority, node, permit);
-        self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, context| Box::pin(async move {
-            let (authority, node, permit) = context;
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
+        let node = node.clone();
+        let ownership = crate::foundation::ScopeOwnershipGeneration::new(binding.generation)
+            .map_err(|_| DurabilityError::Unavailable)?;
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_type2_transaction(holder, deadline).await?;
-            super::spell_item_transaction::assert_spell_item_scope_in_transaction(
-                &mut tx, permit, self, authority, node, binding.scope, binding.generation,
-            ).await.map_err(|_| DurabilityError::Unavailable)?;
+            assert_recovery_fence(&mut tx, &recovery).await?;
+            lock_admission_relations(&mut tx).await?;
+            if !assert_runtime_scope_fence(&mut tx, binding.scope, ownership, &node).await? {
+                return Err(DurabilityError::Unavailable);
+            }
             // Exclusive pointer lock serializes the first draw across Channels and conflicts
             // with activation. The old epoch cannot create rows during retirement.
             let active = sqlx::query("SELECT a.reset_epoch::text,e.target_digest FROM game_world_reset_active a JOIN game_world_reset_epochs e USING(world_id,reset_epoch) WHERE a.world_id=encode($1,'hex')::uuid FOR UPDATE OF a")

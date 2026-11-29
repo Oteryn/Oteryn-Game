@@ -600,7 +600,7 @@ async fn two_player_encounter(
             "staging and the lever reservation must precede payment"
         );
         // Advance the peer's actual durable generation after the party fences
-        // were captured and the room was staged, before charging.
+        // were captured, before charging.
         let changed = sqlx::query(
             "UPDATE game_durability_reconnect_sessions SET current_generation=current_generation+1
               WHERE game_session_id=encode($1,'hex')::uuid AND session_state=2",
@@ -611,6 +611,25 @@ async fn two_player_encounter(
         assert_eq!(changed.rows_affected(), 1);
         barrier.1.notify_one();
         using_lever.await
+    } else if matches!(case, Scenario::Abandonment) {
+        let mut blocker = h.pool.begin().await?;
+        let pid: i32 = sqlx::query_scalar(
+            "SELECT pg_backend_pid() FROM game_world_reset_active
+             WHERE world_id=encode($1,'hex')::uuid FOR UPDATE",
+        ).bind(fence.runtime_scope.world_id().as_bytes().as_slice()).fetch_one(&mut *blocker).await?;
+        tokio::pin!(use_lever);
+        let free = tokio::select! {
+            outcome = &mut use_lever => return Err(format!(
+                "lever ended before its reset lock wait: {:?}", outcome.disposition,
+            ).into()),
+            waiting = super::boss_activity_fixtures::wait_for_blocked_query(&h.pool, pid) => {
+                waiting?;
+                owner.runtime.try_lock().is_ok()
+            }
+        };
+        blocker.rollback().await?;
+        assert!(free, "Arbaziloth cooldown admission must leave the Channel runtime available");
+        use_lever.await
     } else {
         use_lever.await
     };

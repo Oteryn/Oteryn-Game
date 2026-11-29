@@ -137,24 +137,27 @@ async fn pre_admission_case(
     .await?;
     let initialize = owner.initialize_daily_boost();
     tokio::pin!(initialize);
-    let runtime_available = tokio::select! {
+    let (runtime_available, lane_available) = tokio::select! {
         result = &mut initialize => return Err(format!("boost init finished before the reset lock wait: {result:?}").into()),
         available = async {
-            loop {
-                let blocked: bool = sqlx::query_scalar(
-                    "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
-                                   AND $1=ANY(pg_blocking_pids(pid)))",
-                ).bind(blocker_pid).fetch_one(pool).await?;
-                if blocked {
-                    return Ok::<_, sqlx::Error>(owner.runtime.try_lock().is_ok());
-                }
-                tokio::time::sleep(std::time::Duration::from_millis(1)).await;
-            }
+            super::boss_activity_fixtures::wait_for_blocked_query(pool, blocker_pid).await?;
+            Ok::<_, sqlx::Error>((
+                owner.runtime.try_lock().is_ok(),
+                tokio::time::timeout(std::time::Duration::from_millis(50), owner.spell_lane.acquire())
+                    .await.is_ok_and(|permit| permit.is_ok()),
+            ))
         } => available?,
     };
     blocker.rollback().await?;
     initialize.await.map_err(|()| "boost init")?;
-    assert!(runtime_available, "the reset row lock must leave the Channel runtime available");
+    assert!(
+        runtime_available,
+        "the reset row lock must leave the Channel runtime available"
+    );
+    assert!(
+        lane_available,
+        "the reset row lock must leave the spell lane available"
+    );
     let (mut stream, mut peer) = tokio::io::duplex(8192);
     assert!(crate::gameplay_transport::world_login_info::route(&mut stream, &request, owner).await);
     drop(stream);
@@ -438,7 +441,6 @@ fn scenario(preadmission: bool) -> TestResult {
         .await?;
         assert_eq!(status, CommandStatus::Accepted);
         assert_eq!(first, restarted);
-        let permit = owner.spell_lane_permit().await.ok_or("permit")?;
         let scope =
             crate::foundation::RuntimeScopeRefV1::channel(admitted.world_id, admitted.channel_id);
         let binding = || crate::durability::daily_boost::DailyBoostBinding {
@@ -452,7 +454,6 @@ fn scenario(preadmission: bool) -> TestResult {
             .prepare_daily_boost(
                 &authority,
                 &h.node,
-                &permit,
                 binding(),
                 (
                     vec!["different creature".into()],
@@ -469,14 +470,12 @@ fn scenario(preadmission: bool) -> TestResult {
                 .prepare_daily_boost(
                     &authority,
                     &h.node,
-                    &permit,
                     stale,
                     (vec!["other".into()], vec!["other boss".into()])
                 )
                 .await
                 .is_err()
         );
-        drop(permit);
         assert_eq!(
             support::exchange(
                 &owner,
@@ -504,7 +503,6 @@ fn scenario(preadmission: bool) -> TestResult {
                 .await,
             crate::gameplay_transport::daily_boost::DailyBoostReply::Unavailable
         ));
-        let permit = owner.spell_lane_permit().await.ok_or("new epoch permit")?;
         let mut next = binding();
         next.epoch = 1;
         let tomorrow = h
@@ -512,7 +510,6 @@ fn scenario(preadmission: bool) -> TestResult {
             .prepare_daily_boost(
                 &authority,
                 &h.node,
-                &permit,
                 next,
                 (
                     vec![choice.creature.clone(), "other creature".into()],
@@ -523,7 +520,6 @@ fn scenario(preadmission: bool) -> TestResult {
             .map_err(debug)?;
         assert_eq!(tomorrow.creature, "other creature");
         assert_eq!(tomorrow.boss, "other boss");
-        drop(permit);
         // Multiple epochs can occur within a day: the older choice must remain excluded
         // even though it is no longer the immediately previous epoch.
         for (epoch, age, expected_creature, expected_boss) in [
@@ -546,7 +542,6 @@ fn scenario(preadmission: bool) -> TestResult {
             sqlx::query("UPDATE game_world_reset_active SET reset_epoch=$2::text::numeric WHERE world_id=encode($1,'hex')::uuid")
                 .bind(id(42).as_slice()).bind(epoch.to_string()).execute(&mut *tx).await?;
             tx.commit().await?;
-            let permit = owner.spell_lane_permit().await.ok_or("history permit")?;
             let mut next = binding();
             next.epoch = epoch;
             if epoch == 2 {
@@ -559,7 +554,7 @@ fn scenario(preadmission: bool) -> TestResult {
                     exhausted.epoch = epoch;
                     assert!(
                         h.root
-                            .prepare_daily_boost(&authority, &h.node, &permit, exhausted, pools)
+                            .prepare_daily_boost(&authority, &h.node, exhausted, pools)
                             .await
                             .is_err()
                     );
@@ -579,7 +574,7 @@ fn scenario(preadmission: bool) -> TestResult {
             );
             let selected = h
                 .root
-                .prepare_daily_boost(&authority, &h.node, &permit, next, pools)
+                .prepare_daily_boost(&authority, &h.node, next, pools)
                 .await
                 .map_err(debug)?;
             assert_eq!(
