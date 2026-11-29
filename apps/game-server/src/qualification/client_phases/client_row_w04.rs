@@ -127,6 +127,18 @@ pub(super) async fn assert_badger_slot(clients: &SeamClients<'_>, slot: i64) -> 
     let log = std::env::var_os("NODE_BOOT_CAST_EVIDENCE_LOG")
         .ok_or("missing node evidence log for raid placements")?;
     let log = std::fs::read_to_string(log)?;
+    let start_fields =
+        format!("raid=raid:badger result=admitted firing={firing} fired_at_ms={fired}");
+    let mut starts = log
+        .lines()
+        .filter(|line| line.starts_with("FIXTURE row=W04.") && line.ends_with(&start_fields));
+    let start = starts
+        .next()
+        .ok_or("missing forced-start result for committed Badger firing")?;
+    if starts.next().is_some() {
+        return Err("duplicate forced-start result".into());
+    }
+    evidence(start);
     let mut placements = std::collections::BTreeMap::new();
     for line in log.lines().filter(|line| {
         line.contains("event=raid_placement ")
@@ -219,7 +231,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let slot = badger_slot(clients).await?;
     arm_badger_fixture("W04.client")?;
     let mut wave = None;
-    let mut pre_wave = None;
+    let mut saw_running = false;
     verdict::Harness::global().bounded_wait(deadline, "observe-badger");
     let (wave, reply) = loop {
         let (reply, state, _refusals) =
@@ -230,14 +242,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             state.committed_steps,
             state.active_creatures,
         ) {
-            ("", false, 0, 0) if pre_wave.is_none() => {}
+            ("", false, 0, 0) if !saw_running => {}
             ("raid:badger", true, 0, 0) if wave.is_none() => {
                 assert_raid_commit(&client, &reply, &state)?;
-                pre_wave = Some(reply.server_sequence);
+                saw_running = true;
             }
-            ("raid:badger", true, 1, 100)
-                if pre_wave.is_some_and(|sequence| sequence < reply.server_sequence) =>
-            {
+            ("raid:badger", true, 1, 100) => {
+                saw_running = true;
                 assert_raid_commit(&client, &reply, &state)?;
                 wave = Some(reply);
             }
@@ -622,9 +633,25 @@ impl RaidObservation {
         let fields = EntityFields::selected(client.selected_capabilities());
         let session = client.join_snapshot().game_session_id;
         let mut database = sqlx::PgConnection::connect(clients.url).await?;
+        let baseline = self
+            .capacity
+            .ok_or("missing admission capacity before logout")?;
+        // Admission was already checked. No capacity publication is allowed during logout.
+        let mut capacity = super::harness_support::CapacityAssertions::new(
+            client.selected_capabilities(),
+            baseline,
+            u64::from(baseline.capacity - baseline.free),
+            0,
+        )?;
         let (mut stream, command_id) = client.begin_logout_drain().await?;
-        let frames =
-            super::harness_support::drain_through_logout(&mut stream, command_id, &[]).await?;
+        let frames = super::harness_support::drain_through_logout(
+            &mut stream,
+            command_id,
+            &[],
+            &mut capacity,
+            None,
+        )
+        .await?;
         let released = sqlx::query_scalar::<_, bool>(
             "SELECT session_state = 3 AND current_transport_ref IS NULL
              AND boss_achievement_explicit_logout FROM game_durability_reconnect_sessions

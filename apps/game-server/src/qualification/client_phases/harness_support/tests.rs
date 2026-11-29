@@ -1,5 +1,6 @@
 use super::*;
 use oteryn_protocol_oteryn::entity_names::EntityDisplayName;
+use oteryn_protocol_oteryn::inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1;
 use oteryn_protocol_oteryn::world_spatial::{ActorPosition, StepDirection};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityDetail;
 use oteryn_protocol_oteryn::{

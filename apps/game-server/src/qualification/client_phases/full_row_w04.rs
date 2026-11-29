@@ -171,7 +171,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let slot = badger_slot(clients).await?;
     arm_badger_fixture("W04.full")?;
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
-    let mut pre_wave = None;
+    let mut saw_running = false;
     let mut spawned = None;
     let completed = loop {
         let (reply, state, _refusals) =
@@ -181,22 +181,28 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
                 return Err(format!("unexpected pre-wave Badger state: {state:?}").into());
             }
             assert_raid_commit(&client, &reply, &state)?;
-            if pre_wave.is_none() {
+            if !saw_running {
                 row.pass(
                     "schedule-fired",
                     &format!("sequence={} state={state:?}", reply.server_sequence),
                 );
             }
-            pre_wave = Some(reply.server_sequence);
+            saw_running = true;
         } else if state.running {
             if state.raid_key != "raid:badger"
-                || !pre_wave.is_some_and(|sequence| sequence < reply.server_sequence)
                 || state.committed_steps != 1
                 || state.active_creatures != 100
             {
                 return Err(format!("unexpected running Badger wave: {state:?}").into());
             }
             assert_raid_commit(&client, &reply, &state)?;
+            if !saw_running {
+                row.pass(
+                    "schedule-fired",
+                    &format!("sequence={} state={state:?}", reply.server_sequence),
+                );
+            }
+            saw_running = true;
             if spawned.is_none() {
                 row.pass(
                     "wave-spawn",
@@ -223,7 +229,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
                 ),
             );
             break state;
-        } else if pre_wave.is_some() || state.committed_steps != 0 || state.active_creatures != 0 {
+        } else if saw_running || state.committed_steps != 0 || state.active_creatures != 0 {
             return Err(format!("unexpected idle Badger projection: {state:?}").into());
         }
         if tokio::time::Instant::now() >= deadline {

@@ -286,11 +286,36 @@ pub(super) async fn run(scheduler: RaidScheduler<'_, '_, '_>, stop: &Cancellatio
                             if let Some(slot) = outcome.next_legacy_check_at_ms {
                                 next_check = next_check.min(slot);
                             }
+                            #[cfg(feature = "qualification-unprivileged")]
+                            if armed_now && let Some(row) = forced_badger_row() {
+                                let started = outcome
+                                    .firings
+                                    .iter()
+                                    .find(|(_, key)| key.as_str() == "raid:badger");
+                                if let Some((id, _)) = started {
+                                    eprintln!(
+                                        "FIXTURE row={row} raid=raid:badger result=admitted firing={:032x} fired_at_ms={now_ms}",
+                                        u128::from_be_bytes(*id)
+                                    );
+                                } else {
+                                    eprintln!(
+                                        "FIXTURE row={row} raid=raid:badger result=not-admitted checked_at_ms={now_ms} next_check_ms={next_check}"
+                                    );
+                                }
+                            }
                             for (_, key) in outcome.firings {
                                 eprintln!("event=raid_firing key={} state=admitted", key.as_str());
                             }
                         }
-                        Err(error) => eprintln!("event=raid_schedule state=retry error={error}"),
+                        Err(error) => {
+                            #[cfg(feature = "qualification-unprivileged")]
+                            if armed_now && let Some(row) = forced_badger_row() {
+                                eprintln!(
+                                    "FIXTURE row={row} raid=raid:badger result=retry checked_at_ms={now_ms} error={error}"
+                                );
+                            }
+                            eprintln!("event=raid_schedule state=retry error={error}");
+                        }
                     }
                 }
             }
