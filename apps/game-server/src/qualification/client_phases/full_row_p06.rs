@@ -97,8 +97,9 @@ impl Row {
             },
         }
         evidence(&format!(
-            "e2e_all scenario=P06.full status={} seconds={:.3}",
-            if complete { "PASS" } else { "FAIL" },
+            "{} scenario=P06.full status={} seconds={:.3}",
+            if complete { "e2e_capture" } else { "e2e_all" },
+            if complete { "SERVER_VERIFIED" } else { "FAIL" },
             self.started.elapsed().as_secs_f64()
         ));
         complete

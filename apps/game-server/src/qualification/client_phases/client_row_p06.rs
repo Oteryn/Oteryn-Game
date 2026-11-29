@@ -217,7 +217,7 @@ async fn run_capture(clients: &SeamClients<'_>, full_reset: Option<bool>) -> Tes
     let revision = baseline_revision(full_reset)?;
     let setup = async {
         if full_reset.is_some() {
-            full_row_p06::connect_eligible(&scope, 0x28).await
+            connect_character(&scope, 0x28, 0).await
         } else {
             full_row_p06::prepare_promotion(&scope, true).await
         }

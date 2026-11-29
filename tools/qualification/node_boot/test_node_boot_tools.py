@@ -415,7 +415,7 @@ class P06ClientReplayTests(unittest.TestCase):
             ('rows', '161:1', True),
             ('core, rows', '160:2', True),
             ('', 'all', True),
-            ('rows', '57:1', False),
+            ('rows', '57:1', True),
             ('rows', '161:0', False),
             ('rows', '161:', False),
             ('rows', '161:18446744073709551616', False),
@@ -429,6 +429,7 @@ class P06ClientReplayTests(unittest.TestCase):
 
     def test_verdict_requires_fresh_capture_and_one_asserting_test(self):
         test_name = 'wheel_allocation::e2e_p06::e2e_p06_replays_query_and_stale_revision_save'
+        passing_output = f'test {test_name} ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored;'
         command = """
             cargo() {
                 [[ "$E2E_ALL_CAPTURE_DIR" == "$WORK" ]] || return 99
@@ -436,13 +437,14 @@ class P06ClientReplayTests(unittest.TestCase):
                 return "$P06_REPLAY_STATUS"
             }
             seam_stage_name=seam_stages
-        """ + function('p06_client_replay') + '\np06_client_replay\n'
+        """ + function('p06_client_selected') + '\n' + function('p06_client_replay') + '\np06_client_replay\n'
         for capture, marker, output, status, passed in (
             (False, True, f'test {test_name} ... ok', '0', False),
             (True, False, f'test {test_name} ... ok', '0', False),
             (True, True, '0 passed', '0', False),
             (True, True, f'test {test_name} ... ok', '1', False),
-            (True, True, f'test {test_name} ... ok', '0', True),
+            (True, True, f'test {test_name} ... ok', '0', False),
+            (True, True, passing_output, '0', True),
         ):
             with self.subTest(capture=capture, marker=marker, output=output, status=status):
                 with tempfile.TemporaryDirectory() as work:
@@ -454,6 +456,7 @@ class P06ClientReplayTests(unittest.TestCase):
                     )
                     result = bash(command, {
                         'WORK': work, 'NODE_BOOT_P06_CAPTURE_DIR': work,
+                        'OTERYN_E2E_ROW_BATCH': '161:1',
                         'P06_REPLAY_OUTPUT': output, 'P06_REPLAY_STATUS': status,
                     })
                 self.assertEqual(result.returncode, int(not passed), result.stdout + result.stderr)

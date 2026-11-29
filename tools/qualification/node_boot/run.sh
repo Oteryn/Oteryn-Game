@@ -1619,32 +1619,41 @@ p06_client_replay() {
   local replay=wheel_allocation::e2e_p06::e2e_p06_replays_query_and_stale_revision_save
   local output started=$SECONDS
   local seam_log="$WORK/stage-$seam_stage_name.log"
-  if [[ -f "$seam_log" ]] &&
-    grep -q '^SEAM_EVIDENCE e2e_all scenario=P06[.]client status=FAIL ' "$seam_log"; then
-    return 1
-  fi
-  if [[ -f "$NODE_BOOT_P06_CAPTURE_DIR/p06-expected.txt" ]] &&
-    [[ -f "$seam_log" ]] &&
-    grep -q '^SEAM_EVIDENCE e2e_capture scenario=P06[.]client status=CAPTURED ' "$seam_log" &&
+  local full_selected=0
+  if p06_client_selected 57; then full_selected=1; fi
+  if [[ -f "$NODE_BOOT_P06_CAPTURE_DIR/p06-expected.txt" && -f "$seam_log" ]] &&
+    ! grep -q '^SEAM_EVIDENCE e2e_all scenario=P06[.]client status=FAIL ' "$seam_log" &&
+    [[ "$(grep -c '^SEAM_EVIDENCE e2e_capture scenario=P06[.]client status=CAPTURED ' "$seam_log")" == 1 ]] &&
     output="$(E2E_ALL_CAPTURE_DIR="$NODE_BOOT_P06_CAPTURE_DIR" cargo +1.100.0 test --locked \
       -p oteryn-client-ui --lib "$replay" -- --exact)" &&
-    grep -Fxq "test $replay ... ok" <<< "$output"; then
+    grep -Fxq "test $replay ... ok" <<< "$output" &&
+    grep -Eq '^test result: ok[.] 1 passed; 0 failed; 0 ignored;' <<< "$output"; then
     printf '%s\n' "$output"
     printf 'SEAM_EVIDENCE e2e_all scenario=P06.client status=PASS seconds=%s.000 evidence=live-capture-client-replay\n' "$((SECONDS - started))"
+    if [[ "$full_selected" == 1 ]]; then
+      if [[ "$(grep -c '^SEAM_EVIDENCE e2e_capture scenario=P06[.]full status=SERVER_VERIFIED ' "$seam_log")" != 1 ]]; then
+        printf 'SEAM_EVIDENCE e2e_all scenario=P06.full status=FAIL evidence=live-server-verdict-missing\n'
+        return 1
+      fi
+      printf 'SEAM_EVIDENCE e2e_all scenario=P06.full status=PASS evidence=live-server-and-client-replay\n'
+    fi
   else
     [[ -z ${output:-} ]] || printf '%s\n' "$output"
     printf 'SEAM_EVIDENCE e2e_all scenario=P06.client status=FAIL seconds=%s.000 evidence=live-capture-client-replay-failed\n' "$((SECONDS - started))"
+    if [[ "$full_selected" == 1 ]]; then
+      printf 'SEAM_EVIDENCE e2e_all scenario=P06.full status=FAIL evidence=required-client-replay-failed\n'
+    fi
     return 1
   fi
 }
 
 # Keep this in sync with e2e_row_batch.rs and verdict::Groups so a missing capture fails.
 p06_client_selected() {
-  python3 - "${OTERYN_E2E_ROW_BATCH-0:15}" "${NODE_BOOT_E2E_ONLY:-}" <<'PY_P06_ROW'
+  python3 - "${OTERYN_E2E_ROW_BATCH-0:15}" "${NODE_BOOT_E2E_ONLY:-}" "$@" <<'PY_P06_ROW'
 import re
 import sys
 
-batch, groups = sys.argv[1:]
+batch, groups, *indices = sys.argv[1:]
 if groups.strip() and "rows" not in {group.strip() for group in groups.split(",")}:
     sys.exit(1)
 match = re.fullmatch(r"([+]?[0-9]+):([+]?[0-9]+)", batch)
@@ -1656,7 +1665,8 @@ start, length = (digits.lstrip("+0") or "0" for digits in match.groups())
 if len(start) > 3 or len(length) > 20:
     sys.exit(1)
 start, length = int(start), int(length)
-sys.exit(not (start <= 161 and 161 - start < length <= 2**64 - 1))
+sys.exit(not any(start <= index and index - start < length <= 2**64 - 1
+                 for index in map(int, indices or ["57", "161"])))
 PY_P06_ROW
 }
 
