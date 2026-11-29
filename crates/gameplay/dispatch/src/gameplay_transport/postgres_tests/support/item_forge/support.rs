@@ -151,6 +151,7 @@ pub(in super::super) enum Case {
     Integrity,
     CoreRefusal,
     MixedFee(crate::durability::character_forge_dust::ForgeCommitPhase),
+    TransferFee { carried: i64, bank: i64 },
     Items(Operation),
 }
 
@@ -159,11 +160,6 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
         let h = Harness::create_with_admission_seed(admin, "item_forge", true, false).await?;
         super::super::reset();
         prepare_current_session(&h).await?;
-        sqlx::query(
-            "INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT DO NOTHING",
-        )
-        .execute(&h.pool)
-        .await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
             .root
@@ -228,7 +224,8 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
             | Case::Items(_)
             | Case::Integrity
             | Case::CoreRefusal
-            | Case::MixedFee(_) => (1000, 1000),
+            | Case::MixedFee(_)
+            | Case::TransferFee { .. } => (1000, 1000),
             Case::Refusals => (59, 100),
             Case::DustCap => {
                 let max = crate::domain::forge_dust::DustLimit::from_upgrade_count(
@@ -249,7 +246,7 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
             &[4, 6, 12, 14, 152],
         )
         .ok_or("forge capabilities")?;
-        if matches!(case, Case::Preview) {
+        if matches!(case, Case::Preview | Case::TransferFee { .. }) {
             assert!(
                 admitted.continuity.selected_capabilities.contains(152),
                 "Preview fixture must negotiate152"
@@ -273,6 +270,7 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
         if matches!(
             case,
             Case::Preview
+                | Case::TransferFee { .. }
                 | Case::RevisionChanged
                 | Case::DustStageChanged
                 | Case::LegacyBudget
@@ -336,6 +334,9 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
             Case::CoreRefusal => {
                 super::super::item_forge_fusion_fixtures::insufficient_cores(&h, &owner, &mut admitted)
                     .await?
+            }
+            Case::TransferFee { carried, bank } => {
+                super::super::item_forge_fusion_fixtures::fee::transfer(&h, &owner, &mut admitted, carried, bank).await?;
             }
             Case::MixedFee(phase) => {
                 super::super::item_forge_fusion_fixtures::fee::exercise(&h, &owner, &mut admitted, phase)
