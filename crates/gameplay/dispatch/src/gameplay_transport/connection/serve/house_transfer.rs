@@ -876,7 +876,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             let guard_deferred = !matches!(guard, GuardOutcome::Ready);
             let move_guard_busy = is_item_move
                 && selected.command_selected(command.command_type)
-                && matches!(guard, GuardOutcome::HolderBusy);
+                && matches!(guard, GuardOutcome::HolderBusy | GuardOutcome::HouseHolderBusy);
             if guard_deferred {
                 drop(permit.take());
             }
@@ -942,6 +942,14 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     replayed_stash = Some(reply);
                 }
                 (None, payload, status)
+            } else if super::command::busy_exiva(&guard, command.command_type)
+                && selected.command_selected(command.command_type)
+            {
+                (
+                    None,
+                    oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
+                    CommandStatus::Rejected,
+                )
             } else if permit.is_none() && !move_guard_busy && !(guard_deferred && podium_query) {
                 let dispatch = if negotiated_house_move && write.is_not_issued() {
                     Dispatch::ItemMove(ItemMoveOutcome::Rejected, Vec::new(), None)

@@ -966,6 +966,7 @@ where
     {
         return Err(ServeEnd::CommandRecovery("command_receipt_unresolved"));
     }
+    let mut house_holder_busy = false;
     let guard_deferred = if replay.is_none() && input_permit.is_some() {
         let guarded = with_issuance_deadline(
             issuance_deadline,
@@ -992,6 +993,7 @@ where
                         end,
                     )
                 })?;
+                house_holder_busy = guard == GuardOutcome::HouseHolderBusy;
                 !matches!(guard, GuardOutcome::Ready)
                     || (!owner_classifies_commit
                         && tokio::time::Instant::now() >= execution_deadline)
@@ -1499,7 +1501,9 @@ where
         && session
             .selected_capabilities
             .command_selected(command.command_type)
-        && is_read_request(command, session.selected_capabilities.as_slice())
+        && (is_read_request(command, session.selected_capabilities.as_slice())
+            || (house_holder_busy
+                && command.command_type == wire::exiva::COMMAND_TYPE_EXIVA_SETTINGS))
     {
         dispatch = Dispatch::Reply(
             crate::foundation::CommandStatus::Rejected,
@@ -1903,6 +1907,13 @@ where
     )
 }
 
+/// An Exiva settings command deferred by a busy house-transfer holder gets the
+/// typed busy refusal instead of falling through without a result.
+pub(super) fn busy_exiva(guard: &GuardOutcome, command_type: u32) -> bool {
+    *guard == GuardOutcome::HouseHolderBusy
+        && command_type == oteryn_protocol_oteryn::exiva::COMMAND_TYPE_EXIVA_SETTINGS
+}
+
 pub(super) fn check_pending_use_receipt<A: FreshAdmissionAuthority>(
     authority: &A,
     session: GameSessionId,
@@ -1928,6 +1939,8 @@ pub(super) fn check_pending_use_receipt<A: FreshAdmissionAuthority>(
 pub(super) enum GuardOutcome {
     Ready,
     HolderBusy,
+    /// `house_transfer_input` refused with a busy holder.
+    HouseHolderBusy,
     Deadline,
     Unavailable,
 }
@@ -2019,7 +2032,12 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
             {
                 crate::gameplay_transport::park_command(busy);
             }
-            ("holder_busy", GuardOutcome::HolderBusy)
+            let outcome = if guard == "house_transfer_input" {
+                GuardOutcome::HouseHolderBusy
+            } else {
+                GuardOutcome::HolderBusy
+            };
+            ("holder_busy", outcome)
         }
         crate::durability::DurabilityError::RootPassDeadlineExceeded => {
             ("deadline", GuardOutcome::Deadline)

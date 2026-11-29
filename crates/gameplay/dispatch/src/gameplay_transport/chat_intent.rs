@@ -1279,10 +1279,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .observe_current_gameplay_fence(self.character, session, true)
                     .await
                     .map_err(|error| match error {
-                        CharacterAuthorityError::Unavailable(error)
-                            if error.is_holder_unavailable() =>
-                        {
-                            AdmissionRefusal::Unavailable
+                        CharacterAuthorityError::Unavailable(error) => {
+                            if super::periodic_read_contention("chat_speaker_fence", error)
+                                .is_holder_unavailable()
+                            {
+                                AdmissionRefusal::Unavailable
+                            } else {
+                                AdmissionRefusal::Rejected
+                            }
                         }
                         _ => AdmissionRefusal::Rejected,
                     })
