@@ -20,6 +20,28 @@ pub struct StoreClaimReceipt {
     pub recovery_generation: u64,
     pub decided_at_unix_ms: u64,
 }
+/// The payload of a rejected claim whose durable holder was unavailable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StoreClaimRefusal {
+    Unavailable,
+}
+
+impl StoreClaimRefusal {
+    #[must_use]
+    pub const fn encode(self) -> [u8; 2] {
+        match self {
+            Self::Unavailable => [8, 1],
+        }
+    }
+
+    pub fn decode(payload: &[u8]) -> Result<Self, StoreWireError> {
+        match payload {
+            [8, 1] => Ok(Self::Unavailable),
+            _ => Err(StoreWireError::Malformed),
+        }
+    }
+}
+
 pub fn encode_inbox_claim_request(v: &StoreInboxClaimRequest) -> Result<Vec<u8>, StoreWireError> {
     if !valid_key(&v.fulfilment_unit_id) {
         return Err(StoreWireError::Malformed);

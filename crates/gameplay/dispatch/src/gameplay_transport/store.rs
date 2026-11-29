@@ -11,6 +11,7 @@ mod coin_history;
 use super::connection::AdmittedSession;
 use super::item_ref_admission::{generation_item_facts,generation_inbox_item_facts};
 use super::{ComposedFreshAdmission, FreshAdmissionStore};
+use crate::durability::character_authority::CharacterAuthorityError;
 use crate::durability::character_inbox::{RewardClaimInboxMintOutput, RewardClaimInboxMintRequest};
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::item_mint::TypedDefinitionRef;
@@ -349,10 +350,15 @@ pub(super) async fn execute(
                 let Ok(request) = wire::decode_inbox_claim_request(payload) else {
                     return REJECTED;
                 };
-                let Some(receipt) = claim::execute(owner, admitted, command_id, request).await else {
-                    return REJECTED;
-                };
-                wire::encode_claim_receipt(&receipt)
+                match Box::pin(claim::execute(owner, admitted, command_id, request)).await {
+                    Ok(receipt) => wire::encode_claim_receipt(&receipt),
+                    Err(failure) => {
+                        return match failure.refusal() {
+                            Some(refusal) => (CommandStatus::Rejected, refusal.encode().to_vec()),
+                            None => REJECTED,
+                        };
+                    }
+                }
             }
         }
         wire::COMMAND_TYPE_STORE_CATALOGUE_PAGE => {
@@ -1148,23 +1154,30 @@ async fn gameplay_fence(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
 ) -> Option<CurrentCharacterGameplayFence> {
-    let expected = admitted.item_fence?;
+    read_gameplay_fence(owner, admitted).await.ok().flatten()
+}
+
+async fn read_gameplay_fence(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> Result<Option<CurrentCharacterGameplayFence>, CharacterAuthorityError> {
+    let Some(expected) = admitted.item_fence else {
+        return Ok(None);
+    };
     let (current, _) = FreshAdmissionStore::from_root(owner.root.clone())
         .current_session_at(admitted.game_session_id)
-        .await
-        .ok()?;
+        .await?;
     if current.session_state() != super::GameSessionState::Active
         || super::item_fence_of(current) != Some(expected)
     {
-        return None;
+        return Ok(None);
     }
     let revision = owner
         .root
         .read_current_character(owner.character, expected.character_id)
-        .await
-        .ok()?
+        .await?
         .revision;
-    Some(CurrentCharacterGameplayFence {
+    Ok(Some(CurrentCharacterGameplayFence {
         expected_character_revision: revision,
         character_id: expected.character_id,
         game_session_id: expected.game_session_id,
@@ -1172,7 +1185,7 @@ async fn gameplay_fence(
         character_lease_generation: expected.character_lease_generation,
         runtime_scope: expected.runtime_scope,
         scope_ownership_generation: expected.scope_ownership_generation,
-    })
+    }))
 }
 
 /// The delivered item's UUIDv7 identity, fixed by its operation so every retry mints the same item.

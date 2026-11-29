@@ -7,12 +7,19 @@ use crate::foundation::CommandStatus;
 use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
-    AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority,
+    AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS, serve_admitted,
 };
+use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
 use crate::native_admission_source::store::StoreClient;
-use oteryn_protocol_oteryn::store as wire;
+use oteryn_protocol_oteryn::{
+    ClientCommandValue, MessageType, decode_command_result, decode_wire_envelope,
+    encode_client_command, store as wire,
+};
+use std::future::{Future, poll_fn};
 use std::sync::{Arc, Mutex};
+use std::task::Poll;
 use std::time::Duration;
+use tokio::io::AsyncWriteExt;
 
 const SWORD: &str = "store:exercise-sword";
 
@@ -21,6 +28,7 @@ enum Case {
     FullBackpack,
     InboxPaging,
     SlowDiscovery,
+    BindingHolderBusy { release: bool },
 }
 
 #[test]
@@ -36,6 +44,22 @@ fn store_inbox_pages_past_twenty_overweight_deliveries() -> TestResult {
 #[test]
 fn slow_uncached_claim_leaves_time_for_a_queued_balance_read() -> TestResult {
     claim_case("store-bounded-claim-discovery", Case::SlowDiscovery)
+}
+
+#[test]
+fn store_inbox_claim_waits_for_busy_binding_holder_postgres() -> TestResult {
+    claim_case(
+        "store-claim-binding-holder",
+        Case::BindingHolderBusy { release: true },
+    )
+}
+
+#[test]
+fn store_inbox_claim_returns_unavailable_when_binding_holder_stays_busy_postgres() -> TestResult {
+    claim_case(
+        "store-claim-binding-holder-unavailable",
+        Case::BindingHolderBusy { release: false },
+    )
 }
 
 fn claim_case(name: &'static str, case: Case) -> TestResult {
@@ -99,7 +123,10 @@ fn claim_case(name: &'static str, case: Case) -> TestResult {
                 &[wire::CAPABILITY_STORE_V1],
             )
             .ok_or("Store selection")?;
-            if matches!(case, Case::FullBackpack | Case::InboxPaging) {
+            if matches!(
+                case,
+                Case::FullBackpack | Case::InboxPaging | Case::BindingHolderBusy { .. }
+            ) {
                 sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4) ON CONFLICT DO NOTHING")
                     .bind(admitted.world_id.as_bytes().as_slice())
                     .bind(admitted.channel_id.as_bytes().as_slice())
@@ -114,13 +141,40 @@ fn claim_case(name: &'static str, case: Case) -> TestResult {
             }
             match case {
                 Case::InboxPaging => test_inbox_paging(&owner, &mut admitted, &harness).await?,
-                Case::FullBackpack | Case::SlowDiscovery => {
+                Case::FullBackpack | Case::SlowDiscovery | Case::BindingHolderBusy { .. } => {
                     let order =
                         purchase(&owner, &mut admitted, purchase_request(80, SWORD, 25)?).await?;
                     assert_eq!(order.code, wire::StorePurchaseCode::Accepted);
                     let claim = claim_command(&uuid(&order.operation_id.ok_or("delivery")?))?;
                     if matches!(case, Case::FullBackpack) {
                         test_capacity(&owner, &mut admitted, &harness, &claim).await?;
+                    } else if let Case::BindingHolderBusy { release } = case {
+                        super::item_look_fixtures::seed_main_backpack(&harness, &[]).await?;
+                        let (status, payload) =
+                            claim_with_busy_binding(&owner, admitted, &ledger, &claim, release)
+                                .await?;
+                        if release {
+                            assert_eq!(
+                                status,
+                                CommandStatus::Accepted,
+                                "binding checkout returned {payload:?}"
+                            );
+                            let receipt = wire::decode_claim_receipt(&payload).map_err(debug)?;
+                            assert_eq!(receipt.result, wire::StoreClaimCode::Committed);
+                        } else {
+                            assert_eq!(status, CommandStatus::Rejected);
+                            assert_eq!(
+                                wire::StoreClaimRefusal::decode(&payload).map_err(debug)?,
+                                wire::StoreClaimRefusal::Unavailable
+                            );
+                        }
+                        let (bound, moved): (i64, i64) = sqlx::query_as(
+                            "SELECT (SELECT count(*) FROM game_store_claim_operations),
+                                    (SELECT count(*) FROM game_item_loop_move_lines WHERE from_kind=6 AND to_kind=1)",
+                        ).fetch_one(&harness.pool).await?;
+                        assert_eq!((bound, moved), if release { (1, 1) } else { (0, 0) });
+                        assert_eq!(ledger.lock().map_err(debug)?.claims, usize::from(release));
+                        eprintln!("STORE_CLAIM_BINDING POSTGRES_CASE_COMPLETED release={release}");
                     } else {
                         test_discovery(&owner, &mut admitted, &ledger, &claim).await?;
                     }
@@ -391,4 +445,75 @@ async fn test_discovery(
     };
     assert_eq!(coins.available, "35");
     Ok(())
+}
+
+async fn claim_with_busy_binding(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    ledger: &Mutex<Ledger>,
+    claim: &(u32, Vec<u8>),
+    release: bool,
+) -> TestResult<(CommandStatus, Vec<u8>)> {
+    let slow = Arc::new(SlowClaimReads::default());
+    ledger.lock().map_err(debug)?.slow_claim_reads = Some(slow.clone());
+
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let command_id = admitted.continuity.next_command_id;
+    let frame = encode_client_command(
+        admitted.continuity.connection_generation,
+        &ClientCommandValue {
+            command_id,
+            command_type: claim.0,
+            payload: &claim.1,
+        },
+    )
+    .map_err(debug)?;
+    write_frame(&mut client, &frame).await?;
+    let serving = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS);
+    let mut serving = std::pin::pin!(serving);
+    let bound = Duration::from_secs(4);
+    tokio::select! {
+        _ = &mut serving => return Err("connection ended before Platform discovery".into()),
+        ready = tokio::time::timeout(bound, slow.first_started.notified()) => ready?,
+    }
+
+    // Discovery has read the unbound delivery. Hold the real PostgreSQL holder
+    // across the first poll after Platform returns the claim identity.
+    let mut holder = Some(owner.root.try_issue_semantic_pass().map_err(debug)?);
+    ledger.lock().map_err(debug)?.slow_claim_reads = None;
+    slow.release_first.notify_one();
+    poll_fn(|cx| {
+        assert!(serving.as_mut().poll(cx).is_pending());
+        Poll::Ready(())
+    })
+    .await;
+    assert!(owner.runtime.try_lock().is_ok());
+    if release {
+        drop(holder.take());
+    }
+
+    // Observe the command result before closing the connection. Teardown needs
+    // its own checkout and runs only after the test releases the holder.
+    let receive = async {
+        loop {
+            let frame = read_frame(&mut client).await?;
+            let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+            if envelope.message_type() == MessageType::CommandResult {
+                let result = decode_command_result(envelope.payload()).map_err(debug)?;
+                assert_eq!(result.command_id, command_id);
+                return Ok::<_, Box<dyn std::error::Error>>((
+                    result.status,
+                    result.payload.to_vec(),
+                ));
+            }
+        }
+    };
+    let result = tokio::select! {
+        _ = &mut serving => return Err("connection ended before the claim reply".into()),
+        result = tokio::time::timeout(bound, receive) => result??,
+    };
+    drop(holder);
+    client.shutdown().await?;
+    let _ = tokio::time::timeout(bound, serving).await?;
+    Ok(result)
 }

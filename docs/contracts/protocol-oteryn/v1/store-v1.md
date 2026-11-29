@@ -75,6 +75,12 @@ length-delimited field 3. Omit the continuation to start at the first page.
 
 Command 186 response: immutable Platform operation UUIDv7, fulfilment-unit key, closed result (`COMMITTED`, `REVOKED`, `NOT_CLAIMABLE`, or `REJECTED`), positive recovery generation, and decision time. A repeated operation republishes its stored receipt.
 
+If the Game durability holder remains unavailable through the server's bounded
+claim retry window, or a durable pass reaches its deadline, the command returns
+status `Rejected` and the retryable
+`UNAVAILABLE` payload (varint field 1, value 1). This payload is distinct from
+the durable claim receipt and carries no Platform operation or recovery identity.
+
 For a query request, the reply is a repeated length-delimited field 1 with up to 20
 entries. Each entry has a 16-byte fulfilment-unit UUIDv7 in field 1 and a nonzero
 item client ID (uint16) in field 2. The legacy query returns an empty result payload for an empty Inbox.

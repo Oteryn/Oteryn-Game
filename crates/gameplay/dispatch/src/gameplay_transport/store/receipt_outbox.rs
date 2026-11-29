@@ -6,7 +6,7 @@ use super::{
 use crate::durability::{
     DurabilityRoot,
     character_authority::ReconciledCharacterAuthority,
-    store::{DeliveryReceipt, PaidStoreCosmeticIntent, PendingStorePurchase, PurchaseRequest, StorePurchaseHistoryEntry},
+    store::{DeliveryReceipt, PaidStoreCosmeticIntent, PendingStorePurchase, PurchaseRequest, StoreDurabilityError, StorePurchaseHistoryEntry, StoreValidationError},
 };
 use crate::native_admission_source::store::{
     DeliveryIntent, OperationCursor, OperationKind, ProtocolError, PurchaseResult,
@@ -238,18 +238,26 @@ async fn register_premium_delivery(
     .ok()
 }
 
-pub(super) async fn remember_claim(root: &DurabilityRoot, intent: &DeliveryIntent) -> Option<()> {
+pub(super) async fn remember_claim(
+    root: &DurabilityRoot,
+    intent: &DeliveryIntent,
+) -> Result<(), StoreDurabilityError> {
     if intent.unit_kind != "ITEM" || intent.quantity != Some(1) {
-        return None;
+        return Err(StoreDurabilityError::AuthorityRejected);
     }
+    let delivery = intent
+        .delivery_operation_id
+        .as_deref()
+        .and_then(uuid_bytes)
+        .ok_or(StoreValidationError::InvalidUuid)?;
+    let operation = uuid_bytes(&intent.operation_id).ok_or(StoreValidationError::InvalidUuid)?;
     root.remember_store_claim_operation(
-        uuid_bytes(intent.delivery_operation_id.as_deref()?)?,
-        uuid_bytes(&intent.operation_id)?,
+        delivery,
+        operation,
         intent.account_id.clone(),
         intent.entitlement_id.clone(),
     )
     .await
-    .ok()
 }
 
 async fn publish_claim(
@@ -261,7 +269,7 @@ async fn publish_claim(
 ) -> Option<()> {
     let intent = client.read_intent(OperationKind::Claim, id).await.ok()?;
     if discover {
-        remember_claim(root, &intent).await?;
+        remember_claim(root, &intent).await.ok()?;
     }
     let delivery_id = uuid_bytes(intent.delivery_operation_id.as_deref()?)?;
     let Some((receipt, unit)) = root.read_store_claim_source(delivery_id).await.ok()? else {
