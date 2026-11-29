@@ -1505,6 +1505,13 @@ const HOLDER_RETRY_FLOOR: Duration = Duration::from_millis(50);
 /// its lane meanwhile, so the window stays short of the root recovery window.
 const COMMAND_HOLDER_WINDOW: Duration = Duration::from_secs(1);
 
+#[cfg(test)]
+tokio::task_local! {
+    static FIRST_ADMISSION_DEADLINE: std::cell::Cell<Option<
+        tokio::sync::oneshot::Sender<tokio::time::Instant>,
+    >>;
+}
+
 fn root_holder_busy(error: &crate::durability::DurabilityError) -> bool {
     matches!(error, crate::durability::DurabilityError::RootUnavailable)
 }
@@ -1536,12 +1543,8 @@ impl<'r> AdmissionRetryBudget<'r> {
     /// lock refresh (NODEBOOT-1): a busy holder is retried, waiting for its return, for at most
     /// [`COMMAND_HOLDER_WINDOW`], then the command fails closed as before.
     fn for_command(root: &'r DurabilityRoot) -> Self {
-        Self::for_holder_window(root, COMMAND_HOLDER_WINDOW)
-    }
-
-    fn for_holder_window(root: &'r DurabilityRoot, window: Duration) -> Self {
         Self {
-            deadline: tokio::time::Instant::now() + window,
+            deadline: tokio::time::Instant::now() + COMMAND_HOLDER_WINDOW,
             backoff: RECONCILE_BACKOFF,
             stale_rounds: FRESH_ADMISSION_ROUNDS,
             root: Some(root),
@@ -1599,8 +1602,8 @@ impl<'r> AdmissionRetryBudget<'r> {
     }
 
     /// Whether a step that ended on `refusal` is retried. Only an unavailable outcome (such
-    /// as a busy durability holder) is transient. A queued owner can use the last partial
-    /// backoff while its deadline still permits a checkout. With a root, the attempt
+    /// as a busy durability holder) is transient: it waits at most one backoff, unless the
+    /// retry would start past the window, which fails closed at once. With a root, the attempt
     /// queues for the holder from its first retry on: a returned holder is its turn once every
     /// owner refused before it is served, and it then retries at once, ahead of later owners and
     /// of the background passes that poll the holder on their own cadence. A retrier woken
@@ -1628,11 +1631,34 @@ impl<'r> AdmissionRetryBudget<'r> {
             return false;
         }
         on_retry();
+        self.wait_before_retry(now, (now + self.backoff).min(self.deadline))
+            .await;
+        if tokio::time::Instant::now() < self.deadline {
+            return true;
+        }
+        if let Some(Some(waiter)) = self.waiter.get() {
+            waiter.stop_waiting();
+        }
+        false
+    }
+
+    /// Evidence custody has confirmed a pre-SQL holder refusal. Keep its queue
+    /// place through the remaining window, including a partial final backoff.
+    async fn retries_holder_until_deadline(&self) -> bool {
+        let now = tokio::time::Instant::now();
+        if now >= self.deadline {
+            return false;
+        }
+        self.wait_before_retry(now, (now + self.backoff).min(self.deadline))
+            .await;
+        tokio::time::Instant::now() < self.deadline
+    }
+
+    async fn wait_before_retry(&self, now: tokio::time::Instant, latest: tokio::time::Instant) {
         match self.root {
             Some(root) => {
                 let _ = self.waiter.get_or_init(|| root.holder_waiter());
                 let earliest = now + HOLDER_RETRY_FLOOR;
-                let latest = (now + self.backoff).min(self.deadline);
                 if !root.wait_holder_turn(earliest, latest).await {
                     // A retired holder cannot emit a return notification. Service
                     // real readiness within this same retry window, then retry on
@@ -1646,64 +1672,24 @@ impl<'r> AdmissionRetryBudget<'r> {
                     tokio::time::sleep_until(retry_at).await;
                 }
             }
-            None => tokio::time::sleep(self.backoff).await,
+            None => tokio::time::sleep_until(latest).await,
         }
-        if tokio::time::Instant::now() < self.deadline {
-            return true;
-        }
-        if let Some(Some(waiter)) = self.waiter.get() {
-            waiter.stop_waiting();
-        }
-        false
     }
 
     /// Runs one durable `step` of the attempt, retrying an unavailable outcome (such as a
     /// busy holder) under [`Self::retries_unavailable`]; any other refusal is final (DEFLAKE-3).
     async fn retry_unavailable<T>(
         &self,
-        step: impl AsyncFnMut() -> Result<T, AdmissionRefusal>,
-    ) -> Result<T, AdmissionRefusal> {
-        self.retry_unavailable_at(None, step).await
-    }
-
-    async fn retry_unavailable_at<T>(
-        &self,
-        stage: Option<&'static str>,
         mut step: impl AsyncFnMut() -> Result<T, AdmissionRefusal>,
     ) -> Result<T, AdmissionRefusal> {
-        let mut wait = stage.and_then(|stage| logout::LogoutFenceWait::for_budget(stage, self));
         loop {
-            match logout::LogoutFenceWait::attempt(&mut wait, step()).await {
-                Ok(value) => {
-                    logout::LogoutFenceWait::recovered(wait);
-                    return Ok(value);
-                }
+            match step().await {
+                Ok(value) => return Ok(value),
                 Err(refusal) => {
-                    if !logout::LogoutFenceWait::retry(&mut wait, self, refusal, false).await {
+                    if !self.retries_unavailable(refusal).await {
                         return Err(refusal);
                     }
                 }
-            }
-        }
-    }
-
-    /// Retries errors that prove the operation could not acquire a holder.
-    async fn retry_holder<T, E>(
-        &self,
-        mut step: impl AsyncFnMut() -> Result<T, E>,
-        busy: impl Fn(&E) -> bool,
-    ) -> Result<T, E> {
-        loop {
-            match step().await {
-                Err(error) if busy(&error) => {
-                    if !self
-                        .retries_unavailable(AdmissionRefusal::Unavailable)
-                        .await
-                    {
-                        return Err(error);
-                    }
-                }
-                result => return result,
             }
         }
     }
@@ -1714,47 +1700,20 @@ impl<'r> AdmissionRetryBudget<'r> {
         &self,
         mut step: impl AsyncFnMut() -> Result<T, crate::durability::DurabilityError>,
     ) -> Result<T, crate::durability::DurabilityError> {
-        let mut wait = logout::LogoutFenceWait::for_budget("command_guard", self);
         loop {
-            match logout::LogoutFenceWait::attempt(&mut wait, step()).await {
+            match step().await {
                 Err(
                     error @ (crate::durability::DurabilityError::RootUnavailable
                     | crate::durability::DurabilityError::RootPassDeadlineExceeded),
                 ) => {
-                    if !logout::LogoutFenceWait::retry(
-                        &mut wait,
-                        self,
-                        AdmissionRefusal::Unavailable,
-                        false,
-                    )
-                    .await
+                    if !self
+                        .retries_unavailable(AdmissionRefusal::Unavailable)
+                        .await
                     {
                         return Err(error);
                     }
                 }
-                result => {
-                    if result.is_ok() {
-                        logout::LogoutFenceWait::recovered(wait);
-                    }
-                    return result;
-                }
-            }
-        }
-    }
-
-    /// Retry a read or idempotent prepare step while its owner still has time.
-    async fn retry_preparation<T>(
-        &self,
-        mut step: impl AsyncFnMut() -> Result<T, crate::durability::DurabilityError>,
-    ) -> Result<T, crate::durability::DurabilityError> {
-        loop {
-            let result = step().await;
-            if !result.as_ref().is_err_and(transient_preparation)
-                || !self
-                    .retries_unavailable(AdmissionRefusal::Unavailable)
-                    .await
-            {
-                return result;
+                result => return result,
             }
         }
     }
@@ -1786,23 +1745,10 @@ impl<'r> AdmissionRetryBudget<'r> {
     }
 }
 
-/// These failures occur before a successful semantic commit. Read-only and
-/// replay-safe preparation can try again under the owning operation's budget.
-fn transient_preparation(error: &crate::durability::DurabilityError) -> bool {
-    use crate::durability::{DurabilityError, SqlxFailureClass};
-    matches!(
-        error,
-        DurabilityError::RootUnavailable
-            | DurabilityError::RootPassDeadlineExceeded
-            | DurabilityError::Database(SqlxFailureClass::RetryableStatement)
-    )
-}
-
 fn post_entry_checkout_refusal(error: crate::durability::DurabilityError) -> AdmissionRefusal {
-    if transient_preparation(&error) {
-        AdmissionRefusal::Unavailable
-    } else {
-        AdmissionRefusal::Rejected
+    match error {
+        crate::durability::DurabilityError::RootUnavailable => AdmissionRefusal::Unavailable,
+        _ => AdmissionRefusal::Rejected,
     }
 }
 
