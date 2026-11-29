@@ -68,7 +68,7 @@ async fn replay_c01_native_combat() -> Result<(), Error> {
                 character_id: CharacterId::decode(&character)?,
                 admission_material: b"local replay",
                 client_build_id: "c01-native-replay",
-                supported_capabilities: &[4, 6, 11, 12, 14, 15, 17, 18, 21, 30],
+                supported_capabilities: &[4, 6, 11, 12, 14, 15, 17, 18, 21, 30, 508],
                 deadline: Duration::from_secs(5),
             },
         )

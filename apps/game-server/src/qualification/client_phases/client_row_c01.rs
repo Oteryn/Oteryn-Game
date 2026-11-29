@@ -45,12 +45,10 @@ fn fresh_capture_directory(parent: Option<&Path>) -> TestResult<PathBuf> {
 async fn capture(clients: &SeamClients<'_>) -> TestResult {
     let index = 1;
     wait_character_released(clients, index).await?;
-    let live = verdict::indexed_timeout(Duration::from_secs(20), capture_wire(clients, index))
-        .await
-        .map_err(|_| "C01 live and replay wire deadline")??;
-    // The wire deadline does not consume the durable release wait. The live
-    // transport was dropped by observe after its single accepted logout.
-    wait_character_released(clients, index).await?;
+    let (live, live_capacity) =
+        verdict::indexed_timeout(Duration::from_secs(20), capture_wire(clients, index))
+            .await
+            .map_err(|_| "C01 live and replay wire deadline")??;
     let mut fresh = verdict::indexed_timeout(Duration::from_secs(20), connect_world(clients, 0xc2))
         .await
         .map_err(|_| "C01 fresh admission wire deadline")??;
@@ -58,11 +56,159 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         return Err("C01 relog reused the live session".into());
     }
     check_idle_baseline(fresh.session_mut())?;
+    let committed = capacity_baseline(clients, index).await?;
+    if committed != live_capacity {
+        return Err("C01 committed capacity or carried weight changed across relog".into());
+    }
+    let expected = oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity::from_carried(
+        committed.0,
+        committed.1,
+    )
+    .ok_or("C01 invalid relog capacity")?;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let mut observed = false;
+            for event in fresh.take_events() {
+                verify_no_collateral(&event)?;
+                if let SessionEvent::InventoryCapacity(delta) = event {
+                    if delta.value != expected {
+                        return Err(format!(
+                            "C01 relog capacity {:?}, expected {expected:?}",
+                            delta.value
+                        )
+                        .into());
+                    }
+                    observed = true;
+                }
+            }
+            if observed {
+                return Ok::<(), Box<dyn std::error::Error>>(());
+            }
+            fresh.service_liveness(Duration::from_millis(20)).await?;
+        }
+    })
+    .await??;
+    harness_support::asserted_logout(&mut fresh, clients.url).await?;
     evidence("C01_RELOG fresh_session=true chase=stand target=none in_fight=false");
     Ok(())
 }
 
-async fn capture_wire(clients: &SeamClients<'_>, index: usize) -> TestResult<Observation> {
+/// Read the qualification character's committed roots and all carried descendants.
+async fn capacity_baseline(clients: &SeamClients<'_>, index: usize) -> TestResult<(u64, u64)> {
+    use crate::content::ReferenceItemField::Known;
+    use crate::content::native_gameplay::ItemProfilesDocument;
+    use sqlx::Connection;
+
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let mut tx = database.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        .execute(&mut *tx)
+        .await?;
+    let character = clients.characters[index].as_slice();
+    let (level, vocation): (i64, String) = sqlx::query_as(
+        "SELECT p.level, COALESCE(b.vocation, 'none')
+         FROM game_character_progression_state p LEFT JOIN game_character_build_state b USING (character_id)
+         WHERE p.character_id = encode($1,'hex')::uuid",
+    ).bind(character).fetch_one(&mut *tx).await?;
+    let level = u64::try_from(level)?;
+    if level == 0 {
+        return Err("C01 capacity baseline has level zero".into());
+    }
+    // TibiaWiki Formulae and the D1199 Global 600 oz base. The
+    // no-vocation profile is the D1230l Global 600 oz at level 2 curve.
+    let capacity = match vocation.as_str() {
+        "none" => 56_000 + level * 2_000,
+        "sorcerer" => 59_000 + level * 1_000,
+        _ => return Err(format!("unsupported C01 capacity fixture vocation {vocation}").into()),
+    };
+    let rows: Vec<(String, String, i64)> = sqlx::query_as(
+        "WITH RECURSIVE carried(id) AS (
+           (SELECT item_instance_id FROM game_item_container_slots WHERE character_id=encode($1,'hex')::uuid
+           UNION SELECT item_instance_id FROM game_character_equipment_slots WHERE character_id=encode($1,'hex')::uuid
+           UNION SELECT n.item_instance_id FROM game_item_character_inbox_locations p
+             JOIN game_item_instances pouch ON pouch.item_instance_id=p.item_instance_id
+             JOIN game_item_nested_entries n ON n.parent_item_instance_id=p.item_instance_id
+             WHERE p.character_id=encode($1,'hex')::uuid AND p.world_id=encode($2,'hex')::uuid
+               AND pouch.definition_production_key='oteryn:item.tibia.i23721')
+           UNION
+           SELECT e.item_instance_id FROM carried c JOIN (
+             SELECT item_instance_id,parent_item_instance_id FROM game_item_container_entries
+             UNION ALL SELECT item_instance_id,parent_item_instance_id FROM game_item_nested_entries
+           ) e ON e.parent_item_instance_id=c.id
+         )
+         SELECT definition_production_key, definition_revision_ref, quantity::bigint
+         FROM carried JOIN game_item_instances i ON i.item_instance_id=carried.id
+         WHERE i.world_id=encode($2,'hex')::uuid AND lifecycle=1",
+    ).bind(character).bind(clients.world.as_slice()).fetch_all(&mut *tx).await?;
+    tx.rollback().await?;
+    let profiles: ItemProfilesDocument = serde_json::from_slice(
+        &native_input()?
+            .item_profiles
+            .as_ref()
+            .ok_or("C01 item profiles missing")?
+            .bytes,
+    )?;
+    let mut carried = 0_u64;
+    for (key, revision, quantity) in rows {
+        let record = profiles
+            .records
+            .iter()
+            .find(|record| {
+                record.production_definition.production_key == key
+                    && record.production_definition.revision_ref == revision
+            })
+            .ok_or_else(|| format!("C01 capacity item profile missing for {key}/{revision}"))?;
+        let Known(physical) = &record.semantics.physical else {
+            return Err(format!("C01 capacity item physical facts missing for {key}").into());
+        };
+        let Known(weight) = physical.weight else {
+            return Err(format!("C01 capacity item weight missing for {key}").into());
+        };
+        carried = carried
+            .checked_add(u64::from(weight) * u64::try_from(quantity)?)
+            .ok_or("C01 carried weight overflow")?;
+    }
+    Ok((capacity, carried))
+}
+
+async fn verify_capacity_transcript(mut wire: &[u8], capacity: u64, carried: u64) -> TestResult {
+    use oteryn_protocol_oteryn::{
+        MessageType, decode_server_accepted, decode_state_delta, decode_wire_envelope,
+    };
+    let accepted = oteryn_dev_client::native_session::read_frame(&mut wire).await?;
+    let accepted = decode_server_accepted(decode_wire_envelope(&accepted)?.payload())?;
+    let expected = oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity::from_carried(
+        capacity, carried,
+    )
+    .ok_or("C01 invalid committed capacity")?;
+    let mut audit = harness_support::CapacityAssertions::new(
+        &accepted.selected_capabilities,
+        expected,
+        carried,
+        accepted.current_server_sequence + 1,
+    )?;
+    while !wire.is_empty() {
+        let frame = oteryn_dev_client::native_session::read_frame(&mut wire).await?;
+        let envelope = decode_wire_envelope(&frame)?;
+        if envelope.message_type() == MessageType::StateDelta {
+            audit.observe_delta(
+                decode_state_delta(envelope.payload())?,
+                envelope.server_sequence(),
+                &mut None,
+            )?;
+        }
+    }
+    audit.require_initial_publication()?;
+    evidence(&format!(
+        "C01_CAPACITY committed={expected:?} carried={carried}"
+    ));
+    Ok(())
+}
+
+async fn capture_wire(
+    clients: &SeamClients<'_>,
+    index: usize,
+) -> TestResult<(Observation, (u64, u64))> {
     let parent = std::env::var_os("E2E_ALL_CAPTURE_DIR").map(PathBuf::from);
     let directory = fresh_capture_directory(parent.as_deref())?;
     let path = directory.join("c01-server-stream.bin");
@@ -99,7 +245,7 @@ async fn capture_wire(clients: &SeamClients<'_>, index: usize) -> TestResult<Obs
         character_id: crate::foundation::CharacterId::decode(&clients.characters[index])?,
         admission_material: token.as_bytes(),
         client_build_id: "oteryn-dev-client/world-qualification",
-        supported_capabilities: &[4, 6, 11, 12, 14, 15, 17, 18, 21, 30],
+        supported_capabilities: &[4, 6, 11, 12, 14, 15, 17, 18, 21, 30, 508],
         deadline: Duration::from_secs(20),
     };
     let mut file = std::fs::OpenOptions::new()
@@ -114,6 +260,7 @@ async fn capture_wire(clients: &SeamClients<'_>, index: usize) -> TestResult<Obs
             bytes: Arc::clone(&bytes),
         },
         admission,
+        Some(clients.url),
         boundary,
         boundary,
     )
@@ -122,6 +269,8 @@ async fn capture_wire(clients: &SeamClients<'_>, index: usize) -> TestResult<Obs
     drop(file);
 
     let captured = std::fs::read(&path)?;
+    let (capacity, carried) = capacity_baseline(clients, index).await?;
+    verify_capacity_transcript(&captured, capacity, carried).await?;
     verify_transcript_consumed(
         bytes
             .lock()
@@ -156,7 +305,7 @@ async fn capture_wire(clients: &SeamClients<'_>, index: usize) -> TestResult<Obs
         }
         writeln!(manifest)?;
     }
-    Ok(live)
+    Ok((live, (capacity, carried)))
 }
 
 #[derive(PartialEq, Eq)]
@@ -189,6 +338,7 @@ fn idle_baseline() -> ActorCombatState {
 async fn observe<S: SessionStream>(
     stream: S,
     admission: Admission<'_>,
+    live_database: Option<&str>,
     before_command: impl FnOnce() -> TestResult<usize>,
     before_logout: impl FnOnce() -> TestResult<usize>,
 ) -> TestResult<Observation> {
@@ -233,7 +383,11 @@ async fn observe<S: SessionStream>(
     .await
     .map_err(|_| "fight/chase domain-10 delta absent")??;
     let logout_offset = before_logout()?;
-    let logout = session.logout().await?;
+    let logout = if let Some(url) = live_database {
+        harness_support::asserted_session_logout(&mut session, url).await?
+    } else {
+        session.logout().await?
+    };
     if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("C01 clean logout refused: {logout:?}").into());
     }
@@ -242,7 +396,9 @@ async fn observe<S: SessionStream>(
     }
     verify_logout_combat(session.take_events(), session.combat_state(), expected)?;
     let logout_sequence = logout.result_server_sequence;
-    session.drain_through_logout(logout).await?;
+    if live_database.is_none() {
+        session.drain_through_logout(logout).await?;
+    }
     Ok(Observation {
         session: session.join_snapshot().game_session_id,
         snapshot,
@@ -344,6 +500,7 @@ async fn replay_live_combat_stream(
             bytes: Arc::clone(&consumed),
         },
         admission,
+        None,
         || {
             Ok(consumed
                 .lock()
