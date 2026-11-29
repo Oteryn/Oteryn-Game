@@ -23,6 +23,9 @@ enum Case {
     Remove,
     Logout,
     Refusals,
+    WaitForLane,
+    Lapse,
+    LapsedApplicant,
 }
 
 impl Case {
@@ -37,6 +40,9 @@ impl Case {
             Self::Remove => "tf_remove",
             Self::Logout => "tf_logout",
             Self::Refusals => "tf_refusals",
+            Self::WaitForLane => "tf_wait_for_lane",
+            Self::Lapse => "tf_lapse",
+            Self::LapsedApplicant => "tf_lapsed_applicant",
         }
     }
 }
@@ -114,4 +120,20 @@ fn team_finder_members_refuses_malformed_wrong_owner_unknown_handle_and_stale_fe
 fn team_finder_changes_push_categorized_notices_to_owner_and_applicant() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else { return Ok(()) };
     run_with_admin(admin, Case::Notices)
+}
+
+#[test]
+fn team_finder_rechecks_premium_after_waiting_for_spell_lane() -> TestResult {
+    run_case(Case::WaitForLane)
+}
+
+#[test]
+fn team_finder_lapse_ends_advertisement_and_allows_fenced_remove() -> TestResult {
+    run_case(Case::Lapse)
+}
+
+
+#[test]
+fn team_finder_lapsed_applicant_can_refresh_a_handle_and_cancel() -> TestResult {
+    run_case(Case::LapsedApplicant)
 }

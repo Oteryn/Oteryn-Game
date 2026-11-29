@@ -4,7 +4,7 @@
 //! retained template is durable; PR #2767 Q3B requires a new upsert after relog.
 use super::{ComposedFreshAdmission, connection::AdmittedSession};
 use crate::durability::{DurabilityError, spell_item_transaction as item_tx, team_finder};
-use crate::foundation::{CommandId, CommandRef};
+use crate::foundation::{CommandId, CommandRef, GameSessionId};
 use oteryn_protocol_oteryn::team_finder::{CAPABILITY_TEAM_FINDER_LEADER_V1, LeaderListing};
 
 macro_rules! authority_methods {
@@ -24,6 +24,13 @@ macro_rules! authority_methods {
         ) -> impl std::future::Future<Output = Option<bool>> {
             async { Some(false) }
         }
+        fn retire_lapsed_team_finder_listing(
+            &self,
+            _admitted: $crate::gameplay_transport::connection::AdmittedSession,
+            _already_retired: bool,
+        ) -> impl std::future::Future<Output = bool> {
+            async { false }
+        }
     };
 }
 pub(super) use authority_methods;
@@ -40,6 +47,13 @@ macro_rules! composed_methods {
             listing: Option<oteryn_protocol_oteryn::team_finder::LeaderListing>,
         ) -> Option<bool> {
             team_finder_leader::execute(self, admitted, command, listing).await
+        }
+        async fn retire_lapsed_team_finder_listing(
+            &self,
+            admitted: $crate::gameplay_transport::connection::AdmittedSession,
+            already_retired: bool,
+        ) -> bool {
+            team_finder_leader::retire_lapsed(self, admitted, already_retired).await
         }
     };
 }
@@ -91,10 +105,12 @@ pub(super) async fn execute(
             )
             .await
             .map_err(|_| DurabilityError::Unavailable)?;
-            let outcome =
-                team_finder::apply_leader_listing_in_transaction(&mut tx, &authority, listing)
-                    .await
-                    .map_err(|_| DurabilityError::Unavailable)?;
+            let outcome = team_finder::apply_leader_listing_in_transaction(
+                &mut tx, &authority, listing,
+                || owner.team_finder_premium_current(admitted.game_session_id),
+            )
+            .await
+            .map_err(|_| DurabilityError::Unavailable)?;
             crate::durability::party_kill_xp::commit_party_kill_transaction(tx, deadline).await?;
             Ok(outcome)
         })
@@ -110,4 +126,81 @@ pub(super) async fn execute(
         }
     }
     Some(outcome.accepted)
+}
+
+impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(super) fn team_finder_premium_current(&self, session: GameSessionId) -> bool {
+        self.session_account(session)
+            .zip(self.premium_coordinator)
+            .is_some_and(|(account, premium)| premium.current_premium(account))
+    }
+
+    pub(super) fn team_finder_premium_accounts(&self) -> Vec<Vec<u8>> {
+        let Some(premium) = self.premium_coordinator else {
+            return Vec::new();
+        };
+        self.states
+            .premium_sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .accounts()
+            .filter(|&account| premium.current_premium(account))
+            .map(|account| account.to_vec())
+            .collect()
+    }
+}
+
+pub(super) async fn retire_lapsed(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    already_retired: bool,
+) -> bool {
+    if already_retired {
+        return true;
+    }
+    if !admitted
+        .continuity
+        .selected_capabilities
+        .contains(CAPABILITY_TEAM_FINDER_LEADER_V1)
+    {
+        return false;
+    }
+    let (Some(fence), Some(premium), Some(account)) = (
+        admitted.item_fence,
+        owner.premium_coordinator,
+        owner.session_account(admitted.game_session_id),
+    ) else {
+        return false;
+    };
+    if fence.game_session_id != admitted.game_session_id
+        || fence.connection_generation.get() != admitted.continuity.connection_generation
+        || !premium.premium_entitlement_ended(account)
+    {
+        return false;
+    }
+    let Ok(pass) = owner.root.try_issue_semantic_pass() else {
+        return false;
+    };
+    let mut context = owner;
+    pass.run_with_context(&mut context, move |holder, deadline, owner| {
+        Box::pin(async move {
+            let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
+            let retired = team_finder::deactivate_lapsed_listing_in_transaction(
+                &mut tx,
+                owner.root,
+                owner.character,
+                owner.holder,
+                &fence,
+                || {
+                    owner.premium_coordinator
+                        .is_some_and(|premium| premium.premium_entitlement_ended(account))
+                },
+            )
+            .await?;
+            crate::durability::party_kill_xp::commit_party_kill_transaction(tx, deadline).await?;
+            Ok(retired)
+        })
+    })
+    .await
+    .unwrap_or(false)
 }

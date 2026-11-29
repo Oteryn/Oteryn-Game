@@ -199,6 +199,7 @@ pub(super) async fn drive(
     characters: &[[u8; 16]],
     case: Case,
     [mut leader_peer, mut member_peer, mut other_peer]: [Peer; 3],
+    expire_applicant: impl FnOnce(),
 ) -> TestResult {
     leader_peer.snapshot().await?;
     member_peer.snapshot().await?;
@@ -255,6 +256,40 @@ pub(super) async fn drive(
     let member_handle = member.handle;
 
     match case {
+        Case::WaitForLane | Case::Lapse => {
+            return Err("unexpected standalone Team Finder case".into());
+        }
+        Case::LapsedApplicant => {
+            advertise(
+                &mut other_peer,
+                LeaderListing { target: TeamTarget::Quest(7), ..listing },
+            ).await?;
+            // Replacing the page discards the handle used for the original request.
+            member_peer
+                .query(TeamFinderQuery::Browse { after: Some(handle) })
+                .await?;
+            expire_applicant();
+            let rows = browse(&mut member_peer).await?;
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].status, MemberStatus::Pending);
+            assert_eq!(rows[0].listing, listing);
+            member_action(
+                &mut member_peer,
+                MemberAction::Cancel {
+                    leader: rows[0].leader_handle,
+                },
+                CommandStatus::Accepted,
+            )
+            .await?;
+            assert_eq!(member_status(h, &characters[0], &characters[1]).await?, None);
+            member_peer
+                .action(
+                    wire::COMMAND_TYPE_TEAM_FINDER_QUERY,
+                    &wire::encode_query(TeamFinderQuery::Browse { after: None }).map_err(debug)?,
+                    CommandStatus::Rejected,
+                )
+                .await?;
+        }
         Case::Notices => {
             leader_peer.expect_notice("There is a new request to join your team.").await?;
             member_peer.expect_notice("Your request to join the team was sent.").await?;
@@ -762,4 +797,67 @@ pub(super) async fn drive(
     member_peer.shutdown().await?;
     other_peer.shutdown().await?;
     Ok(())
+}
+
+pub(super) async fn lapse(
+    h: &Harness,
+    expire: impl FnOnce(),
+    [mut leader, mut member, mut other]: [Peer; 3],
+) -> TestResult {
+    leader.snapshot().await?;
+    member.snapshot().await?;
+    other.snapshot().await?;
+    advertise(&mut leader, LISTING).await?;
+    let handle = browse(&mut member)
+        .await?
+        .first()
+        .ok_or("active listing")?
+        .leader_handle;
+    member_action(
+        &mut member,
+        MemberAction::Request { leader: handle },
+        CommandStatus::Accepted,
+    )
+    .await?;
+    let other_handle = browse(&mut other)
+        .await?
+        .first()
+        .ok_or("active listing")?
+        .leader_handle;
+
+    expire();
+    member_action(
+        &mut other,
+        MemberAction::Request {
+            leader: other_handle,
+        },
+        CommandStatus::Rejected,
+    )
+    .await?;
+    assert!(browse(&mut member).await?.is_empty());
+    tokio::time::timeout(
+        crate::gameplay_transport::IDLE_LIVENESS.interval * 2,
+        async {
+            loop {
+                leader.wait_for_probe().await?;
+                if h.count("game_team_finder_active_listings").await? == 0 {
+                    return Ok::<(), Box<dyn std::error::Error>>(());
+                }
+            }
+        },
+    )
+    .await??;
+    assert_eq!(h.count("game_team_finder_leader_listings").await?, 1);
+    assert_eq!(h.count("game_team_finder_members").await?, 0);
+    leader
+        .action(
+            leader::COMMAND_TYPE_TEAM_FINDER_LEADER_REMOVE,
+            &[],
+            CommandStatus::Accepted,
+        )
+        .await?;
+    assert_eq!(h.count("game_team_finder_leader_listings").await?, 0);
+    leader.shutdown().await?;
+    member.shutdown().await?;
+    other.shutdown().await
 }

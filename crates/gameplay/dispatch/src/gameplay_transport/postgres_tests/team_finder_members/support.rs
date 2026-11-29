@@ -160,6 +160,25 @@ impl Peer {
         Ok(wire::decode_result(&payload).map_err(debug)?)
     }
 
+    pub(super) async fn wait_for_probe(&mut self) -> TestResult {
+        loop {
+            let frame = read_frame(&mut self.stream).await?;
+            let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+            if envelope.message_type() == MessageType::LivenessProbe {
+                let probe = oteryn_protocol_oteryn::decode_liveness_probe(envelope.payload())
+                    .map_err(debug)?;
+                let ack = oteryn_protocol_oteryn::encode_liveness_ack(
+                    self.admitted.continuity.connection_generation,
+                    probe,
+                    0,
+                )
+                .map_err(debug)?;
+                write_frame(&mut self.stream, &ack).await?;
+                return Ok(());
+            }
+        }
+    }
+
     pub(super) async fn shutdown(&mut self) -> TestResult {
         self.stream.shutdown().await?;
         Ok(())
@@ -284,7 +303,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         super::super::death_ml_loss_composed_fixtures::production_generation_with_pin(world, "content-1")?;
     let active = controller.active().ok_or("active native content")?;
     let [leader, applicant, other] = identities.map(|(_, account, _)| id(account));
-    let premium = super::super::team_finder_premium_fixtures::coordinator(
+    let (premium, expire) = super::super::team_finder_premium_fixtures::with_expiry(
         &h.root,
         leader,
         &[applicant, other],
@@ -400,6 +419,45 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         assert!(busy_holder(&owner, owner.team_finder_leader(admitted, 102, None)).await?);
         assert_eq!(h.count("game_team_finder_leader_listings").await?, 0);
     }
+    if case == Case::WaitForLane {
+        let leader = admitted[0];
+        let lane = owner.spell_lane_permit().await.ok_or("spell lane")?;
+        let mut view = SessionTeamFinderView::default();
+        let query = wire::encode_query(TeamFinderQuery::Browse { after: None }).map_err(debug)?;
+        let mut publish =
+            std::pin::pin!(owner.team_finder_leader(leader, 100, Some(super::cases::LISTING),));
+        let mut browse = std::pin::pin!(owner.team_finder_members_command(
+            leader,
+            101,
+            wire::COMMAND_TYPE_TEAM_FINDER_QUERY,
+            &query,
+            &mut view,
+        ));
+        std::future::poll_fn(|cx| {
+            assert!(publish.as_mut().poll(cx).is_pending());
+            assert!(browse.as_mut().poll(cx).is_pending());
+            std::task::Poll::Ready(())
+        })
+        .await;
+        expire(id(identities[0].1));
+        assert!(
+            !owner
+                .session_premium_gate(leader.game_session_id)
+                .await
+                .premium_current()
+        );
+        drop(lane);
+        let (publish, browse) = tokio::join!(publish, browse);
+        assert_eq!(
+            (
+                publish,
+                browse,
+                h.count("game_team_finder_active_listings").await?
+            ),
+            (Some(false), Some((false, Vec::new())), 0),
+        );
+        return Ok(());
+    }
     let (mut server0, client0) = tokio::io::duplex(65_536);
     let (mut server1, client1) = tokio::io::duplex(65_536);
     let (mut server2, client2) = tokio::io::duplex(65_536);
@@ -418,10 +476,13 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         super::super::fixture::join_two(super::super::fixture::join_two(serve0, serve1), serve2);
     let (ends, result) = tokio::time::timeout(
         std::time::Duration::from_secs(60),
-        super::super::fixture::join_two(
-            serving,
-            super::cases::drive(h, &owner, &characters, case, peers),
-        ),
+        super::super::fixture::join_two(serving, async {
+            if case == Case::Lapse {
+                super::cases::lapse(h, || expire(leader), peers).await
+            } else {
+                super::cases::drive(h, &owner, &characters, case, peers, || expire(applicant)).await
+            }
+        }),
     )
     .await
     .map_err(|error| format!("case {case:?}, initial connections deadline: {error}"))?;

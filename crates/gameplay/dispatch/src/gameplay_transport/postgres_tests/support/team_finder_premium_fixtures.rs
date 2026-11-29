@@ -12,10 +12,31 @@ pub(super) fn coordinator(
     account: [u8; 16],
     peers: &[[u8; 16]],
 ) -> SpellPremiumCoordinator {
-    let (consumer, clock, activation, mut evidence) = purchase_fixture::current(account);
+    with_expiry(root, account, peers).0
+}
+
+#[allow(dead_code, reason = "Team Finder cases are mounted only in their PostgreSQL shards")]
+pub(super) fn with_expiry(
+    root: &DurabilityRoot,
+    account: [u8; 16],
+    peers: &[[u8; 16]],
+) -> (SpellPremiumCoordinator, impl Fn([u8; 16]) + use<>) {
+    let (consumer, clock, activation, evidence) = purchase_fixture::current(account);
     for &peer in peers {
-        evidence.account_id = peer;
-        consumer.prove_for_test(evidence.clone());
+        let mut proof = evidence.clone();
+        proof.account_id = peer;
+        consumer.prove_for_test(proof);
     }
-    SpellPremiumCoordinator::new(consumer, Some(clock), Some(activation), Some(root.clone()))
+    let coordinator = SpellPremiumCoordinator::new(
+        consumer.clone(), Some(clock), Some(activation), Some(root.clone()),
+    );
+    (coordinator, move |account| {
+        let mut expired = evidence.clone();
+        expired.account_id = account;
+        expired.state = crate::durability::premium_fence::EntitlementState::Expired;
+        expired.effective_until_us = expired.authority_issued_at_us;
+        expired.lifecycle_revision += 1;
+        expired.authority_revision += 1;
+        consumer.prove_for_test(expired);
+    })
 }

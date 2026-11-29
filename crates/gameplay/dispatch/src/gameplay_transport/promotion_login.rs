@@ -70,6 +70,10 @@ impl PremiumSessions {
             .find_map(|(account, sessions)| sessions.contains(&session).then_some(*account))
     }
 
+    pub(super) fn accounts(&self) -> impl Iterator<Item = [u8; 16]> + '_ {
+        self.0.keys().copied()
+    }
+
     pub(super) fn promoted(&self, session: GameSessionId) -> bool {
         self.2.get(&session).copied().unwrap_or(false)
     }

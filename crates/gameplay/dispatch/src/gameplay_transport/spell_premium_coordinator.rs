@@ -556,6 +556,14 @@ impl SpellPremiumCoordinator {
     ) -> PremiumStatus<'static> {
         self.delivery.delivered_status(&self.consumer, account, now)
     }
+    /// Recheck from memory after the route has settled activation, without
+    /// borrowing the database holder again from inside a deciding transaction.
+    pub(super) fn current_premium(&self, account: [u8; 16]) -> bool {
+        self.delivered_status(account, self.read_now())
+            .gate()
+            .premium_current()
+    }
+
     /// The account's Premium gate, for a consumer with no pre-delivery rule: open only for
     /// `Current`. Before any row is held, with no activation configured, it is closed without a
     /// read: a row of another activation and an empty table both read Free.

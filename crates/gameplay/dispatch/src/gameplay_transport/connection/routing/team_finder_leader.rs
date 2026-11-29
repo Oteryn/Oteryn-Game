@@ -18,7 +18,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     let Ok(listing) = listing else {
         return Some(Dispatch::Reply(CommandStatus::Rejected, Vec::new()));
     };
-    if !authority
+    if listing.is_some() && !authority
         .team_finder_is_premium(admitted.game_session_id)
         .await
     {

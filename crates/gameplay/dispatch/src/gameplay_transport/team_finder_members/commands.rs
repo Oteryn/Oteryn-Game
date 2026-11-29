@@ -55,6 +55,10 @@ impl Intent {
         matches!(self, Self::Browse(_) | Self::Applicants(_))
     }
 
+    fn needs_premium(self) -> bool {
+        !matches!(self, Self::Browse(_) | Self::Member { request: false, .. })
+    }
+
     fn accepts(self) -> bool {
         matches!(
             self,
@@ -163,10 +167,16 @@ pub(in crate::gameplay_transport) async fn execute(
             let authority = item_tx::assert_spell_item_authority_in_transaction(
                 &mut tx, &permit, owner.root, owner.character, owner.holder, &fence, command, binding,
             ).await.map_err(|_| DurabilityError::Unavailable)?;
-            let result = if !intent.query()
-                && let Some(receipt) = team_finder::replay_in_transaction(&mut tx, &authority)
+            let receipt = if intent.query() {
+                None
+            } else {
+                team_finder::replay_in_transaction(&mut tx, &authority)
                     .await.map_err(|_| DurabilityError::Unavailable)?
-            {
+            };
+            let result = if intent.needs_premium()
+                && !owner.team_finder_premium_current(admitted.game_session_id) {
+                DatabaseResult::Mutation(rejected())
+            } else if let Some(receipt) = receipt {
                 DatabaseResult::Mutation(receipt)
             } else if reserved {
                 // A retained result wins over a later transient spell reservation.
@@ -175,10 +185,14 @@ pub(in crate::gameplay_transport) async fn execute(
                 let limit = i64::try_from(MAX_PAGE_ENTRIES + 1)
                     .map_err(|_| DurabilityError::Unavailable)?;
                 match intent {
-                    Intent::Browse(_) => DatabaseResult::Browse(
-                        team_finder::browse_in_transaction(&mut tx, &authority, target.map(|t| t.character), limit)
-                            .await.map_err(|_| DurabilityError::Unavailable)?,
-                    ),
+                    Intent::Browse(_) => {
+                        let rows = team_finder::browse_in_transaction(
+                            &mut tx, &authority, target.map(|t| t.character), limit,
+                            || owner.team_finder_premium_current(admitted.game_session_id)
+                                .then(|| owner.team_finder_premium_accounts()),
+                        ).await.map_err(|_| DurabilityError::Unavailable)?;
+                        rows.map_or_else(|| DatabaseResult::Mutation(rejected()), DatabaseResult::Browse)
+                    },
                     Intent::Applicants(_) => {
                         let (listing, occupied, rows) = team_finder::applicants_in_transaction(
                             &mut tx, &authority, target.map(|t| t.character), limit,
@@ -186,7 +200,9 @@ pub(in crate::gameplay_transport) async fn execute(
                         DatabaseResult::Applicants(listing, occupied, rows)
                     }
                     Intent::Member { request, .. } => DatabaseResult::Mutation(if let Some(target) = target {
-                        team_finder::apply_member_in_transaction(&mut tx, &authority, target, request)
+                        team_finder::apply_member_in_transaction(&mut tx, &authority, target, request,
+                            || owner.team_finder_premium_current(target.session),
+                        )
                             .await.map_err(|_| DurabilityError::Unavailable)?
                     } else { rejected() }),
                     Intent::Leader { status, .. } => DatabaseResult::Mutation(if let Some(target) = target {
@@ -195,8 +211,12 @@ pub(in crate::gameplay_transport) async fn execute(
                                 &mut tx, owner.root, &authority, runtime, actor, target_actor, session,
                             ).await?
                         } else { None };
-                        team_finder::apply_leader_member_in_transaction(&mut tx, &authority, target, status, visible.as_ref())
-                            .await.map_err(|_| DurabilityError::Unavailable)?
+                        if owner.team_finder_premium_current(admitted.game_session_id) {
+                            team_finder::apply_leader_member_in_transaction(&mut tx, &authority, target, status, visible.as_ref())
+                                .await.map_err(|_| DurabilityError::Unavailable)?
+                        } else {
+                            rejected()
+                        }
                     } else { rejected() }),
                 }
             };
