@@ -171,7 +171,7 @@ impl DurabilityRoot {
             Some(deadline) => self.issue_foreground_pass_until(deadline).await?,
             None => self.try_issue_semantic_pass()?,
         };
-        pass.run(move |holder, deadline| Box::pin(async move {
+        let read = pass.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             let Some(record) = read_current_character_in_transaction(&mut tx, character).await? else {
@@ -179,7 +179,9 @@ impl DurabilityRoot {
             };
             commit_semantic_read(tx, deadline).await?;
             Ok(Ok(record))
-        })).await?
+        }));
+        // Yield the shared holder promptly if the fenced read hits a PostgreSQL lock.
+        self.with_periodic_lock_budget(read).await?
     }
 
     /// Read a live session and its current Character revision in one fenced pass.
@@ -212,7 +214,7 @@ impl DurabilityRoot {
     ) -> Result<Option<super::character_progression::CurrentCharacterGameplayFence>> {
         let recovery = authority.record_for(self)?;
         let store = super::fresh_admission::FreshAdmissionStore::from_root(self.clone());
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        let read = self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = if observation {
                 let mut tx = super::db::begin_observation_transaction(holder, deadline).await?;
                 observe_recovery_fence(&mut tx, &recovery).await?;
@@ -258,7 +260,8 @@ impl DurabilityRoot {
                 scope_ownership_generation: current.current_scope_generation(),
                 expected_character_revision: record.revision,
             })))
-        })).await?
+        }));
+        self.with_periodic_lock_budget(read).await?
     }
 
     /// Immutable creation sex, read beneath the reconciled Character authority.
