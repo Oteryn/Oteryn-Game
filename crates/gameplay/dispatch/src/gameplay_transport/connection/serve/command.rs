@@ -93,6 +93,7 @@ where
             return Err(ServeEnd::Closed(error));
         }
         Ok(crate::gameplay_transport::session_ingress::CommandAction::Replay(frame)) => {
+            routing::store::resume_purchase(authority, session.admitted, command.command_id).await;
             session.sequence += 1; // begin checked the successor before encoding the replay.
             session.admitted.continuity.server_sequence = session.sequence;
             if write_frame(stream, &frame).await.is_err() {
@@ -448,12 +449,11 @@ where
                 Dispatch::Attack(oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected)
             }
             oteryn_protocol_oteryn::daily_boost::COMMAND_TYPE_DAILY_BOOST_QUERY
-            | oteryn_protocol_oteryn::party_skull::COMMAND_TYPE_PARTY_SKULL_QUERY => {
-                Dispatch::Reply(
-                    crate::foundation::CommandStatus::Rejected,
-                    oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
-                )
-            }
+            | oteryn_protocol_oteryn::party_skull::COMMAND_TYPE_PARTY_SKULL_QUERY
+            | oteryn_protocol_oteryn::store::COMMAND_TYPE_STORE_PURCHASE => Dispatch::Reply(
+                crate::foundation::CommandStatus::Rejected,
+                oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
+            ),
             _ => Dispatch::Unregistered,
         };
         result::encode(session, command, &mut refusal)?

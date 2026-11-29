@@ -37,6 +37,7 @@ struct SessionIngress {
     ingress: CommandIngress,
     market_statistics: Option<LookWindow>,
     retained: Option<Vec<u8>>,
+    deferred_store_purchase: Option<(u64, super::store::DeferredPurchase)>,
     result_sequence_floor: u64,
     active: bool,
     activity_recovery: bool,
@@ -139,6 +140,38 @@ impl SessionCommands {
         if let Ok(mut commands) = self.0.lock() {
             commands.remove(&session);
         }
+    }
+
+    pub(super) fn deferred_store_purchase(
+        &self,
+        session: GameSessionId,
+        command: u64,
+    ) -> Option<super::store::DeferredPurchase> {
+        let sessions = self.0.lock().ok()?;
+        let state = sessions.get(&session)?.lock().ok()?;
+        let (original, purchase) = state.deferred_store_purchase.as_ref()?;
+        (*original == command).then(|| purchase.clone())
+    }
+
+    pub(super) fn set_deferred_store_purchase(
+        &self,
+        session: GameSessionId,
+        command: u64,
+        purchase: Option<super::store::DeferredPurchase>,
+    ) -> Option<()> {
+        let sessions = self.0.lock().ok()?;
+        let mut state = sessions.get(&session)?.lock().ok()?;
+        if state
+            .pending_delivery
+            .is_some_and(|pending| pending.command == command)
+            || state
+                .deferred_store_purchase
+                .as_ref()
+                .is_some_and(|(original, _)| *original == command)
+        {
+            state.deferred_store_purchase = purchase.map(|deferred| (command, deferred));
+        }
+        Some(())
     }
 
     pub(super) fn pending(&self, command: crate::foundation::CommandRef) -> bool {
@@ -520,6 +553,7 @@ impl SessionCommandStream {
             IngressDecision::Reserved(_) => {
                 // Exhaustion is refused before domain execution; the namespace never wraps.
                 self.next = state.ingress.next_command_id().ok_or(unavailable)?.get();
+                state.deferred_store_purchase = None;
                 state.pending_delivery = Some(PendingDelivery {
                     generation,
                     sequence: sequence + 1,
