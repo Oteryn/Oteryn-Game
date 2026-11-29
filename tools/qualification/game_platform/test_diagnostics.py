@@ -170,6 +170,9 @@ class Diagnostics(unittest.TestCase):
             (work / "portal-harness.log").write_text(
                 "[harness] public listener not ready\npassword=private-value\n"
             )
+            role_logs = work / "portal" / "logs"
+            role_logs.mkdir(parents=True)
+            (role_logs / "serve.log").write_text("serve startup failed\npassword=private-value\n")
             completed = subprocess.run(
                 ["bash", "-c", 'source "$1"; node_log="$WORK/node.log"; '
                  'trap game_platform_cleanup EXIT; game_platform_fail platform harness_not_ready',
@@ -183,6 +186,10 @@ class Diagnostics(unittest.TestCase):
             self.assertEqual(completed.returncode, 1)
             self.assertEqual(completed.stdout, expected)
             self.assertEqual((diagnostics / "portal-harness.log").read_text(), expected)
+            self.assertEqual(
+                (diagnostics / "portal-logs-serve.log").read_text(),
+                "serve startup failed\npassword=[REDACTED]\n",
+            )
 
 
 if __name__ == "__main__":
