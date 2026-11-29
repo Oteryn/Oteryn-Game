@@ -8,25 +8,40 @@ use std::io::Cursor;
 const MAX_CAPTURE_BYTES: usize = 64 * 1024 * 1024;
 
 tokio::task_local! {
-    static INBOUND: RefCell<Vec<u8>>;
+    static INBOUND: Option<RefCell<Vec<u8>>>;
 }
 
 /// Record exactly the length prefixes and inbound frame bodies consumed by this future.
 pub async fn capture_inbound<T>(future: impl Future<Output = T>) -> (T, Vec<u8>) {
     let (output, bytes) = INBOUND
-        .scope(RefCell::new(Vec::new()), async {
+        .scope(Some(RefCell::new(Vec::new())), async {
             let output = future.await;
-            (output, INBOUND.with(|bytes| bytes.take()))
+            (
+                output,
+                INBOUND.with(|bytes| bytes.as_ref().map_or_else(Vec::new, RefCell::take)),
+            )
         })
         .await;
     // A nested observation also belongs to the enclosing wire recording.
-    let _ = INBOUND.try_with(|parent| parent.borrow_mut().extend_from_slice(&bytes));
+    let _ = INBOUND.try_with(|parent| {
+        if let Some(parent) = parent {
+            parent.borrow_mut().extend_from_slice(&bytes);
+        }
+    });
     (output, bytes)
+}
+
+/// Keep reads of an existing recording out of the surrounding live capture.
+pub async fn without_inbound_capture<T>(future: impl Future<Output = T>) -> T {
+    INBOUND.scope(None, future).await
 }
 
 pub(crate) fn record(prefix: &[u8; 4], body: &[u8]) -> io::Result<()> {
     INBOUND
         .try_with(|bytes| {
+            let Some(bytes) = bytes else {
+                return Ok(());
+            };
             let mut bytes = bytes.borrow_mut();
             if bytes.len() + prefix.len() + body.len() > MAX_CAPTURE_BYTES {
                 return Err(io::Error::other(
@@ -165,4 +180,28 @@ pub async fn require_logout_eof<S: SessionStream>(
         return Err(io::Error::other("unexpected data after accepted logout").into());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn rereading_a_logout_tail_does_not_add_frames_to_the_live_capture()
+    -> Result<(), SessionError> {
+        let frame = [0, 0, 0, 1, 42];
+        let (result, recording) = capture_inbound(async {
+            let (reply, tail) = capture_inbound(read_frame(&mut Cursor::new(frame))).await;
+            assert_eq!(reply?, [42]);
+            assert_eq!(
+                without_inbound_capture(read_frame(&mut Cursor::new(tail))).await?,
+                [42]
+            );
+            Ok(())
+        })
+        .await;
+        result?;
+        assert_eq!(recording, frame);
+        Ok(())
+    }
 }

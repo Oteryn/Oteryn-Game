@@ -3973,12 +3973,19 @@ fn qualification_town_route_detours_around_live_wolf() -> TestResult {
 
 /// Checks the original wire tail of a single asserted C08 logout.
 async fn c08_logout(client: &mut oteryn_dev_client::DevClientSession) -> TestResult {
-    use oteryn_dev_client::native_session::test_support::{capture_inbound, require_logout_eof};
+    use oteryn_dev_client::native_session::test_support::{
+        capture_inbound, require_logout_eof, without_inbound_capture,
+    };
 
     let (reply, frames) = capture_inbound(client.session_mut().logout()).await;
     let reply = reply?;
     let mut reader = std::io::Cursor::new(frames);
-    harness_support::drain_through_logout(&mut reader, reply.command_id, &[]).await?;
+    without_inbound_capture(harness_support::drain_through_logout(
+        &mut reader,
+        reply.command_id,
+        &[],
+    ))
+    .await?;
     if reader.position() != reader.get_ref().len() as u64 {
         return Err("C08 logout left unverified frames in its reply".into());
     }
