@@ -1390,8 +1390,10 @@ node_complete_assignment() {
   local -a report_args=()
   assignment_report_args
   ops assignment assign --request assign-a.json --world "$WORLD_ID" --channel "$CHANNEL_ID" --node-id "$node" --revision "$revision" "${report_args[@]}"
-  await_log "event=content_activated .*activation_sequence=1 " "$NODE_ACTIVATION_WAIT_SECONDS"
-  await_log "event=readiness .*ready=true" 60
+  # Full-world startup still validates the loaded catalogues after content activation.
+  await_log "event=readiness .*ready=true" "$NODE_ACTIVATION_WAIT_SECONDS"
+  grep -q "event=content_activated .*activation_sequence=1 " "$node_log" \
+    || fail "missing sequence 1 content activation before readiness"
   # The canonical manifest makes each validation substantial. Prove the same
   # stale-predecessor rejection against the now-active sequence 1, without
   # spending the unassigned node's unchanged wait on this independent negative.
