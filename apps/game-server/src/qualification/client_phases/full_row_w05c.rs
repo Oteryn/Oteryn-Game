@@ -734,7 +734,7 @@ pub(super) async fn grant_trader_precondition(clients: &SeamClients<'_>) -> Test
                  evidence_revision,declaration_revision,policy_revision,reward_revision,committed_at
              )
              SELECT character_id,'command',uuidv7(),1,'oteryn:quest-transition/fixture/w05c-shop',
-                    $4,convert_to('w05c-shop-precondition','UTF8'),$3,$5,true,
+                    $4,convert_to('w05c-shop-precondition','UTF8'),$3,$5::bytea,true,
                     ARRAY[$6::text],ARRAY[$8::bigint],ARRAY[$7::bigint],
                     character_revision-1,character_revision,level,level,total_experience,total_experience,
                     profile_revision,ruleset_revision,content_revision,simulation_revision,
@@ -745,7 +745,7 @@ pub(super) async fn grant_trader_precondition(clients: &SeamClients<'_>) -> Test
              INSERT INTO game_character_quest_states
                  (character_id,quest_key,pinned_content_revision,definition_hash,
                   started_character_revision,completed_character_revision,committed_character_revision)
-             SELECT character_id,$4,$3,$5,committed_character_revision,
+             SELECT character_id,$4,$3,$5::bytea,committed_character_revision,
                     committed_character_revision,committed_character_revision
              FROM receipt RETURNING character_id,committed_character_revision
          ), stage AS (
