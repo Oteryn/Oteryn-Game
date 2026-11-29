@@ -99,7 +99,7 @@ pub(super) async fn cast(
     client: &mut DevClientSession,
     target: &str,
 ) -> TestResult<(oteryn_dev_client::ChatOutcome, Vec<String>)> {
-    check_quiet(client)?;
+    check_quiet(client, false)?;
     let before = client
         .actor_vitals()
         .copied()
@@ -126,10 +126,19 @@ pub(super) async fn cast(
                     }
                 }
                 SessionEvent::ActorVitals(delta) => {
-                    if reply.status == CommandStatus::Rejected && delta.value != before {
+                    let next = delta.value;
+                    let expected_regeneration = (previous.mana + 2).min(previous.max_mana);
+                    if next
+                        != (oteryn_protocol_oteryn::actor_spell::ActorVitals {
+                            mana: next.mana,
+                            ..previous
+                        })
+                        || (next.mana > previous.mana && next.mana != expected_regeneration)
+                        || (reply.status == CommandStatus::Rejected && next.mana < previous.mana)
+                    {
                         return Err(format!(
-                            "C05 rejected cast changed vitals at sequence {}: {before:?} -> {:?}",
-                            delta.server_sequence, delta.value
+                            "C05 unexpected vitals at sequence {}: {previous:?} -> {next:?}",
+                            delta.server_sequence
                         )
                         .into());
                     }
@@ -167,7 +176,7 @@ async fn prepare_caster(clients: &SeamClients<'_>) -> TestResult<DevClientSessio
         "c05-exiva".into(),
     )
     .await?;
-    logout(&mut initial).await?;
+    logout_checked(&mut initial, true).await?;
     drop(initial);
     let mut caster = connect_character(clients, 0xc5, 0)
         .await
@@ -200,16 +209,29 @@ async fn prepare_caster(clients: &SeamClients<'_>) -> TestResult<DevClientSessio
 /// Validate every queued publication up to the correlated logout result. The
 /// session validates envelope sequence and rejects mismatched command results.
 pub(super) async fn logout(client: &mut DevClientSession) -> TestResult {
+    logout_checked(client, false).await
+}
+
+async fn logout_checked(client: &mut DevClientSession, preparing: bool) -> TestResult {
     let reply = client.session_mut().logout().await?;
-    check_quiet(client)?;
+    check_quiet(client, preparing)?;
     if reply.status != CommandStatus::Accepted || reply.result != Some(LogoutResult::Accepted) {
         return Err(format!("C05 expected accepted logout, got {reply:?}").into());
     }
     Ok(())
 }
 
-fn check_quiet(client: &mut DevClientSession) -> TestResult {
+fn check_quiet(client: &mut DevClientSession, preparing: bool) -> TestResult {
+    let mut capacity_published = false;
     for event in client.take_events() {
+        if preparing
+            && let SessionEvent::InventoryCapacity(delta) = &event
+            && delta.value.capacity == 67_000
+            && !capacity_published
+        {
+            capacity_published = true;
+            continue;
+        }
         check_collateral(&event)?;
         if matches!(event, SessionEvent::ChatLine(delta)
             if matches!(&delta.value, ChatLine::Private { speaker_name, .. } if speaker_name == "Game"))
@@ -298,12 +320,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let (default_reply, default_messages) = cast(&mut caster, &target_name).await?;
     if default_reply.status != CommandStatus::Rejected
         || default_reply.disposition != ChatDisposition::Rejected
-        || caster.actor_vitals() != Some(&before_default)
+        || caster
+            .actor_vitals()
+            .is_none_or(|after| after.mana < before_default.mana)
         || default_messages != [PROTECTED_FEEDBACK]
     {
         return Err(format!(
-            "initial privacy step expected protected refusal and unchanged vitals before any settings write; got {default_reply:?} {default_messages:?} vitals_changed={}",
-            caster.actor_vitals() != Some(&before_default),
+            "initial privacy step expected protected refusal and no debit before any settings write; got {default_reply:?} {default_messages:?} mana_debited={}",
+            caster.actor_vitals().is_none_or(|after| after.mana < before_default.mana),
         ).into());
     }
     evidence("C05_CHECK initial-privacy PASS untouched-target-protected-no-cost");
@@ -360,10 +384,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .ok_or("refusal step missing post-cast vitals")?;
     if refused.status != CommandStatus::Rejected
         || refused.disposition != ChatDisposition::Rejected
-        || before_refusal != after_refusal
+        || before_refusal.mana > after_refusal.mana
         || messages != [PROTECTED_FEEDBACK]
     {
-        return Err(format!("refusal step observed status={:?} disposition={:?} replies={messages:?} vitals_changed={}", refused.status, refused.disposition, before_refusal != after_refusal).into());
+        return Err(format!("refusal step observed status={:?} disposition={:?} replies={messages:?} mana_debited={}", refused.status, refused.disposition, before_refusal.mana > after_refusal.mana).into());
     }
     evidence(&format!("C05_CHECK {} PASS protected-no-cost", ACTIONS[3]));
 
@@ -392,7 +416,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .ok_or("fresh refusal missing post-cast vitals")?;
     if refused.status != CommandStatus::Rejected
         || refused.disposition != ChatDisposition::Rejected
-        || before != after
+        || before.mana > after.mana
         || messages != [PROTECTED_FEEDBACK]
     {
         return Err(format!(

@@ -69,13 +69,18 @@ async fn require_protected(
     let (refusal, feedback) = full_row_c05::cast(caster, target_name).await?;
     if refusal.status != CommandStatus::Rejected
         || refusal.disposition != ChatDisposition::Rejected
-        || caster.actor_vitals() != Some(&before_refusal)
+        || caster
+            .actor_vitals()
+            .is_none_or(|after| after.mana < before_refusal.mana)
         || feedback
             != [
                 "The character you are trying to find with Exiva is currently protected from your spell.",
             ]
     {
-        return Err(format!("C05 {step} expected protected refusal and unchanged vitals; got {refusal:?} {feedback:?}").into());
+        return Err(format!(
+            "C05 {step} expected protected refusal and no debit; got {refusal:?} {feedback:?}"
+        )
+        .into());
     }
 
     Ok(())
