@@ -1234,8 +1234,8 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
+            // Requires current Premium.
             if e2e_row_selected(2) {
-                // Requires current Premium.
                 verdict::indexed("C12.full", async {
                     full_row_c12::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1424,8 +1424,8 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
+            // Requires current Premium.
             if e2e_row_selected(29) {
-                // Requires current Premium.
                 verdict::indexed("S07.full", async {
                     full_row_s07::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1439,8 +1439,8 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
+            // Requires current Premium.
             if e2e_row_selected(31) {
-                // Requires current Premium.
                 verdict::indexed("S05.full", async {
                     full_row_s05::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1475,8 +1475,8 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
+            // Requires current Premium.
             if e2e_row_selected(36) {
-                // Requires current Premium.
                 verdict::indexed("W12.full", async {
                     full_row_w12::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1511,8 +1511,8 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
+            // Requires current Premium.
             if e2e_row_selected(41) {
-                // Requires current Premium.
                 verdict::indexed("S13c.full", async {
                     full_row_s13c::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1547,8 +1547,8 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
+            // Requires current Premium.
             if e2e_row_selected(46) {
-                // Requires current Premium.
                 verdict::indexed("P20.full", async {
                     full_row_p20::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1576,8 +1576,8 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
+            // Requires current Premium.
             if e2e_row_selected(50) {
-                // Requires current Premium.
                 verdict::indexed("P14.full", async {
                     full_row_p14::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1626,8 +1626,8 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
+            // Requires current Premium.
             if e2e_row_selected(57) {
-                // Requires current Premium.
                 verdict::indexed("P06.full", async {
                     full_row_p06::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1690,8 +1690,8 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
+            // Requires current Premium.
             if e2e_row_selected(66) {
-                // Requires current Premium.
                 verdict::indexed("E06.full", async {
                     full_row_e06::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -2064,8 +2064,8 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
+            // Requires current Premium.
             if e2e_row_selected(118) {
-                // Requires current Premium.
                 verdict::indexed("I07.client", async {
                     client_row_i07::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -2632,24 +2632,24 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
+            // Requires current Premium.
             if e2e_row_selected(199) {
-                // Requires current Premium.
                 verdict::indexed("S13c.client", async {
                     client_row_s13c::run_packet(clients).await;
                     release_row_characters(clients).await
                 })
                 .await;
             }
+            // Requires current Premium.
             if e2e_row_selected(200) {
-                // Requires current Premium.
                 verdict::indexed("S13b.client", async {
                     client_row_s13b::run_packet(clients).await;
                     release_row_characters(clients).await
                 })
                 .await;
             }
+            // Requires current Premium.
             if e2e_row_selected(201) {
-                // Requires current Premium.
                 verdict::indexed("S13a.client", async {
                     client_row_s13a::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -3301,8 +3301,8 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
+            // Requires current Premium.
             if e2e_row_selected(298) {
-                // Requires current Premium.
                 verdict::indexed("W15c.full", async {
                     full_row_w15c::run_packet(clients).await;
                     release_row_characters(clients).await
