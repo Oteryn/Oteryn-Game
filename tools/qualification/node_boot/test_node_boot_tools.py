@@ -416,6 +416,22 @@ class ReuseTests(unittest.TestCase):
 
 
 class SeamPassThroughTests(unittest.TestCase):
+    def test_row_capture_directory_rejects_previous_run_evidence(self):
+        script = """
+set -Eeuo pipefail
+fail() { echo "$*"; return 1; }
+mkdir captures
+""" + function('row_capture_directory') + """
+row_capture_directory captures
+touch captures/.previous-run
+row_capture_directory captures
+"""
+        with tempfile.TemporaryDirectory() as root:
+            result = bash(script, cwd=root)
+        self.assertEqual(result.stdout, "captures\n")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("already used", result.stderr)
+
     def test_seam_runs_spawn_fence_regression_with_database_url(self):
         seam = function('seam_stages')
         self.assertIn('OTERYN_TEST_POSTGRES_ADMIN_URL="$ADMIN_URL"', seam)
@@ -709,6 +725,85 @@ class CloudRunSummaryTests(unittest.TestCase):
             result = subprocess.run(["bash", "-c", command, "test", temp],
                                     check=True, capture_output=True, text=True)
             self.assertEqual(result.stdout.strip(), str(work.resolve()))
+    def test_client_replay_verdicts(self):
+        cases = [
+            (False, 0, 1, 'PASS', 'FAIL cause=capture-missing', False),
+            ('stale', 0, 1, 'PASS', 'FAIL cause=capture-stale', False),
+            ('same-time', 0, 1, 'PASS', 'FAIL cause=capture-stale', False),
+            ('linked', 0, 1, 'PASS', 'FAIL cause=capture-stale', False),
+            (True, 0, 0, 'PASS', 'FAIL cause=replay-not-run', True),
+            (True, 1, 0, 'PASS', 'FAIL cause=replay-failed', True),
+            (True, 0, 2, 'PASS', 'FAIL cause=replay-failed', True),
+            (True, 0, 1, None, 'FAIL cause=replay-not-run', False),
+            (True, 0, 1, 'FAIL', 'FAIL cause=server-failed', True),
+            (True, 0, 1, 'CAPTURED', 'PASS', True),
+            (True, 0, 1, 'PASS', 'PASS', True),
+        ]
+        for capture, exit_code, count, server, verdict, called in cases:
+            with self.subTest(capture=capture, exit_code=exit_code, count=count, server=server):
+                with tempfile.TemporaryDirectory() as tmp:
+                    work = Path(tmp)
+                    captures = work / 'captures'
+                    captures.mkdir()
+                    marker = work / 'capture-start'
+                    marker.touch()
+                    started_ns = time.time_ns() - 1_000_000_000
+                    os.utime(marker, ns=(started_ns, started_ns))
+                    (captures / 'n07d-stale-for-s18.bin').write_bytes(b'unrelated')
+                    (captures / 's18-say.bin').write_bytes(b'fresh')
+                    if capture:
+                        for name in ('s18-whisper.bin', 's18-expected.txt'):
+                            (captures / name).write_bytes(b'fresh')
+                    if capture == 'stale':
+                        os.utime(captures / 's18-say.bin', ns=(1, 1))
+                    if capture == 'same-time':
+                        os.utime(captures / 's18-say.bin', ns=(started_ns, started_ns))
+                    if capture == 'linked':
+                        target = work / 'old.bin'
+                        (captures / 's18-say.bin').rename(target)
+                        (captures / 's18-say.bin').symlink_to(target)
+                    log = work / 'node.log'
+                    kind = 'e2e_all'
+                    log.write_text(
+                        f'SEAM_EVIDENCE {kind} scenario=S18.client status={server}\n'
+                        if server else ''
+                    )
+                    cargo = work / 'cargo'
+                    cargo.write_text(
+                        '#!/bin/bash\n'
+                        'printf "%s\\n" "$E2E_ALL_CAPTURE_DIR" "$*" >> "${0}.calls"\n'
+                        'echo "test tests::e2e_s18::e2e_s18_say_and_whisper_echo_replay ... ok"\n'
+                        f'echo "test result: ok. {count} passed; 0 failed; 0 ignored"\n'
+                        f'exit {exit_code}\n'
+                    )
+                    cargo.chmod(0o700)
+                    result = subprocess.run(
+                        [sys.executable, str(HERE / 'client_replay.py'), '--started', str(marker), str(log)],
+                        env={**os.environ, 'E2E_ALL_CAPTURE_DIR': str(captures),
+                             'CARGO': str(cargo), 'OTERYN_E2E_ROW_BATCH': '184:1'},
+                        capture_output=True, text=True,
+                    )
+                    self.assertEqual(result.returncode, int(verdict != 'PASS'), result.stderr)
+                    if server is None:
+                        self.assertIn('missing-verdict scenario=S18.client', result.stdout)
+                        self.assertFalse((work / 'cargo.calls').exists())
+                        continue
+                    status, _, cause = verdict.partition(' ')
+                    detail = f' {cause} root=S18.client/replay' if cause else ''
+                    self.assertEqual(
+                        result.stdout.strip(),
+                        f'SEAM_EVIDENCE e2e_all scenario=S18.client status={status} '
+                        f'seconds=0.000 evidence=replay:e2e_s18_say_and_whisper_echo_replay{detail}',
+                    )
+                    calls = work / 'cargo.calls'
+                    self.assertEqual(calls.exists(), called)
+                    if called:
+                        self.assertEqual(calls.read_text().splitlines(), [
+                            str(captures),
+                            'test --locked -p oteryn-session --lib '
+                            'e2e_s18_say_and_whisper_echo_replay -- --nocapture',
+                        ])
+
 
     def test_summary_uses_full_row_verdicts_and_limits_filtered_diagnostics(self):
         result = subprocess.run(
