@@ -309,7 +309,7 @@ pub(in crate::gameplay_transport) fn prewalk_forecast(
             if proof.destination() != onto {
                 return 0;
             }
-            duration_onto(&EngineeringGroundSpeed, onto, speed, direction)
+            duration_onto(&proof, onto, speed, direction)
         } else if source {
             let Ok(proof) = crate::movement::source_floor_change::prepare_source_step(
                 runtime, cells, actor, session, expected, direction,
@@ -637,7 +637,7 @@ fn bundle_step(
     if blocking.blocks(cell(onto)) {
         return Err(MovementError::Blocked);
     }
-    let duration = duration_onto(&EngineeringGroundSpeed, onto, speed, direction)?;
+    let duration = duration_onto(&proof, onto, speed, direction)?;
     runtime
         .commit_source_step(proof)
         .map(|snapshot| (snapshot, duration))

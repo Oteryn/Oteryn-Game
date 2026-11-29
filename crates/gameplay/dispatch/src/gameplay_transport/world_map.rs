@@ -345,9 +345,8 @@ fn plan_with_house<F: MapFacts>(
         };
         let overlay = overlays.as_ref().and_then(|tiles| tiles[index]);
         let start = pool.len();
-        let stored =
+        let ground_speed =
             view::compose_into(source.overlay.base(), overlay, source.facts, pos, &mut pool)?;
-        let ground_speed = crate::map::boot::view_ground_speed(pos, stored);
         append_house(pos, &mut pool);
         *slot = Slot {
             start,

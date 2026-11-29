@@ -6,6 +6,8 @@ use std::time::Duration;
 
 pub(super) struct PendingWalk {
     target: AutoWalkTarget,
+    #[cfg(feature = "qualification-cast-evidence")]
+    command_id: u64,
     // None queues the terminal notice after the command receipt.
     route: Option<AutoWalkRoute>,
     retried: bool,
@@ -145,6 +147,8 @@ pub(super) async fn route<A: FreshAdmissionAuthority>(
                 {
                     session.target_walk = Some(PendingWalk {
                         target,
+                        #[cfg(feature = "qualification-cast-evidence")]
+                        command_id: command.command_id,
                         route,
                         retried: false,
                         due: tokio::time::Instant::now(),
@@ -221,6 +225,22 @@ pub(super) async fn tick<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAut
         let (outcome, duration, current) = authority
             .item_walk_step(actor, id, route.expected, direction, route.follow)
             .await;
+        #[cfg(feature = "qualification-cast-evidence")]
+        if outcome.disposition != StepDisposition::Moved {
+            let target = match walk.target {
+                AutoWalkTarget::Cell(_) => "autowalk",
+                AutoWalkTarget::Follow(_) => "follow",
+                AutoWalkTarget::AdjacentCell(_) => "adjacent_cell",
+                AutoWalkTarget::Item(_) => "item",
+                AutoWalkTarget::Object(_) => "object",
+            };
+            let at = route.expected.position();
+            operator_event(&format!(
+                "event=qualification_target_step_refused session={} command_id={} server_sequence={} target={target} direction={direction:?} from_x={} from_y={} floor={} disposition={:?}",
+                super::super::super::format_connection_trace(*id.as_bytes()),
+                walk.command_id, session.sequence, at.x, at.y, at.floor, outcome.disposition,
+            ));
+        }
         record_actor_step(
             &mut session.pacer,
             authority,

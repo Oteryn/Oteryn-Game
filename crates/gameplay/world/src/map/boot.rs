@@ -19,7 +19,7 @@ use crate::content::{
     NativeEntryMovementCells,
 };
 use crate::foundation::{ChannelId, RuntimeScopeRefV1, WorldId};
-use crate::movement::speed::{EngineeringGroundSpeed, GroundSpeedSource};
+use crate::movement::speed::GroundSpeedSource;
 use oteryn_gameplay_content::content::{ProjectV2SpawnEligibility, ProjectV2SpawnPeriod};
 use oteryn_gameplay_entities::carrier::ActivationSpawnPoint;
 use oteryn_world_bundle::bundle;
@@ -577,23 +577,6 @@ fn scan(
     Ok((facts, blocked, floors))
 }
 
-/// The one ground speed switch point of a bundle World (§2.4): the server paces every step with
-/// the Engineering 150 source until MAP-CLIENT-1, not the bundle's stored ground speed.
-fn ground_speed(pos: TilePos) -> u16 {
-    EngineeringGroundSpeed.ground_speed(LogicalCell {
-        x: i32::from(pos.x),
-        y: i32::from(pos.y),
-        z: -i32::from(pos.floor),
-    })
-}
-
-/// The ground speed domain 17 sends for `pos`, whose base ground stores `stored` (0 without a
-/// ground item): the speed the server paces with ([`ground_speed`]), so server and client stay
-/// on the Engineering 150 source until MAP-CLIENT-1; 0 without a ground item.
-pub fn view_ground_speed(pos: TilePos, stored: u16) -> u16 {
-    if stored == 0 { 0 } else { ground_speed(pos) }
-}
-
 /// A tile a player can enter: its ground is walkable and no entry blocks it.
 fn enterable(base: &WorldBase, blocked: &BTreeSet<TilePos>, pos: TilePos) -> bool {
     base.tile(pos.x, pos.y, pos.floor)
@@ -833,10 +816,9 @@ impl BundleWorld {
             && !self.map.facts.doors().blocks(pos)
     }
 
-    /// The ground speed a step onto `pos` uses. This is the one switch point: Engineering 150
-    /// until the map's own ground speed is served (MAP-CLIENT-1).
+    /// The ground speed of the currently composed tile.
     pub fn ground_speed(&self, pos: TilePos) -> u16 {
-        ground_speed(pos)
+        self.map.ground_speed_at(pos)
     }
 
     /// The Channel's movement cells over this bundle: `entry`'s scope in the bundle's frame and
@@ -880,7 +862,27 @@ pub struct BundleMap {
     pub spell_tiles: Arc<BundleSpellTiles>,
 }
 
+impl GroundSpeedSource for BundleMap {
+    fn ground_speed(&self, cell: LogicalCell) -> u16 {
+        tile_pos(cell).map_or(0, |pos| self.ground_speed_at(pos))
+    }
+}
+
 impl BundleMap {
+    // Match domain 17: active phase ground takes precedence over the base tile.
+    fn ground_speed_at(&self, pos: TilePos) -> u16 {
+        use super::view::MapFacts;
+        match self.facts.phase_tile(pos) {
+            Ok(Some(tile)) => tile.ground_speed,
+            Ok(None) => self
+                .overlay
+                .base()
+                .tile(pos.x, pos.y, pos.floor)
+                .map_or(0, |tile| tile.stored_ground_speed()),
+            Err(_) => 0,
+        }
+    }
+
     fn bind_phase_owner(self) -> Result<Arc<Self>, BootRefusal> {
         let map = Arc::new(self);
         if !map

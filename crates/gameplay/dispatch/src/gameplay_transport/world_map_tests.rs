@@ -992,10 +992,9 @@ fn a_diagonal_step_sends_at_most_31_tiles_per_floor_and_matches_a_fresh_snapshot
     assert_eq!(fixture.step(tp(31, 31, -7)), None);
 }
 
-/// §2.4: until MAP-CLIENT-1 the view sends the Engineering 150 speed the server paces with,
-/// not the bundle's stored ground speed.
+/// Domain 17 publishes the same ground speed the bundle step uses.
 #[test]
-fn the_view_sends_the_engineering_ground_speed_not_the_stored_one() {
+fn the_view_sends_the_stored_ground_speed() {
     let mut fixture = Fixture::with_ground_speed(vec![(ACTOR, vec![item(GRASS)])], 220);
     assert_eq!(
         fixture
@@ -1007,7 +1006,7 @@ fn the_view_sends_the_engineering_ground_speed_not_the_stored_one() {
         220
     );
     fixture.join(ACTOR);
-    assert_eq!(fixture.client_tile(ACTOR).expect("tile").ground_speed, 150);
+    assert_eq!(fixture.client_tile(ACTOR).expect("tile").ground_speed, 220);
 }
 
 #[test]
