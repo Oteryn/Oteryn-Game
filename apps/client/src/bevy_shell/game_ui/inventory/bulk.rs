@@ -7,6 +7,13 @@ use oteryn_session::container_tree::ContainerView;
 struct Picker {
     next: u64,
     pending: Option<Selection>,
+    loading: Option<Transfer>,
+}
+struct Transfer {
+    generation: u64,
+    source: ContainerView,
+    destination: ContainerView,
+    move_nested: bool,
 }
 struct Selection {
     id: u64,
@@ -28,10 +35,12 @@ struct Choice {
 #[derive(Component)]
 struct Root;
 pub(super) fn install(app: &mut App) {
-    app.init_resource::<Picker>().add_systems(
-        Update,
-        (escape, project).chain().after(super::view::project),
-    );
+    app.init_resource::<Picker>()
+        .add_systems(Update, finish_loading.before(super::view::project))
+        .add_systems(
+            Update,
+            (escape, project).chain().after(super::view::project),
+        );
 }
 // container.qml uses a configuration action in the sidebar header. No item-name/art inference.
 pub(super) fn header(
@@ -82,6 +91,7 @@ fn open(
         || ui.menu.is_some()
         || ui.prompt.is_some()
         || ui.dragged.is_some()
+        || picker.loading.is_some()
     {
         return;
     }
@@ -168,15 +178,69 @@ fn choose(
         .and_then(|index| selection.destinations.get(index))
         && let Some(play) = &owner.play
     {
-        if selection.move_nested {
-            play.link
-                .container_move_all_bound(&selection.source, destination);
+        let panel = play.link.container_panel();
+        if panel.has_all_contents(&selection.source) {
+            move_contents(play, &selection.source, destination, selection.move_nested);
+        } else if play.link.container_load_contents(&selection.source) {
+            picker.loading = Some(Transfer {
+                generation: selection.generation,
+                source: selection.source,
+                destination: destination.clone(),
+                move_nested: selection.move_nested,
+            });
         } else {
-            play.link
-                .container_move_filtered_bound(&selection.source, destination, |item| {
-                    play.view.scene().container_flag(item.appearance_id) == Some(false)
-                });
+            play.link.container_contents_refused();
         }
+    }
+}
+fn move_contents(
+    play: &crate::bevy_shell::owner::ActivePlay,
+    source: &ContainerView,
+    destination: &ContainerView,
+    move_nested: bool,
+) -> bool {
+    if move_nested {
+        play.link.container_move_all_bound(source, destination)
+    } else {
+        play.link
+            .container_move_filtered_bound(source, destination, |item| {
+                play.view.scene().container_flag(item.appearance_id) == Some(false)
+            })
+    }
+}
+fn finish_loading(owner: NonSend<HostOwner>, mut picker: ResMut<Picker>) {
+    let Some(transfer) = &picker.loading else {
+        return;
+    };
+    let Some(play) = owner
+        .play
+        .as_ref()
+        .filter(|_| transfer.generation == owner.generation() && allowed(&owner))
+    else {
+        picker.loading = None;
+        return;
+    };
+    let panel = play.link.container_panel();
+    if panel.pending {
+        return;
+    }
+    let Some(transfer) = picker.loading.take() else {
+        return;
+    };
+    let source = panel.views.as_ref().and_then(|views| {
+        views.views.iter().find(|view| {
+            view.view_id == transfer.source.view_id
+                && view.container_handle == transfer.source.container_handle
+                && view.browse.is_none()
+        })
+    });
+    if panel.feedback.is_none()
+        && !source.is_some_and(|source| {
+            panel.has_all_contents(source)
+                && move_contents(play, source, &transfer.destination, transfer.move_nested)
+        })
+    {
+        play.link.container_contents_refused();
     }
 }
 fn escape(

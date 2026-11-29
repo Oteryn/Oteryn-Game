@@ -47,9 +47,17 @@ impl Outbox {
             return Ok(());
         }
         let result = session.feature(command).await?;
-        let page = decode_container_seek_result(seek, &result)?
-            .map(|page| (result.server_sequence, page));
-        lock(&self.0).containers.apply_page_result(seek, page);
+        let page = decode_container_seek_result(seek, &result)?;
+        let mut mailbox = lock(&self.0);
+        if let Some(page) = page {
+            mailbox
+                .containers
+                .apply_page_result(seek, Some((result.server_sequence, page)));
+        } else {
+            mailbox
+                .containers
+                .apply_page_refusal(seek, tokio::time::Instant::now().into_std());
+        }
         Ok(())
     }
     pub(in crate::play) fn container_result(&self, outcome: Option<ContainerViewOutcome>) {

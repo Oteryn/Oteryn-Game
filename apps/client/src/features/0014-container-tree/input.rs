@@ -124,6 +124,32 @@ impl PlayLink {
         self.enqueue_page_seek(&mut mailbox, seek)
     }
     #[cfg(bevy_shell)]
+    pub(crate) fn container_load_contents(
+        &self,
+        source: &oteryn_session::container_tree::ContainerView,
+    ) -> bool {
+        let mut mailbox = lock(&self.mailbox);
+        if mailbox.world_input_blocked()
+            || mailbox.inventory_shutdown
+            || mailbox.item_movement.pending
+            || mailbox.item_movement.dragged.is_some()
+            || mailbox.item_movement.prompt.is_some()
+        {
+            return false;
+        }
+        let width = source
+            .capacity
+            .min(oteryn_session::container_tree::MAX_CONTAINER_VIEW_ENTRIES as u8);
+        let Some(seek) = mailbox.containers.request_full_contents(source, width) else {
+            return false;
+        };
+        self.enqueue_page_seek(&mut mailbox, seek)
+    }
+    #[cfg(bevy_shell)]
+    pub(crate) fn container_contents_refused(&self) {
+        lock(&self.mailbox).containers.feedback = Some(tr!("Item move refused"));
+    }
+    #[cfg(bevy_shell)]
     pub(crate) fn container_refresh_pages(&self) {
         let mut mailbox = lock(&self.mailbox);
         if !mailbox.world_input_blocked()
@@ -131,7 +157,9 @@ impl PlayLink {
             && !mailbox.item_movement.pending
             && mailbox.item_movement.dragged.is_none()
             && mailbox.item_movement.prompt.is_none()
-            && let Some(seek) = mailbox.containers.request_page_refresh()
+            && let Some(seek) = mailbox
+                .containers
+                .request_page_refresh_at(tokio::time::Instant::now().into_std())
         {
             self.enqueue_page_seek(&mut mailbox, seek);
         }

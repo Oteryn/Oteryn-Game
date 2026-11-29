@@ -112,6 +112,10 @@ fn begin_for(
     {
         return false;
     }
+    if !mailbox.containers.has_all_contents(source) {
+        mailbox.containers.feedback = Some(tr!("Item move refused"));
+        return false;
+    }
     let requests: Vec<_> = source
         .entries
         .iter()

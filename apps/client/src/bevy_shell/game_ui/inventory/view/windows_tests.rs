@@ -416,6 +416,334 @@ fn review_3557_bulk_action_stays_visible_across_container_pages() -> Result<(), 
 }
 
 #[test]
+fn move_contents_after_seek_sends_every_stack_in_the_container() -> Result<(), Error> {
+    use wire::item_view::{ItemMoveOutcome, ItemMoveSelection, decode_item_move_intent_for};
+
+    scenario(|| async {
+        let all = (101..114).map(item).collect::<Result<Vec<_>, _>>()?;
+        let tail = all[12];
+        let mut views = two_bags(all.clone(), Vec::new())?;
+        let (mut app, mut peer, task) = fixture(&[606], &Default::default(), &views).await?;
+        app.init_resource::<ButtonInput<KeyCode>>();
+        super::super::bulk::install(&mut app);
+        activate_named(&mut app, "inventory.container.page.next")?;
+        command(&mut peer, 6375, &[4, 12, 0, 12]).await?;
+        views.views[0].entries = vec![tail];
+        send_page(&mut peer, 1, 1, 1, 12, 12, &views).await?;
+        until(&mut app, |app| slot(app, tail).is_some()).await?;
+        activate_named(&mut app, "inventory.bulk.open")?;
+        app.update();
+        activate_named(&mut app, "inventory.bulk.destination")?;
+
+        let mut next = read_frame(&mut peer).await?;
+        let seek = wire::decode_wire_envelope(&next)?.client_command(1)?;
+        let (first_command, mut sequence, mut revision) = if seek.command_type == 6375 {
+            assert_eq!(seek.payload, &[4, 0, 0, 20]);
+            views.views[0].entries.clone_from(&all);
+            send_page(&mut peer, 2, 3, 2, 0, 20, &views).await?;
+            // The production frame poll consumes the matching projection and continues the move.
+            next = poll_frame(&mut app, &mut peer).await?;
+            (3, 5, 3)
+        } else {
+            (2, 3, 2)
+        };
+        for (command_id, expected) in (first_command..).zip(&all) {
+            let request = wire::decode_wire_envelope(&next)?.client_command(1)?;
+            assert_eq!(request.command_type, 9);
+            assert_eq!(request.command_id, command_id);
+            let intent = decode_item_move_intent_for(
+                request.payload,
+                ItemMoveSelection {
+                    container_tree: true,
+                    ..Default::default()
+                },
+            )
+            .map_err(|error| format!("{error:?}"))?;
+            assert_eq!(intent.source, expected.handle);
+            assert_eq!(
+                intent.destination,
+                ItemMoveDestination::Container(views.views[1].container_handle, None)
+            );
+
+            let moved = wire::item_view::encode_item_move_result(ItemMoveOutcome::Moved)
+                .map_err(|error| format!("{error:?}"))?;
+            write_frame(
+                &mut peer,
+                &wire::encode_command_result(
+                    1,
+                    sequence,
+                    command_id,
+                    wire::CommandStatus::Accepted,
+                    &moved,
+                )?,
+            )
+            .await?;
+            views.views[0].entries.retain(|entry| entry != expected);
+            views.views[1].entries.push(*expected);
+            write_frame(
+                &mut peer,
+                &wire::encode_state_delta(
+                    1,
+                    sequence + 1,
+                    14,
+                    revision,
+                    revision + 1,
+                    1,
+                    &tree_bytes(&views)?,
+                )?,
+            )
+            .await?;
+            sequence += 2;
+            revision += 1;
+            if *expected != tail {
+                next = read_frame(&mut peer).await?;
+            }
+        }
+        until(&mut app, |app| {
+            let owner = app.world().non_send::<HostOwner>();
+            owner.play.as_ref().is_some_and(|play| {
+                !play.link.item_movement().pending
+                    && play.link.container_panel().views.as_ref() == Some(&views)
+            })
+        })
+        .await?;
+        task.abort();
+        Ok(())
+    })
+}
+
+#[test]
+fn rate_limited_background_seek_retries_without_staling_the_unchanged_bag() -> Result<(), Error> {
+    use oteryn_client_ui::inventory::movement::DragItem;
+    use wire::{
+        container_tree::{
+            ContainerViewIntent, ContainerViewOutcome, encode_container_view_intent,
+            encode_container_view_result,
+        },
+        item_view::{
+            ItemMoveIntent, ItemMoveOutcome, ItemMoveSelection, encode_item_move_intent_for,
+            encode_item_move_result,
+        },
+    };
+
+    scenario(|| async {
+        let all = (101..114).map(item).collect::<Result<Vec<_>, _>>()?;
+        let tail = all[12];
+        let moved = item(201)?;
+        let mut views = two_bags(all, vec![moved])?;
+        let (mut app, mut peer, task) = fixture(&[606], &Default::default(), &views).await?;
+
+        tokio::time::pause();
+        activate_named(&mut app, "inventory.container.page.next")?;
+        command(&mut peer, 6375, &[4, 12, 0, 12]).await?;
+        let first_view_receipt = tokio::time::Instant::now();
+        views.views[0].entries = vec![tail];
+        send_page(&mut peer, 1, 1, 1, 12, 12, &views).await?;
+        wait_for_page_result(&mut app).await?;
+        assert!(slot(&mut app, tail).is_some());
+
+        // Stale opens count towards the server's view-command window and emit no projection.
+        let gone = item(999)?.handle;
+        let open = encode_container_view_intent(&ContainerViewIntent::Open {
+            handle: gone,
+            replace_view: None,
+        })
+        .map_err(|error| format!("{error:?}"))?;
+        for command_id in 2..=10 {
+            assert!(play_link(&app)?.container_open(gone));
+            command(&mut peer, 21, &open).await?;
+            write_frame(
+                &mut peer,
+                &wire::encode_command_result(
+                    1,
+                    command_id + 1,
+                    command_id,
+                    wire::CommandStatus::Accepted,
+                    &encode_container_view_result(ContainerViewOutcome::Stale),
+                )?,
+            )
+            .await?;
+            wait_for_page_result(&mut app).await?;
+        }
+
+        let link = play_link(&app)?;
+        assert!(link.item_drag_begin(DragItem {
+            handle: moved.handle,
+            count: 1,
+            equipped: false
+        }));
+        link.item_drag_drop(Some(ItemMoveDestination::MainBackpack));
+        let intent = encode_item_move_intent_for(
+            &ItemMoveIntent {
+                source: moved.handle,
+                destination: ItemMoveDestination::MainBackpack,
+            },
+            ItemMoveSelection {
+                container_tree: true,
+                ..Default::default()
+            },
+        )
+        .map_err(|error| format!("{error:?}"))?;
+        command(&mut peer, 9, &intent).await?;
+        let result = encode_item_move_result(ItemMoveOutcome::Moved)
+            .map_err(|error| format!("{error:?}"))?;
+        write_frame(
+            &mut peer,
+            &wire::encode_command_result(1, 12, 11, wire::CommandStatus::Accepted, &result)?,
+        )
+        .await?;
+        views.views[1].entries.clear();
+        write_frame(
+            &mut peer,
+            &wire::encode_state_delta(1, 13, 14, 2, 3, 1, &tree_bytes(&views)?)?,
+        )
+        .await?;
+
+        let frame = poll_frame(&mut app, &mut peer).await?;
+        let probe = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+        assert_eq!(probe.command_type, 6375);
+        assert_eq!(probe.command_id, 12);
+        assert!(first_view_receipt.elapsed() < Duration::from_secs(1));
+        let refusal_sent = tokio::time::Instant::now();
+        // The command-6375 rate-limit response is REJECTED with an empty payload.
+        write_frame(
+            &mut peer,
+            &wire::encode_command_result(1, 14, 12, wire::CommandStatus::Rejected, &[])?,
+        )
+        .await?;
+        wait_for_page_result(&mut app).await?;
+        let stayed_fresh = !play_link(&app)?.container_panel().page_needs_refresh(4);
+        let retry = tokio::time::timeout(Duration::from_secs(2), poll_frame(&mut app, &mut peer))
+            .await
+            .map_err(|_| "background seek was never retried after the rate-limit refusal")??;
+        assert!(refusal_sent.elapsed() >= Duration::from_secs(1));
+        let retry = wire::decode_wire_envelope(&retry)?.client_command(1)?;
+        assert_eq!(retry.command_type, 6375);
+        assert_eq!(retry.command_id, 13);
+        assert_eq!(retry.payload, probe.payload);
+        assert_eq!(retry.payload, &[4, 12, 0, 12]);
+        send_page(&mut peer, 13, 15, 3, 12, 12, &views).await?;
+        wait_for_page_result(&mut app).await?;
+        assert!(
+            stayed_fresh,
+            "bag A was unchanged in the item-move projection"
+        );
+        assert!(slot(&mut app, tail).is_some());
+        let panel = play_link(&app)?.container_panel();
+        assert!(!panel.page_needs_refresh(4));
+        assert_eq!(
+            panel
+                .current()
+                .and_then(|view| panel.page(view))
+                .map(|page| page.offset),
+            Some(12)
+        );
+        task.abort();
+        Ok(())
+    })
+}
+
+async fn wait_for_page_result(app: &mut App) -> Result<(), Error> {
+    let mut poll = tokio::time::interval(Duration::from_millis(10));
+    loop {
+        poll.tick().await;
+        app.update();
+        if !play_link(app)?.container_panel().pending {
+            return Ok(());
+        }
+    }
+}
+
+fn play_link(app: &App) -> Result<&crate::play::PlayLink, Error> {
+    Ok(&app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link)
+}
+
+fn two_bags(first: Vec<ItemEntry>, second: Vec<ItemEntry>) -> Result<ContainerViews, Error> {
+    Ok(ContainerViews {
+        views: [(4, 100_u64, first), (5, 200, second)]
+            .into_iter()
+            .map(|(view_id, handle, entries)| {
+                Ok(ContainerView {
+                    view_id,
+                    container_handle: handle.try_into()?,
+                    parent_handle: None,
+                    capacity: 20,
+                    entries,
+                    browse: None,
+                })
+            })
+            .collect::<Result<_, Error>>()?,
+    })
+}
+
+fn activate_named(app: &mut App, name: &str) -> Result<(), Error> {
+    let entity = page_button(app, name).ok_or_else(|| format!("missing button {name}"))?;
+    app.world_mut().trigger(Activate { entity });
+    Ok(())
+}
+
+async fn send_page(
+    peer: &mut DuplexStream,
+    command: u64,
+    sequence: u64,
+    revision: u64,
+    offset: u16,
+    page_size: u8,
+    views: &ContainerViews,
+) -> Result<(), Error> {
+    let page = ContainerPage {
+        offset,
+        total: 13,
+        page_size,
+    };
+    write_frame(
+        peer,
+        &wire::encode_command_result(
+            1,
+            sequence,
+            command,
+            wire::CommandStatus::Accepted,
+            &page.encode(),
+        )?,
+    )
+    .await?;
+    write_frame(
+        peer,
+        &wire::encode_state_delta(
+            1,
+            sequence + 1,
+            14,
+            revision,
+            revision + 1,
+            1,
+            &tree_bytes(views)?,
+        )?,
+    )
+    .await?;
+    Ok(())
+}
+
+async fn poll_frame(app: &mut App, peer: &mut DuplexStream) -> Result<Vec<u8>, Error> {
+    // Keep one read alive across updates so partial frames are never discarded.
+    let read = read_frame(peer);
+    tokio::pin!(read);
+    let mut poll = tokio::time::interval(Duration::from_millis(10));
+    loop {
+        app.update();
+        tokio::select! {
+            frame = &mut read => return Ok(frame?),
+            _ = poll.tick() => {}
+        }
+    }
+}
+
+#[test]
 fn review_3557_removing_an_unseen_stack_refreshes_container_page_bounds() -> Result<(), Error> {
     scenario(|| async {
         let mut views = ContainerViews {

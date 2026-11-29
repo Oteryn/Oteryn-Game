@@ -1,5 +1,6 @@
 use super::ContainerPanel;
 use crate::container_tree::pages::PageAction;
+use std::time::{Duration, Instant};
 
 use oteryn_client_runtime::container_tree::{
     ContainerPage, ContainerSeek, ContainerView, ContainerViews, ItemHandle,
@@ -7,13 +8,35 @@ use oteryn_client_runtime::container_tree::{
 
 /// Three four-slot rows in the native container window.
 const PAGE_SIZE: u8 = 12;
+// BAGS0-RL-04: the server admits ten view commands per sliding one-second window.
+const VIEW_COMMAND_WINDOW: Duration = Duration::from_secs(1);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PageRefresh {
+    offset: u16,
+    retry_at: Option<Instant>,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct PageMetadata {
     handle: ItemHandle,
     page: ContainerPage,
     needs_refresh: bool,
-    refresh_offset: Option<u16>,
+    refresh: Option<PageRefresh>,
+}
+
+impl PageMetadata {
+    fn covers_capacity(&self, view: &ContainerView) -> bool {
+        self.page.offset == 0
+            && self.page.page_size >= view.capacity
+            && self.page.total <= u16::from(self.page.page_size)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PageRefreshAttempt {
+    offset: u16,
+    retried: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,7 +44,7 @@ pub(super) struct PageRequest {
     pub(super) seek: ContainerSeek,
     pub(super) handle: ItemHandle,
     pub(super) result: Option<(u64, ContainerPage)>,
-    restore_offset: Option<u16>,
+    refresh: Option<PageRefreshAttempt>,
 }
 
 impl ContainerPanel {
@@ -32,29 +55,80 @@ impl ContainerPanel {
     pub fn page_needs_refresh(&self, view_id: u8) -> bool {
         self.pages
             .get(&view_id)
-            .is_some_and(|page| page.needs_refresh || page.refresh_offset.is_some())
+            .is_some_and(|page| page.needs_refresh)
     }
 
     pub(super) fn invalidate_changed_pages(&mut self, views: Option<&ContainerViews>) {
         let Some((previous, current)) = self.views.as_ref().zip(views) else {
             return;
         };
+        self.same_view_projection = previous == current;
         for view in &current.views {
             if let Some(metadata) = self.pages.get_mut(&view.view_id)
                 && let Some(old) = previous.views.iter().find(|old| {
                     old.view_id == view.view_id && old.container_handle == view.container_handle
                 })
-                && (view.capacity != old.capacity
+            {
+                if metadata.covers_capacity(view) {
+                    // A full-width seek keeps all rows visible on subsequent projections.
+                    metadata.page.total = view.entries.len() as u16;
+                } else if view.capacity != old.capacity
                     || view
                         .entries
                         .iter()
                         .map(|entry| entry.handle)
-                        .ne(old.entries.iter().map(|entry| entry.handle)))
-            {
-                // Ordinary refreshes can clamp the offset without sending page metadata.
-                metadata.needs_refresh = true;
+                        .ne(old.entries.iter().map(|entry| entry.handle))
+                {
+                    // An ordinary refresh can clamp the offset without sending page metadata.
+                    metadata.needs_refresh = true;
+                }
             }
         }
+    }
+
+    pub fn has_all_contents(&self, view: &ContainerView) -> bool {
+        self.pages
+            .get(&view.view_id)
+            .filter(|metadata| metadata.handle == view.container_handle)
+            .is_none_or(|metadata| {
+                metadata.page.offset == 0
+                    && !metadata.needs_refresh
+                    && metadata.refresh.is_none()
+                    && usize::from(metadata.page.total) == view.entries.len()
+            })
+    }
+
+    pub fn request_full_contents(
+        &mut self,
+        source: &ContainerView,
+        page_size: u8,
+    ) -> Option<ContainerSeek> {
+        if !self.pages_selected
+            || self.ended
+            || self.pending
+            || self.bulk.pending
+            || source.browse.is_some()
+            || !self
+                .views
+                .as_ref()
+                .is_some_and(|views| views.views.contains(source))
+        {
+            return None;
+        }
+        let seek = ContainerSeek {
+            view_id: source.view_id,
+            offset: 0,
+            page_size,
+        };
+        self.page_request = Some(PageRequest {
+            seek,
+            handle: source.container_handle,
+            result: None,
+            refresh: None,
+        });
+        self.pending = true;
+        self.feedback = None;
+        Some(seek)
     }
 
     pub fn page(&self, view: &ContainerView) -> Option<ContainerPage> {
@@ -64,7 +138,10 @@ impl ContainerPanel {
         self.pages
             .get(&view.view_id)
             .filter(|metadata| metadata.handle == view.container_handle)
-            .map(|metadata| metadata.page)
+            .map(|metadata| ContainerPage {
+                page_size: metadata.page.page_size.min(PAGE_SIZE),
+                ..metadata.page
+            })
             .or_else(|| {
                 // An ordinary view supplies all its entries until its first seek.
                 let total = u16::try_from(view.entries.len()).ok()?;
@@ -112,7 +189,7 @@ impl ContainerPanel {
             seek,
             handle,
             result: None,
-            restore_offset: None,
+            refresh: None,
         });
         self.pending = true;
         self.feedback = None;
@@ -120,32 +197,42 @@ impl ContainerPanel {
     }
 
     pub fn request_page_refresh(&mut self) -> Option<ContainerSeek> {
+        self.request_page_refresh_at(Instant::now())
+    }
+
+    pub fn request_page_refresh_at(&mut self, now: Instant) -> Option<ContainerSeek> {
         if !self.pages_selected || self.ended || self.pending || self.bulk.pending {
             return None;
         }
-        let (&view_id, metadata) = self
-            .pages
-            .iter_mut()
-            .find(|(_, metadata)| metadata.refresh_offset.is_some())?;
+        let (&view_id, metadata) = self.pages.iter_mut().find(|(_, metadata)| {
+            metadata
+                .refresh
+                .is_some_and(|refresh| refresh.retry_at.is_none_or(|at| now >= at))
+        })?;
         let view = self
             .views
             .as_ref()?
             .views
             .iter()
             .find(|view| view.view_id == view_id && view.container_handle == metadata.handle)?;
-        let target = metadata.refresh_offset.take()?;
+        let refresh = metadata.refresh.take()?;
         let seek = ContainerSeek {
             view_id: view.view_id,
-            offset: if metadata.needs_refresh { 0 } else { target },
-            page_size: metadata.page.page_size.min(view.capacity),
+            offset: if metadata.needs_refresh {
+                0
+            } else {
+                refresh.offset
+            },
+            page_size: metadata.page.page_size.min(PAGE_SIZE).min(view.capacity),
         };
-        // Keep navigation disabled until the matching metadata and rows arrive together.
-        metadata.needs_refresh = true;
         self.page_request = Some(PageRequest {
             seek,
             handle: view.container_handle,
             result: None,
-            restore_offset: (seek.offset == 0).then_some(target),
+            refresh: Some(PageRefreshAttempt {
+                offset: refresh.offset,
+                retried: refresh.retry_at.is_some(),
+            }),
         });
         self.pending = true;
         Some(seek)
@@ -174,6 +261,30 @@ impl ContainerPanel {
         }
     }
 
+    pub fn apply_page_refusal(&mut self, seek: ContainerSeek, received_at: Instant) {
+        // A refusal carries no reason. Only background seeks get a delayed retry.
+        let retry = self
+            .page_request
+            .filter(|request| request.seek == seek)
+            .and_then(|request| {
+                request
+                    .refresh
+                    .filter(|refresh| !refresh.retried)
+                    .zip(self.pages.get_mut(&seek.view_id))
+                    .filter(|(_, metadata)| metadata.handle == request.handle)
+            });
+        if let Some((refresh, metadata)) = retry {
+            metadata.refresh = Some(PageRefresh {
+                offset: refresh.offset,
+                retry_at: Some(received_at + VIEW_COMMAND_WINDOW),
+            });
+            self.page_request = None;
+            self.finish(None);
+        } else {
+            self.apply_page_result(seek, None);
+        }
+    }
+
     pub(super) fn retain_pages(&mut self) {
         let visible = |id, handle| {
             self.views.as_ref().is_some_and(|views| {
@@ -198,7 +309,7 @@ impl ContainerPanel {
             seek,
             handle,
             result: Some((result_sequence, page)),
-            restore_offset,
+            refresh,
         }) = self.page_request
         else {
             self.refresh_after_view_change();
@@ -225,16 +336,20 @@ impl ContainerPanel {
         if matches {
             let width = u16::from(page.page_size);
             let last = page.total.saturating_sub(1) / width * width;
-            let refresh_offset = restore_offset
-                .map(|offset| (offset / width * width).min(last))
-                .filter(|offset| *offset != page.offset);
+            let refresh = refresh
+                .filter(|_| seek.offset == 0)
+                .map(|refresh| PageRefresh {
+                    offset: (refresh.offset / width * width).min(last),
+                    retry_at: None,
+                })
+                .filter(|refresh| refresh.offset != page.offset);
             self.pages.insert(
                 seek.view_id,
                 PageMetadata {
                     handle,
                     page,
                     needs_refresh: false,
-                    refresh_offset,
+                    refresh,
                 },
             );
         } else {
@@ -245,10 +360,24 @@ impl ContainerPanel {
     }
 
     fn refresh_after_view_change(&mut self) {
-        // The visible rows can be identical when a stack on another page was removed.
-        for metadata in self.pages.values_mut() {
-            metadata.needs_refresh = true;
-            metadata.refresh_offset.get_or_insert(metadata.page.offset);
+        let Some(views) = &self.views else {
+            return;
+        };
+        for view in &views.views {
+            let Some(metadata) = self.pages.get_mut(&view.view_id) else {
+                continue;
+            };
+            if metadata.covers_capacity(view) {
+                continue;
+            }
+            // If the entire projection is identical, a hidden row may have been removed.
+            // Otherwise a bag with identical visible rows can keep its current page while
+            // a seek verifies its bounds.
+            metadata.needs_refresh |= self.same_view_projection;
+            metadata.refresh.get_or_insert(PageRefresh {
+                offset: metadata.page.offset,
+                retry_at: None,
+            });
         }
     }
 }

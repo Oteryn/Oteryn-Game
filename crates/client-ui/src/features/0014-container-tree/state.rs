@@ -17,6 +17,7 @@ pub struct ContainerPanel {
     pub pages_selected: bool,
     pages: BTreeMap<u8, pages::PageMetadata>,
     page_request: Option<pages::PageRequest>,
+    same_view_projection: bool,
     corpse: CorpseWindow,
     pub active: Option<u8>,
     pub pending: bool,
