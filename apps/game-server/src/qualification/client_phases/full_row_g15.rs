@@ -57,6 +57,12 @@ async fn send(
         .session_mut()
         .gated_command(capability, command, payload)
         .await?;
+    if reply.status != CommandStatus::Accepted {
+        evidence(&format!(
+            "G15 refusal command={command} command_id={} server_sequence={} status={:?} payload={:?}",
+            reply.command_id, reply.server_sequence, reply.status, reply.payload
+        ));
+    }
     Ok(reply)
 }
 
@@ -240,14 +246,13 @@ async fn party(
         }
         None => runtime::PartyCommand::query(),
     };
-    let reply = client
-        .session_mut()
-        .gated_command(
-            runtime::party::CAPABILITY_PARTY_V1,
-            command.kind,
-            &command.payload,
-        )
-        .await?;
+    let reply = send(
+        client,
+        runtime::party::CAPABILITY_PARTY_V1,
+        command.kind,
+        &command.payload,
+    )
+    .await?;
     if reply.status != CommandStatus::Accepted {
         return Err(format!("step=party command={} observed={reply:?}", command.kind).into());
     }
@@ -274,7 +279,9 @@ fn accounting_matches(
     let [first, second] = members else {
         return false;
     };
-    first.handle != second.handle
+    first.handle != 0
+        && second.handle != 0
+        && first.handle != second.handle
         && roster.iter().all(|(name, handle)| {
             members
                 .iter()
@@ -346,7 +353,7 @@ fn invitation_handle(
 }
 
 fn catalogue_matches(rows: &[items::ItemInfo], expected: &[items::ItemInfo]) -> bool {
-    rows.len() == expected.len() && expected.iter().all(|item| rows.contains(item))
+    rows == expected
 }
 
 async fn members(
@@ -918,26 +925,30 @@ async fn body(
         return Err(format!("step=invite observed={reply:?}").into());
     }
     let (reply, invitation) = party(b, None).await?;
-    let (now, expires, lifetime_micros): (i64, i64, i64) = sqlx::query_as(
+    let invites: Vec<(i64, i64, i64)> = sqlx::query_as(
         "SELECT floor(extract(epoch FROM clock_timestamp()))::bigint,
                 ceil(extract(epoch FROM i.expires_at))::bigint,
                 (extract(epoch FROM i.expires_at - i.created_at) * 1000000)::bigint
          FROM game_party_invitations i JOIN game_parties p USING (party_id)
          WHERE p.leader_character_id = encode($1,'hex')::uuid
            AND i.invitee = encode($2,'hex')::uuid
-           AND i.expires_at > clock_timestamp()",
+           AND i.expires_at > clock_timestamp()
+         LIMIT 2",
     )
     .bind(clients.characters[0].as_slice())
     .bind(clients.characters[1].as_slice())
-    .fetch_one(&mut db)
+    .fetch_all(&mut db)
     .await?;
+    let [(now, expires, lifetime_micros)] = invites.as_slice() else {
+        return Err(format!("expected exactly one durable invitation: {invites:?}").into());
+    };
     let handle = invitation_handle(
         reply,
         &invitation,
         &a_name,
-        now.try_into()?,
-        expires.try_into()?,
-        lifetime_micros,
+        (*now).try_into()?,
+        (*expires).try_into()?,
+        *lifetime_micros,
     )
     .ok_or_else(|| {
         format!("step=invite observed={reply:?}/{invitation:?} now={now} expected-expiry={expires}")
@@ -946,11 +957,17 @@ async fn body(
     if reply != PartyDisposition::Ok {
         return Err(format!("step=accept observed={reply:?}").into());
     }
+    let mut initial_rosters = Vec::with_capacity(2);
     for client in [&mut *a, &mut *b] {
         let (reply, view) = party(client, None).await?;
+        let [first, second] = view.members.as_slice() else {
+            return Err(format!("step=party expected exactly two members: {view:?}").into());
+        };
         if reply != PartyDisposition::Ok
             || !view.invitations.is_empty()
-            || view.members.len() != 2
+            || first.handle == 0
+            || second.handle == 0
+            || first.handle == second.handle
             || !view
                 .members
                 .iter()
@@ -962,6 +979,7 @@ async fn body(
         {
             return Err(format!("step=party observed={reply:?}/{view:?}").into());
         }
+        initial_rosters.push(view.members);
     }
 
     let index = provisioning::item_index()?;
@@ -1013,23 +1031,27 @@ async fn body(
     );
     hunt_result?;
     peer_result?;
-    for (who, client) in [("leader", &mut *a), ("member", &mut *b)] {
+    for ((who, client), initial) in [("leader", &mut *a), ("member", &mut *b)]
+        .into_iter()
+        .zip(initial_rosters)
+    {
         let (disposition, view) = party(client, None).await?;
         let [first, second] = view.members.as_slice() else {
             return Err(format!("step=accounting-roster observed={view:?}").into());
         };
         if disposition != PartyDisposition::Ok
             || !view.invitations.is_empty()
-            || !view
-                .members
-                .iter()
-                .any(|entry| entry.name == a_name && entry.leader)
-            || !view
-                .members
-                .iter()
-                .any(|entry| entry.name == b_name && !entry.leader)
+            || !view.members.iter().all(|entry| {
+                initial.iter().any(|joined| {
+                    joined.name == entry.name
+                        && joined.handle == entry.handle
+                        && joined.leader == entry.leader
+                })
+            })
         {
-            return Err(format!("step=accounting-roster observed={view:?}").into());
+            return Err(
+                format!("step=accounting-roster initial={initial:?} observed={view:?}").into(),
+            );
         }
         let roster = [
             (first.name.as_str(), first.handle),
@@ -1062,12 +1084,29 @@ async fn body(
                 )
                 .into());
             }
+            let loot_override = hunt::Price {
+                item: leg.get(),
+                loot: Some(23),
+                supply: None,
+            };
+            let (command_id, rows) = members(client, std::slice::from_ref(&loot_override)).await?;
+            let elapsed = elapsed_by_member(client, command_id)?;
+            if !accounting_matches(
+                &rows,
+                &roster,
+                &elapsed,
+                &a_name,
+                None,
+                potion.get(),
+                Some((leg.get(), Some(23))),
+            ) {
+                return Err(format!(
+                    "step=client-capture unexpected loot-only accounting: {rows:?}"
+                )
+                .into());
+            }
             let mut prices = [
-                hunt::Price {
-                    item: leg.get(),
-                    loot: Some(23),
-                    supply: None,
-                },
+                loot_override,
                 hunt::Price {
                     item: potion.get(),
                     loot: None,
@@ -1217,7 +1256,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
     let capture = std::env::var_os("OTERYN_G15_CAPTURE_PATH")
         .map(|_| oteryn_dev_client::WireCapture::default());
-    let mut a = connect_character_with_capture(clients, 0x78, 0, capture.clone()).await?;
+    let mut a = connect_character_recorded(
+        clients,
+        0x78,
+        0,
+        oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES,
+        capture.clone(),
+    )
+    .await?;
     let mut b = match connect_character(clients, 0x79, 1).await {
         Ok(b) => b,
         Err(error) => {
@@ -1490,7 +1536,7 @@ mod tests {
     }
 
     #[test]
-    fn catalogue_rejects_wrong_names_and_missing_carried_items() {
+    fn catalogue_rejects_wrong_names_order_and_missing_carried_items() {
         let expected = [
             items::ItemInfo {
                 item_type: 1,
@@ -1506,6 +1552,9 @@ mod tests {
         assert!(catalogue_matches(&expected, &expected));
         assert!(!catalogue_matches(&expected[..1], &expected));
         let mut bad = expected.clone();
+        bad.swap(0, 1);
+        assert!(!catalogue_matches(&bad, &expected));
+        bad.swap(0, 1);
         bad[1].name = "shovel".into();
         assert!(!catalogue_matches(&bad, &expected));
     }

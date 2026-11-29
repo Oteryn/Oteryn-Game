@@ -1,4 +1,20 @@
+use super::super::db::commit_semantic_read;
 use super::*;
+
+pub(super) fn bind_world_context(
+    binding: &mut [u8; 33],
+    context: &super::super::quest_world_callback::QuestWorldToolContext,
+    callback: Option<&oteryn_gameplay_quests::quest::world_callbacks::Callback>,
+) -> Result<()> {
+    let bytes = serde_json::to_vec(&(context, callback))
+        .map_err(|_| CharacterProgressionError::InvalidInput)?;
+    let digest = Sha256::new()
+        .chain_update(*binding)
+        .chain_update(bytes)
+        .finalize();
+    binding[1..].copy_from_slice(&digest);
+    Ok(())
+}
 
 impl DurabilityRoot {
     /// Historical carried USE is answered only by the immutable consumed-instance
@@ -10,12 +26,42 @@ impl DurabilityRoot {
         command: CommandRef,
         intent: Vec<u8>,
     ) -> Result<Option<bool>> {
+        self.read_quest_tool_receipt(authority, character, command, intent, None)
+            .await
+    }
+
+    /// Wait for the original ground USE writer before interpreting an absent tool receipt.
+    pub async fn reconcile_quest_ground_use(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        character: CharacterId,
+        request: QuestTransitionRequest,
+        intent: Vec<u8>,
+    ) -> Result<Option<bool>> {
+        let QuestCause::Use(command) = request.cause else {
+            return Err(CharacterProgressionError::InvalidInput);
+        };
+        self.read_quest_tool_receipt(authority, character, command, intent, Some(request))
+            .await
+    }
+
+    async fn read_quest_tool_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        character: CharacterId,
+        command: CommandRef,
+        intent: Vec<u8>,
+        request: Option<QuestTransitionRequest>,
+    ) -> Result<Option<bool>> {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         self.try_issue_semantic_pass()?.run(move |holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
+            if let Some(request) = &request {
+                lock_receipt_key(&mut tx, character, request).await?;
+            }
             let rows=sqlx::query("SELECT proof,item_instance_id FROM (SELECT c.proof,c.item_instance_id FROM game_quest_callback_consumptions c LEFT JOIN game_quest_reward_sources s USING(character_id,cause_id,cause_ordinal,transition_key) WHERE c.character_id=encode($1,'hex')::uuid AND c.cause_id=encode($2,'hex')::uuid AND c.cause_ordinal=$3::text::numeric AND (((s.plan ? 'carried_item' OR s.plan ? 'recipe_source') AND c.before_item->>'definition_production_key'=coalesce(s.plan->>'carried_item',s.plan->>'recipe_source')) OR (convert_from(c.proof,'UTF8')::jsonb #>> '{callback,item_on_target,selected_instance}'='true' AND c.location_kind<>'ground')) UNION ALL SELECT r.proof,r.item_instance_id FROM game_quest_world_tool_reads r WHERE r.character_id=encode($1,'hex')::uuid AND r.cause_id=encode($2,'hex')::uuid AND r.cause_ordinal=$3::text::numeric) bound_tool_proofs LIMIT 2")
                 .bind(character.as_bytes().as_slice()).bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).fetch_all(&mut *tx).await?;
             let answer=match rows.as_slice() {
@@ -23,17 +69,50 @@ impl DurabilityRoot {
                 [row]=>{
                     let proof:serde_json::Value=serde_json::from_slice(&row.try_get::<Vec<u8>,_>("proof")?).map_err(|_|DurabilityError::InvalidStoredState)?;
                     let selected=proof.get("carried_use").or_else(||proof.get("context").and_then(|context|context.get("selected_tool"))).ok_or(DurabilityError::InvalidStoredState)?;
-                    let use_:super::super::reward_claim_mint::QuestCarriedUse=serde_json::from_value(selected.clone()).map_err(|_|DurabilityError::InvalidStoredState)?;
+                    let use_:super::super::reward_claim_mint::QuestCarriedUse=if proof.get("carried_use").is_some() {
+                        serde_json::from_value(selected.clone()).map_err(|_|DurabilityError::InvalidStoredState)?
+                    } else {
+                        let tool:super::super::quest_world_callback::SelectedQuestTool=serde_json::from_value(selected.clone()).map_err(|_|DurabilityError::InvalidStoredState)?;
+                        super::super::reward_claim_mint::QuestCarriedUse { source:tool.source,intent:tool.intent,recipe_target:None }
+                    };
                     let source:sqlx::types::Uuid=row.try_get("item_instance_id")?;
                     if use_.source!=*source.as_bytes() {return Err(DurabilityError::InvalidStoredState);}
                     Some(use_.intent==intent)
                 },
                 _=>return Err(DurabilityError::InvalidStoredState),
             };
-            commit_semantic_transaction(tx,deadline).await?;
+            if answer.is_none() && let Some(request) = &request
+                && load_receipt(&mut tx, character, request).await?.is_some()
+            {
+                return Err(DurabilityError::InvalidStoredState);
+            }
+            commit_semantic_read(tx,deadline).await?;
             Ok(Ok(answer))
         })).await?
     }
+    /// A cancelled sundial USE may only recover its original receipt; creating a
+    /// new admission requires the Channel reservation on the staged player and boss.
+    pub async fn reconcile_tomb_entry(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        character: CharacterId,
+        command: CommandRef,
+        callback: &oteryn_gameplay_quests::quest::world_callbacks::Callback,
+        context: &super::super::quest_world_callback::QuestWorldToolContext,
+    ) -> Result<Option<CommittedQuestTransition>> {
+        if callback.key != oteryn_gameplay_quests::quest::koshei_amulet::TOMB_ENTRY {
+            return Err(CharacterProgressionError::InvalidInput);
+        }
+        let request = QuestTransitionRequest {
+            transition_key: callback.key.clone(),
+            cause: QuestCause::Use(command),
+        };
+        let mut binding = request_binding(character, &request);
+        bind_world_context(&mut binding, context, Some(callback))?;
+        self.reconcile_quest_binding(authority, character, request, binding)
+            .await
+    }
+
     /// Resolve an ambiguous quest commit by its receipt key. This proves only what committed and
     /// never reacquires gameplay authority.
     pub async fn reconcile_character_quest_transition(
@@ -85,14 +164,14 @@ impl DurabilityRoot {
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     lock_receipt_key(&mut tx, character, &request).await?;
                     let Some(row) = load_receipt(&mut tx, character, &request).await? else {
-                        commit_semantic_transaction(tx, deadline).await?;
+                        commit_semantic_read(tx, deadline).await?;
                         return Ok(Ok(None));
                     };
                     if row.try_get::<Vec<u8>, _>("request_binding")? != binding {
                         return Ok(Err(CharacterProgressionError::ConflictingOccurrence));
                     }
                     let committed = decode_receipt(&row)?;
-                    commit_semantic_transaction(tx, deadline).await?;
+                    commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(Some(committed)))
                 })
             })
@@ -252,7 +331,7 @@ impl DurabilityRoot {
                     .bind(id)
                     .fetch_one(&mut *tx)
                     .await?;
-                    commit_semantic_transaction(tx, deadline).await?;
+                    commit_semantic_read(tx, deadline).await?;
                     if over(&tracks, QUESTSTATE0_RL_01.min(QUESTSTATE0_RL_08_TRACKS))
                         || over(&states, QUESTSTATE0_RL_05.min(QUESTSTATE0_RL_08_STATES))
                         || over(&counter_progress, counter_progress_limit)
@@ -603,9 +682,20 @@ impl oteryn_gameplay_quests::quest::log::QuestLogFacts for QuestStateCopy {
                 });
             }
         }
-        for helper in [oteryn_gameplay_quests::quest::shared_world_progress::HIVE_QUEST, oteryn_gameplay_quests::quest::shared_world_progress::DEEPLING_QUEST] {
-            if oteryn_gameplay_quests::quest::shared_world_progress::counter_progress_track(helper, track) {
-                return self.save_event_snapshot_valid.then(|| self.counter_quests.get(helper).and_then(|progress| progress.tracks.get(track)).copied().unwrap_or(0));
+        for helper in [
+            oteryn_gameplay_quests::quest::shared_world_progress::HIVE_QUEST,
+            oteryn_gameplay_quests::quest::shared_world_progress::DEEPLING_QUEST,
+        ] {
+            if oteryn_gameplay_quests::quest::shared_world_progress::counter_progress_track(
+                helper, track,
+            ) {
+                return self.save_event_snapshot_valid.then(|| {
+                    self.counter_quests
+                        .get(helper)
+                        .and_then(|progress| progress.tracks.get(track))
+                        .copied()
+                        .unwrap_or(0)
+                });
             }
         }
         self.tracks().get(track).copied()
@@ -616,11 +706,25 @@ impl oteryn_gameplay_quests::quest::log::QuestLogFacts for QuestStateCopy {
         quest: &str,
     ) -> Option<oteryn_gameplay_quests::quest::log::QuestLogState<'_>> {
         let state = self.states().get(quest)?;
-        let helper = oteryn_gameplay_quests::quest::authored_bindings::counter_helper_quest(quest);
-        if let Some(helper) = helper {
-            return self.save_event_snapshot_valid.then(|| oteryn_gameplay_quests::quest::log::QuestLogState {
+        if let Some(helper) =
+            oteryn_gameplay_quests::quest::authored_bindings::counter_helper_quest(quest)
+        {
+            let personal =
+                oteryn_gameplay_quests::quest::world_change_journals::hive_journal_completion(
+                    quest,
+                    self.tracks(),
+                );
+            if personal.is_none() && !self.save_event_snapshot_valid {
+                return None;
+            }
+            let shared = self.save_event_snapshot_valid
+                && self
+                    .counter_quests
+                    .get(helper)
+                    .is_some_and(|progress| progress.completed);
+            return Some(oteryn_gameplay_quests::quest::log::QuestLogState {
                 pinned_content_revision: &state.pinned_content_revision,
-                completed: self.counter_quests.get(helper).is_some_and(|progress| progress.completed),
+                completed: personal.unwrap_or(shared),
             });
         }
         let scoped = self.save_restart_defaults.contains_key(quest);
@@ -637,5 +741,63 @@ impl oteryn_gameplay_quests::quest::log::QuestLogFacts for QuestStateCopy {
                 state.completed
             },
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oteryn_gameplay_quests::quest::log::QuestLogFacts;
+
+    #[test]
+    fn hive_checkpoint_shows_the_unfinished_personal_journal() -> std::result::Result<(), String> {
+        let quest = "oteryn:quest.authored.hive_born_world_change";
+        let phase = "oteryn:quest-progress/world-change-journal/hive_born/phase";
+        let helper = oteryn_gameplay_quests::quest::shared_world_progress::HIVE_QUEST;
+        let mut copy = QuestStateCopy {
+            save_event_snapshot_valid: true,
+            ..QuestStateCopy::default()
+        };
+        copy.states.insert(
+            quest.into(),
+            QuestStateRecord {
+                pinned_content_revision: "content-1".into(),
+                definition_hash: [0; 32],
+                completed: false,
+            },
+        );
+        copy.counter_quests.insert(
+            helper.into(),
+            CounterQuestProgress {
+                occurrence_generation: 1,
+                completed: true,
+                tracks: BTreeMap::new(),
+            },
+        );
+        assert!(copy.quest_state(quest).is_some_and(|state| state.completed));
+        copy.tracks.insert(phase.into(), 4);
+        let state = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+            .map_err(|error| format!("{error:?}"))?;
+        let logs = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&state)?;
+        let index = logs
+            .content
+            .titles(&copy)
+            .into_iter()
+            .find(|(_, title)| title.contains("Hive Born"))
+            .ok_or("Hive journal in the quest list")?
+            .0;
+        let line = logs.content.line(&copy, index).ok_or("Hive quest line")?;
+        assert!(line.missions.iter().any(|mission| !mission.done));
+        assert!(
+            !line.completed,
+            "shared completion cannot finish the personal journal"
+        );
+        copy.tracks.insert(phase.into(), 7);
+        assert!(
+            logs.content
+                .line(&copy, index)
+                .is_some_and(|line| line.completed)
+        );
+        Ok(())
     }
 }

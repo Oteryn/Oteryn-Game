@@ -7,8 +7,9 @@ umask 077
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd)"
 cd -- "$ROOT" || exit 1
 RUN="$(mktemp -d "$ROOT/.e2e-all.XXXXXX")" || exit 1
-mkdir "$RUN/captures" || exit 1
-export E2E_ALL_CAPTURE_DIR="$RUN/captures"
+readonly SERVER_CAPTURES="$RUN/server-captures"
+readonly CLIENT_CAPTURES="$RUN/client-captures"
+mkdir "$SERVER_CAPTURES" "$CLIENT_CAPTURES" || exit 1
 readonly CARGO="${CARGO:-cargo}"
 node_status=0
 client_status=0
@@ -24,25 +25,41 @@ case "${OTERYN_E2E_SELECTOR:-}" in
         exit 2
         ;;
 esac
-batch="${OTERYN_E2E_ROW_BATCH:-0:15}"
-if [[ "$batch" == all ]]; then
+batch="${OTERYN_E2E_ROW_BATCH-0:15}"
+if python3 - "$batch" "${NODE_BOOT_E2E_ONLY:-}" <<'PY_ROW_SELECTION'
+import re
+import struct
+import sys
+
+batch, groups = sys.argv[1:]
+if groups.strip() and "rows" not in [group.strip() for group in groups.split(",")]:
+    sys.exit(1)
+if batch == "all":
+    sys.exit(0)
+match = re.fullmatch(r"\+?([0-9]+):\+?([0-9]+)", batch)
+if not match:
+    sys.exit(1)
+limit = (1 << (8 * struct.calcsize("P"))) - 1
+digits = tuple(part.lstrip("0") or "0" for part in match.groups())
+if any(len(part) > len(str(limit)) for part in digits):
+    sys.exit(1)
+start, length = map(int, digits)
+sys.exit(0 if start <= 247 and 247 - start < length <= limit else 1)
+PY_ROW_SELECTION
+then
     g15_selected=1
-elif [[ "$batch" =~ ^([0-9]{1,7}):([0-9]{1,7})$ ]]; then
-    start=$((10#${BASH_REMATCH[1]}))
-    length=$((10#${BASH_REMATCH[2]}))
-    if ((start <= 247 && 247 - start < length)); then
-        g15_selected=1
-    fi
 fi
 unset OTERYN_G15_CAPTURE_PATH OTERYN_G15_CAPTURE_SHA256
 if ((g15_selected)); then
-    export OTERYN_G15_CAPTURE_PATH="$RUN/captures/g15-native.json"
+    export OTERYN_G15_CAPTURE_PATH="$SERVER_CAPTURES/g15-native.json"
 fi
 
 # Keep the fixture pass that node_boot composes before its real-world pass.
 # Neither database bootstrap nor node lifecycle is duplicated here.
-NODE_BOOT_WORLD=1 NODE_BOOT_SPELLS=0 \
-    bash tools/qualification/node_boot/run.sh 2>&1 | tee "$RUN/node.log" || node_status=$?
+(
+    export E2E_ALL_CAPTURE_DIR="$SERVER_CAPTURES"
+    NODE_BOOT_WORLD=1 NODE_BOOT_SPELLS=0 bash tools/qualification/node_boot/run.sh
+) 2>&1 | tee "$RUN/node.log" || node_status=$?
 
 if ((g15_selected)); then
     replay_log="$RUN/g15-client.log"
@@ -72,9 +89,48 @@ if ((g15_selected)); then
     fi
 fi
 
-# Missing captures are an error. A failed boot cannot silently use unit fixtures.
-"$CARGO" test --offline --locked -p oteryn-client-runtime -p oteryn-client-domain -p oteryn-client-ui \
-    -p oteryn-client -p oteryn-session -p oteryn-dev-client --lib --quiet 2>&1 | tee "$RUN/client.log" || client_status=$?
+replay_suite() {
+    local test_list="$RUN/$2.tests" ignored="$RUN/$2.ignored" output="$RUN/$2.log"
+    local -a tests
+    "$CARGO" test --offline --locked "$@" --lib -- --list > "$test_list" || return 1
+    "$CARGO" test --offline --locked "$@" --lib -- --list --ignored > "$ignored" || return 1
+
+    # Preserve the suite's normal selection, including its default exclusion of ignored tests.
+    local selection
+    selection="$(python3 "$ROOT/tools/qualification/e2e_all/select_replays.py" \
+        "$RUN/node.log" "$CLIENT_CAPTURES" "$ignored" "$test_list")" || return 1
+    mapfile -t tests < <(printf '%s' "$selection")
+    if (( ${#tests[@]} == 0 )); then
+        printf 'Replay suite %s selected zero tests\n' "$2" >&2
+        return 1
+    fi
+
+    "$CARGO" test --offline --locked "$@" --lib -- "${tests[@]}" --exact 2>&1 |
+        tee "$output" || return 1
+    # libtest can exit successfully for an unmatched filter. Require every selected
+    # test to have executed and reported success.
+    if [[ "$(awk '/^test .* \.\.\. ok$/ { ++passed } END { print passed + 0 }' "$output")" != "${#tests[@]}" ]]; then
+        printf 'Replay suite %s did not pass all %s selected tests\n' "$2" "${#tests[@]}" >&2
+        return 1
+    fi
+}
+
+# Both sides use the existing capture-directory interface. Copy the completed
+# capture set before replay so a reader cannot change the original evidence.
+(
+    cp -a -- "$SERVER_CAPTURES/." "$CLIENT_CAPTURES/" || exit 1
+    export E2E_ALL_CAPTURE_DIR="$CLIENT_CAPTURES"
+    status=$client_status
+    replay_suite -p oteryn-client-runtime || status=1
+    replay_suite -p oteryn-client-domain || status=1
+    replay_suite -p oteryn-client-ui || status=1
+    replay_suite -p oteryn-client || status=1
+    replay_suite -p oteryn-session || status=1
+    replay_suite -p oteryn-dev-client || status=1
+    python3 "$ROOT/tools/qualification/e2e_all/select_replays.py" --verify-passes \
+        "$RUN"/oteryn-*.log || status=1
+    exit "$status"
+) 2>&1 | tee "$RUN/client.log" || client_status=$?
 
 python3 tools/qualification/e2e_all/report.py \
     --matrix apps/game-server/src/qualification/SCENARIO_MATRIX.md \

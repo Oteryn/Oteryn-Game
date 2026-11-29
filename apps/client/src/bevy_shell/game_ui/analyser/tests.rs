@@ -99,18 +99,40 @@ pub(crate) fn select(app: &mut App, tool: Tool) -> TestResult {
     app.update();
     Ok(())
 }
-pub(crate) fn party_price_and_refresh(app: &mut App, loot: u32, supply: u32) -> TestResult {
-    let host = app.world().non_send::<HostOwner>();
-    let link = &host.play.as_ref().ok_or("active play")?.link;
-    assert!(link.analyser_item_price_for(Tool::Loot, &loot.to_string(), "23"));
-    assert!(link.analyser_item_price_for(Tool::Supply, &supply.to_string(), "7"));
-    let refresh = app
+pub(crate) fn set_party_price(app: &mut App, item: u32, price: u64, supply: bool) -> TestResult {
+    use bevy::text::EditableText;
+    let fields: Vec<_> = app
         .world_mut()
-        .query::<(Entity, &Refresh)>()
+        .query::<(Entity, &ConfigField)>()
         .iter(app.world())
-        .find_map(|(entity, control)| (control.tool == Tool::Party).then_some(entity))
-        .ok_or("Party Hunt refresh control")?;
-    app.world_mut().trigger(Activate { entity: refresh });
+        .filter(|(_, field)| field.1 == Tool::Party && matches!(field.0, 1 | 2))
+        .map(|(entity, field)| (entity, field.0))
+        .collect();
+    assert_eq!(fields.len(), 2);
+    for (entity, index) in fields {
+        let value = if index == 1 { u64::from(item) } else { price };
+        app.world_mut()
+            .get_mut::<EditableText>(entity)
+            .ok_or("Party Hunt price field")?
+            .editor_mut()
+            .set_text(&value.to_string());
+    }
+    let action = app
+        .world_mut()
+        .query::<(Entity, &ConfigControl)>()
+        .iter(app.world())
+        .find_map(|(entity, control)| {
+            (control.tool == Tool::Party
+                && matches!(
+                    (control.kind, supply),
+                    (ConfigKind::Supply, true) | (ConfigKind::Loot, false)
+                ))
+            .then_some(entity)
+        })
+        .ok_or("Party Hunt price control")?;
+    app.world_mut().trigger(Activate { entity: action });
+    app.update();
+    // Configuration commits in PostUpdate. Project its pending state on the next Update.
     app.update();
     Ok(())
 }

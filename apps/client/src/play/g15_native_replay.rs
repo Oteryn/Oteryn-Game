@@ -195,13 +195,23 @@ async fn g15_client_native_replay() -> Result<(), Error> {
     if let Some(game_session) = target.client_command_session_id()? {
         assert_eq!(game_session, capture.session);
     }
+    let loot_only = sent.pop().ok_or("missing loot-only hunt command")?;
+    let loot_only_command = loot_only.client_command(accepted.connection_generation)?;
+    assert_eq!(
+        loot_only_command.command_type,
+        COMMAND_TYPE_ANALYSER_PARTY_QUERY
+    );
+    assert_eq!(loot_only_command.command_id + 1, capture.command);
     let unpriced = sent.pop().ok_or("missing unpriced hunt command")?;
     let unpriced_command = unpriced.client_command(accepted.connection_generation)?;
     assert_eq!(
         unpriced_command.command_type,
         COMMAND_TYPE_ANALYSER_PARTY_QUERY
     );
-    assert_eq!(unpriced_command.command_id + 1, capture.command);
+    assert_eq!(
+        unpriced_command.command_id + 1,
+        loot_only_command.command_id
+    );
     let catalogue = sent.pop().ok_or("missing catalogue command")?;
     let catalogue_command = catalogue.client_command(accepted.connection_generation)?;
     assert_eq!(
@@ -334,10 +344,26 @@ async fn g15_client_native_replay() -> Result<(), Error> {
         .iter()
         .map(|row| format!("{} | extra cost 0 | included", row.name))
         .collect();
-    assert_eq!(&lines[5..7], adjustments.as_slice());
     assert_eq!(
-        lines[7],
-        "Split unavailable until every member has complete, priced measurements."
+        lines.get(5..7),
+        Some(
+            adjustments
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+                .as_slice()
+        )
+    );
+    assert_eq!(
+        lines.get(7).copied(),
+        Some("Split unavailable until every member has complete, priced measurements.")
+    );
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|line| line.split(" | ").count() == 8)
+            .count(),
+        3
     );
     let measured = rows
         .iter()
@@ -359,15 +385,37 @@ async fn g15_client_native_replay() -> Result<(), Error> {
     assert!(commands.try_recv().is_err(), "duplicate unpriced request");
     session.service_liveness(Duration::from_millis(5)).await?;
     session_stepper::publish(&mut session, &outbox, &mut held);
-    native_panel::party_price_and_refresh(&mut app, loot, supply)
-        .map_err(|error| error.to_string())?;
+    native_panel::set_party_price(&mut app, loot, 23, false).map_err(|error| error.to_string())?;
+    let PlayCommand::Feature(command) = commands.try_recv()? else {
+        return Err("native loot price control did not emit a hunt command".into());
+    };
+    assert_eq!(command.kind, loot_only_command.command_type);
+    assert_eq!(command.payload, loot_only_command.payload);
+    let partial = session_loop::analyser_feature(&mut session, &outbox, &command).await?;
+    session_stepper::publish(&mut session, &outbox, &mut held);
+    assert_eq!(partial.status, CommandStatus::Accepted);
+    assert_eq!(partial.command_id, loot_only_command.command_id);
+    app.update();
+    let partial_report = native_panel::report(&mut app).map_err(|error| error.to_string())?;
+    let partial_prices: Vec<_> = partial_report
+        .lines()
+        .filter(|line| line.starts_with("  Price needed for item #"))
+        .collect();
+    assert_eq!(
+        partial_prices,
+        [format!("  Price needed for item #{supply}: supply")]
+    );
+    assert!(commands.try_recv().is_err(), "duplicate loot price request");
+    session.service_liveness(Duration::from_millis(5)).await?;
+    session_stepper::publish(&mut session, &outbox, &mut held);
+    native_panel::set_party_price(&mut app, supply, 7, true).map_err(|error| error.to_string())?;
     let pending = native_panel::report(&mut app).map_err(|error| error.to_string())?;
     assert!(
         pending.contains("No party accounting received"),
         "{pending}"
     );
     let PlayCommand::Feature(command) = commands.try_recv()? else {
-        return Err("native Refresh control did not emit the priced hunt command".into());
+        return Err("native supply price control did not emit the priced hunt command".into());
     };
     assert_eq!(command.kind, target_command.command_type);
     assert_eq!(command.payload, target_command.payload);
@@ -402,7 +450,42 @@ async fn g15_client_native_replay() -> Result<(), Error> {
             )
         );
     }
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|line| line.split(" | ").count() == 8)
+            .count(),
+        3
+    );
     assert!(!report.contains("Price needed for item"), "{report}");
+    native_panel::select(&mut app, Tool::LootTracker).map_err(|error| error.to_string())?;
+    let tracker = native_panel::report(&mut app).map_err(|error| error.to_string())?;
+    assert_eq!(tracker.lines().next(), Some("Loot Tracker"));
+    let tracked_items: Vec<_> = tracker
+        .lines()
+        .filter(|line| line.starts_with('#'))
+        .collect();
+    assert_eq!(
+        tracked_items,
+        [format!(
+            "#{loot} cockroach leg (observed) · 1 confirmed items"
+        )]
+    );
+    let (_, recent) = tracker
+        .split_once("Recent confirmed drops · newest first")
+        .ok_or("missing Loot Tracker drop history")?;
+    let drops: Vec<_> = recent
+        .lines()
+        .filter(|line| line.starts_with('+'))
+        .collect();
+    let [drop] = drops.as_slice() else {
+        return Err(format!("expected one live Loot Tracker drop: {tracker}").into());
+    };
+    let (_, item_and_source) = drop.split_once("s · ").ok_or("missing drop timestamp")?;
+    let (item_count, _) = item_and_source
+        .split_once(" · ")
+        .ok_or("missing drop source")?;
+    assert_eq!(item_count, format!("#{loot} × 1"));
     assert!(commands.try_recv().is_err(), "duplicate native request");
     let progress = progress
         .lock()
