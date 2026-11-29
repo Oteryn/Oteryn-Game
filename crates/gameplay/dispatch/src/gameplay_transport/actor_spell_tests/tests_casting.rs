@@ -268,3 +268,32 @@ fn a_monk_actor_loads_its_durable_values_and_keeps_them_across_a_reconnect() {
         None
     );
 }
+
+#[test]
+fn committed_direct_healing_cast_publishes_exact_analysed_hp_gain() {
+    let (runtime, actor, session) = runtime_with_player(41);
+    let mut states = ChannelSpellStates::default();
+    states
+        .initialize(&runtime, actor, session, FACTS, (0, 0), now(0))
+        .unwrap();
+    assert_eq!(
+        states.analyser.snapshot(actor, session, 1, None),
+        Some(false)
+    );
+    wound(&mut states, actor, session, FACTS.max_health - 1);
+    let result = cast_at(&runtime, &mut states, actor, session, 1, 1);
+    assert_eq!(result.disposition, SpellCastDisposition::Cast);
+    assert_eq!(result.vitals.unwrap().1.health, FACTS.max_health);
+    let bytes = states
+        .analyser
+        .next(actor, session, 1)
+        .expect("committed direct healing cast should publish an analyser fact");
+    use oteryn_protocol_oteryn::analyser::{AnalyserFact, AnalyserImpact, decode_analyser_facts};
+    assert_eq!(
+        decode_analyser_facts(&bytes).unwrap(),
+        [AnalyserFact::Impact(AnalyserImpact::Healing(
+            NonZeroU32::MIN
+        ))]
+    );
+    assert!(states.analyser.next(actor, session, 1).is_none());
+}

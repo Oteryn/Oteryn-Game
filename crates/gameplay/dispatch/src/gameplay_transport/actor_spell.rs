@@ -1845,6 +1845,7 @@ pub fn cast_in_channel(
         draw_index = draw_index.saturating_add(1);
         crate::spell::uniform_draw(value, minimum, maximum)
     };
+    let health_before = state.vitals().health;
     let next = cast(
         book,
         state,
@@ -1861,6 +1862,8 @@ pub fn cast_in_channel(
         Ok(next) => {
             let vitals = (next.revision(), next.vitals());
             if states.commit(runtime, actor, game_session_id, next) {
+                let healed = vitals.1.health.saturating_sub(health_before);
+                states.analyser.impact(actor, game_session_id, healed, None);
                 SpellCastOutcome {
                     disposition: SpellCastDisposition::Cast,
                     vitals: Some(vitals),
