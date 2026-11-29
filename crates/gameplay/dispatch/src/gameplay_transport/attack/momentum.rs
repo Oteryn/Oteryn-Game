@@ -1,6 +1,8 @@
 use super::{ChannelAttackStates, ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use crate::gameplay_transport::actor_spell::ChannelSpellStates;
+use oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence;
 use oteryn_gameplay_domain::domain::uniform_draw::uniform_draw;
+use oteryn_gameplay_progression::wheel_effects::WheelRuntimeEffects;
 use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, SemanticTimeMicros, deterministic_decision_u64,
 };
@@ -26,6 +28,32 @@ pub(in crate::gameplay_transport) fn seeded_roll(
     Some(uniform_draw(entropy, 0, CERTAIN_CHANCE_MILLI - 1))
 }
 
+/// Total and Wheel contribution in ppm. Crystal player.cpp:10425-10441 scales only the helmet.
+pub(super) fn momentum_ppm(
+    offence: &EquippedOffence,
+    wheel: Option<&WheelRuntimeEffects>,
+) -> (i64, i64) {
+    if offence.helmet_tier == 0 {
+        return (0, 0);
+    }
+    let tier = i64::from(offence.helmet_tier.min(10));
+    let base = (5 * tier * tier + 190 * tier + 5) * 100;
+    // Round up to preserve a strict comparison against the integer roll.
+    let amplified =
+        (base * (1_000_000 + amplification_ppm(offence.boots_tier)) + 999_999) / 1_000_000;
+    let wheel = wheel.map_or(0, |effects| effects.gem_value_milli("momentum_chance", ""));
+    let wheel = wheel.max(0).saturating_mul(10);
+    (amplified.saturating_add(wheel), wheel)
+}
+
+pub(super) fn amplification_ppm(boots_tier: u8) -> i64 {
+    if boots_tier == 0 {
+        return 0;
+    }
+    let tier = i64::from(boots_tier.min(10));
+    (40 * tier * tier + 170 * tier + 40) * 100
+}
+
 impl ChannelAttackStates {
     pub(in crate::gameplay_transport) fn tick_momentum(
         &mut self,
@@ -33,10 +61,10 @@ impl ChannelAttackStates {
         states: &mut ChannelSpellStates,
         (actor, session): (ExactActorRef, GameSessionId),
         now: SemanticTimeMicros,
-        in_fight: bool,
+        eligible: bool,
         roll: impl FnOnce(u64) -> Option<i64>,
     ) {
-        if !in_fight || states.is_dead(actor) {
+        if !eligible || states.is_dead(actor) {
             if let Some(index) = self.index(actor, session) {
                 self.entries[index].momentum_tick_us = None;
             }
@@ -49,13 +77,14 @@ impl ChannelAttackStates {
         {
             return;
         }
-        // The spell owner refuses writes while this actor has a reserved spell successor.
+        if !states.spell_idle(runtime, actor, session) {
+            return;
+        }
         let Some(state) = states.get_mut(runtime, actor, session) else {
             return;
         };
-        let chance = state
-            .wheel_effects_at(now.get())
-            .map_or(0, |effects| effects.gem_value_milli("momentum_chance", ""));
+        let (chance, _) =
+            momentum_ppm(&state.equipped_offence(), state.wheel_effects_at(now.get()));
         if chance <= 0 {
             return;
         }
@@ -69,7 +98,7 @@ impl ChannelAttackStates {
         }
         // Keep the actor's cadence through delayed polls and consume only the latest due trial.
         *last = now.get() - elapsed % INTERVAL_US;
-        if !roll(*last).is_some_and(|value| value < chance) {
+        if !roll(*last).is_some_and(|value| value * 10 < chance) {
             return;
         }
 

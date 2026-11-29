@@ -7,6 +7,7 @@ use std::cell::Cell;
 const INTERVAL: u64 = Duration::from_secs(2).as_micros() as u64;
 const FULL_CHANCE: i64 = 100_000;
 const CHANCE: i64 = FULL_CHANCE / 2;
+const TOTAL_CHANCE: i64 = CHANCE + 2_000;
 
 struct Fixture {
     owner: Owner,
@@ -48,6 +49,12 @@ impl Fixture {
             .gem_values_milli
             .insert(("momentum_chance".into(), String::new()), CHANCE);
         state.install_wheel_effects(effects);
+        state.install_equipped_offence(
+            oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence {
+                helmet_tier: 1,
+                ..Default::default()
+            },
+        );
         let end = at(T0 + 4 * INTERVAL);
         state.cooldowns.spells.insert("spell".into(), end);
         state
@@ -105,10 +112,10 @@ impl Fixture {
         (u8::MIN..=u8::MAX)
             .map(|seed| GameplayDecisionRoot::from_bytes([seed; 32]))
             .find(|root| {
-                seeded_roll(root, actor, tick).is_some_and(|roll| roll < CHANCE)
+                seeded_roll(root, actor, tick).is_some_and(|roll| roll < TOTAL_CHANCE)
                     && (!next_loses
                         || seeded_roll(root, actor, tick + INTERVAL)
-                            .is_some_and(|roll| roll >= CHANCE))
+                            .is_some_and(|roll| roll >= TOTAL_CHANCE))
             })
             .expect("fixture has a matching deterministic seed")
     }

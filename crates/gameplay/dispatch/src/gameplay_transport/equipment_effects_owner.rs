@@ -521,7 +521,9 @@ fn equipped_offence_inner(
     if equipment.content_digest != content.source_digest() {
         return None;
     }
-    let mut tiers = (0, 0);
+    let mut weapon_tier = 0;
+    let mut helmet_tier = 0;
+    let mut boots_tier = 0;
     let mut conversion = None;
     let mut vibrancy = 0;
     let mut sums = [0_i64; 7];
@@ -550,14 +552,16 @@ fn equipped_offence_inner(
             .ok()?;
         }
 
-        if item.slot == 4 && in_own_slot(semantics, semantic_slot) {
-            tiers.1 = item.tier;
+        match slot {
+            EquipmentSlot::Head if in_own_slot(semantics, semantic_slot) => helmet_tier = item.tier,
+            EquipmentSlot::Feet if in_own_slot(semantics, semantic_slot) => boots_tier = item.tier,
+            _ => {}
         }
         if item.slot == 6
             && matches!(&semantics.weapon, ReferenceItemField::Known(weapon)
             if matches!(weapon.weapon_type, ReferenceItemField::Known(kind) if !matches!(kind, crate::content::ReferenceWeaponType::Shield)))
         {
-            tiers.0 = item.tier;
+            weapon_tier = item.tier;
         }
         if item_ability_profile(semantics).ok()?.timed
             || slot == EquipmentSlot::Ammo
@@ -620,8 +624,9 @@ fn equipped_offence_inner(
     offence.reflect_percent = u64::try_from(sums[5].max(0)).ok()?;
     offence.reflect_flat = u32::try_from(sums[6].clamp(0, i64::from(u32::MAX))).ok()?;
     offence.perfect_shot = shots;
-    offence.weapon_tier = tiers.0;
-    offence.boots_tier = tiers.1;
+    offence.weapon_tier = weapon_tier;
+    offence.helmet_tier = helmet_tier;
+    offence.boots_tier = boots_tier;
     Some(offence)
 }
 
@@ -954,7 +959,7 @@ pub(in crate::gameplay_transport) fn install_suppressions(
 
 #[cfg(test)]
 #[path = "equipment_effects_owner_tests.rs"]
-mod tests;
+pub(in crate::gameplay_transport) mod tests;
 
 #[path = "equipment_field.rs"]
 mod field;
