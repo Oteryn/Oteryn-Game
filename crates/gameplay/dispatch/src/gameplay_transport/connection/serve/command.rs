@@ -581,6 +581,7 @@ pub(super) fn busy_refusal(
         && (matches!(
             command_type,
             COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
+                | COMMAND_TYPE_LOGOUT_INTENT
                 | oteryn_protocol_oteryn::house_transfer::COMMAND_TYPE_HOUSE_TRANSFER
         ) || route::REGISTERED_ROUTES
             .iter()

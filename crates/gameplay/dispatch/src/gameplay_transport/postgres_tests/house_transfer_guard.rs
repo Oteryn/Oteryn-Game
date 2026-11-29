@@ -243,7 +243,7 @@ fn house_transfer_guard_busy_budget_preserves_connection_postgres() -> TestResul
 }
 
 #[test]
-fn i17c_hotkey_equip_retries_busy_activity_transfer_guard_postgres() -> TestResult {
+fn i17c_hotkey_equip_reports_busy_activity_transfer_guard_postgres() -> TestResult {
     use crate::gameplay_transport::capabilities::{OfferedCapability, SelectedCapabilities};
 
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
@@ -312,16 +312,23 @@ fn i17c_hotkey_equip_retries_busy_activity_transfer_guard_postgres() -> TestResu
             )?;
             client.write_u32(frame.len() as u32).await?;
             client.write_all(&frame).await?;
-            // The real guard already exhausted its original window. Return the holder
-            // while the transport still owns this command, with no second client press.
             deferred.notified().await;
+            let (status, refusal) = result(&mut client).await?;
+            assert_eq!(status, CommandStatus::Rejected);
+            assert_eq!(refusal, COMMAND_BUSY_REFUSAL);
             held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+            let frame = oteryn_protocol_oteryn::encode_client_command(
+                1,
+                &oteryn_protocol_oteryn::ClientCommandValue {
+                    command_id: 2,
+                    command_type: hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP,
+                    payload: &payload,
+                },
+            )?;
+            client.write_u32(frame.len() as u32).await?;
+            client.write_all(&frame).await?;
             let (status, payload) = result(&mut client).await?;
-            assert_eq!(
-                status,
-                CommandStatus::Accepted,
-                "contention must not reject the hotkey before dispatch"
-            );
+            assert_eq!(status, CommandStatus::Accepted);
             assert_eq!(
                 hotkey_equip::decode_reply(&payload).map_err(debug)?,
                 ItemMoveOutcome::SlotMismatch
@@ -341,7 +348,7 @@ fn i17c_hotkey_equip_retries_busy_activity_transfer_guard_postgres() -> TestResu
 }
 
 #[test]
-fn logout_retries_busy_house_input_guard_postgres() -> TestResult {
+fn logout_reports_busy_house_input_guard_postgres() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
@@ -350,7 +357,7 @@ fn logout_retries_busy_house_input_guard_postgres() -> TestResult {
 }
 
 #[test]
-fn logout_retries_busy_activity_input_guard_postgres() -> TestResult {
+fn logout_reports_busy_activity_input_guard_postgres() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
@@ -360,9 +367,7 @@ fn logout_retries_busy_activity_input_guard_postgres() -> TestResult {
 
 fn logout_after_guard_busy(capability: u32) -> TestResult {
     use crate::gameplay_transport::capabilities::{OfferedCapability, SelectedCapabilities};
-    use oteryn_protocol_oteryn::logout::{
-        CAPABILITY_LOGOUT_V1, COMMAND_TYPE_LOGOUT_INTENT, LogoutResult, decode_logout_result,
-    };
+    use oteryn_protocol_oteryn::logout::{CAPABILITY_LOGOUT_V1, COMMAND_TYPE_LOGOUT_INTENT};
 
     super::kill_reward_e2e_fixtures::scenario_thread::run_async(async move |admin| {
         let h =
@@ -436,35 +441,25 @@ fn logout_after_guard_busy(capability: u32) -> TestResult {
             client.write_u32(logout.len() as u32).await?;
             client.write_all(&logout).await?;
             deferred.notified().await;
-            held.run(|_, _| Box::pin(async { Ok(()) })).await?;
             let (status, payload) = result(&mut client).await?;
-            assert_eq!(
-                status,
-                CommandStatus::Accepted,
-                "a busy ingress guard must not reject logout"
+            assert_eq!(status, CommandStatus::Rejected);
+            assert_eq!(payload, COMMAND_BUSY_REFUSAL);
+            held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+            assert_ne!(
+                store
+                    .current_session(admitted.game_session_id)
+                    .await?
+                    .session_state(),
+                crate::foundation::GameSessionState::Terminal
             );
-            assert_eq!(
-                decode_logout_result(&payload).map_err(debug)?,
-                LogoutResult::Accepted
-            );
+            client.shutdown().await?;
             TestResult::Ok(())
         };
-        let (end, client_result) = tokio::time::timeout(Duration::from_secs(15), async {
+        let (_, client_result) = tokio::time::timeout(Duration::from_secs(15), async {
             tokio::join!(serving, client_work)
         })
         .await?;
         client_result?;
-        assert!(matches!(
-            end,
-            crate::gameplay_transport::connection::ConnectionEnd::AdmittedThenLoggedOut(_)
-        ));
-        assert_eq!(
-            store
-                .current_session(admitted.game_session_id)
-                .await?
-                .session_state(),
-            crate::foundation::GameSessionState::Terminal
-        );
         drop(owner);
         drop(seal);
         h.cleanup().await
