@@ -328,16 +328,16 @@ fn live_occupied(client: &DevClientSession) -> TestResult<std::collections::BTre
         .collect())
 }
 
-fn report_detour(
+fn reject_detour(
     world: &BundleWorld,
     step: &str,
     from: TilePos,
     occupied: &std::collections::BTreeSet<TilePos>,
     unrestricted: &[StepDirection],
     chosen: StepDirection,
-) {
-    if unrestricted.first().is_none_or(|&direct| direct == chosen) {
-        return;
+) -> TestResult {
+    if unrestricted.first().is_some_and(|&direct| direct == chosen) {
+        return Ok(());
     }
     let blocked = unrestricted
         .iter()
@@ -346,11 +346,10 @@ fn report_detour(
             Some(*at)
         })
         .find(|landing| occupied.contains(landing));
-    if let (Some(blocked), Some(landing)) = (blocked, destination(world, from, chosen)) {
-        evidence(&format!(
-            "W05c_DETOUR step={step} from={from:?} occupied={blocked:?} planned={landing:?}"
-        ));
-    }
+    Err(format!(
+        "W05c_DETOUR step={step} from={from:?} occupied={blocked:?} alternate={:?}",
+        destination(world, from, chosen)
+    ).into())
 }
 
 async fn walk_to_anchor(
@@ -376,7 +375,7 @@ async fn walk_to_anchor(
         .and_then(|path| path.first().copied())
         .ok_or_else(|| format!("W05c no unoccupied route from {here:?} to {target:?}"))?;
         if let Some(direct) = direct {
-            report_detour(world, "weekday-anchor", here, &occupied, &direct, direction);
+            reject_detour(world, "weekday-anchor", here, &occupied, &direct, direction)?;
         }
         walk_once(client, world, &[direction]).await?;
     }
@@ -432,7 +431,7 @@ pub(super) async fn approach(
             .first()
             .ok_or("step=approach-Rashid observed=no-approach-step")?;
         if let Some(direct) = route(world, here, |cell| rashid_wander_area(cell, at)) {
-            report_detour(world, "approach-Rashid", here, &occupied, &direct, *direction);
+            reject_detour(world, "approach-Rashid", here, &occupied, &direct, *direction)?;
         }
         walk_once(client, world, &[*direction]).await?;
     }
