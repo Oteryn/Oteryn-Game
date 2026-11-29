@@ -2970,6 +2970,12 @@ async fn exercise_quiver(
         return Err(format!("I07 full starter quiver custody differs: {expected:?}").into());
     }
     let before = placements(database, Storage::Backpack, character, backpack).await?;
+    quick_loot_reply_barrier(client).await?;
+    require_no_logout_custody(client.take_events())?;
+    let prior = client
+        .inventory()
+        .ok_or("I07 missing inventory before bolt grant")?
+        .clone();
     let before_grant = client.session_mut().last_server_sequence();
     character_prep::grant_item(client, 3446, 7).await?;
     capacity.record_fixture(before_grant, 3446, 7)?;
@@ -2994,21 +3000,47 @@ async fn exercise_quiver(
     let quiver_definition = provisioning::item_reference(&index, 35562)?;
     let shield_slot = oteryn_protocol_oteryn::item_view::wire_slot(6)
         .ok_or("I07 shield-hand slot is not defined")?;
-    let source = client
+    quick_loot_reply_barrier(client).await?;
+    let mut grant_seen = false;
+    for event in client.take_events() {
+        match event {
+            oteryn_dev_client::SessionEvent::Inventory(delta)
+                if !grant_seen && delta.server_sequence > before_grant =>
+            {
+                let mut restored = delta.value.clone();
+                restored.entries.retain(|entry|
+                    entry.item_definition_ref != definition || entry.count.get() != 7
+                );
+                if restored != prior || delta.value.entries.len() != prior.entries.len() + 1 {
+                    return Err(format!("I07 bolt grant changed other inventory: {delta:?}").into());
+                }
+                require_ordered_inventory(
+                    &delta.value,
+                    &expected_inventory_contents(&index, &seeded)?,
+                )?;
+                grant_seen = true;
+            }
+            _ if logout_custody_event(&event) => {
+                return Err(format!("I07 unexpected bolt grant publication: {event:?}").into());
+            }
+            _ => {}
+        }
+    }
+    let initial_inventory = client
         .inventory()
-        .and_then(|inventory| {
-            inventory
-                .equipment
-                .iter()
-                .find(|entry| {
-                    entry.slot == shield_slot && entry.item.item_definition_ref == quiver_definition
-                })
-                .map(|entry| entry.item.handle)
+        .ok_or("I07 missing inventory after bolt grant")?
+        .clone();
+    let quiver_entry = initial_inventory
+        .equipment
+        .iter()
+        .find(|entry| {
+            entry.slot == shield_slot && entry.item.item_definition_ref == quiver_definition
         })
-        .ok_or("I07 missing shield-hand quiver handle")?;
+        .ok_or("I07 missing shield-hand quiver handle")?
+        .clone();
     let unequip = client
         .move_item(&ItemMoveIntent {
-            source,
+            source: quiver_entry.item.handle,
             destination: ItemMoveDestination::MainBackpack,
         })
         .await?;
@@ -3019,6 +3051,7 @@ async fn exercise_quiver(
             format!("I07 quiver unequip did not clear the shield hand: {unequip:?}").into(),
         );
     }
+    let unequip_sequence = unequip.result_server_sequence;
     let mut unworn = seeded.clone();
     unworn.push(Placement {
         key: "oteryn:item.tibia.i35562".into(),
@@ -3027,6 +3060,20 @@ async fn exercise_quiver(
         slot: seeded.last().map_or(1, |entry| entry.slot + 1),
     });
     require_placements(database, Storage::Backpack, character, backpack, &unworn).await?;
+    let mut expected_unworn = initial_inventory.clone();
+    expected_unworn.equipment.retain(|entry| entry.slot != shield_slot);
+    let mut expected_entries = expected_unworn.entries.clone();
+    expected_entries.push(quiver_entry.item);
+    quick_loot_reply_barrier(client).await?;
+    check_quiver_inventory(
+        client,
+        "unequip",
+        unequip_sequence,
+        &expected_unworn,
+        &expected_entries,
+        &expected_inventory_contents(&index, &unworn)?,
+    )?;
+
     let refused = equip_definition(client.session_mut(), definition).await?;
     if refused != ItemMoveOutcome::SlotMismatch || worn_quiver(database, character).await?.is_some()
     {
@@ -3037,12 +3084,24 @@ async fn exercise_quiver(
     }
     require_placements(database, Storage::Backpack, character, backpack, &unworn).await?;
     require_placements(database, Storage::Quiver, character, &quiver, &expected).await?;
+    quick_loot_reply_barrier(client).await?;
+    require_no_logout_custody(client.take_events())?;
     let equipped = equip_definition(client.session_mut(), quiver_definition).await?;
     if equipped != ItemMoveOutcome::Moved {
         return Err(format!("I07 first quiver re-equip refused: {equipped:?}").into());
     }
+    let re_equip_sequence = client.session_mut().last_server_sequence();
     require_quiver(database, character, &quiver, &expected).await?;
     require_placements(database, Storage::Backpack, character, backpack, &seeded).await?;
+    quick_loot_reply_barrier(client).await?;
+    check_quiver_inventory(
+        client,
+        "re-equip",
+        re_equip_sequence,
+        &initial_inventory,
+        &initial_inventory.entries,
+        &expected_inventory_contents(&index, &seeded)?,
+    )?;
     evidence(
         "I07_FULL_QUIVER unequip=moved unarmed_ammo=slot_mismatch re_equip=moved slot=shield_hand",
     );
@@ -3059,7 +3118,7 @@ async fn exercise_quiver(
     if expected_inventory.entries.len() + 1 != previous_len {
         return Err("I07 expected one exact seven-bolt stack before equip".into());
     }
-    let _ = client.take_events();
+    require_no_logout_custody(client.take_events())?;
 
     let reply = equip_definition(client.session_mut(), definition).await?;
     if reply != ItemMoveOutcome::Moved {
@@ -3098,6 +3157,43 @@ async fn exercise_quiver(
     require_placements(database, Storage::Backpack, character, backpack, &before).await?;
     evidence("I07_FULL_QUIVER bolts=7 backpack_debit=7 first_attempt=true");
     Ok((quiver, expected))
+}
+
+fn check_quiver_inventory(
+    client: &mut oteryn_dev_client::DevClientSession,
+    step: &str,
+    after: u64,
+    expected: &oteryn_dev_client::CharacterInventory,
+    entries: &[oteryn_protocol_oteryn::item_view::ItemEntry],
+    ordered: &[(u32, i64)],
+) -> TestResult {
+    let mut seen = false;
+    for event in client.take_events() {
+        match event {
+            oteryn_dev_client::SessionEvent::Inventory(delta)
+                if !seen && delta.server_sequence > after =>
+            {
+                let inventory = delta.value;
+                require_ordered_inventory(&inventory, ordered)?;
+                if inventory.main_backpack != expected.main_backpack
+                    || inventory.equipment != expected.equipment
+                    || inventory.entries.len() != entries.len()
+                    || entries.iter().any(|item| !inventory.entries.contains(item))
+                {
+                    return Err(format!("I07 quiver {step} inventory mismatch: {inventory:?}").into());
+                }
+                seen = true;
+            }
+            _ if logout_custody_event(&event) => {
+                return Err(format!("I07 quiver {step} unexpected publication: {event:?}").into());
+            }
+            _ => {}
+        }
+    }
+    if !seen {
+        return Err(format!("I07 quiver {step} missing inventory after {after}").into());
+    }
+    Ok(())
 }
 
 type CorpseDelta = oteryn_dev_client::AppliedDelta<oteryn_dev_client::OpenContainer>;
@@ -3444,7 +3540,7 @@ async fn require_open_backpack(
         .entries
         .clone();
     expected.sort_unstable_by_key(|item| item.handle);
-    let _ = client.take_events();
+    require_no_logout_custody(client.take_events())?;
     let session = client.session_mut();
     let command_id = session.next_command_id();
     let outcome = session
