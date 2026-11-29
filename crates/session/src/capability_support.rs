@@ -67,6 +67,7 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     imbuement::CAPABILITY_IMBUE_V1,
     task_board::CAPABILITY_TASK_BOARD_V1,
     oteryn_protocol_oteryn::server_save_countdown::CAPABILITY_SERVER_SAVE_COUNTDOWN_V1,
+    property_services::player_report::CAPABILITY_PLAYER_REPORT_V1,
     // CL26s1: private-channel prerequisite of public channels (259); ids stay ascending.
     chat::private_channel::CAPABILITY_CHAT_PRIVATE_CHANNEL_V1,
     oteryn_protocol_oteryn::npc_shop::CAPABILITY_NPC_SHOP_V1,
@@ -207,6 +208,7 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::imbuement_details::CAPABILITY_IMBUEMENT_AFFORDABILITY_V1,
     highscores_catalogue::CAPABILITY_BATTLEYE,
     death_protection::CAPABILITY_DEATH_AND_BLESSINGS_V1,
+    property_services::player_report::CAPABILITY_RULE_VIOLATION_V1,
     oteryn_protocol_oteryn::npc_shop::CAPABILITY_NPC_SHOP_OPTIONS_V1,
     player_trade::CAPABILITY_PLAYER_TRADE_ARTWORK_V1,
     party::CAPABILITY_PARTY_REVOKE_V1,
@@ -267,6 +269,7 @@ const CLIENT_GATED_CAPABILITIES: &[u32] = &[
     imbuement::CAPABILITY_IMBUE_V1,
     task_board::CAPABILITY_TASK_BOARD_V1,
     oteryn_protocol_oteryn::server_save_countdown::CAPABILITY_SERVER_SAVE_COUNTDOWN_V1,
+    property_services::player_report::CAPABILITY_PLAYER_REPORT_V1,
     oteryn_protocol_oteryn::npc_shop::CAPABILITY_NPC_SHOP_V1,
     oteryn_protocol_oteryn::creature_push::CAPABILITY_CREATURE_PUSH_V1,
     oteryn_protocol_oteryn::channel_list::CAPABILITY_CHANNEL_LIST_V1,
@@ -348,6 +351,7 @@ const CLIENT_GATED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::channel_switch::CAPABILITY_CHANNEL_SWITCH_V1,
     // chsw Channel on Party, VIP and Guild rows (513).
     oteryn_protocol_oteryn::channel_switch::CAPABILITY_SOCIAL_CHANNEL_V1,
+    property_services::player_report::CAPABILITY_RULE_VIOLATION_V1,
     death_protection::CAPABILITY_DEATH_AND_BLESSINGS_V1,
     death_protection::CAPABILITY_COMBAT_OCCURRENCES_V1,
     oteryn_protocol_oteryn::imbuement_details::CAPABILITY_IMBUEMENT_AFFORDABILITY_V1,
@@ -382,6 +386,33 @@ mod target_move_tests {
             assert!(CLIENT_SUPPORTED_CAPABILITIES.contains(&capability));
         }
         assert!(gated_routes().any(|(id, commands, _)| id == 64 && commands.contains(&81)));
+    }
+}
+
+#[cfg(test)]
+mod player_report_tests {
+    use super::*;
+    use property_services::player_report as wire;
+
+    #[test]
+    fn gap_0585_player_report_routes_match_advertised_capabilities() {
+        for (capability, expected) in [
+            (
+                wire::CAPABILITY_PLAYER_REPORT_V1,
+                &[wire::COMMAND_TYPE_PLAYER_REPORT][..],
+            ),
+            (
+                wire::CAPABILITY_RULE_VIOLATION_V1,
+                &[
+                    wire::COMMAND_TYPE_NAMED_RULE_VIOLATION,
+                    wire::COMMAND_TYPE_RULE_VIOLATION_CONVERSATION,
+                ][..],
+            ),
+        ] {
+            assert!(CLIENT_SUPPORTED_CAPABILITIES.contains(&capability));
+            let route = gated_routes().find(|(id, _, _)| *id == capability);
+            assert_eq!(route, Some((capability, expected, &[][..])));
+        }
     }
 }
 

@@ -247,7 +247,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                         97 if command.kind == 113 && command.payload == [5] => outbox.premium_game_result(&command,&result),
                         97 | 149 => outbox.properties_result(&command, &result),
                         59 | 86 | 99 => outbox.properties_result(&command, &result),
-                        76 | 103 | 146 | 152 | 447 => outbox.properties_result(&command, &result),
+                        76 | 103 | 146 | 152 | 447 | 585 => outbox.properties_result(&command, &result),
                         oteryn_client_runtime::imbuement_details::CAPABILITY_IMBUEMENT_AFFORDABILITY_V1 =>
                             outbox.imbue_details_result(&command, &result),
                         117 => outbox.boss_encounter_result(&result),
