@@ -323,6 +323,10 @@ impl CapacityAssertions {
         })
     }
 
+    pub(super) fn require_admission(&self) -> TestResult {
+        self.last.map(|_| ()).ok_or_else(|| "first inventory capacity publication absent".into())
+    }
+
     /// The row supplies the committed result of an asserted command as a
     /// one-use explanation. It cannot explain the admission publication.
     pub(in crate::qualification) fn observe_delta(

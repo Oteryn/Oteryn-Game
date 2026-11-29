@@ -137,6 +137,14 @@ async fn scenario(h: &Harness) -> TestResult {
         .bind(world.as_bytes().as_slice()).bind(digest.as_slice()).bind(&map)
         .bind(server.as_slice()).bind(client.as_slice()).bind(frame.as_slice())
         .fetch_one(&h.pool).await?);
+    // This fixture intentionally starts without a reconnect session, so Harness
+    // did not publish the generation-1 guard. Replacement can close only an
+    // existing guard. Establish the predecessor through the ordinary issuer.
+    crate::bestiary_postgres_harness::publish_readiness_for_scope(
+        &h.pool, &h.root, &h.node, 1, scope,
+    ).await?;
+    println!("FIXTURE row=P04 reset_predecessor_generation=1 ready=true");
+
     let period = || {
         sqlx::query_scalar::<_, i64>("SELECT game_task_board_period(encode($1,'hex')::uuid)")
             .bind(world.as_bytes().as_slice())
@@ -233,6 +241,10 @@ async fn scenario(h: &Harness) -> TestResult {
     ));
 
     h.root.await_ready().await?;
+    let closed_guard: (i64, bool) = sqlx::query_as(
+        "SELECT ownership_generation::bigint,ready FROM game_durability_admission_runtime_guards",
+    ).fetch_one(&h.pool).await?;
+    assert_eq!(closed_guard, (2, false), "reset replacement must close predecessor readiness");
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
         .root

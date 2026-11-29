@@ -3650,7 +3650,14 @@ async fn connect_character_once(
     tag: u8,
     index: usize,
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
-    let token = if requires_platform_grant(&clients.accounts[index]) {
+    let token = character_admission_token(clients, tag, index).await?;
+    let client = oteryn_dev_client::connect_session(character_join_request(clients, index, &token)?).await?;
+    verdict::Harness::global().progress("admission");
+    Ok(client)
+}
+
+async fn character_admission_token(clients: &SeamClients<'_>, tag: u8, index: usize) -> TestResult<String> {
+    Ok(if requires_platform_grant(&clients.accounts[index]) {
         platform_row_grant(clients, index).await?
     } else {
         let generation = platform_generation(clients.descriptor, &clients.accounts[index]).await?;
@@ -3668,8 +3675,13 @@ async fn connect_character_once(
             attempt,
         };
         sign_grant(&grant, now_seconds()?)
-    };
-    let client = oteryn_dev_client::connect_session(oteryn_dev_client::JoinRequest {
+    })
+}
+
+fn character_join_request<'a>(
+    clients: &'a SeamClients<'_>, index: usize, token: &'a str,
+) -> TestResult<oteryn_dev_client::JoinRequest<'a>> {
+    Ok(oteryn_dev_client::JoinRequest {
         address: clients.address,
         server_name: "localhost",
         root_certificate: clients.certificate,
@@ -3679,9 +3691,6 @@ async fn connect_character_once(
         client_build_id: "oteryn-dev-client/world-qualification",
         deadline: Duration::from_secs(20),
     })
-    .await?;
-    verdict::Harness::global().progress("admission");
-    Ok(client)
 }
 
 async fn travel_to_spawn(

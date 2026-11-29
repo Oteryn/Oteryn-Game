@@ -2019,7 +2019,7 @@ mod tests {
         let authority = root.open_character_authority(&seal).await.map_err(debug)?;
         assert!(root.maintain_ready_once().await?);
         let bounty = if repetitions > 1 {
-            Some(super::p04_spawn_bounty::SpawnBounty::seed(harness, &room, repetitions).await?)
+            Some(super::p04_spawn_bounty::SpawnBounty::seed(harness, &authority, &room, repetitions).await?)
         } else {
             None
         };

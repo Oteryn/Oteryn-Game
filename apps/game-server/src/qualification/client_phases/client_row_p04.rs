@@ -930,6 +930,135 @@ struct Boundary {
     files: [&'static str; 3],
 }
 
+async fn admission_weight(
+    database: &mut sqlx::PgConnection,
+    character: &[u8; 16],
+) -> TestResult<u64> {
+    use crate::content::{ReferenceItemField::Known, native_gameplay::ItemProfilesDocument};
+
+    let source = native_input()?.item_profiles.as_ref().ok_or("P04 Item profiles missing")?;
+    let profiles: ItemProfilesDocument = serde_json::from_slice(&source.bytes)?;
+    let weights: std::collections::BTreeMap<_, _> = profiles.records.iter().filter_map(|profile| {
+        let Known(physical) = &profile.semantics.physical else { return None };
+        let Known(weight) = physical.weight else { return None };
+        let definition = &profile.production_definition;
+        Some(((definition.production_key.as_str(), definition.revision_ref.as_str()), weight))
+    }).collect();
+    let has_pouch_contents: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_item_character_inbox_locations p
+         JOIN game_item_instances i USING(item_instance_id)
+         JOIN game_item_nested_entries n ON n.parent_item_instance_id=p.item_instance_id
+         WHERE p.character_id=$1::uuid AND i.definition_production_key='oteryn:item.tibia.i23721')",
+    ).bind(uuid_text(character)).fetch_one(&mut *database).await?;
+    if has_pouch_contents {
+        return Err("P04 admission expected an empty coin pouch".into());
+    }
+    durable_carried(database, character).await?.iter().try_fold(
+        0u64,
+        |total, (_, _, _, key, revision, quantity, _)| {
+            let unit = weights.get(&(key.as_str(), revision.as_str()))
+                .ok_or_else(|| format!("P04 missing qualified weight for {key}/{revision}"))?;
+            let weight = u64::from(*unit).checked_mul(u64::try_from(*quantity)?)
+                .ok_or("P04 item weight overflow")?;
+            total.checked_add(weight).ok_or_else(|| "P04 carried weight overflow".into())
+        },
+    )
+}
+
+async fn verify_boundary_transcript(
+    request: oteryn_dev_client::JoinRequest<'_>,
+    wire: oteryn_dev_client::WireCapture,
+    session_id: [u8; 16],
+    snapshot_sequence: u64,
+    capabilities: &[u32],
+    level: u32,
+    carried: u64,
+    commands: &[(oteryn_dev_client::client_ui::task_board::FullIntent, &GatedCommandResult)],
+) -> TestResult {
+    use oteryn_dev_client::{client_runtime::raw_feature, client_ui::task_board as ui};
+    use oteryn_protocol_oteryn::inventory_capacity::{CAPABILITY_INVENTORY_CAPACITY_V1, InventoryCapacity};
+
+    let (server, outgoing) = wire.take()?;
+    if !capabilities.contains(&CAPABILITY_INVENTORY_CAPACITY_V1) {
+        return Err("P04 admission did not negotiate inventory capacity".into());
+    }
+    // Global Formulae: Sorcerer gains 10 oz per level. The accepted common-base
+    // profile starts at 600 oz at level 1. Capacity wire units are centi-ounces.
+    let total = (590 + 10 * u64::from(level)) * 100;
+    let committed = InventoryCapacity::from_carried(total, carried).ok_or("P04 capacity out of range")?;
+    let mut capacity = super::harness_support::CapacityAssertions::new(
+        capabilities, committed, carried, snapshot_sequence.checked_add(1).ok_or("P04 sequence overflow")?,
+    )?;
+    let mut frames = server.as_slice();
+    while !frames.is_empty() {
+        let bytes = oteryn_dev_client::native_session::read_frame(&mut frames).await?;
+        let envelope = decode_wire_envelope(&bytes)?;
+        if envelope.message_type() == MessageType::StateDelta {
+            capacity.observe_delta(
+                oteryn_protocol_oteryn::decode_state_delta(envelope.payload())?,
+                envelope.server_sequence(),
+                &mut None,
+            )?;
+        }
+    }
+    capacity.require_admission()?;
+
+    super::harness_support::replay_production_path(
+        &server,
+        &outgoing,
+        oteryn_dev_client::native_session::Admission {
+            appearance_items: None,
+            schema_revision: request.schema_revision,
+            character_id: request.character_id,
+            admission_material: request.admission_material,
+            client_build_id: request.client_build_id,
+            supported_capabilities: oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES,
+            deadline: request.deadline,
+        },
+        async |session| {
+            if session.join_snapshot().game_session_id.as_bytes() != &session_id {
+                return Err("P04 replay admitted a different session".into());
+            }
+            let tab = oteryn_protocol_oteryn::cyclopedia_character::CharacterTab::GeneralStats as u8;
+            let stats = session.gated_command(
+                oteryn_protocol_oteryn::cyclopedia_character::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
+                oteryn_protocol_oteryn::cyclopedia_character::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
+                &[tab, 0, 0, 50],
+            ).await?;
+            if stats.status != CommandStatus::Accepted
+                || stats.payload.first() != Some(&tab)
+                || stats.payload.get(9..13) != Some(level.to_le_bytes().as_slice())
+            {
+                return Err("P04 replay GeneralStats differs from the admitted level".into());
+            }
+            let mut panel = ui::TaskBoardPanel::default();
+            panel.selected = session.selected_capabilities().contains(
+                &task_board::task_board::CAPABILITY_TASK_BOARD_V1,
+            );
+            for (intent, expected) in commands {
+                let command = ui::full_request(&mut panel, intent.clone())
+                    .ok_or("P04 native panel declined its recorded intent")?;
+                let reply = raw_feature::send(session, &command).await?;
+                if (reply.command_id, reply.server_sequence, reply.status, &reply.payload)
+                    != (expected.command_id, expected.server_sequence, expected.status, &expected.payload)
+                {
+                    return Err("P04 production session result differs from its live capture".into());
+                }
+                ui::apply_full_result(&mut panel, &reply);
+                if ui::panel_text(&panel).is_empty() {
+                    return Err("P04 native panel rendered empty".into());
+                }
+            }
+            let logout = session.logout().await?;
+            session.drain_through_logout(logout).await?;
+            Ok(())
+        },
+    ).await?;
+    evidence(&format!("P04_PRODUCTION_REPLAY session={} level={level} capacity={} free={}",
+        uuid_text(&session_id), committed.capacity, committed.free));
+    Ok(())
+}
+
 async fn verify_boundary(
     scope: &SeamClients<'_>,
     database: &mut sqlx::PgConnection,
@@ -951,7 +1080,14 @@ async fn verify_boundary(
     .await?;
     logout_released(&mut setup, database).await?;
     drop(setup);
-    let mut client = connect_character_once(&clients, 0x26, 0).await?;
+    let carried_at_admission = admission_weight(database, &clients.characters[0]).await?;
+    let token = character_admission_token(&clients, 0x26, 0).await?;
+    let request = character_join_request(&clients, 0, &token)?;
+    let wire = oteryn_dev_client::WireCapture::default();
+    let mut client = oteryn_dev_client::connect_session_with_capture(request, Some(wire.clone())).await?;
+    let snapshot_sequence = client.last_server_sequence();
+    let capabilities = client.selected_capabilities().to_vec();
+    verdict::Harness::global().progress("admission");
     if client.join_snapshot().game_session_id == setup_session {
         return Err("P04 seed readmission reused the setup session".into());
     }
@@ -1013,12 +1149,13 @@ async fn verify_boundary(
         )
         .await?;
     }
-    let locked = if catalogue.is_some() {
+    use oteryn_dev_client::client_ui::task_board::FullIntent;
+    let locked_frame = if catalogue.is_some() {
         let (refused, locked_frame) = send(&mut client, 5, 2, "p04-master-locked.json").await?;
         verify_locked_difficulty(&start, &refused)?;
         evidence("P04_WEEKLY_DIFFICULTY_LOCKED selected=2 difficulty=3 refusal=2");
-        format!(";locked={},{}", locked_frame.command_id, locked_frame.server_sequence)
-    } else { String::new() };
+        Some(locked_frame)
+    } else { None };
     if seeded_carried(&client)? != projected_before {
         return Err("P04 StartWeekly changed the delivery inventory".into());
     }
@@ -1032,6 +1169,17 @@ async fn verify_boundary(
     )?;
     logout_released(&mut client, database).await?;
     drop(client);
+    let mut replay_commands = vec![(FullIntent::Refresh, &query), (FullIntent::StartWeekly(3), &frame)];
+    if let Some(locked) = &locked_frame {
+        replay_commands.push((FullIntent::StartWeekly(2), locked));
+    }
+    verify_boundary_transcript(
+        request, wire, *session.as_bytes(), snapshot_sequence, &capabilities,
+        case.level, carried_at_admission, &replay_commands,
+    ).await?;
+    let locked = locked_frame.map_or_else(String::new, |frame| {
+        format!(";locked={},{}", frame.command_id, frame.server_sequence)
+    });
     let mut fresh = connect_character_once(&clients, 0x27, 0).await?;
     let readmission = fresh.join_snapshot().game_session_id;
     let (after, after_frame) = send(&mut fresh, 4, 0, case.files[2]).await?;

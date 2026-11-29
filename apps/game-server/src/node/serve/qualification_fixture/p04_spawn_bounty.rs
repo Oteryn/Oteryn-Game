@@ -7,7 +7,7 @@ use crate::foundation::{
     ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef, GameSessionId, OwnerDamageCommand,
 };
 use oteryn_gameplay_quests::quest::task_board::full::{
-    BountyBoard, BountyStatus, BountyTask, TaskBoardAction, TaskBoardData,
+    BountyStatus, TaskBoardAction, TaskBoardCreature,
 };
 use std::sync::Arc;
 
@@ -21,6 +21,7 @@ pub(super) struct SpawnBounty<'a> {
 impl<'a> SpawnBounty<'a> {
     pub(super) async fn seed(
         harness: &'a Harness,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
         room: &crate::content::QualifiedNativeEntryRoom,
         repetitions: u16,
     ) -> TestResult<Self> {
@@ -46,47 +47,149 @@ impl<'a> SpawnBounty<'a> {
             .bind(room.compiled().client_digest().as_slice())
             .bind(room.frame_binding().digest().as_slice())
             .execute(&harness.pool).await?;
-        let board = TaskBoardData {
-            bounty: BountyBoard {
-                state: BountyStatus::Active,
-                active: Some(BountyTask {
-                    elite: false,
-                    dust: 0,
-                    race: RAT.into(),
-                    required: u32::from(repetitions),
-                    current: 0,
-                    experience: 1850,
-                    points: 25,
-                    grade: 0,
-                    difficulty: 0,
-                    slot: 0,
-                }),
-                ..Default::default()
-            },
-            ..Default::default()
+        use crate::durability::character_build::{
+            BuildCause, BuildChangeRequest, BuildOccurrence, NO_VOCATION, convert_vocation,
         };
-        let mut tx = harness.pool.begin().await?;
-        sqlx::query("SET LOCAL session_replication_role=replica")
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("INSERT INTO game_character_task_boards(character_id,world_id,body,committed_character_revision,cause_id,cause_ordinal) SELECT character_id,encode($2,'hex')::uuid,$3,character_revision,encode($4,'hex')::uuid,1 FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
-            .bind(current.character_id.as_bytes().as_slice())
-            .bind(world.as_bytes().as_slice())
-            .bind(serde_json::to_value(board)?)
-            .bind(current.game_session_id.as_bytes().as_slice())
-            .execute(&mut *tx).await?;
-        tx.commit().await?;
-        Ok(Self {
+
+        let before = harness
+            .root
+            .read_character_build_state(authority, current.character_id)
+            .await
+            .map_err(debug)?;
+        assert_eq!(before.vocation(), NO_VOCATION);
+        let formula = crate::spell::mana_training::CompiledTrainingFormula::from_profile(
+            include_bytes!(
+                "../../../../../../tools/content-schema/native-gameplay/build-training.json"
+            ),
+            "content-1",
+        )
+        .map_err(debug)?;
+        let after = convert_vocation(&formula, &before, "knight").map_err(debug)?;
+        println!("FIXTURE row=P04 spawn_bounty vocation=knight");
+        harness
+            .root
+            .commit_character_build(
+                authority,
+                &harness.node,
+                current,
+                BuildChangeRequest {
+                    occurrence: BuildOccurrence::from_bytes(super::fixture_occurrence(
+                        current.character_id.as_bytes(),
+                        "knight",
+                        b"p04-spawn-bounty",
+                    ))
+                    .map_err(debug)?,
+                    cause: BuildCause::VocationChoice,
+                    before,
+                    after,
+                    pruned_stance: None,
+                },
+                &formula,
+            )
+            .await
+            .map_err(debug)?;
+
+        let fixture = Self {
             harness,
             catalogue: Arc::new(TaskBoardCatalogue {
-                creatures: Vec::new(),
+                creatures: [RAT, "canary:creature/bat", "canary:creature/bug"]
+                    .into_iter()
+                    .map(|race| TaskBoardCreature {
+                        race: race.into(),
+                        bestiary_stars: 1,
+                        experience: 5,
+                        preyable: true,
+                        prey_exclusive: false,
+                    })
+                    .collect(),
                 items: Default::default(),
                 gameplay_content_revision: "content-1".into(),
                 progression: None,
                 content_revision: String::new(),
                 cosmetics: None,
             }),
-        })
+        };
+        let opened = fixture
+            .write(
+                authority,
+                QuestCause::Command(CommandRef::new(current.game_session_id, CommandId::new(1)?)),
+                TaskBoardAction::OpenBounty,
+            )
+            .await?;
+        assert_eq!(opened.view.data.bounty.state, BountyStatus::Selection);
+        assert_eq!(opened.view.data.bounty.offers.len(), 3);
+        let mut rat_offers = opened
+            .view
+            .data
+            .bounty
+            .offers
+            .iter()
+            .filter(|offer| offer.race == RAT);
+        let rat = rat_offers.next().ok_or("rat bounty offer absent")?;
+        assert!(rat_offers.next().is_none());
+        assert!((50..=100).contains(&rat.required));
+        assert!(rat.required >= u32::from(repetitions));
+        let selected = fixture
+            .write(
+                authority,
+                QuestCause::Command(CommandRef::new(current.game_session_id, CommandId::new(2)?)),
+                TaskBoardAction::SelectBounty { slot: rat.slot },
+            )
+            .await?;
+        assert_eq!(selected.view.data.bounty.state, BountyStatus::Active);
+        assert_eq!(
+            selected.view.data.bounty.active.as_ref().map(|task| (
+                &*task.race,
+                task.required,
+                task.current
+            )),
+            Some((RAT, rat.required, 0))
+        );
+        let revision: i64 = sqlx::query_scalar(
+            "SELECT committed_character_revision::bigint FROM game_character_task_boards
+             WHERE character_id=encode($1,'hex')::uuid AND cause_id=encode($2,'hex')::uuid AND cause_ordinal=2",
+        ).bind(current.character_id.as_bytes().as_slice())
+         .bind(current.game_session_id.as_bytes().as_slice())
+         .fetch_one(&harness.pool).await?;
+        assert!(revision >= 2);
+        Ok(fixture)
+    }
+
+    async fn write(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        cause: QuestCause,
+        action: TaskBoardAction,
+    ) -> TestResult<crate::durability::task_board::TaskBoardCommit> {
+        let id = fence(1)?.character_id;
+        let revision: i64 = sqlx::query_scalar(
+            "SELECT character_revision::bigint FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid"
+        ).bind(id.as_bytes().as_slice()).fetch_one(&self.harness.pool).await?;
+        let commit = self
+            .harness
+            .root
+            .commit_task_board(
+                authority,
+                &self.harness.node,
+                fence(u64::try_from(revision)?)?,
+                TaskBoardCommand {
+                    cause,
+                    action,
+                    payload_binding: Vec::new(),
+                    fee_change: None,
+                },
+                Arc::clone(&self.catalogue),
+                None,
+            )
+            .await
+            .map_err(debug)?;
+        if commit.refusal.is_some() || commit.replayed || commit.transition.is_none() {
+            return Err(format!(
+                "P04 Task Board writer did not commit a fresh transition: {commit:?}"
+            )
+            .into());
+        }
+        Ok(commit)
     }
 
     pub(super) fn kill(
@@ -127,28 +230,13 @@ impl<'a> SpawnBounty<'a> {
         occurrence: ExperienceRewardOccurrence,
         sequence: u16,
     ) -> TestResult {
-        let id = fence(1)?.character_id;
-        let revision: i64 = sqlx::query_scalar("SELECT character_revision::bigint FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
-            .bind(id.as_bytes().as_slice()).fetch_one(&self.harness.pool).await?;
         let commit = self
-            .harness
-            .root
-            .commit_task_board(
+            .write(
                 authority,
-                &self.harness.node,
-                fence(u64::try_from(revision)?)?,
-                TaskBoardCommand {
-                    cause: QuestCause::CreatureDeath(occurrence),
-                    action: TaskBoardAction::CreditKill { race: RAT.into() },
-                    payload_binding: Vec::new(),
-                    fee_change: None,
-                },
-                Arc::clone(&self.catalogue),
-                None,
+                QuestCause::CreatureDeath(occurrence),
+                TaskBoardAction::CreditKill { race: RAT.into() },
             )
-            .await
-            .map_err(debug)?;
-        assert!(commit.refusal.is_none() && !commit.replayed);
+            .await?;
         assert_eq!(
             commit
                 .view
