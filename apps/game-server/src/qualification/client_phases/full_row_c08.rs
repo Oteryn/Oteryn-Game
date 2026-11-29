@@ -74,13 +74,15 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     row.finish(&result);
 }
 
-const BREAD: TilePos = TilePos { x: 32504, y: 32292, floor: -7 };
-// Global Brown Bread: 4.00 oz per item and 96 seconds of nutrition.
-const BREAD_ID: u32 = 3602;
-const BREAD_KEY: &str = "oteryn:item.tibia.i3602";
-const BREAD_STACK: u32 = 3;
-const BREAD_WEIGHT: i64 = 400;
-const BREAD_DURATION_MS: i32 = 96_000;
+const FRODO: TilePos = TilePos {
+    x: 32358,
+    y: 32209,
+    floor: -7,
+};
+// TibiaWiki's Frodo and Bread entries give the price, weight, and nutrition.
+const BREAD_PRICE: u32 = 4;
+const BREAD_WEIGHT: i64 = 500;
+const BREAD_DURATION_MS: i32 = 120_000;
 // Global Newhaven announcement (news 8543), archived in tibia-source-archive.json.
 const FED_PERIOD_MS: u64 = 3_000;
 
@@ -121,64 +123,271 @@ async fn food_inventory(
     }
 }
 
-async fn pick_up_bread(
+async fn fund_bread(clients: &SeamClients<'_>) -> TestResult {
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let balance: i64 = sqlx::query_scalar(
+        "WITH operation AS (
+           INSERT INTO game_account_bank_operations (
+             operation_occurrence_id, transaction_id, event_id, kind, request_binding,
+             acting_character_id, account_id, world_id, channel_id, runtime_scope_ownership_generation,
+             amount, outcome, occurred_at, envelope_sha256, committed_at,
+             planned_platinum_item_instance_id, planned_gold_item_instance_id, backpack_item_instance_id
+           )
+           SELECT uuidv7(), uuidv7(), uuidv7(), 1, sha256('C08 food funds'),
+             r.character_id, r.account_id, $2::uuid, $3::uuid, 1,
+             $4, 0, 1, sha256('C08 food funds'), 1, uuidv7(), uuidv7(), s.item_instance_id
+           FROM game_character_roots r JOIN game_item_container_slots s USING (character_id)
+           WHERE r.character_id = encode($1,'hex')::uuid
+           RETURNING transaction_id, acting_character_id, account_id, world_id, amount
+         ), entry AS (
+           INSERT INTO game_account_bank_entries (
+             entry_id, transaction_id, acting_character_id, account_id, world_id,
+             kind, amount, balance_before, balance_after
+           )
+           SELECT uuidv7(), transaction_id, acting_character_id, account_id, world_id, 1, amount, 0, amount
+           FROM operation RETURNING entry_id, account_id, world_id, balance_after
+         )
+         INSERT INTO game_account_bank_balances (account_id, world_id, balance, last_entry_id)
+         SELECT account_id, world_id, balance_after, entry_id FROM entry
+         RETURNING balance",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(clients.world)
+    .bind(clients.channel)
+    .bind(i64::from(BREAD_PRICE))
+    .fetch_one(&mut db)
+    .await?;
+    if balance != i64::from(BREAD_PRICE) {
+        return Err(format!("C08 food funds returned {balance}").into());
+    }
+    evidence(&format!(
+        "FIXTURE row=C08.full account={} bank_gold={balance} purpose=Frodo-Bread",
+        clients.accounts[0]
+    ));
+    Ok(())
+}
+
+async fn check_bread_funds(
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    expected: u32,
+) -> TestResult {
+    use oteryn_protocol_oteryn::atelier::resources as money;
+    let reply = client
+        .session_mut()
+        .gated_command(
+            money::CAPABILITY_ATELIER_RESOURCES_V1,
+            money::COMMAND_TYPE_ATELIER_RESOURCES_QUERY,
+            &money::encode_query(),
+        )
+        .await?;
+    if reply.status != CommandStatus::Accepted {
+        return Err(format!("C08 food balance query refused: {reply:?}").into());
+    }
+    let view =
+        money::decode_reply(&reply.payload).map_err(|e| format!("C08 food balance: {e:?}"))?;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let durable: i64 = sqlx::query_scalar(
+        "SELECT balance FROM game_account_bank_balances WHERE account_id = $1::uuid AND world_id = $2::uuid",
+    ).bind(&clients.accounts[0]).bind(clients.world).fetch_one(&mut db).await?;
+    if view.carried_gold != 0
+        || view.bank_gold != u64::from(expected)
+        || durable != i64::from(expected)
+    {
+        return Err(format!(
+            "C08 expected bank={expected}, carried=0, got client={view:?} durable_bank={durable}"
+        )
+        .into());
+    }
+    evidence(&format!(
+        "C08_BREAD_FUNDS command_id={} server_sequence={} bank={durable} carried=0",
+        reply.command_id, reply.server_sequence
+    ));
+    Ok(())
+}
+
+async fn buy_bread(
     client: &mut DevClientSession,
     world: &BundleWorld,
+    npcs: &oteryn_world_bundle::npc::Table,
     row: &mut Row,
 ) -> TestResult<oteryn_protocol_oteryn::item_view::ItemEntry> {
-    use oteryn_protocol_oteryn::{item_view as items, world_map::{MapDefinition, MapOrigin}};
-    let reference = provisioning::item_reference(&provisioning::item_index()?, BREAD_ID)?;
+    use oteryn_protocol_oteryn::npc_service as wire;
+    let npc = npcs
+        .npcs
+        .iter()
+        .find(|npc| npc.key == "oteryn:npc.frodo")
+        .ok_or("C08 Frodo absent from the compiled town")?;
+    if !npc
+        .placements
+        .iter()
+        .any(|p| (p.x, p.y, p.floor) == (FRODO.x, FRODO.y, FRODO.floor))
+    {
+        return Err("C08 Frodo has an unexpected compiled placement".into());
+    }
     let occupied = c08_visible_occupants(client);
+    // Frodo can walk up to two tiles from his authored placement.
     let path = route_avoiding(
         world,
         tile(client.world_spatial().actor_position)?,
-        |at| at.floor == BREAD.floor && at.x.abs_diff(BREAD.x).max(at.y.abs_diff(BREAD.y)) == 1,
-        |at| at != BREAD && !occupied.contains(&at),
-    ).ok_or("C08 map Bread is unreachable")?;
+        |at| {
+            at.floor == FRODO.floor
+                && u32::from(at.x.abs_diff(FRODO.x).max(at.y.abs_diff(FRODO.y)))
+                    <= wire::TALK_RANGE_TILES - 2
+        },
+        |at| at != FRODO && !occupied.contains(&at),
+    )
+    .ok_or("C08 route to Frodo is absent")?;
     walk_c08(client, world, &path).await?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    let ground = 'find: loop {
-        if let Some(map) = client.session_mut().world_map_snapshot() {
-            for cell in map.tiles {
-                if tile(cell.position)? != BREAD { continue; }
-                let mut matches = cell.items.into_iter().filter(|item| item.definition == MapDefinition::Item(reference));
-                if let Some(item) = matches.next() {
-                    if item.count != BREAD_STACK || matches.next().is_some() {
-                        return Err("C08 map Bread is not the unique three-item stack".into());
-                    }
-                    break 'find item;
-                }
-            }
+    let actor = loop {
+        let here = client.world_spatial().actor_position;
+        let matches = {
+            let mut candidates = client
+                .world_entities()
+                .into_iter()
+                .flat_map(|view| view.iter())
+                .filter(|entry| {
+                    entry.kind == oteryn_dev_client::EntityKind::Npc
+                        && entry
+                            .display_name
+                            .is_some_and(|name| name.as_str() == Ok("Frodo"))
+                        && entry.position.floor == here.floor
+                        && entry
+                            .position
+                            .x
+                            .abs_diff(here.x)
+                            .max(entry.position.y.abs_diff(here.y))
+                            <= wire::TALK_RANGE_TILES
+                });
+            (
+                candidates.next().map(|entry| entry.entity),
+                candidates.next().is_some(),
+            )
+        };
+        match matches {
+            (Some(actor), false) => break actor,
+            (_, true) => return Err("C08 found more than one NPC named Frodo".into()),
+            (None, false) => {}
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err("C08 map Bread was not published at the authored tile".into());
+            return Err("C08 Frodo's live entity was absent within talk range".into());
         }
         client.service_liveness(Duration::from_millis(50)).await?;
     };
-    let MapOrigin::Handle(source) = ground.origin else {
-        return Err(format!("C08 Bread at {BREAD:?} did not have a pickup handle: {ground:?}").into());
+    for text in ["hi", "trade"] {
+        let reply = client
+            .session_mut()
+            .gated_command(
+                wire::CAPABILITY_NPC_SERVICE_V1,
+                wire::COMMAND_TYPE_NPC_TALK_INTENT,
+                &wire::encode_npc_talk_intent(&wire::NpcTalkIntent {
+                    npc_actor: actor,
+                    text: text.into(),
+                })
+                .map_err(|e| format!("C08 Frodo talk encoding: {e:?}"))?,
+            )
+            .await?;
+        if reply.status != CommandStatus::Accepted
+            || wire::decode_npc_intent_result(&reply.payload)
+                .map_err(|e| format!("C08 Frodo reply decoding: {e:?}"))?
+                != wire::NpcIntentDisposition::Ok
+        {
+            return Err(format!("C08 Frodo {actor:?} refused {text}: {reply:?}").into());
+        }
+    }
+    let delta = client
+        .session_mut()
+        .read_gated_delta(wire::STATE_DOMAIN_NPC_TRADE_WINDOW, 1)
+        .await?;
+    let details = client
+        .selected_capabilities()
+        .contains(&oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1);
+    let window = wire::decode_npc_trade_window_for(&delta.payload, details)
+        .map_err(|e| format!("C08 Frodo window decoding: {e:?}"))?;
+    let (window_actor, catalogue_revision) =
+        window.open.ok_or("C08 Frodo trade window is closed")?;
+    if actor != window_actor {
+        return Err(
+            format!("C08 unexpected trade actor {window_actor:?}, expected {actor:?}").into(),
+        );
+    }
+    let reference = provisioning::item_reference(&provisioning::item_index()?, 3600)?;
+    let offers = window
+        .offers
+        .iter()
+        .enumerate()
+        .filter(|(_, offer)| {
+            offer.side == wire::NpcTradeSide::Buy && offer.item_definition_ref == reference.get()
+        })
+        .collect::<Vec<_>>();
+    let [(index, offer)] = offers.as_slice() else {
+        return Err("C08 Frodo did not publish one Bread offer".into());
     };
-    let before = client.inventory().ok_or("C08 inventory absent before Bread pickup")?.clone();
-    if before.entries.iter().any(|entry| entry.item_definition_ref == reference) {
-        return Err("C08 already held Bread before pickup".into());
+    if offer.count != 1 || offer.unit_price != BREAD_PRICE {
+        return Err(format!("C08 Frodo Bread offer differs from Global: {offer:?}").into());
+    }
+    let before = client
+        .inventory()
+        .ok_or("C08 inventory absent before Bread purchase")?
+        .clone();
+    if before
+        .entries
+        .iter()
+        .any(|item| item.item_definition_ref == reference)
+    {
+        return Err("C08 already held Bread before purchase".into());
     }
     client.take_events();
-    let picked = client.move_item(&items::ItemMoveIntent {
-        source,
-        destination: items::ItemMoveDestination::MainBackpack,
-    }).await?;
-    if picked.status != CommandStatus::Accepted || picked.outcome != items::ItemMoveOutcome::Moved {
-        return Err(format!("C08 Bread pickup {source}: {picked:?}").into());
+    let reply = client
+        .session_mut()
+        .gated_command(
+            wire::CAPABILITY_NPC_SERVICE_V1,
+            wire::COMMAND_TYPE_NPC_TRADE_INTENT,
+            &wire::encode_npc_trade_intent(&wire::NpcTradeIntent {
+                npc_actor: actor,
+                catalogue_revision,
+                offer_index: u32::try_from(*index)?,
+                side: offer.side,
+                quantity: 1,
+                expected_unit_price: BREAD_PRICE,
+            })
+            .map_err(|e| format!("C08 Bread purchase encoding: {e:?}"))?,
+        )
+        .await?;
+    if reply.status != CommandStatus::Accepted
+        || wire::decode_npc_intent_result(&reply.payload)
+            .map_err(|e| format!("C08 Frodo reply decoding: {e:?}"))?
+            != wire::NpcIntentDisposition::Ok
+    {
+        return Err(format!("C08 Frodo {actor:?} Bread purchase refused: {reply:?}").into());
     }
-    row.food_changes.push(food_inventory(client, picked.command_id, picked.result_server_sequence, i64::from(BREAD_STACK) * BREAD_WEIGHT).await?);
-    let mut after = client.inventory().ok_or("C08 inventory absent after Bread pickup")?.clone();
-    let index = after.entries.iter().position(|entry| entry.item_definition_ref == reference)
-        .ok_or("C08 Bread pickup did not issue a carried handle")?;
+    row.food_changes.push(
+        food_inventory(
+            client,
+            reply.command_id,
+            reply.server_sequence,
+            BREAD_WEIGHT,
+        )
+        .await?,
+    );
+    let mut after = client
+        .inventory()
+        .ok_or("C08 inventory absent after Bread purchase")?
+        .clone();
+    let index = after
+        .entries
+        .iter()
+        .position(|entry| entry.item_definition_ref == reference)
+        .ok_or("C08 Bread purchase did not issue a carried handle")?;
     let bread = after.entries.remove(index);
-    if bread.count.get() != BREAD_STACK || bread.appearance_id != ground.appearance_id || after != before {
-        return Err("C08 Bread pickup changed unrelated carried items".into());
+    if bread.count.get() != 1 || after != before {
+        return Err("C08 Bread purchase changed unrelated carried items".into());
     }
-    evidence(&format!("C08_BREAD_PICKUP tile={BREAD:?} ground_handle={source} carried={bread:?} {picked:?}"));
+    evidence(&format!(
+        "C08_BREAD_PURCHASE npc={actor:?} carried={bread:?} command_id={} server_sequence={} price={BREAD_PRICE}",
+        reply.command_id, reply.server_sequence
+    ));
     Ok(bread)
 }
 
@@ -210,7 +419,7 @@ async fn eat_bread(
     let mut expected = client.inventory().ok_or("C08 inventory absent before eating")?.clone();
     let index = expected.entries.iter().position(|item| *item == bread)
         .ok_or("C08 carried Bread instance changed before consuming it")?;
-    expected.entries[index].count = (BREAD_STACK - 1).try_into()?;
+    expected.entries.remove(index);
     client.take_events();
     let used = client.use_item(bread.handle).await?;
     if used.status != CommandStatus::Accepted || used.disposition != UseDisposition::Committed {
@@ -232,7 +441,7 @@ async fn eat_bread(
     evidence(&format!("C08_FOOD_COMMIT {receipt}"));
     let food = bread_status(client, used.result_server_sequence).await?;
     if !(1..=BREAD_DURATION_MS).contains(&food) {
-        return Err(format!("C08 Bread did not establish the Global 96-second food timer: {food}ms").into());
+        return Err(format!("C08 Bread did not establish the Global 120-second food timer: {food}ms").into());
     }
     Ok(())
 }
@@ -691,22 +900,26 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         .map_err(|error| admission_error("initial-admission", error))?;
     c08_wait_first_capacity(&mut client).await?;
     let dedicated = account.clients(clients);
+    let original_items = c08_item_observation(&mut client)?;
     let durable_items = c08_durable_items(&account.clients(clients)).await?;
-    let bread = pick_up_bread(&mut client, world, row).await?;
+    fund_bread(&dedicated).await?;
+    check_bread_funds(&mut client, &dedicated, BREAD_PRICE).await?;
+    let bread = buy_bread(&mut client, world, &metadata.npcs, row).await?;
+    check_bread_funds(&mut client, &dedicated, 0).await?;
     let mut carried = c08_durable_items(&dedicated).await?;
     let records = carried.iter().enumerate().filter_map(|(index, record)| {
         let fields = serde_json::from_str::<serde_json::Value>(record).ok()?;
-        (fields[4].as_str() == Some(BREAD_KEY)).then_some((index, fields))
+        (fields[4].as_str() == Some("oteryn:item.tibia.i3600")).then_some((index, fields))
     }).collect::<Vec<_>>();
     let [(index, record)] = records.as_slice() else {
-        return Err("C08 expected one durable Bread instance after pickup".into());
+        return Err("C08 expected one durable Bread instance after purchase".into());
     };
-    if record[2].as_str() != Some("backpack-entry") || record[6].as_u64() != Some(u64::from(BREAD_STACK)) {
+    if record[2].as_str() != Some("backpack-entry") || record[6].as_u64() != Some(1) {
         return Err(format!("C08 unexpected durable Bread: {record}").into());
     }
     carried.remove(*index);
     if carried != durable_items {
-        return Err("C08 Bread pickup changed unrelated durable inventory".into());
+        return Err("C08 Bread purchase changed unrelated durable inventory".into());
     }
     if poison_status(&mut client).await? {
         return Err("C08 first exposure started with pre-existing poison".into());
@@ -807,19 +1020,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
 
     require_isolated_poison_site(&mut client, dispel_site, "regeneration")?;
     eat_bread(&mut client, bread, row).await?;
-    let items_after_food = c08_item_observation(&mut client)?;
-    let durable_after_food = c08_durable_items(&dedicated).await?;
-    let mut expected_food = record.clone();
-    expected_food[6] = serde_json::Value::from(BREAD_STACK - 1);
-    let mut expected_durable = carried.iter()
-        .map(|item| serde_json::from_str::<serde_json::Value>(item))
-        .collect::<Result<Vec<_>, _>>()?;
-    expected_durable.insert(*index, expected_food);
-    let actual_durable = durable_after_food.iter()
-        .map(|item| serde_json::from_str::<serde_json::Value>(item))
-        .collect::<Result<Vec<_>, _>>()?;
-    if actual_durable != expected_durable {
-        return Err("C08 eating Brown Bread did not debit exactly one item from the durable stack".into());
+    if c08_item_observation(&mut client)? != original_items || c08_durable_items(&dedicated).await? != durable_items {
+        return Err("C08 Bread did not restore the original carried inventory".into());
     }
     let health = fed_regeneration(&mut client).await?;
     require_isolated_poison_site(&mut client, dispel_site, "regeneration")?;
@@ -897,9 +1099,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let tick = resumed_poison_tick(
         &mut client, saved_position, admission_sequence, restored_health, first_due, amount,
     ).await?;
-    if c08_item_observation(&mut client)? != items_after_food || c08_durable_items(&dedicated).await? != durable_after_food {
+    if c08_item_observation(&mut client)? != original_items || c08_durable_items(&dedicated).await? != durable_items {
         return Err("C08 fresh admission changed durable inventory".into());
     }
+    check_bread_funds(&mut client, &dedicated, 0).await?;
     wait_for_c08_logout(&mut client, None).await?;
     harness_support::asserted_logout(&mut client).await?;
     row.pass((second, tick, saved_position, saved_remaining, restored));
