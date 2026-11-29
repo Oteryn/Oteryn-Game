@@ -345,6 +345,34 @@
       "note": "NBTRADE-1: a player trade offer, accept or look refused with Rejected; intent is offer, accept or look, cause names the refusal (refusal_*, durability_*, retry_budget_exhausted, native_gameplay_missing, book_poisoned, other). No player identifiers, payloads or raw errors."
     },
     {
+      "event": "qualification_step_moved",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session",
+        "command_id",
+        "committed_ns",
+        "duration_ns",
+        "deadline_ns"
+      ],
+      "codes": [],
+      "note": "Disposable G32 qualification only. The session ID and command ID correlate a committed step with its monotonic commit time, step duration and next pacing deadline."
+    },
+    {
+      "event": "qualification_step_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session",
+        "command_id",
+        "received_ns",
+        "before_ns",
+        "after_ns"
+      ],
+      "codes": [],
+      "note": "Disposable G32 qualification only. The session ID and command ID correlate a TooEarly refusal with its monotonic receipt time and the pacing deadline before and after the refusal."
+    },
+    {
       "event": "release_deferred",
       "level": "warn",
       "span": false,
