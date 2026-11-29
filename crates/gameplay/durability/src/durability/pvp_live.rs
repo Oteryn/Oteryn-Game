@@ -52,6 +52,7 @@ pub struct LivePvpFacts {
     pub marked: bool,
     pub post_login_immune: bool,
     same_party: bool,
+    group_aggressor_placements: Vec<Vec<u8>>,
     attacker: [u8; 16],
     target: [u8; 16],
     world_id: [u8; 16],
@@ -59,8 +60,18 @@ pub struct LivePvpFacts {
     target_placement: [u8; 16],
 }
 
-/// Runtime facts for the two placed participants and the current Channel census.
-#[derive(PartialEq, Eq)]
+impl LivePvpFacts {
+    pub fn refresh_group_aggressor(&mut self, runtime: &ChannelRuntimeV1) {
+        self.relation.target_aggressor_of_actor_group = !self.group_aggressor_placements.is_empty()
+            && runtime.visible_entities().players.iter().any(|player| {
+                self.group_aggressor_placements.iter().any(|placement| {
+                    placement.as_slice() == player.actor.placement_identity()
+                })
+            });
+    }
+}
+
+/// Runtime facts for the two placed participants and placements used by group retaliation.
 pub struct PreparedPvpActors {
     binding: crate::foundation::ScopeRuntimeAssignmentBinding,
     source: (ExactActorRef, GameSessionId, crate::foundation::CharacterLease),
@@ -69,6 +80,10 @@ pub struct PreparedPvpActors {
 }
 
 impl PreparedPvpActors {
+    pub fn same_participants(&self, other: &Self) -> bool {
+        self.binding == other.binding && self.source == other.source && self.target == other.target
+    }
+
     pub fn new(
         runtime: &ChannelRuntimeV1,
         actor: ExactActorRef,
@@ -166,22 +181,22 @@ pub async fn read_prepared_live_pvp_in_transaction(
         .bind(attacker.as_slice()).bind(target_id.as_slice()).bind(authority.scope_generation().to_string()).bind(target.placement_identity().as_slice()).bind(actor.placement_identity().as_slice()).fetch_one(&mut **tx).await?;
     // A protected ally must still occupy its current placement in this Channel. Membership
     // comes from the same durable party/guild rows as rule 5, never a client-supplied id.
-    let group_aggressor: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM game_character_pvp_aggression ag \
+    let group_aggressor_placements: Vec<Vec<u8>> = sqlx::query_scalar(
+        "SELECT DISTINCT ag.target_placement FROM game_character_pvp_aggression ag \
          WHERE ag.attacker=encode($2,'hex')::uuid AND ag.until_at>clock_timestamp() \
          AND ag.scope_generation=$3::text::numeric AND ag.attacker_placement=$4 \
          AND ag.target_placement=ANY($5::bytea[]) AND (\
          EXISTS(SELECT 1 FROM game_party_members a JOIN game_party_members b USING(party_id) \
          WHERE a.character_id=encode($1,'hex')::uuid AND b.character_id=ag.target) OR \
          EXISTS(SELECT 1 FROM game_guild_members a JOIN game_guild_members b USING(guild_id) \
-         WHERE a.character_id=encode($1,'hex')::uuid AND b.character_id=ag.target)))",
+         WHERE a.character_id=encode($1,'hex')::uuid AND b.character_id=ag.target))",
     )
     .bind(attacker.as_slice())
     .bind(target_id.as_slice())
     .bind(authority.scope_generation().to_string())
     .bind(target.placement_identity().as_slice())
     .bind(&prepared.placements)
-    .fetch_one(&mut **tx)
+    .fetch_all(&mut **tx)
     .await?;
     let row=sqlx::query("SELECT COALESCE((SELECT skull=2 AND skull_until>clock_timestamp() FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid),false) AS actor_black, COALESCE((SELECT skull=2 AND skull_until>clock_timestamp() FROM game_character_pvp_state WHERE character_id=encode($2,'hex')::uuid),false) AS target_black, COALESCE((SELECT (skull>0 AND skull_until>clock_timestamp()) OR white_skull_until>clock_timestamp() FROM game_character_pvp_state WHERE character_id=encode($2,'hex')::uuid),false) OR EXISTS(SELECT 1 FROM game_character_revenge_marks WHERE victim_character_id=encode($1,'hex')::uuid AND killer_character_id=encode($2,'hex')::uuid AND avenged_at IS NULL AND expires_at>clock_timestamp()) AS marked, (SELECT authorization_decided_at>floor(extract(epoch FROM clock_timestamp()))::bigint-10 FROM game_durability_fresh_admission_receipts r JOIN game_durability_reconnect_sessions s ON COALESCE(s.fresh_replay_key,s.initial_fresh_replay_key)=r.replay_key WHERE s.game_session_id=encode($3,'hex')::uuid) AS immune")
         .bind(attacker.as_slice()).bind(target_id.as_slice()).bind(authority.game_session_id().as_bytes().as_slice()).fetch_one(&mut **tx).await?;
@@ -193,13 +208,14 @@ pub async fn read_prepared_live_pvp_in_transaction(
             same_party_or_guild: Some(group),
             friendly_fire: false,
             target_aggressor_of_actor: retaliation,
-            target_aggressor_of_actor_group: group_aggressor,
+            target_aggressor_of_actor_group: !group_aggressor_placements.is_empty(),
         },
         actor_black: row.try_get("actor_black")?,
         target_black: row.try_get("target_black")?,
         marked: retaliation || row.try_get::<bool, _>("marked")?,
         post_login_immune: row.try_get::<Option<bool>, _>("immune")?.unwrap_or(true),
         same_party,
+        group_aggressor_placements,
         attacker,
         target: target_id,
         world_id,

@@ -256,12 +256,21 @@ enum StepClock {
     Due(Instant),
 }
 
+pub(super) type CombatPosition = (MovementLocalPosition, u64);
+
+// Direction changes preserve the tile and translation revision.
+pub(super) fn combat_position(at: crate::foundation::MovementPositionSnapshot) -> CombatPosition {
+    (at.position(), at.last_translation_revision())
+}
+
 /// The Channel owner's attack entries. Locked after `runtime` and `spell_states`, never before.
 #[derive(Debug, Default)]
 pub struct ChannelAttackStates {
     entries: Vec<ActorAttack>,
     /// Drawn player impacts waiting for the spell lane to publish the exact swing.
     pending_pvp: std::collections::VecDeque<drain::PvpSwing>,
+    /// The holder seals the final fight-mode and target checks until the SQL outcome is known.
+    pvp_commit: Option<(ExactActorRef, GameSessionId, Weak<()>)>,
     /// At most one source-qualified Bless selection per pending player death.
     death_charms: Vec<charm_combat::DeathCharmSnapshot>,
     /// The block budget of each live creature a player has hit (ATTACK-0 §5), created at its
@@ -280,6 +289,34 @@ pub struct ChannelAttackStates {
 }
 
 impl ChannelAttackStates {
+    pub(super) fn seal_pvp_commit(
+        &mut self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Arc<()> {
+        let seal = Arc::new(());
+        self.pvp_commit = Some((actor, session, Arc::downgrade(&seal)));
+        seal
+    }
+
+    fn pvp_commit_in_flight(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
+        self.pvp_commit
+            .as_ref()
+            .is_some_and(|(a, s, seal)| *a == actor && *s == session && seal.upgrade().is_some())
+    }
+
+    pub(super) fn holds_swing(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        target: ExactActorRef,
+        lineage: CommandRef,
+    ) -> bool {
+        self.index(actor, session).is_some_and(|index| {
+            self.entries[index].state.held_target_lineage() == Some((target, lineage))
+        })
+    }
+
     #[cfg(test)]
     pub(super) fn test_creature_blocks(&self, actor: ExactActorRef) -> Option<u8> {
         self.blocks
@@ -631,6 +668,9 @@ impl ChannelAttackStates {
         target: Option<EntityRef>,
         command_id: u64,
     ) -> AttackIntentDisposition {
+        if self.pvp_commit_in_flight(actor, session) {
+            return AttackIntentDisposition::Rejected;
+        }
         let Some(entry) = self.entry(runtime, actor, session) else {
             return AttackIntentDisposition::Rejected;
         };
@@ -711,6 +751,11 @@ impl ChannelAttackStates {
         session: GameSessionId,
         modes: FightModes,
     ) -> bool {
+        if self.pvp_commit_in_flight(actor, session)
+            && self.expert_modes(actor, session).modes.secure != modes.secure
+        {
+            return false;
+        }
         match self.entry(runtime, actor, session) {
             Some(entry) => {
                 // The legacy stance is echoed for wire compatibility. Chase and secure
@@ -1609,6 +1654,9 @@ pub(super) mod io_test {
         Projectile,
         Payment,
         Pvp,
+        PvpFinal,
+        PvpContended,
+        SplashLegality,
     }
 
     type Pause = (Phase, Arc<Notify>, Arc<Notify>);
@@ -1622,6 +1670,29 @@ pub(super) mod io_test {
         let resume = Arc::new(Notify::new());
         PAUSE.set(Some((phase, entered.clone(), resume.clone())));
         (entered, resume)
+    }
+
+    pub(crate) fn take(phase: Phase) -> bool {
+        let pause = PAUSE.take();
+        if pause
+            .as_ref()
+            .is_some_and(|(expected, _, _)| *expected == phase)
+        {
+            true
+        } else {
+            PAUSE.set(pause);
+            false
+        }
+    }
+
+    pub(crate) fn signal(phase: Phase) {
+        if let Some((expected, entered, resume)) = PAUSE.take() {
+            if expected == phase {
+                entered.notify_one();
+            } else {
+                PAUSE.set(Some((expected, entered, resume)));
+            }
+        }
     }
 
     pub(crate) async fn pause(phase: Phase) {

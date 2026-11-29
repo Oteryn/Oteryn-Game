@@ -114,7 +114,7 @@ fn area_candidates(
     center: MovementLocalPosition,
     radius: u32,
     now: SemanticTimeMicros,
-) -> Vec<(ExactActorRef, MovementLocalPosition)> {
+) -> Vec<(ExactActorRef, MovementLocalPosition, u64)> {
     let visible = runtime.visible_entities();
     visible
         .creatures
@@ -122,7 +122,7 @@ fn area_candidates(
         .chain(visible.players.iter())
         .filter_map(|row| {
             let actor = row.actor;
-            let at = runtime.read_actor_position(actor).ok()?.position();
+            let (at, revision) = combat_position(runtime.read_actor_position(actor).ok()?);
             if actor == entry.actor
                 || at.floor != center.floor
                 || center.x.abs_diff(at.x).max(center.y.abs_diff(at.y)) > radius
@@ -137,7 +137,7 @@ fn area_candidates(
                 && !facts.target_in_protection_zone
                 && !facts.attacker_reentry_protected
                 && !facts.target_reentry_protected)
-                .then_some((actor, at))
+                .then_some((actor, at, revision))
         })
         .collect()
 }
@@ -171,7 +171,7 @@ pub(super) fn possible_area_targets(
         now,
     )
     .into_iter()
-    .map(|(actor, _)| actor)
+    .map(|(actor, _, _)| actor)
     .collect()
 }
 
@@ -704,28 +704,54 @@ use crate::gameplay_transport::actor_spell::{ChannelSpellStates, native_combat_c
 use crate::spell::cast::PlayerSpellState;
 use oteryn_gameplay_durability::durability::native_world_read::{self, PreparedCombatTileRead};
 
+use crate::gameplay_transport::pvp_live::{PreparedSwingTarget, SwingPvpLegality};
+
 pub(super) struct ShotGeometry {
     from: MovementLocalPosition,
     to: MovementLocalPosition,
-    candidates: Vec<(ExactActorRef, MovementLocalPosition)>,
-    radius: Option<u32>,
+    candidates: Vec<(ExactActorRef, MovementLocalPosition, u64)>,
+    blast: Option<(ScriptedArrow, MovementLocalPosition)>,
+    players: Vec<(PreparedSwingTarget, Option<SwingPvpLegality>)>,
     tiles: Vec<PreparedCombatTileRead>,
 }
 
 impl ShotGeometry {
+    pub(super) fn player_black(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+        target: ExactActorRef,
+    ) -> Option<bool> {
+        self.players
+            .iter_mut()
+            .find(|(prepared, _)| prepared.target() == target)?
+            .1
+            .as_mut()?
+            .black(runtime, modes)
+    }
+
     pub(super) fn current_for(
         &self,
         runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
         objects: &crate::world_runtime::LocalObjectRuntime,
         room: &QualifiedNativeEntryRoom,
         entry: &ActorAttack,
         now: SemanticTimeMicros,
     ) -> bool {
-        self.tiles
+        self.players
             .iter()
-            .all(|tile| tile.current_for(room, runtime, objects))
-            && self.radius.is_none_or(|radius| {
-                self.candidates == area_candidates(entry, runtime, room, self.to, radius, now)
+            .all(|(read, _)| read.current_for(runtime, states, room, objects))
+            && self
+                .tiles
+                .iter()
+                .all(|tile| tile.current_for(room, runtime, objects))
+            && self.blast.is_none_or(|(arrow, center)| {
+                let mut candidates =
+                    area_candidates(entry, runtime, room, center, arrow.radius(), now);
+                candidates.retain(|&(_, at, _)| arrow.affects(center, at));
+                candidates.sort_unstable_by_key(|(actor, _, _)| actor.placement_identity());
+                candidates == self.candidates
             })
     }
 }
@@ -735,8 +761,8 @@ pub(in crate::gameplay_transport) struct PendingShot {
     actor: ExactActorRef,
     session: GameSessionId,
     fence: CurrentCharacterItemFence,
-    before: PlayerSpellState,
-    paid: PlayerSpellState,
+    mana: u32,
+    at: SemanticTimeMicros,
     request: SpellItemTransactionRequest,
     impact: ShotImpact,
 }
@@ -765,29 +791,66 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         content: &NativeGameplayState,
         reservation: &super::drain::SwingReservation,
         selected: &SelectedSwing,
-        primary_pvp: Option<&crate::gameplay_transport::pvp_live::PreparedSwingTarget>,
+        primary_pvp: Option<&PreparedSwingTarget>,
     ) -> Option<(ShotImpact, ShotGeometry)> {
-        let (attempt, geometry) = self
+        let (attempt, mut geometry) = self
             .prepare_ranged_shot(permit, room, content, reservation, selected)
             .await?;
+        if let ShotImpact::Area(targets) = &attempt.impact {
+            let reads: Vec<_> = {
+                let runtime = self.runtime.lock().await;
+                let states = self.states.spell_states.lock().await;
+                let objects = self.door.lock().await;
+                targets
+                    .iter()
+                    .filter_map(|&target| {
+                        (target != selected.target && !runtime.contains_live_creature(target))
+                            .then(|| {
+                                PreparedSwingTarget::new(
+                                    &runtime,
+                                    &states,
+                                    room,
+                                    &objects,
+                                    attempt.actor,
+                                    attempt.session,
+                                    target,
+                                )
+                            })
+                            .flatten()
+                    })
+                    .collect()
+            };
+            // A failed legality read cannot shrink the leech denominator of a paid blast.
+            for read in reads {
+                let legality = self
+                    .swing_pvp_legality(permit, room, selected.swing.lineage, &read)
+                    .await
+                    .ok()?;
+                geometry.players.push((read, legality));
+            }
+        }
         {
             let runtime = self.runtime.lock().await;
             let mut states = self.states.spell_states.lock().await;
             let objects = self.door.lock().await;
             let attack = self.states.attack.lock().await;
             let entry = reservation.current(&runtime, &states, &attack)?;
-            if !geometry.current_for(&runtime, &objects, room, entry, selected.swing.at)
+            if !geometry.current_for(&runtime, &states, &objects, room, entry, selected.swing.at)
                 || primary_pvp
                     .is_some_and(|target| !target.current_for(&runtime, &states, room, &objects))
-                || !same_shot_state(&runtime, &states, &attempt)
             {
                 return None;
             }
+            let paid = shot_successor(&runtime, &states, &attempt)?;
             if attempt.request.operations.is_empty() {
                 return states
-                    .commit(&runtime, attempt.actor, attempt.session, attempt.paid)
+                    .commit(&runtime, attempt.actor, attempt.session, paid)
                     .then_some((attempt.impact, geometry));
             }
+        }
+        // Magic shots pay their mana in the runtime-only path above.
+        if attempt.mana != 0 {
+            return None;
         }
         let mut window = permit.open_commit_window(attempt, park);
         let fence = window.attempt().fence;
@@ -830,7 +893,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     reservation
                         .current(&runtime, &states, &attack)
                         .is_some_and(|entry| {
-                            geometry.current_for(&runtime, &objects, room, entry, selected.swing.at)
+                            geometry.current_for(
+                                &runtime,
+                                &states,
+                                &objects,
+                                room,
+                                entry,
+                                selected.swing.at,
+                            )
                         });
                 let impact = finish_paid_shot(&runtime, &mut states, &mut attack, attempt);
                 Some((if current { impact } else { ShotImpact::Stale }, geometry))
@@ -949,7 +1019,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             candidates: radius.map_or_else(Vec::new, |radius| {
                 area_candidates(entry, &runtime, room, to, radius, now)
             }),
-            radius,
+            blast: None,
+            players: Vec::new(),
             tiles: Vec::new(),
         };
         drop(attack);
@@ -1018,9 +1089,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             return Err(DurabilityError::Unavailable);
                         }
                     }
-                    let impact =
-                        if let Some((arrow, hit)) = area {
-                            if arrow == ScriptedArrow::Burst
+                    let impact = if let Some((arrow, hit)) = area {
+                        if arrow == ScriptedArrow::Burst
                             && crate::durability::pvp_live::read_expert_pvp_context_in_transaction(
                                 &mut tx, owner.root, &authority,
                             )
@@ -1043,15 +1113,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                             continue;
                                         };
                                         let candidate = MovementLocalPosition { x, y, ..to };
-                                        let tile = owner.read_swing_projectile_tile(
-                                            &mut tx,
-                                            &authority,
-                                            room,
-                                            &mut geometry.tiles,
-                                            pos(candidate),
-                                        )
-                                        .await
-                                        .map_err(|_| DurabilityError::Unavailable)?;
+                                        let tile = owner
+                                            .read_swing_projectile_tile(
+                                                &mut tx,
+                                                &authority,
+                                                room,
+                                                &mut geometry.tiles,
+                                                pos(candidate),
+                                            )
+                                            .await
+                                            .map_err(|_| DurabilityError::Unavailable)?;
                                         if missile_can_land(tile) {
                                             landings.push(candidate);
                                         }
@@ -1082,21 +1153,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 y: center.y + if dy.abs() >= dx.abs() { dy.signum() } else { 0 },
                                 ..center
                             };
+                            geometry.blast = Some((arrow, center));
+                            geometry
+                                .candidates
+                                .retain(|&(_, at, _)| arrow.affects(center, at));
                             let mut targets = Vec::new();
-                            'targets: for &(actor, at) in &geometry.candidates
-                            {
-                                if !arrow.affects(center, at) {
-                                    continue;
-                                }
-                                let Some((tile, _)) = owner.read_swing_projectile_tile(
-                                    &mut tx,
-                                    &authority,
-                                    room,
-                                    &mut geometry.tiles,
-                                    pos(at),
-                                )
-                                .await
-                                .map_err(|_| DurabilityError::Unavailable)?
+                            'targets: for &(actor, at, _) in &geometry.candidates {
+                                let Some((tile, _)) = owner
+                                    .read_swing_projectile_tile(
+                                        &mut tx,
+                                        &authority,
+                                        room,
+                                        &mut geometry.tiles,
+                                        pos(at),
+                                    )
+                                    .await
+                                    .map_err(|_| DurabilityError::Unavailable)?
                                 else {
                                     continue;
                                 };
@@ -1112,23 +1184,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                         .map_err(|_| DurabilityError::Unavailable)?
                                 {
                                     if !exempt
-                                        && owner.read_swing_projectile_tile(
-                                            &mut tx, &authority, room, &mut geometry.tiles, step,
-                                        )
-                                        .await
-                                        .map_err(|_| DurabilityError::Unavailable)?
-                                        .is_none_or(|(tile, _)| tile.projectile)
+                                        && owner
+                                            .read_swing_projectile_tile(
+                                                &mut tx,
+                                                &authority,
+                                                room,
+                                                &mut geometry.tiles,
+                                                step,
+                                            )
+                                            .await
+                                            .map_err(|_| DurabilityError::Unavailable)?
+                                            .is_none_or(|(tile, _)| tile.projectile)
                                     {
                                         continue 'targets;
                                     }
                                 }
                                 targets.push(actor);
                             }
+                            // Slot removal can reorder visible actors without changing the blast.
+                            geometry
+                                .candidates
+                                .sort_unstable_by_key(|(actor, _, _)| actor.placement_identity());
                             ShotImpact::Area(targets)
                         }
-                        } else {
-                            ShotImpact::Ordinary
-                        };
+                    } else {
+                        ShotImpact::Ordinary
+                    };
                     let mut operations = Vec::new();
                     if let Some(projectile) = projectile {
                         let policy = content
@@ -1191,8 +1272,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     companion: None,
                     direct_companion: None,
                 },
-                before,
-                paid,
+                mana: ranged.mana(),
+                at: now,
                 impact,
             },
             geometry,
@@ -1393,12 +1474,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-fn same_shot_state(
+fn shot_successor(
     runtime: &ChannelRuntimeV1,
     states: &ChannelSpellStates,
     attempt: &PendingShot,
-) -> bool {
-    states.get(runtime, attempt.actor, attempt.session) == Some(&attempt.before)
+) -> Option<PlayerSpellState> {
+    states
+        .get(runtime, attempt.actor, attempt.session)?
+        .after_weapon_shot(attempt.mana, attempt.at.get())
 }
 
 fn finish_paid_shot(
@@ -1410,8 +1493,20 @@ fn finish_paid_shot(
     // Only distance weapons and throwables enter the Item commit path. Their
     // ammunition payment is durable and has no mana or soul cost. If the player
     // state changed during SQL, account for the supply without replacing it.
-    let installed = same_shot_state(runtime, states, &attempt)
-        && states.commit(runtime, attempt.actor, attempt.session, attempt.paid);
+    let installed = runtime
+        .bound_attacker_lease(attempt.actor, attempt.session)
+        .is_ok_and(|lease| {
+            lease.generation() == attempt.fence.character_lease_generation
+                && lease.character_id().as_bytes() == attempt.fence.character_id.as_bytes()
+        })
+        && states
+            .get(runtime, attempt.actor, attempt.session)
+            .cloned()
+            .is_some_and(|mut current| {
+                current.vitals().health > 0
+                    && current.advance_batch_revision().is_ok()
+                    && states.commit(runtime, attempt.actor, attempt.session, current)
+            });
     states
         .analyser
         .supplies(attempt.actor, attempt.session, &attempt.request.operations);

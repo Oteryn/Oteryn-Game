@@ -85,3 +85,33 @@ fn pvp_paid_splash_releases_runtime_during_projectile_and_harm_reads() -> TestRe
 fn pvp_paid_splash_releases_runtime_during_payment_and_harm_reads() -> TestResult {
     super::item_look_fixtures::large_stack(|| scenario(20))
 }
+
+#[test]
+fn pvp_paid_splash_target_turn_during_payment() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(21))
+}
+
+#[test]
+fn pvp_paid_splash_secure_mode_during_harm() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(22))
+}
+
+#[test]
+fn pvp_paid_splash_retries_contended_harm() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(23))
+}
+
+#[test]
+fn pvp_paid_splash_retries_busy_legality() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(24))
+}
+
+#[test]
+fn pvp_paid_splash_ignores_outer_ring_departure() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(25))
+}
+
+#[test]
+fn pvp_paid_splash_cleared_target_during_harm() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(26))
+}

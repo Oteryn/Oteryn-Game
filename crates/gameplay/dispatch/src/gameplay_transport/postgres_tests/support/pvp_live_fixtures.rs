@@ -190,7 +190,7 @@ async fn paid_splash(
     h: &Harness,
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     (actor, session): (crate::foundation::ExactActorRef, GameSessionId),
-    (victim, _victim_session): (crate::foundation::ExactActorRef, GameSessionId),
+    (victim, victim_session): (crate::foundation::ExactActorRef, GameSessionId),
     (second_shooter, second_session): (crate::foundation::ExactActorRef, GameSessionId),
     content: &crate::content::native_gameplay::NativeGameplayState,
     mode: i16,
@@ -280,7 +280,7 @@ async fn paid_splash(
             actor,
             session,
             command,
-            if bounty { victim_ref } else { rat },
+            if bounty || matches!(mode, 21 | 22 | 26) { victim_ref } else { rat },
         ),
         (second_shooter, second_session, 2, rat),
     ] {
@@ -291,6 +291,103 @@ async fn paid_splash(
             attack::AttackIntentDisposition::Ok
         );
         owner.refresh_attack_weapon(source, source_session).await;
+    }
+    if mode >= 21 {
+        use crate::gameplay_transport::attack::io_test::{self, Phase};
+        use oteryn_protocol_oteryn::world_spatial::StepDirection;
+
+        owner.select_attack_target(second_shooter, second_session, 3, None).await;
+        if mode == 25 {
+            let mut runtime = owner.runtime.lock().await;
+            let mut movement = runtime.borrow_movement_position();
+            let mut at = movement.read(second_shooter).map_err(debug)?;
+            for y in at.position().y + 1..=14 {
+                at = movement.commit_cardinal(at, MovementLocalPosition { y, ..at.position() }).map_err(debug)?;
+            }
+            assert_eq!(at.position().y, 14);
+        }
+        let before = health(owner, victim).await?;
+        let now = owner.owner_now();
+        let phase = match mode {
+            21 | 25 => Phase::Payment,
+            22 | 26 => Phase::Pvp,
+            23 => Phase::PvpFinal,
+            _ => Phase::SplashLegality,
+        };
+        let (entered, resume) = io_test::arm(phase);
+        let ammo = || async {
+            sqlx::query_scalar::<_, i64>("SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid")
+                .bind(id(71).as_slice()).fetch_one(&h.pool).await
+        };
+        if mode == 24 {
+            owner.drain_auto_attacks_at(now).await;
+            assert_eq!(health(owner, victim).await?, before);
+            assert_eq!(ammo().await?, 10, "unqualified blast must not spend ammo");
+            assert_eq!(owner.runtime.lock().await.companion_snapshot(rat_actor).map_err(debug)?.health, RAT_HEALTH);
+            owner.drain_auto_attacks_at(now).await;
+        } else {
+            let change = async {
+                tokio::time::timeout(Duration::from_secs(5), entered.notified()).await?;
+                match mode {
+                    21 => {
+                        let before = owner.runtime.lock().await.read_actor_position(victim).map_err(debug)?;
+                        assert!(owner.turn_actor(victim, victim_session, StepDirection::East).await);
+                        let after = owner.runtime.lock().await.read_actor_position(victim).map_err(debug)?;
+                        assert_ne!(after.revision(), before.revision());
+                        assert_eq!(after.last_translation_revision(), before.last_translation_revision());
+                    }
+                    22 => assert_eq!(owner.set_fight_modes(actor, session, attack::FightModes {
+                        secure: true, ..attack::FightModes::DEFAULT
+                    }).await, attack::AttackIntentDisposition::Ok),
+                    23 => {
+                        let states = owner.states.spell_states.lock().await;
+                        let turn = owner.turn_actor(second_shooter, second_session, StepDirection::West);
+                        tokio::pin!(turn);
+                        assert!(std::future::poll_fn(|cx| std::task::Poll::Ready(turn.as_mut().poll(cx).is_pending())).await);
+                        assert!(owner.runtime.try_lock().is_err());
+                        let (contended, _) = io_test::arm(Phase::PvpContended);
+                        resume.notify_one();
+                        tokio::time::timeout(Duration::from_secs(5), contended.notified()).await?;
+                        drop(states);
+                        assert!(turn.await);
+                    }
+                    25 => {
+                        owner.retire(second_session, second_shooter).await;
+                        assert!(owner.runtime.lock().await.read_actor_position(second_shooter).is_err());
+                    }
+                    26 => assert_eq!(owner.select_attack_target(actor, session, 3, None).await,
+                        attack::AttackIntentDisposition::Ok),
+                    _ => unreachable!(),
+                }
+                Ok::<(), Box<dyn std::error::Error>>(())
+            };
+            let (_, changed) = tokio::join!(owner.drain_auto_attacks_at(now), async {
+                let changed = change.await;
+                resume.notify_one();
+                changed
+            });
+            changed?;
+            owner.drain_auto_attacks_at(now).await;
+        }
+        let after = health(owner, victim).await?;
+        if matches!(mode, 22 | 26) {
+            assert_eq!(after, before, "in-flight harm lost its authorization");
+        } else {
+            assert!(after < before, "the paid blast must reach the legal player");
+        }
+        assert_eq!(ammo().await?, 9, "one paid shot");
+        if mode == 24 {
+            let damage = u32::try_from(RAT_HEALTH - owner.runtime.lock().await.companion_snapshot(rat_actor).map_err(debug)?.health)?;
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            let vitals = states.get(&runtime, actor, session).ok_or("shooter")?.vitals();
+            assert_eq!(vitals.health, START + leech_amount_for_targets(damage, life, 2)
+                + leech_amount_for_targets(before - after, life, 2));
+        }
+        if mode == 21 {
+            assert_eq!(owner.observe_actor_combat_state(actor, session).await.ok_or("combat state")?.target, Some(victim_ref));
+        }
+        return Ok(());
     }
     let count = |seed| async move {
         sqlx::query_scalar::<_, i64>("SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid")
@@ -562,7 +659,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
         prepare_current_session(&h).await?;
         h.seed_pvp_target().await?;
         observer::admit(&h).await?;
-        if matches!(mode, 16..=20) {
+        if matches!(mode, 16..=26) {
             admit_splash_shooter(&h).await?;
         }
         let seal = h.recovery.seal_current().map_err(debug)?;
@@ -618,7 +715,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             room.map_revision_digest(),
             (2, if mode == 4 { 0 } else { 11 }, floor),
         );
-        let mut deps = if matches!(mode, 16..=20) {
+        let mut deps = if matches!(mode, 16..=26) {
             // Two shooters, an unarmoured victim, a rat and spawn admission headroom.
             Dependencies::with_content_and_capacity(
                 cp.clone(),
@@ -805,10 +902,10 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 generation: p.generation,
             }
         };
-        if matches!(mode, 15..=20) {
+        if matches!(mode, 15..=26) {
             wait_for_login_protection_to_expire(&h.pool, session).await?;
         }
-        if matches!(mode, 16..=20) {
+        if matches!(mode, 16..=26) {
             let second_shooter =
                 observer::initialize_peer(&deps, &owner, SPLASH_SECOND_SHOOTER, SPLASH_SECOND_SESSION)
                     .await?;

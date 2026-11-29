@@ -47,6 +47,7 @@ fn facts() -> LivePvpFacts {
         marked: false,
         post_login_immune: false,
         same_party: false,
+        group_aggressor_placements: Vec::new(),
         attacker: id(CHARACTER),
         target: id(61),
         world_id: id(WORLD),

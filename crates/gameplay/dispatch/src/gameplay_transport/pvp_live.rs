@@ -4,13 +4,13 @@ use super::{
     actor_spell::{
         ChannelSpellStates, PlayerBatchPreflight, check_owner_batch, install_owner_batch,
     },
+    attack::{CombatPosition, combat_position},
 };
 use crate::content::QualifiedNativeEntryRoom;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::durability::{DurabilityError, pvp_live as storage, spell_item_transaction as item_tx};
 use crate::foundation::{
-    ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId, MovementPositionSnapshot,
-    StagedSpellBatch,
+    ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId, StagedSpellBatch,
 };
 use crate::spell::combat_batch::OwnerCombatBatch;
 use crate::world_runtime::LocalObjectRuntime;
@@ -230,12 +230,11 @@ fn check_player_legality(
         .map_err(|_| SpellCastDisposition::TargetIllegal)
 }
 
-#[derive(PartialEq, Eq)]
 pub(super) struct PreparedSwingTarget {
     actors: storage::PreparedPvpActors,
     source: (ExactActorRef, GameSessionId, u32, PreparedCombatTileRead),
     target: (ExactActorRef, GameSessionId, u32, PreparedCombatTileRead),
-    positions: (MovementPositionSnapshot, MovementPositionSnapshot),
+    positions: (CombatPosition, CombatPosition),
 }
 
 impl PreparedSwingTarget {
@@ -287,7 +286,7 @@ impl PreparedSwingTarget {
             )?,
             source: (actor, session, source_level, source_tile),
             target: (target, *target_session, target_level, target_tile),
-            positions: (from, to),
+            positions: (combat_position(from), combat_position(to)),
         })
     }
 
@@ -307,59 +306,109 @@ impl PreparedSwingTarget {
             self.source.1,
             self.target.0,
         )
-        .is_some_and(|fresh| fresh == *self)
+        .is_some_and(|fresh| {
+            fresh.actors.same_participants(&self.actors)
+                && fresh.source == self.source
+                && fresh.target == self.target
+                && fresh.positions == self.positions
+        })
     }
 
-    async fn legal_in_transaction(
+    pub(super) fn target(&self) -> ExactActorRef {
+        self.target.0
+    }
+
+    async fn read_legality(
         &self,
         tx: &mut Transaction<'_, Postgres>,
         root: &crate::durability::DurabilityRoot,
         authority: &item_tx::SpellItemAuthority,
         room: &QualifiedNativeEntryRoom,
-        modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
-    ) -> Result<storage::LivePvpFacts, SpellCastDisposition> {
-        let reject = |_| SpellCastDisposition::TargetIllegal;
-        let (source, _) = self
-            .source
-            .3
-            .read_in_transaction(tx, authority, room)
-            .await
-            .map_err(reject)?
-            .ok_or(SpellCastDisposition::TargetIllegal)?;
-        let (target, _) = self
-            .target
-            .3
-            .read_in_transaction(tx, authority, room)
-            .await
-            .map_err(reject)?
-            .ok_or(SpellCastDisposition::TargetIllegal)?;
+    ) -> Result<Option<SwingPvpLegality>, DurabilityError> {
+        use native_world_read::NativeWorldReadError;
+        let read_tile = |result| match result {
+            Ok(tile) => Ok(tile),
+            Err(NativeWorldReadError::Items(error)) => Err(swing_read_error(error)),
+            Err(_) => Ok(None),
+        };
+        let Some((source, _)) =
+            read_tile(self.source.3.read_in_transaction(tx, authority, room).await)?
+        else {
+            return Ok(None);
+        };
+        let Some((target, _)) =
+            read_tile(self.target.3.read_in_transaction(tx, authority, room).await)?
+        else {
+            return Ok(None);
+        };
         let facts =
-            storage::read_prepared_live_pvp_in_transaction(tx, root, authority, &self.actors)
+            match storage::read_prepared_live_pvp_in_transaction(tx, root, authority, &self.actors)
                 .await
-                .map_err(|_| SpellCastDisposition::TargetIllegal)?;
-        check_player_legality(
-            &facts,
-            modes,
-            (
+            {
+                Ok(facts) => facts,
+                Err(item_tx::SpellItemError::Rejected(_)) => return Ok(None),
+                Err(error) => return Err(swing_read_error(error)),
+            };
+        if !storage::unarmoured_pvp_target_in_transaction(tx, &facts)
+            .await
+            .map_err(swing_read_error)?
+        {
+            return Ok(None);
+        }
+        Ok(Some(SwingPvpLegality {
+            facts,
+            source: (
                 self.source.2,
                 source.flags().protection_zone,
                 source.no_pvp_zone(),
             ),
-            (
+            target: (
                 self.target.2,
                 target.flags().protection_zone,
                 target.no_pvp_zone(),
             ),
-            false,
-        )?;
-        if !storage::unarmoured_pvp_target_in_transaction(tx, &facts)
-            .await
-            .map_err(|_| SpellCastDisposition::TargetIllegal)?
-        {
-            return Err(SpellCastDisposition::TargetIllegal);
-        }
-        Ok(facts)
+        }))
     }
+}
+
+fn swing_read_error(error: item_tx::SpellItemError) -> DurabilityError {
+    match error {
+        item_tx::SpellItemError::Durability(error) => error,
+        item_tx::SpellItemError::Database(error) => error.into(),
+        _ => DurabilityError::Unavailable,
+    }
+}
+
+pub(super) struct SwingPvpLegality {
+    facts: storage::LivePvpFacts,
+    source: (u32, bool, Option<bool>),
+    target: (u32, bool, Option<bool>),
+}
+
+impl SwingPvpLegality {
+    pub(super) fn black(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+    ) -> Option<bool> {
+        self.facts.refresh_group_aggressor(runtime);
+        self.qualified_black(modes)
+    }
+
+    pub(super) fn qualified_black(
+        &self,
+        modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+    ) -> Option<bool> {
+        check_player_legality(&self.facts, modes, self.source, self.target, false)
+            .ok()
+            .map(|()| self.facts.target_black)
+    }
+}
+
+enum SwingWrite {
+    Committed,
+    Rejected,
+    Retry,
 }
 
 /// Exact staged swing retained across a cancelled or unknown SQL COMMIT.
@@ -371,6 +420,8 @@ pub struct PendingPvpHit {
     target_character: [u8; 16],
     ordinal: u16,
     binding: [u8; 32],
+    // A parked COMMIT keeps its authorization sealed until receipt reconciliation.
+    _authorization: Option<std::sync::Arc<()>>,
 }
 fn check_pending_swing(
     hit: &mut PendingPvpHit,
@@ -491,9 +542,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         permit: &SpellLanePermit,
         room: &QualifiedNativeEntryRoom,
         command: CommandRef,
-        modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
         prepared: &PreparedSwingTarget,
-    ) -> Result<Option<bool>, DurabilityError> {
+    ) -> Result<Option<SwingPvpLegality>, DurabilityError> {
+        #[cfg(test)]
+        if super::attack::io_test::take(super::attack::io_test::Phase::SplashLegality) {
+            return Err(DurabilityError::RootUnavailable);
+        }
         let Some(fence) = self
             .current_quest_fence_durable(command.game_session_id())
             .await?
@@ -520,12 +574,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 .map_err(|_| DurabilityError::Unavailable)?;
                 let result = prepared
-                    .legal_in_transaction(&mut tx, owner.root, &authority, room, modes)
-                    .await
-                    .ok()
-                    .map(|f| f.target_black);
+                    .read_legality(&mut tx, owner.root, &authority, room)
+                    .await;
                 tx.rollback().await?;
-                Ok(result)
+                result
             })
         })
         .await
@@ -539,7 +591,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         prepared: PreparedSwingTarget,
         batch: OwnerCombatBatch,
         ordinal: u16,
-        modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+        primary: ExactActorRef,
         expected_black: bool,
         damage: crate::spell::cast::PreparedWheelAttackHit,
         condition: Option<(
@@ -553,7 +605,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let target = effect.target;
         // A busy holder happens before there is a physical reservation or an unresolved write.
-        // Leave the target held so its next due swing can ask again.
+        // Leave the queued impact available to retry with its original ordinal.
         #[cfg(test)]
         if faults::take(faults::Point::SwingHolderBusy) {
             return Err(DurabilityError::RootUnavailable);
@@ -627,6 +679,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             target_character,
             ordinal,
             binding,
+            _authorization: None,
         };
         let digest = runtime.content_pin().server_artifact_digest();
         drop(states);
@@ -655,13 +708,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .map_err(|_| DurabilityError::Unavailable)?;
                     #[cfg(test)]
                     super::attack::io_test::pause(super::attack::io_test::Phase::Pvp).await;
-                    let facts = prepared
-                        .legal_in_transaction(&mut tx, owner.root, &authority, room, modes)
-                        .await
-                        .map_err(|_| DurabilityError::Unavailable)?;
-                    if facts.target_black != expected_black {
-                        return Err(DurabilityError::Unavailable);
-                    }
+                    let Some(mut legality) = prepared
+                        .read_legality(&mut tx, owner.root, &authority, room)
+                        .await?
+                    else {
+                        tx.rollback().await?;
+                        return Ok(SwingWrite::Rejected);
+                    };
                     let source = hit.batch.caster;
                     let source_session = hit.batch.command.game_session_id();
                     let target_session = prepared.target.1;
@@ -669,7 +722,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         (
                             source,
                             source_session,
-                            !facts.relation.target_aggressor_of_actor,
+                            !legality.facts.relation.target_aggressor_of_actor,
                         ),
                         (target, target_session, false),
                     ];
@@ -684,18 +737,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     storage::record_live_pvp_harm_in_transaction(
                         &mut tx,
                         &authority,
-                        &facts,
+                        &legality.facts,
                         ordinal,
                         hit.binding,
                         damage,
                     )
                     .await
                     .map_err(|_| DurabilityError::Unavailable)?;
-                    {
-                        let runtime = owner
-                            .runtime
-                            .try_lock()
-                            .map_err(|_| DurabilityError::RootUnavailable)?;
+                    #[cfg(test)]
+                    super::attack::io_test::pause(super::attack::io_test::Phase::PvpFinal).await;
+                    // Never wait on a Channel lock with a SQL transaction open.
+                    let mut validate = || {
+                        let runtime = owner.runtime.try_lock().map_err(|_| {
+                            #[cfg(test)]
+                            super::attack::io_test::signal(
+                                super::attack::io_test::Phase::PvpContended,
+                            );
+                            DurabilityError::RootUnavailable
+                        })?;
                         let states = owner
                             .states
                             .spell_states
@@ -705,28 +764,75 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             .door
                             .try_lock()
                             .map_err(|_| DurabilityError::RootUnavailable)?;
-                        if !prepared.current_for(&runtime, &states, room, &objects) {
-                            return Err(DurabilityError::RootUnavailable);
+                        let mut attack = owner
+                            .states
+                            .attack
+                            .try_lock()
+                            .map_err(|_| DurabilityError::RootUnavailable)?;
+                        if !prepared.current_for(&runtime, &states, room, &objects)
+                            || !attack.holds_swing(
+                                source,
+                                source_session,
+                                primary,
+                                window.attempt().batch.command,
+                            )
+                            || legality.black(&runtime, attack.expert_modes(source, source_session))
+                                != Some(expected_black)
+                        {
+                            return Ok(false);
                         }
                         let hit = window.attempt_mut();
                         check_pending_swing(hit, &runtime, &states)?;
                         hit.player.seal_pvp_swing_environment();
-                    }
+                        // Keep the authorization invariant through COMMIT without holding the Channel.
+                        hit._authorization = Some(attack.seal_pvp_commit(source, source_session));
+                        Ok(true)
+                    };
+                    match validate() {
+                        Ok(true) => {}
+                        Ok(false) => {
+                            tx.rollback().await?;
+                            return Ok(SwingWrite::Rejected);
+                        }
+                        Err(DurabilityError::RootUnavailable) => {
+                            tx.rollback().await?;
+                            return Ok(SwingWrite::Retry);
+                        }
+                        Err(error) => return Err(error),
+                    };
                     #[cfg(test)]
                     if faults::take(faults::Point::BeforeCommit) {
                         return Err(DurabilityError::Unavailable);
                     }
                     storage::commit_live_pvp_transaction(tx, deadline, window).await?;
-                    Ok(())
+                    Ok(SwingWrite::Committed)
                 })
             })
             .await;
-        if let Err(error) = result {
-            return if matches!(error, DurabilityError::RootUnavailable) {
-                Err(error)
-            } else {
-                Ok(false)
-            };
+        match result {
+            Ok(SwingWrite::Committed) => {}
+            Ok(outcome @ (SwingWrite::Rejected | SwingWrite::Retry)) => {
+                if self
+                    .runtime
+                    .lock()
+                    .await
+                    .release_definitely_uncommitted_spell_batch(&window.attempt().physical)
+                    .is_ok()
+                {
+                    window.release();
+                }
+                return if matches!(outcome, SwingWrite::Retry) {
+                    Err(DurabilityError::RootUnavailable)
+                } else {
+                    Ok(false)
+                };
+            }
+            Err(DurabilityError::RootUnavailable) => {
+                // The holder refused before COMMIT, but reconcile the parked reservation
+                // before a queued retry can claim it again.
+                return Err(DurabilityError::RootUnavailable);
+            }
+            Err(_) => return Ok(false),
         }
         #[cfg(test)]
         if faults::take(faults::Point::AfterCommit) {
