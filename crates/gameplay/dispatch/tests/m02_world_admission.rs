@@ -11,6 +11,11 @@ fn m02_window_use_acquires_a_character_fence_even_without_personal_state() -> Re
         .into_iter()
         .find(|c| c.key == "oteryn:quest-callback/m02/nomads-land/window")
         .ok_or("Nomads window")?;
+    assert!(window.has_personal_state());
+    assert!(!stateless_observation_required(&window));
+    assert!(character_fence_required(&window));
+
+    window.storage.clear();
     assert!(!window.has_personal_state());
     assert!(stateless_observation_required(&window));
     assert!(character_fence_required(&window));

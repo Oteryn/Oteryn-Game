@@ -8,7 +8,7 @@ use oteryn_gameplay_content::content::{
     ContentActivationController, NativeEntryActivationIssuance, NodeBootQuiescence,
     ProjectV2RangedElement, ProjectV2RangedWeapon, ReferenceAmmoType, ReferenceItemField,
     ReferenceModifierParameter, ReferenceRationalPercent, ReferenceResistanceKind as Resistance,
-    ReferenceSignedPoints, ReferenceSkillModifierKind, ReferenceWeaponType,
+    ReferenceSignedPoints, ReferenceSkillModifierKind, ReferenceWeaponElement, ReferenceWeaponType,
     activate_native_entry_room_with_gameplay, qualify_selected_native_gameplay_room,
 };
 use oteryn_gameplay_domain::domain::equipment_policy_abi::{
@@ -77,19 +77,75 @@ fn check_crystal_equipment() -> TestResult {
         .and_then(|active| active.native_gameplay())
         .ok_or("native generation")?;
     let mut checked = 0;
+    let mut elemental_checked = 0;
+    let mut timed_held = 0;
     for source in capture.records {
         let key = format!("oteryn:item.tibia.i{}", source.id);
         let policy = content.equipment_policy(&key, "definition-r1");
-        if source.held.is_some() {
-            assert!(
-                policy.is_none_or(|policy| policy.claims().iter().all(|(_, claim)| claim.is_err())),
-                "{key}"
-            );
-            continue;
+        match source.held.as_deref() {
+            Some("innate weapon elemental damage is absent from melee swing resolution") => {
+                let policy = policy.ok_or_else(|| format!("{key} missing equipment policy"))?;
+                assert!(
+                    policy
+                        .claims()
+                        .iter()
+                        .any(|(slot, claim)| { *slot == source.slot && claim.is_ok() }),
+                    "{key} cannot equip in slot {}",
+                    source.slot
+                );
+                let record = content
+                    .item_policy(&key, "definition-r1")
+                    .ok_or_else(|| format!("{key} missing item policy"))?
+                    .record();
+                assert!(record.admission.materializable, "{key}");
+                let ReferenceItemField::Known(weapon) = &record.semantics.weapon else {
+                    return Err(format!("{key} missing weapon policy").into());
+                };
+                let ReferenceItemField::Known(attacks) = &weapon.elemental else {
+                    return Err(format!("{key} missing intrinsic elemental attack").into());
+                };
+                let element = source
+                    .xml
+                    .keys()
+                    .find_map(|name| name.strip_prefix("element"))
+                    .ok_or_else(|| format!("{key} missing donor element"))?;
+                let expected: ReferenceWeaponElement =
+                    serde_json::from_value(element.to_ascii_uppercase().into())?;
+                assert_eq!(attacks.len(), 1, "{key}");
+                assert_eq!(attacks[0].element, expected, "{key}");
+                assert!(
+                    matches!(attacks[0].points, ReferenceItemField::Known(ReferenceSignedPoints(points)) if points > 0),
+                    "{key} missing positive elemental damage"
+                );
+                elemental_checked += 1;
+                continue;
+            }
+            Some(
+                "paired active wear requires protection and armor projection through the timed owner",
+            ) => {
+                assert!(
+                    policy.is_none_or(|policy| policy
+                        .claims()
+                        .iter()
+                        .all(|(_, claim)| claim.is_err())),
+                    "{key}"
+                );
+                timed_held += 1;
+                continue;
+            }
+            Some(reason) => return Err(format!("{key} unrecognized hold: {reason}").into()),
+            None => {}
         }
         checked += 1;
         let value = |name: &str| -> TestResult<i32> {
-            Ok(source.xml.get(name).map_or(Ok(0), |raw| raw.parse())?)
+            let global_override = match (source.id, name) {
+                (30393 | 31581, "skilldist") => Some(1),
+                (30399, "criticalhitchance") => Some(500),
+                (30399, "criticalhitdamage") => Some(2500),
+                _ => None,
+            };
+            Ok(global_override
+                .map_or_else(|| source.xml.get(name).map_or(Ok(0), |raw| raw.parse()), Ok)?)
         };
         let policy = policy.ok_or_else(|| format!("{key} missing through the equipment owner"))?;
         let weapon_type = source
@@ -456,5 +512,7 @@ fn check_crystal_equipment() -> TestResult {
         }
     }
     assert_eq!(checked, 155);
+    assert_eq!(elemental_checked, 20);
+    assert_eq!(timed_held, 4);
     Ok(())
 }

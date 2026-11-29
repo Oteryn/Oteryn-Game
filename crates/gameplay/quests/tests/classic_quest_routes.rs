@@ -152,14 +152,34 @@ fn paradox_claims_require_the_riddler_and_refuse_a_forfeited_reward() -> Result<
         let claim = catalogue
             .transition(&format!("oteryn:quest-callback/paradox-claim-{reward}"))
             .ok_or_else(|| format!("unbound Paradox chest {reward}"))?;
+        let mut ready = BTreeMap::from([(math.clone(), 2)]);
+        if reward == "talon" {
+            let talon_gates = [
+                ("oteryn:quest-progress/first_paradox_access".into(), 1),
+                ("oteryn:quest-progress/l6/paradox/climb-complete".into(), 1),
+                (format!("{prefix}favorite_colour"), 2),
+            ];
+            ready.extend(talon_gates.iter().cloned());
+            for (track, _) in talon_gates {
+                let mut missing_gate = ready.clone();
+                missing_gate.remove(&track);
+                assert_eq!(
+                    catalogue.evaluate(claim, &missing_gate, 0),
+                    Err(QuestRefusal::StageMismatch),
+                    "talon claim must require {track}"
+                );
+            }
+        }
+        let mut before_riddler = ready.clone();
+        before_riddler.insert(math, 1);
         assert_eq!(
-            catalogue.evaluate(claim, &BTreeMap::from([(math.clone(), 1)]), 0),
+            catalogue.evaluate(claim, &before_riddler, 0),
             Err(QuestRefusal::StageMismatch)
         );
         let forfeit = catalogue
             .transition(&format!("oteryn:quest-callback/paradox-forfeit-{reward}"))
             .ok_or("reward plate")?;
-        let mut state = BTreeMap::from([(math.clone(), 2)]);
+        let mut state = ready.clone();
         for change in catalogue
             .evaluate(forfeit, &state, 0)
             .map_err(|error| format!("{error:?}"))?
@@ -171,7 +191,7 @@ fn paradox_claims_require_the_riddler_and_refuse_a_forfeited_reward() -> Result<
             Err(QuestRefusal::StageMismatch)
         );
         let awarded = catalogue
-            .evaluate(claim, &BTreeMap::from([(math, 2)]), 0)
+            .evaluate(claim, &ready, 0)
             .map_err(|error| format!("{error:?}"))?;
         assert!(
             awarded
