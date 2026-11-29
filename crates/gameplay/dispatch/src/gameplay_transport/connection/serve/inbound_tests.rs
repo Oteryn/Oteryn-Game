@@ -178,6 +178,7 @@ impl FreshAdmissionAuthority for SlowOwner {
         &self,
         _actor: ExactActorRef,
         _session: GameSessionId,
+        _continuity: &SessionContinuity,
     ) -> Option<(u64, crate::gameplay_transport::actor_spell::ActorVitals)> {
         let delay = self.vitals_delay.get();
         if !delay.is_zero() {
