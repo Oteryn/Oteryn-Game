@@ -2,6 +2,7 @@
 use super::*;
 use std::collections::BTreeMap;
 impl DurabilityRoot {
+    /// Returns the earned reward and the contribution at the actor's current area.
     pub async fn read_cyclopedia_speed(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -9,9 +10,9 @@ impl DurabilityRoot {
         fence: CurrentCharacterGameplayFence,
         subareas: &[(u32, u32)],
         current_area: Option<u32>,
-    ) -> Result<u16, CharacterProgressionError> {
+    ) -> Result<(u16, u16), CharacterProgressionError> {
         if subareas.is_empty() || subareas.len() > 512 {
-            return Ok(0);
+            return Ok((0, 0));
         }
         let recovery = authority
             .record_for(self)
@@ -44,9 +45,10 @@ impl DurabilityRoot {
             let completed = areas.values().filter(|complete| **complete).count() as u32;
             let total = subareas.iter().map(|(area,_)| *area).collect::<std::collections::BTreeSet<_>>().len() as u32;
             let eligible = current_area.and_then(|area| areas.get(&area)).copied().unwrap_or(false);
-            let bonus = rules.bonus(completed, total, eligible);
+            let earned = rules.bonus(completed, total, true);
+            let active = if eligible { earned } else { 0 };
             tx.commit(deadline).await?;
-            Ok(Ok(bonus))
+            Ok(Ok((earned, active)))
         })).await?
     }
 }

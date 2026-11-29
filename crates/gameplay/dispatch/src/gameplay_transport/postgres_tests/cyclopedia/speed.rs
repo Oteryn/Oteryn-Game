@@ -108,6 +108,23 @@ pub(super) async fn verify(
         0,
         "T187: leaving completed area removes contribution"
     );
+    let query_id = admitted.continuity.next_command_id;
+    let (status, value) = support::exchange(
+        owner,
+        admitted,
+        query_id,
+        oteryn_protocol_oteryn::cyclopedia::COMMAND_TYPE_CYCLOPEDIA_SPEED_QUERY,
+        &[],
+    )
+    .await?;
+    assert_eq!(status, CommandStatus::Accepted);
+    let rules = crate::domain::cyclopedia::DiscoverySpeed::embedded().ok_or("speed content")?;
+    assert_eq!(
+        value,
+        rules.bonus(1, 1, true).to_le_bytes(),
+        "the Cyclopedia tooltip retains the earned reward outside the discovered area"
+    );
+    assert_eq!(bonus(owner, deps, *admitted).await?, 0);
     step(
         owner,
         deps,
