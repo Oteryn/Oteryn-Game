@@ -538,8 +538,12 @@ pub fn resolve_teleport_arrival(
 
 /// The floor table of the bundle `cells` run over; `None` on a fixture or source World.
 pub fn table_of(cells: &NativeEntryMovementCells) -> Option<&FloorTable> {
+    bundle_map(cells).map(|map| &map.floors)
+}
+
+fn bundle_map(cells: &NativeEntryMovementCells) -> Option<&super::boot::BundleMap> {
     match cells.index() {
-        NativeMovementCollisionIndex::Bundle(index) => Some(&index.map().floors),
+        NativeMovementCollisionIndex::Bundle(index) => Some(index.map()),
         _ => None,
     }
 }
@@ -864,6 +868,13 @@ fn destination(
         },
         starts_stairhop,
     ))
+}
+
+impl crate::movement::speed::GroundSpeedSource for BundleStepProof<'_> {
+    fn ground_speed(&self, cell: LogicalCell) -> u16 {
+        use crate::movement::speed::GroundSpeedSource;
+        bundle_map(self.cells).map_or(0, |map| GroundSpeedSource::ground_speed(map, cell))
+    }
 }
 
 impl BundleStepProof<'_> {
