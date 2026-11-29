@@ -90,7 +90,6 @@ pub(super) async fn run(
     world: &BundleWorld,
     npcs: &oteryn_world_bundle::npc::Table,
     spawns: &oteryn_world_bundle::spawn::Table,
-    rat_xp: i64,
 ) {
     // Each row reports even when another row has missing content or a refused command.
     // Socket waits are bounded; a timed-out session is not evidence of server absence.
@@ -191,7 +190,7 @@ pub(super) async fn run(
     row!("E04", E04, trade, clients, world, spawns);
     row!(travel locker, "E05", E05, market, clients, world, npcs, spawns);
     row!(travel locker, "E07", E07, storage, clients);
-    row!(travel town, "S01", S01, party, clients, world, spawns, rat_xp);
+    row!(travel town, "S01", S01, party, clients, world, spawns);
     row!("S03", S03, guild);
     row!("S09", S09, logout, clients, world, spawns);
     row!("S18", S18, speech, clients, world);
@@ -1434,13 +1433,58 @@ async fn storage(
     )
 }
 
+fn s01_attack_tile(world: &BundleWorld, at: TilePos, rat: TilePos) -> bool {
+    at.floor == rat.floor
+        && at.x.abs_diff(rat.x).max(at.y.abs_diff(rat.y)) == 1
+        && world
+            .base()
+            .tile(at.x, at.y, at.floor)
+            .is_some_and(|tile| !tile.protection_zone())
+}
+
+async fn s01_walk(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    phase: &str,
+    path: &[StepDirection],
+) -> TestResult {
+    let start = tile(client.world_spatial().actor_position)?;
+    evidence(&format!(
+        "S01_ROUTE phase={phase} start={start:?} steps={} path={path:?}",
+        path.len()
+    ));
+    let mut from = start;
+    for &direction in path {
+        let expected = destination(world, from, direction).ok_or_else(|| {
+            format!("S01 route phase={phase} has no landing from={from:?} direction={direction:?}")
+        })?;
+        if let Err(error) = harness_support::route_step(client, direction, expected).await {
+            let occupants = client
+                .world_entities()
+                .into_iter()
+                .flat_map(|entities| entities.iter())
+                .filter(|entity| tile(entity.position).ok() == Some(expected))
+                .map(|entity| (entity.kind, entity.entity))
+                .collect::<Vec<_>>();
+            let detail = format!(
+                "S01_ROUTE_REFUSAL phase={phase} from={from:?} occupants={occupants:?} {error}"
+            );
+            evidence(&detail);
+            return Err(detail.into());
+        }
+        from = expected;
+        verdict::Harness::global().progress("S01 planned route step");
+    }
+    evidence(&format!("S01_ROUTE phase={phase} arrived={from:?}"));
+    Ok(())
+}
+
 async fn party(
     row: &mut Row,
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
-    rat_xp: i64,
 ) -> TestResult {
     use oteryn_dev_client::client_runtime::party as runtime;
     use runtime::party::{PartyDisposition, PartyIntent};
@@ -1515,24 +1559,53 @@ async fn party(
         row.pass("leadership", "current-query-selected-member-is-leader");
         let split: TestResult = async {
             const RAT: &str = "oteryn:creature.rat";
+            // https://api.tibiadata.com/v4/creature/rat (experience_points)
+            const RAT_XP: u64 = 5;
             let first_vocation = keep_alive(&mut peer, party_base_vocation(client)).await?;
             let second_vocation = keep_alive(client, party_base_vocation(&mut peer)).await?;
             let boost = keep_alive(&mut peer, client_daily_boost::reward_selection(client)).await?;
-            let base = i64::try_from(client_daily_boost::boosted_xp(u64::try_from(rat_xp)?, RAT, &boost)?)?;
+            let base = i64::try_from(client_daily_boost::boosted_xp(RAT_XP, RAT, &boost)?)?;
             let expected = two_member_share(base, [first_vocation, second_vocation])?;
-            keep_alive(&mut peer, travel_to_spawn(client, world, spawns, RAT)).await?;
-            let target = adjacent_creature(client)
-                .ok_or("shared-xp-split: authored rat route produced no adjacent live creature")?;
-            let creature = client.world_entities().and_then(|view| view.get(&target))
-                .ok_or("shared-xp-split: visible rat disappeared before peer approach")?;
-            let rat = tile(creature.position)?;
+            let peer_start = tile(peer.world_spatial().actor_position)?;
+            let rat_points: BTreeSet<_> = spawns
+                .sources
+                .iter()
+                .flat_map(|source| source.points.iter().map(move |point| (source.floor, point)))
+                .filter(|(_, point)| {
+                    spawns.creatures.get(point.creature as usize).is_some_and(|entry| entry.key == RAT)
+                })
+                .map(|(floor, point)| TilePos { x: point.x, y: point.y, floor })
+                .collect();
+            let leader_start = tile(client.world_spatial().actor_position)?;
+            let path = route_avoiding(world, leader_start, |at| {
+                rat_points.iter().any(|&rat| s01_attack_tile(world, at, rat))
+            }, |at| at != peer_start && !rat_points.contains(&at))
+            .ok_or("shared-xp-split: no leader attack route from the Party formation")?;
+            keep_alive(&mut peer, s01_walk(client, world, "leader-to-rat", &path)).await?;
             let first = tile(client.world_spatial().actor_position)?;
-            let path = route(world, tile(peer.world_spatial().actor_position)?, |at| {
-                at != first && at != rat && at.floor == rat.floor
-                    && at.x.abs_diff(rat.x).max(at.y.abs_diff(rat.y)) <= 1
-                    && world.base().tile(at.x, at.y, at.floor).is_some_and(|tile| !tile.protection_zone())
-            }).ok_or("shared-xp-split: no reachable second attack tile beside the live rat")?;
-            keep_alive(client, walk(&mut peer, world, &path)).await?;
+            let mut rats = client.world_entities()
+                .ok_or("shared-xp-split: live entity view missing")?
+                .iter()
+                .filter(|entity| entity.kind == oteryn_dev_client::EntityKind::Creature
+                    && entity.display_name.as_ref().and_then(|name| name.as_str().ok()) == Some("Rat"))
+                .filter_map(|entity| {
+                    let position = tile(entity.position).ok()?;
+                    s01_attack_tile(world, first, position).then_some((entity.entity, position))
+                });
+            let (target, rat) = rats.next().ok_or("shared-xp-split: planned attack tile has no adjacent live Rat")?;
+            if rats.next().is_some() {
+                return Err("shared-xp-split: planned attack tile has multiple adjacent live Rats".into());
+            }
+            let path = route_avoiding(world, peer_start, |at| s01_attack_tile(world, at, rat),
+                |at| at != first && at != rat,
+            ).ok_or("shared-xp-split: no second attack route around the leader and Rat")?;
+            keep_alive(client, s01_walk(&mut peer, world, "peer-to-rat", &path)).await?;
+            let observed = peer.world_entities().and_then(|entities| entities.get(&target))
+                .ok_or("shared-xp-split: peer cannot see the selected Rat")?;
+            let peer_tile = tile(peer.world_spatial().actor_position)?;
+            if !s01_attack_tile(world, peer_tile, tile(observed.position)?) {
+                return Err(format!("shared-xp-split: selected Rat {target:?} left the peer attack tile").into());
+            }
             let attack = peer.session_mut().attack_target(Some(&target)).await?;
             if attack.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {
                 return Err(format!("shared-xp-split: peer contribution refused: {attack:?}").into());
@@ -1565,24 +1638,23 @@ async fn party(
             row.pass("shared-xp-split", format!("exact-rat-death-receipt-base={base}-both-raw-shares={expected}"));
             Ok(())
         }.await;
+        split?;
         send(client, Some(PartyIntent::Leave)).await?;
         if !send(client, None).await?.members.is_empty() {
             return Err("party leave retained membership".into());
         }
         row.pass("leave", "leaver-current-query-empty");
-        split
+        Ok(())
     }
     .await;
-    if result.is_err() {
-        let _ = send(client, Some(PartyIntent::Leave)).await;
-    }
+    result?;
     keep_alive(client, return_to_pz(&mut peer, world)).await?;
     let (cleanup_result, cleanup, attempts, busy_timed_out) =
         keep_alive(client, super::fixture_logout_retrying_busy(&mut peer)).await?;
     if cleanup_result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("party peer cleanup logout refused: {cleanup}; attempts={attempts}; busy_timed_out={busy_timed_out}; journey={result:?}").into());
+        return Err(format!("party peer cleanup logout refused: {cleanup}; attempts={attempts}; busy_timed_out={busy_timed_out}").into());
     }
-    result
+    Ok(())
 }
 
 async fn guild(row: &mut Row, client: &mut DevClientSession) -> TestResult {

@@ -383,6 +383,7 @@ async fn reject_server_retries(path: &Path, offset: u64) -> TestResult {
     let mut log = tokio::fs::File::open(path).await?;
     log.seek(std::io::SeekFrom::Start(offset)).await?;
     let mut lines = tokio::io::BufReader::new(log).lines();
+    let mut first = None;
     while let Some(line) = lines.next_line().await? {
         let source = if line.contains("event=party_command_holder_busy") {
             "crates/gameplay/dispatch/src/gameplay_transport/party_command.rs:179"
@@ -391,7 +392,12 @@ async fn reject_server_retries(path: &Path, offset: u64) -> TestResult {
         } else {
             continue;
         };
-        return Err(format!("BLOCKER-SERVER source={source} {line}").into());
+        let detail = format!("BLOCKER-SERVER source={source} {line}");
+        evidence(&detail);
+        first.get_or_insert(detail);
+    }
+    if let Some(detail) = first {
+        return Err(detail.into());
     }
     Ok(())
 }
@@ -601,25 +607,22 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
 async fn audited_journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let log = std::path::PathBuf::from(required("NODE_BOOT_ASSERTED_LOGOUT_LOG")?);
     let offset = tokio::fs::metadata(&log).await?.len();
-    let result = journey(clients).await;
+    let result = verdict::indexed_timeout(Duration::from_secs(120), journey(clients)).await;
     reject_server_retries(&log, offset).await?;
-    result
+    match result {
+        Ok(result) => result,
+        Err(error) => Err(error.into()),
+    }
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::indexed_timeout(
-        Duration::from_secs(120),
-        verdict::observe(audited_journey(clients)),
-    )
-    .await
-    {
-        Ok(Ok(expected)) => evidence(&format!(
+    match verdict::observe(audited_journey(clients)).await {
+        Ok(expected) => evidence(&format!(
             "e2e_all scenario=S01.client status=CAPTURED evidence={expected}"
         )),
-        Ok(Err(error)) => evidence(&format!(
+        Err(error) => evidence(&format!(
             "e2e_all scenario=S01.client status=FAIL evidence={error}"
         )),
-        Err(_) => evidence("e2e_all scenario=S01.client status=FAIL evidence=timeout"),
     }
 }
 
