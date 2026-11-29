@@ -27,6 +27,13 @@ pub(super) struct ReplayRetention {
     pub(super) world_deltas: VecDeque<RawReplayDelta>,
     pub(super) appearance_sequence: Option<u64>,
     pub(super) appearance_deltas: VecDeque<RawReplayDelta>,
+    pub(super) command_capture: Option<CommandCapture>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct CommandCapture {
+    pub(super) result: Option<Vec<u8>>,
+    pub(super) notice: Option<Vec<u8>>,
 }
 
 pub(super) fn retain_delta(
@@ -47,6 +54,19 @@ pub(super) fn retain_delta(
 }
 
 impl<S> Session<S> {
+    /// Opt in to retaining the original latest command result and tutorial notice.
+    pub fn enable_command_capture(&mut self) {
+        self.replay.command_capture = Some(CommandCapture::default());
+    }
+
+    pub fn take_command_capture(&mut self) -> Option<Vec<u8>> {
+        self.replay.command_capture.as_mut()?.result.take()
+    }
+
+    pub fn take_tutorial_notice_capture(&mut self) -> Option<Vec<u8>> {
+        self.replay.command_capture.as_mut()?.notice.take()
+    }
+
     /// Most recent applied world entity deltas, oldest first, since the latest world snapshot.
     /// The oldest entries are evicted at [`REPLAY_DELTA_LIMIT`].
     pub fn raw_world_entity_deltas(&self) -> &VecDeque<RawReplayDelta> {

@@ -39,7 +39,20 @@ impl<S: SessionStream> Session<S> {
             });
         }
         let server_sequence = self.next_sequence(&envelope)?;
-        Ok((message_type, server_sequence, envelope.payload().to_vec()))
+        let payload = envelope.payload().to_vec();
+        if let Some(capture) = &mut self.replay.command_capture {
+            match message_type {
+                MessageType::CommandResult => capture.result = Some(frame),
+                MessageType::StateDelta
+                    if decode_state_delta(&payload)?.domain_id
+                        == oteryn_protocol_oteryn::tutorial_notices::STATE_DOMAIN_TUTORIAL_NOTICES =>
+                {
+                    capture.notice = Some(frame);
+                }
+                _ => {}
+            }
+        }
+        Ok((message_type, server_sequence, payload))
     }
 
     /// Requires `envelope`'s `server_sequence` to be exactly the last applied one plus one and

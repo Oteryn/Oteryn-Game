@@ -298,6 +298,37 @@ impl<S: SessionStream> Session<S> {
         self.poison_on_error(outcome)
     }
 
+    /// Requires EOF immediately after an accepted logout. A TLS stream reports an
+    /// unexpected EOF as an I/O error if the peer omitted close_notify.
+    pub async fn drain_through_logout(
+        &mut self,
+        outcome: LogoutOutcome,
+    ) -> Result<(), SessionError> {
+        if !self.unusable
+            || outcome.result != Some(LogoutResult::Accepted)
+            || outcome.result_server_sequence != self.last_server_sequence
+        {
+            return Err(SessionError::Io(io::Error::other(
+                "no accepted logout to drain",
+            )));
+        }
+        let mut trailing = [0u8; 1];
+        if bounded(
+            self.deadline,
+            "TLS logout close",
+            self.stream.read(&mut trailing),
+        )
+        .await?
+            != 0
+        {
+            return Err(SessionError::Io(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "trailing bytes after accepted logout",
+            )));
+        }
+        Ok(())
+    }
+
     pub(super) async fn exchange_logout(&mut self) -> Result<LogoutOutcome, SessionError> {
         let result = self
             .send_and_read_result(

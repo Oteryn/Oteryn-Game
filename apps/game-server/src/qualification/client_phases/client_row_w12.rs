@@ -59,12 +59,12 @@ pub(super) async fn staged_character(
         )
         .await
         .map_err(|reason| format!("W12 crystal-coin fixture refused: {reason}"))?;
-        require_logout(&mut initial).await?;
+        require_logout(&mut initial, clients).await?;
         let after = take_inventory_frame(&mut initial)?
             .ok_or("W12 fixture logout did not expose the carried coin grant")?;
         check_funding_inventory(&before, &after)?;
     } else {
-        logout_once(&mut initial).await?;
+        logout_once(&mut initial, clients).await?;
     }
     drop(initial);
     wait_character_released(&scope, 0).await?;
@@ -91,7 +91,7 @@ pub(super) async fn staged_character(
     }
     tx.commit().await?;
     evidence(&format!(
-        "W12_FIXTURE account=q_w12 character={name:?} position={stage:?} carried_gold_granted={}",
+        "FIXTURE_PLACEMENT row=W12 account=q_w12 character={name:?} position={stage:?} carried_gold_granted={}",
         if funded { DONATION_GOAL } else { 0 }
     ));
     Ok(dedicated)
@@ -138,6 +138,7 @@ fn check_funding_inventory(before: &CharacterInventory, after: &CharacterInvento
 pub(super) fn take_inventory_frame(
     client: &mut DevClientSession,
 ) -> TestResult<Option<CharacterInventory>> {
+    reject_duplicate_replies(client)?;
     let mut observed = None;
     for event in client.take_events() {
         match event {
@@ -148,21 +149,29 @@ pub(super) fn take_inventory_frame(
                     return Err("W12 duplicate or nonconsecutive inventory frame".into());
                 }
             }
-            event => drain_events([event], false, None)?,
+            event => drain_events([event], false)?,
         }
     }
     Ok(observed)
 }
 
+fn reject_duplicate_replies(client: &mut DevClientSession) -> TestResult {
+    let duplicates = client.take_duplicate_outcomes();
+    if !duplicates.is_empty() {
+        return Err(format!("W12 late or duplicate command replies: {duplicates:?}").into());
+    }
+    Ok(())
+}
+
 pub(super) fn check_events(client: &mut DevClientSession) -> TestResult {
-    drain_events(client.take_events(), false, None)
+    reject_duplicate_replies(client)?;
+    drain_events(client.take_events(), false)
 }
 
 fn drain_events(
     events: impl IntoIterator<Item = SessionEvent>,
     discovered: bool,
-    root: Option<&Path>,
-) -> TestResult {
+ ) -> TestResult {
     use oteryn_protocol_oteryn::tutorial_notices::TutorialNotice;
     let mut notice = None;
     for event in events {
@@ -181,42 +190,65 @@ fn drain_events(
             _ => {}
         }
     }
-    if discovered {
-        let delta = notice.ok_or("W12 completion did not send its discovery notice")?;
-        if let Some(root) = root {
-            let TutorialNotice::StatusText(text) = delta.value else {
-                return Err("W12 discovery notice was not status text".into());
-            };
-            let mut observed = delta.server_sequence.to_le_bytes().to_vec();
-            observed.extend_from_slice(&delta.base_revision.to_le_bytes());
-            observed.extend_from_slice(&delta.new_revision.to_le_bytes());
-            observed.extend_from_slice(text.as_bytes());
-            capture(root, "w12-notice.bin", &observed)?;
-        }
+    if discovered && notice.is_none() {
+        return Err("W12 completion did not send its discovery notice".into());
     }
     Ok(())
 }
 
-pub(super) async fn logout_once(client: &mut DevClientSession) -> TestResult {
-    require_logout(client).await?;
+pub(super) async fn logout_once(
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+) -> TestResult {
+    require_logout(client, clients).await?;
     check_events(client)
 }
 
-async fn require_logout(client: &mut DevClientSession) -> TestResult {
+async fn require_logout(client: &mut DevClientSession, clients: &SeamClients<'_>) -> TestResult {
+    let session = client.join_snapshot().game_session_id;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
     let result = client.session_mut().logout().await?;
     if result.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("W12 first logout refused: {result:?}").into());
     }
+    let released: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+           SELECT 1 FROM game_durability_reconnect_sessions s
+           WHERE s.game_session_id=encode($1,'hex')::uuid
+             AND s.session_state=3 AND s.current_transport_ref IS NULL
+             AND NOT EXISTS (
+               SELECT 1 FROM game_durability_admission_character_guards g
+               WHERE g.character_id=s.character_id AND g.holder_game_session_id IS NOT NULL
+             )
+             AND NOT EXISTS (
+               SELECT 1 FROM game_durability_admission_account_guards g
+               WHERE g.account_id=s.account_id AND g.presence_character_id=s.character_id
+             )
+        )",
+    )
+    .bind(session.as_bytes().as_slice())
+    .fetch_one(&mut db)
+    .await?;
+    if !released {
+        return Err(format!("W12 logout reply preceded committed release: {result:?}").into());
+    }
+    client.session_mut().drain_through_logout(result).await?;
+    evidence(&format!(
+        "W12_LOGOUT session={session:?} command_id={} server_sequence={} release=committed tls=clean",
+        result.command_id, result.result_server_sequence
+    ));
     Ok(())
 }
 
 type Reply = oteryn_dev_client::client_runtime::server_mechanic::ServerMechanicResponse;
 
-fn capture_reply(root: &Path, file: &str, reply: &Reply) -> TestResult {
-    let mut frame = reply.command_id.to_le_bytes().to_vec();
-    frame.extend_from_slice(&reply.server_sequence.to_le_bytes());
-    frame.extend_from_slice(&(reply.status as u32).to_le_bytes());
-    frame.extend_from_slice(&reply.payload);
+fn capture_reply(client: &mut DevClientSession, root: &Path, file: &str, reply: &Reply) -> TestResult {
+    let frame = client.session_mut().take_command_capture().ok_or("W12 missing command frame")?;
+    let envelope = oteryn_protocol_oteryn::decode_wire_envelope(&frame)?;
+    let result = oteryn_protocol_oteryn::decode_command_result(envelope.payload())?;
+    if envelope.server_sequence() != reply.server_sequence || result.command_id != reply.command_id {
+        return Err("W12 command frame does not match the asserted reply".into());
+    }
     capture(root, file, &frame)
 }
 
@@ -412,12 +444,13 @@ pub(super) async fn explore(
                 "W12 invalid movement discovery at {landed:?} expected_found={expected_found}: {observed:?} -> {next:?}"
             ).into());
         }
-        drain_events(client.take_events(), next.discovered, capture_root)?;
+        reject_duplicate_replies(client)?;
+        drain_events(client.take_events(), next.discovered)?;
         if let Some(root) = capture_root
             && next.found == 6
             && observed.found == 5
         {
-            capture_reply(root, "w12-progress.bin", &reply)?;
+            capture_reply(client, root, "w12-progress.bin", &reply)?;
             capture(
                 root,
                 "w12-progress.txt",
@@ -435,7 +468,10 @@ pub(super) async fn explore(
                 .into());
             }
             if let Some(root) = capture_root {
-                capture_reply(root, "w12-complete.bin", &reply)?;
+                capture_reply(client, root, "w12-complete.bin", &reply)?;
+                let notice = client.session_mut().take_tutorial_notice_capture()
+                    .ok_or("W12 missing raw completion notice")?;
+                capture(root, "w12-notice.bin", &notice)?;
             }
             tokio::time::sleep(Duration::from_millis(stepped.step_wait_ms.into())).await;
             return Ok(next);
@@ -477,6 +513,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let clients = &dedicated.clients(clients);
     let mut client = connect_character(clients, 0xfc, 0).await?;
     check_staged_position(&client, false)?;
+    client.session_mut().enable_command_capture();
     let origin = tile(client.world_spatial().actor_position)?;
     let (region, subarea) = world
         .base()
@@ -500,7 +537,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if query.code != 0 || query.found != 0 || query.discovered || query.area_percent != 0 {
         return Err(format!("W12 expected a new exploration: {query:?}").into());
     }
-    capture_reply(&root, "w12-query.bin", &initial_reply)?;
+    capture_reply(&mut client, &root, "w12-query.bin", &initial_reply)?;
     let complete = explore(
         &mut client,
         world,
@@ -518,14 +555,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         )
         .into());
     }
-    capture_reply(&root, "w12-find.bin", &find_reply)?;
+    capture_reply(&mut client, &root, "w12-find.bin", &find_reply)?;
     let (start, start_reply) = exchange(&mut client, 1).await?;
     let mut expected_refusal = complete.clone();
     expected_refusal.code = 3;
     if start != expected_refusal {
         return Err(format!("legacy START did not refuse a completed area: {start:?}").into());
     }
-    capture_reply(&root, "w12-start.bin", &start_reply)?;
+    capture_reply(&mut client, &root, "w12-start.bin", &start_reply)?;
     let refused = client
         .session_mut()
         .gated_command(
@@ -537,16 +574,17 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if refused.status != CommandStatus::Rejected || !refused.payload.is_empty() {
         return Err(format!("malformed intent was not refused: {refused:?}").into());
     }
-    capture_reply(&root, "w12-refused.bin", &refused)?;
+    capture_reply(&mut client, &root, "w12-refused.bin", &refused)?;
     let (retained, _) = exchange(&mut client, 0).await?;
     if retained != complete {
         return Err(format!("W12 refusal changed discovery: {complete:?} -> {retained:?}").into());
     }
     let session = client.join_snapshot().game_session_id;
     let saved_position = tile(client.world_spatial().actor_position)?;
-    logout_once(&mut client).await?;
+    logout_once(&mut client, clients).await?;
     drop(client);
     let mut fresh = connect_character(clients, 0xfd, 0).await?;
+    fresh.session_mut().enable_command_capture();
     let fresh_session = fresh.join_snapshot().game_session_id;
     let landed = tile(fresh.world_spatial().actor_position)?;
     if fresh_session == session
@@ -569,8 +607,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             format!("W12 discovery changed across relog: {complete:?} -> {after:?}").into(),
         );
     }
-    capture_reply(&root, "w12-relog.bin", &after_reply)?;
-    logout_once(&mut fresh).await?;
+    capture_reply(&mut fresh, &root, "w12-relog.bin", &after_reply)?;
+    logout_once(&mut fresh, clients).await?;
     let binding = format!(
         "session={session:?} sequence={} relog_session={fresh_session:?} relog_sequence={}",
         refused.server_sequence, after_reply.server_sequence

@@ -122,17 +122,10 @@ fn stable(before: &wire::MapResult, after: &wire::MapResult) -> bool {
         && before.improved == after.improved
 }
 
-async fn logout(client: &mut DevClientSession, step: u8) -> Result<(), Box<Failure>> {
-    let reply = client.session_mut().logout().await.map_err(|error| {
-        verdict::record_error(verdict::IndexedError::as_error(&error));
-        let mut failure = Failure::new(step, format!("logout-error={error}"));
-        failure.source = Some(error.into());
-        failure
-    })?;
-    if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(Failure::new(step, format!("logout-reply={reply:?}")));
-    }
-    client_row_w12::check_events(client).map_err(|error| Failure::new(step, error.to_string()))
+async fn logout(client: &mut DevClientSession, clients: &SeamClients<'_>, step: u8) -> Result<(), Box<Failure>> {
+    client_row_w12::logout_once(client, clients)
+        .await
+        .map_err(|error| Failure::new(step, error.to_string()))
 }
 
 fn qualification_world(clients: &SeamClients<'_>) -> TestResult<&'static BundleWorld> {
@@ -362,17 +355,10 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
         ));
     }
     paced_probe(&mut client, reverse, basis.position(origin), 4).await?;
-    let rules = oteryn_gameplay_domain::domain::cyclopedia::DiscoverySpeed::embedded()
-        .ok_or_else(|| Failure::new(4, "missing discovery speed rules"))?;
+    // TibiaData news 8834 reports increasing earned speed from +100 to +195.
+    // This journey proves the first completed main area, the lower endpoint.
+    let expected_speed = 100;
     let speed = discovery_speed(&mut client, 4).await?;
-    let regions = world
-        .base()
-        .subareas
-        .areas
-        .iter()
-        .filter_map(|entry| entry.parent)
-        .collect::<BTreeSet<_>>();
-    let expected_speed = rules.bonus(1, regions.len() as u32, true);
     if speed != expected_speed {
         return Err(Failure::new(
             4,
@@ -528,7 +514,7 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
             ),
         ));
     }
-    logout(&mut client, 7).await?;
+    logout(&mut client, clients, 7).await?;
     drop(client);
 
     let mut fresh = connect_character(clients, 0xb9, 0).await.map_err(|error| {
@@ -578,7 +564,7 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
             format!("durable pool={saved_pool};expected={}", goal.pool),
         ));
     }
-    logout(&mut fresh, 7).await?;
+    logout(&mut fresh, clients, 7).await?;
     evidence(&format!(
         "W12_SPEED initial={initial_speed} completed={speed} after_donation={donated_speed} outside={outside_speed} relog={fresh_speed} step_wait_ms_initial={baseline_wait} step_wait_ms_completed={completed_wait} step_wait_ms_after_donation={donated_wait} durable_pool={saved_pool}"
     ));

@@ -22,18 +22,15 @@ fn replies() -> Result<Replies, Error> {
         let root = std::path::Path::new(&root).join("w12");
         let read = |name| -> Result<GatedCommandResult, Error> {
             let frame = std::fs::read(root.join(name))?;
-            let Some((header, payload)) = frame.split_at_checked(20) else {
-                return Err("truncated live capture".into());
-            };
+            let envelope = oteryn_protocol_oteryn::decode_wire_envelope(&frame)?;
+            envelope.validate(oteryn_protocol_oteryn::Direction::ServerToClient, true)?;
+            assert_eq!(envelope.message_type(), oteryn_protocol_oteryn::MessageType::CommandResult);
+            let result = oteryn_protocol_oteryn::decode_command_result(envelope.payload())?;
             Ok(GatedCommandResult {
-                command_id: u64::from_le_bytes(header[..8].try_into()?),
-                server_sequence: u64::from_le_bytes(header[8..16].try_into()?),
-                status: match u32::from_le_bytes(header[16..].try_into()?) {
-                    1 => CommandStatus::Accepted,
-                    2 => CommandStatus::Rejected,
-                    _ => return Err("unexpected captured command status".into()),
-                },
-                payload: payload.to_vec(),
+                command_id: result.command_id,
+                server_sequence: envelope.server_sequence(),
+                status: result.status,
+                payload: result.payload.to_vec(),
             })
         };
         let replies = Replies {
@@ -154,27 +151,28 @@ fn e2e_w12_replays_map_query_find_and_start() -> Result<(), Error> {
     let replies = replies()?;
     use crate::play::{mailbox::lock, play_channel};
     let expected = replies.expected.as_str();
-    let (header, text) = replies
-        .notice
-        .split_at_checked(24)
-        .ok_or("truncated discovery notice")?;
-    let sequence = u64::from_le_bytes(header[..8].try_into()?);
+    use oteryn_protocol_oteryn::{Direction, MessageType, tutorial_notices};
+    let envelope = oteryn_protocol_oteryn::decode_wire_envelope(&replies.notice)?;
+    envelope.validate(Direction::ServerToClient, true)?;
+    assert_eq!(envelope.message_type(), MessageType::StateDelta);
+    let sequence = envelope.server_sequence();
     assert!(
         sequence > replies.progress.server_sequence && sequence <= replies.complete.server_sequence
     );
-    let base_revision = u64::from_le_bytes(header[8..16].try_into()?);
-    let new_revision = u64::from_le_bytes(header[16..24].try_into()?);
-    assert_eq!(base_revision.checked_add(1), Some(new_revision));
-    let text = std::str::from_utf8(text)?;
-    assert_eq!(text, DISCOVERY_NOTICE);
+    let delta = oteryn_protocol_oteryn::decode_state_delta(envelope.payload())?;
+    assert_eq!(delta.domain_id, tutorial_notices::STATE_DOMAIN_TUTORIAL_NOTICES);
+    assert_eq!(delta.base_revision.checked_add(1), Some(delta.new_revision));
+    let notice = tutorial_notices::decode_tutorial_notice(delta.payload)
+        .map_err(|error| format!("invalid discovery notice: {error:?}"))?;
+    assert_eq!(notice, tutorial_notices::TutorialNotice::StatusText(DISCOVERY_NOTICE.into()));
     let (link, _, _) = play_channel();
     let mut mailbox = lock(&link.mailbox);
     mailbox.cyclopedia_discovery_events(&[oteryn_session::SessionEvent::TutorialNotice(
         oteryn_session::AppliedDelta {
             server_sequence: sequence,
-            base_revision,
-            new_revision,
-            value: oteryn_client_runtime::tutorial_notices::TutorialNotice::StatusText(text.into()),
+            base_revision: delta.base_revision,
+            new_revision: delta.new_revision,
+            value: notice,
         },
     )]);
     assert_eq!(
