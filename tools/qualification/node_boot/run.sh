@@ -402,9 +402,13 @@ def seed(entity, args):
 
 seed("world", {"worldId": world, "name": "Open PvP", "region": "local"})
 row_accounts = {}
+# The fixed last five arguments belong exclusively to the C19b accounts.
+starter_accounts = set(accounts[-5:])
 for account in accounts:
     credentials = {"email": f"nb-{account}@example.invalid", "password": secrets.token_urlsafe(48)}
     seed("account", {"accountId": account, **credentials})
+    if account in starter_accounts:
+        print(f"FIXTURE row=C19b kind=account account={account}")
     if account.endswith(("000000000016", "00000000001c", "00000000001d")):
         row_accounts[account] = credentials
 (work / "row-accounts.json").write_text(json.dumps(row_accounts))
@@ -1159,6 +1163,12 @@ assert_selected_row_verdicts() {
       || { fail "invalid indexed row batch: $batch"; return 1; }
     local start=${BASH_REMATCH[1]} count=${BASH_REMATCH[2]}
     (( count > 0 )) || { fail "empty indexed row batch: $batch"; return 1; }
+  fi
+  if ! grep -Eq '^SEAM_EVIDENCE e2e_all scenario=[[:alnum:]_.-]+ status=(PASS|FAIL|CAPTURED)( |$)' "$log"; then
+    fail "indexed batch $batch produced no row evidence"
+    return 1
+  fi
+  if [[ "$batch" != all ]]; then
     (( start <= 269 && 269 - start < count )) || return 0
   fi
   local row

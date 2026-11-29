@@ -470,6 +470,7 @@ class StageDumpTests(unittest.TestCase):
                 log={temp}/rows.log
                 : > "$log"
                 ! OTERYN_E2E_ROW_BATCH=269:0 assert_selected_row_verdicts "$log"
+                ! OTERYN_E2E_ROW_BATCH=999999:1 assert_selected_row_verdicts "$log"
                 ! OTERYN_E2E_ROW_BATCH=269:1 assert_selected_row_verdicts "$log"
                 echo 'SEAM_EVIDENCE e2e_all scenario=C19b.full status=PASS' >> "$log"
                 ! OTERYN_E2E_ROW_BATCH=269:1 assert_selected_row_verdicts "$log"

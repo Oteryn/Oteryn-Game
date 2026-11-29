@@ -112,8 +112,14 @@ mod tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-    #[tokio::test]
-    async fn retains_wire_bytes_without_the_bootstrap_credential() -> io::Result<()> {
+    #[test]
+    fn retains_wire_bytes_without_the_bootstrap_credential() -> io::Result<()> {
+        tokio::runtime::Builder::new_current_thread()
+            .build()?
+            .block_on(check_recording())
+    }
+
+    async fn check_recording() -> io::Result<()> {
         let (client, mut peer) = tokio::io::duplex(32);
         let capture = WireCapture::default();
         let mut client = CaptureStream::new(client, Some(capture.clone()));
