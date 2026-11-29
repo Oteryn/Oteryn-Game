@@ -78,6 +78,10 @@ def attach_chambers(document, root):
         door["teleport"] = pos(destination)
 
     quest["sources"].append(INPUT)
+    # A missing room owner preserves the unlocked exit on older saves.
+    room_owner = f"{BASE}/s3/room_owner"
+    orchid_room, defender_room = 1, 2
+    track(room_owner, defender_room)
     for number, chamber in enumerate(rows, 2):
         stage = chamber["stage"]
         count, entered, opened = (
@@ -106,6 +110,10 @@ def attach_chambers(document, root):
                 {"track": entered, "minimum": 0, "maximum": 1, "set": 1},
             ],
         )
+        if stage == "s3":
+            admission["storage"].append(
+                {"track": room_owner, "minimum": 0, "maximum": defender_room, "set": defender_room}
+            )
         admission["effects"] = {
             "transform": None,
             "facing": None,
@@ -182,6 +190,7 @@ def attach_chambers(document, root):
             unlocked["key"] = "oteryn:quest-callback/engenc/asura/orchid-exit/door"
             unlocked["storage"] = [
                 gate(entered, 1),
+                {**gate(room_owner, 0), "maximum": orchid_room},
                 {**gate(count, 0), "maximum": 1},
                 {"track": opened, "minimum": 2, "maximum": 2, "set": 2},
             ]
@@ -266,6 +275,7 @@ def attach_chambers(document, root):
             gate(f"{BASE}/s4/opened", 1),
             {"track": fire_door, "minimum": 1, "maximum": 2, "set": 2},
             gate(f"{BASE}/s3/count", 2),
+            {"track": room_owner, "minimum": 0, "maximum": defender_room, "set": orchid_room},
             {"track": attempt, "minimum": 0, "maximum": 1, "set": 0},
         ],
     )
@@ -340,8 +350,8 @@ def attach_chambers(document, root):
                                 "effect": {"kind": "add", "value": -2},
                             },
                         ],
-                        "gate": fire_door,
-                        "gate_value": 2,
+                        "gate": room_owner,
+                        "gate_value": orchid_room,
                         "maximum": 1,
                         "encounter_source": source,
                     },

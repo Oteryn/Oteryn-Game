@@ -39,6 +39,22 @@ class AsuraChambers(unittest.TestCase):
         counter = stages["orchid-kill"]["trigger"]["counter"]
         self.assertEqual(counter["encounter_source"], callback["key"])
         self.assertEqual(counter["maximum"], 1)
+
+        def storage(stage):
+            return {
+                row["track"]: row
+                for row in stages[stage]["trigger"]["callback"]["storage"]
+            }
+
+        epoch = counter["gate"]
+        admitted = storage("orchid-entry")[epoch]["set"]
+        self.assertEqual(admitted, counter["gate_value"])
+        self.assertNotIn(epoch, storage("s3-door"))
+        exit_gate = storage("orchid-exit")[epoch]
+        self.assertLessEqual(exit_gate["minimum"], admitted)
+        self.assertLessEqual(admitted, exit_gate["maximum"])
+        self.assertGreater(storage("s3-entry")[epoch]["set"], exit_gate["maximum"])
+
         for name, item, entrance in (("sapphire", 3029, 2472), ("ruby", 3030, 1993)):
             claim = stages[f"orchid-{name}"]["trigger"]["callback"]
             self.assertEqual(claim["selector"]["native"]["appearance"], entrance)
