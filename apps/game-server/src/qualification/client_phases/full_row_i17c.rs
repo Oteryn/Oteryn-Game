@@ -329,7 +329,10 @@ impl AuditedClient {
     }
 
     async fn await_capacity(&mut self, stage: &str) -> TestResult<()> {
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
+        // INVCAP-1 suppresses unavailable observations and rereads at five-second
+        // intervals. Use the existing 20-second native session liveness budget;
+        // never skip a wrong first frame while waiting for a later publication.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
         loop {
             self.collect_frames()?;
             if self.observed_capacity == Some(self.expected_capacity) {
