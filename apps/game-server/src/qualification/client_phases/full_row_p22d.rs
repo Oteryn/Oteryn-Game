@@ -826,7 +826,53 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         attack.disposition,
     )?;
 
-    client.service_liveness(Duration::from_millis(25)).await?;
+    // Attack returns at CommandResult. Assert the first subsequent combat publication,
+    // including frames received in the same read batch, before sending the cast.
+    let publication_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let mut observed = false;
+        for event in client.take_events() {
+            expect(
+                !tracker_event(&event),
+                "tracker-after-target-selection",
+                &event,
+            )?;
+            check_collateral(&event, "tracker-after-target-selection")?;
+            if let SessionEvent::ActorCombatState(delta) = event
+                && delta.server_sequence > attack.result_server_sequence
+                && !observed
+            {
+                expect(
+                    delta.value.target == Some(target.entity) && delta.value.modes == modes,
+                    "first-attack-target-publication",
+                    (attack.result_server_sequence, &delta),
+                )?;
+                observed = true;
+            }
+        }
+        let duplicates = client.session_mut().take_duplicate_outcomes();
+        expect(
+            duplicates.is_empty(),
+            "attack-target-duplicate-outcome",
+            duplicates,
+        )?;
+        if observed {
+            break;
+        }
+        let remaining = publication_deadline.saturating_duration_since(tokio::time::Instant::now());
+        expect(
+            !remaining.is_zero(),
+            "attack-target-publication-deadline",
+            (
+                attack.command_id,
+                attack.result_server_sequence,
+                client.last_server_sequence(),
+            ),
+        )?;
+        client
+            .service_liveness(remaining.min(Duration::from_millis(25)))
+            .await?;
+    }
     let combat = client.session_mut().combat_state().copied();
     expect(
         combat.is_some_and(|state| state.target == Some(target.entity) && state.modes == modes),
