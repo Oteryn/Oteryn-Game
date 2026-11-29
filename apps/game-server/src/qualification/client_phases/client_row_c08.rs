@@ -23,6 +23,7 @@ struct Replay {
 /// The next health decrease must match the attributed hit or condition tick.
 async fn next_damage(
     client: &mut DevClientSession,
+    pending: &mut std::collections::VecDeque<SessionEvent>,
     above: u32,
     seconds: u64,
     spiders: [oteryn_dev_client::EntityRef; 3],
@@ -36,7 +37,8 @@ async fn next_damage(
         if client.world_entities().and_then(|entities| entities.get(&spiders[0])).is_none() {
             return Err("C08 authored spider generation left the damage observation".into());
         }
-        for event in client.take_events() {
+        pending.extend(client.take_events());
+        while let Some(event) = pending.pop_front() {
             match event {
                 SessionEvent::ActorVitals(delta) if observed.is_some() || delta.value.health < above => {
                     if observed.is_some_and(|(_, vitals)| vitals.health < delta.value.health) {
@@ -58,12 +60,12 @@ async fn next_damage(
                 }
                 _ => {}
             }
-        }
-        if let Some((sequence, vitals)) = observed {
-            let health_loss = above - vitals.health;
-            // The analyser and vitals are separate server publications. A partial
-            // drain can contain one before its matching publication arrives.
-            if (if periodic { poison_amounts.len() >= 2 } else { attributed_damage > 0 }) && attributed_damage == health_loss {
+            // The analyser and vitals can arrive in either order. Preserve the
+            // later frames for the next checkpoint when the amounts first agree.
+            if let Some((sequence, vitals)) = observed
+                && (if periodic { poison_amounts.len() >= 2 } else { attributed_damage > 0 })
+                && above - vitals.health == attributed_damage
+            {
                 return Ok((sequence, vitals, poison_amounts));
             }
         }
@@ -237,16 +239,17 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Replay> {
     let before = *client.actor_vitals().ok_or("C08 initial vitals absent")?;
     let before_sequence = client.last_server_sequence();
     client.take_events();
-    travel_to_poison_spider(&mut client, world, &metadata.spawns, Some(spider)).await?;
+    let mut approach = std::collections::VecDeque::new();
+    travel_to_poison_spider(&mut client, world, &metadata.spawns, Some((spider, &mut approach))).await?;
     if south == spider || northeast == spider || south == northeast {
         return Err("C08 authored pack members share a runtime identity".into());
     }
     let spiders = [spider, south, northeast];
     evidence(&format!("C08_CLIENT_PACK spiders={spiders:?}"));
     let (direct_sequence, direct, _) =
-        next_damage(&mut client, before.health, 30, spiders, false).await?;
+        next_damage(&mut client, &mut approach, before.health, 30, spiders, false).await?;
     let (delayed_sequence, delayed, poison_amounts) =
-        next_damage(&mut client, direct.health, 15, spiders, true).await?;
+        next_damage(&mut client, &mut approach, direct.health, 15, spiders, true).await?;
     verify_tick_receipts(&client, spiders, &poison_amounts)?;
     if !poison_status(&mut client).await? {
         return Err("C08 Poison Spider damage did not leave an active poison condition".into());

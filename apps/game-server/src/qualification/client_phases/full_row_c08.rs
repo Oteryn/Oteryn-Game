@@ -626,7 +626,7 @@ pub(super) async fn travel_to_poison_spider(
     client: &mut DevClientSession,
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
-    observed_spider: Option<oteryn_dev_client::EntityRef>,
+    observed_spider: Option<(oteryn_dev_client::EntityRef, &mut std::collections::VecDeque<SessionEvent>)>,
 ) -> TestResult<oteryn_dev_client::EntityRef> {
     const APPROACH: TilePos = TilePos {
         x: 32464,
@@ -649,7 +649,11 @@ pub(super) async fn travel_to_poison_spider(
         |at| !occupied.contains(&at),
     )
     .ok_or("C08 authored Poison Spider approach is unreachable within town route budget")?;
-    walk_c08_route(client, world, &path, observed_spider.is_some()).await?;
+    let (observed_spider, events) = match observed_spider {
+        Some((spider, events)) => (Some(spider), Some(events)),
+        None => (None, None),
+    };
+    walk_c08_route(client, world, &path, events).await?;
 
     let here = client.world_spatial().actor_position;
     let spider = match observed_spider {
@@ -751,14 +755,14 @@ pub(super) async fn walk_c08(
     world: &BundleWorld,
     path: &[StepDirection],
 ) -> TestResult {
-    walk_c08_route(client, world, path, false).await
+    walk_c08_route(client, world, path, None).await
 }
 
 async fn walk_c08_route(
     client: &mut DevClientSession,
     world: &BundleWorld,
     path: &[StepDirection],
-    retain_events: bool,
+    mut combat_events: Option<&mut std::collections::VecDeque<SessionEvent>>,
 ) -> TestResult {
     for &direction in path {
         let from = tile(client.world_spatial().actor_position)?;
@@ -772,8 +776,11 @@ async fn walk_c08_route(
             return Err(format!("C08 step refused or mismatched: from={from:?} direction={direction:?} expected={expected:?} actual={actual:?} occupied={} outcome={outcome:?}", c08_visible_occupants(client).contains(&expected)).into());
         }
         verdict::Harness::global().progress("walk");
-        if !retain_events {
-            client.take_events();
+        let events = client.take_events();
+        if let Some(combat_events) = combat_events.as_deref_mut() {
+            combat_events.extend(events.into_iter().filter(|event| {
+                matches!(event, SessionEvent::ActorVitals(_) | SessionEvent::AnalyserAttributedFacts(_))
+            }));
         }
     }
     Ok(())
