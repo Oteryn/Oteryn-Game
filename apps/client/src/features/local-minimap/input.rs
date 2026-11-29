@@ -119,7 +119,10 @@ impl PlayView {
             }
         };
         for m in &map.markers {
-            add(m.x, m.y, m.floor, m.color, &m.label);
+            // The atlas groups local marks into its four legacy flag categories.
+            // New icon IDs share the default category; 4 and 5 there denote server marks.
+            let category = if m.color < 4 { m.color } else { 0 };
+            add(m.x, m.y, m.floor, category, &m.label);
         }
         for m in &map.quest_marks.0 {
             add(

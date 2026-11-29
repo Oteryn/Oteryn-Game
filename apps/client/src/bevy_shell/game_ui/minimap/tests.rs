@@ -32,6 +32,26 @@ fn fixture() -> Result<App, Box<dyn std::error::Error>> {
     app.update();
     Ok(app)
 }
+fn enable_live_minimap(view: &mut PlayView) -> TestResult {
+    use oteryn_session::{
+        ActorPosition,
+        world_map::{MapViewHeader, WorldMapViewSnapshot},
+    };
+
+    let (x, y, floor) = view.satellite_player();
+    view.set_live_map(&WorldMapViewSnapshot {
+        header: MapViewHeader {
+            content_generation: [1; 32],
+            bundle_digest: [2; 32],
+            reset_epoch: 1,
+            origin: ActorPosition { x, y, floor },
+            first_visible_floor: floor,
+        },
+        tiles: vec![],
+    })?;
+    Ok(())
+}
+
 fn activate(app: &mut App, label: &str) -> TestResult {
     let name = match label {
         "N" | "W" | "E" | "S" => format!("Rose {label}"),
@@ -500,5 +520,134 @@ fn minimap_clock_follows_world_clock_pushes() -> TestResult {
                 .any(|(name, text)| name.as_str() == "Minimap clock" && text.0 == expected)
         );
     }
+    Ok(())
+}
+
+#[test]
+fn nearest_quest_mark_caption_is_inside_minimap_clip() -> TestResult {
+    use crate::bevy_shell::scene::{self, SceneCache, WorldQuad};
+    use bevy::{camera::visibility::RenderLayers, window::PrimaryWindow};
+    use oteryn_session::personal_map_marks::{PersonalMapMark, PersonalMapMarks};
+
+    let mut app = fixture()?;
+    app.init_resource::<SceneCache>()
+        .init_resource::<Assets<Mesh>>()
+        .init_resource::<Assets<ColorMaterial>>()
+        .init_resource::<super::super::viewport::WorldViewport>()
+        .add_systems(Update, scene::project);
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+
+    let (link, _, outbox) = play_channel();
+    let marks = PersonalMapMarks(vec![
+        PersonalMapMark {
+            key: "far".into(),
+            x: 110,
+            y: 200,
+            floor: 7,
+            text: "Farther mark needs an extra line".into(),
+        },
+        PersonalMapMark {
+            key: "near".into(),
+            x: 101,
+            y: 200,
+            floor: 7,
+            text: "Treasure".into(),
+        },
+    ]);
+    outbox.personal_map_marks_result(&oteryn_session::GatedCommandResult {
+        command_id: 1,
+        server_sequence: 1,
+        status: oteryn_session::CommandStatus::Accepted,
+        payload: marks.encode().ok_or("mark encoding")?,
+    })?;
+    {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        let play = owner.play.as_mut().ok_or("play")?;
+        enable_live_minimap(&mut play.view)?;
+        play.link = link;
+        play.view.tick(&play.link).map_err(|e| format!("{e:?}"))?;
+    }
+
+    let expected = {
+        let owner = app.world().non_send::<HostOwner>();
+        let scene = owner.play.as_ref().ok_or("play")?.view.scene();
+        let tiles = scene.tiles().instances().len();
+        let sprites = scene.sprites().instances();
+        let range = scene.minimap_quad_range();
+        let caption = range
+            .filter(|&i| sprites[i].position[1] >= 102.)
+            .collect::<Vec<_>>();
+        assert!(
+            caption
+                .iter()
+                .any(|&i| (104. ..112.).contains(&sprites[i].position[1]))
+        );
+        assert!(
+            caption
+                .iter()
+                .any(|&i| (114. ..122.).contains(&sprites[i].position[1]))
+        );
+        assert!(caption.iter().all(|&i| sprites[i].position[1] < 122.));
+        caption
+            .into_iter()
+            .map(|i| (tiles + i) as f32 * 0.001)
+            .collect::<Vec<_>>()
+    };
+    app.update();
+    let projected = app
+        .world_mut()
+        .query_filtered::<(&RenderLayers, &Transform), With<WorldQuad>>()
+        .iter(app.world())
+        .filter_map(|(layers, transform)| {
+            layers
+                .intersects(&RenderLayers::layer(2))
+                .then_some(transform.translation.z)
+        })
+        .collect::<Vec<_>>();
+    assert!(
+        expected.iter().all(|z| projected.contains(z)),
+        "minimap clip dropped the caption or coordinates"
+    );
+
+    let caption_entity = app
+        .world_mut()
+        .query::<(Entity, &Name)>()
+        .iter(app.world())
+        .find_map(|(entity, name)| (name.as_str() == "Quest mark caption").then_some(entity))
+        .ok_or("quest mark caption")?;
+    let caption = app
+        .world()
+        .get::<ImageNode>(caption_entity)
+        .ok_or("caption image")?;
+    let layout = |app: &App| {
+        app.world()
+            .get::<Node>(caption_entity)
+            .map(|node| (node.display, node.height))
+    };
+    assert_eq!(layout(&app), Some((Display::Flex, px(24.))));
+    let region = caption.rect.ok_or("caption image region")?;
+    assert_eq!(region, Rect::new(0., 102., 124., 126.));
+    let target = app
+        .world()
+        .resource::<Assets<Image>>()
+        .get(&caption.image)
+        .ok_or("minimap render target")?;
+    assert!(
+        region
+            .max
+            .cmple(Vec2::new(target.width() as f32, target.height() as f32))
+            .all()
+    );
+    let image = app
+        .world_mut()
+        .query_filtered::<(&ImageNode, &Node), With<MiniImage>>()
+        .single(app.world())?;
+    assert_eq!(image.0.rect, Some(Rect::new(0., 0., 124., 100.)));
+    assert_eq!(image.1.height, px(100.));
+
+    activate(&mut app, "Floor up")?;
+    assert_eq!(layout(&app), Some((Display::None, px(0.))));
+    activate(&mut app, "Floor down")?;
+    assert_eq!(layout(&app), Some((Display::Flex, px(24.))));
     Ok(())
 }
