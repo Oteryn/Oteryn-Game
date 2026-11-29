@@ -362,7 +362,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let path = route(world, from, |at| is_logout_rest_tile(world, at))
         .ok_or("no reachable logout rest tile after the Primal Menace fight")?;
     walk(&mut client, world, &path).await?;
-    let (result, observed, _, _) = logout_retrying_busy(&mut client).await?;
+    let (result, observed, _, _) = harness_support::asserted_logout(&mut client, clients.url).await?;
     if result != Some(LogoutResult::Accepted) {
         return Err(format!("Hazard logout refused: {observed}").into());
     }

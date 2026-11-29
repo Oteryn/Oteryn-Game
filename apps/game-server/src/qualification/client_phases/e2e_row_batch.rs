@@ -24,6 +24,10 @@ fn e2e_row_selected(index: usize) -> bool {
     index >= start && index - start < len
 }
 
+fn batch_selects_c20c_full(value: Option<&str>) -> bool {
+    e2e_row_batch(value).is_some_and(|(start, len)| 306 >= start && 306 - start < len)
+}
+
 // A failed row can leave its socket open or its session in loss/grace; the
 // next row must not inherit that state.
 async fn release_row_characters(clients: &SeamClients<'_>) -> TestResult {

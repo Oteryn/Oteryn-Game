@@ -629,15 +629,6 @@ fn near_locker(world: &BundleWorld, at: TilePos) -> bool {
     })
 }
 
-fn town_route_retry_delay(
-    disposition: StepDisposition,
-    stationary: bool,
-    attempt: u8,
-) -> Option<Duration> {
-    (disposition == StepDisposition::Rejected && stationary && attempt <= 5)
-        .then_some(Duration::from_millis(500))
-}
-
 struct HuntDeath {
     actor: crate::foundation::ExactActorRef,
     stamina: u16,
@@ -847,31 +838,7 @@ async fn walk_with_landing_budget(
     let mut blocked = std::collections::BTreeSet::new();
     while let Some(direction) = path.pop_front() {
         let before = client.world_spatial().actor_position;
-        let movement = async {
-            let mut outcome = client.step_retrying(direction).await?;
-            for attempt in 1..=6 {
-                if outcome.disposition != StepDisposition::Rejected
-                    || client.world_spatial().actor_position != before
-                {
-                    break;
-                }
-                evidence(&format!(
-                    "town_route step_rejected attempt={attempt} direction={direction:?} from={before:?} expected={:?} actual={:?}",
-                    landing(tile(before)?, direction),
-                    client.world_spatial().actor_position,
-                ));
-                let Some(delay) = town_route_retry_delay(
-                    outcome.disposition,
-                    client.world_spatial().actor_position == before,
-                    attempt,
-                ) else {
-                    break;
-                };
-                tokio::time::sleep(delay).await;
-                outcome = client.step_retrying(direction).await?;
-            }
-            TestResult::Ok(outcome)
-        };
+        let movement = async { TestResult::Ok(client.step(direction).await?) };
         let outcome = match step_budget {
             Some(budget) => tokio::time::timeout(budget, movement).await.map_err(|_| {
                 format!("town route step deadline direction={direction:?} from={before:?}")
@@ -880,13 +847,17 @@ async fn walk_with_landing_budget(
         }?;
         let from = tile(before)?;
         let expected = landing(from, direction);
+        if outcome.disposition != StepDisposition::Moved {
+            evidence(&format!(
+                "ROUTE_STEP from={before:?} expected={expected:?} reply={outcome:?}"
+            ));
+        }
         if outcome.disposition == StepDisposition::Blocked
-            && client.world_spatial().actor_position == before
             && let Some(occupied) = expected
             && let Some(entities) = client.world_entities()
         {
             use oteryn_dev_client::EntityKind;
-            let visible_blockers: std::collections::BTreeSet<_> = entities
+            let blockers = entities
                 .iter()
                 .filter(|entity| {
                     &entity.entity.identity != entities.own_identity()
@@ -895,10 +866,17 @@ async fn walk_with_landing_budget(
                             EntityKind::Creature | EntityKind::Npc | EntityKind::Player
                         )
                 })
-                .filter_map(|entity| tile(entity.position).ok())
-                .collect();
-            if visible_blockers.contains(&occupied)
-                && blocked.len() < 8
+                .filter_map(|entity| Some((tile(entity.position).ok()?, entity.entity)))
+                .collect::<Vec<_>>();
+            let occupant = harness_support::route_occupant(
+                client.world_spatial().actor_position == before,
+                blockers
+                    .iter()
+                    .filter_map(|&(at, id)| (at == occupied).then_some(id)),
+            )?;
+            let visible_blockers: std::collections::BTreeSet<_> =
+                blockers.into_iter().map(|(at, _)| at).collect();
+            if blocked.len() < 8
                 && blocked.insert(occupied)
                 && let Some(detour) = route_around_occupant(
                     from,
@@ -909,6 +887,9 @@ async fn walk_with_landing_budget(
                     &landing,
                 )
             {
+                evidence(&format!(
+                    "ROUTE_DETOUR occupant={occupant:?} tile={occupied:?}"
+                ));
                 path = detour.into();
                 continue;
             }
@@ -1212,6 +1193,15 @@ pub(super) async fn journeys(
     if groups.only("rows") && e2e_row_batch(batch.as_deref()) == Some((111, 1)) {
         // C20c admits its own two characters in the separate Open PvP World.
         verdict::indexed("C20c.client", run_c20c(packet_clients)).await;
+        return Ok(());
+    }
+    if groups.only("rows") && e2e_row_batch(batch.as_deref()) == Some((306, 1)) {
+        verdict::indexed("C20c.client", run_c20c(packet_clients)).await;
+        verdict::indexed(
+            "C20c.full",
+            client_row_c20c::run_full(clients, world, &metadata),
+        )
+        .await;
         return Ok(());
     }
     // The required core keeps its ordinary pair; packet journeys own a separate pair.
@@ -2022,6 +2012,15 @@ pub(super) async fn journeys(
             }
             if e2e_row_selected(111) {
                 verdict::indexed("C20c.client", run_c20c(clients)).await;
+            } else if batch_selects_c20c_full(batch.as_deref()) {
+                verdict::indexed("C20c.client", run_c20c(clients)).await;
+            }
+            if e2e_row_selected(306) {
+                verdict::indexed(
+                    "C20c.full",
+                    client_row_c20c::run_full(clients, world, &metadata),
+                )
+                .await;
             }
             if e2e_row_selected(229) {
                 verdict::indexed("C20d.client", async {
@@ -3986,27 +3985,6 @@ fn qualification_nbfix_fresh_grants_for_reconnects_and_colliding_tags() -> TestR
         assert_eq!(attempt[8] >> 6, 2);
     }
     Ok(())
-}
-
-#[cfg(test)]
-#[test]
-fn qualification_nbroute_retries_only_stationary_rejections_with_a_bound() {
-    for attempt in 1..=6 {
-        assert_eq!(
-            town_route_retry_delay(StepDisposition::Rejected, true, attempt),
-            (attempt <= 5).then_some(Duration::from_millis(500)),
-        );
-        for disposition in [StepDisposition::Moved, StepDisposition::Blocked] {
-            assert_eq!(town_route_retry_delay(disposition, true, attempt), None);
-        }
-        for disposition in [
-            StepDisposition::Moved,
-            StepDisposition::Blocked,
-            StepDisposition::Rejected,
-        ] {
-            assert_eq!(town_route_retry_delay(disposition, false, attempt), None);
-        }
-    }
 }
 
 #[cfg(test)]

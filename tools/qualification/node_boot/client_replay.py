@@ -12,7 +12,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[3]
 PHASES = ROOT / "apps/game-server/src/qualification/client_phases"
 ROW = re.compile(
-    r'e2e_row_selected\((\d+)\)\s*\{\s*(?://[^\n]*\n\s*)*(?:verdict::indexed\("([A-Za-z0-9]+\.(?:full|client))"'
+    r'e2e_row_selected\((\d+)\)\s*\{\s*(?://[^\n]*\n\s*)*(?:verdict::indexed\(\s*"([A-Za-z0-9]+\.(?:full|client))"'
     r'|(\w+::\w+)\(clients\))'
 )
 # These older indexed call sites invoke their reporters directly.
@@ -56,7 +56,10 @@ def selected_rows(batch):
     }
     if len(rows) != len(re.findall(r"e2e_row_selected\(\d+\)", source)):
         raise RuntimeError("unmapped row selector")
-    return {scenario for index, scenario in rows.items() if index in selected}, set(rows.values())
+    scenarios = {scenario for index, scenario in rows.items() if index in selected}
+    if "C20c.full" in scenarios:
+        scenarios.add("C20c.client")
+    return scenarios, set(rows.values())
 
 
 def read_verdicts(log):
@@ -188,7 +191,7 @@ def main(log, batch, validate=False, started=None):
     started_ns = started.stat().st_mtime_ns if started and capture_dir else None
     captures = Path(capture_dir or ".")
     targets = replay_targets()
-    failed = False
+    failed = "C20c.full" in selected and server_rows["C20c.full"] != [("e2e_all", "PASS")]
     for scenario in rows:
         # C20c's stage verifies the binding and executes the exact replay before
         # reporting PASS. Publish that result in the format the Cloud summary consumes.

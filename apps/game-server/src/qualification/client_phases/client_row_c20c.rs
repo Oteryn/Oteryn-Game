@@ -69,12 +69,34 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     }
 }
 
-async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
+struct PvpContext {
+    url: String,
+    accounts: [String; 2],
+    characters: [[u8; 16]; 2],
+    world: [u8; 16],
+    channel: [u8; 16],
+    scope_generation: u64,
+}
+
+impl PvpContext {
+    fn clients<'a>(&'a self, core: &SeamClients<'a>) -> TestResult<SeamClients<'a>> {
+        Ok(SeamClients {
+            address: required("NODE_BOOT_PVP_ADDRESS")?.parse()?,
+            url: &self.url,
+            accounts: &self.accounts,
+            characters: &self.characters,
+            world: self.world,
+            channel: self.channel,
+            scope_generation: self.scope_generation,
+            runtime: None,
+            ..*core
+        })
+    }
+}
+
+async fn open_pvp_context(account_names: [&str; 2]) -> TestResult<PvpContext> {
     let url = required("NODE_BOOT_PVP_DATABASE_URL")?;
-    let accounts = [
-        required("NODE_BOOT_PVP_ACCOUNT_ID")?,
-        required("NODE_BOOT_C20C_PVP_ACCOUNT")?,
-    ];
+    let accounts = [required(account_names[0])?, required(account_names[1])?];
     let world_id = crate::node::uuid_bytes(&required("NODE_BOOT_PVP_WORLD_ID")?)
         .ok_or("invalid Open PvP world id")?;
     let channel = crate::node::uuid_bytes(&required("NODE_BOOT_PVP_CHANNEL_ID")?)
@@ -99,25 +121,45 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
         };
         *character = id.as_slice().try_into()?;
     }
-    let clients = &SeamClients {
-        address: required("NODE_BOOT_PVP_ADDRESS")?.parse()?,
-        url: &url,
-        accounts: &accounts,
-        characters: &characters,
+    Ok(PvpContext {
+        url,
+        accounts,
+        characters,
         world: world_id,
         channel,
         scope_generation: generation.parse()?,
-        runtime: None,
-        ..*core
-    };
+    })
+}
+
+pub(super) async fn run_full(
+    core: &SeamClients<'_>,
+    world: &BundleWorld,
+    metadata: &oteryn_world_bundle::bundle::Visited,
+) -> TestResult {
+    let context = open_pvp_context([
+        "NODE_BOOT_C20C_FULL_ATTACKER",
+        "NODE_BOOT_PVP_SECOND_ACCOUNT_ID",
+    ])
+    .await?;
+    let clients = context.clients(core)?;
+    full_e2ef6::run_blessing_death(&clients, world, &metadata.spawns, &metadata.npcs).await;
+    release_row_characters(&clients).await
+}
+
+async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
+    let context =
+        open_pvp_context(["NODE_BOOT_PVP_ACCOUNT_ID", "NODE_BOOT_C20C_PVP_ACCOUNT"]).await?;
+    let clients = &context.clients(core)?;
+    let characters = &context.characters;
+    let mut db = sqlx::PgConnection::connect(&context.url).await?;
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let loaded = boot_world(
         bytes,
         &pin,
-        WorldId::decode(&world_id)?,
-        ChannelId::decode(&channel)?,
+        WorldId::decode(&context.world)?,
+        ChannelId::decode(&context.channel)?,
     )?;
     let world = &loaded.bundle;
 
@@ -128,7 +170,7 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
     let attacker_start = tile(attacker.world_spatial().actor_position)?;
     let attacker_inventory = inventory_contents(&attacker)?;
     let attacker_preparation_session = attacker.join_snapshot().game_session_id;
-    logout(&mut attacker).await?;
+    release_checked(&mut attacker).await?;
     drop(attacker);
 
     let mut victim = prepare_level(clients, 0xc2, 1, "c20c-sorcerer").await?;
@@ -159,6 +201,7 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
         "c20c-gold".to_owned(),
     )
     .await?;
+    evidence("FIXTURE row=C20c.client profile=c20c-gold item=3043 quantity=1");
     assert_gold(&mut victim, &coins, funded_gold).await?;
     let mut funding_updates = 0;
     for event in victim.take_events() {
@@ -206,7 +249,7 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
     evidence("C20c_CHECK nested-container-setup PASS");
     let inventory_before_blessings = without_coins(&victim, &coins)?;
     victim.take_events();
-    buy(
+    let vendor = buy(
         &mut victim,
         world,
         &metadata.npcs,
@@ -215,13 +258,14 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
         "The Spiritual Shielding",
     )
     .await?;
-    assert_gold(&mut victim, &coins, funded_gold - BLESSING_PRICE).await?;
     assert_purchase_inventory(
         &mut victim,
         &coins,
         &inventory_before_blessings,
         &placed_basket,
+        funded_gold - BLESSING_PRICE,
     )?;
+    leave_vendor(&mut victim, vendor).await?;
     if full_e2ef6::blessings(&mut victim).await? != [SHIELDING] {
         return Err("C20c regular blessing purchase did not change ownership exactly".into());
     }
@@ -236,7 +280,7 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
     }
     let inventory_before_blessings = without_coins(&victim, &coins)?;
     victim.take_events();
-    buy(
+    let vendor = buy(
         &mut victim,
         world,
         &metadata.npcs,
@@ -245,13 +289,14 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
         "Twist of Fate",
     )
     .await?;
-    assert_gold(&mut victim, &coins, funded_gold - 2 * BLESSING_PRICE).await?;
     assert_purchase_inventory(
         &mut victim,
         &coins,
         &inventory_before_blessings,
         &placed_basket,
+        funded_gold - 2 * BLESSING_PRICE,
     )?;
+    leave_vendor(&mut victim, vendor).await?;
     if full_e2ef6::blessings(&mut victim).await? != [SHIELDING, TWIST] {
         return Err("C20c must hold both regular and Twist protections before the kill".into());
     }
@@ -388,14 +433,14 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
         return Err("C20c death changed unexpected custody, nested contents or experience".into());
     }
     evidence("C20c_CHECK post-death-custody PASS");
-    let expected = live.consumed.join("\n");
+    let expected = TWIST;
     let session = uuid_text(victim.join_snapshot().game_session_id.as_bytes());
     let binding = format!(
         "session={session} sequence={sequence} frame_sha256={} expected_sha256={}",
         client_row_p20::hex(&Sha256::digest(&bytes)),
         client_row_p20::hex(&Sha256::digest(expected.as_bytes())),
     );
-    logout(&mut victim).await?;
+    release_checked(&mut victim).await?;
     let capture = required("NODE_BOOT_C20C_CAPTURE")?;
     for (name, payload) in [
         ("c20c-death-protection.bin", bytes.as_slice()),
@@ -466,7 +511,11 @@ pub(super) async fn recent_deaths(client: &mut DevClientSession) -> TestResult<V
 
 fn carried_gold(client: &DevClientSession, coins: &[(u32, u64); 3]) -> TestResult<u64> {
     let inventory = client.inventory().ok_or("C20c inventory missing")?;
-    Ok(inventory
+    Ok(inventory_gold(inventory, coins))
+}
+
+fn inventory_gold(inventory: &CharacterInventory, coins: &[(u32, u64); 3]) -> u64 {
+    inventory
         .entries
         .iter()
         .map(|entry| {
@@ -475,7 +524,7 @@ fn carried_gold(client: &DevClientSession, coins: &[(u32, u64); 3]) -> TestResul
                 .find(|(id, _)| *id == entry.item_definition_ref.get())
                 .map_or(0, |(_, value)| u64::from(entry.count.get()) * value)
         })
-        .sum())
+        .sum()
 }
 
 async fn assert_gold(
@@ -509,13 +558,17 @@ async fn prepare_level(
     if before.1 != 1 {
         return Err(format!("C20c fixture expected a fresh level-1 character: {before:?}").into());
     }
+    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     request_fixture_control_at(
         "NODE_BOOT_PVP_CONTROL_SOCKET",
-        uuid_text(client.join_snapshot().game_session_id.as_bytes()),
+        session.clone(),
         "--profile",
         profile.to_owned(),
     )
     .await?;
+    evidence(&format!(
+        "FIXTURE row=C20c.client profile={profile} session={session}"
+    ));
     Ok(client)
 }
 
@@ -549,7 +602,7 @@ async fn buy(
     spawns: &oteryn_world_bundle::spawn::Table,
     (seller, display_name): (&str, &str),
     name: &str,
-) -> TestResult {
+) -> TestResult<oteryn_dev_client::EntityRef> {
     let npc = approach_vendor(client, world, npcs, spawns, seller, display_name).await?;
     client_row_p20::talk(client, npc, "hi").await?;
     let (_, quote) = client_row_p20::talk(client, npc, name).await?;
@@ -564,7 +617,7 @@ async fn buy(
     if confirm != ["You have received the blessing."] {
         return Err(format!("C20c {seller} purchase refused: {confirm:?}").into());
     }
-    leave_vendor(client, npc).await
+    Ok(npc)
 }
 
 async fn leave_vendor(
@@ -909,7 +962,12 @@ fn assert_purchase_inventory(
     coins: &[(u32, u64); 3],
     before: &CharacterInventory,
     nested: &ContainerView,
+    expected_gold: u64,
 ) -> TestResult {
+    let gold = carried_gold(client, coins)?;
+    if gold != expected_gold {
+        return Err(format!("C20c first purchase balance {gold}, expected {expected_gold}").into());
+    }
     if &without_coins(client, coins)? != before
         || basket_view(client, nested.container_handle)? != nested
     {
@@ -921,6 +979,9 @@ fn assert_purchase_inventory(
             SessionEvent::Inventory(delta) => {
                 inventory_updates += 1;
                 let mut snapshot = delta.value;
+                if inventory_gold(&snapshot, coins) != expected_gold {
+                    return Err("C20c first purchase inventory frame has the wrong balance".into());
+                }
                 snapshot.entries.retain(|entry| {
                     !coins
                         .iter()
@@ -955,15 +1016,10 @@ fn assert_purchase_inventory(
     Ok(())
 }
 
-async fn logout(client: &mut DevClientSession) -> TestResult {
+async fn release_checked(client: &mut DevClientSession) -> TestResult {
     // Previous commands have checked their own publications. Inspect the deltas from logout.
     client.take_events();
-    let outcome = client.session_mut().logout().await?;
-    if outcome.status != CommandStatus::Accepted
-        || outcome.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err(format!("C20c first logout refused: {outcome:?}").into());
-    }
+    harness_support::asserted_logout(client, &required("NODE_BOOT_PVP_DATABASE_URL")?).await?;
     for event in client.take_events() {
         let domain = event.domain_id();
         if matches!(
@@ -977,10 +1033,6 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
             return Err(format!("C20c unexpected logout publication in domain {domain}").into());
         }
     }
-    if !client.session_mut().take_duplicate_outcomes().is_empty() {
-        return Err("C20c duplicate reply through logout".into());
-    }
-    client.session_mut().confirm_logout_closed().await?;
     Ok(())
 }
 
@@ -1091,8 +1143,9 @@ async fn place_for_precondition(
 ) -> TestResult {
     let before_inventory = inventory_contents(client)?;
     let previous = client.join_snapshot().game_session_id;
-    logout(client).await?;
+    release_checked(client).await?;
     place_released(clients, index, at, purpose).await?;
+    verdict::Harness::global().progress("placed-admission");
     *client = connect_character_with_capabilities(clients, tag, index, CAPABILITIES).await?;
     if client.join_snapshot().game_session_id == previous
         || tile(client.world_spatial().actor_position)? != at
@@ -1112,7 +1165,7 @@ async fn relog(
     index: usize,
 ) -> TestResult {
     let previous = client.join_snapshot().game_session_id;
-    logout(client).await?;
+    release_checked(client).await?;
     *client = connect_character_with_capabilities(clients, tag, index, CAPABILITIES).await?;
     if client.join_snapshot().game_session_id == previous {
         return Err("C20c relog reused the original session".into());

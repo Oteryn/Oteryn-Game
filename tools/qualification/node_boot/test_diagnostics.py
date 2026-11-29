@@ -486,6 +486,7 @@ class RuntimeEvidenceTests(unittest.TestCase):
                     "pg_observability_dump",
                     "interrupted",
                     "cleanup",
+                    "row_capture_directory",
                     "stage",
                 ]
             )
@@ -733,7 +734,7 @@ ACCOUNT_ID=a; SECOND_ACCOUNT_ID=b; FRESH_KEY_ID=f; FRESH_SEED_HEX=s
 RECOVERY_KEY_ID=r; RECOVERY_SEED_HEX=t
 PACKET_ACCOUNT_ID=p; SECOND_PACKET_ACCOUNT_ID=q; LIGHT_ACCOUNT_ID=l
 W10_ACCOUNT_ID=w10; C16C_ACCOUNT_ID=c16c; G17_ACCOUNT=g17; G01_ACCOUNT=g01
-WORK=$PWD; node_log=$WORK/node.log; C20C_PVP_ACCOUNT=c20c
+WORK=$PWD; node_log=$WORK/node.log; C20C_PVP_ACCOUNT=c20c; C20C_FULL_ATTACKER=c21c
 EXIVA_ACCOUNT_ID=exiva; F5_C17A_ACCOUNT=c17a; F5_C17C_ACCOUNT=c17c; F5_C13_ACCOUNT=c13
 F5_C18A_ACCOUNT=c18a; F5_C17D_ACCOUNT=c17d; C11_UNASSIGNED_ACCOUNT=c11u; C11_KNIGHT_ACCOUNT=c11k
 C12_MONK_ACCOUNT=c12; S13_ACCOUNT=s13; S13_PEER_ACCOUNT=s13peer; W19A_ACCOUNT=w19a

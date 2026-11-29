@@ -8,6 +8,7 @@
 # waits for the operator's assignment, bootstraps Characters from real
 # Platform intents through its control socket, and reproduces every #823
 # SEAM stage against its own bound port.
+set +x
 set -Eeuo pipefail
 umask 077
 
@@ -63,6 +64,8 @@ readonly PVP_ACCOUNT_IDS=(01934f10-7c00-7000-8000-000000000005 01934f10-7c00-700
 readonly PVP_INTENT_OPERATIONS=(01934f10-7c04-7005-805b-3b1122334405 01934f10-7c04-7006-805b-3b1122334406)
 readonly PVP_INTENT_NAMES=("Arena One" "Arena Two")
 readonly C20C_PVP_ACCOUNT=01934f10-7c00-7000-8000-00000000c20c
+readonly C20C_FULL_ATTACKER=01934f10-7c00-7000-8000-00000000c21c
+readonly C20C_FULL_OPERATION=01934f10-7c04-7c21-805b-3b112233c21c
 readonly C20C_PVP_OPERATION=01934f10-7c04-7c20-805b-3b112233c20c
 readonly PVP_DATABASE=oteryn_node_boot_pvp
 readonly COMPOSE_FILE=tools/qualification/wp5_s3a/compose.yml
@@ -395,7 +398,7 @@ fi
 # Seed only this run's extra synthetic accounts through the same portal binary
 # and disposable environment as the upstream harness and composition.py.
 seed_mp_accounts() {
-  python3 - "$WORK" "$PVP_WORLD_ID" "${PVP_ACCOUNT_IDS[@]}" "${EXTRA_WORLD_ACCOUNTS[@]}" "$LIGHT_ACCOUNT_ID" "$EXIVA_ACCOUNT_ID" "$F5_C17A_ACCOUNT" "$F5_C17C_ACCOUNT" "$F5_C13_ACCOUNT" "$F5_C18A_ACCOUNT" "$F5_C17D_ACCOUNT" "$C11_UNASSIGNED_ACCOUNT" "$C11_KNIGHT_ACCOUNT" "$C12_MONK_ACCOUNT" "$S13_ACCOUNT" "$W19A_ACCOUNT" "$C05_TARGET_ACCOUNT" "$S13_PEER_ACCOUNT" "$C06_CASTER_ACCOUNT" "$C06_PEER_ACCOUNT" "$W18_ACCOUNT" "$C01_ACCOUNT" "$G17_ACCOUNT" "$G01_ACCOUNT" "$C20D_ACCOUNT" "$C19B_ACCOUNT" "$C10_FULL_ACCOUNT" "$C10_CLIENT_ACCOUNT" "$W10_ACCOUNT_ID" "$C16C_ACCOUNT_ID" "$C20C_PVP_ACCOUNT" <<'PY_MP_SEED'
+  python3 - "$WORK" "$PVP_WORLD_ID" "${PVP_ACCOUNT_IDS[@]}" "${EXTRA_WORLD_ACCOUNTS[@]}" "$LIGHT_ACCOUNT_ID" "$EXIVA_ACCOUNT_ID" "$F5_C17A_ACCOUNT" "$F5_C17C_ACCOUNT" "$F5_C13_ACCOUNT" "$F5_C18A_ACCOUNT" "$F5_C17D_ACCOUNT" "$C11_UNASSIGNED_ACCOUNT" "$C11_KNIGHT_ACCOUNT" "$C12_MONK_ACCOUNT" "$S13_ACCOUNT" "$W19A_ACCOUNT" "$C05_TARGET_ACCOUNT" "$S13_PEER_ACCOUNT" "$C06_CASTER_ACCOUNT" "$C06_PEER_ACCOUNT" "$W18_ACCOUNT" "$C01_ACCOUNT" "$G17_ACCOUNT" "$G01_ACCOUNT" "$C20D_ACCOUNT" "$C19B_ACCOUNT" "$C10_FULL_ACCOUNT" "$C10_CLIENT_ACCOUNT" "$W10_ACCOUNT_ID" "$C16C_ACCOUNT_ID" "$C20C_FULL_ATTACKER" "$C20C_PVP_ACCOUNT" <<'PY_MP_SEED'
 import json
 from pathlib import Path
 import secrets
@@ -754,12 +757,24 @@ psql_admin oteryn_node_boot <<SQL
 CREATE ROLE nb_control LOGIN PASSWORD '$CONTROL_PASSWORD' IN ROLE oteryn_game_control;
 CREATE ROLE nb_runtime LOGIN PASSWORD '$RUNTIME_PASSWORD' IN ROLE oteryn_game_runtime;
 GRANT CONNECT ON DATABASE oteryn_node_boot TO nb_control, nb_runtime;
+GRANT SET ON PARAMETER log_parameter_max_length, log_statement, log_min_duration_statement TO nb_runtime;
 SQL
 secret_to() { # owner source destination
   install_owned "$1" -m 0600 "$2" "$3"
 }
 printf '%s\n' "$CONTROL_PASSWORD" > "$WORK/control-password"
 printf '%s\n' "$RUNTIME_PASSWORD" > "$WORK/runtime-password"
+# World rows share one disposable key ring across the baseline and PvP launches.
+# The basic fixture asserts an empty public chat room list.
+if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
+  {
+    printf '1 0 '
+    openssl rand -base64 32
+  } > "$WORK/chat-relay-keys"
+  secret_to "$SERVICE_UID" "$WORK/chat-relay-keys" "$BASE/node/secrets/chat-relay-keys"
+  rm "$WORK/chat-relay-keys"
+  NODE_GAMEPLAY_ENV+=("OTERYN_CHAT_RELAY_KEYS_FILE=$BASE/node/secrets/chat-relay-keys")
+fi
 secret_to root "$WORK/control-password" "$BASE/ops/pg-password"
 secret_to root "$WP5_PKI/db-ca.crt" "$BASE/ops/db-ca.pem"
 secret_to "$SERVICE_UID" "$WORK/runtime-password" "$BASE/node/secrets/pg-password"
@@ -1220,6 +1235,25 @@ w19a_rows() {
   node_boot_row_selection w19a
 }
 
+row_capture_directory() {
+  local requested=$1
+  if [[ -z "$requested" ]]; then
+    mktemp -d "$WORK/row-captures.XXXXXX"
+    return
+  fi
+  local entry
+  if [[ ! -d "$requested" || -L "$requested" ]]; then
+    fail "row capture destination must be an empty directory" >&2
+    return 1
+  fi
+  entry="$(find "$requested" -mindepth 1 -maxdepth 1 -print -quit)" || return 1
+  if [[ -n "$entry" ]]; then
+    fail "row capture destination was already used" >&2
+    return 1
+  fi
+  printf '%s\n' "$requested"
+}
+
 stage() { # name prerequisite... -- function
   local name=$1; shift
   local prerequisites=()
@@ -1246,10 +1280,7 @@ stage() { # name prerequisite... -- function
   groups=${groups//[[:space:]]/}
   if [[ "$name" == seam_stages && "$NODE_BOOT_WORLD" == 1 ]] &&
     [[ "$groups" == *,rows,* || "$groups" == ,, ]]; then
-    row_capture_dir=${E2E_ALL_CAPTURE_DIR:-}
-    if [[ -z "$row_capture_dir" ]]; then
-      row_capture_dir=$(mktemp -d "$WORK/row-captures.XXXXXX")
-    fi
+    row_capture_dir="$(row_capture_directory "${E2E_ALL_CAPTURE_DIR:-}")" || return 1
     capture_started=$(mktemp "$WORK/capture-start.XXXXXX")
   fi
   set +e
@@ -1647,6 +1678,53 @@ SQL
 
 source "$GAME_SOURCE/tools/qualification/node_boot/c20c.sh"
 
+await_relay_ready() { # database, World ID, node log
+  local database=$1 world=$2 log=$3
+  local first_lease="" ready deadline=$((SECONDS + 75))
+  while (( SECONDS < deadline )); do
+    if grep -q 'chat_relay_disabled reason=' "$log"; then
+      grep -m1 'chat_relay_disabled reason=' "$log" >&2
+      fail "chat relay disabled for $database"
+      return 1
+    fi
+    if [[ -z "$first_lease" ]]; then
+      first_lease="$(psql_admin "$database" -c "SELECT leased_until_micros
+        FROM game_chat_relay_leases WHERE world_id = '$world'")" || return 1
+    else
+      # The first lease covers the 30-second replay freshness window of a
+      # fresh World. Require a completed listener tick past that bound and
+      # a current lease. The initial lease alone precedes relay readiness.
+      ready="$(psql_admin "$database" -c "SELECT pg_notification_queue_usage() <= 0.5
+        AND EXISTS (
+          SELECT FROM pg_stat_activity
+          WHERE datname = current_database() AND usename = 'nb_runtime'
+            AND state = 'idle'
+            AND query LIKE 'SELECT floor(extract(epoch FROM clock_timestamp())%pg_notification_queue_usage()%'
+            AND extract(epoch FROM query_start) * 1000000 > $first_lease
+            AND query_start > clock_timestamp() - interval '3 seconds'
+        ) AND EXISTS (
+          SELECT FROM game_chat_relay_leases
+          WHERE world_id = '$world'
+            AND leased_until_micros >= extract(epoch FROM clock_timestamp()) * 1000000
+        )")" || return 1
+      if [[ "$ready" == t ]]; then
+        evidence "chat_relay=ready database=$database world=$world"
+        return 0
+      fi
+    fi
+    sleep 1
+  done
+  fail "chat relay readiness deadline for $database"
+  return 1
+}
+
+seam_with_relay() {
+  if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
+    await_relay_ready oteryn_node_boot "$WORLD_ID" "$node_log" || return 1
+  fi
+  seam_stages
+}
+
 seam_stages() { # §4.6 every #823 stage against the node's own port
   if [[ "${NODE_BOOT_D150_LEGACY:-0}" == 0 ]] &&
     [[ -z "${NODE_BOOT_LIBTEST:-}" || "${NODE_BOOT_LIFECYCLE:-}" == native_reference ]]; then
@@ -1717,15 +1795,20 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
     c20c_capture="$(mktemp -d "$WORK/c20c.XXXXXX")"
     c20c_seam_log="$c20c_capture/seam.log"
-    test_env+=("NODE_BOOT_C20C_PVP_ACCOUNT=$C20C_PVP_ACCOUNT" "NODE_BOOT_C20C_CAPTURE=$c20c_capture")
+    test_env+=("NODE_BOOT_C20C_FULL_ATTACKER=$C20C_FULL_ATTACKER" "NODE_BOOT_C20C_PVP_ACCOUNT=$C20C_PVP_ACCOUNT" "NODE_BOOT_C20C_CAPTURE=$c20c_capture")
   fi
   # Row selection, fail-fast and the no-progress watchdog belong to the seam harness.
   local knob
   for knob in NODE_BOOT_E2E_ONLY NODE_BOOT_NO_FAILFAST NODE_BOOT_NO_PROGRESS_S; do
     [[ -z "${!knob+x}" ]] || test_env+=("$knob=${!knob}")
   done
-  local staged_manifest="${NODE_GAMEPLAY_ENV[0]:-}"
-  staged_manifest="${staged_manifest#OTERYN_NATIVE_GAMEPLAY_MANIFEST=}"
+  local staged_manifest="" gameplay_setting
+  for gameplay_setting in "${NODE_GAMEPLAY_ENV[@]}"; do
+    if [[ "$gameplay_setting" == OTERYN_NATIVE_GAMEPLAY_MANIFEST=* ]]; then
+      staged_manifest="${gameplay_setting#*=}"
+      break
+    fi
+  done
   local test_dir="$PWD"
   local test_command=(cargo +1.100.0 test --locked -p oteryn-game-server --lib "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}"
     "$qualification" -- "${test_filter[@]}")
@@ -1737,6 +1820,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   (
     cd "$test_dir"
     env "${NODE_GAMEPLAY_ENV[@]}" "${test_env[@]}" \
+      NODE_BOOT_ASSERTED_LOGOUT_LOG="${node_log:-}" \
       NODE_BOOT_SPELL_MANIFEST="$staged_manifest" \
       NODE_BOOT_CONTROL_SOCKET="$BASE/run/control.sock" \
       NODE_BOOT_ADDRESS="127.0.0.1:${NODE_BOOT_GAME_PORT:-17181}" \
@@ -1786,6 +1870,21 @@ restart_without_supersession() { # fails at S2 custody, never ready
   evidence "restart_without_supersession=refused_at_custody exit=13"
 }
 
+replace_and_report_assignment() {
+  local output status=0
+  output="$(ops assignment replace "$@" 2>&1)" || status=$?
+  printf '%s\n' "$output"
+  if (( status == 0 )); then
+    return 0
+  fi
+  if (( status != 7 )) ||
+    ! grep -q '^assignment=committed ' <<< "$output" ||
+    ! grep -q '^report=ReportScopeAssignmentV1 .* result=unavailable ' <<< "$output"; then
+    return "$status"
+  fi
+  ops assignment report --world "$WORLD_ID" --channel "$CHANNEL_ID" "${report_args[@]}"
+}
+
 superseding_replacement() { # claims custody, ready by CAS after replace
   ops authorization issue --file launch-c.json --binding node-boot-c --supersedes "$node_a"
   write_node_config launch-c.json
@@ -1797,7 +1896,7 @@ superseding_replacement() { # claims custody, ready by CAS after replace
   remember node_c "$node"
   local -a report_args=()
   assignment_report_args
-  ops assignment replace --request replace-c.json --world "$WORLD_ID" --channel "$CHANNEL_ID" --node-id "$node" --revision "$revision" "${report_args[@]}"
+  replace_and_report_assignment --request replace-c.json --world "$WORLD_ID" --channel "$CHANNEL_ID" --node-id "$node" --revision "$revision" "${report_args[@]}"
   # A new incarnation starts with no active Content and reactivates only the current issuance.
   await_log "event=content_activated .*activation_sequence=1 " "$NODE_ACTIVATION_WAIT_SECONDS"
   await_log "event=readiness .*ready=true" 60
@@ -1896,6 +1995,7 @@ SQL
   pvp_ops assignment assign --request assign-pvp.json --world "$PVP_WORLD_ID" --channel "$PVP_CHANNEL_ID" --node-id "$node" --revision "$revision"
   pvp_await_log "event=content_activated .*activation_sequence=1 " "$NODE_ACTIVATION_WAIT_SECONDS"
   pvp_await_log "event=readiness .*ready=true" 60
+  await_relay_ready "$PVP_DATABASE" "$PVP_WORLD_ID" "$WORK/pvp-node.log" || return 1
   local bound_address
   bound_address="$(sed -nE 's/.* event=listener_bound (trace=[^ ]+ )?detail="address=([^"]+)"$/\2/p' "$WORK/pvp-node.log" | tail -n 1)"
   if [[ ! "$bound_address" =~ ^127\.0\.0\.1:([1-9][0-9]{3,4})$ ]] || (( BASH_REMATCH[1] > 65535 )); then
@@ -1962,7 +2062,12 @@ SQL
   python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
     "$WORK" "$C20C_PVP_ACCOUNT" "$PVP_WORLD_ID" "$C20C_PVP_OPERATION" "${INTERPRETATION[@]}" "Blessing Witness" Sorcerer
   pvp_ops character bootstrap --socket "$PVP_BASE/run/control.sock" --operation-id "$C20C_PVP_OPERATION"
-  [[ "$(echo "SELECT count(*) FROM game_character_roots WHERE world_id='$PVP_WORLD_ID'" | psql_admin "$PVP_DATABASE")" == 3 ]] || pvp_fail "PvP World Characters including C20c"
+  python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
+    "$WORK" "$C20C_FULL_ATTACKER" "$PVP_WORLD_ID" "$C20C_FULL_OPERATION" "${INTERPRETATION[@]}" "Blessing Challenger" Knight
+  pvp_ops character bootstrap --socket "$PVP_BASE/run/control.sock" --operation-id "$C20C_FULL_OPERATION"
+  [[ "$(echo "SELECT count(*) FROM game_character_roots WHERE world_id='$PVP_WORLD_ID'" | psql_admin "$PVP_DATABASE")" == 4 ]] || pvp_fail "PvP World Characters including C20c"
+  evidence "FIXTURE row=C20c.full account=$C20C_FULL_ATTACKER vocation=knight world=$PVP_WORLD_ID"
+  evidence "FIXTURE row=C20c.client account=$C20C_PVP_ACCOUNT vocation=sorcerer world=$PVP_WORLD_ID"
   evidence "pvp_characters=2 world=$PVP_WORLD_ID source=platform_intents path=pvp_control_socket retry=idempotent contract=4 starter=${INTERPRETATION[3]} births=knight,sorcerer projection_revision=1"
 }
 
@@ -1987,7 +2092,7 @@ if [[ "$NODE_BOOT_REUSE_STACK" == 1 ]]; then
     result='BLOCKED reason=kept_stack_requires_christmas_epoch_1'
     exit 2
   fi
-  stage "$seam_stage_name" -- seam_stages
+  stage "$seam_stage_name" -- seam_with_relay
 else
 stage operator_setup -- operator_setup
 stage configuration_negatives operator_setup -- configuration_negatives
@@ -2000,7 +2105,7 @@ stage node_assigned_ready "$assignment_needs" -- node_assigned_ready
 stage control_socket_peer node_assigned_ready -- control_socket_peer
 if [[ "$NODE_BOOT_D150_LEGACY" == 1 ]]; then
   stage legacy_d150_register_starter node_assigned_ready -- legacy_d150_register_starter
-  stage "$seam_stage_name" legacy_d150_register_starter -- seam_stages
+  stage "$seam_stage_name" legacy_d150_register_starter -- seam_with_relay
 else
   stage character_bootstrap node_assigned_ready -- character_bootstrap
   if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
@@ -2008,7 +2113,7 @@ else
     stage pvp_world_ready node_assigned_ready -- pvp_world_ready
     stage pvp_character_bootstrap pvp_world_ready -- pvp_character_bootstrap
   fi
-  stage "$seam_stage_name" character_bootstrap -- seam_stages
+  stage "$seam_stage_name" character_bootstrap -- seam_with_relay
 fi
 fi
 if [[ "$NODE_BOOT_KEEP_STACK$NODE_BOOT_REUSE_STACK" == 00 ]]; then

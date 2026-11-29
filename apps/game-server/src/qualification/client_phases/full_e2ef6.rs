@@ -118,6 +118,27 @@ impl Row {
     }
 }
 
+pub(super) async fn run_blessing_death(
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    npcs: &oteryn_world_bundle::npc::Table,
+) {
+    let mut consumption = Row::new("C20c", BLESSING_DEATH).needs(&[
+        character_release_need(clients, 0),
+        character_release_need(clients, 1),
+    ]);
+    let watch = consumption.0.watch();
+    let result = watch
+        .bound(
+            Duration::from_secs(1500),
+            "blessing consumption journey deadline; remaining actions unproven",
+            blessing_death(&mut consumption, clients, world, spawns, npcs),
+        )
+        .await;
+    finish_blessing_row(consumption, result);
+}
+
 pub(super) async fn run_starter(clients: &SeamClients<'_>) {
     let mut starter = Row::new("C19a", STARTER).needs(&[character_release_need(clients, 1)]);
     let watch = starter.0.watch();
@@ -163,20 +184,6 @@ pub(super) async fn run(
     custody.finish(result);
 
     run_blessing_services(clients, world, spawns, npcs).await;
-
-    let mut consumption = Row::new("C20c", BLESSING_DEATH).needs(&[
-        character_release_need(clients, 0),
-        character_release_need(clients, 1),
-    ]);
-    let watch = consumption.0.watch();
-    let result = watch
-        .bound(
-            Duration::from_secs(1500),
-            "blessing consumption journey deadline; remaining actions unproven",
-            blessing_death(&mut consumption, clients, world, spawns, npcs),
-        )
-        .await;
-    finish_blessing_row(consumption, result);
 
     let mut resting = Row::new("P10", RESTING_BONUSES).needs(&[character_release_need(clients, 1)]);
     let watch = resting.0.watch();
@@ -2436,24 +2443,9 @@ pub(super) async fn walk_once(
     path: &[StepDirection],
 ) -> TestResult {
     for &direction in path {
-        let from = tile(client.world_spatial().actor_position)?;
-        let expected =
-            destination(world, from, direction).ok_or("C20c planned step has no landing")?;
-        let outcome = client.step(direction).await?;
-        let observed = tile(client.world_spatial().actor_position)?;
-        if outcome.status != CommandStatus::Accepted
-            || outcome.disposition != StepDisposition::Moved
-            || outcome.world_spatial_delta.is_none()
-            || observed != expected
-        {
-            return Err(format!(
-                "C20c first step {direction:?} from={from:?} expected={expected:?} observed={observed:?}: {outcome:?}"
-            ).into());
-        }
+        let wait = harness_support::route_step(client, world, direction).await?;
         verdict::Harness::global().progress("walk");
-        client
-            .service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms)))
-            .await?;
+        client.service_liveness(Duration::from_millis(u64::from(wait))).await?;
         client.take_events();
     }
     Ok(())

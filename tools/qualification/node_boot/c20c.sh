@@ -12,8 +12,12 @@ c20c_replay() {
     # Strip leading zeroes and avoid shell arithmetic overflow for usize inputs.
     start=${start#"${start%%[!0]*}"}
     length=${length#"${length%%[!0]*}"}
-    [[ ${#start} -le 3 && ${start:-0} -le 111 ]] || return 0
-    [[ ${#length} -gt 3 || ${length:-0} -gt $((111 - ${start:-0})) ]] || return 0
+    [[ ${#start} -le 3 && ${start:-0} -le 306 ]] || return 0
+    if [[ ${#length} -le 3 ]] &&
+       ! (( (${start:-0} <= 111 && ${length:-0} > 111 - ${start:-0}) ||
+            (${start:-0} <= 306 && ${length:-0} > 306 - ${start:-0}) )); then
+      return 0
+    fi
   fi
   if grep -q '^SEAM_EVIDENCE e2e_all scenario=C20c.client status=FAIL ' "$capture/seam.log"; then
     return 1
@@ -38,16 +42,18 @@ c20c_replay() {
     echo 'SEAM_EVIDENCE e2e_all scenario=C20c.client status=FAIL evidence=capture-binding-mismatch'
     return 1
   fi
-  local proof
+  local proof replay_log=c20c-replay.log
   local test=play::tests::feature_local_death_respawn::replays_real_death_protection_receipt
   if ! proof=$(E2E_ALL_CAPTURE_DIR="$capture" cargo +1.100.0 test --locked -p oteryn-client --lib \
     "$test" \
-    -- --exact --ignored); then
+    -- --exact --ignored 2>&1); then
     printf '%s\n' "$proof"
+    (set -o noclobber; printf '%s\n' "$proof" > "$capture/$replay_log") || return 1
     echo 'SEAM_EVIDENCE e2e_all scenario=C20c.client status=FAIL evidence=native-client-replay-failed'
     return 1
   fi
   printf '%s\n' "$proof"
+  (set -o noclobber; printf '%s\n' "$proof" > "$capture/$replay_log") || return 1
   if ! grep -Fxq "test $test ... ok" <<< "$proof" ||
      ! grep -q '^test result: ok\. 1 passed; 0 failed; 0 ignored;' <<< "$proof"; then
     echo 'SEAM_EVIDENCE e2e_all scenario=C20c.client status=FAIL evidence=native-client-replay-not-executed'
@@ -55,7 +61,7 @@ c20c_replay() {
   fi
   if [[ -n ${E2E_ALL_CAPTURE_DIR:-} ]]; then
     local file
-    for file in "${files[@]}"; do
+    for file in "${files[@]}" "$replay_log"; do
       (set -o noclobber; cat "$capture/$file" > "$E2E_ALL_CAPTURE_DIR/$file") || return 1
     done
   fi
