@@ -45,7 +45,7 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
     Some(())
 }
 
-/// Publish a marked inventory change after a command or on a background refresh.
+/// Publish a committed background inventory change, including a Newhaven kit or combat expiry.
 /// A failed read retains the existing pending-refresh retry; no lane/Runtime lock is held.
 pub(in crate::gameplay_transport) async fn refresh_changed_inventory<
     S: AsyncWrite + Unpin,

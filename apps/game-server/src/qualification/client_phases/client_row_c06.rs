@@ -45,15 +45,13 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let mut prepared = connect_world(clients, 0xc6).await?;
     let preparation_session = prepared.join_snapshot().game_session_id;
-    evidence("FIXTURE row=C06.client profile=c06-sorcerer level=15");
+    evidence("FIXTURE row=C06.client profile=c06-sorcerer level=15 gold_item=3035 gold_count=3 purpose=live-rune-purchase");
     request_fixture_control(
         uuid_text(preparation_session.as_bytes()),
         "--profile",
-        full_row_c06::PREPARATION.profile.into(),
+        full_row_c06::PREPARATION.profile.to_owned(),
     )
     .await?;
-    evidence("FIXTURE row=C06.client input=gold item=3035 count=1 purpose=live-rune-purchase");
-    character_prep::grant_item(&prepared, 3035, 1).await?;
     harness_support::asserted_logout(&mut prepared, clients.url).await?;
 
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
@@ -117,6 +115,13 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     };
     let payload = world_object::encode_item_use_intent(&invalid)
         .map_err(|error| format!("C06 refusal encode: {error:?}"))?;
+    if !client
+        .session_mut()
+        .is_selected(oteryn_protocol_oteryn::refusal_detail::CAPABILITY_REFUSAL_DETAIL_V1)
+    {
+        return Err("C06 directional refusal capability was not negotiated".into());
+    }
+    let sequence_before_use = client.last_server_sequence();
     let reply = client.session_mut().world_context_use(&payload).await?;
     evidence(&format!(
         "C06_CLIENT_USE_RESULT session={} command_id={} status={:?} server_sequence={} payload={:?}",
@@ -126,18 +131,27 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         reply.server_sequence,
         reply.payload,
     ));
+    if reply.server_sequence <= sequence_before_use {
+        return Err("C06 refusal reply did not advance the live session sequence".into());
+    }
     let (payload, detail) =
         oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(&reply.payload)
             .map_err(|error| format!("C06 refusal detail: {error:?}"))?;
     let disposition = world_object::decode_use_result(payload)
         .map_err(|error| format!("C06 use result: {error:?}"))?;
     check_floor_refusal(reply.status, disposition, detail)?;
+    let session = client.join_snapshot().game_session_id;
+    let result_file = capture_root.join(format!(
+        "c06-{}-{}-{}.use-result",
+        uuid_text(session.as_bytes()),
+        reply.command_id,
+        reply.server_sequence
+    ));
     std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(capture_root.join("c06-use-result.payload"))?
+        .open(&result_file)?
         .write_all(&reply.payload)?;
-    let session = client.join_snapshot().game_session_id;
     harness_support::asserted_logout(&mut client, clients.url).await?;
     assert_no_refusal_changes(&mut client)?;
     check_committed_vitals(&mut database, character, before_vitals).await?;
@@ -174,6 +188,9 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     if carried_items(&mut database, character).await? != before_items {
         return Err("C06 PostgreSQL carried state changed after fresh admission".into());
     }
+    if std::fs::read(&result_file)? != reply.payload {
+        return Err("C06 captured refusal differs from the live command reply".into());
+    }
     let session_api = fresh.session_mut();
     let (sequence, raw_body) = session_api.qualification_join_body();
     let file = capture_root.join(format!(
@@ -195,7 +212,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     }
     check_durable_state(&before_inventory, before_vitals, &inventory, vitals)?;
     evidence(&format!(
-        "C06_CLIENT_CHECK post-refusal-relog-and-replay session={} sequence={sequence}",
+        "C06_CLIENT_CHECK post-refusal-relog-snapshot-decode session={} sequence={sequence}",
         uuid_text(fresh_session.as_bytes())
     ));
 
@@ -214,6 +231,10 @@ fn assert_no_refusal_changes(client: &mut DevClientSession) -> TestResult {
                 | SessionEvent::ActorCooldowns(_)
                 | SessionEvent::ItemEffects(_)
                 | SessionEvent::AchievementEarned(_)
+                | SessionEvent::InventoryCapacity(_)
+                | SessionEvent::NpcConversation(_)
+                | SessionEvent::NpcTradeWindow(_)
+                | SessionEvent::GiftOfLife { .. }
         ) {
             return Err(format!("C06 unexpected publication through logout: {event:?}").into());
         }

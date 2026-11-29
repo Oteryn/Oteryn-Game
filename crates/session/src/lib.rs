@@ -63,7 +63,7 @@ mod error;
 mod events;
 mod framing;
 mod pvp_expert;
-pub use events::SessionEvent;
+pub use events::{ActorCooldownUpdate, SessionEvent};
 /// Observer-relative guild emblems (capability 509).
 pub use oteryn_protocol_oteryn::guild_emblem;
 mod gated_command;
@@ -111,7 +111,7 @@ use join::JoinAcceptance;
 pub use oteryn_protocol_oteryn::coin_market;
 pub use oteryn_protocol_oteryn::coin_transfer;
 pub use oteryn_protocol_oteryn::depot::{
-    DepotAction, DepotEntry, DepotIntent, DepotOutcome, DepotReply,
+    DepotAction, DepotEntry, DepotIntent, DepotOutcome, DepotReply, DepotRequest,
 };
 /// Guild command and query wire values for the selected client feature.
 pub use oteryn_protocol_oteryn::guild;
@@ -284,6 +284,7 @@ use std::fmt;
 use std::future::Future;
 use std::io;
 use std::num::NonZeroU32;
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub use vip_presence::expire_vip_presence;
@@ -308,7 +309,7 @@ use capability_support::{capability_of_domain, gated_routes};
 pub const STEP_RETRY_ATTEMPTS: u32 = 4;
 pub const STEP_RETRY_INITIAL_BACKOFF: Duration = Duration::from_millis(100);
 
-/// A state domain of a selected capability from the join snapshot, payload undecoded.
+/// A state domain's snapshot metadata and undecoded payload.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GatedSnapshot {
     pub domain_id: u32,
@@ -394,9 +395,11 @@ pub struct Session<S> {
     duplicates: Vec<DuplicateOutcome>,
     last_probe_id: u64,
     selected_capabilities: Vec<u32>,
+    admission_snapshots: Option<Arc<[GatedSnapshot]>>,
     #[cfg(feature = "qualification-replay")]
     qualification_join_body: (GameSessionId, u64, Vec<u8>),
     gated_snapshots: Vec<GatedSnapshot>,
+    actor_cooldown_snapshot: Option<ActorCooldownUpdate>,
     gated_revisions: Vec<(u32, u64)>,
     events: Vec<SessionEvent>,
     /// `Some` exactly when capability 6 is selected.
@@ -408,6 +411,7 @@ pub struct Session<S> {
     inventory_revision: u64,
     container_revision: u64,
     inventory: Option<CharacterInventory>,
+    inventory_npc_purchase_ids: Vec<u64>,
     open_container: Option<OpenContainer>,
     container_views: Option<container_tree::ContainerViews>,
     /// `Some` exactly when capability 7 is selected.

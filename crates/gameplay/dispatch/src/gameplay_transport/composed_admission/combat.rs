@@ -124,8 +124,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         game_session_id: GameSessionId,
     ) -> Option<oteryn_protocol_oteryn::attack::ActorCombatState> {
         if !self.ensure_source_map_initialized().await {
-            // A deferred map pass still has a current combat deadline to publish.
-            return self.observe_combat_state(actor, game_session_id).await;
+            return None;
         }
         self.refresh_attack_weapon(actor, game_session_id).await;
         self.drain_auto_attacks().await;

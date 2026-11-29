@@ -481,6 +481,7 @@ async fn reconnect(
         let mut runtime = owner.runtime.lock().await;
         let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
         let actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
+        runtime.bind_attacker_lease(actor, session, current.current_character_lease()).map_err(debug)?;
         owner
             .initialize_admitted_position(&mut runtime, actor, session, &saved)
             .await

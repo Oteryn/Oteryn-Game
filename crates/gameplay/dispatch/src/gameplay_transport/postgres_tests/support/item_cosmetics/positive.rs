@@ -16,18 +16,12 @@ pub(in super::super) enum Case {
     ProductionParts,
     ProductionOtOnly,
     ProductionMount,
+    Pegasus,
+    AlphaBox,
+    Gloothomotive,
     RandomOutfit,
     Glider { missing: bool },
 }
-
-
-
-
-
-
-
-
-
 
 pub(in super::super) async fn appearance(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -149,9 +143,15 @@ pub(in super::super) async fn execute(
                 assert_eq!(grant_count(h).await?, i64::from(command == 4));
                 assert_eq!(receipt_count(h).await?, i64::try_from(command)?);
             }
-            let (end, result, _) =
-                super::super::rust_lottery_fixtures::exchange(owner, admitted, 4, &last_payload, None, None)
-                    .await?;
+            let (end, result, _) = super::super::rust_lottery_fixtures::exchange(
+                owner,
+                admitted,
+                4,
+                &last_payload,
+                None,
+                None,
+            )
+            .await?;
             admitted = end;
             assert_eq!(result, UseDisposition::Committed);
             assert_eq!(receipt_count(h).await?, 4);
@@ -360,31 +360,75 @@ pub(in super::super) async fn execute(
                 .ok_or("earned outfit")?;
             assert_eq!(outfit.permitted_addons, 3);
         }
-        Case::ProductionMount => {
+        Case::AlphaBox | Case::Gloothomotive => {
+            super::world_mount::execute(owner, h, admitted, case, reference).await?;
+        }
+        Case::ProductionMount | Case::Pegasus => {
+            let pegasus = matches!(case, Case::Pegasus);
+            let (item, mount, source_id) = if pegasus {
+                // The publisher presents the last backpack placement first.
+                (
+                    "oteryn:item.tibia.i48424",
+                    "oteryn:content.mount.pegasus",
+                    72,
+                )
+            } else {
+                (
+                    "oteryn:item.tibia.i23538",
+                    "oteryn:content.mount.sparkion_mount",
+                    71,
+                )
+            };
             let (end, result, actual) = super::super::rust_lottery_fixtures::exchange(
                 owner,
                 admitted,
                 1,
                 &payload,
-                reference("oteryn:item.tibia.i23538"),
+                reference(item),
                 None,
             )
             .await?;
             assert_eq!(result, UseDisposition::Committed);
-            assert_eq!(item_quantity(h, 71).await?, 0);
+            assert_eq!(item_quantity(h, source_id).await?, 0);
             assert!(
                 appearance(owner, &end)
                     .await?
                     .catalogue
                     .mounts
                     .iter()
-                    .any(|key| key == "oteryn:content.mount.sparkion_mount")
+                    .any(|key| key == mount)
             );
-            let (_, replayed, _) =
-                super::super::rust_lottery_fixtures::exchange(owner, end, 1, &actual, None, None).await?;
+            let (end, replayed, _) =
+                super::super::rust_lottery_fixtures::exchange(owner, end, 1, &actual, None, None)
+                    .await?;
             assert_eq!(replayed, UseDisposition::Committed);
-            assert_eq!(grant_count(h).await?, 1);
             assert_eq!(receipt_count(h).await?, 1);
+            if pegasus {
+                assert_eq!(
+                    scalar(h, "SELECT count(*) FROM game_account_achievements WHERE achievement_key='oteryn:achievement/i_wanna_fly_away'").await?,
+                    1,
+                );
+                let remaining = carried_snapshot(h, id(71)).await?;
+                assert_eq!(remaining.0["quantity"], 1);
+                let next = end.continuity.next_command_id;
+                let (_, duplicate, _) = super::super::rust_lottery_fixtures::exchange(
+                    owner,
+                    end,
+                    next,
+                    &payload,
+                    reference(item),
+                    None,
+                )
+                .await?;
+                assert_eq!(duplicate, UseDisposition::Committed);
+                assert_eq!(carried_snapshot(h, id(71)).await?, remaining);
+                assert_eq!(receipt_count(h).await?, 2);
+                assert_eq!(
+                    scalar(h, "SELECT count(*) FROM game_item_consume_transform_records WHERE consume_source").await?,
+                    1,
+                );
+            }
+            assert_eq!(grant_count(h).await?, 1);
         }
         Case::ProductionOtOnly => {
             let (_, result, _) = super::super::rust_lottery_fixtures::exchange(
@@ -444,9 +488,10 @@ pub(in super::super) async fn execute(
                     .iter()
                     .any(|o| o.key == packet::AFFLICTED)
             );
-            let (_, result, _) =
-                super::super::rust_lottery_fixtures::exchange(owner, admitted, 1, &actual, None, None)
-                    .await?;
+            let (_, result, _) = super::super::rust_lottery_fixtures::exchange(
+                owner, admitted, 1, &actual, None, None,
+            )
+            .await?;
             assert_eq!(result, UseDisposition::Committed);
             assert_eq!(grant_count(h).await?, 1);
             assert_eq!(receipt_count(h).await?, 1);
@@ -465,8 +510,15 @@ pub(in super::super) async fn omission(
 ) -> TestResult {
     sqlx::raw_sql("CREATE SEQUENCE w19d_test_grant_hits; CREATE FUNCTION w19d_test_omit_grant() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('w19d_test_grant_hits'); RETURN NULL; END $$; CREATE TRIGGER w19d_test_omit_receipt BEFORE INSERT ON game_account_appearance_unlock_receipts FOR EACH ROW WHEN(NEW.source_kind='item_action') EXECUTE FUNCTION w19d_test_omit_grant(); CREATE TRIGGER w19d_test_omit_fact BEFORE INSERT ON game_account_appearance_unlocks FOR EACH ROW WHEN(NEW.unlock_key='oteryn:item-grant.mount.184') EXECUTE FUNCTION w19d_test_omit_grant();")
         .execute(&h.pool).await?;
-    let result =
-        super::super::rust_lottery_fixtures::exchange(owner, admitted, 4, payload, Some(source), None).await;
+    let result = super::super::rust_lottery_fixtures::exchange(
+        owner,
+        admitted,
+        4,
+        payload,
+        Some(source),
+        None,
+    )
+    .await;
     sqlx::raw_sql("DROP TRIGGER w19d_test_omit_receipt ON game_account_appearance_unlock_receipts; DROP TRIGGER w19d_test_omit_fact ON game_account_appearance_unlocks; DROP FUNCTION w19d_test_omit_grant();")
         .execute(&h.pool).await?;
     let hits = scalar(h, "SELECT last_value FROM w19d_test_grant_hits").await?;

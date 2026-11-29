@@ -115,7 +115,9 @@ impl<S: SessionStream> Session<S> {
             container_views,
             inventory_revision,
             container_revision,
+            admission_snapshots,
             mut gated_snapshots,
+            actor_cooldown_snapshot,
             gated_revisions,
             appearance,
             map_header,
@@ -200,6 +202,7 @@ impl<S: SessionStream> Session<S> {
             duplicates: Vec::new(),
             last_probe_id: 0,
             selected_capabilities,
+            admission_snapshots,
             #[cfg(feature = "qualification-replay")]
             qualification_join_body: (
                 accepted_fields.game_session_id,
@@ -207,6 +210,7 @@ impl<S: SessionStream> Session<S> {
                 assembled_body,
             ),
             gated_snapshots,
+            actor_cooldown_snapshot,
             gated_revisions,
             events,
             replay,
@@ -217,6 +221,7 @@ impl<S: SessionStream> Session<S> {
             inventory_revision,
             container_revision,
             inventory,
+            inventory_npc_purchase_ids: Vec::new(),
             open_container,
             container_views,
             chat,

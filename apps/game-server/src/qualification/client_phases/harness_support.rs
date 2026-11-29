@@ -27,13 +27,6 @@ use tokio::io::AsyncRead;
 
 type MechanicLogoutReport = (Option<LogoutResult>, String, usize, bool);
 
-/// Indexed rows retain this entry point for mechanic assertions. Send one request.
-pub(super) async fn logout_retrying_busy(
-    client: &mut DevClientSession,
-) -> TestResult<MechanicLogoutReport> {
-    mechanic_logout_once(async || Ok(client.session_mut().logout().await?)).await
-}
-
 /// Assert the first logout, read the release once, and finish the TLS exchange.
 pub(super) async fn asserted_logout(
     client: &mut DevClientSession,
@@ -202,9 +195,13 @@ pub(super) async fn route_step(
                 entities.iter().filter_map(|entry| {
                     (super::tile(entry.position).ok() == Some(expected)
                         && &entry.entity.identity != entities.own_identity()
-                        && matches!(entry.kind, oteryn_dev_client::EntityKind::Creature
-                            | oteryn_dev_client::EntityKind::Npc | oteryn_dev_client::EntityKind::Player))
-                        .then_some(entry.entity)
+                        && matches!(
+                            entry.kind,
+                            oteryn_dev_client::EntityKind::Creature
+                                | oteryn_dev_client::EntityKind::Npc
+                                | oteryn_dev_client::EntityKind::Player
+                        ))
+                    .then_some(entry.entity)
                 })
             });
             let blocker = route_occupant(actual == from, occupants)?;
@@ -221,7 +218,9 @@ pub(super) async fn route_step(
         }
         super::verdict::Harness::global().progress("route-step");
         if reply.step_wait_ms > 0 {
-            client.service_liveness(Duration::from_millis(u64::from(reply.step_wait_ms))).await?;
+            client
+                .service_liveness(Duration::from_millis(u64::from(reply.step_wait_ms)))
+                .await?;
         }
     }
     Ok(())

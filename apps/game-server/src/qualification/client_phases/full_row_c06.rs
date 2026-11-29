@@ -8,6 +8,7 @@
 use super::*;
 use oteryn_dev_client::{DevClientSession, SessionEvent};
 use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellTarget};
+use oteryn_protocol_oteryn::item_view::CharacterInventory;
 use sqlx::Connection;
 use std::collections::BTreeSet;
 use std::num::NonZeroU32;
@@ -99,15 +100,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let blank = provisioning::item_reference(&index, BLANK_RUNE_ID)?;
     let mut prepared = connect_world(clients, 0xc6).await?;
     let preparation_session = prepared.join_snapshot().game_session_id;
-    evidence("FIXTURE row=C06.full profile=c06-sorcerer level=15");
+    evidence("FIXTURE row=C06.full profile=c06-sorcerer level=15 gold_item=3035 gold_count=3 purpose=live-rune-purchase");
     request_fixture_control(
         uuid_text(preparation_session.as_bytes()),
         "--profile",
-        PREPARATION.profile.into(),
+        PREPARATION.profile.to_owned(),
     )
     .await?;
-    evidence("FIXTURE row=C06.full input=gold item=3035 count=3 purpose=live-rune-purchases");
-    character_prep::grant_item(&prepared, 3035, 3).await?;
     harness_support::asserted_logout(&mut prepared, clients.url).await?;
     drop(prepared);
     let mut client = connect_world(clients, 0xc6).await?;
@@ -119,8 +118,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err(format!("C06 level-15 Sorcerer maxima mismatch: {vitals:?}").into());
     }
     let platinum = provisioning::item_reference(&index, 3035)?;
-    if quantity(&client, platinum)? < 3 {
-        return Err("C06 fixture platinum absent after admission".into());
+    if quantity(&client, platinum)? != 3 {
+        return Err("C06 admission needs exactly three fixture platinum coins".into());
     }
     // Buy both inputs from the live shop before leaving town for combat.
     acquire(&mut client, world, &metadata.npcs, blank, BLANK_RUNE_ID, 2)
@@ -141,6 +140,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let expected_mana = mana
         .checked_sub(CONJURE_MANA_COST)
         .ok_or("step=2 insufficient pre-cast mana")?;
+    let before_conjure = client.inventory().cloned().ok_or("C06 conjure inventory absent")?;
     client.take_events();
     let cast = client.cast_spell(spell, SpellTarget::None, false).await?;
     if cast.status != CommandStatus::Accepted
@@ -166,6 +166,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         &[(blank, blank_after), (damage, damage_before)],
     )
     .await?;
+    assert_inventory_collateral(&client, &before_conjure, &[blank, damage])?;
     let refused = client.cast_spell(spell, SpellTarget::None, false).await?;
     evidence(&format!("C06_CONJURE_REPEAT_RESULT {refused:?}"));
     if refused.status != CommandStatus::Accepted
@@ -620,14 +621,15 @@ pub(super) async fn acquire(
         )
         .into());
     }
-    let (i, offer) = window
-        .offers
-        .iter()
-        .enumerate()
-        .find(|(_, o)| {
-            o.side == wire::NpcTradeSide::Buy && o.item_definition_ref == reference.get()
-        })
+    let mut offers = window.offers.iter().enumerate().filter(|(_, offer)| {
+        offer.side == wire::NpcTradeSide::Buy && offer.item_definition_ref == reference.get()
+    });
+    let (i, offer) = offers
+        .next()
         .ok_or_else(|| format!("observed=item-{item_id}-not-offered"))?;
+    if offers.next().is_some() {
+        return Err(format!("C06 duplicate Xodet offer for {item_id}").into());
+    }
     // Global Xodet prices: TibiaWiki lists blank runes at 10 gp and intense healing at 95 gp.
     let unit_price = match item_id {
         // https://www.tibiawiki.com.br/wiki/Light_Magic_Missile_Rune
@@ -654,6 +656,7 @@ pub(super) async fn acquire(
     let expected_money = money(client)?
         .checked_sub(u64::from(unit_price) * u64::from(units))
         .ok_or("C06 purchase was not funded in carried coins")?;
+    let before_purchase = client.inventory().cloned().ok_or("C06 purchase inventory absent")?;
     client.take_events();
     let payload = wire::encode_npc_trade_intent(&wire::NpcTradeIntent {
         npc_actor: actor,
@@ -667,10 +670,36 @@ pub(super) async fn acquire(
     let receipt = assert_npc_result(client, wire::COMMAND_TYPE_NPC_TRADE_INTENT, &payload).await?;
     let sequence =
         inventory_wait(client, receipt, &[(reference, before + u64::from(units))]).await?;
+    assert_inventory_collateral(
+        client,
+        &before_purchase,
+        &[reference, coin_refs[0], coin_refs[1], coin_refs[2]],
+    )?;
     if money(client)? != expected_money {
         return Err(format!("C06 purchase debit mismatch for {item_id}").into());
     }
     Ok(sequence)
+}
+
+fn assert_inventory_collateral(
+    client: &DevClientSession,
+    before: &CharacterInventory,
+    changed_entries: &[NonZeroU32],
+) -> TestResult {
+    let after = client.inventory().ok_or("C06 inventory disappeared")?;
+    let before_other = before.entries.iter().filter(|entry| {
+        !changed_entries.contains(&entry.item_definition_ref)
+    });
+    let after_other = after.entries.iter().filter(|entry| {
+        !changed_entries.contains(&entry.item_definition_ref)
+    });
+    if before.main_backpack != after.main_backpack
+        || before.equipment != after.equipment
+        || !before_other.eq(after_other)
+    {
+        return Err("C06 command changed unrelated carried items or equipment".into());
+    }
+    Ok(())
 }
 
 async fn assert_npc_result(
