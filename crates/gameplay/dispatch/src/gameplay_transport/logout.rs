@@ -311,8 +311,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             in_protection_zone,
         )
     }
-    /// Retry a precommit release failure only after settling the previous fence.
-    /// Each retry rechecks logout locks and proves the same session generation.
+    /// A retryable release must prove the session still holds its lease and lift its old
+    /// fence before another attempt can mint a new token. An unknown outcome keeps its hold.
     async fn release_logout(
         &self,
         admitted: AdmittedSession,
@@ -328,20 +328,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             store
         };
         let release = TerminalRelease::Logout(controller.transport);
-        let budget = AdmissionRetryBudget::for_command(self.root);
+        let started = tokio::time::Instant::now();
+        let mut budget = AdmissionRetryBudget::for_command(self.root);
+        let mut wait = LogoutFenceWait::for_budget("logout_release", &budget);
+        let mut attempts = 0;
         let mut settled_death = None;
-        let mut attempt = 1;
         loop {
-            if attempt > 1 {
+            if attempts > 0 {
                 let current = match budget
                     .retry_durability("logout_retry_session", || store.current_session(session))
                     .await
                 {
                     Ok(current) => current,
-                    Err(crate::durability::DurabilityError::RootUnavailable) => {
-                        operator_event("event=logout_busy stage=release_retry_lifted");
-                        return Ok(LogoutReply::Result(LogoutResult::Busy));
-                    }
+                    Err(crate::durability::DurabilityError::RootUnavailable) => break,
                     Err(_) => return Ok(LogoutReply::Unknown),
                 };
                 if current.session_state() != GameSessionState::Active
@@ -350,21 +349,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         != admitted.continuity.connection_generation
                     || current.current_runtime_scope() != actor.runtime_scope()
                 {
-                    operator_event("event=logout_busy stage=release_not_applicable");
                     return Ok(LogoutReply::Result(LogoutResult::Busy));
                 }
                 if let Err(reply) = self.logout_preflight(admitted).await {
                     return Ok(reply);
                 }
-                if budget.check_deadline().is_err() {
-                    operator_event("event=logout_busy stage=release_retry_lifted");
-                    return Ok(LogoutReply::Result(LogoutResult::Busy));
-                }
             }
-            let mut kills = None;
             // Nothing is fenced yet when no transition id can be minted.
             let token = {
                 let mut runtime = self.runtime.lock().await;
+                if attempts > 0 && budget.check_deadline().is_err() {
+                    break;
+                }
                 if channel_switch
                     && let Some(lock) = self.switch_encounter_lock(&runtime, actor, session)
                 {
@@ -377,54 +373,67 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 token
             };
             let mut hold = FenceHold::new(session, token);
-            let step = self
-                .release_attempt(
+            let mut kills = None;
+            attempts += 1;
+            let step = LogoutFenceWait::attempt(
+                &mut wait,
+                self.release_attempt(
                     &admitted,
                     &store,
                     release,
                     &mut hold,
                     &mut settled_death,
                     &mut kills,
-                )
-                .await;
+                ),
+            )
+            .await;
             return Ok(match step {
                 ReleaseAttempt::Done(GraceExpiryResult::Released) => {
+                    LogoutFenceWait::recovered(wait);
                     LogoutReply::Result(LogoutResult::Accepted)
                 }
-                // The session is not this logout's to end, and its fence is lifted.
                 ReleaseAttempt::Done(GraceExpiryResult::NotApplicable) => {
                     operator_event("event=logout_busy stage=release_not_applicable");
                     LogoutReply::Result(LogoutResult::Busy)
                 }
-                // A refused fence, or a committed release whose actor could not be removed: the
-                // lifecycle reconciles from the row.
                 ReleaseAttempt::Done(GraceExpiryResult::Unknown) => {
+                    operator_event("event=logout_unknown stage=release_attempt kind=unknown");
+                    LogoutReply::Unknown
+                }
+                ReleaseAttempt::Unknown => {
+                    self.states.fence_holders.keep(hold);
                     operator_event("event=logout_unknown stage=release_attempt kind=unknown");
                     LogoutReply::Unknown
                 }
                 ReleaseAttempt::Retry => {
                     match self.settle_unended(&store, actor, &mut hold).await {
                         UnendedSettle::Lifted => {
-                            // An uncertain familiar write belongs to its original actor end.
-                            // Leave its reconciliation to the next client intent or control loss.
-                            if !channel_switch && attempt < RECONCILE_ATTEMPTS {
-                                let retained = self
-                                    .states
-                                    .spell_states
-                                    .lock()
-                                    .await
-                                    .has_retained_familiar_logout(actor, session);
-                                if !retained
-                                    && budget
-                                        .retries_unavailable(AdmissionRefusal::Unavailable)
-                                        .await
-                                {
-                                    attempt += 1;
-                                    continue;
-                                }
+                            if channel_switch
+                                || self.states.spell_states.lock().await
+                                    .has_retained_familiar_logout(actor, session)
+                            {
+                                return Ok(LogoutReply::Result(LogoutResult::Busy));
                             }
-                            operator_event("event=logout_busy stage=release_retry_lifted");
-                            LogoutReply::Result(LogoutResult::Busy)
+                            let remaining = budget
+                                .deadline
+                                .saturating_duration_since(tokio::time::Instant::now());
+                            if remaining <= budget.backoff {
+                                budget.backoff = super::HOLDER_RETRY_FLOOR;
+                            }
+                            if LogoutFenceWait::retry(
+                                &mut wait,
+                                &budget,
+                                AdmissionRefusal::Unavailable,
+                                true,
+                            )
+                            .await
+                            {
+                                continue;
+                            }
+                            // The fence is lifted. Wait out any remainder shorter than the
+                            // minimum retry interval before reporting exhaustion.
+                            tokio::time::sleep_until(budget.deadline).await;
+                            break;
                         }
                         UnendedSettle::Terminal => {
                             match self
@@ -449,13 +458,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         }
                     }
                 }
-                ReleaseAttempt::Unknown => {
-                    self.states.fence_holders.keep(hold);
-                    operator_event("event=logout_unknown stage=release_attempt kind=unknown");
-                    LogoutReply::Unknown
-                }
             });
         }
+        operator_event(&format!(
+            "event=logout_busy stage=release_retry_exhausted attempts={attempts} waited_ms={}",
+            started.elapsed().as_millis()
+        ));
+        Ok(LogoutReply::Result(LogoutResult::Busy))
     }
     /// §1.6: a session whose current row is TERMINAL when its transport loss is committed ended
     /// in a release whose acknowledgement was lost. Its actor is retired: Premium release, the
