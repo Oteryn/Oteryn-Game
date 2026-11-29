@@ -67,6 +67,23 @@ fn capture_exchange(from: usize, id: u64, sequence: u64) -> TestResult<(Vec<u8>,
     })?
 }
 
+fn capture_admission() -> TestResult<Vec<u8>> {
+    use oteryn_protocol_oteryn::{MessageType, decode_wire_envelope};
+
+    oteryn_dev_client::native_session::QUALIFICATION_WIRE.try_with(|wire| {
+        let mut admission = None;
+        for (outgoing, frame) in wire.borrow().iter() {
+            if !outgoing
+                && decode_wire_envelope(&frame[4..])?.message_type() == MessageType::ServerAccepted
+                && admission.replace(frame[4..].to_vec()).is_some()
+            {
+                return Err("W03 duplicate admission frame".into());
+            }
+        }
+        admission.ok_or_else(|| "W03 missing admission frame".into())
+    })?
+}
+
 pub(super) fn wire_cursor() -> TestResult<usize> {
     Ok(oteryn_dev_client::native_session::QUALIFICATION_WIRE
         .try_with(|wire| wire.borrow().len())?)
@@ -189,6 +206,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let prior = super::full_row_w03::open(&mut client).await?;
     super::full_row_w02::defeat_faceless_bane(&mut client, clients, true).await?;
     let session = client.join_snapshot().game_session_id;
+    let returned_scope = client
+        .session_mut()
+        .activity_scope()
+        .ok_or("W03 boss return omitted the validated channel scope")?;
+    if returned_scope.session != *session.as_bytes() {
+        return Err("W03 boss return scope does not belong to the reward session".into());
+    }
+    let return_generation = returned_scope.connection_generation;
+    let next_command = client.session_mut().next_command_id();
+    let return_sequence = client.last_server_sequence();
     let inventory = client
         .inventory()
         .cloned()
@@ -272,16 +299,17 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         collect.command_id, collect.server_sequence
     ));
     super::full_row_w03::approach_chest(&mut client, clients).await?;
+    let known_request = boss_rewards::boss_rewards::encode_browse_request(&BrowseRequest {
+        death: earned.death,
+        after_ordinal: 0,
+    })
+    .map_err(|error| format!("known BROWSE encode: {error:?}"))?;
     let known = client
         .session_mut()
         .gated_command(
             boss_rewards::boss_rewards::CAPABILITY_BOSS_REWARDS_V1,
             boss_rewards::boss_rewards::COMMAND_TYPE_BOSS_REWARD_BROWSE,
-            &boss_rewards::boss_rewards::encode_browse_request(&BrowseRequest {
-                death: earned.death,
-                after_ordinal: 0,
-            })
-            .map_err(|error| format!("known BROWSE encode: {error:?}"))?,
+            &known_request,
         )
         .await?;
     let known_page = boss_rewards::boss_rewards::decode_browse_reply(&known.payload)
@@ -401,9 +429,28 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err("W03 refusal state changed after relog".into());
     }
+    let collection_admission = capture_admission()?;
     let placement = super::full_row_w03::approach_chest(&mut fresh, clients).await?;
     let mut expected_quantities = super::full_row_w03::inventory_quantities(&fresh)?;
     let collection_wire = wire_cursor()?;
+    let fresh_browse = fresh
+        .session_mut()
+        .gated_command(
+            boss_rewards::boss_rewards::CAPABILITY_BOSS_REWARDS_V1,
+            boss_rewards::boss_rewards::COMMAND_TYPE_BOSS_REWARD_BROWSE,
+            &known_request,
+        )
+        .await?;
+    let fresh_page = boss_rewards::boss_rewards::decode_browse_reply(&fresh_browse.payload)
+        .map_err(|error| format!("fresh BROWSE reply malformed: {error:?}"))?;
+    if fresh_browse.status != CommandStatus::Accepted || fresh_page != known_page {
+        return Err("W03 fresh BROWSE did not reproduce the uncollected reward page".into());
+    }
+    let fresh_browse_exchange = capture_exchange(
+        collection_wire,
+        fresh_browse.command_id,
+        fresh_browse.server_sequence,
+    )?;
     let reachable = fresh
         .session_mut()
         .gated_command(
@@ -534,7 +581,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
 
     let mut expected = format!(
-        "session={}\nopen={}|{}\nbrowse={}|{}\ncollect={}|{}\nnow={}\ngroups={}\n",
+        "session={}\nreturn_generation={return_generation}\nnext_command={next_command}\nreturn_sequence={return_sequence}\nopen={}|{}\nbrowse={}|{}\ncollect={}|{}\nnow={}\ngroups={}\n",
         hex(session.as_bytes()),
         open.command_id,
         open.server_sequence,
@@ -559,14 +606,27 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             row.ordinal, row.definition_reference, row.quantity
         ));
     }
-    for (key, (request, reply)) in exchanges
-        .into_iter()
-        .chain([("reachable_collect", reachable_exchange)])
-    {
+    expected.push_str(&format!(
+        "collection_session={}\n",
+        hex(collection_session.as_bytes())
+    ));
+    capture("w03-collection-admission.bin", &collection_admission)?;
+    expected.push_str(&format!(
+        "collection-admission_sha256={}\n",
+        hex(&Sha256::digest(&collection_admission))
+    ));
+    expected.push_str(&format!(
+        "fresh_browse={}|{}\n",
+        fresh_browse.command_id, fresh_browse.server_sequence
+    ));
+    for (key, (request, reply)) in exchanges.into_iter().chain([
+        ("fresh_browse", fresh_browse_exchange),
+        ("reachable_collect", reachable_exchange),
+    ]) {
         capture(&format!("w03-{key}-request.bin"), &request)?;
         capture(&format!("w03-{key}-reply.bin"), &reply)?;
         expected.push_str(&format!(
-            "{key}_request_sha256={}\n{key}_reply_sha256={}\n",
+            "{key}-request_sha256={}\n{key}-reply_sha256={}\n",
             hex(&Sha256::digest(&request)),
             hex(&Sha256::digest(&reply))
         ));

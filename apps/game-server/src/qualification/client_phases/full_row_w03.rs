@@ -221,6 +221,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let prior = open(&mut client).await?;
     super::full_row_w02::defeat_faceless_bane(&mut client, clients, true).await?;
     let before = open(&mut client).await?;
+    if !prior.entries.is_empty() || before.entries.len() != 1 {
+        return Err("W03 expected exactly one reward group from the one live kill".into());
+    }
     let group = earned_group(&prior, &before).ok_or_else(|| format!(
         "step=open-after-player-boss-kill observed=no-new-Faceless-Bane-reward-group count={} need=personal-reward-for-this-defeat source=crates/gameplay/dispatch/src/gameplay_transport/kill_reward.rs",
         before.entries.len()
@@ -261,7 +264,11 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
                 && reply.expires_at_unix_ms == group.expires_at_unix_ms
                 && !reply.more
                 && !reply.rows.is_empty()
-                && reply.rows.len() == usize::try_from(group.item_count)? =>
+                && reply.rows.len() == usize::try_from(group.item_count)?
+                && reply
+                    .rows
+                    .windows(2)
+                    .all(|pair| pair[0].ordinal < pair[1].ordinal) =>
         {
             reply.rows
         }
