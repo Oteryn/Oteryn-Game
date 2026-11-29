@@ -877,13 +877,13 @@ async fn audit_frames(
                             // Global's Sorcerer base credit is 2 mana per published pulse
                             // (Tibia Fandom Calculator/Mana Per Second, rev 2025-03-26;
                             // always-on regeneration in Tibia news 8541/8543).
-                            if mana >= 540 {
-                                return Err(format!(
-                                    "C17c duplicate full-mana vitals at {sequence}"
-                                )
-                                .into());
+                            // Expiration also advances the actor revision. A repeated value
+                            // carries no credit and must still match every other vitals field.
+                            if vitals.mana == mana {
+                                mana
+                            } else {
+                                (mana + 2).min(540)
                             }
-                            (mana + 2).min(540)
                         };
                         if (
                             vitals.health,
