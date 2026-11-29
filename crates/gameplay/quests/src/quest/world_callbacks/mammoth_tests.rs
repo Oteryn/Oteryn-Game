@@ -111,6 +111,33 @@ fn barbarian_horn_loader_binds_donor_effects_at_the_targets() -> Result<(), Stri
 }
 
 #[test]
+fn bear_hug_sets_mission_two_from_every_supported_value() -> Result<(), String> {
+    let loaded = crate::quest::loader::load_embedded_quest_state("bear-hug")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = loaded.catalogue();
+    let transition = catalogue
+        .transition("oteryn:quest-callback/barbarian-test/hug-bear")
+        .ok_or("missing bear hug")?;
+    let mission = "oteryn:quest-progress/quest/u8_0/barbarian_test/mission02";
+    for previous in [None, Some(-1), Some(0), Some(1), Some(2)] {
+        let mut tracks = std::collections::BTreeMap::from([(barbarian_mead::TRACKS[0].into(), 4)]);
+        if let Some(value) = previous {
+            tracks.insert(mission.into(), value);
+        }
+        let changes = catalogue
+            .evaluate(transition, &tracks, 0)
+            .map_err(|e| format!("{e:?}"))?;
+        assert!(changes.iter().any(|c| c.track == mission && c.after == 2));
+        assert!(
+            changes
+                .iter()
+                .any(|c| c.track == barbarian_mead::TRACKS[0] && c.after == 5)
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn sven_links_debits_bear_and_mammoth_to_barbarian_completion() -> Result<(), String> {
     use crate::quest::{loader, reward_callbacks};
     let loaded =
