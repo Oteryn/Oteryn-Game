@@ -837,7 +837,7 @@ async fn prepare_build(
         )
         .await
         .map_err(qualification_build::debug)?;
-        if uuid_text(record.account_id.as_bytes()) != "01934f10-7c00-7000-8000-000000000021" {
+        if uuid_text(record.account_id.as_bytes()) != "01934f10-7c00-7000-8000-000000000023" {
             return Err("W09 fixture requires the dedicated account".into());
         }
         if profile == W09_INPUTS {

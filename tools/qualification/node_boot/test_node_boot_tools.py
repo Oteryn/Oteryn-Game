@@ -333,12 +333,14 @@ WORK=.
                 self.assertEqual(Path(work, 'world-compile.json').read_text().strip(), command)
 
     def test_fresh_world_has_disjoint_core_packet_mp_and_sweep_fixtures(self):
-        fixtures = section('readonly ACCOUNT_ID=', 'readonly FRESH_KEY_ID=')
+        fixtures = function('node_boot_row_selection') + '\n'
+        fixtures += section('readonly ACCOUNT_ID=', 'readonly FRESH_KEY_ID=')
         fixtures += section('BOOTSTRAP_ACCOUNTS=(', 'source "$GAME_SOURCE/tools/qualification/node_boot/activation_wait.sh"')
-        for w11_rows, count in (('', 15), ('W11.full', 16)):
-            with self.subTest(w11_rows=w11_rows):
+        for batch, w11_rows, count in (('0:15', '', 15), ('22:1', 'W11.full', 16), ('297:1', '', 16)):
+            with self.subTest(batch=batch):
                 result = bash(f'set -Eeuo pipefail\nNODE_BOOT_WORLD=1\nw11_rows="{w11_rows}"\n'
-                              + fixtures + 'printf "%s\\n" "${BOOTSTRAP_ACCOUNTS[@]}"\n')
+                              + fixtures + 'printf "%s\\n" "${BOOTSTRAP_ACCOUNTS[@]}"\n',
+                              {'NODE_BOOT_E2E_ONLY': 'rows', 'OTERYN_E2E_ROW_BATCH': batch})
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 accounts = result.stdout.splitlines()
                 self.assertEqual(len(accounts), count)
