@@ -188,7 +188,14 @@ pub(super) async fn execute(
                         Err(kind) => Some(kind),
                     }
                 };
-                log_premium_refusal(owner, admitted, account, command, operation, pull_error);
+                let class =
+                    log_premium_refusal(owner, admitted, account, command, operation, pull_error);
+                if matches!(pull_error, Some("backoff" | "fence_unavailable"))
+                    && class == PremiumClass::AuthorityUnavailable
+                    && owner.premium.consumer().refresh_after_us(account).is_none()
+                {
+                    return wire::encode_result(9, 0, 0, 0, "").ok();
+                }
                 return refused();
             }
         }
@@ -217,7 +224,7 @@ fn log_premium_refusal(
     command: u64,
     operation: Operation,
     pull_error: Option<&'static str>,
-) {
+) -> PremiumClass {
     use oteryn_error_codes::{FieldValue, Level, Line, emit};
 
     let (class, age) = owner.premium.consumer().snapshot_diagnostics(
@@ -254,10 +261,14 @@ fn log_premium_refusal(
         .field("command_id", FieldValue::U64(command))
         .field("operation", FieldValue::Owned(format!("{operation:?}")))
         .field("premium_state", FieldValue::Token(state))
-        .field("snapshot_age_ms", FieldValue::U64(age))
+        .field(
+            "snapshot_age_ms",
+            age.map_or(FieldValue::Token("unknown"), FieldValue::U64),
+        )
         .field(
             "pull_error",
             FieldValue::Token(pull_error.unwrap_or("none")),
         ),
     );
+    class
 }

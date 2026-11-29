@@ -179,10 +179,10 @@ impl PremiumRefresher {
             match latest {
                 Some((_, Next::Retry(..))) => return Err("backoff"),
                 Some((_, Next::Refresh))
-                    if now.is_some()
-                        && consumer.refresh_after_us(account).is_some()
-                        && Duration::from_millis(consumer.snapshot_diagnostics(account, now).1)
-                            < DEMAND_REFRESH_FLOOR =>
+                    if consumer
+                        .snapshot_diagnostics(account, now)
+                        .1
+                        .is_some_and(|age| Duration::from_millis(age) < DEMAND_REFRESH_FLOOR) =>
                 {
                     return Err("fresh_floor");
                 }
@@ -299,9 +299,18 @@ async fn pull(
             return retry(kind, failure.retry_after());
         }
     };
-    match consumer
-        .ingest_pull(&inner.root, account_id, ticket, &nonce, &body)
-        .await
+    let mut trace = [0; 16];
+    let trace_id = rustls::crypto::aws_lc_rs::default_provider()
+        .secure_random
+        .fill(&mut trace)
+        .ok()
+        .map(|()| trace);
+    match crate::durability::with_premium_holder_trace(
+        account_id,
+        trace_id,
+        consumer.ingest_pull(&inner.root, account_id, ticket, &nonce, &body),
+    )
+    .await
     {
         IngestOutcome::Accepted
         | IngestOutcome::Replayed
@@ -311,18 +320,29 @@ async fn pull(
         IngestOutcome::Rejected(super::snapshot::SnapshotRejection::Malformed) => {
             retry("malformed", None)
         }
-        IngestOutcome::FenceUnavailable => retry("fence_unavailable", None),
+        IngestOutcome::FenceUnavailable => {
+            use super::snapshot::canonical_uuid;
+            use oteryn_error_codes::FieldValue;
+            let mut line = pull_failure_line("fence_unavailable")
+                .field("account_id", FieldValue::Owned(canonical_uuid(account_id)));
+            if let Some(trace_id) = trace_id {
+                line = line.field("trace_id", FieldValue::Owned(canonical_uuid(trace_id)));
+            }
+            oteryn_error_codes::emit("oteryn-game-server", &line);
+            Next::Retry("fence_unavailable", None)
+        }
     }
 }
 
 fn retry(kind: &'static str, retry_after: Option<Duration>) -> Next {
-    use oteryn_error_codes::{FieldValue, Level, Line, emit};
-    emit(
-        "oteryn-game-server",
-        &Line::new(Level::Warn, "social", "premium_snapshot_pull_failed")
-            .field("pull_error", FieldValue::Token(kind)),
-    );
+    oteryn_error_codes::emit("oteryn-game-server", &pull_failure_line(kind));
     Next::Retry(kind, retry_after)
+}
+
+fn pull_failure_line(kind: &'static str) -> oteryn_error_codes::Line<'static> {
+    use oteryn_error_codes::{FieldValue, Level, Line};
+    Line::new(Level::Warn, "social", "premium_snapshot_pull_failed")
+        .field("pull_error", FieldValue::Token(kind))
 }
 
 fn now_us() -> i64 {
