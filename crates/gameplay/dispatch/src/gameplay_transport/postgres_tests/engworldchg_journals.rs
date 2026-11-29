@@ -842,10 +842,10 @@ async fn hive_journey(
     let earned = hive_access::favour_reward(4) + hive_access::favour_reward(5);
     for words in [
         &["hi", "reward", "report", "yes"][..],
-        &["hi", "reward", "report", "yes"], // No completed mission remains.
+        &["hi", "reward", "mission", "yes"], // No completed mission remains.
         &["hi", "reward", "antenna", "yes"], // Refused at stage two.
         &["hi", "reward", "kollos", "yes"],
-        &["hi", "reward", "yes"], // An uncontested offer can still be bought.
+        &["Hi", "Rewards", "Yes"], // Documented Orockle purchase transcript.
     ] {
         owner.clock_origin = owner
             .clock_origin

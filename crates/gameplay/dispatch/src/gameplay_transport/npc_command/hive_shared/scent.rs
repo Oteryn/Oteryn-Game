@@ -11,7 +11,7 @@ pub(super) fn select(text: &str, topic: &Topic, tracks: &BTreeMap<String, i64>) 
             "Your scent will last seven days. You can always leave the inner rooms.",
         ),
         "no" if offered => (None, Topic::default(), "Very well."),
-        "reward" | "pheromone" | "pheromones" | "pheronome" | "permit" => {
+        "reward" | "rewards" | "pheromone" | "pheromones" | "pheronome" | "permit" => {
             if tracks.get(FAVOUR).copied().unwrap_or(0) < 50 {
                 (
                     None,
