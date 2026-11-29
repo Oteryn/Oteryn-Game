@@ -904,6 +904,7 @@ async fn body(
     a: &mut DevClientSession,
     b: &mut DevClientSession,
     clients: &SeamClients<'_>,
+    capture: Option<&oteryn_dev_client::WireCapture>,
 ) -> TestResult<SupplyOutcome> {
     let a_name = name_of(clients, 0).await?;
     let b_name = name_of(clients, 1).await?;
@@ -1034,6 +1035,63 @@ async fn body(
             (first.name.as_str(), first.handle),
             (second.name.as_str(), second.handle),
         ];
+        if who == "leader"
+            && let Some(capture) = capture
+        {
+            let catalogue = items::encode_request(&[leg.get(), potion.get()])?;
+            accepted(
+                client,
+                ANALYSER,
+                items::COMMAND_TYPE_ANALYSER_ITEM_QUERY,
+                &catalogue,
+            )
+            .await?;
+            let (command_id, rows) = members(client, &[]).await?;
+            let elapsed = elapsed_by_member(client, command_id)?;
+            if !accounting_matches(
+                &rows,
+                &roster,
+                &elapsed,
+                &a_name,
+                None,
+                potion.get(),
+                Some((leg.get(), None)),
+            ) {
+                return Err(format!(
+                    "step=client-capture unexpected unpriced accounting: {rows:?}"
+                )
+                .into());
+            }
+            let mut prices = [
+                hunt::Price {
+                    item: leg.get(),
+                    loot: Some(23),
+                    supply: None,
+                },
+                hunt::Price {
+                    item: potion.get(),
+                    loot: None,
+                    supply: Some(7),
+                },
+            ];
+            prices.sort_by_key(|price| price.item);
+            let (command_id, rows) = members(client, &prices).await?;
+            let elapsed = elapsed_by_member(client, command_id)?;
+            if !accounting_matches(
+                &rows,
+                &roster,
+                &elapsed,
+                &a_name,
+                Some(7),
+                potion.get(),
+                Some((leg.get(), Some(23))),
+            ) {
+                return Err(
+                    format!("step=client-capture unexpected priced accounting: {rows:?}").into(),
+                );
+            }
+            publish_client_capture(client, clients.characters[0], command_id, capture)?;
+        }
         for (price, loot_price) in [
             (None, None),
             (Some(7), Some(23)),
@@ -1070,6 +1128,42 @@ async fn body(
     transfer_leadership(a, &a_name, &b_name).await?;
     transfer_leadership(b, &b_name, &a_name).await?;
     Ok(remaining)
+}
+
+fn publish_client_capture(
+    client: &DevClientSession,
+    character: [u8; 16],
+    command: u64,
+    capture: &oteryn_dev_client::WireCapture,
+) -> TestResult {
+    use sha2::{Digest, Sha256};
+    use std::io::Write;
+    let path = required("OTERYN_G15_CAPTURE_PATH")?;
+    let (sent, received, write_barriers) = capture.bytes();
+    let session = client.join_snapshot().game_session_id.as_bytes();
+    let sequence = client.last_server_sequence();
+    let bytes = serde_json::to_vec(&serde_json::json!({
+        "schema": "G15.native/v1",
+        "character": character,
+        "session": session,
+        "command": command,
+        "sequence": sequence,
+        "sent": sent,
+        "received": received,
+        "write_barriers": write_barriers,
+    }))?;
+    let mut file = std::fs::File::create_new(&path)?;
+    file.write_all(&bytes)?;
+    file.sync_all()?;
+    let digest: String = Sha256::digest(&bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    evidence(&format!(
+        "G15_CAPTURE session={} command={command} sequence={sequence} sha256={digest}",
+        uuid_text(session)
+    ));
+    Ok(())
 }
 
 async fn assert_solo(client: &mut DevClientSession) -> TestResult {
@@ -1121,7 +1215,9 @@ async fn durable_inventory(
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
-    let mut a = connect_character(clients, 0x78, 0).await?;
+    let capture = std::env::var_os("OTERYN_G15_CAPTURE_PATH")
+        .map(|_| oteryn_dev_client::WireCapture::default());
+    let mut a = connect_character_with_capture(clients, 0x78, 0, capture.clone()).await?;
     let mut b = match connect_character(clients, 0x79, 1).await {
         Ok(b) => b,
         Err(error) => {
@@ -1159,7 +1255,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .ok_or("peer admission inventory missing")?
         .clone();
     let outcome = verdict::observe(async {
-        let supply = body(&mut a, &mut b, clients).await?;
+        let supply = body(&mut a, &mut b, clients, capture.as_ref()).await?;
         let (reply, _) = party(&mut b, Some(PartyIntent::Leave)).await?;
         if reply != PartyDisposition::Ok {
             return Err(format!("step=leave observed={reply:?}").into());

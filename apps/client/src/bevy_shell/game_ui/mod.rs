@@ -1,6 +1,6 @@
 //! Shared in-game regions. Modules project the retained client owners into these anchors.
 mod actions;
-mod analyser;
+pub(crate) mod analyser;
 mod bestiary;
 mod bosstiary;
 mod bug_report;

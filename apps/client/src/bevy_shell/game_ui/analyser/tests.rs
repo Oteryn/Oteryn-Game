@@ -17,18 +17,7 @@ fn app() -> Result<(App, crate::play::Outbox), Box<dyn std::error::Error>> {
 fn app_at(
     path: Option<std::path::PathBuf>,
 ) -> Result<(App, crate::play::Outbox), Box<dyn std::error::Error>> {
-    let mut app = App::new();
-    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
-        .init_asset::<Image>()
-        .init_asset::<Font>();
-    let scoped = path.is_some();
-    let mut host = HostOwner::new(path)?;
-    if scoped {
-        host.enter_character(Some([9; 16]));
-    }
     let (link, commands, outbox) = play_channel();
-    app.insert_non_send(commands);
-    link.use_shared_frontend();
     outbox.bevy_hud_fixture(&[], None);
     use oteryn_session::analyser_transport::AnalyserItemCount;
     use std::num::{NonZeroU16, NonZeroU32};
@@ -55,9 +44,30 @@ fn app_at(
             }),
         ],
     })]);
+    let mut app = panel_app(path, link, oteryn_renderer::TileCoord::new(100, 100), 7)?;
+    app.insert_non_send(commands);
+    Ok((app, outbox))
+}
+
+pub(crate) fn panel_app(
+    path: Option<std::path::PathBuf>,
+    link: crate::play::PlayLink,
+    tile: oteryn_renderer::TileCoord,
+    floor: i16,
+) -> Result<App, Box<dyn std::error::Error>> {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .init_asset::<Image>()
+        .init_asset::<Font>();
+    let scoped = path.is_some();
+    let mut host = HostOwner::new(path)?;
+    if scoped {
+        host.enter_character(Some([9; 16]));
+    }
+    link.use_shared_frontend();
     host.phase = Phase::Playing;
     host.play = Some(ActivePlay {
-        view: PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?,
+        view: PlayView::new(tile, floor, &[])?,
         link,
     });
     app.insert_non_send(host);
@@ -70,9 +80,9 @@ fn app_at(
         .query_filtered::<&mut Node, With<super::super::GameRoot>>()
         .single_mut(app.world_mut())?
         .display = Display::Flex;
-    Ok((app, outbox))
+    Ok(app)
 }
-fn select(app: &mut App, tool: Tool) -> TestResult {
+pub(crate) fn select(app: &mut App, tool: Tool) -> TestResult {
     // The selector button's caption; the skills widget also has an "Experience" row label.
     let selector = app
         .world_mut()
@@ -89,7 +99,23 @@ fn select(app: &mut App, tool: Tool) -> TestResult {
     app.update();
     Ok(())
 }
-fn report(app: &mut App) -> Result<String, Box<dyn std::error::Error>> {
+pub(crate) fn party_price_and_refresh(app: &mut App, loot: u32, supply: u32) -> TestResult {
+    let host = app.world().non_send::<HostOwner>();
+    let link = &host.play.as_ref().ok_or("active play")?.link;
+    assert!(link.analyser_item_price_for(Tool::Loot, &loot.to_string(), "23"));
+    assert!(link.analyser_item_price_for(Tool::Supply, &supply.to_string(), "7"));
+    let refresh = app
+        .world_mut()
+        .query::<(Entity, &Refresh)>()
+        .iter(app.world())
+        .find_map(|(entity, control)| (control.tool == Tool::Party).then_some(entity))
+        .ok_or("Party Hunt refresh control")?;
+    app.world_mut().trigger(Activate { entity: refresh });
+    app.update();
+    Ok(())
+}
+
+pub(crate) fn report(app: &mut App) -> Result<String, Box<dyn std::error::Error>> {
     let tool = app
         .world()
         .non_send::<HostOwner>()

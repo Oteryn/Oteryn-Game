@@ -50,7 +50,7 @@ class ReportTests(unittest.TestCase):
     def test_supplemental_registry_rejects_invalid_and_duplicate_ids(self):
         for text in [
             '{"full": [["G01", "House"], ["G01", "Duplicate"]], "client": []}',
-            '{"full": [["G01", "House"]], "client": [["G01", "Duplicate"]]}',
+            '{"full": [], "client": [["G01", "House"], ["G01", "Duplicate"]]}',
             '{"full": [["G001", "House"]], "client": []}',
             '{"full": [["G01", ""]], "client": []}',
             '{"full": [], "client": [], "extra": []}',
@@ -58,6 +58,22 @@ class ReportTests(unittest.TestCase):
         ]:
             with self.subTest(text=text), self.assertRaises(ValueError):
                 supplemental_rows(text)
+
+    def test_full_and_client_have_distinct_verdicts_for_the_same_mechanic(self):
+        full, client = supplemental_rows(
+            '{"full": [["G15", "Analyser"]], "client": [["G15", "Native replay"]]}'
+        )
+        log = (
+            "SEAM_EVIDENCE e2e_all scenario=G15.full status=PASS seconds=2\n"
+            "SEAM_EVIDENCE e2e_all scenario=G15.client status=FAIL seconds=1 evidence=no-capture"
+        )
+        output, complete = summary([], results(log), additional_rows=full, client_rows=client)
+        self.assertIn("slice G15.client | FAIL", output)
+        self.assertIn("G15 Analyser | FAIL", output)
+        self.assertFalse(complete)
+        passing = log.replace("status=FAIL", "status=PASS")
+        _, complete = summary([], results(passing), additional_rows=full, client_rows=client)
+        self.assertTrue(complete)
 
     def test_map_checks_include_failures_skips_and_reconciled_summaries(self):
         log = (

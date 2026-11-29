@@ -4,7 +4,7 @@ mod highs;
 mod output;
 use output::CopyReport;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 mod tracker;
 mod widgets;
 use super::modal::ModalGuard;

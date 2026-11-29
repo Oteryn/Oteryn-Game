@@ -108,6 +108,8 @@ mod construction;
 mod activity_scope;
 #[cfg(test)]
 pub(crate) mod capture_test_support;
+#[cfg(all(test, bevy_shell))]
+mod g15_native_replay;
 mod end;
 #[path = "features/0233-touch-controls/mod.rs"]
 mod feature_0233_touch_controls;

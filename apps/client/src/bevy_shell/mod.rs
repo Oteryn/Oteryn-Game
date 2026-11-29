@@ -7,7 +7,7 @@ mod creature_bars;
 mod diagnostics;
 mod exit;
 mod frame_pacing;
-mod game_ui;
+pub(crate) mod game_ui;
 mod gameplay_dialogs;
 mod health_circle;
 mod hints;

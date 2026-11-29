@@ -16,6 +16,16 @@ pub use super::stepper::Stepper;
 mod scope_transition;
 use scope_transition::{initialize, publish_scope_transition, query_initial_returner, reset_modal};
 
+pub(super) async fn analyser_feature<T: Stepper>(
+    session: &mut T,
+    outbox: &Outbox,
+    command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+) -> Result<oteryn_session::GatedCommandResult, oteryn_session::SessionError> {
+    let result = session.feature(command).await?;
+    outbox.analyser_result(command, &result);
+    Ok(result)
+}
+
 /// Initializes the live map, sends commands and services session liveness.
 pub async fn run_session<T: Stepper>(
     session: T,
@@ -223,14 +233,18 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 let item_scope = outbox.bar_action_scope();
                 let started = std::time::Instant::now();
                 outbox.feature_sent(command.capability);
-                match session.feature(&command).await {
+                let exchanged = if command.capability == 10 {
+                    analyser_feature(&mut session, &outbox, &command).await
+                } else {
+                    session.feature(&command).await
+                };
+                match exchanged {
                 Ok(result) => {
                     outbox.performance_command_result(started.elapsed());
                     let mount_accepted = command.capability == 502 && result.status == oteryn_session::CommandStatus::Accepted;
                     match command.capability {
                         502 if !mount_accepted => outbox.mount_result(result.status),
                         7 => outbox.console_result(&result),
-                        10 => outbox.analyser_result(&command, &result),
                         63 => outbox.market_details_result(&command, &result),
                         72 if command.kind==oteryn_client_runtime::task_board::task_board::soulpit::COMMAND_TYPE => outbox.soulseal_result(&command,&result),
                         72 | 474 => outbox.task_board_full_result(&result),
