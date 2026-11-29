@@ -26,13 +26,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // root recovery window, with a per-attempt backoff so concurrent attempts do not
         // stay in lockstep.
         let foreground = self.root.foreground_demand().map_err(|_| Unavailable)?;
+        // The boot or maintenance pass can still have the single holder. Wait for the
+        // actual Character pass before starting the evidence/commit retry budget.
+        let mut read = self
+            .root
+            .read_current_character_when_ready(self.character, character_id)
+            .await;
+        if let Err(CharacterAuthorityError::Unavailable(error)) = &read
+            && error.is_holder_unavailable()
+        {
+            return Err(Classified(N8::AdmissionRootUnavailable));
+        }
         let mut budget = AdmissionRetryBudget::for_root(&attempt.game_session_id, self.root);
         let record = loop {
-            match self
-                .root
-                .read_current_character(self.character, character_id)
-                .await
-            {
+            match read {
                 Ok(record) => break record,
                 Err(CharacterAuthorityError::Unavailable(_)) => {
                     if !budget.retries_unavailable(Unavailable).await {
@@ -41,9 +48,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 Err(_) => return Err(Rejected),
             }
+            read = self
+                .root
+                .read_current_character(self.character, character_id)
+                .await;
         };
-        // The grant is not authenticated yet: a classified answer here would reveal another
-        // world's character, so only 1100/1101 may precede authentication (N8 precedence).
+        // The grant is unauthenticated here. A wrong-world character gets the same
+        // silent rejection as a missing character.
         if record.world_id.as_bytes() != self.world_id.as_bytes() {
             return Err(Rejected);
         }

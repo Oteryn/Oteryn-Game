@@ -379,7 +379,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(error) => return phase.unavailable(format_args!("{error:?}")),
         }
         phase.set("equipment_effects");
-        let Ok(equipment_effects) = self.read_admission_effects(game_session_id).await else {
+        // P18: a busy holder waits at the failing dependency within this budget
+        // instead of replaying first entry.
+        let Ok(equipment_effects) = self
+            .read_admission_effects_within(
+                game_session_id,
+                Some((budget, position_fence.item_fence())),
+            )
+            .await
+        else {
             return phase.unavailable("equipment_effects_unavailable");
         };
         // Finish detached reads under one captured lane predecessor. The final
