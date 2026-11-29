@@ -1605,6 +1605,8 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
       return 1
     fi
   fi
+  local seam_log=/dev/null
+  if [[ -n "$w16_capture" ]]; then seam_log="$w16_capture/seam.log"; fi
   local test_command=(cargo +1.100.0 test --locked -p oteryn-game-server --lib "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}")
   local test_separator=(--)
   if [[ -n "${NODE_BOOT_LIBTEST:-}" ]]; then
@@ -1617,7 +1619,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     cd "$test_dir"
     env "${NODE_GAMEPLAY_ENV[@]}" "${test_env[@]}" \
       NODE_BOOT_W16_CAPTURE_DIR="$w16_capture" \
-      NODE_BOOT_ASSERTED_LOGOUT_LOG="$node_log" \
+      NODE_BOOT_ASSERTED_LOGOUT_LOG="${node_log:-}" \
       NODE_BOOT_SPELL_MANIFEST="$staged_manifest" \
       NODE_BOOT_CONTROL_SOCKET="$BASE/run/control.sock" \
       NODE_BOOT_ADDRESS="127.0.0.1:${NODE_BOOT_GAME_PORT:-17181}" \
@@ -1631,9 +1633,9 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
       WP5_S3A_ACCOUNT_ID="$ACCOUNT_ID" WP5_S3B_SECOND_ACCOUNT_ID="$SECOND_ACCOUNT_ID" \
       WP5_S3B_FRESH_KEY_ID="$FRESH_KEY_ID" WP5_S3B_FRESH_KEY_SEED="$FRESH_SEED_HEX" \
       WP5_S3B_RECOVERY_KEY_ID="$RECOVERY_KEY_ID" WP5_S3B_RECOVERY_KEY_SEED="$RECOVERY_SEED_HEX" \
-      "${test_command[@]}" "qualification::$qualification" "${test_separator[@]}" --ignored --exact --nocapture 2>&1 | tee "$WORK/seam-verdicts.log"
+      "${test_command[@]}" "qualification::$qualification" "${test_separator[@]}" --ignored --exact --nocapture 2>&1 | tee "$seam_log"
     if [[ "$w16_full" == 1 ]]; then
-      grep -Eq '^SEAM_EVIDENCE e2e_all scenario=W16.full status=PASS ' "$WORK/seam-verdicts.log" \
+      grep -Eq '^SEAM_EVIDENCE e2e_all scenario=W16.full status=PASS ' "$seam_log" \
         || fail "missing W16.full PASS verdict"
     fi
     if [[ -n "$w16_capture" ]]; then
