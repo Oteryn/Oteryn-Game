@@ -148,6 +148,11 @@ server evidence, fresh captures, and exactly one passing named replay. Its
 `SEAM_EVIDENCE` verdict names the replay and any failure cause. Node boot
 rejects a malformed or empty row batch and requires exactly one server verdict
 for every selected scenario.
+Registered full rows can also require a wire replay. For W06, select
+`OTERYN_E2E_ROW_BATCH=295:1` with `NODE_BOOT_E2E_ONLY=rows`,
+`NODE_BOOT_PROFILE=knight` and `OTERYN_QUALIFICATION_ECHO_PORTAL=1`. The
+qualification node forces the two rare rolls. The gate checks the capture
+against the exact Game commit and requires the named replay to execute.
 
 ## Parallel stacks, the single-row loop and diagnostics
 

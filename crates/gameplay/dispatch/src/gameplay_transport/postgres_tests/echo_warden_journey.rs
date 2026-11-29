@@ -32,6 +32,9 @@ use oteryn_protocol_oteryn::{
 use std::time::Duration;
 use tokio::io::DuplexStream;
 
+#[path = "echo_warden_journey/logout_kill_fence_hold.rs"]
+mod logout_kill_fence_hold;
+
 const RAT: &str = "oteryn:creature.rat";
 type Client = Session<DuplexStream>;
 
@@ -42,13 +45,26 @@ fn w06_echo_warden_portal_raid_and_first_species_charm_survive_relog() -> TestRe
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
         let h = Harness::create_with_admission_seed(admin, "w06_echo_warden", false, false).await?;
-        let result = journey(&h).await;
+        let result = journey(&h, false).await;
         h.cleanup().await?;
         result
     })
 }
 
-async fn journey(h: &Harness) -> TestResult {
+#[test]
+fn w06_charm_query_waits_for_the_busy_gameplay_fence() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
+        let h = Harness::create_with_admission_seed(admin, "w06_charm_fence", false, false).await?;
+        let result = journey(&h, true).await;
+        h.cleanup().await?;
+        result
+    })
+}
+
+async fn journey(h: &Harness, check_busy_charm_read: bool) -> TestResult {
     eprintln!("W06 POSTGRES_CASE_STARTED");
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
@@ -170,6 +186,9 @@ async fn journey(h: &Harness) -> TestResult {
         .enable_qualification_echo_portal();
     crate::gameplay_transport::echo_warden::FORCE_WARDEN_ROLLS.set(true);
     let initial = admit(&owner, first_session, deps.actor, &request).await?;
+    if check_busy_charm_read {
+        return charm_query_with_busy_gameplay_fence(&owner, initial).await;
+    }
     let (mut server, stream) = tokio::io::duplex(1 << 20);
     let shutdown = oteryn_foundation::CancellationToken::new();
     let serving = serve(&owner, &mut server, initial);
@@ -503,6 +522,41 @@ async fn kill(client: &mut Client, target: EntityRef, corpse: MapDefinition) -> 
         },
     )
     .await
+}
+
+async fn charm_query_with_busy_gameplay_fence(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult {
+    use crate::gameplay_transport::guild_intent::GuildReply;
+    use std::{
+        future::{Future, poll_fn},
+        task::Poll,
+    };
+
+    let request =
+        charm::encode_charm_progression_request(&CharmProgressionAction::Query).map_err(debug)?;
+    let held = owner.root.try_issue_background_semantic_pass()?;
+    let mut query = Box::pin(owner.charm_progression_command(
+        admitted,
+        admitted.continuity.next_command_id,
+        charm::COMMAND_TYPE_CHARM_PROGRESSION,
+        &request,
+    ));
+    assert!(
+        poll_fn(|cx| Poll::Ready(query.as_mut().poll(cx)))
+            .await
+            .is_pending(),
+        "the admitted Charm query must wait on a transient holder refusal"
+    );
+    held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    let GuildReply::Payload(payload) = query.await else {
+        return Err("Charm query did not return its view after the holder was released".into());
+    };
+    let reply = charm::decode_charm_progression_reply(&payload).map_err(debug)?;
+    assert_eq!(reply.outcome, CharmProgressionOutcome::Query);
+    assert_eq!(reply.charms.charm_points_available, 0);
+    Ok(())
 }
 
 async fn read_charm(client: &mut Client, race: u16) -> TestResult<(bool, u32)> {

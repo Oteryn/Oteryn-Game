@@ -137,6 +137,14 @@ pub(super) async fn step_in(
     } else {
         false
     };
+    #[cfg(feature = "qualification-clock")]
+    let force_raid = admission
+        .states
+        .attack
+        .lock()
+        .await
+        .kills()
+        .qualification_echo_portal_enabled();
     let mut runtime = admission.runtime.lock().await;
     let now_ms = now_ms.max(admission.owner_now().get() / 1000);
     let Some(minions) = draw(&runtime, occurrence, "ECHO_WARDEN_ADDS", 7, 12)
@@ -153,6 +161,15 @@ pub(super) async fn step_in(
     // documents both families and their counts, but does not publish their split.
     let Some(family) = draw(&runtime, occurrence, "ECHO_RAID_FAMILY", 0, 1) else {
         return;
+    };
+    #[cfg(feature = "qualification-clock")]
+    let (warden_roll, minions) = if force_raid {
+        (
+            1,
+            oteryn_gameplay_domain::domain::echo_warden::WARDEN_ADDS_MIN,
+        )
+    } else {
+        (warden_roll, minions)
     };
     let Ok(plan) = EchoRaidPlan::select(warden_roll, completed, family == 1, minions) else {
         return;
@@ -273,6 +290,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn echo_warden_bestiary_page(
         &self,
         admitted: super::connection::AdmittedSession,
+        retry: &super::AdmissionRetryBudget<'_>,
         mut page: oteryn_protocol_oteryn::charm_progression::catalogue::Page,
     ) -> super::guild_intent::GuildReply {
         use super::guild_intent::GuildReply;
@@ -280,9 +298,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(fence) = admitted.item_fence else {
             return GuildReply::Rejected;
         };
-        let Ok(completed) = self
-            .root
-            .read_current_echo_warden_completions(self.character, self.holder, fence)
+        use crate::durability::character_progression::CharacterProgressionError;
+        let Ok(Some(completed)) = retry
+            .retry_command_guard(async || {
+                match self
+                    .root
+                    .read_current_echo_warden_completions(self.character, self.holder, fence)
+                    .await
+                {
+                    Ok(completed) => Ok(Some(completed)),
+                    Err(CharacterProgressionError::Unavailable(error)) => Err(error),
+                    Err(_) => Ok(None),
+                }
+            })
             .await
         else {
             return GuildReply::Unavailable;

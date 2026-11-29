@@ -14,9 +14,10 @@ use std::sync::LazyLock;
 use super::charm::CharmProgressionPort;
 use super::charm::native::{CharmConnectionContent, NativeCharmProgressionPort};
 use super::guild_intent::GuildReply;
-use super::{ComposedFreshAdmission, capabilities::OfferedCapability, connection::AdmittedSession};
+use super::{AdmissionRetryBudget, ComposedFreshAdmission, capabilities::OfferedCapability, connection::AdmittedSession};
 use crate::content::ProjectEvidenceLimits;
 use crate::domain::bestiary::BestiaryRace;
+use crate::durability::character_progression::CharacterProgressionError;
 use crate::durability::charm_state::{
     BestiaryCharmEntry, BestiaryCharmFacts, CharmCommandOccurrence, CharmRemoveFee,
 };
@@ -191,10 +192,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Ok(id) = CommandId::new(id) else {
             return GuildReply::Rejected;
         };
-        let Some(current) =
-            super::character_gameplay_fence::current(self, admitted.game_session_id, false).await
-        else {
-            return GuildReply::Rejected;
+        let retry = AdmissionRetryBudget::for_command(self.root);
+        let current = match retry
+            .retry_command_guard(async || {
+                super::character_gameplay_fence::current_once(self, admitted.game_session_id, false)
+                    .await
+            })
+            .await
+        {
+            Ok(Some(current)) => current,
+            Ok(None) => return GuildReply::Rejected,
+            Err(_) => return GuildReply::Unavailable,
         };
         if current.item_fence() != fence
             || fence.game_session_id != admitted.game_session_id
@@ -252,12 +260,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         // The catalogue binds the Character's current content revision: the catalogue and the
         // Bestiary source are embedded in this build, so every content revision serves them.
-        let revision = match self
-            .root
-            .read_character_progression(self.character, fence.character_id)
+        let revision = match retry
+            .retry_command_guard(async || {
+                match self
+                    .root
+                    .read_character_progression(self.character, fence.character_id)
+                    .await
+                {
+                    Ok(state) => Ok(state.map(|value| value.context.content)),
+                    Err(CharacterProgressionError::Unavailable(error)) => Err(error),
+                    Err(_) => Ok(None),
+                }
+            })
             .await
         {
-            Ok(Some(state)) => state.context.content,
+            Ok(Some(revision)) => revision,
             Ok(None) => return GuildReply::Rejected,
             Err(_) => return GuildReply::Unavailable,
         };

@@ -36,11 +36,17 @@ pub(super) async fn dispatch(
         let Ok(request) = wire::decode_request(payload) else { return GuildReply::Rejected; };
         request
     };
-    let Some(current) =
-        super::super::character_gameplay_fence::current(owner, admitted.game_session_id, false)
-            .await
-    else {
-        return GuildReply::Rejected;
+    let retry = AdmissionRetryBudget::for_command(owner.root);
+    let current = match retry
+        .retry_command_guard(async || {
+            super::super::character_gameplay_fence::current_once(owner, admitted.game_session_id, false)
+                .await
+        })
+        .await
+    {
+        Ok(Some(current)) => current,
+        Ok(None) => return GuildReply::Rejected,
+        Err(_) => return GuildReply::Unavailable,
     };
     if Some(current.item_fence()) != admitted.item_fence {
         return GuildReply::Rejected;
@@ -110,7 +116,7 @@ pub(super) async fn dispatch(
             .map_or(GuildReply::Rejected, GuildReply::Payload);
     }
     if payload.len() == 8 {
-        owner.echo_warden_bestiary_page(admitted, page).await
+        owner.echo_warden_bestiary_page(admitted, &retry, page).await
     } else {
         wire::encode_page(&page).map_or(GuildReply::Rejected, GuildReply::Payload)
     }

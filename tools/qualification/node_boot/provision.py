@@ -9,7 +9,7 @@ import uuid
 
 
 PROFILES = (
-    "c16c-sorcerer", "druid", "explorer", "i12", "knight", "knight-underlevel",
+    "c16c-sorcerer", "druid", "explorer", "i12", "knight", "knight-underlevel", "w06",
     "levitate", "magic-rope", "monk", "paladin", "premium", "sorcerer", "w10-primal",
 )
 CREATURE_KEY = re.compile(r"[A-Za-z0-9:._/-]{1,128}")

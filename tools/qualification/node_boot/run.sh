@@ -1215,6 +1215,7 @@ stage() { # name prerequisite... -- function
     source "$VARS"
     if [[ -n "$row_capture_dir" ]]; then
       export E2E_ALL_CAPTURE_DIR="$row_capture_dir"
+      export OTERYN_E2E_CAPTURE_HEAD="$(git -C "$GAME_SOURCE" rev-parse --verify HEAD)"
     fi
     "$@"
   ) 2>&1 | tee "$WORK/stage-$name.log" |

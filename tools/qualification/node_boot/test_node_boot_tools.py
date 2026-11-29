@@ -856,6 +856,31 @@ class CloudRunSummaryTests(unittest.TestCase):
                             'e2e_s18_say_and_whisper_echo_replay -- --nocapture',
                         ])
 
+    def test_full_row_replay_requires_current_head_and_execution_marker(self):
+        replay = load('client_replay')
+        head = 'a' * 40
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            capture = work / 'w06-head.txt'
+            capture.write_text('b' * 40)
+            log = work / 'node.log'
+            case = 'w06_live_raid_and_fresh_admission_replay'
+            args = ('W06', 'oteryn-game-server', case, {capture.name}, work, 1,
+                    [('e2e_all', 'PASS')], log)
+            self.assertEqual(replay.replay_cause(*args, head=head), 'capture-stale')
+            capture.write_text(head)
+
+            from unittest.mock import patch
+            for marker, expected in (('', 'replay-not-run'),
+                                     (f'W06_REPLAY_EXECUTED head={head}\n', None)):
+                result = subprocess.CompletedProcess([], 0, stdout=(
+                    f'{marker}test qualification::wire::{case} ... ok\n'
+                    'test result: ok. 1 passed; 0 failed; 0 ignored\n'
+                ))
+                with patch.object(replay.subprocess, 'run', return_value=result) as run:
+                    self.assertEqual(replay.replay_cause(*args, head=head), expected)
+                    self.assertEqual(run.call_args.kwargs['env']['OTERYN_E2E_CAPTURE_HEAD'], head)
+
     def test_excluded_client_server_pass_has_no_replay_verdict(self):
         with tempfile.TemporaryDirectory() as tmp:
             log = Path(tmp) / 'node.log'

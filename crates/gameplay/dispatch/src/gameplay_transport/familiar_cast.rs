@@ -863,21 +863,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(fence) => fence,
             Err(save) => return save,
         };
-        let Ok(Some(progression)) = self
-            .root
-            .read_character_progression(self.character, fence.character_id)
-            .await
-        else {
-            return FamiliarLogoutSave::Unknown;
-        };
-        let Ok(loaded) = self
-            .root
-            .read_character_familiar_state(self.character, fence.character_id)
-            .await
-        else {
-            return FamiliarLogoutSave::Unknown;
-        };
-        let Ok(unix) = self.root.read_familiar_unix_time(self.character).await else {
+        let reads = AdmissionRetryBudget::for_command(self.root)
+            .retry_durability("logout_familiar_inputs", || async {
+                let inputs = async {
+                    let progression = self
+                        .root
+                        .read_character_progression(self.character, fence.character_id)
+                        .await?;
+                    let loaded = self
+                        .root
+                        .read_character_familiar_state(self.character, fence.character_id)
+                        .await?;
+                    let unix = self.root.read_familiar_unix_time(self.character).await?;
+                    Ok::<_, CharacterProgressionError>((progression, loaded, unix))
+                }
+                .await;
+                match inputs {
+                    Err(CharacterProgressionError::Unavailable(error)) => Err(error),
+                    outcome => Ok(outcome),
+                }
+            })
+            .await;
+        let Ok(Ok((Some(progression), loaded, unix))) = reads else {
             return FamiliarLogoutSave::Unknown;
         };
         let runtime = self.runtime.lock().await;
@@ -1182,8 +1189,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         end: FamiliarActorEnd,
     ) -> FamiliarFenceRead<CurrentCharacterGameplayFence> {
-        let read = FreshAdmissionStore::from_root(self.root.clone())
-            .current_session_at(session)
+        use crate::durability::character_authority::CharacterAuthorityError;
+        let retry = AdmissionRetryBudget::for_command(self.root);
+        let store = FreshAdmissionStore::from_root(self.root.clone());
+        let read = retry
+            .retry_durability("logout_familiar_session", || {
+                store.current_session_at(session)
+            })
             .await;
         let row = read.as_ref().ok().map(|(current, _)| {
             (
@@ -1204,9 +1216,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return FamiliarFenceRead::Unavailable;
         };
-        let Ok(root) = self
-            .root
-            .read_current_character(self.character, character)
+        let Ok(root) = retry
+            .retry_durability("logout_familiar_character", || async {
+                self.root
+                    .read_current_character(self.character, character)
+                    .await
+                    .map_err(|error| match error {
+                        CharacterAuthorityError::Unavailable(error) => error,
+                        _ => DurabilityError::CommitRejected,
+                    })
+            })
             .await
         else {
             return FamiliarFenceRead::Unavailable;

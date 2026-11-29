@@ -231,7 +231,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // KILL-REWARD-COMP-1 §1.3: the session's own kills settle before it ends.
         *kills = match self.seal_kill_rewards(session).await {
             KillRelease::Send(mark) => mark,
-            KillRelease::Deferred => return ReleaseAttempt::Retry,
+            KillRelease::Deferred => {
+                operator_event("event=release_deferred stage=kill_seal");
+                return ReleaseAttempt::Retry;
+            }
         };
         let kills = *kills;
         // The familiar's actor-end snapshot is the last save before the durable release, so no
@@ -243,6 +246,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             == actor_spell::FamiliarLogoutSave::Unknown
         {
             self.settle_kill_release(kills, ReleaseEnd::Retryable).await;
+            operator_event("event=release_deferred stage=familiar_checkpoint");
             return ReleaseAttempt::Retry;
         }
         // CHAR-POSITION-0 §3.2 "At logout": the release writes the fenced actor's cell.
@@ -252,6 +256,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         else {
             self.settle_kill_release(kills, ReleaseEnd::Retryable).await;
+            operator_event("event=release_deferred stage=training_fence");
             return ReleaseAttempt::Retry;
         };
         let releasing = self.journal_logout_store(releasing, admitted.world_id);

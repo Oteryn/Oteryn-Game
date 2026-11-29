@@ -621,6 +621,11 @@ impl KillSettlementQueue {
         let _ = self.5.set(());
     }
 
+    #[cfg(feature = "qualification-clock")]
+    pub(super) fn qualification_echo_portal_enabled(&self) -> bool {
+        self.5.get().is_some()
+    }
+
     pub(super) fn bind_kill_notices(&self, hub: &Arc<super::raid_notices::ServerMessageHub>) {
         self.4.get_or_init(|| Arc::downgrade(hub));
     }
@@ -3493,7 +3498,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// Drain earlier deaths even for a non-damaging shared member before its
     /// terminal release. A prior committing mark only reconciles its own outcome.
     pub(super) async fn seal_kill_rewards(&self, session: GameSessionId) -> KillRelease {
-        let fence = match self.current_quest_fence(session).await {
+        let fence = match super::AdmissionRetryBudget::for_command(self.root)
+            .retry_durability("logout_kill_fence", || {
+                self.current_quest_fence_durable(session)
+            })
+            .await
+        {
             Ok(Some(fence)) => fence,
             Ok(None) => {
                 self.states
@@ -3504,7 +3514,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .discard_gone(session, None);
                 return KillRelease::Send(None);
             }
-            Err(()) => return KillRelease::Deferred,
+            Err(_) => return KillRelease::Deferred,
         };
         let principal = (session, fence.character_lease_generation);
         for _ in 0..=KILLRW_RL_01_UNSETTLED_ENTRIES_PER_CHANNEL_MAX {
