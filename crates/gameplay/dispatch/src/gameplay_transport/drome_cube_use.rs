@@ -8,7 +8,8 @@ use crate::durability::item_loop_move::ItemLoopContent;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_use::drome_cube::DromeCubeError;
 use crate::durability::item_use::{ItemUseError, ItemUseFlaskPlan, ItemUseKind, ItemUseRequest};
-use crate::foundation::{CommandId, CommandRef, ExactActorRef, GameSessionId};
+use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef, GameSessionId};
+use crate::gameplay_transport::actor_spell::ChannelSpellStates;
 use crate::gameplay_transport::connection::{UseCommand, UseOutcome};
 use crate::gameplay_transport::item_craft::retry_item_use_holder;
 use crate::gameplay_transport::item_ref_admission::{NativeItemWeights, pinned_index};
@@ -84,6 +85,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Result<Option<UseOutcome>, ()> {
         let runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
+        Self::classify_drome_preflight(&runtime, &mut states, actor, command)
+    }
+
+    pub(in crate::gameplay_transport) fn drome_timeout_classify(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+    ) -> Result<Option<UseOutcome>, ()> {
+        // The route deadline has elapsed. A busy owner leaves the receipt open.
+        let runtime = self.runtime.try_lock().map_err(|_| ())?;
+        let mut states = self.states.spell_states.try_lock().map_err(|_| ())?;
+        Self::classify_drome_preflight(&runtime, &mut states, actor, command)
+    }
+
+    fn classify_drome_preflight(
+        runtime: &ChannelRuntimeV1,
+        states: &mut ChannelSpellStates,
+        actor: ExactActorRef,
+        command: UseCommand,
+    ) -> Result<Option<UseOutcome>, ()> {
         if command.item_fence.is_some_and(|fence| {
             !states.current_cooldown_transport(
                 actor,
@@ -95,7 +116,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let gate = states
             .item_uses
-            .gate(&runtime, actor, command.game_session_id)
+            .gate(runtime, actor, command.game_session_id)
             .ok_or(())?;
         if gate
             .cube_pending

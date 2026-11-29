@@ -56,7 +56,7 @@ macro_rules! composed_methods {
             actor: $crate::foundation::ExactActorRef,
             command: $crate::gameplay_transport::connection::UseCommand,
         ) -> Result<Option<$crate::gameplay_transport::connection::UseOutcome>, ()> {
-            self.drome_preflight_unavailable(actor, command).await
+            self.drome_timeout_classify(actor, command)
         }
     };
 }

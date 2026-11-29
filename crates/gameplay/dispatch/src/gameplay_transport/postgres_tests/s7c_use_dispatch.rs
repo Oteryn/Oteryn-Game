@@ -92,6 +92,73 @@ impl Case {
 }
 
 #[test]
+fn drome_use_after_timeout_returns_promptly_when_either_lock_is_busy() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| error.to_string())?;
+            runtime
+                .block_on(check_drome_timeout_lock_contention(admin))
+                .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "Drome timeout test thread panicked")??;
+    Ok(())
+}
+
+async fn check_drome_timeout_lock_contention(admin: String) -> TestResult {
+    let h = Harness::create(admin, "drome_timeout_locks", true).await?;
+    let result: TestResult<_> = async {
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+        let deps = Dependencies::new()?;
+        let owner = deps.owner(&h, &authority);
+        let command = UseCommand {
+            game_session_id: deps.admitted.game_session_id,
+            command_id: 1,
+            item_fence: None,
+        };
+        let classify = || {
+            tokio::time::timeout(
+                Duration::from_secs(1),
+                owner.drome_use_after_timeout(deps.actor, command),
+            )
+        };
+        let uncontended = classify().await?.map_err(|()| "fresh USE gate")?;
+        let runtime_busy = {
+            let _guard = owner.runtime.lock().await;
+            classify().await.map(|result| result.is_err())
+        };
+        let spell_states_busy = {
+            let _guard = owner.states.spell_states.lock().await;
+            classify().await.map(|result| result.is_err())
+        };
+        Ok((
+            uncontended.map(|outcome| outcome.disposition),
+            runtime_busy,
+            spell_states_busy,
+        ))
+    }
+    .await;
+    let cleanup = h.cleanup().await;
+    let (uncontended, runtime_busy, spell_states_busy) = result?;
+    cleanup?;
+    assert_eq!(uncontended, Some(UseDisposition::Rejected));
+    assert_eq!(
+        (runtime_busy, spell_states_busy),
+        (Ok(true), Ok(true)),
+        "runtime and spell_states must each yield Err(()) before the deadline"
+    );
+    Ok(())
+}
+
+#[test]
 fn s7c_plain_gold_use_converts_and_replays_with_rune_capability() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
