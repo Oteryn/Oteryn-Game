@@ -572,18 +572,39 @@ def build() -> dict:
             "secondarytype": secondarytype,
             "vocation": vocation,
         }
+        weapon_class = threshold_class(
+            profile["name"], evidence["ammotype"], vocation.get("value"), secondarytype
+        )
+        if item_id == 51666:
+            # Ink Sword's published thresholds were admitted in b46-cmb-069.
+            mastery = {
+                "perk_levels": 4,
+                "experience": 8_000_000,
+                "source": "https://www.tibiawiki.com.br/wiki/Ink_Sword",
+            }
+            mastery_index = mastery["perk_levels"] + MASTERY_OFFSET - 1
+            matches = [
+                cls
+                for cls, table in THRESHOLDS.items()
+                if table[mastery_index] == mastery["experience"]
+            ]
+            if profile["top_level"] != mastery["perk_levels"] or len(matches) != 1:
+                raise SystemExit(
+                    f"{key}: published Mastery does not match the staged profile"
+                )
+            if weapon_class not in ("unknown", matches[0]):
+                raise SystemExit(
+                    f"{key}: published Mastery disagrees with threshold evidence"
+                )
+            weapon_class = matches[0]
+            evidence["published_mastery"] = mastery
         out_bindings.append(
             {
                 "item_key": key,
                 "client_object_id": item_id,
                 "client_name": binding["name"],
                 "proficiency_id": binding["proficiency_id"],
-                "threshold_class": threshold_class(
-                    profile["name"],
-                    evidence["ammotype"],
-                    vocation.get("value"),
-                    secondarytype,
-                ),
+                "threshold_class": weapon_class,
                 "threshold_evidence": evidence,
                 "item_defined": key in known_items,
             }
