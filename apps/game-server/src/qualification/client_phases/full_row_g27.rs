@@ -43,12 +43,21 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
     if !duplicates.is_empty() {
         return Err(format!("step=logout observed=duplicate-outcomes:{duplicates:?}").into());
     }
+    let mut capacity = None;
     for event in session.take_events() {
         use oteryn_dev_client::SessionEvent;
+        // The visibility loop publishes its initial advisory capacity asynchronously.
+        if let SessionEvent::InventoryCapacity(delta) = &event {
+            if capacity
+                .replace(delta.value)
+                .is_some_and(|previous| previous != delta.value)
+            {
+                return Err(format!("step=logout observed=capacity-changed:{delta:?}").into());
+            }
+        }
         if matches!(
             event,
             SessionEvent::Inventory(_)
-                | SessionEvent::InventoryCapacity(_)
                 | SessionEvent::ContainerViews(_)
                 | SessionEvent::OpenContainer(_)
                 | SessionEvent::AchievementEarned(_)
