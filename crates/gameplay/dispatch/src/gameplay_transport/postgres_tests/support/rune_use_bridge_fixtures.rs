@@ -69,7 +69,7 @@ pub(super) enum Case {
     IntenseHealingOwnSummon,
     ParalyzeMonster,
     ParalyzePlayer,
-    StalagmitePlayer,
+    StalagmitePlayer(OffensiveTarget),
     Replay,
     Protection,
     TooFar,
@@ -82,9 +82,18 @@ pub(super) enum Case {
     StaleRevision,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum OffensiveTarget {
+    Horizontal,
+    Vertical,
+    Stack,
+    HiddenStack,
+    Bare,
+}
+
 impl Case {
     fn player_target(self) -> bool {
-        matches!(self, Self::ParalyzePlayer | Self::StalagmitePlayer)
+        matches!(self, Self::ParalyzePlayer | Self::StalagmitePlayer(_))
     }
 }
 
@@ -151,6 +160,37 @@ async fn send_use(
         }
         return Ok(());
     }
+}
+
+async fn move_rune_actor(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    destination: MovementLocalPosition,
+) -> TestResult<SpellTargetPosition> {
+    let mut runtime = owner.runtime.lock().await;
+    let mut at = runtime.read_actor_position(actor).map_err(debug)?;
+    assert_eq!(at.position().floor, destination.floor);
+    while at.position() != destination {
+        let mut next = at.position();
+        if next.x != destination.x {
+            next.x += (destination.x - next.x).signum();
+        } else {
+            next.y += (destination.y - next.y).signum();
+        }
+        at = runtime
+            .borrow_movement_position()
+            .commit_cardinal(at, next)
+            .map_err(debug)?;
+    }
+    let wire = owner
+        .wire_position_frame(&runtime)
+        .and_then(|frame| frame.project(at.position()))
+        .ok_or("player position in wire frame")?;
+    Ok(SpellTargetPosition {
+        x: wire.x,
+        y: wire.y,
+        floor: wire.floor,
+    })
 }
 
 async fn client_cast(
@@ -256,9 +296,9 @@ async fn client_cast(
             .await?;
             send_use(client, first_id, &intent, Expected::Replay).await?;
         }
-        Case::ParalyzeMonster | Case::ParalyzePlayer | Case::StalagmitePlayer => {
+        Case::ParalyzeMonster | Case::ParalyzePlayer | Case::StalagmitePlayer(_) => {
             let mut command_id = first_id;
-            if case == Case::StalagmitePlayer {
+            if case == Case::StalagmitePlayer(OffensiveTarget::Horizontal) {
                 send_use(
                     client,
                     command_id,
@@ -279,14 +319,71 @@ async fn client_cast(
                     oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
                 );
             }
+            let mut hit = intent.clone();
+            if let Case::StalagmitePlayer(target) = case {
+                let opponent = victim_actor.ok_or("live player target")?;
+                match target {
+                    OffensiveTarget::Horizontal | OffensiveTarget::Vertical => {
+                        let (source, distant) = if target == OffensiveTarget::Horizontal {
+                            let range = owner
+                                .spells
+                                .rune(3179)
+                                .and_then(|spell| spell.authored.as_ref())
+                                .and_then(|profile| profile.header.targeting.range_tiles)
+                                .ok_or("authored Stalagmite range")?;
+                            // This row is clear from x = -3 through x = 5.
+                            let x = -3;
+                            (
+                                MovementLocalPosition {
+                                    x: x + i32::try_from(range)? + 1,
+                                    ..CASTER
+                                },
+                                MovementLocalPosition { x, ..VICTIM },
+                            )
+                        } else {
+                            // This column is clear from y = 9 through y = 15.
+                            (
+                                MovementLocalPosition { x: 4, y: 15, ..CASTER },
+                                MovementLocalPosition { x: 4, y: 9, ..VICTIM },
+                            )
+                        };
+                        move_rune_actor(owner, actor, source).await?;
+                        let far = move_rune_actor(owner, opponent, distant).await?;
+                        let tile_intent = UseIntent {
+                            use_with: None,
+                            use_with_position: Some(far),
+                            ..intent.clone()
+                        };
+                        for request in [&intent, &tile_intent] {
+                            send_use(
+                                client, command_id, request, Expected::Result(UseDisposition::TooFar),
+                            ).await?;
+                            command_id += 1;
+                        }
+                        move_rune_actor(owner, opponent, VICTIM).await?;
+                        move_rune_actor(owner, actor, CASTER).await?;
+                    }
+                    OffensiveTarget::Stack | OffensiveTarget::HiddenStack => {
+                        if target == OffensiveTarget::HiddenStack {
+                            let adjacent = MovementLocalPosition { x: VICTIM.x - 1, ..VICTIM };
+                            move_rune_actor(owner, opponent, adjacent).await?;
+                        }
+                        hit.use_with = None;
+                        hit.use_with_position = Some(move_rune_actor(owner, opponent, VICTIM).await?);
+                    }
+                    OffensiveTarget::Bare => {
+                        let bare = UseIntent { use_with: None, ..intent.clone() };
+                        send_use(
+                            client, command_id, &bare, Expected::Result(UseDisposition::TargetIllegal),
+                        ).await?;
+                        command_id += 1;
+                    }
+                }
+            }
             send_use(
-                client,
-                command_id,
-                &intent,
-                Expected::Result(UseDisposition::Committed),
-            )
-            .await?;
-            if case != Case::StalagmitePlayer {
+                client, command_id, &hit, Expected::Result(UseDisposition::Committed),
+            ).await?;
+            if matches!(case, Case::ParalyzeMonster | Case::ParalyzePlayer) {
                 super::paralyze_rune_fixtures::assert_paralyzed(owner, victim, case).await?;
             }
         }
@@ -560,7 +657,7 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
         Case::ParalyzeMonster
             | Case::ParalyzePlayer
             | Case::IntenseHealingOwnSummon
-            | Case::StalagmitePlayer
+            | Case::StalagmitePlayer(_)
     );
     let harness =
         Harness::create_with_admission_seed(admin, "rune_bridge", !trained_caster, false).await?;
@@ -619,10 +716,16 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
         room.map_revision_digest(),
         (start.x, start.y, start.floor),
     );
-    let dependencies = Dependencies::with_content(
+    let stack_at = match case {
+        Case::StalagmitePlayer(OffensiveTarget::Stack | OffensiveTarget::HiddenStack) => Some(VICTIM),
+        Case::StalagmitePlayer(OffensiveTarget::Bare) => Some(CASTER),
+        _ => None,
+    };
+    let dependencies = Dependencies::with_content_and_capacity(
         channel_pin.clone(),
         room.clone(),
         native.spell_book().clone(),
+        2 + usize::from(stack_at.is_some()),
     )?;
     let (actor, session) = (dependencies.actor, dependencies.admitted.game_session_id);
     let target_key = if case == Case::EngencTraining {
@@ -668,7 +771,7 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
             .map_err(debug)?;
         if !case.player_target() {
             runtime
-                .realize_native_qualification_spawn(channel_pin, target_key, target_position)
+                .realize_native_qualification_spawn(channel_pin.clone(), target_key, target_position)
                 .map_err(debug)?;
             let creature = runtime.visible_entities().creatures[0];
             if case == Case::IntenseHealingOwnSummon {
@@ -691,6 +794,27 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
         victim = Some(super::paralyze_rune_fixtures::initialize_player(&dependencies, &owner).await?);
     }
     let victim = victim.ok_or("rune target")?;
+    let stacked_rat = if let Some(at) = stack_at {
+        let mut runtime = owner.runtime.lock().await;
+        runtime
+            .realize_native_qualification_spawn(
+                channel_pin,
+                target_key,
+                MovementLocalPosition { y: at.y + 1, ..at },
+            )
+            .map_err(debug)?;
+        let rat = runtime.visible_entities().creatures[0].actor;
+        let before = runtime.read_actor_position(rat).map_err(debug)?;
+        runtime
+            .borrow_movement_position()
+            .commit_cardinal(before, at)
+            .map_err(debug)?;
+        let initial = runtime.live_creature_health(rat).ok_or("live stacked rat")?;
+        assert_eq!(runtime.current_top_actor_on_cell(at).map_err(debug)?, Some(rat));
+        Some((rat, initial))
+    } else {
+        None
+    };
     let mut admitted = dependencies.admitted;
     admitted.first_entry = FirstEntryOutcome::Positioned;
     let (current, _) = FreshAdmissionStore::from_root(harness.root.clone())
@@ -807,7 +931,7 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
         "oteryn:item.tibia.i17512"
     } else if matches!(case, Case::ParalyzeMonster | Case::ParalyzePlayer) {
         "oteryn:item.tibia.i3165"
-    } else if case == Case::StalagmitePlayer {
+    } else if matches!(case, Case::StalagmitePlayer(_)) {
         "oteryn:item.tibia.i3179"
     } else {
         "oteryn:item.tibia.i3174"
@@ -841,15 +965,18 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
     }
     if matches!(
         case,
-        Case::ParalyzeMonster | Case::ParalyzePlayer | Case::StalagmitePlayer
+        Case::ParalyzeMonster | Case::ParalyzePlayer | Case::StalagmitePlayer(_)
     ) {
         // Reuse the already admitted opponent and Open PvP policy of the paralysis case.
-        let fixture = if case == Case::StalagmitePlayer {
+        let fixture = if matches!(case, Case::StalagmitePlayer(_)) {
             Case::ParalyzePlayer
         } else {
             case
         };
         super::paralyze_rune_fixtures::prepare_target(&owner, &harness, victim, fixture).await?;
+        if case == Case::StalagmitePlayer(OffensiveTarget::HiddenStack) {
+            super::paralyze_rune_fixtures::hide_player(&owner, victim).await?;
+        }
         tokio::time::timeout(
             std::time::Duration::from_secs(30),
             serve_cast(&owner, &harness, admitted, victim, case, None),
@@ -863,10 +990,22 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
                 .bind(id(50).as_slice()).fetch_one(&harness.pool).await?;
             assert_eq!(harm, 1, "paralysis records condition-only PvP aggression");
         }
-        if case == Case::StalagmitePlayer {
+        if matches!(case, Case::StalagmitePlayer(_)) {
             let harm: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_pvp_harm WHERE game_session_id=encode($1,'hex')::uuid AND damage>0")
                 .bind(id(50).as_slice()).fetch_one(&harness.pool).await?;
-            assert_eq!(harm, 1, "only the legal cast damages the player");
+            let hit_stack = matches!(
+                case, Case::StalagmitePlayer(OffensiveTarget::Stack | OffensiveTarget::HiddenStack)
+            );
+            assert_eq!(harm, i64::from(!hit_stack), "only the selected actor takes damage");
+            if let Some((rat, initial)) = stacked_rat {
+                let remaining = owner
+                    .runtime
+                    .lock()
+                    .await
+                    .live_creature_health(rat)
+                    .unwrap_or(0);
+                assert_eq!(remaining < initial, hit_stack, "only tile use hits the stacked rat");
+            }
         }
         drop(owner);
         drop(authority);

@@ -1,6 +1,6 @@
 //! Source, spatial, legality and payment phases of ordinary cast preparation.
 use super::*;
-use oteryn_gameplay_spell_rules::dispatch_plans::rune_use::selects_player_for_damage;
+use oteryn_gameplay_spell_rules::dispatch_plans::cast_legality::reach_refusal;
 
 struct SpatialPhase {
     position: MovementPositionSnapshot,
@@ -421,11 +421,7 @@ async fn prepare_spatial(
     // Crystal spells.cpp:1158–1206 resolves the held creature before placing the
     // area of a target-required instant spell. Legacy position requests still
     // resolve the held creature when the catalogue advertises held-target casts.
-    let targeting = &profile.header.targeting;
-    let held_target_profile = matches!(spell.carrier, crate::spell::Carrier::Instant { .. })
-        && targeting.cast_at_position.is_some()
-        && targeting.needs_target;
-    let target = if held_target_profile
+    let target = if held_target_profile(spell)
         && aim.is_none()
         && matches!(intent.target, SpellTarget::Position(_))
     {
@@ -438,44 +434,18 @@ async fn prepare_spatial(
     let attack_target_actor = match target {
         SpellTarget::AttackTarget => {
             let held = attack_target.ok_or(SpellCastDisposition::TargetRequired)?;
-            let visible = runtime.visible_entities();
-            let creature = visible
-                .creatures
-                .iter()
-                .find(|c| {
-                    c.actor.placement_identity() == held.identity && c.generation == held.generation
-                })
-                .map(|c| c.actor)
-                .or_else(|| {
-                    (held_target_profile
-                        || selects_player_for_damage(spell)
-                        || matches!(
-                            spell.carrier,
-                            crate::spell::Carrier::Rune { item: 3165, .. }
-                        ))
-                    .then(|| {
-                        visible
-                            .players
-                            .iter()
-                            .find(|p| {
-                                p.actor.placement_identity() == held.identity
-                                    && p.generation == held.generation
-                            })
-                            .map(|p| p.actor)
-                    })
-                    .flatten()
-                })
-                .ok_or(SpellCastDisposition::TargetIllegal)?;
-            if states.player_hidden_from(runtime, actor, creature, now) {
-                return Err(SpellCastDisposition::TargetIllegal);
-            }
-            let seen = runtime
-                .read_actor_position(creature)
-                .map_err(|_| SpellCastDisposition::TargetIllegal)?;
-            if !crate::gameplay_transport::attack::sees(position.position(), seen.position()) {
-                return Err(SpellCastDisposition::TargetIllegal);
-            }
-            Some((creature, tile(seen.position())))
+            Some(
+                resolve_attack_target(
+                    runtime,
+                    states,
+                    spell,
+                    actor,
+                    position.position(),
+                    held,
+                    now,
+                )
+                .ok_or(SpellCastDisposition::TargetIllegal)?,
+            )
         }
         _ => None,
     };
@@ -794,21 +764,17 @@ async fn qualify_targets(
     {
         return Err(SpellCastDisposition::TargetIllegal);
     }
-    if let Some(target) = attack_target_tile {
-        let distance = target
-            .x
-            .abs_diff(caster_position.x)
-            .max(target.y.abs_diff(caster_position.y));
-        if selected_actor.is_none()
+    if let Some(target) = attack_target_tile
+        && (selected_actor.is_none()
             || !(caster_position == target || sight.contains(&(caster_position, target)))
-            || profile
-                .header
-                .targeting
-                .range_tiles
-                .is_some_and(|range| distance > range)
-        {
-            return Err(SpellCastDisposition::TargetIllegal);
-        }
+            || reach_refusal(
+                profile,
+                (caster_position.x, caster_position.y, caster_position.floor),
+                (target.x, target.y, target.floor),
+            )
+            .is_some())
+    {
+        return Err(SpellCastDisposition::TargetIllegal);
     }
     if named.is_some_and(|(a, _)| selected_actor.is_none_or(|b| b.actor != a)) {
         return Err(SpellCastDisposition::TargetIllegal);

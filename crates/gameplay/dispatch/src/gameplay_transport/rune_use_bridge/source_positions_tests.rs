@@ -72,6 +72,7 @@ fn offensive_rune_use_preserves_the_exact_player_from_entity_and_tile() -> Resul
             original,
             scene.fence,
             frame,
+            |_| true,
         )
         .map_err(|e| format!("Stalagmite USE target {use_with:?}/{use_with_position:?}: {e:?}"))?;
         assert_eq!(mapped, SpellTarget::AttackTarget);
@@ -115,6 +116,7 @@ fn srx3_source_rune_position_boundary_maps_target_and_keeps_original_use() -> Re
             scene.runtime.map_revision_digest(),
         )
         .ok_or("actual sealed Source frame")?,
+        |_| true,
     )
     .map_err(|e| format!("actual Source Rune ingress: {e:?}"))?;
     assert_eq!(

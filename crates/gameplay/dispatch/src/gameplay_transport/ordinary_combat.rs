@@ -20,7 +20,9 @@ pub(super) struct OrdinaryItemCreation {
 }
 
 pub use oteryn_gameplay_spell_rules::dispatch_plans::ordinary_combat::applicable;
+use oteryn_gameplay_spell_rules::dispatch_plans::rune_use::selects_player_for_damage;
 use oteryn_gameplay_spell_rules::dispatch_plans::{geometry as plans, ordinary_combat as rules};
+use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
 fn ability<'a>(
     spell: &'a SpellDefinition,
@@ -50,6 +52,54 @@ fn attack_target_origin(
         .map(|(origin, facing)| (cast_position(origin), facing.map(cast_direction)))
         .map_err(|_| SpellCastDisposition::Rejected)
 }
+
+fn held_target_profile(spell: &SpellDefinition) -> bool {
+    matches!(spell.carrier, crate::spell::Carrier::Instant { .. })
+        && spell.authored.as_ref().is_some_and(|profile| {
+            let targeting = &profile.header.targeting;
+            targeting.cast_at_position.is_some() && targeting.needs_target
+        })
+}
+
+/// Resolve the exact visible target for cast preparation and USE refusal diagnosis.
+pub(super) fn resolve_attack_target(
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    spell: &SpellDefinition,
+    actor: ExactActorRef,
+    caster: MovementLocalPosition,
+    held: EntityRef,
+    now: SemanticTimeMicros,
+) -> Option<(ExactActorRef, TilePosition)> {
+    let allow_player = held_target_profile(spell)
+        || selects_player_for_damage(spell)
+        || matches!(
+            spell.carrier,
+            crate::spell::Carrier::Rune { item: 3165, .. }
+        );
+    let visible = runtime.visible_entities();
+    let target = visible
+        .creatures
+        .iter()
+        .map(|c| (c.actor, c.generation))
+        .chain(
+            visible
+                .players
+                .iter()
+                .filter(|_| allow_player)
+                .map(|p| (p.actor, p.generation)),
+        )
+        .find_map(|(actor, generation)| {
+            (actor.placement_identity() == held.identity && generation == held.generation)
+                .then_some(actor)
+        })?;
+    if states.player_hidden_from(runtime, actor, target, now) {
+        return None;
+    }
+    let seen = runtime.read_actor_position(target).ok()?.position();
+    crate::gameplay_transport::attack::sees(caster, seen).then(|| (target, tile(seen)))
+}
+
 pub use oteryn_gameplay_spell_rules::ordinary_combat::World;
 
 fn element(key: &str) -> Result<Element, SpellCastDisposition> {

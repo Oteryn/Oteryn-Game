@@ -60,16 +60,16 @@ pub(in crate::gameplay_transport::actor_spell::native_combat_cast) async fn use_
             floor: p.floor,
         }),
         SpellTarget::AttackTarget => legacy.creature.and_then(|wanted| {
-            runtime
-                .visible_entities()
-                .creatures
-                .iter()
-                .find(|c| {
-                    c.actor.placement_identity() == wanted.identity
-                        && c.generation == wanted.generation
-                })
-                .and_then(|c| runtime.read_actor_position(c.actor).ok())
-                .map(|p| super::super::tile(p.position()))
+            super::super::ordinary_combat::resolve_attack_target(
+                runtime,
+                states,
+                spell,
+                actor,
+                position.position(),
+                wanted,
+                now,
+            )
+            .map(|(_, tile)| tile)
         }),
         SpellTarget::None => Some(from),
     };
