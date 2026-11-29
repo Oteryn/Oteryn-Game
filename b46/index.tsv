@@ -1,380 +1,381 @@
-b46-cmb-001	PARTIAL	Armed melee damage
-b46-cmb-002	PARTIAL	Unarmed and Monk melee
-b46-cmb-003	PARTIAL	Distance damage
-b46-cmb-004	PARTIAL	Distance accuracy and misses
-b46-cmb-005	PARTIAL	Ammo, quivers and thrown weapons
-b46-cmb-006	PARTIAL	Wands and rods
-b46-cmb-007	PARTIAL	Creature melee
-b46-cmb-008	PARTIAL	Auto-attack cadence
-b46-cmb-009	PARTIAL	Armor reduction draw
-b46-cmb-010	PARTIAL	Shielding, defense and block budget
-b46-cmb-011	PARTIAL	Offensive spell damage formulas
-b46-cmb-012	PARTIAL	Healing formulas
-b46-cmb-013	PARTIAL	Monster resistance and immunity
-b46-cmb-014	PARTIAL	Player equipment resistance
-b46-cmb-015	PARTIAL	Elemental weapon splits and imbuement conversion
-b46-cmb-016	PARTIAL	Poison condition
-b46-cmb-017	PARTIAL	Fire condition
-b46-cmb-018	PARTIAL	Energy condition
-b46-cmb-019	PARTIAL	Bleeding
-b46-cmb-020	PARTIAL	Curse, Dazzle, Freezing and Drowning
-b46-cmb-021	PARTIAL	Drunk
-b46-cmb-022	PARTIAL	Paralyze
-b46-cmb-023	PARTIAL	Haste and Strong Haste
-b46-cmb-024	PARTIAL	Invisibility and detection
-b46-cmb-025	PARTIAL	Energy Ring absorption
-b46-cmb-026	PARTIAL	Utamo Vita capacity and Wheel
-b46-cmb-027	PARTIAL	Cancel Magic Shield on an active shield
-b46-cmb-028	PARTIAL	Vocation, learning, Premium and spell access
-b46-cmb-029	PARTIAL	Offensive rune effects and targeting
-b46-cmb-030	PARTIAL	Healing and dispel rune targeting
-b46-cmb-031	PARTIAL	Rune and ammunition conjuring
-b46-cmb-032	PARTIAL	Fire, poison and energy fields, bombs and walls
-b46-cmb-033	PARTIAL	Magic Wall and Wild Growth
-b46-cmb-034	PARTIAL	Destroy Field, Disintegrate and Chameleon
-b46-cmb-035	PARTIAL	Basic spell and rune exhaust
-b46-cmb-036	PARTIAL	Secondary groups and overrides
-b46-cmb-037	PARTIAL	Stairhop and PZ-exit exhaust
-b46-cmb-038	PARTIAL	Weapon, distance and shielding skill advance
-b46-cmb-039	PARTIAL	Magic-level advance
-b46-cmb-040	PARTIAL	Offline training
-b46-cmb-041	PARTIAL	Exercise training
-b46-cmb-042	PARTIAL	Soul spending, cap and regeneration
-b46-cmb-043	PARTIAL	Intrinsic critical hits
-b46-cmb-044	PARTIAL	Life and mana leech
-b46-cmb-045	PARTIAL	Onslaught and Amplification
-b46-cmb-046	MISSING	Ruse
-b46-cmb-047	MISSING	Momentum
-b46-cmb-048	MISSING	Transcendence
-b46-cmb-049	PARTIAL	Perfect Shot
-b46-cmb-050	PARTIAL	Cleave
-b46-cmb-051	PARTIAL	Combat reflection
-b46-cmb-052	PARTIAL	PvP legality and world modes
-b46-cmb-053	PARTIAL	White skull, retaliation and revenge
-b46-cmb-054	PARTIAL	Unjustified frags and red/black skulls
-b46-cmb-055	PARTIAL	Guild war
-b46-cmb-056	PARTIAL	Death XP, magic level and skill loss
-b46-cmb-057	MISSING	Unfair-fight death reduction
-b46-cmb-058	PARTIAL	Regular, Adventurer and Twist blessings
-b46-cmb-059	PARTIAL	Amulet of Loss and death item protection
-b46-cmb-060	MISSING	Black-skull respawn vitals
-b46-cmb-061	PARTIAL	Burst and Diamond Arrow area attacks
-b46-cmb-062	PARTIAL	Animate Dead corpse-to-Skeleton
-b46-cmb-063	PARTIAL	Death Echo
-b46-cmb-064	PARTIAL	Divine Grenade
-b46-cmb-065	PARTIAL	Divine Defiance combat effect
-b46-cmb-066	MISSING	Retro Hardcore player-kill XP
-b46-cmb-067	MISSING	Mentor Other
-b46-cmb-068	PARTIAL	Black-skull offensive restrictions
-b46-cmb-069	PARTIAL	Weapon proficiency in combat
-b46-cmb-070	PARTIAL	Monk Harmony and Serene
-b46-cmb-071	MISSING	Exaltation Overload combat bonuses — Global only
-b46-wld-001	PARTIAL	3. Monster factions and friend/enemy targeting
-b46-wld-002	MISSING	7. Monsters shoving or destroying blocking items
-b46-wld-003	MISSING	8. Monsters shoving other monsters
-b46-wld-004	PARTIAL	10. Elemental defenses, armor and mitigation
-b46-wld-005	PARTIAL	11. Monster damage reflection
-b46-wld-006	PARTIAL	12. Monster offensive spells
-b46-wld-007	PARTIAL	13. Monster defensive spells
-b46-wld-008	MISSING	15. Ordinary monster speech and yells
-b46-wld-009	MISSING	16. Periodic monster audio
-b46-wld-010	PARTIAL	19. Rat corpse stages, dragging and carrying
-b46-wld-011	PARTIAL	22. Player-blocked spawn retry
-b46-wld-012	PARTIAL	26. Cyclopedia improved respawn selection
-b46-wld-013	PARTIAL	28. XML raids, waves, duration and repeat
-b46-wld-014	PARTIAL	29. Named raids and fixed calendars
-b46-wld-015	PARTIAL	30. Orc Sam backpack raid
-b46-wld-016	PARTIAL	31. Flower Month dryad waves
-b46-wld-017	PARTIAL	32. A Piece of Cake
-b46-wld-018	PARTIAL	33. Grimvale and Feroxa
-b46-wld-019	PARTIAL	34. Boss room roster and encounter callbacks
-b46-wld-020	TEST-ONLY	35. Grand Master Oberon phase logic
-b46-wld-021	PARTIAL	38. Goshnar’s Megalomania cooldown
-b46-wld-022	PARTIAL	42. Bosstiary slots, fees and equipment bonus
-b46-wld-023	PARTIAL	43. Daily boosted boss selection and cooldown reset
-b46-wld-024	PARTIAL	44. Boss cooldown tracker visibility
-b46-wld-025	PARTIAL	47. NPC travel network and fees
-b46-wld-026	PARTIAL	49. Personal banker and balance messages
-b46-wld-027	PARTIAL	50. Guild banker dialogue and receipts
-b46-wld-028	MISSING	51. NPC spell teaching
-b46-wld-029	PARTIAL	52. Vocation promotion
-b46-wld-030	PARTIAL	53. Blessing vendors and Twist of Fate
-b46-wld-031	PARTIAL	54. NPC wandering, speech and sounds
-b46-wld-032	PARTIAL	55. Day/night NPC replacement
-b46-wld-033	PARTIAL	57. House auctions, escrow and ownership cap
-b46-wld-034	PARTIAL	58. Personal house rent, warnings and eviction
-b46-wld-035	PARTIAL	59. House loss from inactivity or expired premium
-b46-wld-036	PARTIAL	61. House access lists and subowners
-b46-wld-037	PARTIAL	63. Bed regeneration amounts
-b46-wld-038	PARTIAL	64. House sale and transfer timing
-b46-wld-039	PARTIAL	68. Holes, rope, shovel and pick
-b46-wld-040	MISSING	70. Movable items through tile teleports
-b46-wld-041	PARTIAL	71. Ordinary door use and occupied closing
-b46-wld-042	PARTIAL	74. Level/quest door automatic closing
-b46-wld-043	PARTIAL	75. Levers and scripted floor transitions
-b46-wld-044	PARTIAL	76. Swimming outfit and condition changes
-b46-wld-045	PARTIAL	77. Underwater drowning and protection
-b46-wld-046	PARTIAL	78. World clock and ambient light
-b46-wld-047	PARTIAL	81. Their Master’s Voice and Mad Mage
-b46-wld-048	PARTIAL	84. Fury Gates
-b46-wld-049	PARTIAL	85. Shared world-change counters and staged map effects
-b46-wld-050	PARTIAL	86. Rapid Respawn stacking and exclusions
-b46-wld-051	MISSING	91. Grynch and Undead Jester seasonal invasions
-b46-wld-052	PARTIAL	92. Guildhall rent funding
-b46-wld-053	PARTIAL	94. Selling dead rats
-b46-itm-001	PARTIAL	1. Inventory drag, split, merge, pickup and capacity
-b46-itm-002	PARTIAL	2. Equipment slots, handedness, level and vocation
-b46-itm-003	PARTIAL	5. Deep container nesting
-b46-itm-004	PARTIAL	6. Browse Field and container paging
-b46-itm-005	MISSING	7. Restore open container windows after a fresh login
-b46-itm-006	PARTIAL	8. Item charges, rune stacks and active charge use
-b46-itm-007	MISSING	9. Weapon charges spent by ordinary attacks
-b46-itm-008	PARTIAL	10. Worn duration, pause and equipment expiry
-b46-itm-009	PARTIAL	11. General item decay and transform
-b46-itm-010	MISSING	12. Rat corpse stages and floor movement
-b46-itm-011	PARTIAL	13. Rotate items and furniture
-b46-itm-012	PARTIAL	14. Read, write and write-once documents
-b46-itm-013	PARTIAL	15. Depot locker and shared boxes
-b46-itm-014	PARTIAL	18. Store Inbox paging, sort and movement
-b46-itm-015	PARTIAL	19. Stash eligibility, quota and chosen-count withdrawal
-b46-itm-016	PARTIAL	20. Stow matching stacks or container contents
-b46-itm-017	PARTIAL	21. Quick Loot on a clicked corpse and an individual corpse item
-b46-itm-018	PARTIAL	22. Same-tile stack loot and nearby sweep
-b46-itm-019	PARTIAL	23. Accepted Loot and Skipped Loot filters
-b46-itm-020	PARTIAL	24. Managed loot and obtained-item containers
-b46-itm-021	MISSING	25. Automatic loot on kill
-b46-itm-022	PARTIAL	26. Dedicated Loot Pouch versus Gold Pouch
-b46-itm-023	PARTIAL	28. Gourmet food and hireling Cook
-b46-itm-024	PARTIAL	29. Health, mana and spirit potions
-b46-itm-025	PARTIAL	30. Antidote, skill and Magic Shield potions
-b46-itm-026	PARTIAL	31. Transformative potions and Demonic Barkeeper
-b46-itm-027	PARTIAL	32. Rope ascent, pulling and ladder targets
-b46-itm-028	PARTIAL	33. Shovel, stone piles, sand and swamp
-b46-itm-029	PARTIAL	34. Pick, ice holes, special terrain and refining
-b46-itm-030	PARTIAL	35. Machete and destructible vegetation
-b46-itm-031	PARTIAL	36. Fishing, depletion and water variants
-b46-itm-032	PARTIAL	37. Mechanical fishing
-b46-itm-033	PARTIAL	38. Wands and rods
-b46-itm-034	PARTIAL	39. Quiver and ammunition eligibility
-b46-itm-035	PARTIAL	41. Thrown weapons and breakage
-b46-itm-036	PARTIAL	42. Shrine application, fees, success and removal
-b46-itm-037	MISSING	43. Open the imbuement UI from the shrine
-b46-itm-038	PARTIAL	44. Imbuement wear time, combat gating and tracker
-b46-itm-039	PARTIAL	45. Apply filled imbuement scrolls
-b46-itm-040	PARTIAL	46. Inscribe blank imbuement scrolls
-b46-itm-041	PARTIAL	47. Imbuement Etcher
-b46-itm-042	PARTIAL	51. Regular and convergence tier transfer
-b46-itm-043	PARTIAL	54. Forge dust capacity
-b46-itm-044	PARTIAL	55. Influenced/fiendish population and dust awards
-b46-itm-045	PARTIAL	56. Fiendish sliver yields
-b46-itm-046	PARTIAL	57. Forge operation history
-b46-itm-047	TEST-ONLY	58. Find Fiend
-b46-itm-048	MISSING	60. Armor-tier Ruse
-b46-itm-049	MISSING	61. Helmet-tier Momentum
-b46-itm-050	MISSING	62. Legs-tier Transcendence
-b46-itm-051	PARTIAL	63. Boots-tier Amplification
-b46-itm-052	PARTIAL	66. Alpha and Omega Strike
-b46-itm-053	PARTIAL	67. Proficiency shaping, refine, maximize, reshape and reset
-b46-itm-054	MISSING	69. Homing Missile perk
-b46-itm-055	PARTIAL	71. Wheel dedication, conviction, revelation and spell augments
-b46-itm-056	PARTIAL	72. Gift of Life
-b46-itm-057	MISSING	74. Gem Atelier creature and boss drops
-b46-itm-058	PARTIAL	76. Gem sockets, affinity and resonance
-b46-itm-059	PARTIAL	77. Gem lock, dismantle and modifier grades
-b46-itm-060	MISSING	78. Rotate a revealed gem’s domain
-b46-itm-061	PARTIAL	79. Passive charges on damage-protection gear
-b46-itm-062	PARTIAL	80. Open and withdraw from the ordinary Inbox
-b46-itm-063	PARTIAL	81. Poison, Burst and Diamond Arrow behavior
-b46-itm-064	PARTIAL	82. Claw of the Noxious Spawn equip effect
-b46-itm-065	PARTIAL	84. Doomforge Inferniarch weapon exchange
-b46-itm-066	PARTIAL	86. Multi-Action Button with item actions
-b46-itm-067	PARTIAL	87. Eight introductory Wheel gems
-b46-itm-068	MISSING	88. Exaltation Overload event
-b46-itm-069	PARTIAL	89. Loot Analyser
-b46-prg-001	PARTIAL	1. Prey slots 1 and 2
-b46-prg-002	PARTIAL	2. Permanent third Prey slot
-b46-prg-003	PARTIAL	3. Prey lists and paid/free rerolls
-b46-prg-004	PARTIAL	4. Prey selection and bonus initialization
-b46-prg-005	PARTIAL	7. Prey wildcard acquisition and limits
-b46-prg-006	PARTIAL	8. Prey hunting timer and four bonus consumers
-b46-prg-007	PARTIAL	12. Weekly reset, payouts and results
-b46-prg-008	TEST-ONLY	13. Permanent Weekly Task Expansion
-b46-prg-009	PARTIAL	14. Bounty rolls, selection and claim
-b46-prg-010	PARTIAL	15. Bounty reroll and daily token
-b46-prg-011	PARTIAL	17. Bounty Talisman upgrades and effects
-b46-prg-012	MISSING	18. Legacy slot-based Prey Hunting Tasks
-b46-prg-013	PARTIAL	23. Bestiary search and detail disclosure
-b46-prg-014	PARTIAL	25. Bestiary/Bosstiary trackers
-b46-prg-015	MISSING	26. Scheduled double Bestiary/Bosstiary
-b46-prg-016	PARTIAL	28. Charm assignment and expansion
-b46-prg-017	PARTIAL	37. Achievement earning coverage
-b46-prg-018	PARTIAL	39. Title eligibility, selection and display
-b46-prg-019	PARTIAL	40. Cyclopedia Items and item valuation
-b46-prg-020	PARTIAL	41. Cyclopedia Map exploration and donations
-b46-prg-021	PARTIAL	42. Cyclopedia Houses
-b46-prg-022	PARTIAL	43. Character overview and general stats
-b46-prg-023	PARTIAL	47. Character Store Summary
-b46-prg-024	PARTIAL	52. Daily shrine, remote claim and seven-day lane
-b46-prg-025	PARTIAL	53. Daily streak, jokers and reward history
-b46-prg-026	PARTIAL	54. Resting-area streak effects
-b46-prg-027	PARTIAL	60. Store items, charged bundles and inbox
-b46-prg-028	PARTIAL	61. Store coins and gifts
-b46-prg-029	MISSING	62. Store XP boost purchase
-b46-prg-030	PARTIAL	64. Temple Teleport service
-b46-prg-031	PARTIAL	65. Premium Time packs
-b46-prg-032	MISSING	71. Random mount choice
-b46-prg-033	PARTIAL	77. Highscores scope, paging and filters
-b46-prg-034	PARTIAL	78. Bounty, Weekly and Goshnar rankings
-b46-prg-035	PARTIAL	79. Charm, Loyalty and Boss Point highscores
-b46-prg-036	PARTIAL	80. Daily XP boost consumption
-b46-prg-037	PARTIAL	81. Hunting stamina debit, XP and loot
-b46-prg-038	PARTIAL	84. Rapid Respawn event rules
-b46-prg-039	PARTIAL	85. Boosted creature eligibility and multipliers
-b46-prg-040	PARTIAL	87. Offline training settlement and gain
-b46-prg-041	PARTIAL	89. Loot analyser and kill feed
-b46-prg-042	PARTIAL	92. Party analyser, reset and valuation
-b46-prg-043	MISSING	95. Double Daily Reward Events
-b46-prg-044	PARTIAL	96. Instant Reward Access Store packs
-b46-prg-045	PARTIAL	97. Standard and Express World Transfers
-b46-prg-046	PARTIAL	98. Stamina Extension
-b46-prg-047	PARTIAL	99. Scheduled Double XP and Skill events
-b46-prg-048	PARTIAL	101. Drop Tracker entitlement and caps
-b46-soc-001	PARTIAL	Market buy and sell funding
-b46-soc-002	PARTIAL	Market offer limits and anonymity
-b46-soc-003	PARTIAL	Market manual acceptance and automatic matching
-b46-soc-004	PARTIAL	Market placement fee
-b46-soc-005	PARTIAL	Market personal offers and history
-b46-soc-006	PARTIAL	Market buy and sell statistics
-b46-soc-007	PARTIAL	Tiered Market offers
-b46-soc-008	MISSING	Market outlier warning
-b46-soc-009	PARTIAL	Tibia Coin transfers
-b46-soc-010	PARTIAL	Guild founding and activation
-b46-soc-011	TEST-ONLY	Custom guild rank names
-b46-soc-012	TEST-ONLY	Guild member nicknames and titles
-b46-soc-013	PARTIAL	Guild leadership handoff
-b46-soc-014	PARTIAL	Manual guild disband and leaving during war
-b46-soc-015	TEST-ONLY	Automatic dissolution after leadership deficit
-b46-soc-016	TEST-ONLY	Guild message of the day editing
-b46-soc-017	PARTIAL	Guild channel membership, login and war messages
-b46-soc-018	MISSING	Guild channel guest invitations
-b46-soc-019	MISSING	Guild applications
-b46-soc-020	MISSING	Guild events
-b46-soc-021	MISSING	Guild discussion board
-b46-soc-022	MISSING	Guild member activity log
-b46-soc-023	MISSING	Guild Depot
-b46-soc-024	PARTIAL	Guild war declaration and negotiation
-b46-soc-025	PARTIAL	Guild war combat, emblems and frags
-b46-soc-026	TEST-ONLY	Guild war finish and payout
-b46-soc-027	PARTIAL	Party List vitals and targeting
-b46-soc-028	PARTIAL	Party shared-XP payout
-b46-soc-029	PARTIAL	Party corpse access
-b46-soc-030	PARTIAL	Party support spells
-b46-soc-031	PARTIAL	Party Hunt Analyser
-b46-soc-032	PARTIAL	Team Finder
-b46-soc-033	PARTIAL	Yell
-b46-soc-034	PARTIAL	World, English and Advertising channels
-b46-soc-035	PARTIAL	Help channel and “Thank You!”
-b46-soc-036	PARTIAL	Private chat rooms
-b46-soc-037	PARTIAL	Private messages
-b46-soc-038	PARTIAL	Loot Channel and Server Log fallback
-b46-soc-039	PARTIAL	NPC channel and replies
-b46-soc-040	PARTIAL	Chat ignore and allow lists
-b46-soc-041	PARTIAL	Login MOTD and Server Log notices
-b46-soc-042	PARTIAL	Friends List
-b46-soc-043	PARTIAL	Banker balance, deposit and withdrawal dialogue
-b46-soc-044	PARTIAL	Per-character balances and gold transfers
-b46-soc-045	PARTIAL	Rookgaard junior bank
-b46-soc-046	PARTIAL	Guild bank deposit and withdrawal
-b46-soc-047	MISSING	Guild-to-guild transfers
-b46-soc-048	MISSING	Guild bank Inbox receipts
-b46-soc-049	MISSING	Crystal bank shortcuts
-b46-soc-050	PARTIAL	Safe trade limits and interruption
-b46-soc-051	PARTIAL	Personal house auction opening and bids
-b46-soc-052	TEST-ONLY	Personal house auction settlement
-b46-soc-053	PARTIAL	Guildhall auctions, ownership and rent
-b46-soc-054	PARTIAL	House rent arrears and repossession
-b46-soc-055	PARTIAL	Scheduled house sale and transfer
-b46-soc-056	PARTIAL	House move-out and cancellation
-b46-soc-057	PARTIAL	House access lists, door rights and kick
-b46-soc-058	MISSING	Crystal immediate house purchase
-b46-soc-059	PARTIAL	Housing on premium expiry
-b46-soc-060	PARTIAL	Letters and mail throttling
-b46-soc-061	PARTIAL	Parcels, labels and failed deposits
-b46-soc-062	PARTIAL	Incoming mail notification
-b46-soc-063	MISSING	Royal mailboxes and Postman access
-b46-soc-064	PARTIAL	Character creation
-b46-soc-065	PARTIAL	Newhaven mainland departure
-b46-soc-066	PARTIAL	Rookgaard bridge and local access gates
-b46-soc-067	MISSING	Rookgaard Oracle departure
-b46-soc-068	PARTIAL	Rookgaard starter quests and exchanges
-b46-soc-069	PARTIAL	Base vocation regeneration cadence
-b46-soc-070	PARTIAL	Free and premium content access
-b46-soc-071	PARTIAL	Vocation promotion purchase and suspension
-b46-soc-072	PARTIAL	Login relocation on premium lapse
-b46-soc-073	PARTIAL	Depot access across towns
-b46-soc-074	PARTIAL	Login waiting list
-b46-soc-075	PARTIAL	Reconnect and existing-session replacement
-b46-soc-076	PARTIAL	Concurrent account session enforcement
-b46-soc-077	PARTIAL	Account sanctions and IP bans
-b46-soc-078	PARTIAL	Account authenticator and recovery key
-b46-soc-079	PARTIAL	Character and account deletion lifecycle
-b46-soc-080	PARTIAL	Character Auctions and traded-character marking
-b46-soc-081	PARTIAL	Character World Transfer
-b46-soc-082	MISSING	Canary legacy protocol login
-b46-qst-001	PARTIAL	Quest log coverage and live updates
-b46-qst-002	MISSING	Tracker persistence across fresh sign-in
-b46-qst-003	MISSING	Tracker auto-add and auto-remove
-b46-qst-004	PARTIAL	Quest storage and mission state
-b46-qst-005	PARTIAL	Soul War campaign and shard reporting †
-b46-qst-006	MISSING	Rotten Blood Crimson Offerings
-b46-qst-007	PARTIAL	Feaster of Souls
-b46-qst-008	PARTIAL	Soulpit entry, team size, and waves ‡
-b46-qst-009	PARTIAL	Task Board Soulseal entry †
-b46-qst-010	PARTIAL	Bigfoot’s Burden campaign
-b46-qst-011	TEST-ONLY	Gnome matchmaker and seven-note trial
-b46-qst-012	MISSING	Gnomebase and Warzone gates
-b46-qst-013	PARTIAL	Tibiadrome †
-b46-qst-014	PARTIAL	The Annihilator ‡
-b46-qst-015	PARTIAL	Alawar’s Vault †
-b46-qst-016	PARTIAL	The New Frontier
-b46-qst-017	PARTIAL	The Explorer Society
-b46-qst-018	PARTIAL	The Ape City †
-b46-qst-019	PARTIAL	The Shattered Isles †
-b46-qst-020	PARTIAL	Pits of Inferno
-b46-qst-021	PARTIAL	The Inquisition †
-b46-qst-022	PARTIAL	Wrath of the Emperor †
-b46-qst-023	PARTIAL	The Djinn War †
-b46-qst-024	PARTIAL	The Secret Library †
-b46-qst-025	PARTIAL	Within the Tides and Timira †
-b46-qst-026	PARTIAL	In Service of Yalahar
-b46-qst-027	PARTIAL	The Hidden City of Beregar †
-b46-qst-028	PARTIAL	Arito’s Task and Nomads’ Land
-b46-qst-029	PARTIAL	Killing in the Name of… and Grizzly Adams †
-b46-qst-030	PARTIAL	Dangerous Depths †
-b46-qst-031	PARTIAL	Grave Danger †
-b46-qst-032	PARTIAL	Scheduled raid coverage
-b46-qst-033	PARTIAL	Sam’s Old Backpack
-b46-qst-034	PARTIAL	A Piece of Cake †
-b46-qst-035	PARTIAL	Grimvale and Feroxa †
-b46-qst-036	PARTIAL	Yasir and Oriental Trader
-b46-qst-037	PARTIAL	Other mini world changes †
-b46-qst-038	PARTIAL	World Board
-b46-qst-039	PARTIAL	Santa’s annual present †
-b46-qst-040	PARTIAL	Hive Born personal scent †
-b46-qst-041	MISSING	Quest log repair
-b46-qst-042	PARTIAL	Newhaven departure
-b46-qst-043	PARTIAL	Primal Ordeal and Gnomprona progression
-b46-qst-044	PARTIAL	Too Hot to Handle
-b46-qst-045	MISSING	The Lightbearer
-b46-qst-046	MISSING	Rise of Devovorga
-b46-qst-047	MISSING	Demon’s Lullaby
-b46-qst-048	PARTIAL	Bewitched
-b46-qst-049	PARTIAL	Winterlight Solstice
-b46-qst-050	PARTIAL	The Colours of Magic
-b46-cmb-072	PARTIAL	PZ lock and logout block
-b46-wld-054	PARTIAL	39. Bakragore alternate lever
-b46-prg-049	PARTIAL	76. VIP presence and status variants
-b46-soc-083	PARTIAL	Tibia Coin Market
-b46-soc-084	PARTIAL	VIP presence and training state
-b46-soc-085	MISSING	Timed VIP entitlement and rewards
-b46-qst-051	PARTIAL	Rotten Blood campaign and Bakragore †
+tag	base	branch	mig	cap	status	name
+b46-cmb-001	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-001	3438	none	PARTIAL	Armed melee damage
+b46-cmb-002	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-002	3439	none	PARTIAL	Unarmed and Monk melee
+b46-cmb-003	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-003	3440	none	PARTIAL	Distance damage
+b46-cmb-004	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-004	3441	none	PARTIAL	Distance accuracy and misses
+b46-cmb-005	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-005	3442	none	PARTIAL	Ammo, quivers and thrown weapons
+b46-cmb-006	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-006	3443	none	PARTIAL	Wands and rods
+b46-cmb-007	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-007	3444	none	PARTIAL	Creature melee
+b46-cmb-008	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-008	3445	none	PARTIAL	Auto-attack cadence
+b46-cmb-009	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-009	3446	none	PARTIAL	Armor reduction draw
+b46-cmb-010	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-010	3447	none	PARTIAL	Shielding, defense and block budget
+b46-cmb-011	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-011	3448	none	PARTIAL	Offensive spell damage formulas
+b46-cmb-012	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-012	3449	none	PARTIAL	Healing formulas
+b46-cmb-013	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-013	3450	none	PARTIAL	Monster resistance and immunity
+b46-cmb-014	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-014	3451	none	PARTIAL	Player equipment resistance
+b46-cmb-015	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-015	3452	none	PARTIAL	Elemental weapon splits and imbuement conversion
+b46-cmb-016	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-016	3453	none	PARTIAL	Poison condition
+b46-cmb-017	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-017	3454	none	PARTIAL	Fire condition
+b46-cmb-018	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-018	3455	none	PARTIAL	Energy condition
+b46-cmb-019	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-019	3456	none	PARTIAL	Bleeding
+b46-cmb-020	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-020	3457	none	PARTIAL	Curse, Dazzle, Freezing and Drowning
+b46-cmb-021	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-021	3458	none	PARTIAL	Drunk
+b46-cmb-022	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-022	3459	none	PARTIAL	Paralyze
+b46-cmb-023	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-023	3460	none	PARTIAL	Haste and Strong Haste
+b46-cmb-024	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-024	3461	none	PARTIAL	Invisibility and detection
+b46-cmb-025	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-025	3462	none	PARTIAL	Energy Ring absorption
+b46-cmb-026	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-026	3463	none	PARTIAL	Utamo Vita capacity and Wheel
+b46-cmb-027	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-027	3464	none	PARTIAL	Cancel Magic Shield on an active shield
+b46-cmb-028	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-028	3465	none	PARTIAL	Vocation, learning, Premium and spell access
+b46-cmb-029	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-029	3466	none	PARTIAL	Offensive rune effects and targeting
+b46-cmb-030	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-030	3467	none	PARTIAL	Healing and dispel rune targeting
+b46-cmb-031	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-031	3468	none	PARTIAL	Rune and ammunition conjuring
+b46-cmb-032	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-032	3469	none	PARTIAL	Fire, poison and energy fields, bombs and walls
+b46-cmb-033	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-033	3470	none	PARTIAL	Magic Wall and Wild Growth
+b46-cmb-034	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-034	3471	none	PARTIAL	Destroy Field, Disintegrate and Chameleon
+b46-cmb-035	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-035	3472	none	PARTIAL	Basic spell and rune exhaust
+b46-cmb-036	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-036	3473	none	PARTIAL	Secondary groups and overrides
+b46-cmb-037	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-037	3474	none	PARTIAL	Stairhop and PZ-exit exhaust
+b46-cmb-038	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-038	3475	none	PARTIAL	Weapon, distance and shielding skill advance
+b46-cmb-039	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-039	3476	none	PARTIAL	Magic-level advance
+b46-cmb-040	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-040	3477	none	PARTIAL	Offline training
+b46-cmb-041	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-041	3478	none	PARTIAL	Exercise training
+b46-cmb-042	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-042	3479	none	PARTIAL	Soul spending, cap and regeneration
+b46-cmb-043	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-043	3480	none	PARTIAL	Intrinsic critical hits
+b46-cmb-044	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-044	3481	none	PARTIAL	Life and mana leech
+b46-cmb-045	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-045	3482	none	PARTIAL	Onslaught and Amplification
+b46-cmb-046	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-046	3483	675	MISSING	Ruse
+b46-cmb-047	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-047	3484	676	MISSING	Momentum
+b46-cmb-048	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-048	3485	677	MISSING	Transcendence
+b46-cmb-049	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-049	3486	none	PARTIAL	Perfect Shot
+b46-cmb-050	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-050	3487	none	PARTIAL	Cleave
+b46-cmb-051	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-051	3488	none	PARTIAL	Combat reflection
+b46-cmb-052	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-052	3489	none	PARTIAL	PvP legality and world modes
+b46-cmb-053	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-053	3490	none	PARTIAL	White skull, retaliation and revenge
+b46-cmb-054	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-054	3491	none	PARTIAL	Unjustified frags and red/black skulls
+b46-cmb-055	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-055	3492	none	PARTIAL	Guild war
+b46-cmb-056	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-056	3493	none	PARTIAL	Death XP, magic level and skill loss
+b46-cmb-057	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-057	3494	678	MISSING	Unfair-fight death reduction
+b46-cmb-058	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-058	3495	none	PARTIAL	Regular, Adventurer and Twist blessings
+b46-cmb-059	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-059	3496	none	PARTIAL	Amulet of Loss and death item protection
+b46-cmb-060	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-060	3497	679	MISSING	Black-skull respawn vitals
+b46-cmb-061	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-061	3498	none	PARTIAL	Burst and Diamond Arrow area attacks
+b46-cmb-062	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-062	3499	none	PARTIAL	Animate Dead corpse-to-Skeleton
+b46-cmb-063	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-063	3500	none	PARTIAL	Death Echo
+b46-cmb-064	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-064	3501	none	PARTIAL	Divine Grenade
+b46-cmb-065	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-065	3502	none	PARTIAL	Divine Defiance combat effect
+b46-cmb-066	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-066	3503	680	MISSING	Retro Hardcore player-kill XP
+b46-cmb-067	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-067	3504	681	MISSING	Mentor Other
+b46-cmb-068	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-068	3505	none	PARTIAL	Black-skull offensive restrictions
+b46-cmb-069	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-069	3506	none	PARTIAL	Weapon proficiency in combat
+b46-cmb-070	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-070	3507	none	PARTIAL	Monk Harmony and Serene
+b46-cmb-071	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-071	3508	682	MISSING	Exaltation Overload combat bonuses — Global only
+b46-wld-001	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-001	3509	none	PARTIAL	3. Monster factions and friend/enemy targeting
+b46-wld-002	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-002	3510	683	MISSING	7. Monsters shoving or destroying blocking items
+b46-wld-003	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-003	3511	684	MISSING	8. Monsters shoving other monsters
+b46-wld-004	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-004	3512	none	PARTIAL	10. Elemental defenses, armor and mitigation
+b46-wld-005	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-005	3513	none	PARTIAL	11. Monster damage reflection
+b46-wld-006	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-006	3514	none	PARTIAL	12. Monster offensive spells
+b46-wld-007	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-007	3515	none	PARTIAL	13. Monster defensive spells
+b46-wld-008	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-008	3516	685	MISSING	15. Ordinary monster speech and yells
+b46-wld-009	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-009	3517	686	MISSING	16. Periodic monster audio
+b46-wld-010	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-010	3518	none	PARTIAL	19. Rat corpse stages, dragging and carrying
+b46-wld-011	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-011	3519	none	PARTIAL	22. Player-blocked spawn retry
+b46-wld-012	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-012	3520	none	PARTIAL	26. Cyclopedia improved respawn selection
+b46-wld-013	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-013	3521	none	PARTIAL	28. XML raids, waves, duration and repeat
+b46-wld-014	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-014	3522	none	PARTIAL	29. Named raids and fixed calendars
+b46-wld-015	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-015	3523	none	PARTIAL	30. Orc Sam backpack raid
+b46-wld-016	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-016	3524	none	PARTIAL	31. Flower Month dryad waves
+b46-wld-017	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-017	3525	none	PARTIAL	32. A Piece of Cake
+b46-wld-018	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-018	3526	none	PARTIAL	33. Grimvale and Feroxa
+b46-wld-019	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-019	3527	none	PARTIAL	34. Boss room roster and encounter callbacks
+b46-wld-020	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-020	3528	687	TEST-ONLY	35. Grand Master Oberon phase logic
+b46-wld-021	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-021	3529	none	PARTIAL	38. Goshnar’s Megalomania cooldown
+b46-wld-022	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-022	3530	none	PARTIAL	42. Bosstiary slots, fees and equipment bonus
+b46-wld-023	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-023	3531	none	PARTIAL	43. Daily boosted boss selection and cooldown reset
+b46-wld-024	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-024	3532	none	PARTIAL	44. Boss cooldown tracker visibility
+b46-wld-025	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-025	3533	none	PARTIAL	47. NPC travel network and fees
+b46-wld-026	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-026	3534	none	PARTIAL	49. Personal banker and balance messages
+b46-wld-027	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-027	3535	none	PARTIAL	50. Guild banker dialogue and receipts
+b46-wld-028	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-028	3536	688	MISSING	51. NPC spell teaching
+b46-wld-029	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-029	3537	none	PARTIAL	52. Vocation promotion
+b46-wld-030	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-030	3538	none	PARTIAL	53. Blessing vendors and Twist of Fate
+b46-wld-031	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-031	3539	none	PARTIAL	54. NPC wandering, speech and sounds
+b46-wld-032	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-032	3540	none	PARTIAL	55. Day/night NPC replacement
+b46-wld-033	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-033	3541	none	PARTIAL	57. House auctions, escrow and ownership cap
+b46-wld-034	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-034	3542	none	PARTIAL	58. Personal house rent, warnings and eviction
+b46-wld-035	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-035	3543	none	PARTIAL	59. House loss from inactivity or expired premium
+b46-wld-036	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-036	3544	none	PARTIAL	61. House access lists and subowners
+b46-wld-037	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-037	3545	none	PARTIAL	63. Bed regeneration amounts
+b46-wld-038	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-038	3546	none	PARTIAL	64. House sale and transfer timing
+b46-wld-039	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-039	3547	none	PARTIAL	68. Holes, rope, shovel and pick
+b46-wld-040	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-040	3548	689	MISSING	70. Movable items through tile teleports
+b46-wld-041	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-041	3549	none	PARTIAL	71. Ordinary door use and occupied closing
+b46-wld-042	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-042	3550	none	PARTIAL	74. Level/quest door automatic closing
+b46-wld-043	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-043	3551	none	PARTIAL	75. Levers and scripted floor transitions
+b46-wld-044	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-044	3552	none	PARTIAL	76. Swimming outfit and condition changes
+b46-wld-045	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-045	3553	none	PARTIAL	77. Underwater drowning and protection
+b46-wld-046	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-046	3554	none	PARTIAL	78. World clock and ambient light
+b46-wld-047	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-047	3555	none	PARTIAL	81. Their Master’s Voice and Mad Mage
+b46-wld-048	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-048	3556	none	PARTIAL	84. Fury Gates
+b46-wld-049	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-049	3557	none	PARTIAL	85. Shared world-change counters and staged map effects
+b46-wld-050	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-050	3558	none	PARTIAL	86. Rapid Respawn stacking and exclusions
+b46-wld-051	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-051	3559	690	MISSING	91. Grynch and Undead Jester seasonal invasions
+b46-wld-052	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-052	3560	none	PARTIAL	92. Guildhall rent funding
+b46-wld-053	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-053	3561	none	PARTIAL	94. Selling dead rats
+b46-itm-001	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-001	3562	none	PARTIAL	1. Inventory drag, split, merge, pickup and capacity
+b46-itm-002	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-002	3563	none	PARTIAL	2. Equipment slots, handedness, level and vocation
+b46-itm-003	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-003	3564	none	PARTIAL	5. Deep container nesting
+b46-itm-004	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-004	3565	none	PARTIAL	6. Browse Field and container paging
+b46-itm-005	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-005	3566	691	MISSING	7. Restore open container windows after a fresh login
+b46-itm-006	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-006	3567	none	PARTIAL	8. Item charges, rune stacks and active charge use
+b46-itm-007	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-007	3568	692	MISSING	9. Weapon charges spent by ordinary attacks
+b46-itm-008	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-008	3569	none	PARTIAL	10. Worn duration, pause and equipment expiry
+b46-itm-009	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-009	3570	none	PARTIAL	11. General item decay and transform
+b46-itm-010	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-010	3571	693	MISSING	12. Rat corpse stages and floor movement
+b46-itm-011	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-011	3572	none	PARTIAL	13. Rotate items and furniture
+b46-itm-012	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-012	3573	none	PARTIAL	14. Read, write and write-once documents
+b46-itm-013	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-013	3574	none	PARTIAL	15. Depot locker and shared boxes
+b46-itm-014	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-014	3575	none	PARTIAL	18. Store Inbox paging, sort and movement
+b46-itm-015	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-015	3576	none	PARTIAL	19. Stash eligibility, quota and chosen-count withdrawal
+b46-itm-016	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-016	3577	none	PARTIAL	20. Stow matching stacks or container contents
+b46-itm-017	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-017	3578	none	PARTIAL	21. Quick Loot on a clicked corpse and an individual corpse item
+b46-itm-018	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-018	3579	none	PARTIAL	22. Same-tile stack loot and nearby sweep
+b46-itm-019	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-019	3580	none	PARTIAL	23. Accepted Loot and Skipped Loot filters
+b46-itm-020	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-020	3581	none	PARTIAL	24. Managed loot and obtained-item containers
+b46-itm-021	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-021	3582	694	MISSING	25. Automatic loot on kill
+b46-itm-022	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-022	3583	none	PARTIAL	26. Dedicated Loot Pouch versus Gold Pouch
+b46-itm-023	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-023	3584	none	PARTIAL	28. Gourmet food and hireling Cook
+b46-itm-024	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-024	3585	none	PARTIAL	29. Health, mana and spirit potions
+b46-itm-025	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-025	3586	none	PARTIAL	30. Antidote, skill and Magic Shield potions
+b46-itm-026	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-026	3587	none	PARTIAL	31. Transformative potions and Demonic Barkeeper
+b46-itm-027	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-027	3588	none	PARTIAL	32. Rope ascent, pulling and ladder targets
+b46-itm-028	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-028	3589	none	PARTIAL	33. Shovel, stone piles, sand and swamp
+b46-itm-029	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-029	3590	none	PARTIAL	34. Pick, ice holes, special terrain and refining
+b46-itm-030	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-030	3591	none	PARTIAL	35. Machete and destructible vegetation
+b46-itm-031	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-031	3592	none	PARTIAL	36. Fishing, depletion and water variants
+b46-itm-032	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-032	3593	none	PARTIAL	37. Mechanical fishing
+b46-itm-033	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-033	3594	none	PARTIAL	38. Wands and rods
+b46-itm-034	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-034	3595	none	PARTIAL	39. Quiver and ammunition eligibility
+b46-itm-035	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-035	3596	none	PARTIAL	41. Thrown weapons and breakage
+b46-itm-036	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-036	3597	none	PARTIAL	42. Shrine application, fees, success and removal
+b46-itm-037	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-037	3598	695	MISSING	43. Open the imbuement UI from the shrine
+b46-itm-038	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-038	3599	none	PARTIAL	44. Imbuement wear time, combat gating and tracker
+b46-itm-039	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-039	3600	none	PARTIAL	45. Apply filled imbuement scrolls
+b46-itm-040	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-040	3601	none	PARTIAL	46. Inscribe blank imbuement scrolls
+b46-itm-041	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-041	3602	none	PARTIAL	47. Imbuement Etcher
+b46-itm-042	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-042	3603	none	PARTIAL	51. Regular and convergence tier transfer
+b46-itm-043	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-043	3604	none	PARTIAL	54. Forge dust capacity
+b46-itm-044	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-044	3605	none	PARTIAL	55. Influenced/fiendish population and dust awards
+b46-itm-045	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-045	3606	none	PARTIAL	56. Fiendish sliver yields
+b46-itm-046	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-046	3607	none	PARTIAL	57. Forge operation history
+b46-itm-047	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-047	3608	696	TEST-ONLY	58. Find Fiend
+b46-itm-048	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-048	3609	697	MISSING	60. Armor-tier Ruse
+b46-itm-049	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-049	3610	698	MISSING	61. Helmet-tier Momentum
+b46-itm-050	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-050	3611	699	MISSING	62. Legs-tier Transcendence
+b46-itm-051	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-051	3612	none	PARTIAL	63. Boots-tier Amplification
+b46-itm-052	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-052	3613	none	PARTIAL	66. Alpha and Omega Strike
+b46-itm-053	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-053	3614	none	PARTIAL	67. Proficiency shaping, refine, maximize, reshape and reset
+b46-itm-054	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-054	3615	700	MISSING	69. Homing Missile perk
+b46-itm-055	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-055	3616	none	PARTIAL	71. Wheel dedication, conviction, revelation and spell augments
+b46-itm-056	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-056	3617	none	PARTIAL	72. Gift of Life
+b46-itm-057	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-057	3618	701	MISSING	74. Gem Atelier creature and boss drops
+b46-itm-058	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-058	3619	none	PARTIAL	76. Gem sockets, affinity and resonance
+b46-itm-059	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-059	3620	none	PARTIAL	77. Gem lock, dismantle and modifier grades
+b46-itm-060	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-060	3621	702	MISSING	78. Rotate a revealed gem’s domain
+b46-itm-061	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-061	3622	none	PARTIAL	79. Passive charges on damage-protection gear
+b46-itm-062	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-062	3623	none	PARTIAL	80. Open and withdraw from the ordinary Inbox
+b46-itm-063	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-063	3624	none	PARTIAL	81. Poison, Burst and Diamond Arrow behavior
+b46-itm-064	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-064	3625	none	PARTIAL	82. Claw of the Noxious Spawn equip effect
+b46-itm-065	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-065	3626	none	PARTIAL	84. Doomforge Inferniarch weapon exchange
+b46-itm-066	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-066	3627	none	PARTIAL	86. Multi-Action Button with item actions
+b46-itm-067	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-067	3628	none	PARTIAL	87. Eight introductory Wheel gems
+b46-itm-068	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-068	3629	703	MISSING	88. Exaltation Overload event
+b46-itm-069	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-itm-069	3630	none	PARTIAL	89. Loot Analyser
+b46-prg-001	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-001	3631	none	PARTIAL	1. Prey slots 1 and 2
+b46-prg-002	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-002	3632	none	PARTIAL	2. Permanent third Prey slot
+b46-prg-003	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-003	3633	none	PARTIAL	3. Prey lists and paid/free rerolls
+b46-prg-004	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-004	3634	none	PARTIAL	4. Prey selection and bonus initialization
+b46-prg-005	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-005	3635	none	PARTIAL	7. Prey wildcard acquisition and limits
+b46-prg-006	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-006	3636	none	PARTIAL	8. Prey hunting timer and four bonus consumers
+b46-prg-007	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-007	3637	none	PARTIAL	12. Weekly reset, payouts and results
+b46-prg-008	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-008	3638	704	TEST-ONLY	13. Permanent Weekly Task Expansion
+b46-prg-009	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-009	3639	none	PARTIAL	14. Bounty rolls, selection and claim
+b46-prg-010	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-010	3640	none	PARTIAL	15. Bounty reroll and daily token
+b46-prg-011	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-011	3641	none	PARTIAL	17. Bounty Talisman upgrades and effects
+b46-prg-012	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-012	3642	705	MISSING	18. Legacy slot-based Prey Hunting Tasks
+b46-prg-013	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-013	3643	none	PARTIAL	23. Bestiary search and detail disclosure
+b46-prg-014	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-014	3644	none	PARTIAL	25. Bestiary/Bosstiary trackers
+b46-prg-015	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-015	3645	706	MISSING	26. Scheduled double Bestiary/Bosstiary
+b46-prg-016	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-016	3646	none	PARTIAL	28. Charm assignment and expansion
+b46-prg-017	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-017	3647	none	PARTIAL	37. Achievement earning coverage
+b46-prg-018	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-018	3648	none	PARTIAL	39. Title eligibility, selection and display
+b46-prg-019	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-019	3649	none	PARTIAL	40. Cyclopedia Items and item valuation
+b46-prg-020	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-020	3650	none	PARTIAL	41. Cyclopedia Map exploration and donations
+b46-prg-021	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-021	3651	none	PARTIAL	42. Cyclopedia Houses
+b46-prg-022	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-022	3652	none	PARTIAL	43. Character overview and general stats
+b46-prg-023	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-023	3653	none	PARTIAL	47. Character Store Summary
+b46-prg-024	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-024	3654	none	PARTIAL	52. Daily shrine, remote claim and seven-day lane
+b46-prg-025	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-025	3655	none	PARTIAL	53. Daily streak, jokers and reward history
+b46-prg-026	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-026	3656	none	PARTIAL	54. Resting-area streak effects
+b46-prg-027	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-027	3657	none	PARTIAL	60. Store items, charged bundles and inbox
+b46-prg-028	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-028	3658	none	PARTIAL	61. Store coins and gifts
+b46-prg-029	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-029	3659	707	MISSING	62. Store XP boost purchase
+b46-prg-030	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-030	3660	none	PARTIAL	64. Temple Teleport service
+b46-prg-031	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-031	3661	none	PARTIAL	65. Premium Time packs
+b46-prg-032	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-032	3662	708	MISSING	71. Random mount choice
+b46-prg-033	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-033	3663	none	PARTIAL	77. Highscores scope, paging and filters
+b46-prg-034	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-034	3664	none	PARTIAL	78. Bounty, Weekly and Goshnar rankings
+b46-prg-035	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-035	3665	none	PARTIAL	79. Charm, Loyalty and Boss Point highscores
+b46-prg-036	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-036	3666	none	PARTIAL	80. Daily XP boost consumption
+b46-prg-037	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-037	3667	none	PARTIAL	81. Hunting stamina debit, XP and loot
+b46-prg-038	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-038	3668	none	PARTIAL	84. Rapid Respawn event rules
+b46-prg-039	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-039	3669	none	PARTIAL	85. Boosted creature eligibility and multipliers
+b46-prg-040	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-040	3670	none	PARTIAL	87. Offline training settlement and gain
+b46-prg-041	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-041	3671	none	PARTIAL	89. Loot analyser and kill feed
+b46-prg-042	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-042	3672	none	PARTIAL	92. Party analyser, reset and valuation
+b46-prg-043	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-043	3673	709	MISSING	95. Double Daily Reward Events
+b46-prg-044	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-044	3674	none	PARTIAL	96. Instant Reward Access Store packs
+b46-prg-045	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-045	3675	none	PARTIAL	97. Standard and Express World Transfers
+b46-prg-046	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-046	3676	none	PARTIAL	98. Stamina Extension
+b46-prg-047	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-047	3677	none	PARTIAL	99. Scheduled Double XP and Skill events
+b46-prg-048	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-048	3678	none	PARTIAL	101. Drop Tracker entitlement and caps
+b46-soc-001	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-001	3679	none	PARTIAL	Market buy and sell funding
+b46-soc-002	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-002	3680	none	PARTIAL	Market offer limits and anonymity
+b46-soc-003	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-003	3681	none	PARTIAL	Market manual acceptance and automatic matching
+b46-soc-004	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-004	3682	none	PARTIAL	Market placement fee
+b46-soc-005	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-005	3683	none	PARTIAL	Market personal offers and history
+b46-soc-006	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-006	3684	none	PARTIAL	Market buy and sell statistics
+b46-soc-007	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-007	3685	none	PARTIAL	Tiered Market offers
+b46-soc-008	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-008	3686	710	MISSING	Market outlier warning
+b46-soc-009	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-009	3687	none	PARTIAL	Tibia Coin transfers
+b46-soc-010	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-010	3688	none	PARTIAL	Guild founding and activation
+b46-soc-011	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-011	3689	711	TEST-ONLY	Custom guild rank names
+b46-soc-012	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-012	3690	712	TEST-ONLY	Guild member nicknames and titles
+b46-soc-013	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-013	3691	none	PARTIAL	Guild leadership handoff
+b46-soc-014	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-014	3692	none	PARTIAL	Manual guild disband and leaving during war
+b46-soc-015	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-015	3693	713	TEST-ONLY	Automatic dissolution after leadership deficit
+b46-soc-016	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-016	3694	714	TEST-ONLY	Guild message of the day editing
+b46-soc-017	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-017	3695	none	PARTIAL	Guild channel membership, login and war messages
+b46-soc-018	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-018	3696	715	MISSING	Guild channel guest invitations
+b46-soc-019	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-019	3697	716	MISSING	Guild applications
+b46-soc-020	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-020	3698	717	MISSING	Guild events
+b46-soc-021	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-021	3699	718	MISSING	Guild discussion board
+b46-soc-022	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-022	3700	719	MISSING	Guild member activity log
+b46-soc-023	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-023	3701	720	MISSING	Guild Depot
+b46-soc-024	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-024	3702	none	PARTIAL	Guild war declaration and negotiation
+b46-soc-025	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-025	3703	none	PARTIAL	Guild war combat, emblems and frags
+b46-soc-026	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-026	3704	721	TEST-ONLY	Guild war finish and payout
+b46-soc-027	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-027	3705	none	PARTIAL	Party List vitals and targeting
+b46-soc-028	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-028	3706	none	PARTIAL	Party shared-XP payout
+b46-soc-029	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-029	3707	none	PARTIAL	Party corpse access
+b46-soc-030	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-030	3708	none	PARTIAL	Party support spells
+b46-soc-031	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-031	3709	none	PARTIAL	Party Hunt Analyser
+b46-soc-032	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-032	3710	none	PARTIAL	Team Finder
+b46-soc-033	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-033	3711	none	PARTIAL	Yell
+b46-soc-034	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-034	3712	none	PARTIAL	World, English and Advertising channels
+b46-soc-035	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-035	3713	none	PARTIAL	Help channel and “Thank You!”
+b46-soc-036	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-036	3714	none	PARTIAL	Private chat rooms
+b46-soc-037	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-037	3715	none	PARTIAL	Private messages
+b46-soc-038	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-038	3716	none	PARTIAL	Loot Channel and Server Log fallback
+b46-soc-039	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-039	3717	none	PARTIAL	NPC channel and replies
+b46-soc-040	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-040	3718	none	PARTIAL	Chat ignore and allow lists
+b46-soc-041	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-041	3719	none	PARTIAL	Login MOTD and Server Log notices
+b46-soc-042	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-042	3720	none	PARTIAL	Friends List
+b46-soc-043	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-043	3721	none	PARTIAL	Banker balance, deposit and withdrawal dialogue
+b46-soc-044	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-044	3722	none	PARTIAL	Per-character balances and gold transfers
+b46-soc-045	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-045	3723	none	PARTIAL	Rookgaard junior bank
+b46-soc-046	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-046	3724	none	PARTIAL	Guild bank deposit and withdrawal
+b46-soc-047	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-047	3725	722	MISSING	Guild-to-guild transfers
+b46-soc-048	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-048	3726	723	MISSING	Guild bank Inbox receipts
+b46-soc-049	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-049	3727	724	MISSING	Crystal bank shortcuts
+b46-soc-050	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-050	3728	none	PARTIAL	Safe trade limits and interruption
+b46-soc-051	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-051	3729	none	PARTIAL	Personal house auction opening and bids
+b46-soc-052	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-052	3730	725	TEST-ONLY	Personal house auction settlement
+b46-soc-053	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-053	3731	none	PARTIAL	Guildhall auctions, ownership and rent
+b46-soc-054	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-054	3732	none	PARTIAL	House rent arrears and repossession
+b46-soc-055	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-055	3733	none	PARTIAL	Scheduled house sale and transfer
+b46-soc-056	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-056	3734	none	PARTIAL	House move-out and cancellation
+b46-soc-057	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-057	3735	none	PARTIAL	House access lists, door rights and kick
+b46-soc-058	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-058	3736	726	MISSING	Crystal immediate house purchase
+b46-soc-059	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-059	3737	none	PARTIAL	Housing on premium expiry
+b46-soc-060	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-060	3738	none	PARTIAL	Letters and mail throttling
+b46-soc-061	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-061	3739	none	PARTIAL	Parcels, labels and failed deposits
+b46-soc-062	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-062	3740	none	PARTIAL	Incoming mail notification
+b46-soc-063	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-063	3741	727	MISSING	Royal mailboxes and Postman access
+b46-soc-064	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-064	3742	none	PARTIAL	Character creation
+b46-soc-065	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-065	3743	none	PARTIAL	Newhaven mainland departure
+b46-soc-066	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-066	3744	none	PARTIAL	Rookgaard bridge and local access gates
+b46-soc-067	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-067	3745	728	MISSING	Rookgaard Oracle departure
+b46-soc-068	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-068	3746	none	PARTIAL	Rookgaard starter quests and exchanges
+b46-soc-069	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-069	3747	none	PARTIAL	Base vocation regeneration cadence
+b46-soc-070	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-070	3748	none	PARTIAL	Free and premium content access
+b46-soc-071	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-071	3749	none	PARTIAL	Vocation promotion purchase and suspension
+b46-soc-072	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-072	3750	none	PARTIAL	Login relocation on premium lapse
+b46-soc-073	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-073	3751	none	PARTIAL	Depot access across towns
+b46-soc-074	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-074	3752	none	PARTIAL	Login waiting list
+b46-soc-075	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-075	3753	none	PARTIAL	Reconnect and existing-session replacement
+b46-soc-076	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-076	3754	none	PARTIAL	Concurrent account session enforcement
+b46-soc-077	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-077	3755	none	PARTIAL	Account sanctions and IP bans
+b46-soc-078	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-078	3756	none	PARTIAL	Account authenticator and recovery key
+b46-soc-079	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-079	3757	none	PARTIAL	Character and account deletion lifecycle
+b46-soc-080	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-080	3758	none	PARTIAL	Character Auctions and traded-character marking
+b46-soc-081	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-081	3759	none	PARTIAL	Character World Transfer
+b46-soc-082	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-082	3760	729	MISSING	Canary legacy protocol login
+b46-qst-001	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-001	3761	none	PARTIAL	Quest log coverage and live updates
+b46-qst-002	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-002	3762	730	MISSING	Tracker persistence across fresh sign-in
+b46-qst-003	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-003	3763	731	MISSING	Tracker auto-add and auto-remove
+b46-qst-004	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-004	3764	none	PARTIAL	Quest storage and mission state
+b46-qst-005	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-005	3765	none	PARTIAL	Soul War campaign and shard reporting †
+b46-qst-006	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-006	3766	732	MISSING	Rotten Blood Crimson Offerings
+b46-qst-007	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-007	3767	none	PARTIAL	Feaster of Souls
+b46-qst-008	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-008	3768	none	PARTIAL	Soulpit entry, team size, and waves ‡
+b46-qst-009	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-009	3769	none	PARTIAL	Task Board Soulseal entry †
+b46-qst-010	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-010	3770	none	PARTIAL	Bigfoot’s Burden campaign
+b46-qst-011	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-011	3771	733	TEST-ONLY	Gnome matchmaker and seven-note trial
+b46-qst-012	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-012	3772	734	MISSING	Gnomebase and Warzone gates
+b46-qst-013	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-013	3773	none	PARTIAL	Tibiadrome †
+b46-qst-014	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-014	3774	none	PARTIAL	The Annihilator ‡
+b46-qst-015	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-015	3775	none	PARTIAL	Alawar’s Vault †
+b46-qst-016	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-016	3776	none	PARTIAL	The New Frontier
+b46-qst-017	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-017	3777	none	PARTIAL	The Explorer Society
+b46-qst-018	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-018	3778	none	PARTIAL	The Ape City †
+b46-qst-019	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-019	3779	none	PARTIAL	The Shattered Isles †
+b46-qst-020	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-020	3780	none	PARTIAL	Pits of Inferno
+b46-qst-021	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-021	3781	none	PARTIAL	The Inquisition †
+b46-qst-022	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-022	3782	none	PARTIAL	Wrath of the Emperor †
+b46-qst-023	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-023	3783	none	PARTIAL	The Djinn War †
+b46-qst-024	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-024	3784	none	PARTIAL	The Secret Library †
+b46-qst-025	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-025	3785	none	PARTIAL	Within the Tides and Timira †
+b46-qst-026	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-026	3786	none	PARTIAL	In Service of Yalahar
+b46-qst-027	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-027	3787	none	PARTIAL	The Hidden City of Beregar †
+b46-qst-028	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-028	3788	none	PARTIAL	Arito’s Task and Nomads’ Land
+b46-qst-029	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-029	3789	none	PARTIAL	Killing in the Name of… and Grizzly Adams †
+b46-qst-030	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-030	3790	none	PARTIAL	Dangerous Depths †
+b46-qst-031	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-031	3791	none	PARTIAL	Grave Danger †
+b46-qst-032	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-032	3792	none	PARTIAL	Scheduled raid coverage
+b46-qst-033	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-033	3793	none	PARTIAL	Sam’s Old Backpack
+b46-qst-034	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-034	3794	none	PARTIAL	A Piece of Cake †
+b46-qst-035	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-035	3795	none	PARTIAL	Grimvale and Feroxa †
+b46-qst-036	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-036	3796	none	PARTIAL	Yasir and Oriental Trader
+b46-qst-037	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-037	3797	none	PARTIAL	Other mini world changes †
+b46-qst-038	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-038	3798	none	PARTIAL	World Board
+b46-qst-039	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-039	3799	none	PARTIAL	Santa’s annual present †
+b46-qst-040	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-040	3800	none	PARTIAL	Hive Born personal scent †
+b46-qst-041	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-041	3801	735	MISSING	Quest log repair
+b46-qst-042	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-042	3802	none	PARTIAL	Newhaven departure
+b46-qst-043	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-043	3803	none	PARTIAL	Primal Ordeal and Gnomprona progression
+b46-qst-044	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-044	3804	none	PARTIAL	Too Hot to Handle
+b46-qst-045	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-045	3805	736	MISSING	The Lightbearer
+b46-qst-046	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-046	3806	737	MISSING	Rise of Devovorga
+b46-qst-047	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-047	3807	738	MISSING	Demon’s Lullaby
+b46-qst-048	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-048	3808	none	PARTIAL	Bewitched
+b46-qst-049	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-049	3809	none	PARTIAL	Winterlight Solstice
+b46-qst-050	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-050	3810	none	PARTIAL	The Colours of Magic
+b46-cmb-072	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-cmb-072	3811	none	PARTIAL	PZ lock and logout block
+b46-wld-054	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-wld-054	3812	none	PARTIAL	39. Bakragore alternate lever
+b46-prg-049	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-prg-049	3813	none	PARTIAL	76. VIP presence and status variants
+b46-soc-083	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-083	3814	none	PARTIAL	Tibia Coin Market
+b46-soc-084	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-084	3815	none	PARTIAL	VIP presence and training state
+b46-soc-085	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-soc-085	3816	739	MISSING	Timed VIP entitlement and rewards
+b46-qst-051	daebf3ea4ce0aa3449471d0e22f81192da42fc9f	claude/happy-davinci-ijz3wy-b46-qst-051	3817	none	PARTIAL	Rotten Blood campaign and Bakragore †
