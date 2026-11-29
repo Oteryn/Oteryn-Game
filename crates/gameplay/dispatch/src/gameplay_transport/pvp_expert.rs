@@ -75,14 +75,43 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         mut modes: ExpertFightModes,
     ) -> Result<AttackIntentDisposition, DurabilityError> {
         let permit = self.try_spell_lane_permit().await?;
-        let runtime = self.runtime.lock().await;
-        let states = self.states.spell_states.lock().await;
-        if states.get(&runtime, actor, session).is_none() {
-            return Ok(AttackIntentDisposition::Rejected);
-        }
-        let (world, black) = self
-            .expert_context(&runtime, actor, session, command_id, &permit)
-            .await?;
+        let budget = super::AdmissionRetryBudget::for_command(self.root);
+        let (runtime, _states, (world, black)) = loop {
+            let runtime = self.runtime.lock().await;
+            let states = self.states.spell_states.lock().await;
+            if states.get(&runtime, actor, session).is_none() {
+                return Ok(AttackIntentDisposition::Rejected);
+            }
+            let error = match self
+                .expert_context(&runtime, actor, session, command_id, &permit)
+                .await
+            {
+                Ok(context) => break (runtime, states, context),
+                Err(error) => error,
+            };
+            // The context only reads and rolls its transaction back. Releasing
+            // the runtime locks lets other owners finish before another read.
+            drop(states);
+            drop(runtime);
+            if matches!(error, DurabilityError::RootUnavailable)
+                && budget
+                    .retries_unavailable(super::AdmissionRefusal::Unavailable)
+                    .await
+            {
+                super::operator_event(&format!(
+                    "event=expert_fight_modes_holder state=retry command_id={command_id} kind=holder_busy source={}:{}",
+                    file!(),
+                    line!()
+                ));
+                continue;
+            }
+            super::operator_event(&format!(
+                "event=expert_fight_modes_holder state=refused command_id={command_id} error={error:?} source={}:{}",
+                file!(),
+                line!()
+            ));
+            return Err(error);
+        };
         // Global fixes Hardcore to Red Fist; ignore the requested expert choice there.
         if world == WorldPvpType::Hardcore {
             modes.expert = ExpertMode::RedFist;

@@ -109,6 +109,15 @@ impl StableCustody {
     }
 
     pub(super) fn verify(&self, client: &mut DevClientSession, step: &str) -> TestResult {
+        self.drain(client, step, false).map(drop)
+    }
+
+    fn drain(
+        &self,
+        client: &mut DevClientSession,
+        step: &str,
+        allow_same_snapshot: bool,
+    ) -> TestResult<Vec<SessionEvent>> {
         let duplicates = client.take_duplicate_outcomes();
         if !duplicates.is_empty() {
             return Err(format!(
@@ -116,21 +125,22 @@ impl StableCustody {
             )
             .into());
         }
-        let collateral = client.take_events().into_iter().find(|event| {
-            matches!(
-                event,
-                SessionEvent::Inventory(_)
-                    | SessionEvent::OpenContainer(_)
-                    | SessionEvent::ContainerViews(_)
-            )
-        });
-        if let Some(event) = collateral {
-            return Err(format!("P12c {step}: unexpected custody frame {event:?}").into());
+        let events = client.take_events();
+        for event in &events {
+            let unchanged = match event {
+                SessionEvent::Inventory(delta) => self.inventory.as_ref() == Some(&delta.value),
+                SessionEvent::OpenContainer(delta) => self.open.as_ref() == Some(&delta.value),
+                SessionEvent::ContainerViews(delta) => self.views.as_ref() == Some(&delta.value),
+                _ => continue,
+            };
+            if !allow_same_snapshot || !unchanged {
+                return Err(format!("P12c {step}: unexpected custody frame {event:?}").into());
+            }
         }
         if self != &Self::read(client) {
             return Err(format!("P12c {step}: inventory or container custody changed").into());
         }
-        Ok(())
+        Ok(events)
     }
 }
 
@@ -780,10 +790,10 @@ async fn earn_pvp_kill(
         walk_first_attempt(&mut attacker, world, &path).await?;
         TestResult::Ok(attacker)
     };
+    let victim_travel = StableCustody::begin(&mut victim);
     let mut attacker = complete_with_peer(moving, async || {
         victim.service_liveness(Duration::from_millis(100)).await?;
-        victim.take_events();
-        Ok(())
+        victim_travel.verify(&mut victim, "victim during attacker travel")
     })
     .await?;
     let attacker_identity = *attacker
@@ -882,8 +892,8 @@ async fn earn_pvp_kill(
             .service_liveness(Duration::from_millis(250))
             .await?;
         victim.service_liveness(Duration::from_millis(100)).await?;
-        attacker.take_events();
-        for event in victim.take_events() {
+        attacker_custody.drain(&mut attacker, "PvP attacker", true)?;
+        for event in victim_custody.drain(&mut victim, "PvP victim", true)? {
             if let SessionEvent::ActorVitals(delta) = event {
                 lowest_health = lowest_health.min(delta.value.health);
             }
@@ -919,7 +929,10 @@ async fn earn_pvp_kill(
     let victim_history =
         cyclopedia_rows(&mut victim, history::CharacterTab::RecentDeaths, 0, 1).await?;
     require_death(&victim_history, victim_death_at, 8, &attacker_name, true)?;
-    attacker.session_mut().attack_target(None).await?;
+    let cancel = attacker.session_mut().attack_target(None).await?;
+    if cancel.disposition != attack::AttackIntentDisposition::Ok {
+        return Err(format!("P12c attacker could not clear its target: {cancel:?}").into());
+    }
     let victim_session = victim.join_snapshot().game_session_id;
     let releasing = async {
         logout(&mut victim).await?;
@@ -947,7 +960,7 @@ async fn earn_pvp_kill(
         attacker
             .service_liveness(Duration::from_millis(100))
             .await?;
-        attacker.take_events();
+        attacker_custody.drain(&mut attacker, "attacker during victim relog", true)?;
         Ok(())
     })
     .await?;
@@ -1141,7 +1154,11 @@ pub(super) async fn die_to_isolated_spider(
 }
 
 async fn observe_temple_respawn(client: &mut DevClientSession, temple: TilePos) -> TestResult {
-    client.session_mut().attack_target(None).await?;
+    let custody = StableCustody::begin(client);
+    let cancel = client.session_mut().attack_target(None).await?;
+    if cancel.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {
+        return Err(format!("P12c spider encounter could not clear its target: {cancel:?}").into());
+    }
     let encounter = client.world_spatial().actor_position;
     if tile(encounter)? == temple {
         return Err("P12c lethal encounter started on the temple tile".into());
@@ -1154,24 +1171,27 @@ async fn observe_temple_respawn(client: &mut DevClientSession, temple: TilePos) 
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
-    let mut lethal = false;
+    let mut lethal_sequence = None;
     loop {
         client.service_liveness(Duration::from_millis(50)).await?;
-        for event in client.take_events() {
-            if let SessionEvent::ActorVitals(delta) = event {
-                lethal |= delta.value.health == 0;
+        for event in custody.drain(client, "spider combat and respawn", true)? {
+            if let SessionEvent::ActorVitals(delta) = event
+                && delta.value.health == 0
+            {
+                lethal_sequence = Some(delta.server_sequence);
             }
         }
-        if lethal
+        if let Some(sequence) = lethal_sequence
             && tile(client.world_spatial().actor_position)? == temple
             && client
                 .actor_vitals()
                 .is_some_and(|vitals| vitals.health == vitals.max_health)
         {
+            evidence(&format!("P12C_RESPAWN lethal_sequence={sequence} temple={temple:?}"));
             break;
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err(format!("step 4 combat: timeout lethal={lethal} position={:?}; need lethal damage and respawn deltas", client.world_spatial().actor_position).into());
+            return Err(format!("step 4 combat: timeout lethal_sequence={lethal_sequence:?} position={:?}; need lethal damage and respawn deltas", client.world_spatial().actor_position).into());
         }
     }
     Ok(())
