@@ -106,6 +106,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .ok_or("missing initial inventory")?;
     let mut collateral = TrainingCollateral::default();
     collateral.require_baseline(&mut client).await?;
+    let before_refusal = durable_build_snapshot(clients.url, character).await?;
     let refused = training(&mut client, NonZeroU64::MAX, CommandStatus::Rejected).await?;
     if !offered
         || refused != TrainingResult::REFUSED
@@ -121,6 +122,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .into());
     }
     verify_no_training_collateral(&mut client, before_position)?;
+    require_unchanged_build(
+        "invalid-handle refusal",
+        &before_refusal,
+        &durable_build_snapshot(clients.url, character).await?,
+    )?;
     evidence("P14_CHECK step=1 status=PASS observed=capability-54");
     evidence("P14_CHECK step=2 status=PASS observed=rejected-frame,disposition-4,no-pool-delta");
 
@@ -176,7 +182,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     verdict::Harness::global().bounded_wait(offline_until, "offline-training");
     tokio::time::sleep_until(offline_until).await;
     let mut fresh = connect_character(&scope, 0xb5, 0).await?;
-    let fresh_pool = verify_earned_settlement(
+    let (fresh_pool, settled_build) = verify_earned_settlement(
         &mut fresh,
         clients.url,
         character,
@@ -190,7 +196,38 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut relog_collateral = TrainingCollateral::default();
     relog_collateral.require_baseline(&mut fresh).await?;
     probe_training_book(&mut fresh, world, &bytes, &index, &mut relog_collateral).await?;
+    require_unchanged_build(
+        "training book exchange",
+        &settled_build,
+        &durable_build_snapshot(clients.url, character).await?,
+    )?;
+    evidence(
+        "P14_CHECK step=5 status=PASS observed=book-training-instructions,durable-build-unchanged",
+    );
     verify_cleanup_logout(&mut fresh, &mut relog_collateral).await
+}
+
+async fn durable_build_snapshot(database_url: &str, character: &[u8; 16]) -> TestResult<String> {
+    use sqlx::Connection;
+    let mut database = sqlx::PgConnection::connect(database_url).await?;
+    let build = sqlx::query_scalar(
+        "SELECT to_jsonb(build)::text FROM game_character_build_state build
+         WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(character.as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    database.close().await?;
+    Ok(build)
+}
+
+fn require_unchanged_build(step: &str, before: &str, after: &str) -> TestResult {
+    if before != after {
+        return Err(
+            format!("P14 {step} changed durable build: before={before}, after={after}").into(),
+        );
+    }
+    Ok(())
 }
 
 fn require_unarmed_training(skill: i16) -> TestResult {
@@ -206,11 +243,11 @@ async fn verify_earned_settlement(
     character: &[u8; 16],
     previous: &[u8; 16],
     selected: TrainingResult,
-) -> TestResult<u16> {
+) -> TestResult<(u16, String)> {
     use sqlx::Connection;
     let mut database = sqlx::PgConnection::connect(database_url).await?;
     let fresh_session = fresh.join_snapshot().game_session_id;
-    let (elapsed, pool, distance, shielding, unrelated) = sqlx::query_as::<_, (i64, Vec<i32>, Vec<i64>, Vec<i64>, Vec<i64>)>(
+    let (elapsed, pool, distance, shielding, unrelated, settled_build) = sqlx::query_as::<_, (i64, Vec<i32>, Vec<i64>, Vec<i64>, Vec<i64>, String)>(
         "SELECT (s.training_created_at_us - prior.committed_at_us) / 1000000,
                 ARRAY[b.offline_pool_s_after, live.offline_pool_s, old.offline_skill_before::integer, old.offline_skill_after::integer],
                 ARRAY[old.distance_level_after::bigint, old.distance_tries_after,
@@ -223,7 +260,7 @@ async fn verify_earned_settlement(
                       old.magic_level_after::bigint, old.mana_spent_after, old.fist_level_after::bigint, old.fist_tries_after, old.club_level_after::bigint, old.club_tries_after, old.sword_level_after::bigint, old.sword_tries_after, old.axe_level_after::bigint, old.axe_tries_after, old.fishing_level_after::bigint, old.fishing_tries_after,
                       b.magic_level_before::bigint, b.mana_spent_before, b.fist_level_before::bigint, b.fist_tries_before, b.club_level_before::bigint, b.club_tries_before, b.sword_level_before::bigint, b.sword_tries_before, b.axe_level_before::bigint, b.axe_tries_before, b.fishing_level_before::bigint, b.fishing_tries_before,
                       b.magic_level_after::bigint, b.mana_spent_after, b.fist_level_after::bigint, b.fist_tries_after, b.club_level_after::bigint, b.club_tries_after, b.sword_level_after::bigint, b.sword_tries_after, b.axe_level_after::bigint, b.axe_tries_after, b.fishing_level_after::bigint, b.fishing_tries_after,
-                      live.magic_level::bigint, live.mana_spent, live.fist_level::bigint, live.fist_tries, live.club_level::bigint, live.club_tries, live.sword_level::bigint, live.sword_tries, live.axe_level::bigint, live.axe_tries, live.fishing_level::bigint, live.fishing_tries]
+                      live.magic_level::bigint, live.mana_spent, live.fist_level::bigint, live.fist_tries, live.club_level::bigint, live.club_tries, live.sword_level::bigint, live.sword_tries, live.axe_level::bigint, live.axe_tries, live.fishing_level::bigint, live.fishing_tries], to_jsonb(live)::text
          FROM game_character_training_markers m
          JOIN game_character_build_receipts b USING (build_occurrence_id)
          JOIN game_character_build_state live ON live.character_id=m.character_id
@@ -254,7 +291,7 @@ async fn verify_earned_settlement(
     check_logout_and_unrelated_skills(&pool, &unrelated)?;
     let displayed = general_stats(fresh).await?;
     check_earned_training(elapsed, &pool[..2], &distance, &shielding, displayed)?;
-    Ok(displayed)
+    Ok((displayed, settled_build))
 }
 
 fn check_logout_and_unrelated_skills(pool_and_selection: &[i32], progress: &[i64]) -> TestResult {
@@ -481,7 +518,6 @@ async fn probe_training_book(
         .into());
     }
     verify_no_training_collateral(client, position)?;
-    evidence("P14_CHECK step=5 status=PASS observed=book-training-instructions");
     Ok(())
 }
 
@@ -867,6 +903,31 @@ fn instructional_dialog(reply: &oteryn_protocol_oteryn::server_modal::Reply) -> 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn rejects_durable_mutations_from_refusal_and_book() -> super::TestResult {
+        let refused = r#"{"offline_pool_s":43200,"offline_skill":-1,"sword_tries":0}"#;
+        require_unchanged_build("invalid-handle refusal", refused, refused)?;
+        assert!(
+            require_unchanged_build(
+                "invalid-handle refusal",
+                refused,
+                r#"{"offline_pool_s":43200,"offline_skill":-1,"sword_tries":1}"#,
+            )
+            .is_err()
+        );
+        let settled = r#"{"offline_pool_s":43139,"offline_skill":-1,"distance_tries":12}"#;
+        require_unchanged_build("training book exchange", settled, settled)?;
+        assert!(
+            require_unchanged_build(
+                "training book exchange",
+                settled,
+                r#"{"offline_pool_s":43200,"offline_skill":-1,"distance_tries":12}"#,
+            )
+            .is_err()
+        );
+        Ok(())
+    }
+
     #[test]
     fn rejects_prearmed_logout_and_an_extra_sword_try() -> super::TestResult {
         assert!(require_unarmed_training(5).is_err());
