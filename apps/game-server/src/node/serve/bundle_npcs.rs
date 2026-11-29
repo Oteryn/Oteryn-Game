@@ -19,6 +19,7 @@ use crate::foundation::{
     NpcPlacements,
 };
 use crate::gameplay_transport::NpcTalkBook;
+use crate::map::{facts::BundleFacts, overlay::TilePos};
 use oteryn_gameplay_world_change::daily::DailyWorldChanges;
 use oteryn_world_bundle::{bundle, npc};
 use std::collections::BTreeSet;
@@ -27,6 +28,7 @@ use std::sync::Arc;
 
 #[path = "bundle_npcs/conditional.rs"]
 mod conditional;
+mod day_night;
 #[path = "bundle_npcs/event_contacts.rs"]
 mod event_contacts;
 mod seasonal;
@@ -146,13 +148,10 @@ enum TimedPeriod {
 }
 
 /// Admitted day/night and source-qualified weekday NPCs kept on the map by the world clock.
-///
-/// Unlike the donor, which picks the startup set from the light level (`functions.lua:33-40`, so
-/// a start during dusk spawns the day set) and spawns 5 s after the period change
-/// (`spawns_npc_by_time.lua:159-170`), the set follows the world minute at boot and every tick.
 #[derive(Debug)]
 pub(super) struct TimedNpcSpawns {
     admitted: [bool; TIMED_NPCS.len()],
+    day_night: day_night::Transition,
     weekday: Option<weekday::WeekdayNpcSpawns>,
     seasonal: seasonal::SeasonalNpcSpawns,
     conditional: conditional::ConditionalNpcSpawns,
@@ -169,6 +168,7 @@ impl TimedNpcSpawns {
         }
         Self {
             admitted,
+            day_night: day_night::Transition::default(),
             weekday: weekday::WeekdayNpcSpawns::from_boot(boot),
             seasonal: seasonal::SeasonalNpcSpawns::default(),
             conditional: conditional::ConditionalNpcSpawns::default(),
@@ -213,6 +213,10 @@ impl TimedNpcSpawns {
             && self.event_contacts.is_empty()
     }
 
+    pub(super) fn pending_arrival(&self, now: u64) -> Option<u64> {
+        self.day_night.pending_arrival(now)
+    }
+
     /// One world-clock step at `now_utc_ms` (boot and every world tick): the clock the
     /// transport's light uses (`snapshot.rs`), not a second one. `None` when the clock is
     /// unreadable; otherwise whether every admitted NPC is where its period puts it.
@@ -221,12 +225,21 @@ impl TimedNpcSpawns {
         runtime: &mut ChannelRuntimeV1,
         now_utc_ms: u64,
     ) -> Option<Result<(), NpcPlacementError>> {
+        self.tick_with_effects(runtime, now_utc_ms, None)
+    }
+
+    pub(super) fn tick_with_effects(
+        &mut self,
+        runtime: &mut ChannelRuntimeV1,
+        now_utc_ms: u64,
+        effects: Option<&BundleFacts>,
+    ) -> Option<Result<(), NpcPlacementError>> {
         let minute = crate::world_clock::WorldClockSource::new(
             crate::world_clock::DEFAULT_WORLD_CLOCK_EPOCH_UTC_MS,
         )
         .tibian_minute(now_utc_ms)?;
         let unix_ms = i64::try_from(now_utc_ms).ok()?;
-        let daily = self.reconcile(runtime, minute);
+        let daily = self.reconcile_at(runtime, minute, now_utc_ms, effects);
         let weekly = self
             .weekday
             .map_or(Ok(()), |weekday| weekday.tick(runtime, unix_ms));
@@ -236,47 +249,82 @@ impl TimedNpcSpawns {
     /// Removes the NPCs out of period, then places those in period that are missing. Each NPC
     /// is reconciled on its own: one that cannot move now (its cell occupied) keeps the rest
     /// going and is retried on the next tick; the first such error is returned.
-    fn reconcile(
+    fn reconcile_at(
         &mut self,
         runtime: &mut ChannelRuntimeV1,
         tibian_minute: u32,
+        now: u64,
+        effects: Option<&BundleFacts>,
     ) -> Result<(), NpcPlacementError> {
         let day = oteryn_gameplay_world::world_clock::in_world_time(
             tibian_minute,
             oteryn_gameplay_world::world_clock::SUNRISE_START,
             oteryn_gameplay_world::world_clock::SUNSET_START,
         );
+        if self.admitted.iter().any(|admitted| *admitted) {
+            self.day_night.observe(day, now);
+        }
         let wanted = |period: TimedPeriod| (period == TimedPeriod::Day) == day;
         let mut outcome = Ok(());
-        for (index, (key, _, period)) in TIMED_NPCS.iter().enumerate() {
-            if self.admitted[index] && !wanted(*period) {
-                let removed = runtime.remove_dynamic_npc(key);
+        let mut present = BTreeSet::new();
+        for npc in runtime.visible_entities().npcs {
+            let Some(key) = runtime.npc_key(npc.actor) else {
+                continue;
+            };
+            if TIMED_NPCS
+                .iter()
+                .zip(self.admitted)
+                .any(|((timed_key, _, period), admitted)| {
+                    admitted && key == *timed_key && !wanted(*period)
+                })
+            {
+                let removed = runtime.remove_dynamic_npc_actor(npc.actor);
+                if removed.is_ok() {
+                    self.day_night.departure(effects, npc.position);
+                }
                 outcome = outcome.and(removed);
+            } else {
+                present.insert(key.to_owned());
             }
         }
-        let present: BTreeSet<String> = runtime
-            .visible_entities()
-            .npcs
-            .iter()
-            .filter_map(|npc| runtime.npc_key(npc.actor).map(str::to_owned))
-            .collect();
-        for (index, (key, (x, y, z), period)) in TIMED_NPCS.iter().enumerate() {
-            if self.admitted[index] && wanted(*period) && !present.contains(*key) {
+        if self.pending_arrival(now).is_none() {
+            for (index, (key, (x, y, z), period)) in TIMED_NPCS.iter().enumerate() {
+                if !self.admitted[index] || !wanted(*period) || present.contains(*key) {
+                    continue;
+                }
+                let at = TilePos {
+                    x: *x,
+                    y: *y,
+                    floor: -*z,
+                };
                 let placed = runtime.place_dynamic_npc(
                     key,
                     NpcPlacement {
-                        floor: -*z,
-                        y: *y,
-                        x: *x,
+                        floor: at.floor,
+                        y: at.y,
+                        x: at.x,
                         direction: MovementFacing::South,
                     },
                 );
+                if placed.is_ok() {
+                    self.day_night.effect(effects, at);
+                }
                 outcome = outcome.and(placed.map(|_| ()));
             }
         }
         outcome
             .and(self.conditional.tick(runtime))
             .and(self.event_contacts.tick(runtime))
+    }
+
+    #[cfg(test)]
+    fn reconcile(
+        &mut self,
+        runtime: &mut ChannelRuntimeV1,
+        tibian_minute: u32,
+    ) -> Result<(), NpcPlacementError> {
+        let now = u64::from(tibian_minute) * crate::world_clock::TIBIAN_MINUTE_MS;
+        self.reconcile_at(runtime, tibian_minute, now, None)
     }
 }
 
@@ -1156,19 +1204,23 @@ pub(crate) mod tests {
             period_keys(TimedPeriod::Night),
         );
         assert_eq!((day.len(), night.len()), (9, 12));
-        for (minute, expected) in [
-            (359, &night),
-            (360, &day),
-            (1_049, &day),
-            (1_050, &night),
-            (1_439, &night),
-            (1_440 + 360, &day),
+        let delay = day_night::ARRIVAL_DELAY_MS;
+        for (now, expected) in [
+            (at_minute(359), night.as_slice()),
+            (at_minute(360), &[]),
+            (at_minute(360) + delay, &day),
+            (at_minute(1_049), &day),
+            (at_minute(1_050), &[]),
+            (at_minute(1_050) + delay, &night),
+            (at_minute(1_439), &night),
+            (at_minute(1_440 + 360), &[]),
+            (at_minute(1_440 + 360) + delay, &day),
         ] {
             timed
-                .tick(&mut runtime, at_minute(minute))
+                .tick(&mut runtime, now)
                 .expect("clock")
                 .expect("reconciled");
-            assert_eq!(&timed_keys(&runtime), expected, "minute {minute}");
+            assert_eq!(timed_keys(&runtime), expected, "world tick at {now}");
         }
         // Talila (night) and Valindara (day) share one cell: the swap frees it first.
         let valindara = runtime
@@ -1187,6 +1239,62 @@ pub(crate) mod tests {
             .expect("night");
         assert_eq!(timed_keys(&runtime), ["oteryn:npc.talila"]);
         assert!(TimedNpcSpawns::from_boot(None).is_empty());
+    }
+
+    #[test]
+    fn world_time_tick_waits_five_seconds_between_departure_and_arrival() {
+        let talila = "oteryn:npc.talila";
+        let valindara = "oteryn:npc.valindara";
+        let mut timed = TimedNpcSpawns::from_boot(Some(&timed_boot(&[talila, valindara])));
+        let mut runtime = channel_runtime_with(8);
+        let sunrise = at_minute(u64::from(crate::world_clock::SUNRISE_START));
+        let delay_ms = day_night::ARRIVAL_DELAY_MS;
+        let facts = BundleFacts::default();
+        let (_, (x, y, z), _) = TIMED_NPCS
+            .iter()
+            .find(|entry| entry.0 == valindara)
+            .expect("schedule");
+        let at = TilePos {
+            x: *x,
+            y: *y,
+            floor: -*z,
+        };
+        let walked = TilePos { x: at.x + 1, ..at };
+        for (now, expected, effect_tiles) in [
+            (sunrise - 1, &[talila][..], &[][..]),
+            (sunrise, &[], &[walked][..]),
+            (sunrise + delay_ms - 1, &[], &[walked][..]),
+            (sunrise + delay_ms, &[valindara], &[walked, at][..]),
+            (sunrise + delay_ms + 1, &[valindara], &[walked, at][..]),
+        ] {
+            timed
+                .tick_with_effects(&mut runtime, now, Some(&facts))
+                .expect("clock")
+                .expect("reconciled");
+            assert_eq!(timed_keys(&runtime), expected, "world tick at {now}");
+            let effects: Vec<_> = facts
+                .movement_effects_since(0)
+                .into_iter()
+                .map(|(_, position, effect)| (position, effect))
+                .collect();
+            assert_eq!(
+                effects,
+                effect_tiles
+                    .iter()
+                    .map(|&tile| (tile, day_night::TELEPORT_EFFECT))
+                    .collect::<Vec<_>>()
+            );
+            if now < sunrise {
+                let actor = runtime.visible_entities().npcs[0].actor;
+                let mut movement = runtime.borrow_movement_position();
+                let before = movement.read(actor).expect("Talila position");
+                let mut moved = before.position();
+                moved.x = i32::from(walked.x);
+                movement
+                    .commit_cardinal(before, moved)
+                    .expect("Talila walks");
+            }
+        }
     }
 
     #[test]

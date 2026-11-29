@@ -49,17 +49,18 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
     let config = &material.config;
     let (active_layers_epoch, active_layers) =
         super::super::raid_scheduler::world_change_layers(owners.movement_cells);
+    let map = match owners.movement_cells.index() {
+        crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) => {
+            Some(index.map())
+        }
+        _ => None,
+    };
     let raids = super::super::raid_scheduler::RaidScheduler {
         root,
         character: authority,
         node: proof,
         runtime,
-        map: match owners.movement_cells.index() {
-            crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) => {
-                Some(index.map())
-            }
-            _ => None,
-        },
+        map,
         movement_cells: owners.movement_cells,
         world: material.world,
         channel: material.channel,
@@ -225,7 +226,14 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
                 &loops_stop,
             ),
             both(
-                timed_npc_loop(root, material.world, runtime, timed_npcs, &loops_stop),
+                timed_npc_loop(
+                    root,
+                    material.world,
+                    runtime,
+                    timed_npcs,
+                    map.map(|map| &map.facts),
+                    &loops_stop,
+                ),
                 account_closure_offline_loop(
                     root,
                     authority,
@@ -377,6 +385,7 @@ async fn timed_npc_loop(
     world: WorldId,
     runtime: &Mutex<ChannelRuntimeV1>,
     mut timed_npcs: bundle_npcs::TimedNpcSpawns,
+    effects: Option<&crate::map::facts::BundleFacts>,
     stop: &CancellationToken,
 ) {
     if timed_npcs.is_empty() {
@@ -384,32 +393,45 @@ async fn timed_npc_loop(
     }
     let mut tick =
         tokio::time::interval(Duration::from_millis(crate::world_clock::TIBIAN_MINUTE_MS));
+    let mut arrival = None;
     loop {
-        if first(tick.tick(), stop.cancelled()).await.is_none() {
-            return;
-        }
-        let Some(now) = crate::world_clock::now_utc_ms() else {
-            continue;
+        let arrival_tick = async {
+            match arrival {
+                Some(deadline) => tokio::time::sleep_until(deadline).await,
+                None => std::future::pending().await,
+            }
         };
-        // Crystal data-global/scripts/lib/a_piece_of_cake_config.lua:456-483: a committed next-save
-        // flag controls appearance/removal; transient read failure keeps known state.
-        match root.cake_brutus_present(world).await {
-            Ok(present) => timed_npcs.set_brutus_present(present),
-            Err(_) => event("event=cake_brutus_projection state=retry"),
-        }
-        if timed_npcs
-            .refresh_event_contacts(root, world)
-            .await
-            .is_err()
-        {
-            event("event=npc_event_presence state=retry");
+        let Some(periodic) = first(first(tick.tick(), arrival_tick), stop.cancelled()).await else {
+            return;
+        };
+        if periodic.is_some() {
+            // Crystal data-global/scripts/lib/a_piece_of_cake_config.lua:456-483: a committed next-save
+            // flag controls appearance/removal; transient read failure keeps known state.
+            match root.cake_brutus_present(world).await {
+                Ok(present) => timed_npcs.set_brutus_present(present),
+                Err(_) => event("event=cake_brutus_projection state=retry"),
+            }
+            if timed_npcs
+                .refresh_event_contacts(root, world)
+                .await
+                .is_err()
+            {
+                event("event=npc_event_presence state=retry");
+            }
         }
         let mut runtime = runtime.lock().await;
-        if let Some(Err(error)) = timed_npcs.tick(&mut runtime, now) {
+        let Some(now) = crate::world_clock::now_utc_ms() else {
+            arrival = None;
+            continue;
+        };
+        if let Some(Err(error)) = timed_npcs.tick_with_effects(&mut runtime, now, effects) {
             event(&format!(
                 "event=timed_npc_tick state=retry reason={error:?}"
             ));
         }
+        arrival = timed_npcs
+            .pending_arrival(now)
+            .map(|deadline| tokio::time::Instant::now() + Duration::from_millis(deadline - now));
     }
 }
 
