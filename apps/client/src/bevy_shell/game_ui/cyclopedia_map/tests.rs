@@ -566,12 +566,97 @@ fn area_view_and_separator_change_the_rendered_map_pixels() -> Result<(), Box<dy
     Ok(())
 }
 
+/// Replays captured command results at the session boundary, using the same
+/// feature routing and mailbox delivery as the live shell.
+struct W12CapturePeer {
+    atlas_open: oteryn_session::GatedCommandResult,
+    map: oteryn_session::GatedCommandResult,
+    speed: Option<oteryn_session::GatedCommandResult>,
+}
+
+impl crate::play::Stepper for W12CapturePeer {
+    fn drain(&mut self) -> Vec<oteryn_session::SessionEvent> {
+        Vec::new()
+    }
+
+    async fn step(
+        &mut self,
+        _: oteryn_session::StepDirection,
+    ) -> Result<oteryn_session::StepOutcome, oteryn_session::SessionError> {
+        Err(oteryn_session::SessionError::SessionUnusable)
+    }
+
+    async fn combat(
+        &mut self,
+        _: crate::combat_input::CombatCommand,
+    ) -> Result<crate::combat_input::CombatReport, oteryn_session::SessionError> {
+        Err(oteryn_session::SessionError::SessionUnusable)
+    }
+
+    async fn logout(
+        &mut self,
+    ) -> Result<Option<oteryn_session::LogoutResult>, oteryn_session::SessionError> {
+        Ok(None)
+    }
+
+    async fn serve(
+        &mut self,
+        duration: std::time::Duration,
+    ) -> Result<(), oteryn_session::SessionError> {
+        tokio::time::sleep(duration).await;
+        Ok(())
+    }
+
+    fn feature_selected(&self, capability: u32) -> bool {
+        capability == 57
+    }
+
+    async fn feature(
+        &mut self,
+        command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+    ) -> Result<oteryn_session::GatedCommandResult, oteryn_session::SessionError> {
+        assert_eq!(command.capability, 57);
+        if command.kind == 72 && !command.payload.is_empty() {
+            use oteryn_client_runtime::cyclopedia_map::geometry as wire;
+            assert_eq!(
+                wire::decode_request(&command.payload)
+                    .map_err(|_| oteryn_session::SessionError::SessionUnusable)?,
+                wire::Request {
+                    area: 0,
+                    floor: wire::AREA_LIST,
+                    after: 0
+                }
+            );
+            return Ok(self.atlas_open.clone());
+        }
+        assert!(command.payload.is_empty());
+        match command.kind {
+            72 => Ok(self.map.clone()),
+            oteryn_client_runtime::cyclopedia_map::COMMAND_TYPE_CYCLOPEDIA_SPEED_QUERY => {
+                // Only the final two observations captured a speed reply.
+                if let Some(speed) = self.speed.take() {
+                    Ok(speed)
+                } else {
+                    std::future::pending().await
+                }
+            }
+            _ => Err(oteryn_session::SessionError::SessionUnusable),
+        }
+    }
+}
+
 pub(crate) fn assert_w12_native_render(
+    atlas_open: &oteryn_client_runtime::raw_feature::GatedCommandResult,
     progress: &oteryn_client_runtime::raw_feature::GatedCommandResult,
     completion: &oteryn_client_runtime::raw_feature::GatedCommandResult,
     relog: &oteryn_client_runtime::raw_feature::GatedCommandResult,
     relog_speed: &oteryn_client_runtime::raw_feature::GatedCommandResult,
+    earned: &oteryn_client_runtime::raw_feature::GatedCommandResult,
+    earned_speed: &oteryn_client_runtime::raw_feature::GatedCommandResult,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()?;
     for (reply, progress_text, discovery_text, speed) in [
         (progress, "Found 6/7", "Discovered: false", None),
         (completion, "Found 7/7 | Area 3%", "Discovered: true", None),
@@ -579,44 +664,81 @@ pub(crate) fn assert_w12_native_render(
             relog,
             "Found 7/7 | Area 3%",
             "Discovered: true",
-            Some(relog_speed),
+            Some((relog_speed, "+0")),
+        ),
+        (
+            earned,
+            "Found 7/7 | Area 100%",
+            "Discovered: true",
+            Some((earned_speed, "+100")),
         ),
     ] {
-        let (link, mut rx, outbox) = play_channel();
+        let (link, rx, outbox) = play_channel();
         link.use_shared_frontend();
-        // Open the native window before capability selection so it does not
-        // request unrelated atlas geometry that this capture cannot answer.
-        link.cyclopedia_atlas_open();
-        outbox.bevy_cyclopedia_map_selected();
         let mut app = fixture(link)?;
         assert!(!has_text(&mut app, progress_text));
-        press(&mut app, Kind::Explore(Intent::Query))?;
-        let query = feature(&mut rx)?;
-        assert_eq!(query.kind, 72);
-        assert!(query.payload.is_empty());
-        let speed_query = feature(&mut rx)?;
-        assert_eq!(
-            speed_query.kind,
-            oteryn_client_runtime::cyclopedia_map::COMMAND_TYPE_CYCLOPEDIA_SPEED_QUERY
-        );
-        outbox.bevy_cyclopedia_map_reply(&query, reply);
-        if let Some(speed) = speed {
-            outbox.bevy_cyclopedia_map_reply(&speed_query, speed);
-        }
-        app.update();
-        assert!(has_window_title(&mut app));
-        assert!(
-            has_text(&mut app, progress_text),
-            "missing native Cyclopedia progress: {progress_text}"
-        );
-        assert!(
-            has_text(&mut app, discovery_text),
-            "missing native Cyclopedia discovery flag: {discovery_text}"
-        );
-        assert!(has_text(&mut app, "Cyclopedia map updated"));
-        if speed.is_some() {
-            assert!(has_text(&mut app, "Current discovery speed bonus: +0"));
-        }
+        let peer = W12CapturePeer {
+            atlas_open: atlas_open.clone(),
+            map: reply.clone(),
+            speed: speed.map(|(reply, _)| reply.clone()),
+        };
+        let task = runtime.spawn(crate::play::run_session(peer, rx, outbox));
+        let outcome = runtime.block_on(async {
+            let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+            while !w12_panel(&app).selected {
+                if tokio::time::Instant::now() >= deadline {
+                    return Err("W12 production session did not select Cyclopedia");
+                }
+                tokio::task::yield_now().await;
+            }
+            app.world()
+                .non_send::<HostOwner>()
+                .play
+                .as_ref()
+                .expect("play")
+                .link
+                .cyclopedia_atlas_open();
+            while w12_panel(&app).pending || w12_panel(&app).geometry.areas.is_empty() {
+                if tokio::time::Instant::now() >= deadline {
+                    return Err("W12 production session did not route the atlas open reply");
+                }
+                tokio::task::yield_now().await;
+            }
+            app.update();
+            press(&mut app, Kind::Explore(Intent::Query))
+                .map_err(|_| "W12 native Query control absent")?;
+            let expected_speed =
+                speed.map(|(_, caption)| format!("Current discovery speed bonus: {caption}"));
+            loop {
+                app.update();
+                if has_window_title(&mut app)
+                    && has_text(&mut app, progress_text)
+                    && has_text(&mut app, discovery_text)
+                    && has_text(&mut app, "Cyclopedia map updated")
+                    && expected_speed.as_ref().is_none_or(|text| {
+                        !w12_panel(&app).speed_pending && has_text(&mut app, text)
+                    })
+                {
+                    return Ok(());
+                }
+                if tokio::time::Instant::now() >= deadline {
+                    return Err("W12 native reply did not render after production session routing");
+                }
+                tokio::task::yield_now().await;
+            }
+        });
+        task.abort();
+        outcome?;
     }
     Ok(())
+}
+
+fn w12_panel(app: &App) -> oteryn_client_ui::cyclopedia_map::Panel {
+    app.world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .expect("play")
+        .link
+        .cyclopedia_map_panel()
 }

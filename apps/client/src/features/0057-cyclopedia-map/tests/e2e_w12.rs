@@ -7,6 +7,7 @@ type Error = Box<dyn std::error::Error>;
 
 struct Replies {
     query: GatedCommandResult,
+    atlas_open: GatedCommandResult,
     progress: GatedCommandResult,
     complete: GatedCommandResult,
     find: GatedCommandResult,
@@ -14,6 +15,8 @@ struct Replies {
     refused: GatedCommandResult,
     relog: GatedCommandResult,
     relog_speed: GatedCommandResult,
+    earned_map: GatedCommandResult,
+    earned_speed: GatedCommandResult,
     notice: Vec<u8>,
     expected: String,
 }
@@ -47,10 +50,13 @@ fn replies() -> Result<Replies, Error> {
         };
         let replies = Replies {
             query: read("w12-query.bin")?,
+            atlas_open: read("w12-atlas-open.bin")?,
             progress: read("w12-progress.bin")?,
             complete: read("w12-complete.bin")?,
             relog: read("w12-relog.bin")?,
             relog_speed: read("w12-relog-speed.bin")?,
+            earned_map: read("w12-earned-map.bin")?,
+            earned_speed: read("w12-earned-speed.bin")?,
             find: read("w12-find.bin")?,
             start: read("w12-start.bin")?,
             refused: read("w12-refused.bin")?,
@@ -78,6 +84,10 @@ fn replies() -> Result<Replies, Error> {
             ("sequence", replies.refused.server_sequence),
             ("relog_sequence", replies.relog.server_sequence),
             ("relog_speed_sequence", replies.relog_speed.server_sequence),
+            (
+                "earned_speed_sequence",
+                replies.earned_speed.server_sequence,
+            ),
         ] {
             assert!(
                 binding
@@ -86,7 +96,8 @@ fn replies() -> Result<Replies, Error> {
             );
         }
         for (before, after) in [
-            (&replies.query, &replies.progress),
+            (&replies.query, &replies.atlas_open),
+            (&replies.atlas_open, &replies.progress),
             (&replies.progress, &replies.complete),
             (&replies.complete, &replies.find),
             (&replies.find, &replies.start),
@@ -97,6 +108,23 @@ fn replies() -> Result<Replies, Error> {
         }
         assert_eq!(replies.relog_speed.command_id, replies.relog.command_id + 1);
         assert!(replies.relog_speed.server_sequence > replies.relog.server_sequence);
+        assert_eq!(
+            replies.earned_speed.command_id,
+            replies.earned_map.command_id + 1
+        );
+        assert!(replies.earned_speed.server_sequence > replies.earned_map.server_sequence);
+        let earned = decode(&replies.earned_map)?;
+        assert_eq!(
+            (
+                earned.code,
+                earned.found,
+                earned.area_percent,
+                earned.discovered
+            ),
+            (0, 7, 100, true)
+        );
+        assert_eq!(replies.earned_speed.status, CommandStatus::Accepted);
+        assert_eq!(replies.earned_speed.payload, 100u16.to_le_bytes());
         return Ok(replies);
     }
     Err("W12 live capture directory is required".into())
@@ -124,6 +152,7 @@ fn control_replies() -> Result<Replies, Error> {
     };
     Ok(Replies {
         query: encode("query", 0, 4, 0, false, 0)?,
+        atlas_open: result(CommandStatus::Rejected, &[]),
         progress: encode("progress", 0, 10, 6, false, 0)?,
         complete: encode("complete", 0, 11, 7, true, 25)?,
         find: encode("find", 0, 11, 7, true, 25)?,
@@ -131,6 +160,8 @@ fn control_replies() -> Result<Replies, Error> {
         refused: result(CommandStatus::Rejected, &[]),
         relog: encode("relog", 0, 12, 7, true, 25)?,
         relog_speed: result(CommandStatus::Accepted, &[0, 0]),
+        earned_map: encode("earned", 0, 11, 7, true, 100)?,
+        earned_speed: result(CommandStatus::Accepted, &100u16.to_le_bytes()),
         notice: Vec::new(),
         expected,
     })
@@ -186,12 +217,15 @@ fn e2e_w12_replays_map_query_find_and_start() -> Result<(), Error> {
     }
     #[cfg(bevy_shell)]
     crate::bevy_shell::assert_w12_native_render(
+        &replies.atlas_open,
         &replies.progress,
         &replies.complete,
         &replies.relog,
         &replies.relog_speed,
+        &replies.earned_map,
+        &replies.earned_speed,
     )?;
-    use crate::play::{mailbox::lock, play_channel};
+    use crate::play::{PlayView, play_channel};
     let expected = replies.expected.as_str();
     use oteryn_protocol_oteryn::{Direction, MessageType, tutorial_notices};
     let envelope = oteryn_protocol_oteryn::decode_wire_envelope(&replies.notice)?;
@@ -222,12 +256,13 @@ fn e2e_w12_replays_map_query_find_and_start() -> Result<(), Error> {
             value: notice,
         },
     )]);
+    let mut view = PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
+    assert!(view.notification_text(false).is_empty());
+    view.tick(&link)
+        .map_err(|error| format!("W12 banner tick: {error:?}"))?;
     assert_eq!(
-        lock(&link.mailbox)
-            .properties
-            .cyclopedia_map
-            .discovery_banner,
-        Some(sequence)
+        view.notification_text(false),
+        format!("{DISCOVERY_NOTICE}\r\n")
     );
 
     let (query, speed_request) = queued_requests(Intent::Query)?;

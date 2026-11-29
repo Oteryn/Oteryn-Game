@@ -1647,6 +1647,10 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
     python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
       "$WORK" "$W12_ACCOUNT" "$WORLD_ID" "$w12_operation" "${INTERPRETATION[@]}" "Cyclopedia Surveyor" Knight
     ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$w12_operation"
+    local w12_speed_operation=01934f10-7c04-702b-805b-3b112233442b
+    python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
+      "$WORK" "$W12_ACCOUNT" "$WORLD_ID" "$w12_speed_operation" "${INTERPRETATION[@]}" "Cyclopedia Runner" Knight
+    ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$w12_speed_operation"
     # A separate character uses the existing disposable tag-3 birth gate for this account.
     local s16_operation=01934f10-7c04-7018-805b-3b1122334418
     python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
