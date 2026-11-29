@@ -222,7 +222,9 @@
       "event": "corpse_use_read_refused",
       "level": "warn",
       "span": false,
-      "fields": ["reason"],
+      "fields": [
+        "reason"
+      ],
       "codes": [],
       "note": "Typed failure of the initial corpse USE contents read or its view projection."
     },
@@ -235,6 +237,21 @@
       ],
       "codes": [],
       "note": "PR3106: post-commit admission continuation awaiting spell repair; phase is spell_facts or automatic_spells. No player identifiers, payloads or raw errors."
+    },
+    {
+      "event": "holder_checkout_retry",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "command_id",
+        "stage",
+        "attempt",
+        "waited_ms",
+        "bound_ms",
+        "owner"
+      ],
+      "codes": [],
+      "note": "A wire logout checkout failed and the existing budget permits another attempt."
     },
     {
       "event": "hotkey_equip_rejected",
@@ -347,6 +364,38 @@
       ],
       "codes": [],
       "note": "The release checkpoint and the holder observed when it deferred."
+    },
+    {
+      "event": "logout_fence_exhausted",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session_gen",
+        "command_id",
+        "stage",
+        "waited_ms",
+        "attempts",
+        "bound_ms",
+        "dominant_owner"
+      ],
+      "codes": [],
+      "note": "A wire logout stage could not retry within its remaining holder budget."
+    },
+    {
+      "event": "logout_fence_recovered",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session_gen",
+        "command_id",
+        "stage",
+        "waited_ms",
+        "attempts",
+        "bound_ms",
+        "dominant_owner"
+      ],
+      "codes": [],
+      "note": "A wire logout stage succeeded after a bounded holder retry."
     },
     {
       "event": "logout_unknown",
@@ -490,7 +539,12 @@
       "event": "session_durability_wait",
       "level": "info",
       "span": false,
-      "fields": ["purpose", "owner", "waited_ms", "outcome"],
+      "fields": [
+        "purpose",
+        "owner",
+        "waited_ms",
+        "outcome"
+      ],
       "codes": [],
       "note": "Bounded pre-checkout wait by a session lifecycle owner."
     },
@@ -498,7 +552,13 @@
       "event": "session_holder_wait",
       "level": "info",
       "span": false,
-      "fields": ["purpose", "owner", "held_ms", "waited_ms", "outcome"],
+      "fields": [
+        "purpose",
+        "owner",
+        "held_ms",
+        "waited_ms",
+        "outcome"
+      ],
       "codes": [],
       "note": "Bounded gameplay wait after a competing durability checkout."
     },

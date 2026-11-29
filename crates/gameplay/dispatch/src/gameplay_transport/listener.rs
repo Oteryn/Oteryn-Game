@@ -367,14 +367,11 @@ where
             );
             let served = first(
                 async {
-                    match trace.filter(|_| {
-                        admitted.continuity.selected_capabilities.contains(
-                        oteryn_protocol_oteryn::connection_trace::CAPABILITY_CONNECTION_TRACE_V1,
-                    )
-                    }) {
-                        Some(trace) => {
-                            connection::with_selected_connection_trace(trace, serving).await
-                        }
+                    match trace {
+                        Some(trace) if admitted.continuity.selected_capabilities.contains(
+                            oteryn_protocol_oteryn::connection_trace::CAPABILITY_CONNECTION_TRACE_V1,
+                        ) => connection::with_selected_connection_trace(trace, serving).await,
+                        Some(trace) => connection::with_connection_trace(trace, serving).await,
                         None => serving.await,
                     }
                 },
