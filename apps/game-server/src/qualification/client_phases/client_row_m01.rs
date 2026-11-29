@@ -235,7 +235,7 @@ async fn expect_path(
     let mut remaining = landings;
     let mut peer_seen = peer_landing.is_none();
     loop {
-        for event in checked_events(client, label)? {
+        for event in checked_events(client, label, false)? {
             let (sequence, at) = match event {
                 SessionEvent::WorldSpatial(delta) => {
                     if delta.value.actor_position != previous {
@@ -294,6 +294,7 @@ fn is_no_way(event: &oteryn_dev_client::native_session::SessionEvent) -> bool {
 fn checked_events(
     client: &mut Client,
     label: &str,
+    allow_initial_capacity: bool,
 ) -> TestResult<Vec<oteryn_dev_client::native_session::SessionEvent>> {
     use oteryn_dev_client::native_session::SessionEvent;
     use oteryn_protocol_oteryn::npc_service;
@@ -315,14 +316,67 @@ fn checked_events(
         {
             return Err(format!("M01 {label}: unexpected domain {domain}").into());
         }
-        if matches!(
-            event,
-            SessionEvent::AchievementEarned(_) | SessionEvent::InventoryCapacity(_)
-        ) {
-            return Err(format!("M01 {label}: unexpected grant or capacity change").into());
+        match event {
+            SessionEvent::AchievementEarned(delta) => {
+                return Err(format!(
+                    "M01 {label}: unexpected achievement at {}",
+                    delta.server_sequence
+                )
+                .into());
+            }
+            SessionEvent::InventoryCapacity(delta) if !allow_initial_capacity => {
+                return Err(format!(
+                    "M01 {label}: unexpected capacity {:?} at {}",
+                    delta.value, delta.server_sequence
+                )
+                .into());
+            }
+            _ => {}
         }
     }
     Ok(events)
+}
+
+async fn initial_capacity(
+    client: &mut Client,
+    expected: ActorPosition,
+) -> TestResult<oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity> {
+    use oteryn_dev_client::native_session::SessionEvent;
+    // Initial advisory capacity is refreshed every five seconds and can be
+    // deferred by the durability holder. No movement command has been sent.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    loop {
+        let mut capacity = None;
+        for event in checked_events(client, "admission", true)? {
+            match event {
+                SessionEvent::InventoryCapacity(delta) => {
+                    if capacity.replace(delta).is_some() {
+                        return Err("M01 duplicate initial inventory capacity".into());
+                    }
+                }
+                SessionEvent::WorldSpatial(delta) if delta.value.actor_position != expected => {
+                    return Err("M01 movement during admission".into());
+                }
+                SessionEvent::WorldSpatialEntities(delta)
+                    if delta.value.actor_position != expected =>
+                {
+                    return Err("M01 movement during admission".into());
+                }
+                _ => {}
+            }
+        }
+        if let Some(capacity) = capacity {
+            evidence(&format!(
+                "M01_CHECK initial-capacity PASS total={} free={} server_sequence={}",
+                capacity.value.capacity, capacity.value.free, capacity.server_sequence
+            ));
+            return Ok(capacity.value);
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("M01 initial inventory capacity publication missing".into());
+        }
+        client.service_liveness(Duration::from_millis(10)).await?;
+    }
 }
 
 fn assert_stationary(
@@ -335,7 +389,7 @@ fn assert_stationary(
     let own = client
         .world_entities()
         .map(|entities| *entities.own_identity());
-    for event in checked_events(client, label)? {
+    for event in checked_events(client, label, false)? {
         let at = match event {
             SessionEvent::WorldSpatial(delta) => delta.value.actor_position,
             SessionEvent::WorldSpatialEntities(delta) => {
@@ -413,7 +467,7 @@ async fn expect_turn(
     let deadline = tokio::time::Instant::now() + LANDING_DEADLINE;
     loop {
         let mut observed = false;
-        for event in checked_events(client, "TURN")? {
+        for event in checked_events(client, "TURN", false)? {
             match event {
                 SessionEvent::WorldSpatial(delta) if delta.value.actor_position != at => {
                     return Err("M01 TURN translated in legacy delta".into());
@@ -525,6 +579,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if position(&client) != temple(0) {
         return Err(format!("M01 town entry {:?}", position(&client)).into());
     }
+    let capacity = initial_capacity(&mut client, temple(0)).await?;
+    let inventory = client
+        .inventory()
+        .ok_or("M01 initial inventory absent")?
+        .clone();
+    let mut database =
+        tokio::time::timeout(LANDING_DEADLINE, sqlx::PgConnection::connect(clients.url))
+            .await
+            .map_err(|_| "M01 custody verification database connect deadline")??;
+    let custody = carried_items(&mut database, &clients.characters[1]).await?;
     step_once(&mut client, StepDirection::North, temple(1)).await?;
     step_once(&mut client, StepDirection::North, temple(2)).await?;
     evidence("M01_CHECK step PASS landed=32369,32237,7 then 32369,32236,7");
@@ -622,6 +686,19 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if position(&peer) != temple(0) {
         return Err(format!("M01 peer town entry {:?}", position(&peer)).into());
     }
+    super::mp::observations::while_servicing_liveness(
+        initial_capacity(&mut peer, temple(0)),
+        async || {
+            client.service_liveness(Duration::from_millis(25)).await?;
+            assert_stationary(
+                &mut client,
+                "before peer STEP",
+                stopped,
+                Some(StepDirection::North),
+            )
+        },
+    )
+    .await??;
     step_once(&mut peer, StepDirection::North, temple(1)).await?;
     evidence("M01_CHECK peer-step-north PASS landed=32369,32237,7");
     let entities = peer.world_entities().ok_or("M01 peer entity view")?;
@@ -709,15 +786,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .into());
     }
     let client_session = client.join_snapshot().game_session_id;
-    let inventory = client
-        .inventory()
-        .ok_or("M01 pre-logout inventory absent")?
-        .clone();
-    let mut database =
-        tokio::time::timeout(LANDING_DEADLINE, sqlx::PgConnection::connect(clients.url))
-            .await
-            .map_err(|_| "M01 logout verification database connect deadline")??;
-    let custody = carried_items(&mut database, &clients.characters[1]).await?;
+    if client.inventory() != Some(&inventory) {
+        return Err("M01 movement changed the inventory".into());
+    }
     let logout = client.session_mut().logout().await?;
     if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!(
@@ -738,12 +809,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     require_logout_commit(terminal_without_loss)?;
     drop(client);
     evidence("M01_CHECK logout-commit PASS terminal_before_local_close=true control_loss=false");
-    let relog = connect_world(clients, 0x6f).await?;
+    let mut relog = connect_world(clients, 0x6f).await?;
     if relog.join_snapshot().game_session_id == client_session || position(&relog) != saved {
         return Err(format!("M01 relog expected {saved:?}, got {:?}", position(&relog)).into());
     }
     if relog.inventory() != Some(&inventory) {
         return Err("M01 inventory changed across logout and relog".into());
+    }
+    if initial_capacity(&mut relog, saved).await? != capacity {
+        return Err("M01 capacity changed across logout and relog".into());
     }
     if carried_items(&mut database, &clients.characters[1]).await? != custody {
         return Err("M01 carried item custody changed across logout and relog".into());
