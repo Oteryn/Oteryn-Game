@@ -443,10 +443,14 @@ where
         // CHAT-WIRE-1: the lines reach the hearers' domain 12 on their own ticks. CHAT-2B: an
         // opened or closed room follows the result as one domain 12 delta type 2.
         Dispatch::Chat(_, spell) => {
+            use oteryn_protocol_oteryn::chat::{
+                ChatIntent, decode_chat_intent, private_channel::PrivateChannelIntent,
+            };
             if let Some(outcome) = spell {
                 effects::spell(stream, authority, session, outcome).await?;
             }
-            if let Some(rooms) = authority.chat_rooms_changed_bound(session.admitted).await {
+            let rooms = authority.chat_rooms_changed_bound(session.admitted).await;
+            if let Some(rooms) = rooms {
                 let Some((delta_sequence, frame, chat_revision)) = chat_delta(
                     session.generation,
                     session.sequence,
@@ -463,7 +467,17 @@ where
                     return Err(ServeEnd::Disconnected);
                 }
             }
-            refresh::channel_list(stream, authority, session).await?;
+            // Speech has no private-channel list result. A list read can wait on
+            // other participants' World lock, so leave it to the refresh cadence.
+            if rooms.is_some()
+                || matches!(
+                    decode_chat_intent(command.payload),
+                    Ok(ChatIntent::PrivateChannel(intent))
+                        if !matches!(intent, PrivateChannelIntent::Say { .. })
+                )
+            {
+                refresh::channel_list(stream, authority, session).await?;
+            }
         }
         // NPC-CMD-1a: the whole domain 7 payload, then the domain 8 window (NPC-CMD-1b-read),
         // follow the result, to the speaker alone.

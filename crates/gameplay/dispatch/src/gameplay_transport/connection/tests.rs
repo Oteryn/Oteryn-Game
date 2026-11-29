@@ -5,6 +5,9 @@ mod buffered_step_recovery;
 #[path = "tests/capability_tests.rs"]
 mod capability_tests;
 
+#[path = "tests/chat_burst.rs"]
+mod chat_burst;
+
 #[path = "tests/guard_deferral.rs"]
 mod guard_deferral;
 

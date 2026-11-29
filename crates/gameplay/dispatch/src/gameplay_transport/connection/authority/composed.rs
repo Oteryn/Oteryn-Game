@@ -457,7 +457,10 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         &self,
         admitted: AdmittedSession,
     ) -> Option<oteryn_protocol_oteryn::chat::private_channel::ChatChannelList> {
-        self.private_channel_list(admitted).await
+        // List metadata can be retried on the chat tick if the World lock is busy.
+        self.root
+            .with_periodic_lock_budget(self.private_channel_list(admitted))
+            .await
     }
 
     async fn chat_channel_list_extended_bound(
@@ -470,7 +473,9 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         )>,
         Vec<oteryn_protocol_oteryn::chat::line_extended::ChannelNotice>,
     ) {
-        self.private_channel_list_extended(admitted).await
+        self.root
+            .with_periodic_lock_budget(self.private_channel_list_extended(admitted))
+            .await
     }
 
     async fn chat_private_echo(
