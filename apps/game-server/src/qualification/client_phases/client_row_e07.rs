@@ -417,8 +417,8 @@ async fn capacity_baseline(
     // Formulae's sorcerer gain is 10 oz per level, with the current Global
     // common base of 600 oz at level 1 recorded in ITEM-LOOP-1 D1199.
     let total = u64::try_from(59000 + 1000 * level)?;
-    // Global item article weights in centi-oz. Crystal is the source for Scorcher,
-    // for which the Global archive has no article.
+    // Global item article weights in centi-oz. TibiaWiki revisions 1175624
+    // (Gold Coin) and 1204796 (The Scorcher) are retained in items-stats.json.
     let mut weight = 0;
     for (_, key, _, count, _) in custody {
         let each = match key.strip_prefix("oteryn:item.tibia.i") {
