@@ -4,9 +4,17 @@ use std::time::{Duration, Instant};
 
 pub(super) const POLL_INTERVAL: Duration = Duration::from_secs(2);
 const DELIVERY_GRACE: Duration = Duration::from_secs(2);
+// The live PvP aggression row renews for 70 seconds when its situation ID changes.
+const AGGRESSION_LIFETIME: Duration = Duration::from_secs(70);
 
 type Placement = [u8; 16];
 type Hit = (Option<EntityRef>, Instant);
+
+struct CapturedHit {
+    placement: Placement,
+    received: Instant,
+    first_failed_at: Option<Instant>,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum LegacySignal {
@@ -29,7 +37,7 @@ pub(super) struct Engagements {
     observed_at: Option<Instant>,
     status: Option<Vec<u64>>,
     legacy_unpaired: Vec<(LegacySignal, Instant)>,
-    unpaired_hits: Vec<(Placement, Instant)>,
+    captured_hits: Vec<CapturedHit>,
     unpaired_situations: Vec<Placement>,
 }
 
@@ -58,14 +66,19 @@ impl Engagements {
         enabled: bool,
     ) -> usize {
         if !enabled {
-            self.unpaired_hits.clear();
+            self.captured_hits.clear();
             self.unpaired_situations.clear();
         }
-        let failed_at = panel.status_failed_at;
-        if let Some(failed_at) = failed_at {
-            // A refused observation closes the hit's pairing opportunity without a snapshot.
-            // A retry may observe a different engagement from the same attacker.
-            self.unpaired_hits.retain(|&(_, received)| received > failed_at);
+        if let Some(failed_at) = panel.status_failed_at {
+            self.captured_hits.retain_mut(|hit| {
+                if hit.received <= failed_at {
+                    hit.first_failed_at.get_or_insert(failed_at);
+                }
+                panel.status_non_busy_failed_at.is_none_or(|at| hit.received > at)
+                    && hit.first_failed_at.is_none_or(|first| {
+                        failed_at.saturating_duration_since(first) < AGGRESSION_LIFETIME
+                    })
+            });
         }
 
         let mut started = 0;
@@ -79,20 +92,27 @@ impl Engagements {
             if enabled {
                 // A single drain can contain hits from both sides of the reply.
                 while let Some(hit) = hits.next_if(|&(_, received)| received <= at) {
-                    started += self.placed_hit(hit, failed_at);
+                    started += self.placed_hit(hit, panel);
                 }
             }
 
-            // Only hits still eligible at this reply can pair with its new situations.
             // Statuses that arrive first can pair with later hits until the next reply.
             self.unpaired_situations.clear();
             if let Some(previous) = self.status.replace(current.clone())
                 && enabled
             {
-                for (id, attacker) in &panel.incoming_attackers {
+                for (id, attacker, remaining_ms) in &panel.incoming_attackers {
                     if !previous.contains(id) {
-                        if let Some(index) = self.unpaired_hits.iter().position(|(hit, _)| hit == attacker) {
-                            self.unpaired_hits.remove(index);
+                        let age = AGGRESSION_LIFETIME.checked_sub(Duration::from_millis(*remaining_ms));
+                        if let Some(index) = self.captured_hits.iter().position(|hit| {
+                            hit.placement == *attacker
+                                && hit.first_failed_at.is_none_or(|failed| {
+                                    // The snapshot was taken before receipt, so this is
+                                    // the minimum age required to predate the first refusal.
+                                    age.is_some_and(|age| age >= at.saturating_duration_since(failed))
+                                })
+                        }) {
+                            self.captured_hits.remove(index);
                         } else {
                             self.unpaired_situations.push(*attacker);
                             started += 1;
@@ -100,17 +120,17 @@ impl Engagements {
                     }
                 }
             }
-            self.unpaired_hits.clear();
+            self.captured_hits.clear();
         }
         if enabled {
             for hit in hits {
-                started += self.placed_hit(hit, failed_at);
+                started += self.placed_hit(hit, panel);
             }
         }
         started
     }
 
-    fn placed_hit(&mut self, (attacker, received): Hit, failed_at: Option<Instant>) -> usize {
+    fn placed_hit(&mut self, (attacker, received): Hit, panel: &Panel) -> usize {
         let Some(placement) = attacker.map(|entity| entity.identity) else {
             return 1;
         };
@@ -118,8 +138,12 @@ impl Engagements {
             self.unpaired_situations.remove(index);
             0
         } else {
-            if failed_at.is_none_or(|failed| received > failed) {
-                self.unpaired_hits.push((placement, received));
+            if panel.status_non_busy_failed_at.is_none_or(|at| received > at) {
+                self.captured_hits.push(CapturedHit {
+                    placement,
+                    received,
+                    first_failed_at: panel.status_failed_at.filter(|&at| received <= at),
+                });
             }
             1
         }

@@ -224,7 +224,10 @@ async fn replay(
     Ok(count)
 }
 
-async fn replay_defensive_hit_then_paralysis(first_poll_busy: bool) -> TestResult<usize> {
+async fn replay_defensive_hit_then_paralysis(
+    first_poll_busy: bool,
+    remaining_ms: u64,
+) -> TestResult<usize> {
     let (mut replay, fixture, runner) = start_replay(true, true).await?;
     replay.frame(0);
     replay
@@ -258,8 +261,53 @@ async fn replay_defensive_hit_then_paralysis(first_poll_busy: bool) -> TestResul
 
     // The same attacker opens a new incoming situation with paralysis and no hit receipt.
     replay.frame(6000);
-    replay.status(6000, 6100, &[17]).await?;
+    replay
+        .status_snapshot(
+            6000,
+            6100,
+            vec![PvpSituation {
+                incoming: true,
+                remaining_ms,
+                situation_id: Some(1),
+                attacker_placement: Some([17; 16]),
+            }],
+        )
+        .await?;
     replay.finish_captures(6100)?;
+    let count = std::fs::read_dir(fixture.path())?.count();
+    drop(replay);
+    runner.await?;
+    Ok(count)
+}
+
+async fn replay_offensive_hit_then_busy_retry() -> TestResult<usize> {
+    let (mut replay, fixture, runner) = start_replay(true, true).await?;
+    replay.frame(0);
+    replay.status(0, 0, &[]).await?;
+    replay.frame(0);
+    replay.hits(100, &[Some(17)]).await?;
+    replay.finish_captures(100)?;
+    assert_eq!(std::fs::read_dir(fixture.path())?.count(), 1);
+
+    replay.frame(2000);
+    replay.busy_status(2000).await?;
+    replay.finish_captures(2000)?;
+    assert_eq!(std::fs::read_dir(fixture.path())?.count(), 1);
+    replay.frame(4000);
+    replay
+        .status_snapshot(
+            4000,
+            4100,
+            vec![PvpSituation {
+                incoming: true,
+                // This is the same 70-second situation opened by the hit at 0.1s.
+                remaining_ms: 66000,
+                situation_id: Some(1),
+                attacker_placement: Some([17; 16]),
+            }],
+        )
+        .await?;
+    replay.finish_captures(4100)?;
     let count = std::fs::read_dir(fixture.path())?.count();
     drop(replay);
     runner.await?;
@@ -363,18 +411,31 @@ fn pvp_screenshot_pairing_matrix() -> Result<(), crate::play::capture_test_suppo
                             .await?;
                         }
                     }
-                    for (name, first_poll_busy) in
-                        [("two busy polls", true), ("accepted empty control", false)]
-                    {
+                    for (name, first_poll_busy, remaining_ms) in [
+                        ("two busy polls", true, 69000),
+                        ("accepted empty control", false, 69000),
+                        ("paralysis between busy polls", true, 66900),
+                    ] {
                         let count = tokio::time::timeout(
                             Duration::from_secs(10),
-                            replay_defensive_hit_then_paralysis(first_poll_busy),
+                            replay_defensive_hit_then_paralysis(first_poll_busy, remaining_ms),
                         )
                         .await?
                         .map_err(|error| format!("{name}: {error}"))?;
                         if count != 2 {
                             failures.push(format!("{name}: expected 2, got {count}"));
                         }
+                    }
+                    let count = tokio::time::timeout(
+                        Duration::from_secs(10),
+                        replay_offensive_hit_then_busy_retry(),
+                    )
+                    .await?
+                    .map_err(|error| format!("offensive hit before busy retry: {error}"))?;
+                    if count != 1 {
+                        failures.push(format!(
+                            "offensive hit before busy retry: expected 1, got {count}"
+                        ));
                     }
                     assert!(failures.is_empty(), "{}", failures.join("\n"));
                     Ok(())

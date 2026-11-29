@@ -1,4 +1,7 @@
-use oteryn_client_runtime::{party_skull::PvpStatus, raw_feature::GatedCommandResult};
+use oteryn_client_runtime::{
+    party_skull::PvpStatus,
+    raw_feature::{CommandStatus, GatedCommandResult},
+};
 use oteryn_client_ui::party_skull::{FragWindow, Panel, SkullTimer, UnjustifiedSnapshot};
 pub(in crate::play) fn apply(panel: &mut Panel, result: &GatedCommandResult) {
     panel.incoming_situations = None;
@@ -9,7 +12,11 @@ pub(in crate::play) fn apply(panel: &mut Panel, result: &GatedCommandResult) {
     panel.black_limits_milli = None;
     panel.status_received_at = None;
     if !crate::play::feature_0115_mail::protocol::accepted(result) {
-        panel.status_failed_at = panel.situation_attacker.then(std::time::Instant::now);
+        // The party-skull route returns the busy token with a rejected command.
+        record_failure(
+            panel,
+            result.status == CommandStatus::Rejected && result.payload.as_slice() == b"busy",
+        );
         panel.feedback = "The server refused the PvP observation".into();
         return;
     }
@@ -19,7 +26,7 @@ pub(in crate::play) fn apply(panel: &mut Panel, result: &GatedCommandResult) {
                 && s.attacker_placement.is_some() == (panel.situation_attacker && s.incoming)
         })
     }) else {
-        panel.status_failed_at = panel.situation_attacker.then(std::time::Instant::now);
+        record_failure(panel, false);
         panel.feedback = "Invalid PvP status reply".into();
         return;
     };
@@ -35,7 +42,10 @@ pub(in crate::play) fn apply(panel: &mut Panel, result: &GatedCommandResult) {
         status
             .situations
             .iter()
-            .filter_map(|s| s.situation_id.zip(s.attacker_placement)),
+            .filter_map(|s| {
+                let (id, attacker) = s.situation_id.zip(s.attacker_placement)?;
+                Some((id, attacker, s.remaining_ms))
+            }),
     );
     let mut incoming: Vec<_> = status
         .situations
@@ -71,6 +81,15 @@ pub(in crate::play) fn apply(panel: &mut Panel, result: &GatedCommandResult) {
     panel.status_received_at = Some(std::time::Instant::now());
     panel.black_limits_milli = Some(status.black_limits_milli);
     panel.feedback = "PvP status updated".into();
+}
+
+fn record_failure(panel: &mut Panel, busy: bool) {
+    if panel.situation_attacker {
+        panel.status_failed_at = Some(std::time::Instant::now());
+        if !busy {
+            panel.status_non_busy_failed_at = panel.status_failed_at;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -148,7 +167,7 @@ fn pvp_status_requires_attacker_placement_only_when_negotiated() -> Result<(), S
             );
             assert_eq!(panel.status_received_at.is_some(), selected == placement.is_some());
             if selected && placement.is_some() {
-                assert_eq!(panel.incoming_attackers, [(9, attacker)]);
+                assert_eq!(panel.incoming_attackers, [(9, attacker, 9000)]);
             } else {
                 assert!(panel.incoming_attackers.is_empty());
             }
