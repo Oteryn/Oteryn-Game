@@ -12,6 +12,24 @@ use std::num::NonZeroU32;
 const RESET_NOTICE: &str = "Your spells are no longer on cooldown.";
 const GIFT_INPUT_MICROS: i64 = 3_600_000_000;
 
+fn is_king_greeting(lines: &[String]) -> bool {
+    lines == ["Greetings, I am King Tibianus."]
+}
+
+#[cfg(test)]
+mod promotion_greeting_tests {
+    use super::is_king_greeting;
+
+    #[test]
+    fn requires_one_exact_king_greeting() {
+        let greeting = "Greetings, I am King Tibianus.";
+        assert!(is_king_greeting(&[greeting.to_owned()]));
+        assert!(!is_king_greeting(&["Greetings, I am another NPC.".to_owned()]));
+        assert!(!is_king_greeting(&[greeting.to_owned(), greeting.to_owned()]));
+        assert!(!is_king_greeting(&[]));
+    }
+}
+
 async fn platform_premium_evidence(
     scope: &SeamClients<'_>,
     client: &mut DevClientSession,
@@ -776,10 +794,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     )
     .await?;
     let before = carried_gold(&mut client).await?;
-    if full_row_p20::talk(&mut client, king, "hi")
-        .await?
-        .is_empty()
-        || full_row_p20::talk(&mut client, king, "promotion").await?
+    let greeting = full_row_p20::talk(&mut client, king, "hi").await?;
+    if !is_king_greeting(&greeting) {
+        return Err(format!("W09 King Tibianus greeting mismatch: {greeting:?}").into());
+    }
+    if full_row_p20::talk(&mut client, king, "promotion").await?
             != ["Do you want to be promoted for 20000 gold coins?"]
         || full_row_p20::talk(&mut client, king, "yes").await? != ["You are now promoted."]
     {
