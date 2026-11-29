@@ -203,6 +203,29 @@ fn leader_listing(timestamp: u32) -> LeaderListing {
     }
 }
 
+async fn require_premium(wire: &mut DevClientSession) -> TestResult {
+    use oteryn_protocol_oteryn::{character_info, premium_overview};
+    let reply = replay::record(
+        wire,
+        character_info::CAPABILITY_CHARACTER_INFO_V1,
+        character_info::COMMAND_TYPE_CHARACTER_INFO,
+        &[premium_overview::OPERATION],
+    )
+    .await?;
+    expect(
+        reply.status == CommandStatus::Accepted,
+        "premium-status",
+        &reply,
+    )?;
+    let overview = premium_overview::Overview::decode(&reply.payload)
+        .ok_or("S14b Premium overview is malformed")?;
+    expect(
+        overview.state == premium_overview::State::Active && overview.valid_for_us > 0,
+        "premium-active",
+        overview,
+    )
+}
+
 async fn character_fixture(
     connection: &mut sqlx::PgConnection,
     character: &[u8; 16],
@@ -407,34 +430,55 @@ async fn listing_status(
     Ok(listing.leader_handle)
 }
 
+async fn dedicated_character(
+    scope: &SeamClients<'_>,
+    account_env: &str,
+    name: &str,
+) -> TestResult<(String, [u8; 16])> {
+    let account = required(account_env)?;
+    let account_id = crate::node::uuid_bytes(&account).ok_or("invalid S14b account")?;
+    expect(
+        !scope
+            .accounts
+            .iter()
+            .any(|existing| crate::node::uuid_bytes(existing) == Some(account_id)),
+        "dedicated-account",
+        &account,
+    )?;
+    let mut database = sqlx::PgConnection::connect(scope.url).await?;
+    let characters: Vec<Vec<u8>> = sqlx::query_scalar(
+        "SELECT uuid_send(character_id) FROM game_character_roots
+         WHERE account_id=$1::uuid AND world_id=encode($2,'hex')::uuid
+           AND name=$3 LIMIT 2",
+    )
+    .bind(&account)
+    .bind(scope.world.as_slice())
+    .bind(name)
+    .fetch_all(&mut database)
+    .await?;
+    let [character] = characters.as_slice() else {
+        return Err(format!("expected one dedicated S14b character named {name}").into());
+    };
+    Ok((account, character.as_slice().try_into()?))
+}
+
 async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
     const PENDING: Option<i16> = Some(1);
-    // These Platform-created accounts are explicitly allowed by the node's
-    // Premium fixture. Their distinct build profiles make swapped applicants observable.
-    let leader = character_prep::dedicated_named_character(
-        scope,
-        "NODE_BOOT_C11_KNIGHT_ACCOUNT",
-        Some("Wheel Knight"),
-    )
-    .await?;
-    let member = character_prep::dedicated_named_character(
-        scope,
-        "NODE_BOOT_F5_C17A_ACCOUNT",
-        Some("Haste Caster"),
-    )
-    .await?;
-    let leader = leader.clients(scope);
-    let member = member.clients(scope);
-    let accounts = [leader.accounts[0].clone(), member.accounts[0].clone()];
-    let characters = [leader.characters[0], member.characters[0]];
+    // Distinct builds make swapped applicants observable.
+    let (leader_account, leader_character) =
+        dedicated_character(scope, "NODE_BOOT_S14B_LEADER_ACCOUNT", "Wheel Knight").await?;
+    let (member_account, member_character) =
+        dedicated_character(scope, "NODE_BOOT_S14B_MEMBER_ACCOUNT", "Haste Caster").await?;
+    let accounts = [leader_account, member_account];
+    let characters = [leader_character, member_character];
     let clients = &SeamClients {
         accounts: &accounts,
         characters: &characters,
         ..*scope
     };
     for (index, tag, profile, level, vocation) in [
-        (0, 0xe0, "c11-knight", 625, "knight"),
-        (1, 0xe1, "f5-c17a", 20, "sorcerer"),
+        (0, 0xe0, "s14b-knight", 625, "knight"),
+        (1, 0xe1, "s14b-sorcerer", 20, "sorcerer"),
     ] {
         let mut wire = connect_character(clients, tag, index).await?;
         let session = uuid_text(wire.join_snapshot().game_session_id.as_bytes());
@@ -443,13 +487,13 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
             uuid_text(&characters[index]),
             accounts[index],
         ));
-        request_fixture_control(session, "--profile", profile.into()).await?;
+        request_fixture_control(session, "--profile", profile.to_owned()).await?;
         evidence(&format!(
             "FIXTURE scenario=S14b.full account={} premium=active",
             accounts[index]
         ));
         character_prep::grant_premium(&wire).await?;
-        full_e2ef7::require_current_light_premium(&mut wire).await?;
+        require_premium(&mut wire).await?;
         harness_support::asserted_logout(&mut wire, clients.url).await?;
     }
     let mut connection = sqlx::PgConnection::connect(clients.url).await?;
@@ -482,10 +526,10 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
             member_profile.vocation,
         ),
     )?;
-    let mut lead = Client::new(connect_character_recording(clients, 0xe2, 0, true).await?);
-    let mut member = Client::new(connect_character_recording(clients, 0xe3, 1, true).await?);
-    full_e2ef7::require_current_light_premium(&mut lead.wire).await?;
-    full_e2ef7::require_current_light_premium(&mut member.wire).await?;
+    let mut lead = Client::new(connect_character_recording(clients, 0xe2, 0).await?);
+    let mut member = Client::new(connect_character_recording(clients, 0xe3, 1).await?);
+    require_premium(&mut lead.wire).await?;
+    require_premium(&mut member.wire).await?;
     let baseline = [
         inventory_tree(&mut connection, leader_id).await?,
         inventory_tree(&mut connection, &clients.characters[1]).await?,
@@ -554,8 +598,8 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
     // must survive the member's new session. Browse issues that session's handle.
     logout(&mut member, clients.url, "request-member-logout").await?;
     let requested = member;
-    let mut member = Client::new(connect_character_recording(clients, 0xe4, 1, true).await?);
-    full_e2ef7::require_current_light_premium(&mut member.wire).await?;
+    let mut member = Client::new(connect_character_recording(clients, 0xe4, 1).await?);
+    require_premium(&mut member.wire).await?;
     let stored = inventory_tree(&mut connection, &clients.characters[1]).await?;
     expect(stored == baseline[1], "relog-inventory-tree", stored)?;
     member.set_capacity_baseline(capacities[1])?;
@@ -599,8 +643,8 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
 
     logout(&mut member, clients.url, "cancel-member-logout").await?;
     let canceled = member;
-    let mut member = Client::new(connect_character_recording(clients, 0xe5, 1, true).await?);
-    full_e2ef7::require_current_light_premium(&mut member.wire).await?;
+    let mut member = Client::new(connect_character_recording(clients, 0xe5, 1).await?);
+    require_premium(&mut member.wire).await?;
     let stored = inventory_tree(&mut connection, &clients.characters[1]).await?;
     expect(stored == baseline[1], "relog-inventory-tree", stored)?;
     member.set_capacity_baseline(capacities[1])?;
@@ -640,8 +684,8 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
 
     logout(&mut lead, clients.url, "removal-leader-logout").await?;
     let removed = lead;
-    let mut lead = Client::new(connect_character_recording(clients, 0xe6, 0, true).await?);
-    full_e2ef7::require_current_light_premium(&mut lead.wire).await?;
+    let mut lead = Client::new(connect_character_recording(clients, 0xe6, 0).await?);
+    require_premium(&mut lead.wire).await?;
     let stored = inventory_tree(&mut connection, &clients.characters[0]).await?;
     expect(stored == baseline[0], "relog-inventory-tree", stored)?;
     lead.set_capacity_baseline(capacities[0])?;

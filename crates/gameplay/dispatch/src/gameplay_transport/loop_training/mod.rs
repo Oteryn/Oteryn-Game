@@ -5,7 +5,7 @@ pub(in crate::gameplay_transport) use exercise::EXERCISE_READBACK_BARRIER;
 pub(super) mod wire;
 use super::capabilities::OfferedCapability;
 use super::connection::{AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority, UseCommand};
-use super::{AdmissionRetryBudget, ComposedFreshAdmission, item_view::ItemKey};
+use super::{ComposedFreshAdmission, item_view::ItemKey};
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::exercise_training::ExerciseDummyKey;
 use crate::durability::fresh_admission::FreshAdmissionStore;
@@ -20,12 +20,6 @@ use oteryn_protocol_oteryn::loop_training::{
 use std::{collections::HashMap, sync::Arc};
 use tokio::sync::Mutex;
 
-#[cfg(test)]
-tokio::task_local! {
-    pub(in crate::gameplay_transport) static TRAINING_RELEASE_FENCE_BARRIER:
-        Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
-}
-
 pub(in crate::gameplay_transport) struct TrainingRuntime {
     pub config: Option<Arc<TrainingRates>>,
     sessions: Mutex<HashMap<GameSessionId, Session>>,
@@ -33,6 +27,7 @@ pub(in crate::gameplay_transport) struct TrainingRuntime {
 #[derive(Default)]
 struct Session {
     selected: Option<(CurrentCharacterItemFence, usize)>,
+    exercise_start: Arc<Mutex<()>>,
     exercise: Option<exercise::Run>,
     ready_at_us: u64,
     last_weapon: Option<crate::durability::exercise_training::TrainingWeapon>,
@@ -259,18 +254,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if selected.is_some_and(|(bound, _)| bound != item) {
             return None;
         }
-        #[cfg(test)]
-        if let Ok(barrier) = TRAINING_RELEASE_FENCE_BARRIER.try_with(Arc::clone) {
-            barrier.0.notify_one();
-            barrier.1.notified().await;
-        }
-        // These reads prepare the release but write nothing. A busy holder
-        // can recover within the command budget without repeating any save.
-        let fence = AdmissionRetryBudget::for_command(self.root)
-            .retry_durability("offline_training", || self.training_fence_durable(item))
-            .await
-            .ok()
-            .flatten()?;
+        let fence = self.training_fence(item).await?;
         let selected = selected.map(|(_, skill)| skill);
         let house = if let Some(actor) = admitted.runtime_actor {
             let runtime = self.runtime.lock().await;
@@ -350,10 +334,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return None;
         };
-        if bundle_digest != at.map.overlay.base().digest() || reset_epoch != self.reset_epoch {
+        let map = super::world_map::MapViewSource {
+            overlay: &at.map.overlay,
+            facts: &at.map.facts,
+            content_generation: at.content_generation,
+            reset_epoch: self.reset_epoch,
+        };
+        let super::world_map::MapHandleTarget::Base { pos, ordinal, .. } =
+            super::world_map::resolve_map_handle(&map, key).ok()?
+        else {
             return None;
-        }
-        let (pos, ordinal) = crate::map::view::placement_of(placement_key)?;
+        };
         let player = crate::map::overlay::TilePos {
             x: u16::try_from(at.at.x).ok()?,
             y: u16::try_from(at.at.y).ok()?,

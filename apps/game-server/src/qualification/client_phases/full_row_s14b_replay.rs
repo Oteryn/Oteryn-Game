@@ -38,8 +38,14 @@ impl Client {
     }
 
     pub(super) fn set_capacity_baseline(&mut self, (total, carried): (u64, u64)) -> TestResult {
-        let committed = InventoryCapacity::from_carried(total, carried)
-            .ok_or("S14b fixture capacity exceeds the wire unit")?;
+        let committed = InventoryCapacity {
+            capacity: u32::try_from(total)?,
+            free: u32::try_from(
+                total
+                    .checked_sub(carried)
+                    .ok_or("S14b fixture exceeds capacity")?,
+            )?,
+        };
         self.capacity = Some(CapacityAssertions::new(
             self.wire.selected_capabilities(),
             committed,
@@ -147,17 +153,7 @@ impl Client {
         command_type: u32,
         payload: Vec<u8>,
     ) -> TestResult<ServerMechanicResponse> {
-        let reply = self
-            .wire
-            .session_mut()
-            .gated_command(capability, command_type, &payload)
-            .await?;
-        if reply.status != super::CommandStatus::Accepted {
-            super::evidence(&format!(
-                "S14b_REFUSAL command_type={command_type} reply={reply:?}"
-            ));
-        }
-        Ok(reply)
+        record(&mut self.wire, capability, command_type, &payload).await
     }
 
     pub(super) fn write_capture(
@@ -189,6 +185,29 @@ impl Client {
         )?;
         Ok(binding)
     }
+}
+
+pub(super) async fn record(
+    wire: &mut DevClientSession,
+    capability: u32,
+    command_type: u32,
+    payload: &[u8],
+) -> TestResult<ServerMechanicResponse> {
+    let reply = wire
+        .session_mut()
+        .gated_command(capability, command_type, payload)
+        .await?;
+    if reply.status != super::CommandStatus::Accepted {
+        super::evidence(&format!(
+            "S14b_REFUSAL session={:?} command_type={command_type} command_id={} server_sequence={} status={:?} payload={:?}",
+            wire.join_snapshot().game_session_id,
+            reply.command_id,
+            reply.server_sequence,
+            reply.status,
+            reply.payload,
+        ));
+    }
+    Ok(reply)
 }
 
 #[derive(Clone, Copy)]

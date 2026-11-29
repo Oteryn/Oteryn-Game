@@ -6,6 +6,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> bool {
+        self.load_wheel_gift_for_transport(actor, session, None)
+            .await
+    }
+
+    pub(super) async fn load_wheel_gift_for_transport(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        generation: Option<u64>,
+    ) -> bool {
         {
             let runtime = self.runtime.lock().await;
             let states = self.states.spell_states.lock().await;
@@ -19,6 +29,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Ok(Some(fence)) = self.current_quest_fence(session).await else {
             return false;
         };
+        if generation.is_some_and(|generation| generation != fence.connection_generation.get()) {
+            return false;
+        }
         let Ok(remaining) = self
             .root
             .read_character_wheel_gift(self.character, fence.character_id)
@@ -28,6 +41,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
+        if generation.is_some_and(|generation| {
+            !states.current_cooldown_transport(actor, session, generation)
+        }) {
+            return false;
+        }
         let Some(state) = states.get_mut(&runtime, actor, session) else {
             return false;
         };
@@ -88,22 +106,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }) else {
             return false;
         };
-        use crate::gameplay_transport::logout::LogoutFenceWait;
-        let mut wait = LogoutFenceWait::for_save("wheel_gift_save");
         for attempt in 0..RECONCILE_ATTEMPTS {
             if attempt > 0 {
-                LogoutFenceWait::sleep_save_backoff(&mut wait).await;
+                tokio::time::sleep(RECONCILE_BACKOFF).await;
             }
-            let save = self.root.save_character_wheel_gift(
-                self.character,
-                self.holder,
-                fence.item_fence(),
-                occurrence,
-                remaining,
-            );
-            match LogoutFenceWait::attempt(&mut wait, save).await {
+            match self
+                .root
+                .save_character_wheel_gift(
+                    self.character,
+                    self.holder,
+                    fence.item_fence(),
+                    occurrence,
+                    remaining,
+                )
+                .await
+            {
                 Ok(()) => {
-                    LogoutFenceWait::save_recovered(wait);
                     let runtime = self.runtime.lock().await;
                     if let Some(state) = self
                         .states
@@ -116,15 +134,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     return true;
                 }
-                Err(Error::AuthorityRejected) => {
-                    LogoutFenceWait::save_recovered(wait);
-                    return true;
-                }
+                Err(Error::AuthorityRejected) => return true,
                 Err(Error::Unavailable(_)) => {}
                 Err(_) => return false,
             }
         }
-        LogoutFenceWait::save_exhausted(wait);
         false
     }
 

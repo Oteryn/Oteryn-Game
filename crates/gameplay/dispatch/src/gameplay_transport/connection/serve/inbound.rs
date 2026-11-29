@@ -79,10 +79,7 @@ where
             .await
             {
                 Ok(Some(())) => Ok(None),
-                Ok(None) => Err(command::disconnected(
-                    "inbound.receive_inner.server_messages_drain",
-                    "none",
-                )),
+                Ok(None) => Err(ServeEnd::Disconnected),
                 Err(_) => Err(ServeEnd::ControlLost("server_message_timeout")),
             };
         }
@@ -144,40 +141,32 @@ where
             }
             match decode_wire_envelope(&frame)
                 .and_then(|envelope| envelope.liveness_ack(session.generation))
-                .and_then(|ack| session.liveness.ack(ack.probe_id))
-            {
+                .and_then(|ack| {
+                    session
+                        .liveness
+                        .ack_applied(authority, &session.admitted, ack)
+                }) {
                 Ok(()) => return Ok(None),
                 Err(error) => return Err(close(stream, session.admitted, error).await),
             }
         }
         Next::Frame(Ok(frame)) => (frame, false, tokio::time::Instant::now()),
-        Next::Frame(Err(error)) => {
-            return Err(command::disconnected(
-                "inbound.receive_inner.read_frame",
-                format_args!("{:?}", error.kind()),
-            ));
+        Next::Frame(Err(_)) => {
+            return Err(ServeEnd::Disconnected);
         }
         Next::Probe => {
             // Idle work (including the durable logout) stays within the existing database
             // pass deadline. Timeout follows ordinary control-loss reconciliation.
             match tokio::time::timeout(crate::durability::DB_PASS_DEADLINE, async {
                 if authority.account_closure_check(session.admitted).await {
-                    return Err(command::disconnected(
-                        "inbound.receive_inner.account_closed",
-                        "closed",
-                    ));
+                    return Err(ServeEnd::Disconnected);
                 }
                 idle::tick(stream, authority, session).await
             })
             .await
             {
                 Ok(result) => result?,
-                Err(_) => {
-                    return Err(command::disconnected(
-                        "inbound.receive_inner.idle_checks_timeout",
-                        "elapsed",
-                    ));
-                }
+                Err(_) => return Err(ServeEnd::Disconnected),
             }
             let probe = match session.liveness.tick() {
                 Ok(probe_id) => encode_liveness_probe(session.generation, probe_id),
@@ -185,27 +174,18 @@ where
                     return Err(ServeEnd::ControlLost("liveness_missed"));
                 }
                 Err(LivenessEnd::ProbesExhausted) => {
-                    return Err(command::disconnected(
-                        "inbound.receive_inner.probe_ids",
-                        "exhausted",
-                    ));
+                    return Err(ServeEnd::Disconnected);
                 }
             };
-            let probe = probe.map_err(|error| {
-                command::disconnected(
-                    "inbound.receive_inner.encode_probe",
-                    format_args!("{error:?}"),
-                )
-            })?;
+            let Ok(probe) = probe else {
+                return Err(ServeEnd::Disconnected);
+            };
             // A peer that does not consume even one small probe within a cadence is not
             // in control; an unbounded write would also stall the cadence itself.
             match tokio::time::timeout(session.policy.interval, write_frame(stream, &probe)).await {
                 Ok(Ok(())) => {}
-                Ok(Err(error)) => {
-                    return Err(command::disconnected(
-                        "inbound.receive_inner.write_probe",
-                        format_args!("{:?}", error.kind()),
-                    ));
+                Ok(Err(_)) => {
+                    return Err(ServeEnd::Disconnected);
                 }
                 Err(_) => return Err(ServeEnd::ControlLost("probe_write_timeout")),
             }
@@ -220,14 +200,10 @@ where
                     &mut session.sequence,
                 )
                 .await
-                .ok_or_else(|| {
-                    command::disconnected("inbound.receive_inner.server_save_countdown", "none")
-                })?;
+                .ok_or(ServeEnd::Disconnected)?;
                 super::party_membership::refresh(stream, authority, session)
                     .await
-                    .ok_or_else(|| {
-                        command::disconnected("inbound.receive_inner.party_membership", "none")
-                    })?;
+                    .ok_or(ServeEnd::Disconnected)?;
                 super::native_cues::refresh(stream, authority, session).await?;
                 achievement_notices::refresh(stream, authority, session).await
             };

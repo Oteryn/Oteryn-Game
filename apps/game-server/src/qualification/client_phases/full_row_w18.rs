@@ -25,6 +25,7 @@
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::house as house_wire;
+use sqlx::Connection;
 
 const TOWN_KEY: &str = "oteryn:content.area.city.thais";
 
@@ -171,53 +172,62 @@ fn auction_is_open(ends_ms: Option<u64>, now_ms: u64) -> bool {
     ends_ms.is_some_and(|deadline| deadline > now_ms)
 }
 
-async fn transfer_into_house(
-    client: &mut DevClientSession,
-    clients: &SeamClients<'_>,
-    house: &str,
-) -> TestResult {
-    use oteryn_protocol_oteryn::house_transfer as wire;
-    let source = client.join_snapshot().game_session_id;
-    let mut transfer = vec![8, 1];
-    push_bytes(&mut transfer, 2, house.as_bytes());
-    wire::decode_house_transfer_intent(&transfer)
-        .map_err(|error| format!("step-2 transfer encoding: {error:?}"))?;
-    let response = client.session_mut().gated_command(
-        wire::CAPABILITY_HOUSE_TRANSFER_V1, wire::COMMAND_TYPE_HOUSE_TRANSFER, &transfer,
-    ).await?;
-    if response.status != CommandStatus::Accepted || response.payload.is_empty() {
-        return Err(format!("step-2 HOUSE TRANSFER house={house} refused: {:?}", response.status).into());
-    }
+/// Populate the disposable World through the control database, as G01 does for
+/// settled ownership. An authored House is only metadata until a property exists.
+async fn prepare_open_auctions(clients: &SeamClients<'_>) -> TestResult<Vec<String>> {
+    let catalogue: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../content/houses/houses-00000-00499.json"
+    ))?;
+    let mut houses: Vec<_> = catalogue["houses"].as_array()
+        .ok_or("W18 authored House catalogue")?
+        .iter()
+        .filter(|house| house["town"]["key"] == TOWN_KEY && house["kind"] == "private_house")
+        .filter_map(|house| Some((
+            house["identity"]["key"].as_str()?,
+            house["rent_gold"].as_i64().filter(|rent| *rent > 0)?,
+        )))
+        .collect();
+    houses.sort_unstable_by_key(|(key, _)| *key);
+    let [(first, first_rent), (second, second_rent), ..] = houses.as_slice() else {
+        return Err("W18 needs two authored Thais houses with rent".into());
+    };
+    let keys = vec![(*first).to_owned(), (*second).to_owned()];
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
-    let committed: bool = sqlx::query_scalar(
-        "SELECT EXISTS (
-            SELECT 1 FROM game_house_transfer_receipts r
-            JOIN game_durability_reconnect_sessions d ON d.game_session_id=r.destination_game_session_id
-            WHERE r.source_game_session_id=$1::uuid AND r.direction=1 AND r.state=2
-              AND r.house_key=$2 AND r.acknowledgement=$3
-              AND r.character_id=$4::uuid AND r.world_id=$5::uuid AND r.origin_channel_id=$6::uuid
-              AND d.character_id=r.character_id AND d.account_id=r.account_id
-              AND d.runtime_scope_house_key=r.house_key
-              AND d.runtime_scope_world_id=r.world_id
-              AND d.scope_ownership_generation=r.destination_scope_generation
-              AND d.session_state=2
-        )",
+    let mut tx = database.begin().await?;
+    // One hour is the existing PG fixture's observation window. The fixture is
+    // initialized after activation so the query sees the exact live digest.
+    sqlx::query(
+        "WITH activation AS (
+             SELECT world_id,server_artifact_digest FROM game_content_activations
+              WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid
+              ORDER BY activation_sequence DESC LIMIT 1
+         ), properties AS (
+             INSERT INTO game_house_properties(world_id,house_key,kind,state,rent_gold,content_digest)
+             SELECT a.world_id,h.key,'private_house',2,h.rent,a.server_artifact_digest
+             FROM activation a CROSS JOIN unnest($3::text[],$4::bigint[]) AS h(key,rent)
+             ON CONFLICT(world_id,house_key) DO NOTHING
+             RETURNING world_id,house_key,rent_gold,ownership_generation
+         ), anchors AS (
+             INSERT INTO game_house_ownership(world_id,house_key,ownership_revision,acquisition_receipt_ref)
+             SELECT world_id,house_key,ownership_generation,game_character_uuid_v7() FROM properties
+         )
+         INSERT INTO game_house_auctions(auction_id,world_id,house_key,first_rent,ends_at)
+         SELECT game_character_uuid_v7(),world_id,house_key,rent_gold,statement_timestamp()+interval '1 hour'
+           FROM properties",
     )
-    .bind(uuid_text(source.as_bytes())).bind(house).bind(&response.payload)
-    .bind(uuid_text(&clients.characters[0])).bind(uuid_text(&clients.world))
-    .bind(uuid_text(&clients.channel)).fetch_one(&mut database).await?;
-    database.close().await?;
-    if !committed {
-        return Err(format!("step-2 HOUSE TRANSFER house={house} lacks a matching committed receipt and live destination scope").into());
-    }
-    evidence(&format!("W18_CHECK step=2 command=HOUSE_TRANSFER house={house} status=PASS scope=committed"));
-    Ok(())
+    .bind(clients.world.as_slice())
+    .bind(clients.channel.as_slice())
+    .bind(&keys)
+    .bind([*first_rent, *second_rent].as_slice())
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(keys)
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
-    let identity = character_prep::dedicated_character(clients, "NODE_BOOT_W18_ACCOUNT").await?;
-    let clients = &identity.clients(clients);
-    let mut client = connect_character(clients, 0xc8, 0).await?;
+    let auction_keys = prepare_open_auctions(clients).await?;
+    let mut client = connect_character(clients, 0xc8, 1).await?;
     if !client
         .selected_capabilities()
         .contains(&house_wire::CAPABILITY_HOUSE_V1)
@@ -264,13 +274,48 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         page.rows.len(),
         page.rows.iter().filter(|row| row.owned).count()
     ));
-    if let Some(owned) = page.rows.iter().find(|row| row.owned) {
-        transfer_into_house(&mut client, clients, &owned.key).await?;
-        return Err("step-3 missing player furnishing route with a server-issued podium item UUID".into());
-    }
     let now_ms = u64::try_from(
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis(),
     )?;
+    for key in &auction_keys {
+        if !page.rows.iter().any(|row| {
+            &row.key == key && row.state == 2 && auction_is_open(row.auction_ends_ms, now_ms)
+        }) {
+            return Err(format!("step-1 HOUSE QUERY omitted the open Thais auction {key}").into());
+        }
+    }
+    evidence(&format!("W18_CHECK step=1 open_catalogue_auctions={}", auction_keys.len()));
+    if let Some(owned) = page.rows.iter().find(|row| row.owned) {
+        let mut transfer = vec![8, 1];
+        push_bytes(&mut transfer, 2, owned.key.as_bytes());
+        oteryn_protocol_oteryn::house_transfer::decode_house_transfer_intent(&transfer)
+            .map_err(|error| format!("step-2 transfer encoding: {error:?}"))?;
+        let response = client
+            .session_mut()
+            .gated_command(
+                oteryn_protocol_oteryn::house_transfer::CAPABILITY_HOUSE_TRANSFER_V1,
+                oteryn_protocol_oteryn::house_transfer::COMMAND_TYPE_HOUSE_TRANSFER,
+                &transfer,
+            )
+            .await?;
+        if response.status != CommandStatus::Accepted || response.payload.is_empty() {
+            return Err(format!(
+                "step-2 HOUSE TRANSFER house={} observed status={:?} payload={:?}; server needs an accepted house-scope acknowledgement",
+                owned.key, response.status, response.payload
+            )
+            .into());
+        }
+        evidence(&format!(
+            "W18_CHECK step=2 command=HOUSE_TRANSFER house={} status=Accepted ack_bytes={}",
+            owned.key,
+            response.payload.len()
+        ));
+        return Err(format!(
+            "step-3 entered owned house={} but no ordinary acquisition/placement reply exposes a podium item UUID; server needs a player furnishing route with durable item identity",
+            owned.key
+        )
+        .into());
+    }
     let Some(auction) = page.rows.iter().find(|row| auction_is_open(row.auction_ends_ms, now_ms)) else {
         return Err(format!(
             "step-1 HOUSE QUERY observed Accepted/Ok with {} rows and 0 owned/open-auction houses; server needs an open auction or a house already won by the player",
@@ -295,45 +340,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             auction.key, response.payload
         )
     })?;
-    if disposition != house_wire::HouseDisposition::Ok as u64 || revision != 0 {
-        return Err(format!("step-1 unexpected HOUSE BID result: disposition={disposition} revision={revision}").into());
-    }
-    let mut database = sqlx::PgConnection::connect(clients.url).await?;
-    let committed: bool = sqlx::query_scalar(
-        "SELECT EXISTS (
-            SELECT 1 FROM game_house_operations o
-            JOIN game_house_bids b USING (auction_id, account_id, world_id, character_id)
-            WHERE o.kind=1 AND o.game_session_id=$1::uuid AND o.command_id=$2::text::numeric
-              AND o.world_id=$3::uuid AND o.house_key=$4 AND o.character_id=$5::uuid
-              AND b.maximum=1 AND o.escrow_after=1+o.first_rent
-        )",
-    )
-    .bind(uuid_text(client.join_snapshot().game_session_id.as_bytes()))
-    .bind(response.command_id.to_string())
-    .bind(uuid_text(&clients.world))
-    .bind(&auction.key)
-    .bind(uuid_text(&clients.characters[0]))
-    .fetch_one(&mut database).await?;
-    database.close().await?;
-    if !committed {
-        return Err("step-1 accepted HOUSE BID lacks the matching durable escrow receipt".into());
-    }
     evidence(&format!(
-        "W18_CHECK step=1 command=HOUSE_BID house={} maximum=1 status=PASS escrow=committed",
-        auction.key,
+        "W18_CHECK step=1 command=HOUSE_BID house={} maximum=1 status=Accepted disposition={} revision={revision}",
+        auction.key, disposition
     ));
-    let readback = exchange(&mut client, house_wire::COMMAND_TYPE_HOUSE_QUERY, &payload).await?;
-    if readback.status != CommandStatus::Accepted {
-        return Err("step-1 post-bid HOUSE QUERY refused".into());
-    }
-    let page = decode_page(&readback.payload)?;
-    if page.disposition != house_wire::HouseDisposition::Ok as u64
-        || !page.rows.iter().any(|row| row.key == auction.key && row.owned)
-    {
-        return Err(format!("step-1 committed bid for {} has no settled ownership yet", auction.key).into());
-    }
-    transfer_into_house(&mut client, clients, &auction.key).await?;
-    Err("step-3 missing player furnishing route with a server-issued podium item UUID".into())
+    Err(format!(
+        "step-1 HOUSE BID house={} maximum=1 observed status=Accepted disposition={} revision={revision}; character still has no owned house/podium, server needs sufficient legitimately earned funds and a settled auction",
+        auction.key, disposition
+    )
+    .into())
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
