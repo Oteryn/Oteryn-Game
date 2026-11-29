@@ -284,6 +284,8 @@ include!("full_row_g30_mount.rs");
 include!("full_row_g31_mount.rs");
 include!("full_row_g32_mount.rs");
 include!("full_row_g33_mount.rs");
+#[path = "harness_support.rs"]
+mod harness_support;
 include!("full_row_g34_mount.rs");
 include!("full_row_g35_mount.rs");
 include!("full_row_g36_mount.rs");
@@ -3501,6 +3503,15 @@ pub(super) async fn connect_character(
     tag: u8,
     index: usize,
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
+    connect_character_captured(clients, tag, index, None).await
+}
+
+async fn connect_character_captured(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    index: usize,
+    capture: Option<&oteryn_dev_client::WireCaptureHandle>,
+) -> TestResult<oteryn_dev_client::DevClientSession> {
     wait_character_released(clients, index).await?;
     let token = if requires_platform_grant(&clients.accounts[index]) {
         platform_row_grant(clients, index).await?
@@ -3521,16 +3532,19 @@ pub(super) async fn connect_character(
         };
         sign_grant(&grant, now_seconds()?)
     };
-    let client = oteryn_dev_client::connect_session(oteryn_dev_client::JoinRequest {
-        address: clients.address,
-        server_name: "localhost",
-        root_certificate: clients.certificate,
-        schema_revision: 1,
-        character_id: crate::foundation::CharacterId::decode(&clients.characters[index])?,
-        admission_material: token.as_bytes(),
-        client_build_id: "oteryn-dev-client/world-qualification",
-        deadline: Duration::from_secs(20),
-    })
+    let client = oteryn_dev_client::connect_captured_session(
+        oteryn_dev_client::JoinRequest {
+            address: clients.address,
+            server_name: "localhost",
+            root_certificate: clients.certificate,
+            schema_revision: 1,
+            character_id: crate::foundation::CharacterId::decode(&clients.characters[index])?,
+            admission_material: token.as_bytes(),
+            client_build_id: "oteryn-dev-client/world-qualification",
+            deadline: Duration::from_secs(20),
+        },
+        capture,
+    )
     .await?;
     verdict::Harness::global().progress("admission");
     Ok(client)

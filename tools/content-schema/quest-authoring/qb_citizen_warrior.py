@@ -125,7 +125,7 @@ def append(add, storage, offers, callbacks, prefix):
     )
     callback("citizen-hat-start", "hanna", ["yes"], states, topic=1, requires_premium=False)
     callbacks[-1]["reply"] = [
-        "Bring me a legion helmet, 100 chicken feathers, and 50 honeycombs so I can make your hat."
+        "Okay, here we go, listen closely! I need a few things... a basic hat of course, maybe a legion helmet would do. Then about 100 chicken feathers... and 50 honeycombs as glue. That's it, come back to me once you gathered it!"
     ]
     callbacks[-1]["sources"].append(
         "https://tibia.fandom.com/wiki/Citizen_Outfits_Quest/Spoiler#Feather_Hat"

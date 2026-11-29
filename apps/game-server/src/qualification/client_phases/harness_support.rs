@@ -183,6 +183,45 @@ async fn retry_busy_observed(
     }
 }
 
+/// Send one planned step and check its typed result and exact destination.
+pub(super) async fn route_step(
+    client: &mut DevClientSession,
+    direction: super::StepDirection,
+    before: super::TilePos,
+    expected: super::TilePos,
+) -> TestResult<oteryn_dev_client::StepOutcome> {
+    let reply = client.step(direction).await?;
+    let actual = super::tile(client.world_spatial().actor_position)?;
+    if reply.status != CommandStatus::Accepted || reply.disposition != super::StepDisposition::Moved
+    {
+        super::evidence(&format!(
+            "ROUTE_REFUSAL direction={direction:?} from={before:?} planned={expected:?} reply={reply:?}"
+        ));
+    }
+    if reply.disposition == super::StepDisposition::Blocked {
+        let occupants = client.world_entities().into_iter().flat_map(|entities| {
+            entities.iter().filter_map(|entry| {
+                (super::tile(entry.position).ok() == Some(expected)).then_some(entry.entity)
+            })
+        });
+        let occupant = route_occupant(actual == before, occupants)?;
+        return Err(
+            format!("blocked planned step to {expected:?} by {occupant:?}: {reply:?}").into(),
+        );
+    }
+    if reply.status != CommandStatus::Accepted
+        || reply.disposition != super::StepDisposition::Moved
+        || reply.world_spatial_delta.is_none()
+        || actual != expected
+    {
+        return Err(format!(
+            "first step {direction:?} from {before:?}: {reply:?}, expected {expected:?}, got {actual:?}"
+        )
+        .into());
+    }
+    Ok(reply)
+}
+
 /// A stationary Blocked step can detour only around an identified live occupant.
 pub(super) fn route_occupant(
     stationary: bool,
@@ -259,6 +298,18 @@ impl CapacityChange {
     }
 }
 
+/// Bind admission's first capacity frame to the committed carrying capacity and weight.
+pub(super) fn capacity_baseline(
+    selected: &[u32],
+    capacity: u64,
+    carried: u64,
+    first_sequence: u64,
+) -> TestResult<CapacityAssertions> {
+    let committed = InventoryCapacity::from_carried(capacity, carried)
+        .ok_or("committed inventory capacity exceeds the wire bounds")?;
+    CapacityAssertions::new(selected, committed, carried, first_sequence)
+}
+
 /// Checks capacity sidecars in wire order from admission through logout.
 #[allow(dead_code)] // Row migrations are separate from the shared harness lane.
 pub(in crate::qualification) struct CapacityAssertions {
@@ -289,6 +340,22 @@ impl CapacityAssertions {
             carried,
             initial_sequence,
         })
+    }
+
+    pub(super) async fn verify_transcript(mut self, mut wire: &[u8]) -> TestResult {
+        while !wire.is_empty() {
+            let frame = read_frame(&mut wire).await?;
+            let envelope = decode_wire_envelope(&frame)?;
+            if envelope.message_type() == MessageType::StateDelta {
+                self.observe_delta(
+                    decode_state_delta(envelope.payload())?,
+                    envelope.server_sequence(),
+                    &mut None,
+                )?;
+            }
+        }
+        self.last.ok_or("admission capacity publication absent")?;
+        Ok(())
     }
 
     /// The row supplies the committed result of an asserted command as a
@@ -549,6 +616,20 @@ pub(in crate::qualification) type ReplaySession<'a, 'wire> =
     oteryn_dev_client::native_session::Session<
         tokio::io::Join<&'a mut &'wire [u8], &'a mut Vec<u8>>,
     >;
+
+pub(super) async fn replay_asserted_logout(
+    session: &mut ReplaySession<'_, '_>,
+    marker: (u64, u64),
+) -> TestResult {
+    use oteryn_protocol_oteryn::logout::LogoutResult;
+    session.service_through_marker(marker).await?;
+    let outcome = session.logout().await?;
+    if outcome.status != CommandStatus::Accepted || outcome.result != Some(LogoutResult::Accepted) {
+        return Err(format!("replay logout refused: {outcome:?}").into());
+    }
+    session.drain_through_logout(outcome).await?;
+    Ok(())
+}
 
 /// Admit over the captured wire bytes using the production decoder and Session. The row
 /// supplies the shipped UI driver and its rendered result. Use original capture admission

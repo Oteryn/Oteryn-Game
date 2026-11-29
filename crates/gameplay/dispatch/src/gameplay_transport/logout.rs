@@ -334,7 +334,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut attempts = 0;
         let mut settled_death = None;
         loop {
-            if !self.settle_paid_quest_callbacks(session).await {
+            if !self.reconcile_quest_callback_receipts(session).await {
                 return Ok(LogoutReply::Result(LogoutResult::Busy));
             }
             // Nothing is fenced yet when no transition id can be minted.
@@ -343,7 +343,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if attempts > 0 && budget.check_deadline().is_err() {
                     break;
                 }
-                if self.has_pending_paid_quest_callback(session) {
+                if self.has_pending_quest_callback(session) {
                     return Ok(LogoutReply::Result(LogoutResult::Busy));
                 }
                 if channel_switch

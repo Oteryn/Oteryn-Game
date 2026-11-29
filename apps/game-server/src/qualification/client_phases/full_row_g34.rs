@@ -4,8 +4,12 @@
 //! Start Hanna's citizen-hat mission through the authored prompt and confirmation.
 //! Require the NPC conversation reply, then verify each track and its bound receipt
 //! before logout and after fresh admission.
+use super::harness_support;
 use super::*;
 use oteryn_dev_client::{DevClientSession, SessionEvent};
+use oteryn_dev_client::{
+    client_runtime::npc_dialogue::send_talk as native_talk, client_ui::npc_dialogue,
+};
 use oteryn_protocol_oteryn::{CommandStatus, npc_service as wire};
 use sqlx::Connection;
 
@@ -23,8 +27,8 @@ const TRACKS: [&str; 2] = [
     "oteryn:quest-progress/quest/u7_8/citizen_outfits/mission_hat",
 ];
 const PROMPT: &str = "Pretty, isn't it? My friend Amber taught me how to make it, but I could help you with one if you like. What do you say?";
-const CONFIRMATION: &str =
-    "Bring me a legion helmet, 100 chicken feathers, and 50 honeycombs so I can make your hat.";
+// Tibia Fandom, Citizen Outfits Quest/Spoiler, Feather Hat transcript.
+const CONFIRMATION: &str = "Okay, here we go, listen closely! I need a few things... a basic hat of course, maybe a legion helmet would do. Then about 100 chicken feathers... and 50 honeycombs as glue. That's it, come back to me once you gathered it!";
 const RETURN_PROMPT: &str = "Oh, you're back already? Did you bring a legion helmet, 100 chicken feathers and 50 honeycombs?";
 const HAT_GRANT: &str = "oteryn:outfit.citizen/quest-grant/2";
 
@@ -187,6 +191,9 @@ async fn require_receipt_count(clients: &SeamClients<'_>, expected: i64) -> Test
 }
 
 fn expect_no_conversation(events: Vec<SessionEvent>) -> TestResult {
+    for event in &events {
+        check_collateral(event)?;
+    }
     if let Some(SessionEvent::NpcConversation(delta)) = events
         .into_iter()
         .find(|event| matches!(event, SessionEvent::NpcConversation(_)))
@@ -200,13 +207,9 @@ fn expect_no_conversation(events: Vec<SessionEvent>) -> TestResult {
     Ok(())
 }
 
-async fn logout(client: &mut DevClientSession) -> TestResult {
+async fn logout(client: &mut DevClientSession, url: &str) -> TestResult {
     expect_no_conversation(client.take_events())?;
-    if client.session_mut().logout_and_expect_eof().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step=logout;observed=refused".into());
-    }
+    harness_support::asserted_logout(client, url).await?;
     expect_no_conversation(client.take_events())
 }
 
@@ -226,10 +229,11 @@ fn conversation_after_result(
 ) -> TestResult<Vec<wire::NpcConversation>> {
     let mut replies = Vec::new();
     for event in events {
+        check_collateral(&event)?;
         if let SessionEvent::NpcConversation(delta) = event {
-            if delta.server_sequence <= result_sequence {
+            if result_sequence.checked_add(1) != Some(delta.server_sequence) {
                 return Err(format!(
-                    "step=reply;observed=conversation-before-result;sequence={}",
+                    "step=reply;observed=conversation-outside-command-publication;sequence={}",
                     delta.server_sequence
                 )
                 .into());
@@ -270,10 +274,12 @@ async fn send_talk(
 
 async fn talk(
     client: &mut DevClientSession,
+    inputs: &mut Vec<ReplayInput>,
     actor: oteryn_dev_client::EntityRef,
     text: &str,
     expected_line: &str,
 ) -> TestResult<u64> {
+    let marker = client.session_mut().frame_marker();
     let (command_id, result_sequence) = send_talk(client, actor, text).await?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
@@ -285,6 +291,7 @@ async fn talk(
                 )
                 .into());
             }
+            inputs.push(talk_input(marker, client, actor, text, Some(expected_line)));
             return Ok(command_id);
         }
         if tokio::time::Instant::now() >= deadline {
@@ -357,31 +364,24 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err("step=select;observed=incorrect-hanna-placement".into());
     }
+    let mut participants = clients.characters.to_vec();
+    let captures = std::path::PathBuf::from(required("E2E_ALL_CAPTURE_DIR")?).join("g34");
+    std::fs::create_dir(&captures)?;
     let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_G34_ACCOUNT").await?;
     let (accounts, characters) = dedicated.replace_slot(clients, 1)?;
+    participants.push(characters[1]);
     let clients = &SeamClients {
         accounts: &accounts,
         characters: &characters,
         ..*clients
     };
-    character_prep::declare_seeded(
-        "G34.full",
-        "legion helmet, chicken feathers, honeycombs",
-        "Quest start must leave all hand-in materials intact",
-    );
-    let mut setup = connect_world(clients, 0xe3).await?;
-    for (id, counts) in [
-        (3374, &[1][..]),
-        (5890, &[20, 19, 18, 17, 16, 10][..]),
-        (5902, &[20, 19, 11][..]),
-    ] {
-        for &count in counts {
-            character_prep::grant_item(&setup, id, count).await?;
-        }
-    }
-    logout(&mut setup).await?;
-    drop(setup);
-    let mut client = connect_world(clients, 0xe4).await?;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let tracks_before = track_snapshot(&mut database, &participants).await?;
+    let initial_capture = oteryn_dev_client::WireCaptureHandle::default();
+    let mut client = connect_character_captured(clients, 0xe4, 1, Some(&initial_capture)).await?;
+    let (initial_capacity, custody_before) =
+        committed_baseline(&mut database, &clients.characters[1], &client).await?;
+    let mut initial_inputs = Vec::new();
     let here = tile(client.world_spatial().actor_position)?;
     let path = route(world, here, |at| {
         npc.placements.iter().any(|p| {
@@ -397,7 +397,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     for track in TRACKS {
         let value = track_value(clients, track).await?;
         if value.unwrap_or(0) != 0 {
-            let _ = logout(&mut client).await;
+            let _ = logout(&mut client, clients.url).await;
             return Err(format!("step=initial;track={track};observed=already:{value:?}").into());
         }
         before.push(value);
@@ -415,30 +415,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         require_planned_position(planned_from, from)?;
         let expected = destination(world, planned_from, direction)
             .ok_or("step=walk;observed=missing-planned-landing")?;
-        let outcome = client.step(direction).await?;
-        let actual = tile(client.world_spatial().actor_position)?;
-        if outcome.status != CommandStatus::Accepted
-            || outcome.disposition != StepDisposition::Moved
-            || outcome.world_spatial_delta.as_ref().is_none_or(|delta| {
-                delta.server_sequence <= outcome.result_server_sequence
-                    || tile(delta.value.actor_position).ok() != Some(expected)
-            })
-            || actual != expected
-            || actual == from
-        {
-            let occupants: Vec<_> = client
-                .world_entities()
-                .into_iter()
-                .flat_map(|view| view.iter())
-                .filter(|entity| tile(entity.position).ok() == Some(expected))
-                .map(|entity| (entity.entity, entity.kind))
-                .collect();
-            return Err(format!(
-                "step=walk;from={from:?};direction={direction:?};expected={expected:?};actual={actual:?};disposition={:?};gate={:?};occupants={occupants:?}",
-                outcome.disposition, outcome.gate_message_id
-            )
-            .into());
-        }
+        initial_inputs.push(ReplayInput::Step {
+            marker: client.session_mut().frame_marker(),
+            direction: direction as u8,
+        });
+        let outcome = harness_support::route_step(&mut client, direction, from, expected).await?;
         planned_from = expected;
         wait_ms = outcome.step_wait_ms;
         verdict::Harness::global().progress("walk");
@@ -480,7 +461,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .cloned()
         .ok_or("missing initial inventory")?;
     let index = provisioning::item_index()?;
-    for (id, expected) in [(3374, 1), (5890, 100), (5902, 50)] {
+    for (id, expected) in [(3374, 0), (5890, 0), (5902, 0)] {
         let reference = provisioning::item_reference(&index, id)?;
         let observed: u32 = inventory_before
             .entries
@@ -497,18 +478,27 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     require_receipt_count(clients, 0).await?;
     let expected_greeting = greeting(&client)?;
-    talk(&mut client, actor, "hi", &expected_greeting).await?;
+    talk(
+        &mut client,
+        &mut initial_inputs,
+        actor,
+        "hi",
+        &expected_greeting,
+    )
+    .await?;
     require_planned_position(planned_from, tile(client.world_spatial().actor_position)?)?;
     if client.inventory() != Some(&inventory_before) {
         return Err("step=inventory;observed=changed-by-greeting".into());
     }
     // An unrecognized yes is acknowledged as speech but must have no conversation effect.
+    let marker = client.session_mut().frame_marker();
     send_talk(&mut client, actor, "yes").await?;
+    initial_inputs.push(talk_input(marker, &mut client, actor, "yes", None));
     require_planned_position(planned_from, tile(client.world_spatial().actor_position)?)?;
     expect_no_conversation(client.take_events())?;
     require_receipt_count(clients, 0).await?;
     require_hat_ungranted(clients).await?;
-    let prompt_command = talk(&mut client, actor, "addon", PROMPT).await?;
+    let prompt_command = talk(&mut client, &mut initial_inputs, actor, "addon", PROMPT).await?;
     require_planned_position(planned_from, tile(client.world_spatial().actor_position)?)?;
     for (track, prior) in TRACKS.into_iter().zip(&before) {
         if track_value(clients, track).await? != *prior {
@@ -521,7 +511,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err("step=inventory;observed=changed-before-confirmation".into());
     }
     require_receipt_count(clients, 0).await?;
-    let confirmation = talk(&mut client, actor, "yes", CONFIRMATION).await?;
+    require_tracks(&mut database, &participants, &tracks_before).await?;
+    let confirmation = talk(&mut client, &mut initial_inputs, actor, "yes", CONFIRMATION).await?;
     require_planned_position(planned_from, tile(client.world_spatial().actor_position)?)?;
     require_hat_ungranted(clients).await?;
     if client.inventory() != Some(&inventory_before) {
@@ -561,10 +552,36 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if wrong_command.is_some() {
         return Err("step=receipt;prompt-committed-receipt".into());
     }
+    let tracks_after = track_snapshot(&mut database, &participants).await?;
+    require_start_tracks(&tracks_before, &tracks_after, &clients.characters[1])?;
+    // Probe the active conversation before logout can reset a stale topic.
+    talk(
+        &mut client,
+        &mut initial_inputs,
+        actor,
+        "hat",
+        RETURN_PROMPT,
+    )
+    .await?;
     require_planned_position(planned_from, tile(client.world_spatial().actor_position)?)?;
-    logout(&mut client).await?;
+    require_tracks(&mut database, &participants, &tracks_after).await?;
+    let initial_logout = client.session_mut().frame_marker();
+    logout(&mut client, clients.url).await?;
     drop(client);
-    let mut fresh = connect_world(clients, 0xe5).await?;
+    let initial_wire = initial_capture.finish()?;
+    require_tracks(&mut database, &participants, &tracks_after).await?;
+    if committed_custody(&mut database, &clients.characters[1]).await? != custody_before {
+        return Err("G34 committed custody changed before relog".into());
+    }
+
+    let fresh_capture = oteryn_dev_client::WireCaptureHandle::default();
+    let mut fresh = connect_character_captured(clients, 0xe5, 1, Some(&fresh_capture)).await?;
+    let (fresh_capacity, fresh_custody) =
+        committed_baseline(&mut database, &clients.characters[1], &fresh).await?;
+    if fresh_custody != custody_before {
+        return Err("G34 committed custody changed on relog".into());
+    }
+    let mut fresh_inputs = Vec::new();
     if fresh.join_snapshot().game_session_id.as_bytes() == &initial_session
         || tile(fresh.world_spatial().actor_position)? != planned_from
     {
@@ -583,11 +600,20 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err("step=receipt;wrong-session-negative-check-failed".into());
     }
     require_hat_ungranted(clients).await?;
-    let actor = hanna(&fresh)?;
+    if hanna(&fresh)? != actor {
+        return Err("G34 Hanna incarnation changed on relog".into());
+    }
     let expected_greeting = greeting(&fresh)?;
-    talk(&mut fresh, actor, "hi", &expected_greeting).await?;
+    talk(
+        &mut fresh,
+        &mut fresh_inputs,
+        actor,
+        "hi",
+        &expected_greeting,
+    )
+    .await?;
     require_planned_position(planned_from, tile(fresh.world_spatial().actor_position)?)?;
-    talk(&mut fresh, actor, "hat", RETURN_PROMPT).await?;
+    talk(&mut fresh, &mut fresh_inputs, actor, "hat", RETURN_PROMPT).await?;
     require_planned_position(planned_from, tile(fresh.world_spatial().actor_position)?)?;
     require_hat_ungranted(clients).await?;
     for ((track, prior), committed) in TRACKS.into_iter().zip(before).zip(committed_receipts) {
@@ -615,12 +641,487 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err("step=inventory;observed=changed-after-relog".into());
     }
     require_receipt_count(clients, 1).await?;
-    logout(&mut fresh).await?;
+    let fresh_logout = fresh.session_mut().frame_marker();
+    logout(&mut fresh, clients.url).await?;
+    drop(fresh);
+    let fresh_wire = fresh_capture.finish()?;
     require_receipt_count(clients, 1).await?;
+    require_hat_ungranted(clients).await?;
+    require_tracks(&mut database, &participants, &tracks_after).await?;
+    if committed_custody(&mut database, &clients.characters[1]).await? != custody_before {
+        return Err("G34 committed custody changed through fresh logout".into());
+    }
+    initial_capacity
+        .verify_transcript(&initial_wire.server)
+        .await?;
+    fresh_capacity.verify_transcript(&fresh_wire.server).await?;
+    let record = ReplayRecord {
+        character: clients.characters[1],
+        sessions: [
+            ReplaySession::from_wire(initial_wire, initial_inputs, initial_logout),
+            ReplaySession::from_wire(fresh_wire, fresh_inputs, fresh_logout),
+        ],
+    };
+    tokio::task::spawn_blocking(move || {
+        run_named_replay(&captures, record).map_err(|e| e.to_string())
+    })
+    .await??;
     Ok(format!(
         "npc={NPC};transition={TRANSITION};durable-tracks={}",
         TRACKS.len()
     ))
+}
+
+type Custody = Vec<(String, String, i64, String, String, bool)>;
+
+async fn committed_custody(
+    db: &mut sqlx::PgConnection,
+    character: &[u8; 16],
+) -> TestResult<Custody> {
+    const MAX_CUSTODY: usize = 64;
+    let custody: Custody = sqlx::query_as(
+        "WITH RECURSIVE locations(id, path, carried, starter_pouch) AS (
+           SELECT item_instance_id, 'backpack'::text, true, false
+             FROM game_item_container_slots WHERE character_id=encode($1,'hex')::uuid
+           UNION ALL
+           SELECT item_instance_id, 'equipment/' || slot, true, false
+             FROM game_character_equipment_slots WHERE character_id=encode($1,'hex')::uuid
+           UNION ALL
+           SELECT p.item_instance_id, 'inbox/' || p.ordinal, false,
+                  i.definition_production_key='oteryn:item.tibia.i23721'
+             FROM game_item_character_inbox_locations p JOIN game_item_instances i USING (item_instance_id)
+             WHERE p.character_id=encode($1,'hex')::uuid
+           UNION ALL
+           SELECT e.item_instance_id, l.path || '/' || e.placement_ordinal,
+                  l.carried OR l.starter_pouch, false
+             FROM locations l
+             JOIN (SELECT item_instance_id, parent_item_instance_id, placement_ordinal
+                     FROM game_item_container_entries
+                   UNION ALL
+                   SELECT item_instance_id, parent_item_instance_id, placement_ordinal
+                     FROM game_item_nested_entries) e
+               ON e.parent_item_instance_id=l.id
+         )
+         SELECT i.item_instance_id::text, i.definition_production_key, i.quantity,
+                l.path, i.state_revision::text, l.carried
+         FROM locations l JOIN game_item_instances i ON i.item_instance_id=l.id
+         WHERE i.lifecycle=1 ORDER BY i.item_instance_id LIMIT $2",
+    )
+    .bind(character.as_slice())
+    .bind(i64::try_from(MAX_CUSTODY + 1)?)
+    .fetch_all(db)
+    .await?;
+    if custody.len() > MAX_CUSTODY {
+        return Err("G34 custody exceeded the complete snapshot bound".into());
+    }
+    Ok(custody)
+}
+
+async fn committed_baseline(
+    db: &mut sqlx::PgConnection,
+    character: &[u8; 16],
+    client: &oteryn_dev_client::DevClientSession,
+) -> TestResult<(harness_support::CapacityAssertions, Custody)> {
+    let (vocation, level): (String, i64) = sqlx::query_as(
+        "SELECT b.vocation, p.level FROM game_character_build_state b
+         JOIN game_character_progression_state p USING (character_id)
+         WHERE b.character_id=encode($1,'hex')::uuid",
+    )
+    .bind(character.as_slice())
+    .fetch_one(&mut *db)
+    .await?;
+    if vocation != "sorcerer" || level != 1 {
+        return Err(format!(
+            "G34 committed admission build {vocation} level={level}, expected level-one sorcerer"
+        )
+        .into());
+    }
+    let custody = committed_custody(db, character).await?;
+    // Newhaven sorcerer kit: Crystal 201189f8 data-global/lib/others/newhaven.lua,
+    // plus the starter backpack, rope and shovel. Weights in centi-oz from the
+    // Tibia Fandom item infoboxes, including Gold_Coin (15.12, 0.01 oz).
+    const KIT: [(u32, i64, u64); 15] = [
+        (266, 2, 270),
+        (268, 10, 270),
+        (2854, 1, 1800),
+        (3003, 1, 1800),
+        (3031, 50, 1),
+        (3355, 1, 2200),
+        (3457, 1, 3500),
+        (3552, 1, 900),
+        (3559, 1, 1800),
+        (3561, 1, 2400),
+        (3578, 1, 520),
+        (21348, 1, 1500),
+        (21351, 1, 210),
+        (21400, 1, 1400),
+        (34017, 1, 500),
+    ];
+    let mut actual = custody
+        .iter()
+        .filter(|(_, _, _, _, _, carried)| *carried)
+        .map(|(_, key, count, _, _, _)| (key.clone(), *count))
+        .collect::<Vec<_>>();
+    let mut expected = KIT
+        .iter()
+        .map(|(id, count, _)| (format!("oteryn:item.tibia.i{id}"), *count))
+        .collect::<Vec<_>>();
+    actual.sort_unstable();
+    expected.sort_unstable();
+    if actual != expected {
+        return Err(format!("G34 unexpected committed admission kit: {actual:?}").into());
+    }
+    let carried = KIT
+        .iter()
+        .map(|(_, count, unit)| count.unsigned_abs() * unit)
+        .sum();
+    // Global Newhaven baseline as recorded in ITEM-LOOP-1 (D1199), and
+    // https://tibia.fandom.com/wiki/Formulae (10 oz for each sorcerer level).
+    let capacity = 59_000 + 1_000 * u64::try_from(level)?;
+    let first_sequence = client
+        .last_server_sequence()
+        .checked_add(1)
+        .ok_or("G34 capacity sequence overflow")?;
+    evidence(&format!(
+        "G34_CAPACITY_BASELINE session={:?} level={level} coins=50 capacity={capacity} carried={carried} first_sequence={first_sequence}",
+        client.join_snapshot().game_session_id
+    ));
+    Ok((
+        harness_support::capacity_baseline(
+            client.selected_capabilities(),
+            capacity,
+            carried,
+            first_sequence,
+        )?,
+        custody,
+    ))
+}
+
+type TrackRow = (Vec<u8>, String, String, i64, String, String);
+
+async fn track_snapshot(
+    db: &mut sqlx::PgConnection,
+    participants: &[[u8; 16]],
+) -> TestResult<Vec<TrackRow>> {
+    let ids: Vec<_> = participants.iter().map(|id| uuid_text(id)).collect();
+    Ok(sqlx::query_as(
+        "SELECT uuid_send(character_id), track_key, quest_key, value,
+                committed_character_revision::text, xmin::text
+         FROM game_character_quest_tracks
+         WHERE character_id::text = ANY($1)
+         ORDER BY character_id, track_key",
+    )
+    .bind(ids)
+    .fetch_all(db)
+    .await?)
+}
+
+async fn require_tracks(
+    db: &mut sqlx::PgConnection,
+    participants: &[[u8; 16]],
+    expected: &[TrackRow],
+) -> TestResult {
+    let observed = track_snapshot(db, participants).await?;
+    if observed != expected {
+        return Err(format!(
+            "G34 unexpected participant track writes: {observed:?}; expected {expected:?}"
+        )
+        .into());
+    }
+    Ok(())
+}
+
+fn require_start_tracks(before: &[TrackRow], after: &[TrackRow], subject: &[u8; 16]) -> TestResult {
+    let is_start = |row: &TrackRow| row.0.as_slice() == subject && TRACKS.contains(&row.1.as_str());
+    let collateral = after.iter().filter(|row| !is_start(row));
+    let start: Vec<_> = after.iter().filter(|row| is_start(row)).collect();
+    if before.iter().any(is_start)
+        || !collateral.eq(before)
+        || start.len() != TRACKS.len()
+        || start.iter().any(|row| row.2 != QUEST || row.3 != 1)
+    {
+        return Err(
+            format!("G34 unexpected full track transition: {before:?} -> {after:?}").into(),
+        );
+    }
+    Ok(())
+}
+
+fn check_collateral(event: &SessionEvent) -> TestResult {
+    if matches!(
+        event,
+        SessionEvent::Inventory(_)
+            | SessionEvent::ContainerViews(_)
+            | SessionEvent::OpenContainer(_)
+            | SessionEvent::NpcTradeWindow(_)
+            | SessionEvent::AchievementEarned(_)
+    ) {
+        return Err(format!("G34 unexpected collateral frame: {event:?}").into());
+    }
+    Ok(())
+}
+
+type Marker = (u64, u64);
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct ReplayRecord {
+    character: [u8; 16],
+    sessions: [ReplaySession; 2],
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct ReplaySession {
+    server: Vec<u8>,
+    commands: Vec<u8>,
+    inputs: Vec<ReplayInput>,
+    logout: Marker,
+}
+
+impl ReplaySession {
+    fn from_wire(
+        wire: oteryn_dev_client::WireCapture,
+        inputs: Vec<ReplayInput>,
+        logout: Marker,
+    ) -> Self {
+        Self {
+            server: wire.server,
+            commands: wire.client_commands,
+            inputs,
+            logout,
+        }
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+enum ReplayInput {
+    Step {
+        marker: Marker,
+        direction: u8,
+    },
+    Talk {
+        marker: Marker,
+        observed: Marker,
+        actor: ([u8; 16], u64),
+        text: String,
+        expected: Option<String>,
+    },
+}
+
+fn talk_input(
+    marker: Marker,
+    client: &mut DevClientSession,
+    actor: oteryn_dev_client::EntityRef,
+    text: &str,
+    expected: Option<&str>,
+) -> ReplayInput {
+    ReplayInput::Talk {
+        marker,
+        observed: client.session_mut().frame_marker(),
+        actor: (actor.identity, actor.generation),
+        text: text.into(),
+        expected: expected.map(str::to_owned),
+    }
+}
+
+async fn replay_dialogue(record: ReplayRecord) -> TestResult {
+    for captured in record.sessions {
+        let admission = oteryn_dev_client::native_session::Admission {
+            appearance_items: None,
+            schema_revision: 1,
+            character_id: crate::foundation::CharacterId::decode(&record.character)?,
+            admission_material: b"g34-offline-replay",
+            client_build_id: "oteryn-dev-client/world-qualification",
+            supported_capabilities: oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES,
+            deadline: Duration::from_secs(20),
+        };
+        harness_support::replay_production_path(
+            &captured.server,
+            &captured.commands,
+            admission,
+            async |session| {
+                let mut panel = npc_dialogue::DialoguePanel {
+                    selected: true,
+                    ..Default::default()
+                };
+                for input in captured.inputs {
+                    match input {
+                        ReplayInput::Step { marker, direction } => {
+                            session.service_through_marker(marker).await?;
+                            let direction =
+                                oteryn_protocol_oteryn::world_spatial::decode_step_intent_profile(
+                                    &[8, direction],
+                                    true,
+                                )?;
+                            let outcome = session.step(direction).await?;
+                            if outcome.status != CommandStatus::Accepted
+                                || outcome.disposition != StepDisposition::Moved
+                            {
+                                return Err(format!("G34 replay route refused: {outcome:?}").into());
+                            }
+                        }
+                        ReplayInput::Talk {
+                            marker,
+                            observed,
+                            actor,
+                            text,
+                            expected,
+                        } => {
+                            session.service_through_marker(marker).await?;
+                            expect_no_conversation(session.take_events())?;
+                            let actor = oteryn_dev_client::EntityRef {
+                                identity: actor.0,
+                                generation: actor.1,
+                            };
+                            let entity = session
+                                .world_entities()
+                                .and_then(|view| view.get(&actor))
+                                .ok_or("G34 replay Hanna missing from live entity table")?;
+                            if entity.kind != oteryn_dev_client::EntityKind::Npc
+                                || !entity
+                                    .display_name
+                                    .is_some_and(|name| name.as_str() == Ok("Hanna"))
+                            {
+                                return Err("G34 replay actor is not Hanna".into());
+                            }
+                            let intent = npc_dialogue::request(&mut panel, actor, &text)
+                                .ok_or("G34 native dialogue rejected the input")?;
+                            let disposition = native_talk(session, &intent).await?;
+                            if disposition != wire::NpcIntentDisposition::Ok {
+                                return Err(format!(
+                                    "G34 replay dialogue refused: {disposition:?}"
+                                )
+                                .into());
+                            }
+                            panel.result(disposition);
+                            let result_sequence = session.last_server_sequence();
+                            session.service_through_marker(observed).await?;
+                            let batch =
+                                conversation_after_result(session.take_events(), result_sequence)?;
+                            match (expected, batch.as_slice()) {
+                                (Some(line), [reply])
+                                    if conversation_batch_matches(&batch, actor, &line) =>
+                                {
+                                    panel.apply(reply.clone());
+                                    if npc_dialogue::panel_text(&panel) != line
+                                        || panel.target != Some(actor)
+                                    {
+                                        return Err(
+                                            "G34 rendered dialogue differs from Global transcript"
+                                                .into(),
+                                        );
+                                    }
+                                }
+                                (None, []) => {}
+                                _ => {
+                                    return Err(format!(
+                                        "G34 replay unexpected dialogue: {batch:?}"
+                                    )
+                                    .into());
+                                }
+                            }
+                        }
+                    }
+                }
+                harness_support::replay_asserted_logout(session, captured.logout).await?;
+                expect_no_conversation(session.take_events())
+            },
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+fn run_named_replay(dir: &std::path::Path, record: ReplayRecord) -> TestResult {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    let test = module_path!()
+        .split_once("::")
+        .ok_or("G34 replay module path missing")?
+        .1
+        .to_owned()
+        + "::g34_client_replays_original_wire";
+    let bytes = serde_json::to_vec(&record)?;
+    // Admission frames can carry recovery material. Retain only the digest and replay log.
+    let capture = dir.join("capture.sha256");
+    let digest = replay_digest(&bytes);
+    std::fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(&capture)?
+        .write_all(digest.as_bytes())?;
+    let mut child = Command::new(std::env::current_exe()?)
+        .args(["--exact", &test, "--ignored", "--nocapture"])
+        .env("G34_LIVE_CAPTURE_DIGEST", &digest)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let write_result = child
+        .stdin
+        .take()
+        .ok_or("G34 replay stdin absent")?
+        .write_all(&bytes);
+    let result = child.wait_with_output()?;
+    let mut log = result.stdout;
+    log.extend(result.stderr);
+    std::fs::write(dir.join("replay.log"), &log)?;
+    write_result?;
+    let output = std::str::from_utf8(&log)?;
+    if !result.status.success()
+        || output
+            .lines()
+            .filter(|line| line.starts_with("test result: ok. 1 passed; 0 failed; 0 ignored"))
+            .count()
+            != 1
+        || !output
+            .lines()
+            .any(|line| line == "G34_CLIENT_REPLAY original-wire dialogue-panel=verified")
+    {
+        return Err(format!(
+            "G34 named replay failed; see {}",
+            dir.join("replay.log").display()
+        )
+        .into());
+    }
+    evidence(&format!(
+        "G34_CLIENT_REPLAY test={test} status=PASS capture={} replay={}",
+        capture.display(),
+        dir.join("replay.log").display()
+    ));
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires original frames piped by the live G34 row"]
+async fn g34_client_replays_original_wire() -> TestResult {
+    use std::io::Read;
+
+    let mut bytes = Vec::new();
+    const MAX_DOCUMENT_BYTES: u64 = 4 * 2 * 32 * 1024 * 1024 + 64 * 1024;
+    std::io::stdin()
+        .take(MAX_DOCUMENT_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.is_empty() || bytes.len() as u64 > MAX_DOCUMENT_BYTES {
+        return Err("G34 live replay input missing or oversized".into());
+    }
+    let digest = std::env::var("G34_LIVE_CAPTURE_DIGEST")?;
+    if digest != replay_digest(&bytes) {
+        return Err("G34 replay capture digest mismatch".into());
+    }
+    replay_dialogue(serde_json::from_slice(&bytes)?).await?;
+    println!("\nG34_CLIENT_REPLAY original-wire dialogue-panel=verified");
+    Ok(())
+}
+
+fn replay_digest(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut digest = Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    digest.push('\n');
+    digest
 }
 
 #[cfg(test)]
