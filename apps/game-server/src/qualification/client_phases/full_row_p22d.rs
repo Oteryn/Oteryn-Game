@@ -365,8 +365,47 @@ async fn walk_path(
                 "p22d Retry substep=wait entity={blocker:?} command={} tile={expected:?} server_ts_ms={blocked_ts}",
                 outcome.command_id
             ));
+            let hostile = sanctuary
+                && client
+                    .world_entities()
+                    .and_then(|view| view.get(&blocker))
+                    .and_then(|entity| entity.display_name)
+                    .is_some_and(|name| name.as_str() == Ok("Snake"));
+            let mut hostile_killed = false;
+            let melee_start = std::fs::metadata(&log)?.len();
+            if hostile {
+                let selected = client.session_mut().attack_target(Some(&blocker)).await?;
+                expect(
+                    selected.disposition == AttackIntentDisposition::Ok,
+                    "route-hostile-target",
+                    selected,
+                )?;
+                evidence(&format!(
+                    "p22d route-hostile entity={blocker:?} server_ts_ms={blocked_ts} command={}",
+                    selected.command_id
+                ));
+            }
             let deadline = tokio::time::Instant::now() + OCCUPIED_WAIT;
             loop {
+                if hostile && !hostile_killed {
+                    use std::io::{BufRead, Read, Seek, SeekFrom};
+                    let mut file = std::fs::File::open(&log)?;
+                    file.seek(SeekFrom::Start(melee_start))?;
+                    let marker = melee_marker(blocker);
+                    for line in std::io::BufReader::new(file.take(512 * 1024)).lines() {
+                        let line = line?;
+                        if let Some(fields) = line.strip_prefix(&marker) {
+                            let (at, _, _, after, source) = melee_receipt(fields)?;
+                            if after == 0 && source == session {
+                                hostile_killed = true;
+                                evidence(&format!(
+                                    "p22d route-hostile-dead entity={blocker:?} server_ts_us={at}"
+                                ));
+                                break;
+                            }
+                        }
+                    }
+                }
                 let view = client.world_entities().ok_or("missing blocker view")?;
                 let departed = view.get(&blocker).is_none_or(|entity| {
                     tile(entity.position)
@@ -379,7 +418,7 @@ async fn walk_path(
                         EntityKind::Creature | EntityKind::Player | EntityKind::Npc
                     ) && tile(entity.position).ok() == Some(expected)
                 });
-                if departed && clear {
+                if departed && clear && (!hostile || hostile_killed) {
                     break;
                 }
                 let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
@@ -392,6 +431,14 @@ async fn walk_path(
                     .service_liveness(remaining.min(Duration::from_millis(250)))
                     .await?;
                 reject_tracker_pushes(client, "tracker-during-occupied-wait")?;
+            }
+            if hostile {
+                let cleared = client.session_mut().attack_target(None).await?;
+                expect(
+                    cleared.disposition == AttackIntentDisposition::Ok,
+                    "clear-route-hostile-target",
+                    cleared,
+                )?;
             }
             expect(
                 tile(client.world_spatial().actor_position)? == before,
@@ -628,20 +675,70 @@ async fn durable_carried_items(clients: &SeamClients<'_>) -> TestResult<Vec<Stri
     Ok(rows)
 }
 
+fn melee_marker(target: oteryn_dev_client::EntityRef) -> String {
+    let identity = u128::from_be_bytes(target.identity);
+    format!(
+        "SEAM_EVIDENCE qualified_melee target={identity:032x} generation={} server_ts_us=",
+        target.generation
+    )
+}
+
+fn melee_receipt(fields: &str) -> TestResult<(u64, u64, u64, u64, u128)> {
+    let (time, fields) = fields
+        .split_once(" damage=")
+        .ok_or("missing melee damage")?;
+    let (damage, health) = fields
+        .split_once(" health=")
+        .ok_or("missing melee health")?;
+    let (health, source) = health
+        .split_once(" session=")
+        .ok_or("missing melee source")?;
+    let source = u128::from_str_radix(source, 16)?;
+    let (before, after) = health.split_once(':').ok_or("invalid melee health")?;
+    let (time, damage, before, after) = (
+        time.parse()?,
+        damage.parse()?,
+        before.parse::<u64>()?,
+        after.parse()?,
+    );
+    expect(
+        damage > 0 && before.checked_sub(after) == Some(damage),
+        "melee-health-transition",
+        (time, damage, before, after),
+    )?;
+    Ok((time, damage, before, after, source))
+}
+
 fn exact_cast_receipt(
     path: &std::path::Path,
     start: u64,
     marker: &str,
     spell: &crate::spell::SpellDefinition,
-    last_visible_hp: u64,
     key: harness_support::DamageKey,
 ) -> TestResult<(u64, u64, u32, u32)> {
     use std::io::{BufRead, Read, Seek, SeekFrom};
     let mut file = std::fs::File::open(path)?;
     file.seek(SeekFrom::Start(start))?;
+    // Global Rat starts with 20 HP. Every exact-target committed melee
+    // transition after binding and before cast execution must reconcile.
+    let mut expected_hp = 20;
+    let melee = melee_marker(key.target);
+    let mut melee_time = None;
     let mut receipt = None;
     for line in std::io::BufReader::new(file.take(512 * 1024)).lines() {
         let line = line?;
+        if receipt.is_none()
+            && let Some(fields) = line.strip_prefix(&melee)
+        {
+            let (at, _, before, after, _) = melee_receipt(fields)?;
+            expect(
+                before == expected_hp && melee_time.is_none_or(|previous| at >= previous),
+                "pre-cast-melee-chain",
+                (expected_hp, before, after, at),
+            )?;
+            expected_hp = after;
+            melee_time = Some(at);
+        }
         let Some(fields) = line.strip_prefix(marker) else {
             continue;
         };
@@ -668,6 +765,15 @@ fn exact_cast_receipt(
         let mana_before = mana_before.parse::<u32>()?;
         let mana_after = mana_after.parse::<u32>()?;
         let server_ts = server_ts.parse::<u64>()?;
+        expect(
+            melee_time.is_none_or(|at| at <= server_ts) && expected_hp > 0,
+            "pre-cast-melee-before-command",
+            (key, melee_time, server_ts, expected_hp),
+        )?;
+        evidence(&format!(
+            "p22d reconciled pre-cast HP command={} hp={expected_hp}",
+            key.command_id
+        ));
         let expiry = server_ts
             .checked_add(2_000_000)
             .ok_or("cooldown timestamp overflow")?;
@@ -682,7 +788,7 @@ fn exact_cast_receipt(
         server_damage_oracle(
             key,
             DamageValue::Hp {
-                before: last_visible_hp,
+                before: expected_hp,
                 after: 0,
             },
             &[ServerDamageEvidence {
@@ -694,7 +800,7 @@ fn exact_cast_receipt(
             }],
         )?;
         expect(
-            damage == last_visible_hp
+            damage == expected_hp
                 && mana_before.checked_sub(20) == Some(mana_after)
                 && entries
                     .iter()
@@ -707,7 +813,7 @@ fn exact_cast_receipt(
                     .count()
                     == 1,
             "cast-damage-debit-and-cooldown-receipt",
-            (last_visible_hp, expiry, fields),
+            (expected_hp, expiry, fields),
         )?;
         expect(
             receipt
@@ -796,6 +902,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         "chase-mode",
         mode,
     )?;
+    let cast_log = capacity_log.clone();
     let aggression_start = std::fs::metadata(&capacity_log)?.len();
     let target = walk_to_rat(&mut client, world, &metadata.spawns).await?;
     evidence(&format!(
@@ -907,8 +1014,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     };
     let mut last_visible_hp = exact_rat_hp(observed_target.detail)?;
     let mut hp_sequence = client.last_server_sequence();
-    let cast_log = std::path::PathBuf::from(required("NODE_BOOT_CAST_EVIDENCE_LOG")?);
-    let cast_start = std::fs::metadata(&cast_log)?.len();
     let cast = client
         .cast_spell(
             spell,
@@ -1061,10 +1166,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     ));
     let (server_ts, damage, mana_before, mana_after) = exact_cast_receipt(
         &cast_log,
-        cast_start,
+        aggression_start,
         &marker,
         definition,
-        last_visible_hp,
         harness_support::DamageKey {
             target: target.entity,
             command_id: cast.command_id,

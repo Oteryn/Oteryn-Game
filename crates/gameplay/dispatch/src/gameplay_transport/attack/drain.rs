@@ -1294,6 +1294,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     continue;
                 };
+                #[cfg(feature = "qualification-cast-evidence")]
+                if let Some(damage) = result.committed_health_loss() {
+                    let identity = u128::from_be_bytes(target.placement_identity());
+                    let session = u128::from_be_bytes(*entry.session.as_bytes());
+                    eprintln!(
+                        "SEAM_EVIDENCE qualified_melee target={identity:032x} generation={} server_ts_us={} damage={damage} health={}:{} session={session:032x}",
+                        target.actor_local_generation(),
+                        now.get(),
+                        result.health_before,
+                        result.health_after,
+                    );
+                }
                 if result.applied
                     && result.health_after > 0
                     && selected
