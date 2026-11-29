@@ -25,7 +25,7 @@ const TWIST: &str = "oteryn:blessing.twist_of_fate";
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     character_prep::declare_seeded(
         ROW,
-        "level-21-sorcerer,level-100-knight,purchase-gold,vendor-placement",
+        "level-21-sorcerer,level-100-knight,purchase-gold,vendor-and-arena-placement",
         "isolate Twist consumption on a legal Open PvP death",
     );
     match verdict::indexed_timeout(
@@ -139,7 +139,16 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
     if funding_updates != 1 || without_coins(&victim, &coins)? != unfunded_inventory {
         return Err("C20c gold fixture changed inventory outside the single gold grant".into());
     }
-    relog(&mut victim, clients, 0xc3, 1).await?;
+    let gorn = "oteryn:npc.gorn";
+    let norf = "oteryn:npc.norf";
+    let quentin = "oteryn:npc.quentin";
+    let start = tile(victim.world_spatial().actor_position)?;
+    let [gorn_stand, norf_stand, quentin_stand] = [gorn, norf, quentin].map(|seller| {
+        let path = vendor_route(world, &metadata.npcs, &metadata.spawns, start, seller)?;
+        planned_landing(world, start, &path)
+    });
+    let (gorn_stand, norf_stand, quentin_stand) = (gorn_stand?, norf_stand?, quentin_stand?);
+    place_for_precondition(&mut victim, clients, (0xc3, 1), gorn_stand, gorn).await?;
     assert_gold(&mut victim, &coins, funded_gold).await?;
     let basket = provisioning::item_reference(&item_index, 2855)?;
     let rope = provisioning::item_reference(&item_index, 3003)?;
@@ -154,13 +163,7 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
     .await?;
     let funded_gold = funded_gold - BASKET_PRICE - ROPE_PRICE;
     assert_gold(&mut victim, &coins, funded_gold).await?;
-    let gorn_stand = tile(victim.world_spatial().actor_position)?;
-    let norf = "oteryn:npc.norf";
-    let route = vendor_route(world, &metadata.npcs, &metadata.spawns, gorn_stand, norf)?;
-    let norf_stand = route.iter().try_fold(gorn_stand, |at, &direction| {
-        destination(world, at, direction).ok_or("C20c Norf route has no landing")
-    })?;
-    place_for_purchase(&mut victim, clients, 0xc7, norf_stand, norf).await?;
+    place_for_precondition(&mut victim, clients, (0xc7, 1), norf_stand, norf).await?;
     assert_gold(&mut victim, &coins, funded_gold).await?;
     let placed_basket = open_nested_basket(&mut victim, basket).await?;
     if item_contents(&placed_basket.entries) != item_contents(&nested.entries) {
@@ -187,8 +190,8 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
     if full_e2ef6::blessings(&mut victim).await? != [SHIELDING] {
         return Err("C20c regular blessing purchase did not change ownership exactly".into());
     }
-    let quentin = "oteryn:npc.quentin";
-    place_for_purchase(&mut victim, clients, 0xc8, gorn_stand, quentin).await?;
+    evidence("C20c_CHECK shielding-purchase PASS");
+    place_for_precondition(&mut victim, clients, (0xc8, 1), quentin_stand, quentin).await?;
     assert_gold(&mut victim, &coins, funded_gold - BLESSING_PRICE).await?;
     let placed_basket = open_nested_basket(&mut victim, basket).await?;
     if item_contents(&placed_basket.entries) != item_contents(&nested.entries)
@@ -218,7 +221,14 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
         return Err("C20c must hold both regular and Twist protections before the kill".into());
     }
 
-    relog(&mut victim, clients, 0xc6, 1).await?;
+    evidence("C20c_CHECK twist-purchase PASS");
+    let victim_start = tile(victim.world_spatial().actor_position)?;
+    let path = full_e2ef6::spawn_clear_route(world, victim_start, &metadata.spawns, |at| {
+        full_e2ef6::pvp_victim_site(world, &metadata.spawns, at)
+    })
+    .ok_or("C20c no reachable PvP victim stand")?;
+    let victim_stand = planned_landing(world, victim_start, &path)?;
+    place_for_precondition(&mut victim, clients, (0xc6, 1), victim_stand, "pvp-victim").await?;
     assert_gold(&mut victim, &coins, funded_gold - 2 * BLESSING_PRICE).await?;
     let durable = open_nested_basket(&mut victim, basket).await?;
     if item_contents(&durable.entries) != item_contents(&nested.entries)
@@ -232,6 +242,23 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
     let mut attacker = full_e2ef6::while_keeping_alive(
         &mut victim,
         prepare_build(clients, 0xc4, 0, "c20c-knight"),
+    )
+    .await?;
+    let attacker_start = tile(attacker.world_spatial().actor_position)?;
+    let path = full_e2ef6::spawn_clear_route(world, attacker_start, &metadata.spawns, |at| {
+        full_e2ef6::pvp_attacker_site(world, victim_stand, at)
+    })
+    .ok_or("C20c no reachable PvP attacker stand")?;
+    let attacker_stand = planned_landing(world, attacker_start, &path)?;
+    full_e2ef6::while_keeping_alive(
+        &mut victim,
+        place_for_precondition(
+            &mut attacker,
+            clients,
+            (0xc9, 0),
+            attacker_stand,
+            "pvp-attacker",
+        ),
     )
     .await?;
     assert_build(&mut attacker, 100, 1565, 550).await?;
@@ -554,6 +581,16 @@ async fn leave_vendor(
         return Err("C20c vendor conversation remained open after farewell".into());
     }
     Ok(())
+}
+
+fn planned_landing(
+    world: &BundleWorld,
+    start: TilePos,
+    path: &[StepDirection],
+) -> TestResult<TilePos> {
+    path.iter().try_fold(start, |at, &direction| {
+        destination(world, at, direction).ok_or_else(|| "C20c route has no landing".into())
+    })
 }
 
 fn vendor_route(
@@ -979,30 +1016,29 @@ type EquippedContents = Vec<(
     u32,
 )>;
 
-async fn place_for_purchase(
+async fn place_for_precondition(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
-    tag: u8,
+    (tag, index): (u8, usize),
     at: TilePos,
-    seller: &str,
+    purpose: &str,
 ) -> TestResult {
     let before_inventory = placement_inventory(client)?;
     let previous = client.join_snapshot().game_session_id;
     logout(client).await?;
-    if !character_prep::place_released_character(clients, 1, at).await? {
-        return Err("C20c purchase placement requires the released victim's saved position".into());
+    if !character_prep::place_released_character(clients, index, at).await? {
+        return Err("C20c placement requires the released character's saved position".into());
     }
     evidence(&format!(
-        "FIXTURE_PLACEMENT row=C20c purpose={seller} tile={at:?}"
+        "FIXTURE_PLACEMENT row=C20c purpose={purpose} tile={at:?}"
     ));
-    *client = connect_character(clients, tag, 1).await?;
+    *client = connect_character(clients, tag, index).await?;
     if client.join_snapshot().game_session_id == previous
         || tile(client.world_spatial().actor_position)? != at
         || placement_inventory(client)? != before_inventory
     {
         return Err(
-            "C20c purchase placement changed inventory or did not persist on fresh admission"
-                .into(),
+            "C20c placement changed inventory or did not persist on fresh admission".into(),
         );
     }
     Ok(())

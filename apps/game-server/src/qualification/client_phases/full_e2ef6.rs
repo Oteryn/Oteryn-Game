@@ -2499,6 +2499,33 @@ pub(super) fn spawn_clear_route(
     .ok()
 }
 
+pub(super) fn pvp_victim_site(
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    at: TilePos,
+) -> bool {
+    world
+        .base()
+        .tile(at.x, at.y, at.floor)
+        .is_some_and(|tile| !tile.protection_zone())
+        && spawns.sources.iter().all(|source| {
+            source.floor != at.floor
+                || source
+                    .points
+                    .iter()
+                    .all(|point| at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) > 10)
+        })
+}
+
+pub(super) fn pvp_attacker_site(world: &BundleWorld, target: TilePos, at: TilePos) -> bool {
+    at.floor == target.floor
+        && at.x.abs_diff(target.x) + at.y.abs_diff(target.y) == 1
+        && world
+            .base()
+            .tile(at.x, at.y, at.floor)
+            .is_some_and(|tile| !tile.protection_zone())
+}
+
 // Find an ordinary walkable PvP site away from every authored creature spawn.
 // Actual visibility and ATTACK results still decide whether it can be used.
 async fn pvp_meet(
@@ -2512,19 +2539,7 @@ async fn pvp_meet(
         victim.session_mut().attack_target(None).await?;
         attacker.session_mut().attack_target(None).await?;
     }
-    let victim_goal = |at: TilePos| {
-        world
-            .base()
-            .tile(at.x, at.y, at.floor)
-            .is_some_and(|tile| !tile.protection_zone())
-            && spawns.sources.iter().all(|source| {
-                source.floor != at.floor
-                    || source
-                        .points
-                        .iter()
-                        .all(|point| at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) > 10)
-            })
-    };
+    let victim_goal = |at| pvp_victim_site(world, spawns, at);
     let start = tile(victim.world_spatial().actor_position)?;
     let path = if strict {
         spawn_clear_route(world, start, spawns, victim_goal)
@@ -2538,14 +2553,7 @@ async fn pvp_meet(
         walk(victim, world, &path).await?;
     }
     let target = tile(victim.world_spatial().actor_position)?;
-    let attacker_goal = |at: TilePos| {
-        at.floor == target.floor
-            && at.x.abs_diff(target.x) + at.y.abs_diff(target.y) == 1
-            && world
-                .base()
-                .tile(at.x, at.y, at.floor)
-                .is_some_and(|tile| !tile.protection_zone())
-    };
+    let attacker_goal = |at| pvp_attacker_site(world, target, at);
     let start = tile(attacker.world_spatial().actor_position)?;
     let path = if strict {
         spawn_clear_route(world, start, spawns, attacker_goal)
