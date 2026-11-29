@@ -91,7 +91,9 @@ class M01cKeyDoorsTests(unittest.TestCase):
                 {"item_attributes": {"action": 1}, "bytes_on_disk": len(raw)}
             ),
         }
-        self.assertEqual(len(doors.overlay_outputs(outputs, base.canonical(capture))), 2)
+        self.assertEqual(
+            len(doors.overlay_outputs(outputs, base.canonical(capture))), 2
+        )
         summary = json.loads(outputs[doors.SUMMARY])
         self.assertEqual(summary["item_attributes"]["action"], 2)
 

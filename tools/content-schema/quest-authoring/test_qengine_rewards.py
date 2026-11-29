@@ -190,7 +190,7 @@ class QuestRewards(unittest.TestCase):
     def test_spike_report_feedback_precedes_switchable_commission_offers(self):
         offers = json.loads(self.outputs["content/quests/shared-reward-offers.json"])["offers"]
         for word, last_active in [
-            ("deliver", 4), ("temperature", 1), ("tracking", 3), ("release", 1), ("nests", 5),
+            ("delivery", 4), ("temperature", 1), ("tracking", 3), ("release", 1), ("nests", 5),
         ]:
             with self.subTest(word=word):
                 rows = [
@@ -199,6 +199,11 @@ class QuestRewards(unittest.TestCase):
                     and any("quest-progress/spike/" in gate["track"] for gate in row["storage"])
                 ]
                 unstarted, incomplete, request, active = rows
+                if word == "delivery":
+                    for row in (unstarted, incomplete):
+                        self.assertEqual(row["keywords"], ["delivery"])
+                    for row in (request, active):
+                        self.assertIn("deliver", row["keywords"])
                 self.assertTrue(active["any_topic"])
                 self.assertEqual(active["reply"], ["You have already started that mission."])
                 for row, minimum, maximum in [(unstarted, 0, 0), (incomplete, 1, last_active)]:

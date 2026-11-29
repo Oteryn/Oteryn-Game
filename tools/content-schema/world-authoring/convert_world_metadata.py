@@ -451,8 +451,12 @@ def retained_portal_tiles(root, positions):
             z, rx, ry, sectors = codec.decode_region((root / path).read_bytes())
             if (z, rx, ry) != region:
                 raise ConvertError(f"startup teleport region mismatch at {path}")
-            present.update((x, y, z) for _, tiles in sectors for x, y, *_ in tiles
-                           if (x, y, z) in wanted)
+            present.update(
+                (x, y, z)
+                for _, tiles in sectors
+                for x, y, *_ in tiles
+                if (x, y, z) in wanted
+            )
     missing = positions - present
     if missing:
         raise ConvertError(f"startup teleport has no tile at {sorted(missing)}")
