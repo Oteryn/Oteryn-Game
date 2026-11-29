@@ -25,6 +25,8 @@ use oteryn_protocol_oteryn::{
 use std::time::Duration;
 use tokio::io::AsyncRead;
 
+const COMMAND_BUSY_REFUSAL: &[u8] = b"busy";
+
 type MechanicLogoutReport = (Option<LogoutResult>, String, usize, bool);
 
 /// Indexed rows retain this entry point for mechanic assertions. Send one request.
@@ -171,7 +173,7 @@ async fn retry_busy_observed(
         }
         let retry = command_type != oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT
             && result.status == CommandStatus::Rejected
-            && result.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+            && result.payload == COMMAND_BUSY_REFUSAL
             && attempt.state_unchanged;
         attempts.push(attempt);
         if !retry || attempts.len() == MAX_ATTEMPTS {
@@ -489,6 +491,7 @@ pub(in crate::qualification) fn exact_visible_actor<'a>(
 }
 
 #[cfg(test)]
+#[path = "harness_support/tests.rs"]
 mod tests;
 
 /// Correlation for one asserted hit in a live capture. EntityRef includes the incarnation.

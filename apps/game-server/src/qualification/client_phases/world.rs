@@ -11,6 +11,9 @@ mod full_e2ef3;
 #[path = "general_stats.rs"]
 mod general_stats;
 
+#[path = "harness_support.rs"]
+mod harness_support;
+
 #[path = "creature_sweep.rs"]
 mod creature_sweep;
 #[path = "mp/mount.rs"]

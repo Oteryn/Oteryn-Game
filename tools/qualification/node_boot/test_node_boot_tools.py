@@ -686,15 +686,19 @@ class CloudRunSummaryTests(unittest.TestCase):
     def test_exiva_replay_requires_capture_and_an_executed_test(self):
         cloud = (HERE / "cloud_run.sh").read_text()
         helper = cloud[cloud.index("replay_exiva_capture()"):cloud.index("selected_loyalty_replay()")]
-        capture = 'SEAM_EVIDENCE e2e_capture scenario=P17.client status=CAPTURED evidence=01934f10-7c00-7000-8000-000000000020:1:2:3:01934f10-7c00-7000-8000-000000000021:1:2\n'
+        capture = 'SEAM_EVIDENCE e2e_capture scenario=P17.client status=CAPTURED evidence=01934f10-7c00-7000-8000-000000000020:1:2:3:01934f10-7c00-7000-8000-000000000021:1:2:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n'
         failure = 'SEAM_EVIDENCE e2e_all scenario=P17.client status=FAIL evidence=row-error\n'
         command = helper + textwrap.dedent(r'''
             cargo() {
+              if [[ "$7" == *::exiva_rejects_out_of_range_and_truncated_list_replies ]]; then
+                printf 'test %s ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n' "$7"
+                return
+              fi
               [[ "$E2E_ALL_CAPTURE_DIR" == "$EXPECTED_CAPTURE" ]] || return 1
-              [[ "$E2E_P17_BINDING" == 01934f10-7c00-7000-8000-000000000020:1:2:3:01934f10-7c00-7000-8000-000000000021:1:2 ]] || return 1
+              [[ "$E2E_P17_BINDING" == 01934f10-7c00-7000-8000-000000000020:1:2:3:01934f10-7c00-7000-8000-000000000021:1:2:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ]] || return 1
               [[ "$5" == oteryn-client && "$7" == play::tests::feature_0147_exiva_settings::e2e_p17_replays_live_exiva_results ]] || return 1
               case "$REPLAY_RESULT" in
-                pass) printf 'test %s ... ok\n' "$7" ;;
+                pass) printf 'test %s ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n' "$7" ;;
                 unmatched) printf 'running 0 tests\n' ;;
                 fail) return 1 ;;
               esac
@@ -750,11 +754,15 @@ class CloudRunSummaryTests(unittest.TestCase):
             ''')
         stub = textwrap.dedent(r'''
             cargo() {
+              if [[ "$7" == *::exiva_rejects_out_of_range_and_truncated_list_replies ]]; then
+                printf 'test %s ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n' "$7"
+                return
+              fi
               [[ "$E2E_ALL_CAPTURE_DIR" == "$(cat "$WORK_PATH/capture")" ]] || return 1
               [[ -f "$E2E_ALL_CAPTURE_DIR/live" && "$E2E_P17_BINDING" == "$BINDING" ]] || return 1
               echo call >> "$WORK_PATH/replay-count"
               case "$REPLAY_RESULT" in
-                pass) printf 'test %s ... ok\n' "$7" ;;
+                pass) printf 'test %s ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n' "$7" ;;
                 unmatched) printf 'running 0 tests\n' ;;
                 fail) return 1 ;;
               esac
@@ -783,7 +791,7 @@ class CloudRunSummaryTests(unittest.TestCase):
                         "WORK_PATH": temp,
                         "CAPTURE_ROW": capture_row,
                         "REPLAY_RESULT": replay_result,
-                        "BINDING": "01934f10-7c00-7000-8000-000000000020:1:2:3:01934f10-7c00-7000-8000-000000000021:1:2",
+                        "BINDING": "01934f10-7c00-7000-8000-000000000020:1:2:3:01934f10-7c00-7000-8000-000000000021:1:2:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                     },
                     capture_output=True,
                     text=True,
