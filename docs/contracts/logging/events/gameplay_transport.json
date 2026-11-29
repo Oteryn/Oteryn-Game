@@ -81,10 +81,11 @@
       "level": "warn",
       "span": false,
       "fields": [
+        "cause",
         "stage"
       ],
       "codes": [],
-      "note": "#3547: boss activity command ended without a reply; stage names the closed exit site (room_read, allocation_read, native_handoff_*, ...). No player identifiers, payloads or raw errors."
+      "note": "#3547: boss activity command ended without a reply; stage names the closed exit site. Native handoff failures also include a fixed cause token. No player identifiers, payloads or raw errors."
     },
     {
       "event": "command_guard_deferred",

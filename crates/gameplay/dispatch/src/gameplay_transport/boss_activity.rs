@@ -1,7 +1,7 @@
 //! Boss lever commands compose authored content, native participants and the
 //! shared scope handoff. A client key never supplies an actor, position or grant.
 use super::connection::{AdmittedSession, ConnectionIdentifiers};
-use super::native_activity::{NativeActivityOutcome, boss_room_native_ready};
+use super::native_activity::{NativeActivityError, NativeActivityOutcome, boss_room_native_ready};
 use super::soul_war_entry::SoulWarCatalogueError;
 use super::{ComposedFreshAdmission, SecureIdentifiers};
 use crate::durability::DurabilityError;
@@ -121,8 +121,8 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             && let Some(retained) = self
                 .retry_native_activity(admitted, id, &intent.boss_key)
                 .await
-                .ok()
-                .or_else(|| activity_unavailable("native_handoff_replay"))?
+                .map_err(log_native_activity_error)
+                .ok()?
         {
             return self.boss_activity_result(retained);
         }
@@ -507,8 +507,8 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         self.boss_activity_result(
             self.enter_native_boss_activity(request, wire_binding)
                 .await
-                .ok()
-                .or_else(|| activity_unavailable("native_handoff_prepare_or_complete"))?,
+                .map_err(log_native_activity_error)
+                .ok()?,
         )
     }
 
@@ -537,6 +537,13 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             }
         }
     }
+}
+
+fn log_native_activity_error(error: NativeActivityError) {
+    let (stage, cause) = error.diagnostic();
+    super::operator_event(&format!(
+        "event=boss_activity_unavailable stage=native_handoff_{stage} cause={cause}"
+    ));
 }
 
 fn activity_unavailable<T>(stage: &str) -> Option<T> {
@@ -587,6 +594,22 @@ mod source_extra;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_handoff_diagnostic_distinguishes_holder_and_stored_state() {
+        for (error, cause) in [
+            (DurabilityError::RootUnavailable, "holder_unavailable"),
+            (DurabilityError::RootPassDeadlineExceeded, "pass_deadline"),
+            (DurabilityError::InvalidStoredState, "invalid_stored_state"),
+            (
+                DurabilityError::CommitOutcomeUnknown,
+                "commit_outcome_unknown",
+            ),
+        ] {
+            let failure = NativeActivityError::Durable("durable_enter", error);
+            assert_eq!(failure.diagnostic(), ("durable_enter", cause));
+        }
+    }
 
     #[test]
     fn boss_lever_transient_room_read_returns_typed_refusal()

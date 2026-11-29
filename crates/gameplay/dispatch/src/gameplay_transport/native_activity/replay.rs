@@ -89,7 +89,7 @@ impl <'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 continue;
             }
             if let NativeActivityOutcome::Committed(commit) =
-                self.finish_native_activity(pending).await?
+                self.finish_native_activity(pending).await.map_err(|_| ())?
             {
                 self.publish_activity_commit(&commit)?;
                 return Ok(self.activity_runtimes.current_connection(admitted));
@@ -138,7 +138,7 @@ impl <'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                     self.publish_activity_commit(&commit)?
                 }
                 Ok(NativeActivityOutcome::Refused(_)) => {}
-                Err(()) => available = false,
+                Err(_) => available = false,
             }
         }
         if available { Ok(()) } else { Err(()) }
@@ -226,7 +226,7 @@ impl <'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         admitted: AdmittedSession,
         command: u64,
         activity_key: &str,
-    ) -> Result<Option<NativeActivityOutcome>, ()> {
+    ) -> Result<Option<NativeActivityOutcome>, NativeActivityError> {
         let key = ActivityAttemptKey {
             session: admitted.game_session_id,
             connection_generation: admitted.continuity.connection_generation,
@@ -236,7 +236,7 @@ impl <'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             .activity_runtimes
             .attempts
             .lock()
-            .map_err(|_| ())?
+            .map_err(|_| NativeActivityError::Stage("lookup_replay_attempt"))?
             .get(&key)
             .cloned();
         let Some(pending) = pending else {
@@ -295,6 +295,7 @@ impl <'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             crate::durability::soulpit::SOULPIT_ACTIVITY_KEY,
         )
         .await
+        .map_err(|_| ())
     }
 
     /// Boss wire payload remains bound to its original source command when
@@ -303,7 +304,7 @@ impl <'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         &self,
         request: ActivityEnterRequest,
         wire: [u8; 32],
-    ) -> Result<NativeActivityOutcome, ()> {
+    ) -> Result<NativeActivityOutcome, NativeActivityError> {
         self.enter_native_activity_inner(request, true, None, Some(wire))
             .await
     }
@@ -315,6 +316,7 @@ impl <'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
     ) -> Result<NativeActivityOutcome, ()> {
         self.enter_native_activity_inner(request, false, Some(entry), None)
             .await
+            .map_err(|_| ())
     }
     pub(super) async fn retry_native_soulpit(
         &self,

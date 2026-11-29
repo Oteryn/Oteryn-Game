@@ -2,6 +2,9 @@
 use super::fixture::{Harness, debug};
 use super::m01b_explore_fixtures::koshei::relocate;
 use super::soul_war_fixtures::current;
+use super::srx3_native_source_cast_fixtures::{
+    NATIVE_TURN_TIMEOUT, NativeOwnerClock, next_native_melee_deadline, settle_monster_melee_at_until,
+};
 use super::{ComposedFreshAdmission, Dependencies, TestResult, reset};
 use crate::content::bosses::activity_template::{
     PinnedActivitySourceRoom as Room, captured_boss_levers,
@@ -12,6 +15,7 @@ use crate::foundation::{
 };
 use crate::gameplay_transport::connection::AdmittedSession;
 use crate::gameplay_transport::kill_reward::DrainOutcome;
+use oteryn_gameplay_encounters::bosses::goshnars_greed as greed;
 use oteryn_gameplay_quests::quest::{rotten_blood as rotten, world_callbacks::Position};
 use oteryn_protocol_oteryn::{CommandStatus, boss_encounter as wire};
 use std::time::Duration;
@@ -157,6 +161,29 @@ async fn journey(admin: String, chain: &[(Room, &str)], soul_war: bool) -> TestR
         world.map_revision(),
     )
     .await?;
+    if !soul_war {
+        let activation = h
+            .root
+            .read_current_content_activation(scene.pin.world_id(), deps.admitted.channel_id)
+            .await?
+            .ok_or("World Channel activation")?;
+        assert_eq!(
+            activation.frame_binding_digest,
+            entry_pin.frame_binding_digest(),
+            "node boot reads the native entry activation"
+        );
+        let runtime = owner.runtime.lock().await;
+        assert_eq!(
+            runtime.content_pin().frame_binding_digest(),
+            scene.pin.frame_binding_digest(),
+            "node boot places the carrier in the bundle World frame"
+        );
+        assert_ne!(
+            activation.frame_binding_digest,
+            runtime.content_pin().frame_binding_digest(),
+            "Bakragore's lever must accept the production split between frames"
+        );
+    }
     let mut admitted = deps.admitted;
     admitted.continuity.selected_capabilities =
         crate::gameplay_transport::connection::fresh_capability_selection(
@@ -228,6 +255,10 @@ async fn journey(admin: String, chain: &[(Room, &str)], soul_war: bool) -> TestR
             // including Bakragore's fenced essence snapshot.
             super::srx3_activity_source_fixture::drive_native_cycle(&view).await?;
         }
+        let greed_clock = (kind == Room::GoshnarsGreed).then(|| NativeOwnerClock::new(&view));
+        if let Some(clock) = &greed_clock {
+            open_greed(&view, &admitted, clock).await?;
+        }
         let lethal_key = if kind == Room::GoshnarsMegalomania {
             open_megalomania(&view).await?;
             GREEN
@@ -235,7 +266,6 @@ async fn journey(admin: String, chain: &[(Room, &str)], soul_war: bool) -> TestR
             key
         };
         defeat(&view, &admitted, lethal_key).await?;
-        drop(view);
         let exit_deadline: i64 = sqlx::query_scalar(
             "SELECT exit_deadline FROM game_boss_room_activities
              WHERE instance_id=encode($1,'hex')::uuid AND state=2",
@@ -385,41 +415,140 @@ async fn await_creature(
     .map_err(|_| format!("native actor did not appear: {key}"))?
 }
 
+async fn open_greed(
+    view: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    clock: &NativeOwnerClock<'_>,
+) -> TestResult {
+    // Global's Soul War Quest/Spoiler calls for five Greedbeast kills and
+    // destroying the Soul Sphere. Drive both before the credited boss hit.
+    for ordinal in 0..greed::GREEDBEAST_KILLS_FOR_SPHERE {
+        if let Some(due) = view
+            .states
+            .spell_states
+            .lock()
+            .await
+            .soul_war_callbacks
+            .greed_spawn_due_for_test(greed::GREEDBEAST)
+        {
+            clock.set(view.owner_now().get().max(due));
+        }
+        drive_greed_until(view, clock, async || {
+            live_creature(view, greed::GREEDBEAST).await.is_some()
+        })
+        .await?;
+        let beast = live_creature(view, greed::GREEDBEAST)
+            .await
+            .ok_or("scheduled Greedbeast")?;
+        defeat_uncredited(view, beast, greed::GREEDBEAST, u8::try_from(ordinal)?).await?;
+    }
+    // Stay inside native sight when Greed teleports from its starting cell.
+    let at = greed::GreedMinion::Greedbeast.spawn_position();
+    relocate(
+        view,
+        admitted.runtime_actor.ok_or("current Greed player")?,
+        admitted.game_session_id,
+        Position {
+            x: u16::try_from(at.x)?,
+            y: u16::try_from(at.y)?,
+            floor: -i8::try_from(at.floor)?,
+        },
+    )
+    .await?;
+    drive_greed_until(view, clock, async || {
+        live_creature(view, greed::SOUL_SPHERE).await.is_some()
+    })
+    .await?;
+    let sphere = live_creature(view, greed::SOUL_SPHERE)
+        .await
+        .ok_or("Greed's Soul Sphere")?;
+    defeat_uncredited(view, sphere, greed::SOUL_SPHERE, 0).await?;
+    drive_greed_until(view, clock, async || {
+        let Some(boss) = live_creature(view, greed::GOSHNARS_GREED).await else {
+            return false;
+        };
+        view.runtime
+            .lock()
+            .await
+            .companion_snapshot(boss)
+            .is_ok_and(|snapshot| {
+                !snapshot.state.policy.damage_immunities.iter().any(|kind| kind == "physical")
+            })
+    })
+    .await
+}
+
+async fn live_creature(view: &ComposedFreshAdmission<'_, '_, '_>, key: &str) -> Option<ExactActorRef> {
+    let runtime = view.runtime.lock().await;
+    runtime
+        .current_live_creature_census()
+        .ok()?
+        .into_iter()
+        .find(|actor| runtime.matches_live_creature_identity(*actor, key.as_bytes()))
+}
+
+async fn drive_greed_until(
+    view: &ComposedFreshAdmission<'_, '_, '_>,
+    clock: &NativeOwnerClock<'_>,
+    mut observed: impl AsyncFnMut() -> bool,
+) -> TestResult {
+    tokio::time::timeout(NATIVE_TURN_TIMEOUT, async {
+        loop {
+            let due = next_native_melee_deadline(view).await?.max(view.owner_now().get());
+            clock.set(due);
+            if settle_monster_melee_at_until(view, due, &mut observed).await? {
+                return Ok(());
+            }
+        }
+    })
+    .await
+    .map_err(|_| "Greed's vulnerability phase did not advance")?
+}
+
 async fn open_megalomania(view: &ComposedFreshAdmission<'_, '_, '_>) -> TestResult {
     // Global archive, Soul War Quest/Spoiler: "After a round of 4 Aspects
     // are killed, Goshnar's Megalomania becomes vulnerable for 70 seconds".
     for ordinal in 0_u8..4 {
         let actor = await_creature(view, ASPECT).await?;
         super::srx3_activity_source_fixture::drive_native_cycle(view).await?;
-        let now = view.owner_now();
-        {
-            let mut runtime = view.runtime.lock().await;
-            let damage = runtime.companion_snapshot(actor).map_err(debug)?.health;
-            let hit = runtime
-                .borrow_exact_actor_commit_at_us(now.get())
-                .commit_damage(
-                    actor,
-                    OwnerDamageCommand {
-                        target: ASPECT.as_bytes(),
-                        occurrence: &[ordinal],
-                        binding: b"w11-aspect",
-                        damage,
-                    },
-                )
-                .map_err(debug)?;
-            assert!(hit.applied && hit.health_after == 0);
-            let receipt = runtime
-                .borrow_combat_death()
-                .committed_lethal_receipt(actor)
-                .map_err(debug)?;
-            runtime
-                .borrow_combat_death()
-                .project_committed_lethal(receipt)
-                .map_err(debug)?;
-        }
-        settle_aspect_death(view, actor, now).await?;
+        defeat_uncredited(view, actor, ASPECT, ordinal).await?;
     }
     Ok(())
+}
+
+async fn defeat_uncredited(
+    view: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    key: &str,
+    ordinal: u8,
+) -> TestResult {
+    let now = view.owner_now();
+    {
+        let mut runtime = view.runtime.lock().await;
+        let damage = runtime.companion_snapshot(actor).map_err(debug)?.health;
+        let hit = runtime
+            .borrow_exact_actor_commit_at_us(now.get())
+            .commit_damage(
+                actor,
+                OwnerDamageCommand {
+                    target: key.as_bytes(),
+                    occurrence: &[ordinal],
+                    binding: if key == ASPECT { b"w11-aspect" } else { b"w11-greed" },
+                    damage,
+                },
+            )
+            .map_err(debug)?;
+        assert!(hit.applied && hit.health_after == 0);
+        let receipt = runtime
+            .borrow_combat_death()
+            .committed_lethal_receipt(actor)
+            .map_err(debug)?;
+        runtime
+            .borrow_combat_death()
+            .project_committed_lethal(receipt)
+            .map_err(debug)?;
+    }
+    settle_uncredited_death(view, actor, now).await
 }
 
 async fn defeat(
@@ -444,7 +573,14 @@ async fn defeat(
         let lease = runtime
             .bound_attacker_lease(player, session)
             .map_err(debug)?;
-        let damage = runtime.companion_snapshot(boss).map_err(debug)?.health;
+        let snapshot = runtime.companion_snapshot(boss).map_err(debug)?;
+        if key == greed::GOSHNARS_GREED {
+            assert!(
+                !snapshot.state.policy.damage_immunities.iter().any(|kind| kind == "physical"),
+                "the credited Greed hit must follow the vulnerability phase"
+            );
+        }
+        let damage = snapshot.health;
         let hit = runtime
             .borrow_exact_actor_commit_at_us(now.get())
             .commit_damage_for_bound_attacker(
@@ -551,13 +687,11 @@ async fn await_reward_drain(
     Ok(drained)
 }
 
-async fn settle_aspect_death(
+async fn settle_uncredited_death(
     view: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
     now: oteryn_simulation_determinism::SemanticTimeMicros,
 ) -> TestResult {
-    use super::srx3_native_source_cast_fixtures::{NATIVE_TURN_TIMEOUT, NativeOwnerClock};
-
     let clock = NativeOwnerClock::new(view);
     clock.set(now.get());
     tokio::time::timeout(NATIVE_TURN_TIMEOUT, async {
@@ -567,12 +701,12 @@ async fn settle_aspect_death(
             .await
             .next_source_creature_death()
             .map_err(debug)?
-            .ok_or("copied Aspect death")?;
+            .ok_or("copied uncredited death")?;
         assert_eq!(head.actor(), actor);
         view.root.await_ready().await?;
         assert!(
             view.drive_head_source_death().await,
-            "the native owner must acknowledge the copied Aspect death"
+            "the native owner must acknowledge the copied uncredited death"
         );
         assert!(!view.runtime.lock().await.has_pending_source_creature_deaths());
         // The uncredited writer releases this exact pin after its terminal ACK.
@@ -589,7 +723,7 @@ async fn settle_aspect_death(
         Ok(())
     })
     .await
-    .map_err(|_| "the native Aspect corpse writer did not acknowledge its projection")?
+    .map_err(|_| "the native uncredited corpse writer did not acknowledge its projection")?
 }
 
 async fn check_taints(
