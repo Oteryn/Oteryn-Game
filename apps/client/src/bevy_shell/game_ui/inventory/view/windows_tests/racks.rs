@@ -4,24 +4,32 @@ use wire::item_view::{ItemMoveOutcome, ItemMoveSelection, decode_item_move_inten
 
 #[test]
 fn move_contents_twenty_five_stack_rack_loads_both_pages_before_moving() -> Result<(), Error> {
-    scenario(|| move_rack(25, false))
+    scenario(|| move_rack(25, false, 25))
 }
 
 #[test]
 fn move_contents_twenty_stack_rack_uses_one_seek() -> Result<(), Error> {
-    scenario(|| move_rack(20, false))
+    scenario(|| move_rack(20, false, 25))
 }
 
 #[test]
 fn move_contents_rack_retries_rate_limited_tail_without_staling() -> Result<(), Error> {
-    scenario(|| move_rack(25, true))
+    scenario(|| move_rack(25, true, 25))
 }
 
-async fn move_rack(total: u16, refuse_tail: bool) -> Result<(), Error> {
+#[test]
+fn partial_rack_transfer_restores_the_tail_page_without_a_refusal() -> Result<(), Error> {
+    scenario(|| move_rack(25, false, 1))
+}
+
+async fn move_rack(total: u16, refuse_tail: bool, room: usize) -> Result<(), Error> {
     let all = (101..101 + u64::from(total))
         .map(item)
         .collect::<Result<Vec<_>, _>>()?;
-    let mut views = two_bags(all.clone(), Vec::new())?;
+    let destination = (201..201 + (25 - room) as u64)
+        .map(item)
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut views = two_bags(all.clone(), destination)?;
     for view in &mut views.views {
         view.capacity = 25;
     }
@@ -73,8 +81,6 @@ async fn move_rack(total: u16, refuse_tail: bool) -> Result<(), Error> {
         rack_page(&mut peer, &views, &mut receipt, total, offset, width).await?;
     }
 
-    let moved = wire::item_view::encode_item_move_result(ItemMoveOutcome::Moved)
-        .map_err(|error| format!("{error:?}"))?;
     for (index, expected) in all.iter().enumerate() {
         let frame = poll_frame(&mut app, &mut peer).await?;
         let request = wire::decode_wire_envelope(&frame)?.client_command(1)?;
@@ -96,6 +102,13 @@ async fn move_rack(total: u16, refuse_tail: bool) -> Result<(), Error> {
             intent.destination,
             ItemMoveDestination::Container(views.views[1].container_handle, None)
         );
+        let outcome = if index < room {
+            ItemMoveOutcome::Moved
+        } else {
+            ItemMoveOutcome::NoRoom
+        };
+        let result = wire::item_view::encode_item_move_result(outcome)
+            .map_err(|error| format!("{error:?}"))?;
         write_frame(
             &mut peer,
             &wire::encode_command_result(
@@ -103,10 +116,15 @@ async fn move_rack(total: u16, refuse_tail: bool) -> Result<(), Error> {
                 receipt.1,
                 receipt.0,
                 wire::CommandStatus::Accepted,
-                &moved,
+                &result,
             )?,
         )
         .await?;
+        if outcome == ItemMoveOutcome::NoRoom {
+            receipt.0 += 1;
+            receipt.1 += 1;
+            break;
+        }
         let remaining = &all[index + 1..];
         // The server clamps the last page when fewer than 21 stacks remain.
         views.views[0].entries = if remaining.len() > usize::from(width) {
@@ -130,6 +148,34 @@ async fn move_rack(total: u16, refuse_tail: bool) -> Result<(), Error> {
         .await?;
         receipt = (receipt.0 + 1, receipt.1 + 2, receipt.2 + 1);
     }
+    let offset = if room < all.len() {
+        let remaining = &all[room..];
+        let total = total - room as u16;
+        rack_seek(&mut app, &mut peer, receipt.0, &[4, 0, 0, width]).await?;
+        assert_eq!(
+            play_link(&app)?.item_movement().feedback,
+            Some("There is not enough room")
+        );
+        views.views[0].entries = remaining[..usize::from(width)].to_vec();
+        rack_page(&mut peer, &views, &mut receipt, total, 0, width).await?;
+
+        let restore = rack_seek(&mut app, &mut peer, receipt.0, &[4, width, 0, width]).await;
+        assert_rack_page(&mut app, 0, 12, total)?;
+        restore?;
+        views.views[0].entries = remaining[usize::from(width)..].to_vec();
+        rack_page(
+            &mut peer,
+            &views,
+            &mut receipt,
+            total,
+            u16::from(width),
+            width,
+        )
+        .await?;
+        u16::from(width)
+    } else {
+        0
+    };
     let finished = async {
         let mut poll = tokio::time::interval(Duration::from_millis(10));
         loop {
@@ -150,7 +196,47 @@ async fn move_rack(total: u16, refuse_tail: bool) -> Result<(), Error> {
         unexpected.is_err(),
         "the transfer must not issue another seek"
     );
+    let remaining = total.saturating_sub(room as u16);
+    assert_rack_page(
+        &mut app,
+        offset,
+        if offset == 0 { 12 } else { width },
+        remaining,
+    )?;
+    if offset > 0 {
+        assert!(
+            app.world_mut()
+                .query::<&Text>()
+                .iter(app.world())
+                .any(|text| text.0 == "Page 2/2")
+        );
+    }
     task.abort();
+    Ok(())
+}
+
+fn assert_rack_page(app: &mut App, offset: u16, page_size: u8, total: u16) -> Result<(), Error> {
+    let panel = play_link(app)?.container_panel();
+    assert_eq!(panel.feedback, None);
+    assert!(
+        !app.world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .any(|text| text.0 == "Container page request refused"),
+    );
+    let source = panel
+        .views
+        .as_ref()
+        .and_then(|views| views.views.first())
+        .ok_or("rack")?;
+    assert_eq!(
+        panel.page(source),
+        Some(ContainerPage {
+            offset,
+            page_size,
+            total
+        })
+    );
     Ok(())
 }
 

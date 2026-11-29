@@ -14,8 +14,9 @@ const VIEW_COMMAND_WINDOW: Duration = Duration::from_secs(1);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct PageRefresh {
     offset: u16,
+    page_size: u8,
     retry_at: Option<Instant>,
-    contents_width: Option<u8>,
+    contents: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,10 +99,7 @@ impl ContainerPanel {
                 if metadata.shows_all_rows(view) {
                     metadata.page.total = view.entries.len() as u16;
                     metadata.needs_refresh = false;
-                    if metadata
-                        .refresh
-                        .is_some_and(|refresh| refresh.contents_width.is_none())
-                    {
+                    if metadata.refresh.is_some_and(|refresh| !refresh.contents) {
                         metadata.refresh = None;
                     }
                 } else if view.capacity != old.capacity
@@ -141,10 +139,9 @@ impl ContainerPanel {
     }
 
     pub fn contents_retry_pending(&self, view_id: u8) -> bool {
-        self.pages.get(&view_id).is_some_and(|page| {
-            page.refresh
-                .is_some_and(|refresh| refresh.contents_width.is_some())
-        })
+        self.pages
+            .get(&view_id)
+            .is_some_and(|page| page.refresh.is_some_and(|refresh| refresh.contents))
     }
 
     pub fn request_contents_page(
@@ -267,16 +264,22 @@ impl ContainerPanel {
             .iter()
             .find(|view| view.view_id == view_id && view.container_handle == metadata.handle)?;
         let refresh = metadata.refresh.take()?;
+        // The offset was scheduled in wire-page units. The displayed first page can be narrower.
+        let page_size = if refresh.contents {
+            refresh.page_size
+        } else {
+            refresh.page_size.min(view.capacity)
+        };
+        let width = u16::from(page_size);
+        let offset = refresh.offset.checked_div(width)? * width;
         let seek = ContainerSeek {
             view_id: view.view_id,
-            offset: if refresh.contents_width.is_none() && metadata.needs_refresh {
+            offset: if !refresh.contents && metadata.needs_refresh {
                 0
             } else {
-                refresh.offset
+                offset
             },
-            page_size: refresh
-                .contents_width
-                .unwrap_or_else(|| metadata.display_page().page_size.min(view.capacity)),
+            page_size,
         };
         self.page_request = Some(PageRequest {
             seek,
@@ -285,7 +288,7 @@ impl ContainerPanel {
             refresh: Some(PageRefreshAttempt {
                 offset: refresh.offset,
                 retried: refresh.retry_at.is_some(),
-                contents: refresh.contents_width.is_some(),
+                contents: refresh.contents,
             }),
         });
         self.pending = true;
@@ -330,8 +333,9 @@ impl ContainerPanel {
         if let Some((refresh, metadata)) = retry {
             metadata.refresh = Some(PageRefresh {
                 offset: refresh.offset,
+                page_size: seek.page_size,
                 retry_at: Some(received_at + VIEW_COMMAND_WINDOW),
-                contents_width: refresh.contents.then_some(seek.page_size),
+                contents: refresh.contents,
             });
             self.page_request = None;
             self.finish(None);
@@ -396,8 +400,9 @@ impl ContainerPanel {
                 .filter(|refresh| seek.offset == 0 && !refresh.contents)
                 .map(|refresh| PageRefresh {
                     offset: (refresh.offset / width * width).min(last),
+                    page_size: page.page_size,
                     retry_at: None,
-                    contents_width: None,
+                    contents: false,
                 })
                 .filter(|refresh| refresh.offset != page.offset);
             self.pages.insert(
@@ -434,8 +439,9 @@ impl ContainerPanel {
             metadata.needs_refresh |= self.same_view_projection;
             metadata.refresh.get_or_insert(PageRefresh {
                 offset: metadata.page.offset,
+                page_size: metadata.page.page_size,
                 retry_at: None,
-                contents_width: None,
+                contents: false,
             });
         }
     }
