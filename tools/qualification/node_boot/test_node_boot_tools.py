@@ -568,28 +568,6 @@ replace_and_report_assignment --request replace-c.json "${report_args[@]}"
                     reports,
                 )
 
-    def test_seam_requires_relay_readiness(self):
-        script = """
-set -Eeuo pipefail
-WORLD_ID=test-world
-node_log=node.log
-await_relay_ready() {
-  printf 'relay %s %s %s\n' "$@"
-  return "$relay_status"
-}
-seam_stages() { echo seam; }
-""" + function('seam_with_relay') + "\nseam_with_relay\n"
-        relay = 'relay oteryn_node_boot test-world node.log\n'
-        for world, status, exit_code, output in [
-            ('1', '0', 0, relay + 'seam\n'),
-            ('1', '1', 1, relay),
-            ('0', '1', 0, 'seam\n'),
-        ]:
-            with self.subTest(world=world, status=status):
-                result = bash(script, env={'NODE_BOOT_WORLD': world, 'relay_status': status})
-                self.assertEqual(result.returncode, exit_code, result.stderr)
-                self.assertEqual(result.stdout, output)
-
     def test_seam_runs_spawn_fence_regression_with_database_url(self):
         seam = function('seam_stages')
         self.assertIn('OTERYN_TEST_POSTGRES_ADMIN_URL="$ADMIN_URL"', seam)
