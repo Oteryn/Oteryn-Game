@@ -1,0 +1,7 @@
+{
+  "mechanic": "0672-quick-loot-corpse-count",
+  "kind": "panels",
+  "id": "0672-quick-loot-corpse-count-loot-notice",
+  "status": "supported",
+  "entry": "view.rs::result_notice"
+}

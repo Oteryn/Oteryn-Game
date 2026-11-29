@@ -84,6 +84,7 @@ fn response(outbox: &Outbox, status: CommandStatus, accepted: bool) -> TestResul
         server_sequence: 1,
         status,
         payload: encode_quick_loot_result(&QuickLootResult {
+            committed_corpse_count: None,
             items: vec![QuickLootItemResult {
                 item: [7; 16],
                 accepted,
@@ -98,8 +99,11 @@ fn config_response(outbox: &Outbox, status: CommandStatus) -> TestResult {
         command_id: 1,
         server_sequence: 1,
         status,
-        payload: encode_quick_loot_result(&QuickLootResult { items: vec![] })
-            .map_err(|error| format!("{error:?}"))?,
+        payload: encode_quick_loot_result(&QuickLootResult {
+            items: vec![],
+            committed_corpse_count: None,
+        })
+        .map_err(|error| format!("{error:?}"))?,
     });
     Ok(())
 }

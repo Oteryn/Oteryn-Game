@@ -148,8 +148,11 @@ fn fixture(skip: u32, accept: u32) -> Result<Capture, Error> {
         fallback_to_main: true,
         ..loot_all
     };
-    let payload = encode_quick_loot_result(&QuickLootResult { items: Vec::new() })
-        .map_err(|error| format!("{error:?}"))?;
+    let payload = encode_quick_loot_result(&QuickLootResult {
+        items: Vec::new(),
+        committed_corpse_count: None,
+    })
+    .map_err(|error| format!("{error:?}"))?;
     let probes = [
         add(QuickLootFilterMode::Skip, skip),
         add(QuickLootFilterMode::Accept, accept),
@@ -286,6 +289,7 @@ fn read_capture(path: &Path) -> Result<Capture, Error> {
 
 #[test]
 fn replays_i07_quick_loot_results_and_rejects_invalid_payload() -> Result<(), Error> {
+    super::notice::i07_repeat_notice_uses_committed_corpse_count()?;
     match std::env::var_os("E2E_ALL_CAPTURE_DIR") {
         Some(path) => {
             let capture = read_capture(Path::new(&path))?;

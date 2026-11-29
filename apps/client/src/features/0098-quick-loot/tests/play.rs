@@ -72,8 +72,11 @@ fn cp02_quick_loot_native_session_scenario() -> Result<(), Box<dyn std::error::E
                 payload: encode_quick_loot_request(&request)
                     .map_err(|error| format!("{error:?}"))?,
             },
-            payload: encode_quick_loot_result(&QuickLootResult { items: vec![] })
-                .map_err(|error| format!("{error:?}"))?,
+            payload: encode_quick_loot_result(&QuickLootResult {
+                items: vec![],
+                committed_corpse_count: None,
+            })
+            .map_err(|error| format!("{error:?}"))?,
             status: oteryn_session::CommandStatus::Accepted,
         });
         assert!(link.discovery_action(98, 2, &["42".into(), "1".into()], 0));
@@ -225,8 +228,10 @@ fn t056_loot_notice_filter_preserves_received_result() {
     {
         let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
         mailbox.discovery.loot.selected = true;
-        mailbox.discovery.loot.result =
-            Some(oteryn_client_ui::quick_loot::QuickLootResult { items: vec![] });
+        mailbox.discovery.loot.result = Some(oteryn_client_ui::quick_loot::QuickLootResult {
+            items: vec![],
+            committed_corpse_count: None,
+        });
         mailbox.local_preferences.game_window.loot_messages = false;
     }
     assert!(
@@ -257,6 +262,7 @@ fn a_finished_loot_run_posts_one_loot_notice_when_loot_messages_are_on()
             server_sequence: 1,
             status: oteryn_session::CommandStatus::Accepted,
             payload: encode_quick_loot_result(&QuickLootResult {
+                committed_corpse_count: None,
                 items: vec![
                     QuickLootItemResult {
                         item: [1; 16],

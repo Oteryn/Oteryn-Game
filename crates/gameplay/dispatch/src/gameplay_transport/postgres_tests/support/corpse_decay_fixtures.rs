@@ -411,6 +411,7 @@ pub(super) async fn qualify_first_transform(
                         filter_mode: None, filter_definition_ref: None,
                     }),
                     selected_corpse: Some(item),
+                    include_committed_corpse_count: false,
                 },
             ).await?.map_err(debug)?;
             let result = decode_quick_loot_result(&result).map_err(debug)?;

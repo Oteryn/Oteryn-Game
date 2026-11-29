@@ -7,6 +7,7 @@ use crate::durability::item_loop_move::QuickLootInput;
 use crate::durability::item_loop_move::QuickLootCommand;
 use crate::foundation::CommandStatus;
 use crate::foundation::{CommandId, CommandRef};
+use oteryn_protocol_oteryn::quick_loot::CAPABILITY_QUICK_LOOT_CORPSE_COUNT_V1;
 
 macro_rules! authority_methods {
     () => {
@@ -153,6 +154,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     premium,
                     input,
                     selected_corpse: corpse,
+                    include_committed_corpse_count: admitted
+                        .continuity
+                        .selected_capabilities
+                        .contains(CAPABILITY_QUICK_LOOT_CORPSE_COUNT_V1),
                 },
             )
             .await

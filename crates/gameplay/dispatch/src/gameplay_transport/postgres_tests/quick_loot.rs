@@ -361,8 +361,13 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
         let mut admitted = deps.admitted;
         admitted.item_fence = Some(fence);
         admitted.first_entry = FirstEntryOutcome::Positioned;
+        let supported: &[u32] = if pouch {
+            &[4, 6, 98, CAPABILITY_QUICK_LOOT_CORPSE_COUNT_V1]
+        } else {
+            &[4, 6, 98]
+        };
         admitted.continuity.selected_capabilities =
-            SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 98])
+            SelectedCapabilities::select(owner.offered_capabilities(), supported)
                 .ok_or("capabilities")?;
         assert!(admitted.continuity.selected_capabilities.contains(98));
         assert!(
@@ -399,7 +404,10 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
             wire_requests(&owner, &mut plain, &[(1, all)]).await?,
             vec![(
                 CommandStatus::Rejected,
-                QuickLootResult { items: Vec::new() }
+                QuickLootResult {
+                    items: Vec::new(),
+                    committed_corpse_count: None,
+                }
             )],
             "unselected capability cannot produce a successful mechanic result"
         );
@@ -440,7 +448,10 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
             wire_requests(&owner, &mut admitted, &[(3, click)]).await?[0],
             (
                 CommandStatus::Accepted,
-                QuickLootResult { items: Vec::new() }
+                QuickLootResult {
+                    items: Vec::new(),
+                    committed_corpse_count: pouch.then_some(0),
+                }
             ),
             "Click cannot reach a corpse two tiles away"
         );
@@ -535,6 +546,7 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
             fixture_overload_pouch(&harness.pool, true).await?;
             let heavy = wire_requests(&owner, &mut admitted, &[(6, all)]).await?;
             assert_eq!(heavy[0].0, CommandStatus::Accepted);
+            assert_eq!(heavy[0].1.committed_corpse_count, Some(0));
             assert_eq!(heavy[0].1.items.len(), items.len());
             assert!(
                 heavy[0].1.items.iter().all(|item| !item.accepted),
@@ -568,7 +580,10 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
             replies[0],
             (
                 CommandStatus::Accepted,
-                QuickLootResult { items: Vec::new() }
+                QuickLootResult {
+                    items: Vec::new(),
+                    committed_corpse_count: None,
+                }
             )
         );
         assert_eq!(replies[1].0, CommandStatus::Accepted);
@@ -583,6 +598,7 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
                 })
                 .collect::<Vec<_>>()
         );
+        assert_eq!(replies[1].1.committed_corpse_count, pouch.then_some(1));
         let quantities:Vec<i64>=sqlx::query_scalar("SELECT i.quantity FROM game_item_nested_entries e JOIN game_item_instances i USING(item_instance_id) WHERE e.parent_item_instance_id=encode($1,'hex')::uuid ORDER BY i.quantity").bind(id(71).as_slice()).fetch_all(&harness.pool).await?;
         assert_eq!(
             quantities,
