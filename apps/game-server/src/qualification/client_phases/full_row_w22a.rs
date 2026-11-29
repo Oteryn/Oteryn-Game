@@ -218,16 +218,16 @@ pub(super) async fn prepare_rat_hunter(clients: &SeamClients<'_>) -> TestResult<
     use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
     use oteryn_protocol_oteryn::item_view::EquipmentSlot;
 
-    const SWORD: u32 = 3270;
-    // Tibia Global Sword: 35.00 oz (capacity is expressed in centi-ounces).
-    const SWORD_WEIGHT: u32 = 3_500;
+    const CLUB: u32 = 3270;
+    // Tibia Global Club: 25.00 oz (capacity is expressed in centi-ounces).
+    const CLUB_WEIGHT: u32 = 2_500;
     let index = provisioning::item_index()?;
     let key = "oteryn:item.tibia.i3270";
-    let revision = index.revision(key).ok_or("Rat hunter sword revision missing")?;
-    let reference = index.definition_ref("Item", key, revision).ok_or("Rat hunter sword definition missing")?;
+    let revision = index.revision(key).ok_or("Rat hunter club revision missing")?;
+    let reference = index.definition_ref("Item", key, revision).ok_or("Rat hunter club definition missing")?;
     let mut client = connect_character(clients, 0xb1, 0).await?;
     if quantity(&client, reference.get())? != 0 {
-        return Err("Rat hunter started with the fixture sword".into());
+        return Err("Rat hunter started with the fixture club".into());
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let admission_capacity = loop {
@@ -238,15 +238,15 @@ pub(super) async fn prepare_rat_hunter(clients: &SeamClients<'_>) -> TestResult<
             break capacity;
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err("Rat hunter admission capacity missing before sword grant".into());
+            return Err("Rat hunter admission capacity missing before club grant".into());
         }
         client.service_liveness(Duration::from_millis(50)).await?;
     };
     let expected_capacity = InventoryCapacity {
         capacity: admission_capacity.capacity,
-        free: admission_capacity.free.saturating_sub(SWORD_WEIGHT),
+        free: admission_capacity.free.saturating_sub(CLUB_WEIGHT),
     };
-    character_prep::grant_item(&client, SWORD, 1).await?;
+    character_prep::grant_item(&client, CLUB, 1).await?;
     evidence("W22A_FIXTURE account=q_w22a purpose=kill-input item=3270 count=1");
     // Observe the asserted fixture grant before the logout tail begins.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
@@ -254,26 +254,26 @@ pub(super) async fn prepare_rat_hunter(clients: &SeamClients<'_>) -> TestResult<
     let mut capacity_published = false;
     while !inventory_published || !capacity_published {
         if tokio::time::Instant::now() >= deadline {
-            return Err(format!("Rat hunter sword grant incomplete before logout: inventory={inventory_published} capacity={capacity_published}").into());
+            return Err(format!("Rat hunter club grant incomplete before logout: inventory={inventory_published} capacity={capacity_published}").into());
         }
         client.service_liveness(Duration::from_millis(50)).await?;
         for event in client.take_events() {
             match event {
                 SessionEvent::Inventory(delta) => {
-                    let mut sword = delta.value.entries.iter()
+                    let mut club = delta.value.entries.iter()
                         .filter(|entry| entry.item_definition_ref == reference);
-                    if inventory_published || sword.next().map(|entry| entry.count.get()) != Some(1) || sword.next().is_some() {
-                        return Err(format!("Unexpected sword fixture inventory at sequence {}", delta.server_sequence).into());
+                    if inventory_published || club.next().map(|entry| entry.count.get()) != Some(1) || club.next().is_some() {
+                        return Err(format!("Unexpected club fixture inventory at sequence {}", delta.server_sequence).into());
                     }
                     inventory_published = true;
-                    evidence(&format!("W22A_FIXTURE purpose=sword-inventory-publication server_sequence={}", delta.server_sequence));
+                    evidence(&format!("W22A_FIXTURE purpose=club-inventory-publication server_sequence={}", delta.server_sequence));
                 }
                 SessionEvent::InventoryCapacity(delta) => {
                     if capacity_published || delta.value != expected_capacity {
-                        return Err(format!("Unexpected sword fixture capacity at sequence {}: expected {expected_capacity:?}, got {:?}", delta.server_sequence, delta.value).into());
+                        return Err(format!("Unexpected club fixture capacity at sequence {}: expected {expected_capacity:?}, got {:?}", delta.server_sequence, delta.value).into());
                     }
                     capacity_published = true;
-                    evidence(&format!("W22A_FIXTURE purpose=sword-capacity-publication server_sequence={} free={}", delta.server_sequence, delta.value.free));
+                    evidence(&format!("W22A_FIXTURE purpose=club-capacity-publication server_sequence={} free={}", delta.server_sequence, delta.value.free));
                 }
                 _ => {}
             }
@@ -295,16 +295,16 @@ pub(super) async fn prepare_rat_hunter(clients: &SeamClients<'_>) -> TestResult<
         || quantity(&client, reference.get())? != 1
         || equipped(&client)
     {
-        return Err("Rat hunter fixture sword was not carried by fresh admission".into());
+        return Err("Rat hunter fixture club was not carried by fresh admission".into());
     }
     let reply = client.session_mut().equip_item_definition(reference).await?;
     if reply.status != CommandStatus::Accepted || reply.outcome != ItemMoveOutcome::Moved {
-        return Err(format!("Rat hunter sword equip refused: {reply:?}").into());
+        return Err(format!("Rat hunter club equip refused: {reply:?}").into());
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     while !equipped(&client) || quantity(&client, reference.get())? != 0 {
         if tokio::time::Instant::now() >= deadline {
-            return Err("Rat hunter sword did not move from backpack to right hand".into());
+            return Err("Rat hunter club did not move from backpack to right hand".into());
         }
         client.service_liveness(Duration::from_millis(50)).await?;
         client.take_events();
