@@ -2,7 +2,7 @@
 //!
 //! Record a real Open PvP kill with the level-eight fixture pair, verify the
 //! victim's temple respawn and relog, and query the same victim before and after
-//! the VIP consent flow. Check the attacker's level and offset page, then
+//! the VIP consent flow, requiring a typed denial before consent. Check the attacker's level and offset page, then
 //! observe a PvE death and verify the attacker's history after a fresh admission.
 use super::*;
 use oteryn_dev_client::{DevClientSession, SessionEvent};
@@ -663,7 +663,9 @@ async fn earn_pvp_kill(
             &encode(visible),
         )
         .await?;
-    if refused.status != CommandStatus::Rejected || !refused.payload.is_empty() {
+    if refused.status != CommandStatus::Rejected
+        || refused.payload != [info::CharacterInfoRefusal::AuthorizationDenied as u8]
+     {
         return Err(format!("P12c foreign target before consent: {refused:?}").into());
     }
     client_row_p12c::authorize_foreign(&mut attacker, &mut fresh, clients).await?;

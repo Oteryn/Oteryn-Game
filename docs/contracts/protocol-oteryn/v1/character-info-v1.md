@@ -21,9 +21,14 @@ little-endian `u16`, limits and title IDs are `u8`. The registered maximum is 20
 ## Result
 
 Replies are bounded to 32 KiB. They may contain base/progression statistics, native death and PvP
-history from the preceding 30 days, item counts grouped by inventory/depot/stash/inboxes, appearance
-and achievement summary counters, earned titles, and the currently qualified display title. The
-query reads those native owners and does not persist derived aggregate data.
+history from the preceding 30 and 70 days respectively, item counts grouped by
+inventory/depot/stash/inboxes, appearance and achievement summary counters, earned titles, and the
+currently qualified display title. The query reads those native owners and does not persist derived
+aggregate data.
+
+A foreign query or look without accepted visibility consent returns `REJECTED`
+with the one-byte payload `1` (`AUTHORIZATION_DENIED`). The same refusal covers
+an unknown target. Storage failures retain the empty `REJECTED` payload.
 
 Permanent titles remain earned. Conditional titles are displayable only while their predicate is
 true. Rotation titles carry the next-rotation expiry. A read or look requalifies the selected title;

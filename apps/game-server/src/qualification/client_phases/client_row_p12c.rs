@@ -211,8 +211,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         page: info::PageRequest::new(0, 1).ok_or("foreign page")?,
     };
     let refused = send(&mut client, foreign).await?;
-    if refused.status != CommandStatus::Rejected || !refused.payload.is_empty() {
-        return Err(format!("QueryVisible before consent: {refused:?}").into());
+    if refused.status != CommandStatus::Rejected
+        || refused.payload != [info::CharacterInfoRefusal::AuthorizationDenied as u8]
+    {
+        return Err(format!("QueryVisible expected authorization denied, got {refused:?}").into());
     }
     let mut peer = connect_character(clients, 0x33, 1).await?;
     authorize_foreign(&mut client, &mut peer, clients).await?;
