@@ -528,11 +528,14 @@ async fn typing_round(
     speaker: ChatSpeaker,
     typing: bool,
 ) -> TestResult {
-    // The two connections have independent sequence spaces. On the sender,
-    // require an echo after the correlated command result. On the observer,
-    // require the very next typing event after its own pre-command watermark.
+    // Read queued TLS frames before sending each command, including frames
+    // delivered separately from the marker or preceding transition.
+    observer.service_liveness(Duration::from_millis(25)).await?;
+    reject_pre_command_typing(observer.take_events(), speaker, sender.next_command_id())?;
     let observer_sequence = observer.last_server_sequence();
     let receipt = set_typing(sender, typing).await?;
+    // Begin reading the expected observer transition only after Accepted.
+    // Each sequence watermark belongs to its own connection.
     sent.wait_for(sender, speaker, typing, receipt.server_sequence)
         .await?;
     seen.wait_for(observer, speaker, typing, observer_sequence)
@@ -544,6 +547,25 @@ async fn typing_round(
             )
             .into()
         })
+}
+
+fn reject_pre_command_typing(
+    events: impl IntoIterator<Item = SessionEvent>,
+    speaker: ChatSpeaker,
+    command_id: u64,
+) -> TestResult {
+    if let Some(delta) = events
+        .into_iter()
+        .filter_map(typing_delta)
+        .find(|delta| delta.value.speaker == speaker)
+    {
+        return Err(format!(
+            "S19 unsolicited typing={} at observer sequence {} before sender command {command_id}",
+            delta.value.typing, delta.server_sequence,
+        )
+        .into());
+    }
+    Ok(())
 }
 
 #[path = "full_row_s19_replay.rs"]
@@ -598,6 +620,27 @@ mod tests {
                 .is_err()
         );
         assert!(proof.transition_after(delta, speaker, first, 11).is_ok());
+    }
+
+    #[test]
+    fn unsolicited_typing_on_before_the_command_is_rejected() -> TestResult {
+        let value = update(true);
+        let speaker = value.speaker;
+        let delta = AppliedDelta {
+            server_sequence: 12,
+            base_revision: 2,
+            new_revision: 3,
+            value,
+        };
+        reject_pre_command_typing([], speaker, 7)?;
+        let error = reject_pre_command_typing([SessionEvent::PlayerTyping(delta)], speaker, 7)
+            .err()
+            .ok_or("unsolicited typing satisfied the pre-command check")?;
+        assert_eq!(
+            error.to_string(),
+            "S19 unsolicited typing=true at observer sequence 12 before sender command 7"
+        );
+        Ok(())
     }
 
     #[test]
