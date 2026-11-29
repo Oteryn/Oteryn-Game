@@ -175,6 +175,18 @@ case "$NODE_BOOT_WORLD_PROFILE" in
     case ",${selected_groups//[[:space:]]/}," in
       ,,|*,rows,*) WORLD_REGIONS+=";131,122" ;;
     esac
+    # The live W05c rows must be able to visit every Global weekday destination.
+    case ",${selected_groups//[[:space:]]/}," in
+      ,,|*,rows,*)
+        w05c_batch="${OTERYN_E2E_ROW_BATCH:-0:15}"
+        if [[ "$w05c_batch" == all ]] ||
+          { [[ "$w05c_batch" =~ ^([0-9]{1,7}):([0-9]{1,7})$ ]] &&
+            (( (10#${BASH_REMATCH[1]} <= 37 && 37 - 10#${BASH_REMATCH[1]} < 10#${BASH_REMATCH[2]})
+             || (10#${BASH_REMATCH[1]} <= 192 && 192 - 10#${BASH_REMATCH[1]} < 10#${BASH_REMATCH[2]}) )); }; then
+          WORLD_REGIONS+=";125,121;126,124;126,128;129,128"
+        fi
+        ;;
+    esac
     # Grave Danger's room is in 130,122 and its authored approach teleport is in 130,126.
     case ",${selected_groups//[[:space:]]/}," in
       ,,|*,rows,*)

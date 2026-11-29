@@ -336,6 +336,21 @@ WORK=.
                 for region in ('130,122', '130,126'):
                     self.assertEqual(regions.count(region), int(authored))
 
+    def test_rashid_regions_cover_all_weekdays_for_both_w05c_rows(self):
+        profile = section('NODE_BOOT_WORLD_PROFILE=', 'readonly NODE_BOOT_WORLD_PROFILE')
+        script = 'set -Eeuo pipefail\n' + profile + 'printf "%s\n" "$WORLD_REGIONS"\n'
+        for batch, wanted in [('37:1', True), ('192:1', True), ('all', True), ('36:1', False), ('193:1', False)]:
+            with self.subTest(batch=batch):
+                result = bash(script, {
+                    'GAME_SOURCE': str(HERE.parents[2]),
+                    'NODE_BOOT_E2E_ONLY': 'rows',
+                    'OTERYN_E2E_ROW_BATCH': batch,
+                })
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                regions = result.stdout.strip().split(';')
+                for region in ('125,121', '126,124', '126,128', '129,128'):
+                    self.assertEqual(regions.count(region), int(wanted))
+
     def test_fresh_world_has_disjoint_core_packet_mp_and_sweep_fixtures(self):
         fixtures = section('readonly ACCOUNT_ID=', 'readonly FRESH_KEY_ID=')
         fixtures += section('BOOTSTRAP_ACCOUNTS=(', 'source "$GAME_SOURCE/tools/qualification/node_boot/activation_wait.sh"')
