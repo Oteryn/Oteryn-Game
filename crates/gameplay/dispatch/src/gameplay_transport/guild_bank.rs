@@ -50,6 +50,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return GuildReply::Rejected;
         }
+        // The transaction re-proves this exact fence after checkout.
+        drop(runtime);
         let include_guildhall = admitted
             .continuity
             .selected_capabilities
@@ -160,26 +162,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Err(e) => return failure(e),
             };
             let code = if receipt.result == GuildResult::Ok {
-                // One bounded World step pays out. Existing guild_scheduler resumes cleanup/restart.
-                if let Err(e) = budget
-                    .retry_holder(
-                        async || {
-                            self.root
-                                .advance_guild_disband(
-                                    self.character,
-                                    self.holder,
-                                    GuildDisbandJobRequest {
-                                        world_id: admitted.world_id,
-                                        guild_id,
-                                    },
-                                )
-                                .await
+                // The disband receipt already committed. The scheduler can pay
+                // out later if its immediate attempt finds the holder busy.
+                if let Err(error) = self
+                    .root
+                    .advance_guild_disband(
+                        self.character,
+                        self.holder,
+                        GuildDisbandJobRequest {
+                            world_id: admitted.world_id,
+                            guild_id,
                         },
-                        super::guild_intent::guild_holder_busy,
                     )
                     .await
+                    && !matches!(
+                        error,
+                        GuildError::Unavailable(
+                            crate::durability::DurabilityError::RootUnavailable
+                        )
+                    )
                 {
-                    return failure(e);
+                    return failure(error);
                 }
                 1
             } else if receipt.result == GuildResult::GuildDisbanding {

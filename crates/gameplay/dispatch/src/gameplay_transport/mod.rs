@@ -1586,7 +1586,10 @@ impl<'r> AdmissionRetryBudget<'r> {
 
     fn for_holder_window(root: &'r DurabilityRoot, window: Duration) -> Self {
         Self {
-            deadline: tokio::time::Instant::now() + window,
+            deadline: DurabilityRoot::command_holder_deadline().map_or_else(
+                || tokio::time::Instant::now() + window,
+                |deadline| deadline.min(tokio::time::Instant::now() + window),
+            ),
             backoff: RECONCILE_BACKOFF,
             stale_rounds: FRESH_ADMISSION_ROUNDS,
             root: Some(root),

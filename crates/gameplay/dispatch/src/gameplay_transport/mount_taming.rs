@@ -52,6 +52,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         item_target: Option<ItemKey>,
         visible: bool,
     ) -> Result<Option<UseOutcome>, ()> {
+        if matches!(
+            intent.use_with_map_item,
+            Some(oteryn_protocol_oteryn::world_object::MapUseTarget::Object(
+                _
+            ))
+        ) {
+            // Only the authored map-tool owner can commit with an Object target.
+            // Carried quest and taming receipts require different target arms.
+            return self
+                .use_quest_tool_object(actor, command, &intent, source)
+                .await;
+        }
         if intent.use_with_map_item.is_some() {
             let corpse = match item_target {
                 Some(ItemKey::Instance(id)) => Some(id),
@@ -139,7 +151,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let inventory = self
             .root
-            .read_item_use_inventory(self.character, self.holder, fence)
+            .read_command_item_use_inventory(self.character, self.holder, fence)
             .await
             .map_err(|_| ())?;
         let selected = inventory

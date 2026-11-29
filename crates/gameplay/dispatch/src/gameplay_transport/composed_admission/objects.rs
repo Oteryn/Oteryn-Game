@@ -18,13 +18,53 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let ItemKey::Instance(instance) = key else {
             return None;
         };
+        use crate::gameplay_transport::world_map::MapTargetRefusal;
+        use oteryn_protocol_oteryn::world_object::UseDisposition;
+
+        let placement = target
+            .placement
+            .get(32..40)?
+            .try_into()
+            .ok()
+            .map(u64::from_be_bytes)?;
+        if !map.facts.doors().contains(placement) {
+            return None;
+        }
+        let content_generation = self
+            .runtime
+            .lock()
+            .await
+            .content_pin()
+            .client_artifact_digest();
+        let source = MapViewSource {
+            overlay: &map.overlay,
+            facts: &map.facts,
+            content_generation,
+            reset_epoch: 0,
+        };
+        if let Err(error) = resolve_map_target(&source, target, |_| None::<()>) {
+            let disposition = match error {
+                MapTargetRefusal::StateRevisionMismatch => UseDisposition::StaleState,
+                MapTargetRefusal::Use(disposition) => disposition,
+            };
+            return Some(UseOutcome {
+                disposition,
+                ..UseOutcome::rejected()
+            });
+        }
         let permit = self.spell_lane_permit().await?;
         let fence = command.item_fence?;
         let inventory = self
             .root
-            .read_item_use_inventory(self.character, self.holder, fence)
-            .await
-            .ok()?;
+            .read_command_item_use_inventory(self.character, self.holder, fence)
+            .await;
+        let inventory = match inventory {
+            Ok(inventory) => inventory,
+            Err(_) if crate::durability::DurabilityRoot::command_holder_refused() => {
+                return Some(UseOutcome::rejected());
+            }
+            Err(_) => return None,
+        };
         let action = inventory.key_action(instance)?;
         let observes_door = self.quest_catalogue.as_ref()
             .and_then(|catalogue| catalogue.authored_bindings())
@@ -49,6 +89,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Some(UseOutcome::rejected());
             };
             if states.is_dead(actor)
+                || !states.current_cooldown_transport(
+                    actor,
+                    command.game_session_id,
+                    fence.connection_generation.get(),
+                )
                 || !runtime
                     .player_control_facts(actor, command.game_session_id)
                     .is_ok_and(|facts| facts.control_loss.is_none())

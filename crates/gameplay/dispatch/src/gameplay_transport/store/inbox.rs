@@ -1,5 +1,5 @@
 //! Project the admitted buyer's unclaimed Store Inbox items.
-use super::{ComposedFreshAdmission, gameplay_fence, uuid_bytes, wire};
+use super::{ComposedFreshAdmission, claim::command_fence, uuid_bytes, wire};
 use crate::gameplay_transport::connection::AdmittedSession;
 
 pub(super) async fn project(
@@ -9,11 +9,11 @@ pub(super) async fn project(
 ) -> Option<wire::StoreInboxPage> {
     owner.store.as_ref()?;
     let account = admitted.controller?.account_id;
-    let fence = gameplay_fence(owner, admitted).await?;
+    let fence = command_fence(owner, admitted).await?;
     let character = *fence.character_id.as_bytes();
     let world = *admitted.world_id.as_bytes();
     let limit = i64::try_from(wire::MAX_INBOX_ENTRIES + 1).ok()?;
-    let rows: Vec<(sqlx::types::Uuid, String, String)> = owner.root.try_issue_semantic_pass().ok()?
+    let rows: Vec<(sqlx::types::Uuid, String, String)> = owner.root.issue_command_semantic_pass().await.ok()?
         .run(move |holder, _deadline| Box::pin(async move {
             Ok(sqlx::query_as(
                 "SELECT r.operation_id, r.fulfilment_unit_id, i.definition_production_key

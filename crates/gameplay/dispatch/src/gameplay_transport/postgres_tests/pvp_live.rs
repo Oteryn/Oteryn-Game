@@ -66,6 +66,11 @@ fn pvp_paid_splash_survives_a_later_unknown_shot() -> TestResult {
     super::item_look_fixtures::large_stack(|| scenario(16))
 }
 
+#[test]
+fn holderwait_pvp_context_and_first_attack_postgres() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(22))
+}
+
 
 #[test]
 fn pvp_live_open_world_melee_hits_equipped_player() -> TestResult {

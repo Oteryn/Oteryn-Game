@@ -34,7 +34,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| HouseOwnershipError::AuthorityRejected)?;
         let character = fence.character_id;
-        let account=self.try_issue_semantic_pass()?.run(move |holder,deadline|Box::pin(async move {
+        let account=self.issue_command_semantic_pass().await?.run(move |holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             let text: String=sqlx::query_scalar("SELECT account_id::text FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
                 .bind(character.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
@@ -151,7 +151,7 @@ async fn run(
     let node = node.clone();
     let accounts = accounts.to_vec();
     let allowed = allowed.clone();
-    root.try_issue_semantic_pass()?
+    root.issue_command_semantic_pass().await?
         .run(move |holder, deadline| {
             Box::pin(async move {
                 let mut tx = begin_semantic_transaction(holder, deadline).await?;
