@@ -71,7 +71,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         &weights,
                     )
                     .await
-                    .map_err(|error| super::periodic_read_contention("inventory_capacity", error))
             })
             .await
             .ok()??;

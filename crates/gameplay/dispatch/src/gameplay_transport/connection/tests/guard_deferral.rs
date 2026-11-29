@@ -747,7 +747,7 @@ fn ordinary_commands_ignore_busy_house_input_holder() -> Result<(), Box<dyn Erro
 #[test]
 fn cyclopedia_general_stats_guard_busy_returns_typed_refusal() -> Result<(), Box<dyn Error>> {
     guard_case(
-        || DurabilityError::RootUnavailable,
+        || DurabilityError::RootNotReady,
         true,
         COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
         &[CAPABILITY_CYCLOPEDIA_CHARACTER_V1],
