@@ -144,6 +144,43 @@ fn verify_tick_series(ticks: &[(u64, u32)], amounts: &[u32]) -> TestResult {
     Ok(())
 }
 
+fn precast_vitals(
+    sampled: (u64, ActorVitals),
+    result_sequence: u64,
+    events: &[SessionEvent],
+) -> TestResult<(u64, ActorVitals)> {
+    let mut observed = sampled;
+    let mut damage = 0_u32;
+    for event in events {
+        match event {
+            SessionEvent::ActorVitals(delta) if delta.server_sequence < result_sequence => {
+                observed = (delta.server_sequence, delta.value);
+            }
+            SessionEvent::AnalyserAttributedFacts(delta) => {
+                for fact in &delta.value {
+                    let AnalyserFact::DamageInput { value, .. } = fact.fact else {
+                        continue;
+                    };
+                    if delta.server_sequence >= result_sequence
+                        || !poison_tick_fact(fact)
+                        || !(1..=2).contains(&value.get())
+                    {
+                        return Err(format!("C08 unexpected damage in cast receipt: {fact:?}").into());
+                    }
+                    damage = damage.checked_add(value.get()).ok_or("C08 pre-cast damage overflow")?;
+                }
+            }
+            _ => {}
+        }
+    }
+    if sampled.1.health.checked_sub(damage) != Some(observed.1.health)
+        || sampled.1.mana != observed.1.mana
+    {
+        return Err(format!("C08 damage before accepted cure did not reconcile: sampled={sampled:?} observed={observed:?} damage={damage}").into());
+    }
+    Ok(observed)
+}
+
 fn verify_cure_vitals(before: ActorVitals, after: ActorVitals, advertised_mana: u32) -> TestResult {
     if advertised_mana != CURE_MANA || after.mana.checked_add(CURE_MANA) != Some(before.mana)
         || before.health != after.health {
@@ -238,6 +275,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Replay> {
     let dispel = cast.actor_vitals_delta.ok_or("C08 cure vitals delta absent")?;
     let dispel_sequence = dispel.server_sequence;
     let dispelled = dispel.value;
+    let (pre_cast_sequence, pre_cast) = precast_vitals(
+        (pre_cast_sequence, pre_cast),
+        cast.result_server_sequence,
+        &client.take_events(),
+    )?;
     verify_cure_vitals(pre_cast, dispelled, entry.mana)?;
     let (clear_sequence, clear) = poison_observation(&mut client).await?;
     if clear_sequence <= dispel_sequence || dispel_sequence <= cast.result_server_sequence {
