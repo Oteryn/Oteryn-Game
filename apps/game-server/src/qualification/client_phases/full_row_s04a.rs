@@ -533,6 +533,15 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         );
     }
     let entry = added.number;
+    wait_presence(
+        &mut watcher,
+        entry,
+        &name,
+        Status::Unconfirmed,
+        false,
+        "presence-before-consent",
+    )
+    .await?;
     let after_add = ok(
         &mut watcher,
         &request(wire::Operation::Query, 0, ""),
@@ -675,15 +684,6 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     row.pass("duplicate-refusal", duplicate.code);
 
-    wait_presence(
-        &mut watcher,
-        entry,
-        &name,
-        Status::Unconfirmed,
-        false,
-        "presence-before-consent",
-    )
-    .await?;
     let pending = ok(
         &mut target,
         &request(wire::Operation::Query, 0, ""),
@@ -709,6 +709,15 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         "target-accept-consent",
     )
     .await?;
+    let online = wait_presence(
+        &mut watcher,
+        entry,
+        &name,
+        Status::Online,
+        false,
+        "online-presence",
+    )
+    .await?;
     let confirmed = ok(
         &mut watcher,
         &request(wire::Operation::Query, 0, ""),
@@ -726,15 +735,6 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("step=presence-consent need=exact-confirmed-list-entry".into());
     }
-    let online = wait_presence(
-        &mut watcher,
-        entry,
-        &name,
-        Status::Online,
-        false,
-        "online-presence",
-    )
-    .await?;
     row.pass("online-presence", online);
     harness_support::asserted_logout(&mut target, clients.url).await?;
     assert_no_collateral(&mut target)?;
