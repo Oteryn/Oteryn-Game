@@ -355,7 +355,7 @@ async fn approach_taming_spawn(
 }
 
 async fn hunt_hunter(client: &mut DevClientSession) -> TestResult {
-    use oteryn_dev_client::{EntityDetail, EntityKind};
+    use oteryn_dev_client::EntityKind;
     let here = client.world_spatial().actor_position;
     let entities = client
         .world_entities()
@@ -379,6 +379,15 @@ async fn hunt_hunter(client: &mut DevClientSession) -> TestResult {
         })
         .copied()
         .ok_or("step=hunter-loot need=adjacent-live-Hunter")?;
+    loot_hunter(client, target).await
+}
+
+pub(super) async fn loot_hunter(
+    client: &mut DevClientSession,
+    target: oteryn_dev_client::WorldSpatialEntity,
+) -> TestResult {
+    use oteryn_dev_client::{EntityDetail, EntityKind};
+    let entities = client.world_entities().ok_or("Hunter disappeared before attack")?;
     let corpses_before: std::collections::BTreeSet<_> = entities
         .iter()
         .filter(|e| e.kind == EntityKind::Corpse)
@@ -389,7 +398,9 @@ async fn hunt_hunter(client: &mut DevClientSession) -> TestResult {
         .session_mut()
         .attack_target(Some(&target.entity))
         .await?;
-    if attack.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {
+    if attack.status != CommandStatus::Accepted
+        || attack.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
+    {
         return Err(format!("hunt attack: {attack:?}").into());
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(120);

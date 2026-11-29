@@ -848,6 +848,47 @@ async fn trader_stage(clients: &SeamClients<'_>) -> TestResult<i64> {
     .unwrap_or(-1))
 }
 
+pub(super) async fn earn_deer_trophy(client: &mut DevClientSession) -> TestResult {
+    let item = provisioning::item_reference(
+        &provisioning::item_index()?, 7397,
+    )?;
+    if client.inventory().ok_or("W05c missing inventory")?.entries.iter()
+        .any(|entry| entry.item_definition_ref == item)
+    {
+        return Err("W05c trophy already present before hunt".into());
+    }
+    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+    let answer = request_spawn(session.clone(), "oteryn:creature.hunter".into()).await
+        .map_err(|reason| format!("W05c Hunter spawn refused: {reason}"))?;
+    let target = parse_spawned_entity(&answer)?;
+    evidence(&format!("W05c_FIXTURE session={session} spawn=Hunter actor={target:?}"));
+    client.service_liveness(Duration::from_millis(250)).await?;
+    let entities = client.world_entities().ok_or("W05c missing Hunter visibility")?;
+    let hunter = *super::harness_support::exact_visible_actor(entities.iter(), target, "Hunter")?;
+    if hunter.kind != EntityKind::Creature {
+        return Err(format!("W05c Hunter has wrong kind: {:?}", hunter.kind).into());
+    }
+    super::full_row_s06::loot_hunter(client, hunter).await?;
+    let loot = client.open_container().ok_or("W05c missing Hunter corpse view")?;
+    let mut trophies = loot.entries.iter().filter(|entry| entry.item_definition_ref == item);
+    let trophy = trophies.next().ok_or("W05c Hunter corpse roll yielded no deer trophy")?;
+    if trophy.count.get() != 1 || trophies.next().is_some() {
+        return Err("W05c Hunter corpse must contain exactly one trophy".into());
+    }
+    let source = trophy.handle;
+    let moved = client.move_item(&oteryn_dev_client::ItemMoveIntent {
+        source,
+        destination: oteryn_dev_client::ItemMoveDestination::MainBackpack,
+    }).await?;
+    if moved.status != CommandStatus::Accepted
+        || moved.outcome != oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved
+    {
+        return Err(format!("W05c trophy move refused: {moved:?}").into());
+    }
+    evidence(&format!("W05c_TROPHY_LOOT hunter={target:?} trophy_handle={source:?} move={moved:?}"));
+    Ok(())
+}
+
 pub(super) async fn start_trader_missions(
     clients: &SeamClients<'_>,
     client: &mut DevClientSession,
@@ -858,13 +899,15 @@ pub(super) async fn start_trader_missions(
     }
     for keyword in ["mission", "yes"] {
         tokio::time::sleep(Duration::from_millis(260)).await;
+        let mut expected_items = None;
         if keyword == "yes" {
-            let items = durable_items(clients).await?;
-            let has_trophy = items.iter().any(|item| item.contains(r#""oteryn:item.tibia.i7397""#));
-            evidence(&format!(
-                "W05c_TROPHY_INPUT session={:?} stage={} carried_trophy_present={has_trophy}",
-                client.join_snapshot().game_session_id, trader_stage(clients).await?
-            ));
+            let mut items = durable_items(clients).await?;
+            let before = items.len();
+            items.retain(|item| !item.contains(r#""oteryn:item.tibia.i7397""#));
+            if before.checked_sub(items.len()) != Some(1) {
+                return Err("W05c requires exactly one carried trophy before hand-in".into());
+            }
+            expected_items = Some(items);
         }
         let sequence = talk(client, actor, keyword).await?;
         let delta = client.session_mut()
@@ -887,6 +930,12 @@ pub(super) async fn start_trader_missions(
                 "step=Travelling-Trader-{keyword} result_sequence={sequence} stage={stage} expected={expected} dialogue={:?}",
                 conversation.lines,
             ).into());
+        }
+        if let Some(items) = expected_items {
+            if durable_items(clients).await? != items {
+                return Err("W05c hand-in changed durable items other than the trophy".into());
+            }
+            evidence(&format!("W05c_TROPHY_HAND_IN actor={actor:?} result_sequence={sequence} stage=1"));
         }
     }
     Ok(())
@@ -1131,7 +1180,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let target = weekday_tile(clients).await?;
     let mut client = admit_weekday(clients, world, target, 0xe5).await?;
     let admitted_tile = tile(client.world_spatial().actor_position)?;
-    let items = durable_items(clients).await?;
+    earn_deer_trophy(&mut client).await?;
     let actor = approach(&mut client, world, target).await?;
     row.pass("walk-weekday-destination");
     let (greeting_sequence, greeting) = client_row_w05c::talk(
@@ -1145,6 +1194,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     row.pass("unrecognized-trader-refusal");
     start_trader_missions(clients, &mut client, actor).await?;
     recognize_trader(clients, &mut client, actor).await?;
+    let items = durable_items(clients).await?;
     let first_session = client.join_snapshot().game_session_id;
     let (window_sequence, bytes) = client_row_w05c::talk(
         &mut client, actor, "trade", npc::STATE_DOMAIN_NPC_TRADE_WINDOW, capture_root, "w05c-window.bin",

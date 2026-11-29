@@ -143,7 +143,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         character_prep::dedicated_character(clients, "NODE_BOOT_W05C_CLIENT_ACCOUNT").await?;
     let clients = &dedicated.clients(clients);
     let mut client = super::full_row_w05c::admit_weekday(clients, world, target, 0x08).await?;
-    let items = super::full_row_w05c::durable_items(clients).await?;
+    super::full_row_w05c::earn_deer_trophy(&mut client).await?;
     let actor = super::full_row_w05c::approach(&mut client, world, target).await?;
     let (conversation_sequence, conversation_bytes) = talk(
         &mut client,
@@ -161,6 +161,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     super::full_row_w05c::assert_unrecognized_refusal(clients, &mut client, actor).await?;
     super::full_row_w05c::start_trader_missions(clients, &mut client, actor).await?;
     super::full_row_w05c::recognize_trader(clients, &mut client, actor).await?;
+    let items = super::full_row_w05c::durable_items(clients).await?;
     let (window_sequence, window_bytes) = talk(
         &mut client,
         actor,
