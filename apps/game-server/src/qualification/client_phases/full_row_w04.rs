@@ -14,8 +14,9 @@
 //!    committed steps, and persistent active creature count retained.
 //! 6. Log out, obtain a fresh admission for the same character, query again, and
 //!    expect exactly the completed durable projection observed before logout.
-use super::client_row_w04::matches_malformed_query_refusal;
-use super::client_row_w04::RaidObservation;
+use super::client_row_w04::{
+    RaidObservation, log_malformed_refusal, matches_malformed_query_refusal, require_badger_fixture,
+};
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::raid_schedule::{
@@ -128,6 +129,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
 
     let deadline = tokio::time::Instant::now() + Duration::from_secs(175);
     let mut observation = RaidObservation::begin(&mut client, deadline).await?;
+    require_badger_fixture("W04.full")?;
     let initial = query(&mut client).await?;
     if !initial.raid_key.is_empty()
         || initial.running
@@ -139,6 +141,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     row.pass("initial-query", &format!("state={initial:?}"));
 
     let refused = exchange(&mut client, &[0]).await?;
+    log_malformed_refusal(refused.command_id, refused.server_sequence, refused.status, &refused.payload);
     if refused.status != CommandStatus::Rejected
         || !matches_malformed_query_refusal(client.selected_capabilities(), &refused.payload)
     {
@@ -154,7 +157,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
-    row.pass("malformed-refusal", "status=Rejected state=unchanged");
+    row.pass("malformed-refusal", "status=Rejected detail=NotPossible state=unchanged");
 
     observation.drain(&mut client)?;
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");

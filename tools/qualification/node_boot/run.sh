@@ -207,6 +207,13 @@ case "$NODE_BOOT_WORLD_PROFILE" in
   quests) WORLD_REGIONS='125,121;126,124;126,125;126,126;126,127;127,123;127,125;127,126;127,127;128,122;128,125;128,126;128,128;129,123;129,124;129,126;129,127;130,126;132,125;133,123;133,124' ;;
   *) blocked invalid_world_profile ;;
 esac
+w04_forced_row=""
+if [[ "$NODE_BOOT_WORLD_PROFILE" == town && "${NODE_BOOT_E2E_ONLY:-}" == rows ]]; then
+  case "${OTERYN_E2E_ROW_BATCH:-}" in
+    38:1) w04_forced_row=W04.full ;;
+    190:1) w04_forced_row=W04.client ;;
+  esac
+fi
 readonly NODE_BOOT_WORLD_PROFILE WORLD_REGIONS
 if [[ "$NODE_BOOT_SPELLS" == 1 ]]; then NODE_BOOT_WORLD=0; fi
 BOOTSTRAP_ACCOUNTS=("$ACCOUNT_ID" "$SECOND_ACCOUNT_ID")
@@ -928,7 +935,8 @@ fi # NODE_BOOT_REUSE_STACK == 0
 start_pg_sampler
 
 ops() { "${as_operator[@]}" env "${NODE_GAMEPLAY_ENV[@]}" "$BASE/bin/oteryn-game-ops" --config "$BASE/ops/ops.toml" "$@"; }
-launch_node() { # PID variable, config, log
+launch_node() { # PID variable, config, log, optional node environment
+  local -a launch_env=("${@:4}")
   # Detached from the stage's output pipe, so the stage ends while it serves.
   (
     if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 ]]; then
@@ -939,12 +947,14 @@ launch_node() { # PID variable, config, log
       read -ra fields <<< "${proc_stat##*) }"
       printf '%s\n' "${fields[19]}" > "$WORK/node-pids/$pid"
     fi
-    exec "${as_service[@]}" env "${NODE_GAMEPLAY_ENV[@]}" "$BASE/bin/oteryn-game-server" \
+    exec "${as_service[@]}" env "${NODE_GAMEPLAY_ENV[@]}" "${launch_env[@]}" "$BASE/bin/oteryn-game-server" \
       serve --config "$2" "${NODE_NPC_ARGS[@]}"
   ) < /dev/null > /dev/null 2> "$3" &
   printf -v "$1" '%s' "$!"
 }
-start_node() { launch_node NODE_PID "$BASE/node/node.toml" "$node_log"; }
+start_node() {
+  launch_node NODE_PID "$BASE/node/node.toml" "$node_log" "OTERYN_W04_FORCE_BADGER=$w04_forced_row"
+}
 await_log() { # pattern seconds
   for _ in $(seq 1 "$2"); do grep -q "$1" "$node_log" && return 0; sleep 1; done
   fail "missing node event: $1"
@@ -1713,6 +1723,9 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   fi
   if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
     test_env+=("NODE_BOOT_CAST_EVIDENCE_LOG=$node_log" "NODE_BOOT_WORLD_BUNDLE=$BASE/world/world.otbundle" "NODE_BOOT_WORLD_PIN=$BASE/world/world.json" "NODE_BOOT_MAP_REVISION=$MAP_REVISION" "RUST_MIN_STACK=${RUST_MIN_STACK:-67108864}")
+    if [[ -n "$w04_forced_row" ]]; then
+      test_env+=("OTERYN_W04_FORCE_BADGER=$w04_forced_row")
+    fi
     local extra_accounts
     extra_accounts="$(IFS=,; echo "${EXTRA_WORLD_ACCOUNTS[*]}")"
     test_env+=("NODE_BOOT_EXTRA_WORLD_ACCOUNTS=$extra_accounts" "NODE_BOOT_EXIVA_ACCOUNT_ID=$EXIVA_ACCOUNT_ID")

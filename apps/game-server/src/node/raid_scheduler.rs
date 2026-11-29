@@ -123,6 +123,22 @@ fn candidates(
                 lua: None,
                 calendar_window: None,
             };
+            #[cfg(feature = "qualification-unprivileged")]
+            if raid.key == "raid:badger"
+                && matches!(
+                    std::env::var("OTERYN_W04_FORCE_BADGER").as_deref(),
+                    Ok("W04.client" | "W04.full")
+                )
+            {
+                candidate.definition.policy =
+                    oteryn_gameplay_encounter_rules::raid::RaidPolicy::Random {
+                        mean_interval_s: u32::try_from(CHECK_INTERVAL_MS / 1_000)
+                            .map_err(|_| RaidError::Exhausted)?,
+                        min_gap_s: 0,
+                    };
+                candidate.global_margin_ms = 0;
+                return Ok(candidate);
+            }
             match &raid.schedule {
                 CatalogueSchedule::LegacyXml { margin_ms, .. } => {
                     candidate.global_margin_ms =
@@ -220,6 +236,15 @@ pub(super) async fn run(scheduler: RaidScheduler<'_, '_, '_>, stop: &Cancellatio
             match candidates(&catalogue, &scheduler, now_ms, bundle_digest) {
                 Err(error) => eprintln!("event=raid_catalogue state=refused error={error}"),
                 Ok(candidates) => {
+                    #[cfg(feature = "qualification-unprivileged")]
+                    if let Ok(row @ ("W04.client" | "W04.full")) =
+                        std::env::var("OTERYN_W04_FORCE_BADGER").as_deref()
+                        && candidates
+                            .iter()
+                            .any(|candidate| candidate.key.as_str() == "raid:badger")
+                    {
+                        eprintln!("FIXTURE row={row} raid=raid:badger policy=certain-at-due-check");
+                    }
                     let request = RaidSchedulerCheck {
                         world: scheduler.world,
                         channel: scheduler.channel,

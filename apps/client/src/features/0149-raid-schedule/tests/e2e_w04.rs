@@ -3,6 +3,7 @@ use super::*;
 use crate::combat_input::PlayCommand;
 use crate::play::{mailbox::lock, play_channel};
 use oteryn_client_runtime::raw_feature::CommandStatus;
+use oteryn_protocol_oteryn::refusal_detail::{RefusalDetail, split_refusal_detail};
 
 type Error = Box<dyn std::error::Error>;
 
@@ -64,7 +65,10 @@ fn captured() -> Result<CapturedExchange, Error> {
     assert!(accepted.server_sequence < refused.server_sequence);
     assert_eq!(accepted.status, CommandStatus::Accepted);
     assert_eq!(refused.status, CommandStatus::Rejected);
-    assert!(refused.payload.is_empty());
+    assert_eq!(
+        split_refusal_detail(&refused.payload),
+        Ok((&[][..], Some(RefusalDetail::NotPossible)))
+    );
     let after_refusal = decode(&exchange["after_refusal"])?;
     assert_eq!(
         refused.command_id.checked_add(1),

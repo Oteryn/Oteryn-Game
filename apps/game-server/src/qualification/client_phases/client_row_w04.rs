@@ -17,6 +17,25 @@ use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
 use std::io::Write as _;
 
+pub(super) fn require_badger_fixture(row: &str) -> TestResult {
+    let log = std::env::var_os("NODE_BOOT_CAST_EVIDENCE_LOG")
+        .ok_or("missing node evidence log for Badger policy")?;
+    let expected = format!("FIXTURE row={row} raid=raid:badger policy=certain-at-due-check");
+    if std::env::var("OTERYN_W04_FORCE_BADGER").as_deref() != Ok(row)
+        || !std::fs::read_to_string(log)?.lines().any(|line| line == expected)
+    {
+        return Err(format!("forced Badger policy inactive for {row}").into());
+    }
+    evidence(&expected);
+    Ok(())
+}
+
+pub(super) fn log_malformed_refusal(id: u64, sequence: u64, status: CommandStatus, payload: &[u8]) {
+    evidence(&format!(
+        "W04_REFUSAL command_id={id} server_sequence={sequence} status={status:?} payload={payload:?}"
+    ));
+}
+
 const ROW_BUDGET: Duration = Duration::from_secs(120);
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
@@ -30,6 +49,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(90);
     let mut observation = RaidObservation::begin(&mut client, deadline).await?;
+    require_badger_fixture("W04.client")?;
     let (_, initial) = query(&mut client).await?;
     observation.drain(&mut client)?;
     if !initial.raid_key.is_empty()
@@ -70,6 +90,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             &[0],
         )
         .await?;
+    log_malformed_refusal(refused.command_id, refused.server_sequence, refused.status, &refused.payload);
     if refused.status != CommandStatus::Rejected || !matches_malformed_query_refusal(client.selected_capabilities(), &refused.payload) {
         return Err(format!("malformed query was not refused: {refused:?}").into());
     }
@@ -220,6 +241,16 @@ impl RaidObservation {
         let (mut stream, command_id) = client.begin_logout_drain().await?;
         let frames =
             super::harness_support::drain_through_logout(&mut stream, command_id, &[]).await?;
+        let mut trailing = [0];
+        let read = tokio::time::timeout(
+            Duration::from_secs(10),
+            tokio::io::AsyncReadExt::read(&mut stream, &mut trailing),
+        )
+        .await??;
+        if read != 0 {
+            return Err("unexpected bytes after Accepted logout".into());
+        }
+        evidence("W04_LOGOUT result=accepted tls=close_notify trailing_bytes=0");
         for frame in frames {
             let envelope = decode_wire_envelope(&frame)?;
             let sequence = envelope.server_sequence();
