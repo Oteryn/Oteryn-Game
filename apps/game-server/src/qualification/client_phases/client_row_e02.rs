@@ -529,6 +529,60 @@ impl ExchangeProof {
         Ok(())
     }
 
+    async fn check_exchange_receipt(
+        &self,
+        client: &DevClientSession,
+        clients: &SeamClients<'_>,
+        actor: EntityRef,
+        command: u64,
+        before: [u64; 3],
+    ) -> TestResult {
+        let (source, target) = match (0..3).find(|&index| before[index] > self.coins[index])
+            .zip((0..3).find(|&index| before[index] < self.coins[index])) {
+            Some((source, target)) => (source, target),
+            None => return Err("confirmed coin exchange lacks an input and an output".into()),
+        };
+        let debit = before[source] - self.coins[source];
+        let credit = self.coins[target] - before[target];
+        let (exchange, amount): (i16, u64) = match (source, target) {
+            (0, 1) => (1, credit),
+            (1, 0) => (2, debit),
+            (1, 2) => (3, credit),
+            (2, 1) => (4, debit),
+            _ => return Err("unexpected E02 denomination pair".into()),
+        };
+        let mut database = sqlx::PgConnection::connect(clients.url).await?;
+        let receipt: (i64, i64, bool, bool) = sqlx::query_as(
+            "SELECT
+                coalesce((SELECT sum((line->>'count')::bigint) FROM jsonb_array_elements(inputs) line),0)::bigint,
+                coalesce((SELECT sum((line->>'count')::bigint) FROM jsonb_array_elements(outputs) line),0)::bigint,
+                NOT EXISTS(SELECT FROM jsonb_array_elements(inputs) line
+                           WHERE line->'before'->>'definition_production_key' IS DISTINCT FROM $9),
+                NOT EXISTS(SELECT FROM jsonb_array_elements(outputs) line
+                           WHERE line->>'key' IS DISTINCT FROM $10)
+             FROM game_coin_exchange_receipts
+             WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::numeric
+               AND character_id=encode($3,'hex')::uuid AND world_id=encode($4,'hex')::uuid
+               AND npc_identity=$5 AND npc_generation=$6::numeric AND npc_key='oteryn:npc.kepar'
+               AND exchange=$7 AND amount=$8::numeric AND result=1",
+        )
+        .bind(client.join_snapshot().game_session_id.as_bytes().as_slice())
+        .bind(command.to_string())
+        .bind(clients.characters[1].as_slice())
+        .bind(clients.world.as_slice())
+        .bind(actor.identity.as_slice())
+        .bind(actor.generation.to_string())
+        .bind(exchange)
+        .bind(amount.to_string())
+        .bind(COIN_KEYS[source])
+        .bind(COIN_KEYS[target])
+        .fetch_one(&mut database).await?;
+        if receipt != (i64::try_from(debit)?, i64::try_from(credit)?, true, true) {
+            return Err(format!("E02 coin lineage mismatch for command {command}: {receipt:?}").into());
+        }
+        Ok(())
+    }
+
     pub(super) async fn confirm(
         &mut self,
         client: &mut DevClientSession,
@@ -540,7 +594,8 @@ impl ExchangeProof {
     ) -> TestResult {
         self.check(client, clients, false).await?;
         let inventory = client.inventory().cloned();
-        let unchanged_coins = self.coins == coins;
+        let before = self.coins;
+        let unchanged_coins = before == coins;
         let confirmation = client.next_command_id();
         let reply = talk(client, actor, "yes").await?;
         require_dialogue(&reply, actor, expected)?;
@@ -554,6 +609,9 @@ impl ExchangeProof {
         self.check(client, clients, false).await?;
         if unchanged_coins && client.inventory() != inventory.as_ref() {
             return Err("E02 refused confirmation changed inventory".into());
+        }
+        if expected == COMPLETE {
+            self.check_exchange_receipt(client, clients, actor, confirmation, before).await?;
         }
         self.record_reply(client, expected)?;
         self.checkpoint(client, confirmation);
