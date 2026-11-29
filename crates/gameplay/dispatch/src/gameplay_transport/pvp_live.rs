@@ -4,11 +4,14 @@ use super::{
     actor_spell::{
         ChannelSpellStates, PlayerBatchPreflight, check_owner_batch, install_owner_batch,
     },
+    attack::HitModifiers,
 };
 use crate::content::QualifiedNativeEntryRoom;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::durability::{DurabilityError, pvp_live as storage, spell_item_transaction as item_tx};
-use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, StagedSpellBatch};
+use crate::foundation::{
+    ChannelRuntimeV1, CommandRef, ExactActorRef, MovementLocalPosition, StagedSpellBatch,
+};
 use crate::spell::combat_batch::OwnerCombatBatch;
 use crate::world_runtime::LocalObjectRuntime;
 use oteryn_gameplay_combat_rules::pvp::{PvpActor, PvpTarget, check_pvp_legality};
@@ -216,6 +219,8 @@ pub struct PendingPvpHit {
     physical: StagedSpellBatch,
     player: PlayerBatchPreflight,
     target_character: [u8; 16],
+    modifiers: HitModifiers,
+    impact_position: Option<MovementLocalPosition>,
     ordinal: u16,
     binding: [u8; 32],
 }
@@ -338,6 +343,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             crate::foundation::ConditionDefinition,
             oteryn_simulation_determinism::DecisionOccurrenceId,
         )>,
+        modifiers: HitModifiers,
     ) -> Result<bool, DurabilityError> {
         let Some(effect) = batch.effects.first() else {
             return Ok(false);
@@ -401,6 +407,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             physical,
             player,
             target_character,
+            modifiers,
+            impact_position: runtime
+                .read_actor_position(target)
+                .ok()
+                .map(|at| at.position()),
             ordinal,
             binding,
         };
@@ -505,7 +516,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(false);
         };
         let hit = window.install();
-        Ok(install_owner_batch(runtime, states, hit.physical, Some(hit.player), checked).applied)
+        Ok(self.install_pvp_hit(runtime, states, hit, checked))
     }
 
     pub(super) async fn resolve_pvp_hit(&self, permit: &mut SpellLanePermit, hit: PendingPvpHit) {
@@ -564,13 +575,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return;
                 };
                 let hit = window.install();
-                install_owner_batch(
-                    &mut runtime,
-                    &mut states,
-                    hit.physical,
-                    Some(hit.player),
-                    checked,
-                );
+                self.install_pvp_hit(&mut runtime, &mut states, hit, checked);
             }
             Ok(false) => {
                 if runtime
@@ -584,6 +589,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 }
+impl ComposedFreshAdmission<'_, '_, '_> {
+    fn install_pvp_hit(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        states: &mut ChannelSpellStates,
+        hit: PendingPvpHit,
+        checked: super::actor_spell::CheckedOwnerBatch,
+    ) -> bool {
+        let applied =
+            install_owner_batch(runtime, states, hit.physical, Some(hit.player), checked).applied;
+        if applied
+            && let Some(effect) = hit.batch.effects.first()
+            && matches!(effect.change, crate::spell::combat_batch::OwnerCombatChange::Damage { magnitude, .. } if magnitude > 0)
+        {
+            self.publish_hit_modifiers(
+                runtime,
+                states,
+                (hit.batch.caster, hit.batch.command.game_session_id()),
+                (effect.target, hit.impact_position),
+                &hit.batch.occurrence.id,
+                hit.modifiers,
+            );
+        }
+        applied
+    }
+}
+
 /// Native spells write harm in their existing cost/training SQL transaction.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn record_spell_harm(

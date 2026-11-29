@@ -81,6 +81,9 @@ pub(super) enum Case {
     ForgeBoostedExhausted,
     ForgeBoostedExhaustedDoubleLoot,
     ForgeDuplexRetry,
+    CriticalHit,
+    FatalHit,
+    PerfectShot,
 }
 
 impl Case {
@@ -141,7 +144,7 @@ pub(super) fn run_with_admin(case: Case, admin: String) -> TestResult {
                     // recovery directory, which concurrent cases must not share.
                     let tag = format!("party_xp_{}", case as u8);
                     let world = WorldId::decode(&id(WORLD)).map_err(debug)?;
-                    let (controller, pin) = if matches!(case, Case::Eqmod2 | Case::CharmSecondary) {
+                    let (controller, pin) = if matches!(case, Case::Eqmod2 | Case::CharmSecondary | Case::PerfectShot) {
                         super::equipment_mods_fixtures::activate(world)?
                     } else {
                         let source_world = Some(include_bytes!(
@@ -597,6 +600,9 @@ async fn scenario(
     }
     if matches!(case, Case::CharmSecondary) {
         return super::all_charms_secondary_fixtures::qualify(&mut owner, h, &players).await;
+    }
+    if matches!(case, Case::CriticalHit | Case::FatalHit | Case::PerfectShot) {
+        return super::hit_modifier_presentation_fixtures::qualify(&owner, h, players[0], creature.actor, rat, case).await;
     }
     if matches!(case, Case::Eqmod2) {
         return super::equipment_mods_fixtures::qualify(&mut owner, h, &players).await;
