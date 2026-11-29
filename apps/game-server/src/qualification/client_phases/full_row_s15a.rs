@@ -1,16 +1,15 @@
 //! S15a (login protection: monsters ignore a fresh login for 10 s):
-//! 1. Admit the node-boot character and start the clock, walk to a compiled rat spawn with
-//!    player STEP commands and keep the nearest visible creature as the monster under test.
-//! 2. For the rest of the 10 s window after admission, require no monster-attributed damage
-//!    frame and no HP loss. If the walk itself used up the window, the row reports the
-//!    precondition instead of passing.
+//! 1. Place the released character beside a compiled rat spawn before the measured login.
+//! 2. On fresh admission, bind the live rat and require no monster-attributed damage
+//!    frame and no HP loss during the protection window.
 //! 3. After the window, require a monster-attributed damage frame and a lower HP, proving the
 //!    monster was only held back by the protection, then log out once the combat lock expires.
 use super::*;
 use oteryn_dev_client::{DevClientSession, EntityDetail, EntityKind, EntityRef, SessionEvent};
+use sqlx::Connection;
 
 const WINDOW: Duration = Duration::from_secs(10);
-const MARGIN: Duration = Duration::from_millis(750);
+const CHARACTER: usize = 1;
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
@@ -22,22 +21,18 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
-    let mut client = connect_world(clients, 0x8d).await?;
+    let placement = rat_placement(world, &metadata.spawns)?;
+    let mut setup = connect_character(clients, 0x8c, CHARACTER).await?;
+    logout(&mut setup).await?;
+    drop(setup);
+    place_character(clients, placement).await?;
+
+    let mut client = connect_character(clients, 0x8d, CHARACTER).await?;
     let admitted = tokio::time::Instant::now();
-    travel_to_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.rat").await?;
+    let actual = tile(client.world_spatial().actor_position)?;
+    expect(actual == placement, "fixture-admission-position", actual)?;
     let (monster, own) = actors(&client)?;
-    let used = admitted.elapsed();
-    if used + MARGIN >= WINDOW {
-        logout(&mut client).await?;
-        return Ok((
-            "FAIL",
-            format!(
-                "step=window;observed=monster-reached-after-{:.1}s;needed=monster-within-10s-of-login",
-                used.as_secs_f64()
-            ),
-        ));
-    }
-    client.take_events();
+    evidence(&format!("S15A_TARGET monster={monster:?} player={own:?}"));
     // Absolute boundary: quiet through admission + 10 s, damage counts only after it.
     require_quiet(
         &mut client,
@@ -65,6 +60,59 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     ))
 }
 
+fn rat_placement(
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+) -> TestResult<TilePos> {
+    let path = route(world, TOWN, |at| {
+        world
+            .base()
+            .tile(at.x, at.y, at.floor)
+            .is_some_and(|tile| !tile.protection_zone())
+            && spawns.sources.iter().any(|source| {
+                source.floor == at.floor
+                    && source.points.iter().any(|point| {
+                        spawns
+                            .creatures
+                            .get(point.creature as usize)
+                            .is_some_and(|creature| creature.key == "oteryn:creature.rat")
+                            && at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) == 1
+                    })
+            })
+    })
+    .ok_or("step=fixture;observed=no-reachable-rat-approach")?;
+    path.into_iter()
+        .try_fold(TOWN, |at, direction| destination(world, at, direction))
+        .ok_or_else(|| "step=fixture;observed=invalid-rat-approach".into())
+}
+
+async fn place_character(clients: &SeamClients<'_>, at: TilePos) -> TestResult {
+    wait_character_released(clients, CHARACTER).await?;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let updated = sqlx::query(
+        "UPDATE game_character_last_positions
+         SET tile_x=$1, tile_y=$2, tile_floor=$3, write_sequence=write_sequence+1
+         WHERE character_id=encode($4,'hex')::uuid AND world_id=encode($5,'hex')::uuid",
+    )
+    .bind(i32::from(at.x))
+    .bind(i32::from(at.y))
+    .bind(-i16::from(at.floor))
+    .bind(clients.characters[CHARACTER].as_slice())
+    .bind(clients.world.as_slice())
+    .execute(&mut db)
+    .await?;
+    expect(
+        updated.rows_affected() == 1,
+        "fixture-write",
+        updated.rows_affected(),
+    )?;
+    evidence(&format!(
+        "FIXTURE_PLACEMENT row=S15a character={} position={at:?}",
+        uuid_text(&clients.characters[CHARACTER])
+    ));
+    Ok(())
+}
+
 fn actors(client: &DevClientSession) -> TestResult<(EntityRef, EntityRef)> {
     let entities = client
         .world_entities()
@@ -75,18 +123,28 @@ fn actors(client: &DevClientSession) -> TestResult<(EntityRef, EntityRef)> {
         .map(|entry| entry.entity)
         .ok_or("step=setup;observed=own-actor-absent")?;
     let here = client.world_spatial().actor_position;
-    let monster = entities
-        .iter()
-        .filter(|entry| entry.kind == EntityKind::Creature && entry.position.floor == here.floor)
-        .min_by_key(|entry| {
-            entry
+    let mut rats = entities.iter().filter(|entry| {
+        entry.kind == EntityKind::Creature
+            && entry.position.floor == here.floor
+            && entry
                 .position
                 .x
                 .abs_diff(here.x)
                 .max(entry.position.y.abs_diff(here.y))
-        })
-        .map(|entry| entry.entity)
-        .ok_or("step=setup;observed=no-visible-monster")?;
+                <= 1
+            && entry
+                .display_name
+                .as_ref()
+                .and_then(|name| name.as_str().ok())
+                == Some("Rat")
+    });
+    let monster = rats
+        .next()
+        .ok_or("step=setup;observed=no-adjacent-rat")?
+        .entity;
+    if rats.next().is_some() {
+        return Err("step=setup;observed=multiple-adjacent-rats".into());
+    }
     Ok((monster, own))
 }
 
@@ -183,7 +241,9 @@ type Verdict = (&'static str, String);
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(240), verdict::observe(journey(clients))).await;
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(240), verdict::observe(journey(clients)))
+            .await;
     let (status, detail) = match result {
         Ok(Ok((status, detail))) => (status, token(&detail)),
         Ok(Err(error)) => ("FAIL", token(&error.to_string())),
