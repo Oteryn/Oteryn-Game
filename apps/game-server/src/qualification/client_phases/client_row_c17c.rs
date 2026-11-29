@@ -41,6 +41,7 @@ struct ExpiryEvidence {
     session: [u8; 16],
     admission_sequence: u64,
     capabilities: Vec<u32>,
+    mapping_sequences: Vec<u64>,
     mapping_sequence: u64,
     expires_us: u64,
     observed_us: u64,
@@ -273,7 +274,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         &expiry.capabilities,
         expiry.admission_sequence,
         carried,
-        &[expiry.mapping_sequence],
+        &expiry.mapping_sequences,
         None,
     )
     .await?;
@@ -433,39 +434,64 @@ async fn observe_expiry<S: SessionStream>(
         + Duration::from_secs(5);
     verdict::Harness::global().bounded_wait(deadline, "illusion-expiry");
     let original = citizen(cast.baseline_look_type);
+    let mut previous = initial.clone();
+    let mut mappings = Vec::new();
     loop {
-        if let Some(delta) = client.raw_appearance_deltas().front() {
+        if let Some(delta) = client.raw_appearance_deltas().get(mappings.len()) {
             let mapping = appearance::Mappings::decode(&delta.payload)
                 .map_err(|error| format!("C17c expiry mapping: {error:?}"))?;
             let [binding] = mapping.upserts.as_slice() else {
                 return Err(format!("C17c unexpected expiry mapping: {mapping:?}").into());
             };
+            let expected_look = if binding.owner_time_us < expires_us {
+                &RAT
+            } else {
+                &original
+            };
             if delta.delta_type != appearance::DELTA_TYPE_APPEARANCE_MAPPINGS
                 || !mapping.forgets.is_empty()
+                || binding.context != initial.context
                 || binding.entity != initial.entity
                 || binding.appearance_ref != initial.appearance_ref
-                || binding.look != original
-                || binding.owner_time_us < expires_us
-                || visible_look(client, initial.entity).as_ref() != Some(&original)
+                || binding.selection_revision != initial.selection_revision
+                || binding.forge_stacks != initial.forge_stacks
+                || binding.owner_time_us <= previous.owner_time_us
+                || binding.root_revision < previous.root_revision
+                || binding.condition_revision < previous.condition_revision
+                || &binding.look != expected_look
+                || visible_look(client, initial.entity).as_ref() != Some(expected_look)
             {
-                return Err(
-                    format!("C17c incorrect expiry: {binding:?} expires_us={expires_us}").into(),
-                );
+                return Err(format!(
+                    "C17c incorrect expiry binding: {binding:?} expires_us={expires_us}"
+                )
+                .into());
             }
-            evidence(&format!(
-                "C17C_EXPIRED session={} server_sequence={} expires_us={expires_us} observed_us={}",
-                uuid_text(client.join_snapshot().game_session_id.as_bytes()),
-                delta.server_sequence,
-                binding.owner_time_us
-            ));
-            return Ok(ExpiryEvidence {
-                session: *client.join_snapshot().game_session_id.as_bytes(),
-                admission_sequence,
-                capabilities: client.selected_capabilities().to_vec(),
-                mapping_sequence: delta.server_sequence,
-                expires_us,
-                observed_us: binding.owner_time_us,
-            });
+            mappings.push(delta.server_sequence);
+            if binding.look == original {
+                evidence(&format!(
+                    "C17C_EXPIRED session={} server_sequence={} expires_us={expires_us} observed_us={}",
+                    uuid_text(client.join_snapshot().game_session_id.as_bytes()),
+                    delta.server_sequence,
+                    binding.owner_time_us
+                ));
+                return Ok(ExpiryEvidence {
+                    session: *client.join_snapshot().game_session_id.as_bytes(),
+                    admission_sequence,
+                    capabilities: client.selected_capabilities().to_vec(),
+                    mapping_sequences: mappings,
+                    mapping_sequence: delta.server_sequence,
+                    expires_us,
+                    observed_us: binding.owner_time_us,
+                });
+            }
+            // A root/condition revision may be republished while the same rat remains
+            // visible. An identical duplicate mapping is an unexpected publication.
+            if binding.root_revision == previous.root_revision
+                && binding.condition_revision == previous.condition_revision
+            {
+                return Err(format!("C17c duplicate unchanged rat mapping: {binding:?}").into());
+            }
+            previous = binding.clone();
         }
         if visible_look(client, initial.entity).as_ref() != Some(&RAT) {
             return Err("C17c rat appearance changed without an expiry mapping".into());
@@ -478,6 +504,9 @@ async fn observe_expiry<S: SessionStream>(
         client
             .service_liveness_frame(Duration::from_millis(100))
             .await?;
+        // The client has applied these events. The untouched wire capture is audited
+        // separately for every publication, including the frames read during logout.
+        drop(client.take_events());
     }
 }
 
