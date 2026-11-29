@@ -3,6 +3,7 @@
 //! Protection zones hold progress without credits for both hungry and fed actors.
 use super::Vocation;
 use super::cast::PlayerSpellState;
+use oteryn_gameplay_domain::domain::condition::ConflictKey;
 
 pub use oteryn_gameplay_progression::regeneration::{
     FOOD_TICK_MS, RegenerationRate, RegenerationState, effective, rate,
@@ -25,16 +26,61 @@ pub(super) fn step_due(
     now: u64,
     in_protection_zone: bool,
 ) -> Option<HealthCredit> {
-    if state.regeneration_next_tick_us.unwrap_or(now) > now {
+    let tick_us = u64::from(FOOD_TICK_MS) * 1_000;
+    let first_due = state.regeneration_next_tick_us.unwrap_or(now);
+    if first_due > now || first_due == u64::MAX {
         return None;
     }
-    let fed = state
-        .conditions
-        .active_at(
-            oteryn_gameplay_domain::domain::condition::ConflictKey::FoodRegeneration,
-            now.saturating_sub(1),
-        )
-        .is_some();
+    let due_ticks = (now - first_due) / tick_us + 1;
+    // Start at the first deadline whose preceding instant was fed. The food window
+    // bounds the work even when the owner wakes long after expiration.
+    let key = ConflictKey::FoodRegeneration;
+    let first_fed_tick = state.conditions.get(key).map_or(due_ticks, |food| {
+        food.started_at()
+            .saturating_sub(first_due.saturating_sub(1))
+            .div_ceil(tick_us)
+    });
+    let mut last_tick_was_fed = false;
+    let mut credit = None;
+    for tick in first_fed_tick..due_ticks {
+        let due = first_due + tick * tick_us;
+        if state
+            .conditions
+            .active_at(key, due.saturating_sub(1))
+            .is_none()
+        {
+            break;
+        }
+        if let Some(current) = credit_native_second(state, in_protection_zone, true, due) {
+            record_credit(&mut credit, current);
+        }
+        last_tick_was_fed = tick == due_ticks - 1;
+    }
+    // Hungry and equipment regeneration still take one step on an owner turn.
+    let last_due = first_due + (due_ticks - 1) * tick_us;
+    if !last_tick_was_fed
+        && let Some(current) = credit_native_second(state, in_protection_zone, false, last_due)
+    {
+        record_credit(&mut credit, current);
+    }
+    credit_equipment(state, in_protection_zone);
+    state.regeneration_next_tick_us = Some(last_due.saturating_add(tick_us));
+    credit
+}
+
+fn record_credit(credit: &mut Option<HealthCredit>, mut current: HealthCredit) {
+    if let Some(previous) = credit {
+        current.before = previous.before;
+    }
+    *credit = Some(current);
+}
+
+fn credit_native_second(
+    state: &mut PlayerSpellState,
+    in_protection_zone: bool,
+    fed: bool,
+    due: u64,
+) -> Option<HealthCredit> {
     let before = state.health;
     let progress = state.regen_health_ms;
     if in_protection_zone && state.resting_streak >= 2 {
@@ -44,19 +90,16 @@ pub(super) fn step_due(
     } else {
         credit_second(state, fed);
     }
-    let credit = (state.health > before).then(|| HealthCredit {
+    (state.health > before).then(|| HealthCredit {
         before,
         after: state.health,
-        owner_us: now,
+        owner_us: due,
         fed,
         resting: in_protection_zone,
         period_ms: progress
             .saturating_add(FOOD_TICK_MS)
             .saturating_sub(state.regen_health_ms),
-    });
-    credit_equipment(state, in_protection_zone);
-    state.regeneration_next_tick_us = Some(now.saturating_add(u64::from(FOOD_TICK_MS) * 1_000));
-    credit
+    })
 }
 
 fn credit_equipment(state: &mut PlayerSpellState, in_protection_zone: bool) {
@@ -438,7 +481,7 @@ mod tests {
         eat_food(&mut druid, 12, 0).expect("eat");
         run(&mut druid, 0, 12, TickFacts::default());
         run(&mut unfed, 0, 12, TickFacts::default());
-        assert_eq!((druid.health, druid.mana), (103, 108));
+        assert_eq!((druid.health, druid.mana), (104, 108));
         assert_eq!((unfed.health, unfed.mana), (102, 104));
     }
 
@@ -573,9 +616,16 @@ mod tests {
                 for now in [1_000_000, 60_000_000] {
                     let _ = state.source_take_due(now, facts);
                     assert_eq!(state.regeneration_next_tick_us, Some(now + 1_000_000));
-                    let expected_progress = if now == 1_000_000 { 1_000 } else { 2_000 };
+                    let (expected_progress, expected_pool) = if now == 1_000_000 {
+                        (1_000, 100)
+                    } else if fed && !in_protection_zone {
+                        (0, 120)
+                    } else {
+                        (2_000, 100)
+                    };
                     assert_eq!(state.regen_health_ms, expected_progress);
                     assert_eq!(state.regen_mana_ms, expected_progress);
+                    assert_eq!((state.health, state.mana), (expected_pool, expected_pool));
                     let before = state.clone();
                     assert!(state.source_take_due(now, facts).is_empty());
                     assert_eq!(state, before);
@@ -593,6 +643,36 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn extending_food_preserves_unprocessed_fed_deadlines() {
+        let mut state = actor(Vocation::Knight);
+        eat_food(&mut state, 6, 0).expect("eat");
+        run(&mut state, 0, 3, TickFacts::default());
+        assert_eq!(state.health, 101);
+        eat_food(&mut state, 6, 5_000).expect("extend food");
+        tick(&mut state, 6_000, TickFacts::default()).expect("delayed pass");
+        assert_eq!(state.health, 102);
+        assert_eq!(state.bed_rest_snapshot(6_000_000)[1], 6_000);
+    }
+
+    #[test]
+    fn reconnect_does_not_credit_disconnected_fed_time() {
+        use oteryn_simulation_determinism::SemanticTimeMicros;
+
+        let mut state = actor(Vocation::Knight);
+        eat_food(&mut state, 120, 0).expect("eat");
+        run(&mut state, 0, 3, TickFacts::default());
+        assert_eq!(state.health, 101);
+        state.detach();
+        state
+            .make_playable(SemanticTimeMicros::from_micros(60_000_000))
+            .expect("reconnect");
+        run(&mut state, 60, 62, TickFacts::default());
+        assert_eq!(state.health, 101);
+        run(&mut state, 62, 63, TickFacts::default());
+        assert_eq!(state.health, 102);
     }
 
     #[test]

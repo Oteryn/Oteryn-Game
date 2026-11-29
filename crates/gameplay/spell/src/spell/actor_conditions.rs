@@ -603,7 +603,7 @@ fn tick_inner(
                 suppressed: _,
             } => {
                 // The food condition owns saturation duration. The always-on clock above owns
-                // the single health/mana credit for this periodic dispatch occurrence.
+                // health and mana credits for the elapsed regeneration deadlines.
             }
             // Retain the generic refusal handling; NIGHT-W1 #1 permits agony in PZ.
             TickKind::Agony { refused: true, .. } => {}
