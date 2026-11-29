@@ -51,17 +51,7 @@ pub(super) async fn asserted_logout(
         if outcome.status != CommandStatus::Accepted || outcome.result != Some(LogoutResult::Accepted) {
             return Err(format!("asserted logout refused: {outcome:?}").into());
         }
-        let released: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions
-             WHERE game_session_id=encode($1,'hex')::uuid AND session_state=3
-               AND current_transport_ref IS NULL)",
-        )
-        .bind(session.as_bytes().as_slice())
-        .fetch_one(&mut database)
-        .await?;
-        if !released {
-            return Err(format!("release absent at Accepted logout: session={session:?} {outcome:?}").into());
-        }
+        assert_session_released(&mut database, session.as_bytes()).await?;
         client.session_mut().drain_through_logout(outcome).await?;
         super::evidence(&format!("ASSERTED_LOGOUT session={session:?} command_id={} server_sequence={} tls=close_notify release=observed", outcome.command_id, outcome.result_server_sequence));
         if let Some(path) = std::env::var_os("NODE_BOOT_ASSERTED_LOGOUT_LOG").filter(|path| !path.is_empty()) {
@@ -77,6 +67,24 @@ pub(super) async fn asserted_logout(
         }
         Ok(outcome)
     }).await
+}
+
+pub(super) async fn assert_session_released(
+    database: &mut sqlx::PgConnection,
+    session: &[u8; 16],
+) -> TestResult<()> {
+    let released: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions
+         WHERE game_session_id=encode($1,'hex')::uuid AND session_state=3
+           AND current_transport_ref IS NULL)",
+    )
+    .bind(session.as_slice())
+    .fetch_one(database)
+    .await?;
+    if !released {
+        return Err(format!("release absent at terminal acknowledgement: {session:?}").into());
+    }
+    Ok(())
 }
 
 fn logout_recovery_trace<'a>(line: &'a str, session: &str) -> Option<&'a str> {
@@ -195,6 +203,45 @@ pub(super) fn route_occupant(
         .into_iter()
         .next()
         .ok_or_else(|| "Blocked route tile has no visible occupant".into())
+}
+
+/// Assert one planned STEP, with no retries and no alternate route.
+pub(super) async fn route_step(
+    client: &mut DevClientSession,
+    direction: oteryn_dev_client::native_session::StepDirection,
+    expected: oteryn_dev_client::native_session::ActorPosition,
+) -> TestResult<()> {
+    use oteryn_dev_client::native_session::StepDisposition;
+    let before = client.world_spatial().actor_position;
+    let step = client.step(direction).await?;
+    let actual = client.world_spatial().actor_position;
+    if step.disposition == StepDisposition::Blocked {
+        let occupants = client
+            .world_entities()
+            .into_iter()
+            .flat_map(|entities| entities.others())
+            .filter(|entity| entity.position == expected)
+            .map(|entity| entity.entity);
+        let occupant = route_occupant(actual == before, occupants);
+        return Err(format!(
+            "route step blocked expected={expected:?} occupant={occupant:?} receipt={step:?}"
+        )
+        .into());
+    }
+    if step.status != CommandStatus::Accepted
+        || step.disposition != StepDisposition::Moved
+        || actual != expected
+    {
+        return Err(
+            format!("route step expected={expected:?} actual={actual:?} receipt={step:?}").into(),
+        );
+    }
+    if step.step_wait_ms != 0 {
+        client
+            .service_liveness(Duration::from_millis(u64::from(step.step_wait_ms)))
+            .await?;
+    }
+    Ok(())
 }
 
 /// A publication the row explicitly permits once in the logout tail.

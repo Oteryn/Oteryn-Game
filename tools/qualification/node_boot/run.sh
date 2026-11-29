@@ -1206,8 +1206,19 @@ stage() { # name prerequisite... -- function
   if [[ "$name" == seam_stages && ${STATUS[pvp_world_ready]:-} == PASS ]]; then
     start_runtime_diagnostics "${name}_pvp" "$WORK/pvp-node.log"
   fi
+  local groups=",${NODE_BOOT_E2E_ONLY:-}," capture_dir=""
+  groups=${groups//[[:space:]]/}
+  if [[ "$name" == seam_stages && "$NODE_BOOT_WORLD" == 1 ]] &&
+    [[ "$groups" == *,rows,* || "$groups" == ,, ]]; then
+    capture_dir="$(row_capture_directory "${E2E_ALL_CAPTURE_DIR:-}")" || return 1
+  fi
   set +e
-  ( set -Eeuo pipefail; source "$VARS"; "$@" ) 2>&1 | tee "$WORK/stage-$name.log"
+  (
+    set -Eeuo pipefail
+    source "$VARS"
+    if [[ -n "$capture_dir" ]]; then export E2E_ALL_CAPTURE_DIR="$capture_dir"; fi
+    "$@"
+  ) 2>&1 | tee "$WORK/stage-$name.log"
   local rc=${PIPESTATUS[0]}
   stop_runtime_diagnostics
   pg_observability_dump "$name" "$rc"
@@ -1217,12 +1228,13 @@ stage() { # name prerequisite... -- function
   if [[ $rc == 0 ]]; then
     STATUS[$name]=PASS
     # Row batches must report every selected row even when Rust exits 0.
-    local groups=",${NODE_BOOT_E2E_ONLY:-},"
-    groups=${groups//[[:space:]]/}
     if [[ "$name" == seam_stages && "$NODE_BOOT_WORLD" == 1 ]] &&
       [[ "$groups" == *,rows,* || "$groups" == ,, ]] &&
       ! python3 "$GAME_SOURCE/tools/qualification/node_boot/client_replay.py" --validate "$WORK/stage-$name.log"; then
       STATUS[$name]="FAIL(row batch)"
+    elif [[ -n "$capture_dir" ]] &&
+      ! E2E_ALL_CAPTURE_DIR="$capture_dir" python3 "$GAME_SOURCE/tools/qualification/node_boot/client_replay.py" "$WORK/stage-$name.log"; then
+      STATUS[$name]="FAIL(client replay)"
     fi
     # A FAIL row fails its stage even when the stage process exits 0, unless the row is
     # listed in known_fail_rows.txt (debt that every run prints).

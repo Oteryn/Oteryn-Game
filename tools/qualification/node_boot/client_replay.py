@@ -142,7 +142,7 @@ def replay_cause(row, package, test, names, captures, server, log):
     # Some replays construct filenames from a prefix. Those replays check the
     # individual reads themselves, but still need at least one row-owned file.
     files = {path.name for path in captures.glob(f"{row.lower()}[-_.]*")
-             if path.is_file() and path.stat().st_size}
+             if path.is_file() and not path.is_symlink() and path.stat().st_size}
     if not files or not names <= files:
         return "capture-missing"
     if not package or not server:
@@ -156,7 +156,8 @@ def replay_cause(row, package, test, names, captures, server, log):
         )
     except OSError:
         return "replay-not-run"
-    log.with_name(f"{log.stem}-{row}.replay.log").write_text(result.stdout)
+    replay_log = captures / f"{log.stem}-{row}.replay.log"
+    replay_log.write_text(result.stdout)
     if result.returncode:
         if re.search(r"^test result: FAILED\.", result.stdout, re.MULTILINE) and (
             "kind: NotFound" in result.stdout or "No such file or directory (os error 2)" in result.stdout
@@ -200,7 +201,8 @@ def main(log, batch, validate=False):
         package, test, names = matches[0] if len(matches) == 1 else (None, module, set())
         cause = replay_cause(row, package, test, names, captures, server_rows.get(scenario), log)
         verdict = f"FAIL cause={cause}" if cause else "PASS"
-        print(f"SEAM_EVIDENCE e2e_all scenario={scenario} replay={test} status={verdict}")
+        print(f"SEAM_EVIDENCE e2e_all scenario={scenario} replay={test} status={verdict} "
+              f"capture_dir={captures} replay_log={captures / f'{log.stem}-{row}.replay.log'}")
         failed |= cause is not None
     return int(failed)
 

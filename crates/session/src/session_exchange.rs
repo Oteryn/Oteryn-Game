@@ -190,6 +190,15 @@ impl<S: SessionStream> Session<S> {
         command_type: u32,
         payload: &[u8],
     ) -> Result<ReceivedResult, SessionError> {
+        self.exchange_command(command_type, payload, None).await
+    }
+
+    pub(super) async fn exchange_command(
+        &mut self,
+        command_type: u32,
+        payload: &[u8],
+        capture: Option<&mut (Vec<u8>, Vec<u8>)>,
+    ) -> Result<ReceivedResult, SessionError> {
         let command_id = self.next_command_id;
         // Consumed before the write: an attempted (possibly half-written) command's id is never
         // reused.
@@ -209,8 +218,8 @@ impl<S: SessionStream> Session<S> {
         .await?;
 
         loop {
-            let (message_type, server_sequence, result_payload) =
-                self.read_sequenced_push("CommandResult").await?;
+            let (message_type, server_sequence, result_payload, result_frame) =
+                self.read_sequenced_frame("CommandResult").await?;
             if message_type == MessageType::StateDelta {
                 // Pushed before the result (the session never predicts the next frame's domain).
                 let event = self.apply_state_delta(server_sequence, &result_payload)?;
@@ -253,6 +262,9 @@ impl<S: SessionStream> Session<S> {
                     expected: command_id,
                     actual: result.command_id,
                 });
+            }
+            if let Some(capture) = capture {
+                *capture = (frame, result_frame);
             }
             return Ok(ReceivedResult {
                 command_id,

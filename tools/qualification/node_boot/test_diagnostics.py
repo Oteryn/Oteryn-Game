@@ -281,7 +281,7 @@ class RuntimeEvidenceTests(unittest.TestCase):
             definitions = '\n'.join(function(name) for name in [
                 'start_runtime_diagnostics', 'stop_runtime_diagnostics',
                 'stop_pg_sampler', 'pg_observability_dump',
-                'interrupted', 'cleanup', 'stage',
+                'interrupted', 'cleanup', 'row_capture_directory', 'stage',
             ])
             trap_lines = '\n'.join(re.findall(r'^trap .+$', TEXT, re.M))
             script = f'''#!/usr/bin/env bash

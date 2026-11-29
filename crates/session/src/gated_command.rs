@@ -16,13 +16,38 @@ impl<S: SessionStream> Session<S> {
         command_type: u32,
         payload: &[u8],
     ) -> Result<GatedCommandResult, SessionError> {
+        self.gated_exchange(capability, command_type, payload, None)
+            .await
+    }
+
+    /// Returns the exact command and correlated result frame bodies for qualification replay.
+    pub async fn capture_gated_command(
+        &mut self,
+        capability: u32,
+        command_type: u32,
+        payload: &[u8],
+    ) -> Result<(GatedCommandResult, Vec<u8>, Vec<u8>), SessionError> {
+        let mut frames = (Vec::new(), Vec::new());
+        let result = self
+            .gated_exchange(capability, command_type, payload, Some(&mut frames))
+            .await?;
+        Ok((result, frames.0, frames.1))
+    }
+
+    async fn gated_exchange(
+        &mut self,
+        capability: u32,
+        command_type: u32,
+        payload: &[u8],
+        capture: Option<&mut (Vec<u8>, Vec<u8>)>,
+    ) -> Result<GatedCommandResult, SessionError> {
         self.ensure_usable()?;
         let owned = gated_routes()
             .any(|(id, commands, _)| id == capability && commands.contains(&command_type));
         if !owned || !self.is_selected(capability) {
             return Err(SessionError::CapabilityNotSelected { capability });
         }
-        let outcome = self.send_and_read_result(command_type, payload).await;
+        let outcome = self.exchange_command(command_type, payload, capture).await;
         let result = self.poison_on_error(outcome)?;
         let result = GatedCommandResult {
             command_id: result.command_id,

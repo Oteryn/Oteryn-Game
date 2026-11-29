@@ -123,3 +123,7 @@ pub(in crate::play) use bridge::SharedModal;
 
 #[cfg(all(test, bevy_shell))]
 pub(crate) use bridge::BevyServerModalFixture;
+
+#[cfg(test)]
+#[path = "e2e_g14.rs"]
+mod e2e_g14;

@@ -313,6 +313,18 @@ impl<S: SessionStream> Session<S> {
                 "logout drain requires the accepted terminal reply",
             )));
         }
+        self.drain_terminal_reply(outcome.result_server_sequence)
+            .await
+    }
+
+    /// Check the close following a caller-validated terminal command receipt.
+    pub async fn drain_terminal_reply(&mut self, server_sequence: u64) -> Result<(), SessionError> {
+        if server_sequence != self.last_server_sequence {
+            return Err(SessionError::Io(std::io::Error::other(
+                "terminal reply sequence has changed",
+            )));
+        }
+        self.unusable = true;
         let mut byte = [0];
         let size = tokio::time::timeout(self.deadline, self.stream.read(&mut byte))
             .await

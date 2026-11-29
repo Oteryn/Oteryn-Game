@@ -182,7 +182,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
 
     let food = full_e2ef7::acquire(&mut client, world, &provisioning::item_index()?, "oteryn:item.tibia.i3577", 1)
         .await.map_err(|error| format!("step=rest-food observed={error} need=earned-edible-food"))?;
-    let BedPlan { bed, definition, house, key, entrance } = plan_bed(world, tile(client.world_spatial().actor_position)?)?;
+    let BedPlan { bed, definition, house, key, entrance, .. } = plan_bed(world, tile(client.world_spatial().actor_position)?)?;
     let to_entrance = route(world, tile(client.world_spatial().actor_position)?, |at| at == entrance)
         .ok_or("step=house-admission observed=no-route-to-catalogue-entrance")?;
     walk(&mut client, world, &to_entrance).await?;
@@ -242,7 +242,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     fresh_admission(row, clients, prior, before_rest, before_sleep_command, started).await
 }
 
-fn fixed_bed_target(
+pub(super) fn fixed_bed_target(
     bed: TilePos,
     digest: [u8; 32],
     ordinal: u8,
@@ -324,15 +324,16 @@ fn soul_window_target<'a>(
     Err(format!("step=kill-window observed=no-reachable-spawn-with-xp-at-least-{level} need=level-appropriate-creature").into())
 }
 
-struct BedPlan {
-    bed: TilePos,
-    definition: NonZeroU32,
-    house: u32,
-    key: String,
-    entrance: TilePos,
+pub(super) struct BedPlan {
+    pub(super) bed: TilePos,
+    pub(super) definition: NonZeroU32,
+    pub(super) ordinal: u8,
+    pub(super) house: u32,
+    pub(super) key: String,
+    pub(super) entrance: TilePos,
 }
 
-fn plan_bed(world: &BundleWorld, from: TilePos) -> TestResult<BedPlan> {
+pub(super) fn plan_bed(world: &BundleWorld, from: TilePos) -> TestResult<BedPlan> {
     use oteryn_gameplay_world::map::view::MapFacts;
 
     let profiles = native_input()?.item_profiles.as_ref().ok_or("step=bed-route observed=no-native-item-profiles")?;
@@ -372,7 +373,7 @@ fn plan_bed(world: &BundleWorld, from: TilePos) -> TestResult<BedPlan> {
                         })
                     })
                 {
-                    closest = Some((path.len(), BedPlan { bed, definition, house, key: key.clone(), entrance }));
+                    closest = Some((path.len(), BedPlan { bed, definition, ordinal, house, key: key.clone(), entrance }));
                     break;
                 }
             }
@@ -404,7 +405,7 @@ fn authored_houses() -> TestResult<Vec<AuthoredHouse>> {
     Ok(houses)
 }
 
-async fn enter_bed_house(client: &mut DevClientSession, key: &str) -> TestResult {
+pub(super) async fn enter_bed_house(client: &mut DevClientSession, key: &str) -> TestResult {
     use oteryn_dev_client::client_runtime::house_transfer as wire;
     let payload = wire::encode_house_transfer_intent(&wire::HouseTransferIntent { exit: false, house: key.to_owned() })
         .map_err(|error| format!("step=house-admission observed=invalid-transfer-intent:{error:?}"))?;

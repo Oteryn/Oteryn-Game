@@ -540,7 +540,7 @@ class StageDumpTests(unittest.TestCase):
                     printf '%s\n' "$1" > "$node_log"
                     printf 'SEAM_EVIDENCE e2e_all scenario=%s status=FAIL seconds=1\n' "$2"
                 }}
-                ''') + '\n'.join(function(name) for name in ('stage_rows', 'known_rows', 'stage')) + textwrap.dedent('''
+                ''') + '\n'.join(function(name) for name in ('stage_rows', 'known_rows', 'row_capture_directory', 'stage')) + textwrap.dedent('''
                 stage known -- sample_row known Known.full
                 [[ ${STATUS[known]} == PASS && ! -e "$failed_node_log" ]]
                 stage first -- sample_row first C19a.full
@@ -835,7 +835,7 @@ class CloudRunSummaryTests(unittest.TestCase):
                 stop_runtime_diagnostics() { :; }
                 pg_observability_dump() { :; }
                 ''')
-            stage_test += '\n'.join(function(name) for name in ('stage_rows', 'known_rows', 'stage'))
+            stage_test += '\n'.join(function(name) for name in ('stage_rows', 'known_rows', 'row_capture_directory', 'stage'))
             stage_test += '\nstage seam_stages -- true\nprintf "STAGE_STATUS=%s\\n" "${STATUS[seam_stages]}"\n'
             for batch, cause in (
                 ('0:0', 'empty-batch'),
@@ -906,7 +906,8 @@ class CloudRunSummaryTests(unittest.TestCase):
                     self.assertEqual(result.returncode, int(verdict != 'PASS'), result.stderr)
                     self.assertEqual(result.stdout.strip(),
                                      'SEAM_EVIDENCE e2e_all scenario=S18.client '
-                                     f'replay=e2e_s18_say_and_whisper_echo_replay status={verdict}')
+                                     f'replay=e2e_s18_say_and_whisper_echo_replay status={verdict} '
+                                     f'capture_dir={captures} replay_log={captures / "node-S18.replay.log"}')
                     calls = work / 'cargo.calls'
                     self.assertEqual(calls.exists(), called)
                     if called:
