@@ -41,10 +41,9 @@ summarize() {
 
   rows=$(awk '
     $1 == "SEAM_EVIDENCE" && $2 == "e2e_all" &&
-      $3 ~ /^scenario=[[:alnum:]_.-]+\.full$/ && $4 ~ /^status=(PASS|FAIL)$/ {
+      $3 ~ /^scenario=[[:alnum:]_.-]+\.(full|client)$/ && $4 ~ /^status=(PASS|FAIL)$/ {
       row = $3
       sub(/^scenario=/, "", row)
-      sub(/\.full$/, "", row)
       verdict = substr($4, 8)
       cause = evidence = ""
       for (i = 5; i <= NF; i++) {
@@ -63,7 +62,9 @@ summarize() {
   printf 'ROWS-END\n'
 
   while IFS= read -r row; do
-    grep -aFw -- "$row" "$log" | grep -Ei 'GAP|Error|refus|DIAG' \
+    local -a names=(-e "$row")
+    [[ "$row" != *.full ]] || names+=(-e "${row%.full}")
+    grep -aFw "${names[@]}" -- "$log" | grep -Ei 'GAP|Error|refus|DIAG' \
       | grep -vEi 'password|postgres://|postgresql://|secret|token|key=' | head -n 6
   done < <(awk -F '|' '$2 == "FAIL" && !seen[$1]++ { print $1 }' <<< "$rows")
 }

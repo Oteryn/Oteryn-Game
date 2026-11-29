@@ -80,7 +80,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         "explorer".into(),
     )
     .await?;
+    evidence("FIXTURE row=I15.client profile=explorer level=100");
     character_prep::grant_item(&client, 3051, 1).await?;
+    evidence("FIXTURE row=I15.client grant=3051 count=1");
     logout(&mut client).await?;
     drop(client);
 
@@ -129,17 +131,20 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     drop(client);
 
     let mut client = connect_character(&clients, 0xb2, 0).await?;
-    let equipped = client
-        .inventory()
-        .ok_or("I15 relog inventory absent")?
+    let inventory = client.inventory().ok_or("I15 relog inventory absent")?;
+    let equipped: Vec<_> = inventory
         .equipment
         .iter()
-        .any(|entry| {
-            entry.slot == items::EquipmentSlot::Ring
-                && entry.item.item_definition_ref == active
-                && entry.item.count.get() == 1
-        });
-    if session == client.join_snapshot().game_session_id || !equipped {
+        .filter(|entry| entry.slot == items::EquipmentSlot::Ring)
+        .collect();
+    if session == client.join_snapshot().game_session_id
+        || !matches!(equipped.as_slice(), [entry]
+            if entry.item.item_definition_ref == active && entry.item.count.get() == 1)
+        || inventory
+            .entries
+            .iter()
+            .any(|entry| entry.item_definition_ref == base || entry.item_definition_ref == active)
+    {
         return Err("I15 active Energy Ring 3088 absent on fresh admission".into());
     }
 
@@ -165,7 +170,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         let from = tile(client.world_spatial().actor_position)?;
         step(&mut client, world, from, direction).await?;
     }
-    client.take_events();
+    reject_item_changes(client.take_events())?;
+    let inventory_before_hit = client
+        .inventory()
+        .ok_or("I15 pre-hit inventory absent")?
+        .clone();
     let before = *client.actor_vitals().ok_or("I15 pre-hit vitals absent")?;
     let expected_mana = before
         .mana
@@ -182,20 +191,22 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let sequence = step(&mut client, world, from, StepDirection::South).await?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let after = loop {
-        if let Some(delta) = client
-            .take_events()
-            .into_iter()
-            .find_map(|event| match event {
-                SessionEvent::ActorVitals(delta) => Some(delta),
-                _ => None,
-            })
-        {
-            if delta.server_sequence <= sequence
-                || delta.value.health != before.health
-                || delta.value.mana != expected_mana
-            {
-                return Err(format!("I15 field damage={FIELD_DAMAGE} expected health={} mana={expected_mana}, step_sequence={sequence}, got {delta:?}", before.health).into());
+        let mut vitals = None;
+        for event in client.take_events() {
+            match event {
+                SessionEvent::ActorVitals(delta) => {
+                    if delta.server_sequence <= sequence
+                        || delta.value.health != before.health
+                        || delta.value.mana != expected_mana
+                        || vitals.replace(delta).is_some()
+                    {
+                        return Err(format!("I15 unexpected or duplicate field vitals after step sequence {sequence}").into());
+                    }
+                }
+                other => reject_item_changes([other])?,
             }
+        }
+        if let Some(delta) = vitals {
             break delta;
         }
         if tokio::time::Instant::now() >= deadline {
@@ -208,8 +219,17 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .session_mut()
         .take_actor_vitals_capture()
         .ok_or("I15 original actor-vitals envelope missing")?;
+    if client.inventory() != Some(&inventory_before_hit) {
+        return Err("I15 field hit changed inventory".into());
+    }
     let hit_session = client.join_snapshot().game_session_id;
     logout(&mut client).await?;
+    for event in client.take_events() {
+        if matches!(event, SessionEvent::ActorVitals(_)) {
+            return Err("I15 late actor-vitals frame before logout reply".into());
+        }
+        reject_item_changes([event])?;
+    }
     drop(client);
 
     let mut client = connect_character(&clients, 0xb2, 0).await?;
@@ -224,6 +244,30 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err(format!(
             "I15 post-hit relog expected position={FIELD:?} health={} mana={}, got position={durable_position:?} vitals={durable_vitals:?}",
             after.value.health, after.value.mana,
+        )
+        .into());
+    }
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let persisted: (i32, i32, i16, Option<i32>, Option<i32>) = sqlx::query_as(
+        "SELECT tile_x, tile_y, tile_floor, health, mana
+         FROM game_character_last_positions
+         WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(clients.world.as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    database.close().await?;
+    let expected_persisted = (
+        i32::from(FIELD.x),
+        i32::from(FIELD.y),
+        -i16::from(FIELD.floor),
+        Some(i32::try_from(before.health)?),
+        Some(i32::try_from(expected_mana)?),
+    );
+    if persisted != expected_persisted {
+        return Err(format!(
+            "I15 durable field state expected {expected_persisted:?}, got {persisted:?}"
         )
         .into());
     }
@@ -268,6 +312,21 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     Ok(())
 }
 
+fn reject_item_changes(events: impl IntoIterator<Item = SessionEvent>) -> TestResult {
+    for event in events {
+        if matches!(
+            event,
+            SessionEvent::Inventory(_)
+                | SessionEvent::InventoryCapacity(_)
+                | SessionEvent::ContainerViews(_)
+                | SessionEvent::OpenContainer(_)
+        ) {
+            return Err(format!("I15 unexpected item-domain frame: {event:?}").into());
+        }
+    }
+    Ok(())
+}
+
 async fn step(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -281,7 +340,8 @@ async fn step(
         || tile(client.world_spatial().actor_position)? != expected
     {
         return Err(format!(
-            "I15 step {direction:?} from {from:?} toward {expected:?}: {outcome:?}"
+            "I15 step {direction:?} from {from:?} toward {expected:?}: {outcome:?}, refusal={:?}",
+            client.session_mut().last_refusal_detail()
         )
         .into());
     }
