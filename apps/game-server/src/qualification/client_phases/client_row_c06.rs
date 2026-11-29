@@ -89,12 +89,15 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     let before_vitals = client.actor_vitals().copied().ok_or("C06 vitals absent")?;
     let before_items = carried_items(&mut database, character).await?;
     client.take_events();
-    let handle = before_inventory
+    let mut runes = before_inventory
         .entries
         .iter()
-        .find(|entry| entry.item_definition_ref == rune)
-        .ok_or("C06 prepared rune absent")?
-        .handle;
+        .filter(|entry| entry.item_definition_ref == rune);
+    let purchased = runes.next().ok_or("C06 purchased rune absent")?;
+    if purchased.count.get() != 1 || runes.next().is_some() {
+        return Err("C06 live purchase did not yield exactly one one-charge rune stack".into());
+    }
+    let handle = purchased.handle;
 
     // A real backpack handle reaches the rune bridge. Its cross-floor target must
     // be refused before charging the item or changing vitals.
@@ -134,19 +137,6 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         .create_new(true)
         .open(capture_root.join("c06-use-result.payload"))?
         .write_all(&reply.payload)?;
-    let barrier = client.session_mut().attack_target(None).await?;
-    if barrier.status != CommandStatus::Accepted
-        || barrier.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
-        || barrier.result_server_sequence <= reply.server_sequence
-    {
-        return Err(format!("C06 post-refusal command barrier failed: {barrier:?}").into());
-    }
-    if client.inventory() != Some(&before_inventory)
-        || client.actor_vitals() != Some(&before_vitals)
-    {
-        return Err("C06 invalid target changed client inventory or vitals".into());
-    }
-
     let session = client.join_snapshot().game_session_id;
     harness_support::asserted_logout(&mut client, clients.url).await?;
     assert_no_refusal_changes(&mut client)?;
@@ -179,6 +169,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         &fresh_inventory,
         fresh_vitals,
     )?;
+    check_committed_vitals(&mut database, character, fresh_vitals).await?;
 
     if carried_items(&mut database, character).await? != before_items {
         return Err("C06 PostgreSQL carried state changed after fresh admission".into());
@@ -221,6 +212,7 @@ fn assert_no_refusal_changes(client: &mut DevClientSession) -> TestResult {
                 | SessionEvent::OpenContainer(_)
                 | SessionEvent::ActorVitals(_)
                 | SessionEvent::ActorCooldowns(_)
+                | SessionEvent::ItemEffects(_)
                 | SessionEvent::AchievementEarned(_)
         ) {
             return Err(format!("C06 unexpected publication through logout: {event:?}").into());

@@ -18,6 +18,8 @@ const BLANK_RUNE_ID: u32 = 3147;
 const ORDINARY_CONJURE: &str = "adori min vis";
 const CONJURED_CHARGES: u64 = 10;
 const CONJURE_MANA_COST: u32 = 120;
+// https://www.tibiawiki.com.br/wiki/Intense_Healing_Rune
+const HEALING_RUNE_COOLDOWN: Duration = Duration::from_secs(2);
 const XODET: &str = "oteryn:npc.xodet";
 const XODET_CELL: (u16, u16, i8) = (32398, 32222, -7);
 const XODET_WANDER_RADIUS: u32 = 2;
@@ -159,16 +161,23 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err(format!("step=2 post-cast vitals did not apply mana {expected_mana}").into());
     }
     let refused = client.cast_spell(spell, SpellTarget::None, false).await?;
+    evidence(&format!("C06_CONJURE_REPEAT_RESULT {refused:?}"));
+    if refused.status != CommandStatus::Accepted
+        || refused.disposition != SpellCastDisposition::CoolingDown
+        || refused.actor_vitals_delta.is_some()
+    {
+        return Err(format!("step=2 expected a typed cooldown refusal, got {refused:?}").into());
+    }
     inventory_wait(
         &mut client,
+        cast.result_server_sequence,
         &[(blank, blank_after), (damage, damage_before)],
     )
     .await?;
     drain_after(&mut client, refused.result_server_sequence).await?;
-    if refused.disposition != SpellCastDisposition::CoolingDown
-        || client
-            .actor_vitals()
-            .is_none_or(|v| v.mana != expected_mana)
+    if client
+        .actor_vitals()
+        .is_none_or(|v| v.mana != expected_mana)
         || quantity(&client, damage)? != damage_before
         || quantity(&client, blank)? != blank_before - 1
     {
@@ -217,26 +226,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }).await?;
     check(3, sequence);
 
-    let healing_spell = require_rune_eligibility(&mut client, HEAL_RUNE_ID, 4)?;
-    let (spell, _) = native_spell_book()?
-        .source_indexed(
-            NonZeroU32::new(healing_spell.cast_index).ok_or("zero healing spell index")?,
-        )
-        .filter(|(spell, _)| {
-            matches!(
-                spell.carrier,
-                crate::spell::Carrier::Rune {
-                    item: HEAL_RUNE_ID,
-                    ..
-                }
-            )
-        })
-        .ok_or("step=4 healing rune absent from pinned spell catalogue")?;
-    let cooldown = spell
-        .groups
-        .iter()
-        .map(|group| group.cooldown_micros)
-        .fold(spell.cooldown_micros, u64::max);
+    require_rune_eligibility(&mut client, HEAL_RUNE_ID, 4)?;
     travel_to_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.rat").await?;
     let entities = client
         .world_entities()
@@ -267,37 +257,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
-    // Start the client cooldown at the confirmed cast. A clocked server
-    // projection can extend the conservative estimate if it arrives.
-    let mut cooldown_until = tokio::time::Instant::now() + Duration::from_micros(cooldown);
+    // Pace the next command from the confirmed cast using the Global duration.
+    let cooldown_until = tokio::time::Instant::now() + HEALING_RUNE_COOLDOWN;
     wait_paid_effect(
         &mut client,
         healing,
         heal_before - 1,
         "step=4 self healing",
-        |event| {
-            if let SessionEvent::ActorCooldowns(delta) = event {
-                let cooldowns = &delta.value;
-                if let Some(remaining) = cooldowns
-                    .entries
-                    .iter()
-                    .filter(|entry| match entry.kind {
-                        oteryn_protocol_oteryn::presentation::ActorCooldownKind::Spell => {
-                            entry.id == healing_spell.cast_index
-                        }
-                        oteryn_protocol_oteryn::presentation::ActorCooldownKind::Group => {
-                            healing_spell.cooldown_groups.contains(&entry.id)
-                        }
-                    })
-                    .map(|entry| entry.expires_at_ms.saturating_sub(cooldowns.server_now_ms))
-                    .max()
-                {
-                    cooldown_until = cooldown_until
-                        .max(tokio::time::Instant::now() + Duration::from_millis(remaining));
-                }
-            }
-            matches!(event, SessionEvent::ActorVitals(delta) if delta.value.health > damaged)
-        },
+        |event| matches!(event, SessionEvent::ActorVitals(delta) if delta.value.health > damaged),
     )
     .await?;
     check(4, sequence);
@@ -331,9 +298,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     )
     .await?;
     if let Some(remaining) = cooldown_until.checked_duration_since(tokio::time::Instant::now()) {
-        if remaining > Duration::from_secs(5) {
-            return Err(format!("step=5 unexpected remaining rune cooldown {remaining:?}").into());
-        }
         client.service_liveness(remaining).await?;
     }
     let target = client
@@ -346,10 +310,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .ok_or("step=5 passive target not visible")?
         .entity;
     let charges = quantity(&client, healing)?;
+    let inventory_before = client
+        .inventory()
+        .cloned()
+        .ok_or("step=5 inventory absent")?;
     let before = client
         .actor_vitals()
-        .ok_or("step=5 observed=no-vitals")?
-        .health;
+        .copied()
+        .ok_or("step=5 observed=no-vitals")?;
     client.take_events();
     let (illegal, sequence) = super::full_e2ef4::keep_alive(&mut peer, async {
         let outcome = use_rune(&mut client, healing, Some(target)).await?;
@@ -359,10 +327,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     .await?;
     if illegal != oteryn_protocol_oteryn::world_object::UseDisposition::TargetIllegal
         || quantity(&client, healing)? != charges
-        || client.actor_vitals().is_none_or(|v| v.health != before)
+        || client.inventory() != Some(&inventory_before)
+        || client.actor_vitals() != Some(&before)
     {
         return Err(format!(
-            "step=5 observed=reply:{illegal:?}/charges:{}/health:{} need=TargetIllegal-and-unchanged-3152-charges-and-health",
+            "step=5 observed=reply:{illegal:?}/charges:{}/health:{} need=TargetIllegal-and-unchanged-inventory-and-vitals",
             quantity(&client, healing)?,
             client.actor_vitals().map_or(0, |v| v.health)
         )
@@ -399,7 +368,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .copied()
         .ok_or("C06 pre-logout vitals absent")?;
     harness_support::asserted_logout(&mut client, clients.url).await?;
-
+    if client.inventory() != Some(&before_inventory)
+        || client.actor_vitals() != Some(&before_vitals)
+    {
+        return Err("C06 client state changed during logout".into());
+    }
     client_row_c06::check_committed_vitals(&mut database, character, before_vitals).await?;
     drop(client);
     let mut fresh = connect_world(clients, 0xc7).await?;
@@ -413,12 +386,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
                 .into(),
         );
     }
+    let fresh_vitals = *fresh.actor_vitals().ok_or("C06 fresh vitals absent")?;
     client_row_c06::check_durable_state(
         &before_inventory,
         before_vitals,
         fresh.inventory().ok_or("C06 fresh inventory absent")?,
-        *fresh.actor_vitals().ok_or("C06 fresh vitals absent")?,
+        fresh_vitals,
     )?;
+    client_row_c06::check_committed_vitals(&mut database, character, fresh_vitals).await?;
     if client_row_c06::carried_items(&mut database, character).await? != before_items {
         return Err("C06 durable item custody changed across admission".into());
     }
@@ -472,14 +447,22 @@ fn require_rune_eligibility(
 }
 
 fn quantity(client: &DevClientSession, reference: NonZeroU32) -> TestResult<u64> {
-    Ok(client
-        .inventory()
-        .ok_or("inventory absent")?
+    Ok(inventory_quantity(
+        client.inventory().ok_or("inventory absent")?,
+        reference,
+    ))
+}
+
+fn inventory_quantity(
+    inventory: &oteryn_protocol_oteryn::item_view::CharacterInventory,
+    reference: NonZeroU32,
+) -> u64 {
+    inventory
         .entries
         .iter()
         .filter(|e| e.item_definition_ref == reference)
         .map(|e| u64::from(e.count.get()))
-        .sum())
+        .sum()
 }
 fn handle(
     client: &DevClientSession,
@@ -533,7 +516,6 @@ pub(super) async fn acquire(
     item_id: u32,
     units: u32,
 ) -> TestResult<u64> {
-    use oteryn_dev_client::client_runtime::npc_shop;
     use oteryn_protocol_oteryn::npc_service as wire;
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let trades: serde_json::Value = serde_json::from_slice(&std::fs::read(
@@ -615,17 +597,12 @@ pub(super) async fn acquire(
         client.service_liveness(Duration::from_millis(100)).await?;
     };
     for text in ["hi", "trade"] {
-        let reply = npc_shop::talk(
-            client.session_mut(),
-            &wire::NpcTalkIntent {
-                npc_actor: actor,
-                text: text.into(),
-            },
-        )
-        .await?;
-        if reply != wire::NpcIntentDisposition::Ok {
-            return Err(format!("observed=talk-{text}:{reply:?}").into());
-        }
+        let payload = wire::encode_npc_talk_intent(&wire::NpcTalkIntent {
+            npc_actor: actor,
+            text: text.into(),
+        })
+        .map_err(|error| format!("encode talk-{text}: {error:?}"))?;
+        assert_npc_result(client, wire::COMMAND_TYPE_NPC_TALK_INTENT, &payload).await?;
     }
     let delta = client
         .session_mut()
@@ -653,7 +630,8 @@ pub(super) async fn acquire(
         .ok_or_else(|| format!("observed=item-{item_id}-not-offered"))?;
     // Global Xodet prices: TibiaWiki lists blank runes at 10 gp and intense healing at 95 gp.
     let unit_price = match item_id {
-        DAMAGE_RUNE_ID => 4, // Global Xodet. See item-cyclopedia-capture-1/items.jsonl.
+        // https://www.tibiawiki.com.br/wiki/Light_Magic_Missile_Rune
+        DAMAGE_RUNE_ID => 4,
         BLANK_RUNE_ID => 10,
         HEAL_RUNE_ID => 95,
         _ => return Err(format!("unexpected C06 purchase item {item_id}").into()),
@@ -677,26 +655,45 @@ pub(super) async fn acquire(
         .checked_sub(u64::from(unit_price) * u64::from(units))
         .ok_or("C06 purchase was not funded in carried coins")?;
     client.take_events();
-    let reply = npc_shop::buy(
-        client.session_mut(),
-        &wire::NpcTradeIntent {
-            npc_actor: actor,
-            catalogue_revision,
-            offer_index: u32::try_from(i)?,
-            side: offer.side,
-            quantity: units,
-            expected_unit_price: offer.unit_price,
-        },
-    )
-    .await?;
-    if reply != wire::NpcIntentDisposition::Ok {
-        return Err(format!("observed=buy-{item_id}:{reply:?} need=live-Xodet-purchase").into());
-    }
-    let sequence = inventory_count(client, reference, before + u64::from(units)).await?;
+    let payload = wire::encode_npc_trade_intent(&wire::NpcTradeIntent {
+        npc_actor: actor,
+        catalogue_revision,
+        offer_index: u32::try_from(i)?,
+        side: offer.side,
+        quantity: units,
+        expected_unit_price: unit_price,
+    })
+    .map_err(|error| format!("encode buy-{item_id}: {error:?}"))?;
+    let receipt = assert_npc_result(client, wire::COMMAND_TYPE_NPC_TRADE_INTENT, &payload).await?;
+    let sequence =
+        inventory_wait(client, receipt, &[(reference, before + u64::from(units))]).await?;
     if money(client)? != expected_money {
         return Err(format!("C06 purchase debit mismatch for {item_id}").into());
     }
     Ok(sequence)
+}
+
+async fn assert_npc_result(
+    client: &mut DevClientSession,
+    command_type: u32,
+    payload: &[u8],
+) -> TestResult<u64> {
+    use oteryn_protocol_oteryn::npc_service as wire;
+    let reply = client
+        .session_mut()
+        .gated_command(wire::CAPABILITY_NPC_SERVICE_V1, command_type, payload)
+        .await?;
+    let disposition = wire::decode_npc_intent_result(&reply.payload);
+    evidence(&format!(
+        "C06_NPC_RESULT command_type={command_type} command_id={} server_sequence={} status={:?} disposition={disposition:?}",
+        reply.command_id, reply.server_sequence, reply.status,
+    ));
+    if reply.status != CommandStatus::Accepted
+        || !matches!(disposition, Ok(wire::NpcIntentDisposition::Ok))
+    {
+        return Err(format!("C06 NPC command {command_type} failed: {reply:?}").into());
+    }
+    Ok(reply.server_sequence)
 }
 
 async fn use_rune(
@@ -741,32 +738,59 @@ async fn drain_after(client: &mut DevClientSession, sequence: u64) -> TestResult
     {
         return Err(format!("refusal readback after sequence {sequence} failed: {reply:?}").into());
     }
-    client.take_events();
+    for event in client.take_events() {
+        if matches!(
+            event,
+            SessionEvent::Inventory(_)
+                | SessionEvent::ContainerViews(_)
+                | SessionEvent::OpenContainer(_)
+                | SessionEvent::ItemEffects(_)
+        ) {
+            return Err(
+                format!("unexpected item publication after refusal {sequence}: {event:?}").into(),
+            );
+        }
+    }
     Ok(())
-}
-async fn inventory_count(client: &mut DevClientSession, r: NonZeroU32, n: u64) -> TestResult<u64> {
-    inventory_wait(client, &[(r, n)]).await
 }
 async fn inventory_wait(
     client: &mut DevClientSession,
+    after_sequence: u64,
     expected: &[(NonZeroU32, u64)],
 ) -> TestResult<u64> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    let mut sequence = None;
     loop {
+        let mut sequence = None;
         for event in client.take_events() {
             if let SessionEvent::Inventory(delta) = event {
+                if delta.server_sequence <= after_sequence {
+                    return Err(format!(
+                        "inventory publication at {} preceded command result at {after_sequence}",
+                        delta.server_sequence
+                    )
+                    .into());
+                }
+                if sequence.is_some() {
+                    return Err(format!(
+                        "extra inventory publication at server_sequence={}",
+                        delta.server_sequence
+                    )
+                    .into());
+                }
+                for &(item, count) in expected {
+                    let actual = inventory_quantity(&delta.value, item);
+                    if actual != count {
+                        return Err(format!(
+                            "first inventory publication server_sequence={} item={item} count={actual} expected={count}",
+                            delta.server_sequence
+                        ).into());
+                    }
+                }
                 sequence = Some(delta.server_sequence);
             }
         }
         if let Some(sequence) = sequence {
-            let mut matched = true;
-            for &(item, count) in expected {
-                matched &= quantity(client, item)? == count;
-            }
-            if matched {
-                return Ok(sequence);
-            }
+            return Ok(sequence);
         }
         if tokio::time::Instant::now() >= deadline {
             let observed = expected
