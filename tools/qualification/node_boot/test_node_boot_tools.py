@@ -712,12 +712,14 @@ class CloudRunSummaryTests(unittest.TestCase):
             captures = Path(tmp, 'captures')
             captures.mkdir()
             log = Path(tmp, 'rows.log')
+            started = Path(tmp, 'started')
+            started.touch()
             line = 'SEAM_EVIDENCE e2e_capture scenario=C18a.full status=CAPTURED'
             log.write_text(line + '\n')
             with patch.dict(os.environ, {'E2E_ALL_CAPTURE_DIR': str(captures)}):
                 self.assertEqual(replay.main(log, '306:1', validate=True), 0)
                 with contextlib.redirect_stdout(io.StringIO()) as out:
-                    self.assertEqual(replay.main(log, '306:1'), 1)
+                    self.assertEqual(replay.main(log, '306:1', started=started), 1)
                 self.assertIn('scenario=C18a.full', out.getvalue())
                 self.assertIn('cause=capture-missing', out.getvalue())
 
@@ -857,6 +859,8 @@ class CloudRunSummaryTests(unittest.TestCase):
             NODE_BOOT_D150_LEGACY=0
             NODE_BOOT_UNPRIVILEGED=1
             BASE="$WORK/deploy"
+            node_log="$WORK/node.log"
+            failed_node_log="$WORK/failed-node.log"
             result=NODE_BOOT_FAIL
             NODE_PID=""
             PG_CONTAINER=fixture
@@ -869,6 +873,7 @@ class CloudRunSummaryTests(unittest.TestCase):
             docker() { :; }
             server() {
               if [[ "$CAPTURE" == yes && -n "${E2E_ALL_CAPTURE_DIR:-}" ]]; then
+                sleep 0.01
                 for file in s18-say.bin s18-whisper.bin s18-expected.txt; do
                   printf fresh > "$E2E_ALL_CAPTURE_DIR/$file"
                 done

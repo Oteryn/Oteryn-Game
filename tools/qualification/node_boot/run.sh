@@ -1206,7 +1206,7 @@ stage() { # name prerequisite... -- function
       local stage_log="$WORK/stage-$name.log"
       if ! python3 "$replay" --validate "$stage_log"; then
         STATUS[$name]="FAIL(row batch)"
-      elif ! python3 "$replay" --started "$capture_started" "$stage_log"; then
+      elif ! python3 "$replay" --started "$capture_started" "$stage_log" | tee -a "$stage_log"; then
         STATUS[$name]="FAIL(replay)"
       fi
     fi

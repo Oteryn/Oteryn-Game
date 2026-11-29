@@ -77,9 +77,11 @@ def read_verdicts(log):
             kind, scenario, status = match.groups()
             if kind == "e2e_capture" and (not requires_replay(scenario) or status != "CAPTURED"):
                 continue
-            if kind == "e2e_all" and status == "CAPTURED":
-                continue
             verdicts.setdefault(scenario, []).append((kind, status))
+    for rows in verdicts.values():
+        # The indexed reporter repeats a successful capture as its terminal row marker.
+        if ("e2e_capture", "CAPTURED") in rows and ("e2e_all", "CAPTURED") in rows:
+            rows.remove(("e2e_all", "CAPTURED"))
     return verdicts
 
 
@@ -151,6 +153,8 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
         return "replay-not-run"
 
     test_args = ["--nocapture"]
+    if row == "C18a":
+        test_args.append("--include-ignored")
     try:
         result = subprocess.run(
             [os.environ.get("CARGO", "cargo"), "test", "--locked", "-p", package,
@@ -213,8 +217,10 @@ def main(log, batch, validate=False, started=None):
         package, test, names = matches[0] if len(matches) == 1 else (None, module, set())
         capture_root = captures / scenario if scenario == "C18a.full" else captures
         cause = replay_cause(row, package, test, names, capture_root, started_ns, server_rows.get(scenario), log)
-        verdict = f"FAIL cause={cause}" if cause else "PASS"
-        print(f"SEAM_EVIDENCE e2e_all scenario={scenario} replay={test} status={verdict}")
+        verdict = "FAIL" if cause else "PASS"
+        detail = f" cause={cause} root={scenario}/replay" if cause else ""
+        print(f"SEAM_EVIDENCE e2e_all scenario={scenario} status={verdict} "
+              f"seconds=0.000 evidence=replay:{test}{detail}")
         failed |= cause is not None
     return int(failed)
 

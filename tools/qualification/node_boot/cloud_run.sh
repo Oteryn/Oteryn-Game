@@ -41,7 +41,7 @@ summarize() {
 
   rows=$(awk '
     $1 == "SEAM_EVIDENCE" && $2 == "e2e_all" &&
-      $3 ~ /^scenario=[[:alnum:]_.-]+\.full$/ && $4 ~ /^status=(PASS|FAIL)$/ {
+      $3 ~ /^scenario=[[:alnum:]_.-]+\.full$/ && $3 != "scenario=C18a.full" && $4 ~ /^status=(PASS|FAIL)$/ {
       row = $3
       sub(/^scenario=/, "", row)
       sub(/\.full$/, "", row)
@@ -56,31 +56,42 @@ summarize() {
       gsub(/\|/, "_", reason)
       printf "%s|%s|%s\n", row, verdict, reason
     }
-    $1 == "SEAM_EVIDENCE" && $2 == "e2e_all" &&
-      $3 ~ /^scenario=([[:alnum:]_.-]+\.client|C18a\.full)$/ && $4 ~ /^replay=[[:alnum:]_]+$/ &&
-      $5 ~ /^status=(PASS|FAIL)$/ {
-      reason = ($6 ~ /^cause=(capture-missing|capture-stale|replay-not-run|replay-failed|server-failed)$/ ? substr($6, 7) : "")
-      printf "%s|%s|%s\n", substr($3, 10), substr($5, 8), reason
-    }' < "$log") || return 1
-
-  # The node result covers boot only. Every client row observed in that log
-  # needs exactly one passing replay before this wrapper can report success.
-  if [[ "$result" == NODE_BOOT_PASS ]] && ! awk '
     $1 == "SEAM_EVIDENCE" && $3 ~ /^scenario=([[:alnum:]_.-]+[.]client|C18a[.]full)$/ {
-      if ($2 == "e2e_capture" || ($2 == "e2e_all" && $4 ~ /^status=/)) observed[$3]++
-      if ($2 == "e2e_all" && $4 ~ /^replay=/) {
-        replay[$3]++
-        if ($5 == "status=PASS") passed[$3]++
+      row = substr($3, 10)
+      if (!(row in seen)) {
+        seen[row] = 1
+        order[++total] = row
+      }
+      if ($2 == "e2e_capture" && $4 == "status=CAPTURED") captures[row]++
+      if ($2 == "e2e_all" && $4 == "status=CAPTURED") indexed_capture[row]++
+      if ($2 == "e2e_all" && $4 ~ /^status=(PASS|FAIL)$/ && $5 ~ /^seconds=/ &&
+          $6 ~ /^evidence=replay:[[:alnum:]_]+$/) {
+        verdicts[row]++
+        status[row] = substr($4, 8)
+        replay_reason[row] = substr($7, 7)
+      } else if ($2 == "e2e_all" && $4 ~ /^replay=[[:alnum:]_]+$/ &&
+                 $5 ~ /^status=(PASS|FAIL)$/) {
+        verdicts[row]++
+        status[row] = substr($5, 8)
+        replay_reason[row] = substr($6, 7)
+      } else if (($2 == "e2e_all" || $2 == "e2e_server") && $4 ~ /^status=(PASS|FAIL)$/) {
+        observed[row]++
       }
     }
     END {
-      for (row in observed)
-        if (observed[row] != 1 || replay[row] != 1 || passed[row] != 1) exit 1
-      for (row in replay)
-        if (observed[row] != 1) exit 1
-    }' < "$log"; then
-    result=NODE_BOOT_FAIL
-  fi
+      for (i = 1; i <= total; i++) {
+        row = order[i]
+        server = observed[row] + captures[row] + (captures[row] ? 0 : indexed_capture[row])
+        if (server != 1 || captures[row] > 1 || indexed_capture[row] > 1 || verdicts[row] != 1) {
+          printf "%s|FAIL|replay-not-run\n", row
+          continue
+        }
+        if (replay_reason[row] !~ /^(capture-missing|capture-stale|replay-not-run|replay-failed|server-failed)$/)
+          replay_reason[row] = ""
+        printf "%s|%s|%s\n", row, status[row], replay_reason[row]
+      }
+    }' < "$log") || return 1
+
   if [[ "$result" == NODE_BOOT_PASS ]] && grep -qE '^([^|]+\.client|C18a\.full)\|FAIL\|' <<< "$rows"; then
     result=NODE_BOOT_FAIL
   fi
@@ -91,7 +102,7 @@ summarize() {
 
   while IFS= read -r row; do
     grep -aFw -- "$row" "$log" | grep -Ei 'GAP|Error|refus|DIAG' \
-      | grep -vEi 'password|postgres://|postgresql://|secret|token|key=' | head -n 6
+      | grep -vEi 'password|postgres://|postgresql://|secret|token|key=' | head -n 6 || true
   done < <(awk -F '|' '$2 == "FAIL" && !seen[$1]++ { print $1 }' <<< "$rows")
 }
 
