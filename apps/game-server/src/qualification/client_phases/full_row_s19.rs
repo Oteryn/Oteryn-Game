@@ -354,12 +354,22 @@ async fn logout(
     if outcome.result != Some(LogoutResult::Accepted) {
         return Err(format!("S19 logout refused: {outcome:?}").into());
     }
-    // Use the already connected independent reader. There is no release poll,
-    // stream drain, or relog between Accepted and this single durable read.
+    let trace_log = required("NODE_BOOT_QUALIFICATION_LOG")?;
+    let trace = std::fs::read_to_string(trace_log)?;
+    let witness = logout_release_witness(
+        &trace,
+        &uuid_text(&session),
+        outcome.command_id,
+        outcome.result_server_sequence,
+    )?;
+    println!("{witness}");
+
+    // Independently check the durable state and guards after verifying the
+    // server's commit witness for this exact wire result.
     let (state, lease, released) = read_lease(database, session, character).await?;
     if state != TERMINAL_SESSION || lease != active_lease || !released {
         return Err(format!(
-            "S19 logout accepted before release: state={state} lease={lease} released={released}"
+            "S19 invalid durable state after logout: state={state} lease={lease} released={released}"
         )
         .into());
     }
@@ -371,6 +381,48 @@ async fn logout(
         return Err("S19 unexpected typing delta at logout".into());
     }
     Ok((offset, command_id, lease))
+}
+
+fn logout_release_witness<'a>(
+    log: &'a str,
+    session: &str,
+    command_id: u64,
+    result_server_sequence: u64,
+) -> TestResult<&'a str> {
+    let mut witnesses = log.lines().filter(|line| {
+        let mut fields = line.split_whitespace();
+        fields.any(|field| field == "event=qualification_logout_release")
+            && log_field(line, "session") == Some(session)
+            && log_field(line, "command_id").and_then(|value| value.parse().ok()) == Some(command_id)
+    });
+    let witness = witnesses.next().ok_or_else(|| {
+        format!("S19 missing logout release witness for session {session} command {command_id}")
+    })?;
+    if witnesses.next().is_some() {
+        return Err(format!(
+            "S19 duplicate logout release witness for session {session} command {command_id}"
+        )
+        .into());
+    }
+    let witnessed_sequence = log_field(witness, "result_server_sequence")
+        .ok_or("S19 logout release witness missing result_server_sequence")?
+        .parse::<u64>()?;
+    if witnessed_sequence != result_server_sequence {
+        return Err(format!(
+            "S19 logout release witness sequence {witnessed_sequence} differs from Accepted sequence {result_server_sequence} for session {session} command {command_id}"
+        )
+        .into());
+    }
+    log_field(witness, "release_committed_ns")
+        .ok_or("S19 logout release witness missing release_committed_ns")?
+        .parse::<i128>()?;
+    Ok(witness)
+}
+
+fn log_field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+    line.split_whitespace()
+        .filter_map(|field| field.split_once('='))
+        .find_map(|(name, value)| (name == key).then_some(value))
 }
 
 async fn drain_closed(
@@ -574,6 +626,26 @@ mod replay;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn logout_release_requires_the_exact_session_command_and_result() -> TestResult {
+        let line = "event=qualification_logout_release session=observer command_id=1 release_committed_ns=0 result_server_sequence=6";
+        assert_eq!(logout_release_witness(line, "observer", 1, 6)?, line);
+        assert!(logout_release_witness(line, "sender", 1, 6).is_err());
+        assert!(logout_release_witness(line, "observer", 2, 6).is_err());
+        assert!(logout_release_witness(line, "observer", 1, 7).is_err());
+        assert!(logout_release_witness(&format!("{line}\n{line}"), "observer", 1, 6).is_err());
+        assert!(
+            logout_release_witness(
+                &line.replace("release_committed_ns=0", "release_committed_ns=invalid"),
+                "observer",
+                1,
+                6,
+            )
+            .is_err()
+        );
+        Ok(())
+    }
 
     fn update(typing: bool) -> TypingUpdate {
         TypingUpdate { speaker: ChatSpeaker { identity: [3; 16], generation: NonZeroU64::MIN }, typing }
