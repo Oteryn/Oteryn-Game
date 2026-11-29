@@ -335,6 +335,8 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                     publish(&mut session, &outbox, &mut held);
                     continue;
                 }
+                Err(error) if matches!(request.capability, 9 | 507)
+                    && outbox.highscores_snapshot_expired(&error) => continue,
                 Err(error) => error,
             },
             Ok(PlayCommand::Animus(payload)) => match session.animus(&payload).await {

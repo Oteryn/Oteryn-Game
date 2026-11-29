@@ -10,6 +10,7 @@ pub fn request(p: &mut HighscoresPanel, action: Action) -> Option<ServerMechanic
     if !p.selected || p.pending {
         return None;
     }
+    p.refresh_expired_snapshot = false;
     if matches!(action, Action::Catalogue)
         || (matches!(action, Action::Refresh) && p.catalogue_selected && !p.catalogue_loaded)
     {
@@ -80,7 +81,7 @@ pub fn request(p: &mut HighscoresPanel, action: Action) -> Option<ServerMechanic
                 );
                 return None;
             }
-            let Some(page) = reply.own_page else {
+            let Some(page) = p.own_page() else {
                 p.feedback = Some("Your character is not in this World's selected list".into());
                 return None;
             };
@@ -99,7 +100,7 @@ pub fn request(p: &mut HighscoresPanel, action: Action) -> Option<ServerMechanic
         Action::Next | Action::Previous => {
             let reply = p.reply.as_ref()?;
             if matches!(action, Action::Next) {
-                if !reply.has_more {
+                if !p.can_advance() {
                     return None;
                 }
                 query.page = reply.page + 1;
@@ -112,6 +113,14 @@ pub fn request(p: &mut HighscoresPanel, action: Action) -> Option<ServerMechanic
             query.snapshot_id = reply.snapshot_id;
         }
     }
+    submit_query(p, query, world_type)
+}
+
+fn submit_query(
+    p: &mut HighscoresPanel,
+    query: HighscoresQuery,
+    world_type: Option<oteryn_client_runtime::highscores::catalogue::WorldType>,
+) -> Option<ServerMechanicCommand> {
     let command = if p.catalogue_selected {
         ServerMechanicCommand {
             capability: 507,
@@ -175,6 +184,9 @@ pub fn apply_result(p: &mut HighscoresPanel, r: &ServerMechanicResponse) {
                 && reply.page == query.page
                 && (query.snapshot_id == 0 || query.snapshot_id == reply.snapshot_id) =>
         {
+            if query.world.is_none() {
+                p.admitted_world = reply.world;
+            }
             p.reply = Some(reply);
             p.feedback = None;
         }
@@ -182,8 +194,16 @@ pub fn apply_result(p: &mut HighscoresPanel, r: &ServerMechanicResponse) {
     }
 }
 
-/// Continue a successful catalogue refresh in the shared session, once per pending query.
+/// Continue a World catalogue refresh or replace an expired Loyalty snapshot.
 pub fn catalogue_continuation(p: &mut HighscoresPanel) -> Option<ServerMechanicCommand> {
+    if std::mem::take(&mut p.refresh_expired_snapshot) {
+        let query = p.query.take()?;
+        if !std::mem::take(&mut p.pending) {
+            return None;
+        }
+        let world_type = p.world_type;
+        return submit_query(p, query, world_type);
+    }
     if !p.catalogue_selected || !p.catalogue_loaded || p.reply.is_some() || p.feedback.is_some() {
         return None;
     }

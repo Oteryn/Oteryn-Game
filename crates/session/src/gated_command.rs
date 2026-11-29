@@ -1,5 +1,8 @@
 //! Optional capability command exchange through the existing command sequencing owner.
 use super::*;
+use oteryn_protocol_oteryn::highscores_loyalty::{
+    CAPABILITY_HIGHSCORES_LOYALTY_V2, LOYALTY_CATEGORY,
+};
 
 #[path = "features/0011-world-interaction/protocol.rs"]
 pub mod world_context;
@@ -24,6 +27,13 @@ impl<S: SessionStream> Session<S> {
         }
         let outcome = self.send_and_read_result(command_type, payload).await;
         let result = self.poison_on_error(outcome)?;
+        if result.error_code == FoundationProtocolError::SnapshotExpired.code()
+            && self.is_selected(CAPABILITY_HIGHSCORES_LOYALTY_V2)
+            && is_loyalty_snapshot_query(command_type, payload)
+        {
+            // The correlated result ends this operation. The next command may use a fresh snapshot.
+            return Err(FoundationProtocolError::SnapshotExpired.into());
+        }
         let result = GatedCommandResult {
             command_id: result.command_id,
             status: result.status,
@@ -37,4 +47,17 @@ impl<S: SessionStream> Session<S> {
         }
         Ok(result)
     }
+}
+
+fn is_loyalty_snapshot_query(command_type: u32, payload: &[u8]) -> bool {
+    let query = match command_type {
+        highscores::COMMAND_TYPE_HIGHSCORES_QUERY_V1 => {
+            highscores::decode_highscores_query(payload).ok()
+        }
+        highscores_catalogue::COMMAND_QUERY => highscores_catalogue::decode_query(payload)
+            .ok()
+            .map(|(query, _)| query),
+        _ => None,
+    };
+    query.is_some_and(|query| query.category == LOYALTY_CATEGORY && query.snapshot_id != 0)
 }

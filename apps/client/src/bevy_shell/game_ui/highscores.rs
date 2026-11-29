@@ -46,7 +46,7 @@ struct State {
     worlds: Vec<(oteryn_client_runtime::highscores::wire::WorldId, String)>,
     frame: Option<Entity>,
     body: Option<Entity>,
-    seek: Option<Kind>,
+    seek: Option<(Kind, u64)>,
     pending: Option<(Action, Entity)>,
     feedback: Option<String>,
 }
@@ -110,10 +110,14 @@ fn project(
         return;
     };
     node.display = Display::Flex;
-    if let Some(kind) = state.seek
+    if let Some((kind, snapshot_id)) = state.seek
         && !panel.pending
     {
         if panel.feedback.is_none()
+            && panel
+                .reply
+                .as_ref()
+                .is_some_and(|reply| reply.snapshot_id == snapshot_id)
             && let Some(action) = request_action(&panel, kind)
             && let Some(play) = &owner.play
         {
@@ -269,7 +273,11 @@ fn finish(
         action.kind
     };
     if let Some(request) = request_action(&panel, kind) {
-        state.seek = matches!(kind, Kind::First | Kind::Last).then_some(kind);
+        state.seek = panel
+            .reply
+            .as_ref()
+            .filter(|_| matches!(kind, Kind::First | Kind::Last))
+            .map(|reply| (kind, reply.snapshot_id));
         state.feedback = None;
         play.link.highscores_request(request);
     }

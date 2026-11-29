@@ -245,7 +245,7 @@ fn scenario_category(category: u32) -> Result<(), String> {
 #[test]
 fn phosphorus_record_category_uses_real_play_queue_and_displays_victory() -> Result<(), String> {
     let (link, mut commands, outbox) = play_channel();
-    outbox.highscores_initialize(true, false);
+    outbox.highscores_initialize(true, false, false);
     link.highscores_request(Action::Filter {
         category: 16,
         vocation: 0,
@@ -331,4 +331,18 @@ fn review_shared_highscores_caller_continues_catalogue_with_exactly_one_query() 
             Ok::<_, String>(())
         }).map_err(|e| e.to_string())?
     }).map_err(|e| e.to_string())?.join().map_err(|_| "catalogue scenario panicked".to_string())?
+}
+
+
+#[test]
+fn loyalty_v1_retains_old_query_bytes() -> Result<(), String> {
+    let (link, mut commands, outbox) = play_channel();
+    outbox.highscores_initialize(true, true, false);
+    link.highscores_request(Action::Filter { category: 13, vocation: 0 });
+    let Ok(crate::combat_input::PlayCommand::ServerMechanic(command)) = commands.try_recv() else {
+        return Err("missing Loyalty command".into());
+    };
+    assert_eq!((command.capability, command.command_type), (9, 14));
+    assert_eq!(command.payload, [0x08, 13, 0x18, 1, 0x30, 1]);
+    Ok(())
 }

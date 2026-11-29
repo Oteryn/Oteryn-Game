@@ -272,13 +272,8 @@ pub(super) fn body(
                     own.rank, own.name, own.vocation, own.level, own.value
                 ),
             );
-        } else {
-            label(
-                commands,
-                skin,
-                root,
-                "Your character is not ranked in this list",
-            );
+        } else if let Some(message) = oteryn_client_ui::highscores::missing_own_rank_text(panel) {
+            label(commands, skin, root, message);
         }
     }
     let updated = label(commands, skin, root, &updated_text(panel, now));

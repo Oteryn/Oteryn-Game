@@ -259,6 +259,7 @@ impl<S: SessionStream> Session<S> {
             return Ok(ReceivedResult {
                 command_id,
                 status: result.status,
+                error_code: result.error_code,
                 server_sequence,
                 payload: result.payload.to_vec(),
             });
