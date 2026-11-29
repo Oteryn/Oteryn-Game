@@ -1,7 +1,6 @@
 //! Shared assertions for indexed qualification rows.
 
 use super::TestResult;
-use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::native_session::{LogoutOutcome, SessionError, read_frame};
 use oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS;
 use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
@@ -25,90 +24,95 @@ use oteryn_protocol_oteryn::{
 use std::time::Duration;
 use tokio::io::AsyncRead;
 
-type MechanicLogoutReport = (Option<LogoutResult>, String, usize, bool);
-
-/// Indexed rows retain this entry point for mechanic assertions. Send one request.
-pub(super) async fn logout_retrying_busy(
-    client: &mut DevClientSession,
-) -> TestResult<MechanicLogoutReport> {
-    mechanic_logout_once(async || Ok(client.session_mut().logout().await?)).await
-}
-
 /// Assert the first logout, read the release once, and finish the TLS exchange.
-pub(super) async fn asserted_logout(
-    client: &mut DevClientSession,
+pub(super) async fn asserted_logout<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
+    client: &mut oteryn_dev_client::native_session::Session<S>,
     url: &str,
-) -> TestResult<MechanicLogoutReport> {
+    trace: [u8; 16],
+) -> TestResult<LogoutOutcome> {
     use sqlx::Connection;
     let mut database = sqlx::PgConnection::connect(url).await?;
     let session = client.join_snapshot().game_session_id;
-    mechanic_logout_once(async || {
-        let outcome = client.session_mut().logout().await?;
-        let duplicates = client.session_mut().take_duplicate_outcomes();
-        if !duplicates.is_empty() {
-            return Err(format!("duplicate outcomes through logout: {duplicates:?}").into());
-        }
-        if outcome.status != CommandStatus::Accepted || outcome.result != Some(LogoutResult::Accepted) {
-            return Err(format!("asserted logout refused: {outcome:?}").into());
-        }
-        let released: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions
-             WHERE game_session_id=encode($1,'hex')::uuid AND session_state=3
-               AND current_transport_ref IS NULL)",
-        )
-        .bind(session.as_bytes().as_slice())
-        .fetch_one(&mut database)
-        .await?;
-        if !released {
-            return Err(format!("release absent at Accepted logout: session={session:?} {outcome:?}").into());
-        }
-        client.session_mut().drain_through_logout(outcome).await?;
-        super::evidence(&format!("ASSERTED_LOGOUT session={session:?} command_id={} server_sequence={} tls=close_notify release=observed", outcome.command_id, outcome.result_server_sequence));
-        if let Some(path) = std::env::var_os("NODE_BOOT_ASSERTED_LOGOUT_LOG").filter(|path| !path.is_empty()) {
-            use tokio::io::AsyncBufReadExt;
-            let mut lines = tokio::io::BufReader::new(tokio::fs::File::open(path).await?).lines();
-            let session = super::uuid_text(session.as_bytes());
-            while let Some(line) = lines.next_line().await? {
-                if let Some(trace) = logout_recovery_trace(&line, &session) {
-                    super::evidence(&format!("ASSERTED_LOGOUT_RECOVERY event=logout_fence_recovered session={session} trace={trace}"));
-                    break;
-                }
-            }
-        }
-        Ok(outcome)
-    }).await
+    let outcome = client.logout().await?;
+    let trace = super::uuid_text(&trace);
+    let duplicates = client.take_duplicate_outcomes();
+    if !duplicates.is_empty() {
+        return Err(format!("duplicate outcomes through logout: {duplicates:?}").into());
+    }
+    if outcome.status != CommandStatus::Accepted || outcome.result != Some(LogoutResult::Accepted) {
+        check_logout_diagnostics(&trace, outcome.command_id).await?;
+        return Err(format!("asserted logout refused: trace={trace} {outcome:?}").into());
+    }
+    let released: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions
+         WHERE game_session_id=encode($1,'hex')::uuid AND session_state=3
+           AND current_transport_ref IS NULL)",
+    )
+    .bind(session.as_bytes().as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    if !released {
+        return Err(
+            format!("release absent at Accepted logout: session={session:?} {outcome:?}").into(),
+        );
+    }
+    client.drain_through_logout(outcome).await?;
+    super::evidence(&format!(
+        "ASSERTED_LOGOUT session={session:?} command_id={} server_sequence={} tls=close_notify release=observed trace={trace}",
+        outcome.command_id, outcome.result_server_sequence
+    ));
+    check_logout_diagnostics(&trace, outcome.command_id).await?;
+    Ok(outcome)
 }
 
-fn logout_recovery_trace<'a>(line: &'a str, session: &str) -> Option<&'a str> {
+async fn check_logout_diagnostics(trace: &str, command_id: u64) -> TestResult {
+    let Some(path) =
+        std::env::var_os("NODE_BOOT_ASSERTED_LOGOUT_LOG").filter(|path| !path.is_empty())
+    else {
+        return Ok(());
+    };
+    use tokio::io::AsyncBufReadExt;
+    let mut lines = tokio::io::BufReader::new(tokio::fs::File::open(path).await?).lines();
+    let mut retried = false;
+    let mut recovered = false;
+    let mut exhausted = false;
+    while let Some(line) = lines.next_line().await? {
+        match logout_diagnostic(&line, trace, command_id) {
+            Some("holder_checkout_retry") => retried = true,
+            Some("logout_fence_recovered") => recovered = true,
+            Some("logout_fence_exhausted") => exhausted = true,
+            _ => continue,
+        }
+        super::evidence(&format!("ASSERTED_LOGOUT_DIAGNOSTIC {line}"));
+    }
+    if exhausted || (retried && !recovered) {
+        return Err(
+            format!("BLOCKER-SERVER logout fence trace={trace} command_id={command_id}").into(),
+        );
+    }
+    Ok(())
+}
+
+fn logout_diagnostic<'a>(line: &'a str, trace: &str, command_id: u64) -> Option<&'a str> {
     let fields = || line.split(|ch: char| ch.is_ascii_whitespace() || ch == '"');
-    if !fields().any(|word| word == "event=logout_fence_recovered")
-        || !fields().any(|word| {
-            word.strip_prefix("session=")
-                .or_else(|| word.strip_prefix("game_session_id="))
-                == Some(session)
+    if !fields().any(|field| field.strip_prefix("trace=") == Some(trace))
+        || !fields().any(|field| {
+            field
+                .strip_prefix("command_id=")
+                .and_then(|id| id.parse().ok())
+                == Some(command_id)
         })
     {
         return None;
     }
-    fields().find_map(|word| {
-        word.strip_prefix("trace=").filter(|trace| {
-            !trace.is_empty()
-                && trace
-                    .bytes()
-                    .all(|byte| byte.is_ascii_hexdigit() || byte == b'-')
+    fields()
+        .filter_map(|field| field.strip_prefix("event="))
+        .find(|event| {
+            matches!(
+                *event,
+                "holder_checkout_retry" | "logout_fence_recovered" | "logout_fence_exhausted"
+            )
         })
-    })
-}
-
-async fn mechanic_logout_once(
-    send: impl AsyncFnOnce() -> TestResult<LogoutOutcome>,
-) -> TestResult<MechanicLogoutReport> {
-    let outcome = send().await?;
-    let detail = format!("{outcome:?}");
-    if outcome.result == Some(LogoutResult::Busy) {
-        return Err(format!("mechanic logout refused Busy on first attempt: {detail}").into());
-    }
-    Ok((outcome.result, detail, 1, false))
 }
 
 /// A raw command result and the row's independent observation of collateral state.
@@ -181,6 +185,44 @@ async fn retry_busy_observed(
             .checked_add(1)
             .ok_or("busy retry command ID exhausted")?;
     }
+}
+
+/// Execute the planned step exactly once and require its committed landing.
+pub(super) async fn route_step<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
+    client: &mut oteryn_dev_client::native_session::Session<S>,
+    direction: super::StepDirection,
+    expected: super::TilePos,
+) -> TestResult<oteryn_dev_client::StepOutcome> {
+    let before = client.world_spatial().actor_position;
+    let outcome = client.step(direction).await?;
+    let landing = super::tile(client.world_spatial().actor_position)?;
+    if outcome.disposition == super::StepDisposition::Blocked {
+        let occupants = client.world_entities().into_iter().flat_map(|entities| {
+            entities.iter().filter_map(move |entity| {
+                (entity.entity.identity != *entities.own_identity()
+                    && matches!(
+                        entity.kind,
+                        EntityKind::Creature | EntityKind::Npc | EntityKind::Player
+                    )
+                    && super::tile(entity.position).ok() == Some(expected))
+                .then_some(entity.entity)
+            })
+        });
+        let occupant = route_occupant(client.world_spatial().actor_position == before, occupants);
+        return Err(format!(
+            "route step blocked at {expected:?} occupant={occupant:?} outcome={outcome:?}"
+        )
+        .into());
+    }
+    if outcome.status != CommandStatus::Accepted
+        || outcome.disposition != super::StepDisposition::Moved
+        || landing != expected
+    {
+        return Err(format!(
+            "route step direction={direction:?} expected={expected:?} landing={landing:?} outcome={outcome:?}"
+        ).into());
+    }
+    Ok(outcome)
 }
 
 /// A stationary Blocked step can detour only around an identified live occupant.
@@ -289,6 +331,13 @@ impl CapacityAssertions {
             carried,
             initial_sequence,
         })
+    }
+
+    pub(super) fn require_admission(&self) -> TestResult {
+        if !self.fields.inventory_capacity || self.last.is_none() {
+            return Err("missing negotiated capacity frame after admission".into());
+        }
+        Ok(())
     }
 
     /// The row supplies the committed result of an asserted command as a
@@ -550,6 +599,22 @@ pub(in crate::qualification) type ReplaySession<'a, 'wire> =
         tokio::io::Join<&'a mut &'wire [u8], &'a mut Vec<u8>>,
     >;
 
+/// Decode the exact recorded client command envelopes; Session services the liveness frames.
+pub(super) async fn captured_client_commands(mut wire: &[u8]) -> TestResult<Vec<Vec<u8>>> {
+    let mut commands = Vec::new();
+    while !wire.is_empty() {
+        let frame = read_frame(&mut wire).await?;
+        let envelope = decode_wire_envelope(&frame)?;
+        envelope.validate(Direction::ClientToServer, true)?;
+        match envelope.message_type() {
+            MessageType::ClientCommand => commands.push(frame),
+            MessageType::LivenessAck => {}
+            other => return Err(format!("unexpected captured client frame {other:?}").into()),
+        }
+    }
+    Ok(commands)
+}
+
 /// Admit over the captured wire bytes using the production decoder and Session. The row
 /// supplies the shipped UI driver and its rendered result. Use original capture admission
 /// parameters and exclude the sensitive ClientBootstrap bytes from `expected_commands`.
@@ -580,7 +645,7 @@ pub(in crate::qualification) async fn replay_production_path<R>(
     }
     let mut sent = outgoing.as_slice();
     read_frame(&mut sent).await?; // Session's ClientBootstrap.
-    if sent != expected_commands {
+    if captured_client_commands(sent).await? != captured_client_commands(expected_commands).await? {
         return Err("production replay client commands differ from the capture".into());
     }
     Ok(rendered)

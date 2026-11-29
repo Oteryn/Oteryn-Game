@@ -85,6 +85,7 @@ toml.workspace = true
 tracing-subscriber = { workspace = true, optional = true }
 
 [dev-dependencies]
+oteryn-client-ui = { version = "=0.1.0", path = "../../crates/client-ui" }
 # Standalone server tests must not rely on another package enabling these features.
 tokio = { workspace = true, features = ["test-util", "macros"] }
 oteryn-gameplay-content-promotion = { version = "=0.1.0", path = "../../crates/gameplay/content-promotion" }

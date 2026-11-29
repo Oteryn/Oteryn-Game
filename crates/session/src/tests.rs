@@ -333,8 +333,6 @@ include!("session_tests_chat_messages.rs");
 mod e2e_i14;
 #[path = "tests/e2e_s04b.rs"]
 mod e2e_s04b;
-#[path = "tests/e2e_s18.rs"]
-mod e2e_s18;
 include!("session_tests_items.rs");
 include!("session_tests_refusal_details.rs");
 include!("session_tests_browse_field.rs");

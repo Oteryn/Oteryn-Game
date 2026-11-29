@@ -131,7 +131,7 @@ def replay_targets():
     )]
     # S18 requires its five-field envelopes and cross-checks them against the original wire.
     targets["e2e_s18"] = [(
-        "oteryn-session", "e2e_s18_say_and_whisper_echo_replay",
+        "oteryn-game-server", "e2e_s18_say_and_whisper_echo_replay",
         {
             "s18-expected.txt",
             "s18-listener-relog.json", "s18-listener-relog.wire",
@@ -167,10 +167,14 @@ def replay_cause(row, package, test, names, captures, server, log):
         if digest.hexdigest() != claims[0]:
             return "capture-digest-mismatch"
 
+    features = []
+    if package == "oteryn-game-server":
+        features = ["--features", "qualification-unprivileged" if
+                    os.environ.get("NODE_BOOT_UNPRIVILEGED") == "1" else "qualification-spawn"]
     try:
         result = subprocess.run(
             [os.environ.get("CARGO", "cargo"), "test", "--locked", "-p", package,
-             "--lib", test, "--", "--include-ignored", "--nocapture"],
+             *features, "--lib", test, "--", "--include-ignored", "--nocapture"],
             cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
     except OSError:
@@ -190,6 +194,8 @@ def replay_cause(row, package, test, names, captures, server, log):
     passed_test = re.search(rf"^test (?:\w+::)*{test} \.\.\. ok$", result.stdout, re.MULTILINE)
     if counts != [("1", "0")] or not passed_test:
         return "replay-failed"
+    print(passed_test.group(0))
+    print(re.search(r"^test result: ok\..*$", result.stdout, re.MULTILINE).group(0))
     if len(server) != 1 or server[0] not in {("e2e_all", "PASS"), ("e2e_capture", "CAPTURED")}:
         return "server-failed"
     return None

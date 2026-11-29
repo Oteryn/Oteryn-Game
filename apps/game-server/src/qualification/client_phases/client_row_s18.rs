@@ -5,7 +5,6 @@ use oteryn_dev_client::native_session::{Admission, Session};
 use oteryn_dev_client::{ChatDisposition, ChatIntent, ChatLine, ChatSpeechMode, DevClientSession};
 use oteryn_protocol_oteryn::{
     FrameLength, MessageType, chat, decode_command_result, decode_wire_envelope,
-    logout::LogoutResult,
 };
 use sha2::{Digest, Sha256};
 use std::cell::RefCell;
@@ -15,13 +14,22 @@ use std::task::{Context, Poll};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 type WireBytes = Rc<RefCell<Vec<u8>>>;
+type SentBytes = Rc<RefCell<Option<Vec<u8>>>>;
 type GameplayTls = tokio_rustls::client::TlsStream<TcpStream>;
-type SharedTls = Rc<RefCell<GameplayTls>>;
+struct WireCapture {
+    received: WireBytes,
+    sent: SentBytes,
+    admission_sequence: u64,
+    character_id: [u8; 16],
+    trace: [u8; 16],
+}
+
 type RecordedSession = Session<RecordingStream<GameplayTls>>;
 
 struct RecordingStream<S> {
-    inner: Rc<RefCell<S>>,
+    inner: S,
     received: WireBytes,
+    sent: SentBytes,
 }
 
 impl<S: AsyncRead + Unpin> AsyncRead for RecordingStream<S> {
@@ -30,12 +38,12 @@ impl<S: AsyncRead + Unpin> AsyncRead for RecordingStream<S> {
         cx: &mut Context<'_>,
         buffer: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
+        let this = self.get_mut();
         let before = buffer.filled().len();
-        let result =
-            std::task::ready!(Pin::new(&mut *self.inner.borrow_mut()).poll_read(cx, buffer));
+        let result = std::task::ready!(Pin::new(&mut this.inner).poll_read(cx, buffer));
         if result.is_ok() {
             let received = &buffer.filled()[before..];
-            let mut bytes = self.received.borrow_mut();
+            let mut bytes = this.received.borrow_mut();
             if bytes.len() + received.len() > 8 * 1024 * 1024 {
                 return Poll::Ready(Err(io::Error::other("S18 wire capture exceeds 8 MiB")));
             }
@@ -51,22 +59,33 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for RecordingStream<S> {
         cx: &mut Context<'_>,
         bytes: &[u8],
     ) -> Poll<io::Result<usize>> {
-        Pin::new(&mut *self.inner.borrow_mut()).poll_write(cx, bytes)
+        let this = self.get_mut();
+        let written = std::task::ready!(Pin::new(&mut this.inner).poll_write(cx, bytes))?;
+        if let Some(sent) = this.sent.borrow_mut().as_mut() {
+            if sent.len() + written > 8 * 1024 * 1024 {
+                return Poll::Ready(Err(io::Error::other(
+                    "S18 client wire capture exceeds 8 MiB",
+                )));
+            }
+            sent.extend_from_slice(&bytes[..written]);
+        }
+        Poll::Ready(Ok(written))
     }
     fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut *self.inner.borrow_mut()).poll_flush(cx)
+        Pin::new(&mut self.get_mut().inner).poll_flush(cx)
     }
     fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut *self.inner.borrow_mut()).poll_shutdown(cx)
+        Pin::new(&mut self.get_mut().inner).poll_shutdown(cx)
     }
 }
 
 async fn recorded_character(
     clients: &SeamClients<'_>,
     index: usize,
-) -> TestResult<(RecordedSession, WireBytes, SharedTls)> {
+) -> TestResult<(RecordedSession, WireCapture)> {
     connect_character_using(clients, 0x0b, index, async |request| {
         let received = WireBytes::default();
+        let sent = Rc::default();
         let stream = tokio::time::timeout(request.deadline, async {
             let tcp = TcpStream::connect(request.address).await?;
             let stream = connector(request.root_certificate, &EXACT)?
@@ -78,11 +97,11 @@ async fn recorded_character(
             Ok::<_, Box<dyn std::error::Error>>(stream)
         })
         .await??;
-        let stream = Rc::new(RefCell::new(stream));
         let session = Session::admit(
             RecordingStream {
-                inner: Rc::clone(&stream),
+                inner: stream,
                 received: Rc::clone(&received),
+                sent: Rc::clone(&sent),
             },
             Admission {
                 appearance_items: None,
@@ -95,7 +114,34 @@ async fn recorded_character(
             },
         )
         .await?;
-        Ok((session, received, stream))
+        *sent.borrow_mut() = Some(Vec::new());
+        let admission_sequence = session.last_server_sequence();
+        let trace = {
+            let wire = received.borrow();
+            let (prefix, rest) = wire
+                .split_at_checked(4)
+                .ok_or("S18 missing admission prefix")?;
+            let length = FrameLength::from_prefix(prefix)?.get() as usize;
+            let frame = rest.get(..length).ok_or("S18 missing admission frame")?;
+            let envelope = decode_wire_envelope(frame)?;
+            if envelope.message_type() != MessageType::ServerAccepted {
+                return Err("S18 first recorded frame is not ServerAccepted".into());
+            }
+            oteryn_protocol_oteryn::decode_server_accepted(envelope.payload())?
+                .connection_trace
+                .ok_or("S18 admission trace absent")?
+        };
+
+        Ok((
+            session,
+            WireCapture {
+                received,
+                sent,
+                admission_sequence,
+                character_id: clients.characters[index],
+                trace,
+            },
+        ))
     })
     .await
 }
@@ -175,7 +221,11 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-fn frame_envelopes(mut wire: &[u8], session: &[u8; 16]) -> TestResult<Vec<serde_json::Value>> {
+fn frame_envelopes(
+    mut wire: &[u8],
+    session: &[u8; 16],
+    capacity: &mut harness_support::CapacityAssertions,
+) -> TestResult<Vec<serde_json::Value>> {
     let session = uuid_text(session);
     let mut frames = Vec::new();
     while !wire.is_empty() {
@@ -187,6 +237,31 @@ fn frame_envelopes(mut wire: &[u8], session: &[u8; 16]) -> TestResult<Vec<serde_
             .split_at_checked(length)
             .ok_or("S18 incomplete frame body")?;
         let envelope = decode_wire_envelope(body)?;
+        if envelope.message_type() == MessageType::StateDelta {
+            use oteryn_protocol_oteryn::{
+                container_tree::STATE_DOMAIN_CONTAINER_VIEWS,
+                decode_state_delta,
+                item_view::{STATE_DOMAIN_CHARACTER_INVENTORY, STATE_DOMAIN_OPEN_CONTAINER},
+                npc_service::{STATE_DOMAIN_NPC_CONVERSATION, STATE_DOMAIN_NPC_TRADE_WINDOW},
+            };
+            let delta = decode_state_delta(envelope.payload())?;
+            capacity.observe_delta(delta, envelope.server_sequence(), &mut None)?;
+            if matches!(
+                delta.domain_id,
+                STATE_DOMAIN_CHARACTER_INVENTORY
+                    | STATE_DOMAIN_OPEN_CONTAINER
+                    | STATE_DOMAIN_CONTAINER_VIEWS
+                    | STATE_DOMAIN_NPC_CONVERSATION
+                    | STATE_DOMAIN_NPC_TRADE_WINDOW
+            ) {
+                return Err(format!(
+                    "S18 unexpected domain {} at sequence {}",
+                    delta.domain_id,
+                    envelope.server_sequence()
+                )
+                .into());
+            }
+        }
         let (command_id, status) = if envelope.message_type() == MessageType::CommandResult {
             let result = decode_command_result(envelope.payload())?;
             (Some(result.command_id), Some(result.status as u32))
@@ -202,69 +277,11 @@ fn frame_envelopes(mut wire: &[u8], session: &[u8; 16]) -> TestResult<Vec<serde_
         }));
         wire = rest;
     }
+    capacity.require_admission()?;
     Ok(frames)
 }
 
 type CommandReceipt = (u64, u64);
-
-async fn logout_recorded(
-    client: &mut RecordedSession,
-    transport: &SharedTls,
-    phase: &str,
-    clients: &SeamClients<'_>,
-) -> TestResult<CommandReceipt> {
-    let mut db = tokio::time::timeout(
-        Duration::from_secs(5),
-        sqlx::PgConnection::connect(clients.url),
-    )
-    .await
-    .map_err(|_| "S18 release observation connection deadline")??;
-    let session = client.join_snapshot().game_session_id;
-    let outcome = client.logout().await?;
-    require_mechanic_acceptance(outcome.status, phase)
-        .map_err(|error| format!("{error}: {outcome:?}"))?;
-    if outcome.result != Some(LogoutResult::Accepted) {
-        return Err(format!("{phase}: first logout refused: {outcome:?}").into());
-    }
-    let state = tokio::time::timeout(
-        Duration::from_secs(5),
-        sqlx::query_scalar::<_, i16>(
-            "SELECT session_state::smallint FROM game_durability_reconnect_sessions
-             WHERE world_id=encode($1,'hex')::uuid AND game_session_id=encode($2,'hex')::uuid",
-        )
-        .bind(clients.world.as_slice())
-        .bind(session.as_bytes().as_slice())
-        .fetch_optional(&mut db),
-    )
-    .await
-    .map_err(|_| "S18 release observation deadline")??;
-    if state != Some(3) {
-        return Err(format!(
-            "S18 {phase}: accepted logout before durable terminal release: {state:?}"
-        )
-        .into());
-    }
-    evidence(&format!(
-        "S18_LOGOUT_RELEASE phase={phase} terminal_observed_after_ack=true"
-    ));
-    let mut byte = [0; 1];
-    let closed = tokio::time::timeout(
-        Duration::from_secs(5),
-        std::future::poll_fn(|cx| {
-            let mut buffer = ReadBuf::new(&mut byte);
-            match Pin::new(&mut *transport.borrow_mut()).poll_read(cx, &mut buffer) {
-                Poll::Ready(result) => Poll::Ready(result.map(|()| buffer.filled().is_empty())),
-                Poll::Pending => Poll::Pending,
-            }
-        }),
-    )
-    .await
-    .map_err(|_| format!("S18 {phase}: server did not close after accepted logout"))??;
-    if !closed {
-        return Err(format!("S18 {phase}: server sent data after accepted logout").into());
-    }
-    Ok((outcome.command_id, outcome.result_server_sequence))
-}
 
 fn check_log(client: &RecordedSession, expected: &[ChatLine], phase: &str) -> TestResult {
     let log = client.chat_log().ok_or("S18 chat log absent")?;
@@ -313,14 +330,7 @@ async fn move_listener(
     for direction in path {
         let from = tile(listener.world_spatial().actor_position)?;
         let expected = destination(world, from, direction).ok_or("S18 route landing absent")?;
-        let outcome = listener.step(direction).await?;
-        require_mechanic_acceptance(outcome.status, "S18 listener step")
-            .map_err(|error| format!("{error}: {outcome:?}"))?;
-        if outcome.disposition != StepDisposition::Moved
-            || tile(listener.world_spatial().actor_position)? != expected
-        {
-            return Err(format!("S18 listener first step failed: from={from:?} direction={direction:?} expected={expected:?} outcome={outcome:?}").into());
-        }
+        let outcome = harness_support::route_step(listener, direction, expected).await?;
         receipts.push((outcome.command_id, outcome.result_server_sequence));
         verdict::Harness::global().progress("speech-listener-walk");
         tokio::time::sleep(Duration::from_millis(u64::from(outcome.step_wait_ms))).await;
@@ -344,11 +354,7 @@ async fn observe_delivery(
     check_log(client, expected, phase)
 }
 
-fn check_saved_position(
-    role: &str,
-    expected: ActorPosition,
-    actual: ActorPosition,
-) -> TestResult {
+fn check_saved_position(role: &str, expected: ActorPosition, actual: ActorPosition) -> TestResult {
     if actual != expected {
         return Err(format!(
             "S18 {role} persisted position differs: expected={expected:?} actual={actual:?}"
@@ -358,6 +364,124 @@ fn check_saved_position(
     Ok(())
 }
 
+fn inventory_without_handles(
+    mut inventory: oteryn_dev_client::CharacterInventory,
+) -> oteryn_dev_client::CharacterInventory {
+    // The item handle is scoped to the GameSession. Keep all appearance, subtype, order,
+    // slot and quantity fields in the relog comparison.
+    let handle = std::num::NonZeroU64::MIN;
+    for item in inventory
+        .main_backpack
+        .iter_mut()
+        .chain(&mut inventory.entries)
+    {
+        item.handle = handle;
+    }
+    for equipped in &mut inventory.equipment {
+        equipped.item.handle = handle;
+    }
+    inventory
+}
+
+/// Read every carried instance and its placement, including nested bags.
+async fn committed_items(clients: &SeamClients<'_>, index: usize) -> TestResult<Vec<String>> {
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    Ok(sqlx::query_scalar(
+        "WITH RECURSIVE placements AS (
+            SELECT item_instance_id, to_jsonb(s) AS placement
+              FROM game_item_container_slots s WHERE character_id=encode($1,'hex')::uuid
+            UNION ALL
+            SELECT item_instance_id, to_jsonb(s)
+              FROM game_character_equipment_slots s WHERE character_id=encode($1,'hex')::uuid
+          ), children AS (
+            SELECT item_instance_id, parent_item_instance_id, to_jsonb(c) AS placement
+              FROM game_item_container_entries c WHERE character_id=encode($1,'hex')::uuid
+            UNION ALL
+            SELECT item_instance_id, parent_item_instance_id, to_jsonb(n)
+              FROM game_item_nested_entries n WHERE world_id=encode($2,'hex')::uuid
+          ), carried AS (
+            SELECT item_instance_id, placement FROM placements
+            UNION
+            SELECT c.item_instance_id, c.placement FROM carried p
+              JOIN children c ON c.parent_item_instance_id=p.item_instance_id
+          )
+          SELECT jsonb_build_array(to_jsonb(i), c.placement)::text FROM carried c
+            JOIN game_item_instances i USING (item_instance_id)
+           ORDER BY c.item_instance_id, c.placement",
+    )
+    .bind(clients.characters[index].as_slice())
+    .bind(clients.world.as_slice())
+    .fetch_all(&mut database)
+    .await?)
+}
+
+/// The admission capacity is derived independently from the committed build and carried instances.
+async fn capacity_baseline(
+    clients: &SeamClients<'_>,
+    index: usize,
+    session: &RecordedSession,
+    admission_sequence: u64,
+    items: &[String],
+) -> TestResult<harness_support::CapacityAssertions> {
+    use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let (level, vocation): (i64, String) = sqlx::query_as(
+        "SELECT p.level, b.vocation FROM game_character_progression_state p
+         JOIN game_character_build_state b USING (character_id)
+         WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(clients.characters[index].as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    if vocation != "sorcerer" || level < 1 {
+        return Err(
+            format!("S18 expected a valid Sorcerer fixture, got {vocation} level {level}").into(),
+        );
+    }
+    // TibiaWiki Formulae/Sorcerer documents 10 oz per level. D1199 records the
+    // measured 600 oz level-one base used by the native qualification profile.
+    let total = 60_000 + (u64::try_from(level)? - 1) * 1_000;
+    let mut weight = 0;
+    for item in items {
+        let item: [serde_json::Value; 2] = serde_json::from_str(item)?;
+        let definition = item[0]["definition_production_key"]
+            .as_str()
+            .ok_or("S18 missing carried definition")?;
+        let quantity = item[0]["quantity"]
+            .as_u64()
+            .ok_or("S18 missing carried quantity")?;
+        // Unit weights in centi-oz from the TibiaWiki articles for the starter kit.
+        let unit = match definition.strip_prefix("oteryn:item.tibia.i") {
+            Some("266" | "268") => 270,     // Health Potion, Mana Potion
+            Some("2854" | "3003") => 1_800, // Backpack, Rope
+            Some("3031") => 1,              // Gold Coin
+            Some("3355") => 2_200,          // Leather Helmet
+            Some("3457") => 3_500,          // Shovel
+            Some("3552") => 900,            // Leather Boots
+            Some("3559") => 1_800,          // Leather Legs
+            Some("3561") => 2_400,          // Jacket
+            Some("3578") => 520,            // Fish
+            Some("21348") => 1_500,         // The Scorcher
+            Some("21351") => 210,           // Light Stone Shower Rune
+            Some("21400") => 1_400,         // Spellbook of the Novice
+            Some("34017") => 500,           // Lit Torch
+            _ => return Err(format!("S18 unreferenced carried item {definition}").into()),
+        };
+        weight += quantity * unit;
+    }
+    let expected = InventoryCapacity::from_carried(total, weight)
+        .ok_or("S18 capacity baseline exceeds the wire range")?;
+    let sequence = admission_sequence
+        .checked_add(1)
+        .ok_or("S18 admission sequence exhausted")?;
+    harness_support::CapacityAssertions::new(
+        session.selected_capabilities(),
+        expected,
+        weight,
+        sequence,
+    )
+}
+
 async fn journey(
     clients: &SeamClients<'_>,
     world: &BundleWorld,
@@ -365,10 +489,47 @@ async fn journey(
     head: &str,
     run: &str,
 ) -> TestResult<String> {
-    let (mut speaker, speaker_wire, speaker_transport) = recorded_character(clients, 1).await?;
-    let (mut listener, listener_wire, listener_transport) =
+    let (mut speaker, speaker_capture) = recorded_character(clients, 1).await?;
+    let (mut listener, listener_capture) =
         service_while(&mut speaker, recorded_character(clients, 0)).await?;
     let listener_start = listener.world_spatial().actor_position;
+    let speaker_items = service_while(&mut listener, committed_items(clients, 1)).await?;
+    let listener_items = service_while(&mut speaker, committed_items(clients, 0)).await?;
+    let mut speaker_capacity = service_while(
+        &mut listener,
+        capacity_baseline(
+            clients,
+            1,
+            &speaker,
+            speaker_capture.admission_sequence,
+            &speaker_items,
+        ),
+    )
+    .await?;
+    let mut listener_capacity = service_while(
+        &mut speaker,
+        capacity_baseline(
+            clients,
+            0,
+            &listener,
+            listener_capture.admission_sequence,
+            &listener_items,
+        ),
+    )
+    .await?;
+    evidence(&format!(
+        "FIXTURE row=S18 prerequisite=accounts speaker={} listener={} vocation=sorcerer",
+        uuid_text(&clients.characters[1]),
+        uuid_text(&clients.characters[0])
+    ));
+    let speaker_inventory = speaker
+        .inventory()
+        .ok_or("S18 speaker inventory absent")?
+        .clone();
+    let listener_inventory = listener
+        .inventory()
+        .ok_or("S18 listener inventory absent")?
+        .clone();
     check_log(&speaker, &[], "speaker fresh admission")?;
     check_log(&listener, &[], "listener fresh admission")?;
 
@@ -399,6 +560,9 @@ async fn journey(
     let mut speaker_expected = Vec::new();
     let mut listener_expected = Vec::new();
 
+    // Global Whispering documents adjacency and "pspsps" beyond it, and Local Chat
+    // Channel documents visibility. Exact server-side bounds and floor selection come
+    // from Crystal 201189f8 game.cpp:6821–6834, 6955–6962 and map_const.hpp:20–21.
     for (dx, dy, dz, label, audible) in [
         (1, -1, 0, "near", true),
         (1, 0, 0, "near-cardinal", true),
@@ -531,7 +695,7 @@ async fn journey(
                 capture(
                     root,
                     "s18-diagnostic-listener.wire",
-                    &listener_wire.borrow(),
+                    &listener_capture.received.borrow(),
                 )?;
                 return Err(error);
             }
@@ -641,35 +805,52 @@ async fn journey(
 
     let speaker_session = speaker.join_snapshot().game_session_id;
     let listener_session = listener.join_snapshot().game_session_id;
-    speaker_receipts.push(
-        service_while(
-            &mut listener,
-            logout_recorded(&mut speaker, &speaker_transport, "speaker", clients),
-        )
-        .await?,
-    );
-    listener_receipts
-        .push(logout_recorded(&mut listener, &listener_transport, "listener", clients).await?);
-    drop((speaker, listener, speaker_transport, listener_transport));
+    let logout = service_while(
+        &mut listener,
+        harness_support::asserted_logout(&mut speaker, clients.url, speaker_capture.trace),
+    )
+    .await?;
+    speaker_receipts.push((logout.command_id, logout.result_server_sequence));
+    let logout =
+        harness_support::asserted_logout(&mut listener, clients.url, listener_capture.trace)
+            .await?;
+    listener_receipts.push((logout.command_id, logout.result_server_sequence));
+    check_log(&speaker, &speaker_expected, "speaker through logout")?;
+    check_log(&listener, &listener_expected, "listener through logout")?;
+    if speaker.inventory() != Some(&speaker_inventory)
+        || listener.inventory() != Some(&listener_inventory)
+    {
+        return Err("S18 inventory changed during the speech journey".into());
+    }
+    drop((speaker, listener));
 
     let binding = format!("{head} {run}\n");
     let save = |role: &str,
-                wire: &WireBytes,
+                recording: &WireCapture,
+                capacity: &mut harness_support::CapacityAssertions,
                 session: [u8; 16],
                 receipts: &[CommandReceipt]|
      -> TestResult {
         let mut bytes = binding.as_bytes().to_vec();
-        let mut provenance = hex(&session);
+        let mut provenance = format!("{} {}", hex(&session), hex(&recording.character_id));
         for (command, sequence) in receipts {
             use std::fmt::Write as _;
             write!(provenance, " {command}:{sequence}")?;
         }
         bytes.extend_from_slice(provenance.as_bytes());
         bytes.push(b'\n');
-        let wire = wire.borrow();
+        let sent = recording.sent.borrow();
+        let sent = sent
+            .as_ref()
+            .filter(|sent| !sent.is_empty())
+            .ok_or("S18 captured no client commands")?;
+        bytes.extend_from_slice(hex(sent).as_bytes());
+        bytes.push(b'\n');
+        let wire = recording.received.borrow();
         bytes.extend_from_slice(&wire);
         capture(root, &format!("s18-{role}.wire"), &bytes)?;
-        let envelopes = frame_envelopes(&wire, &session)?;
+        let envelopes = frame_envelopes(&wire, &session, capacity)
+            .map_err(|error| format!("S18 {role} trace={} {error}", uuid_text(&recording.trace)))?;
         capture(
             root,
             &format!("s18-{role}.json"),
@@ -678,35 +859,94 @@ async fn journey(
     };
     save(
         "speaker",
-        &speaker_wire,
+        &speaker_capture,
+        &mut speaker_capacity,
         *speaker_session.as_bytes(),
         &speaker_receipts,
     )?;
     save(
         "listener",
-        &listener_wire,
+        &listener_capture,
+        &mut listener_capacity,
         *listener_session.as_bytes(),
         &listener_receipts,
     )?;
-    for (index, previous, expected_position, role) in [
-        (1, speaker_session, speaker_landing, "speaker-relog"),
-        (0, listener_session, listener_landing, "listener-relog"),
+    for (index, previous, expected_position, role, items, inventory) in [
+        (
+            1,
+            speaker_session,
+            speaker_landing,
+            "speaker-relog",
+            &speaker_items,
+            speaker_inventory,
+        ),
+        (
+            0,
+            listener_session,
+            listener_landing,
+            "listener-relog",
+            &listener_items,
+            listener_inventory,
+        ),
     ] {
-        let (mut fresh, wire, transport) = recorded_character(clients, index).await?;
+        let mut database = sqlx::PgConnection::connect(clients.url).await?;
+        let saved: Option<(i32, i32, i16)> = sqlx::query_as(
+            "SELECT tile_x, tile_y, tile_floor FROM game_character_last_positions
+             WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid",
+        )
+        .bind(clients.characters[index].as_slice())
+        .bind(clients.world.as_slice())
+        .fetch_optional(&mut database)
+        .await?;
+        let expected = (
+            expected_position.x,
+            expected_position.y,
+            expected_position.floor,
+        );
+        if saved != Some(expected) {
+            return Err(format!(
+                "S18 {role} durable position expected={expected:?} actual={saved:?}"
+            )
+            .into());
+        }
+        let (mut fresh, recording) = recorded_character(clients, index).await?;
+        if &committed_items(clients, index).await? != items {
+            return Err(
+                format!("S18 {role} committed carried instances or placements changed").into(),
+            );
+        }
+        if fresh.inventory().cloned().map(inventory_without_handles)
+            != Some(inventory_without_handles(inventory))
+        {
+            return Err(format!("S18 {role} visible inventory changed").into());
+        }
         if fresh.join_snapshot().game_session_id == previous {
             return Err("S18 relog reused the old gameplay session".into());
         }
-        check_saved_position(role, expected_position, fresh.world_spatial().actor_position)?;
+        check_saved_position(
+            role,
+            expected_position,
+            fresh.world_spatial().actor_position,
+        )?;
         observe_delivery(
             &mut fresh,
             &[],
             "fresh relog must not show historical speech",
         )
         .await?;
+        let mut capacity =
+            capacity_baseline(clients, index, &fresh, recording.admission_sequence, items).await?;
         let session = *fresh.join_snapshot().game_session_id.as_bytes();
-        let receipt =
-            logout_recorded(&mut fresh, &transport, "relogged character", clients).await?;
-        save(role, &wire, session, &[receipt])?;
+        let logout =
+            harness_support::asserted_logout(&mut fresh, clients.url, recording.trace).await?;
+        check_log(&fresh, &[], role)?;
+        save(
+            role,
+            &recording,
+            &mut capacity,
+            session,
+            &[(logout.command_id, logout.result_server_sequence)],
+        )?;
     }
 
     let expected = format!(
@@ -841,9 +1081,20 @@ mod audit_tests {
 
     #[test]
     fn rejects_speaker_relog_reset_to_admission_position() {
-        let admission = ActorPosition { x: 32369, y: 32238, floor: 7 };
-        let landing = ActorPosition { x: 32376, y: 32241, ..admission };
+        let admission = ActorPosition {
+            x: 32369,
+            y: 32238,
+            floor: 7,
+        };
+        let landing = ActorPosition {
+            x: 32376,
+            y: 32241,
+            ..admission
+        };
         assert!(check_saved_position("speaker-relog", landing, landing).is_ok());
         assert!(check_saved_position("speaker-relog", landing, admission).is_err());
     }
 }
+
+#[path = "client_row_s18_replay.rs"]
+mod replay;
