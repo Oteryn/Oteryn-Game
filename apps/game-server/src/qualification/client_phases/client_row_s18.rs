@@ -2,7 +2,9 @@
 //! server envelopes, including fresh admissions, for the Session replay.
 use super::*;
 use oteryn_dev_client::native_session::{Admission, Session};
-use oteryn_dev_client::{ChatDisposition, ChatIntent, ChatLine, ChatSpeechMode, DevClientSession};
+use oteryn_dev_client::{
+    ChatDisposition, ChatIntent, ChatLine, ChatSpeechMode, DevClientSession, SessionEvent,
+};
 use oteryn_protocol_oteryn::{
     FrameLength, MessageType, chat, decode_command_result, decode_wire_envelope,
 };
@@ -150,6 +152,14 @@ async fn service_while<T>(
     parked: &mut RecordedSession,
     action: impl Future<Output = TestResult<T>>,
 ) -> TestResult<T> {
+    service_during(parked, action, false).await
+}
+
+async fn service_during<T>(
+    parked: &mut RecordedSession,
+    action: impl Future<Output = TestResult<T>>,
+    keep_events: bool,
+) -> TestResult<T> {
     let (done, mut stop) = tokio::sync::oneshot::channel();
     let (result, serviced) = tokio::join!(
         async {
@@ -162,9 +172,12 @@ async fn service_while<T>(
                 .try_recv()
                 .is_err_and(|error| error == tokio::sync::oneshot::error::TryRecvError::Empty)
             {
-                parked
-                    .service_liveness_discarding_events(Duration::from_millis(100))
-                    .await?;
+                if keep_events {
+                    parked.service_liveness(Duration::from_millis(100)).await?;
+                } else {
+                    parked.service_liveness(Duration::from_millis(100)).await?;
+                    reject_unexpected_chat(parked)?;
+                }
             }
             Ok::<_, Box<dyn std::error::Error>>(())
         },
@@ -341,15 +354,49 @@ async fn move_listener(
     Ok(())
 }
 
+fn reject_unexpected_chat(client: &mut RecordedSession) -> TestResult {
+    for event in client.take_events() {
+        if let SessionEvent::ChatLine(line) = event {
+            return Err(format!("S18 unsolicited chat publication: {line:?}").into());
+        }
+    }
+    Ok(())
+}
+
 async fn observe_delivery(
     client: &mut RecordedSession,
     expected: &[ChatLine],
+    mut next: usize,
+    after_sequence: u64,
     phase: &str,
 ) -> TestResult {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    while tokio::time::Instant::now() < deadline {
+    loop {
+        for event in client.take_events() {
+            if let SessionEvent::ChatLine(line) = event {
+                if line.server_sequence <= after_sequence
+                    || line.base_revision.checked_add(1) != Some(line.new_revision)
+                    || expected.get(next) != Some(&line.value)
+                {
+                    return Err(format!(
+                        "{phase}: unexpected chat publication at index {next}: {line:?}"
+                    )
+                    .into());
+                }
+                next += 1;
+            }
+        }
+        if tokio::time::Instant::now() >= deadline {
+            break;
+        }
         client.service_liveness(Duration::from_millis(50)).await?;
-        client.take_events();
+    }
+    if next != expected.len() {
+        return Err(format!(
+            "{phase}: received {next} chat publications, expected {}",
+            expected.len()
+        )
+        .into());
     }
     check_log(client, expected, phase)
 }
@@ -654,14 +701,24 @@ async fn journey(
                     text.as_str()
                 },
             );
-            let outcome = service_while(&mut listener, async {
-                Ok(speaker
-                    .chat(&ChatIntent::Say {
-                        mode,
-                        text: text.clone(),
-                    })
-                    .await?)
-            })
+            reject_unexpected_chat(&mut speaker)?;
+            reject_unexpected_chat(&mut listener)?;
+            let speaker_sequence = speaker.last_server_sequence();
+            let listener_sequence = listener.last_server_sequence();
+            let speaker_count = speaker_expected.len();
+            let listener_count = listener_expected.len();
+            let outcome = service_during(
+                &mut listener,
+                async {
+                    Ok(speaker
+                        .chat(&ChatIntent::Say {
+                            mode,
+                            text: text.clone(),
+                        })
+                        .await?)
+                },
+                true,
+            )
             .await?;
             require_mechanic_acceptance(outcome.status, "S18 speech")
                 .map_err(|error| format!("{error}: {outcome:?}"))?;
@@ -686,9 +743,17 @@ async fn journey(
                 observe_delivery(
                     &mut speaker,
                     &speaker_expected,
+                    speaker_count,
+                    speaker_sequence,
                     "speaker echo attribution and order"
                 ),
-                observe_delivery(&mut listener, &listener_expected, &phase),
+                observe_delivery(
+                    &mut listener,
+                    &listener_expected,
+                    listener_count,
+                    listener_sequence,
+                    &phase
+                ),
             );
             own_result?;
             if let Err(error) = listener_result {
@@ -760,14 +825,24 @@ async fn journey(
             (ChatSpeechMode::Whisper, "whisper"),
         ] {
             let text = format!("s18-{label}-{suffix}-{run}");
-            let outcome = service_while(&mut speaker, async {
-                Ok(listener
-                    .chat(&ChatIntent::Say {
-                        mode,
-                        text: text.clone(),
-                    })
-                    .await?)
-            })
+            reject_unexpected_chat(&mut speaker)?;
+            reject_unexpected_chat(&mut listener)?;
+            let speaker_sequence = speaker.last_server_sequence();
+            let listener_sequence = listener.last_server_sequence();
+            let speaker_count = speaker_expected.len();
+            let listener_count = listener_expected.len();
+            let outcome = service_during(
+                &mut speaker,
+                async {
+                    Ok(listener
+                        .chat(&ChatIntent::Say {
+                            mode,
+                            text: text.clone(),
+                        })
+                        .await?)
+                },
+                true,
+            )
             .await?;
             require_mechanic_acceptance(outcome.status, "S18 balcony speech")?;
             if outcome.disposition != ChatDisposition::Ok {
@@ -785,9 +860,17 @@ async fn journey(
                 observe_delivery(
                     &mut speaker,
                     &speaker_expected,
+                    speaker_count,
+                    speaker_sequence,
                     "below-floor must hear no speech"
                 ),
-                observe_delivery(&mut listener, &listener_expected, "balcony speaker echo"),
+                observe_delivery(
+                    &mut listener,
+                    &listener_expected,
+                    listener_count,
+                    listener_sequence,
+                    "balcony speaker echo"
+                ),
             );
             below?;
             own?;
@@ -815,6 +898,8 @@ async fn journey(
         harness_support::asserted_logout(&mut listener, clients.url, listener_capture.trace)
             .await?;
     listener_receipts.push((logout.command_id, logout.result_server_sequence));
+    reject_unexpected_chat(&mut speaker)?;
+    reject_unexpected_chat(&mut listener)?;
     check_log(&speaker, &speaker_expected, "speaker through logout")?;
     check_log(&listener, &listener_expected, "listener through logout")?;
     if speaker.inventory() != Some(&speaker_inventory)
@@ -928,9 +1013,12 @@ async fn journey(
             expected_position,
             fresh.world_spatial().actor_position,
         )?;
+        let admission_sequence = fresh.last_server_sequence();
         observe_delivery(
             &mut fresh,
             &[],
+            0,
+            admission_sequence,
             "fresh relog must not show historical speech",
         )
         .await?;
@@ -939,6 +1027,7 @@ async fn journey(
         let session = *fresh.join_snapshot().game_session_id.as_bytes();
         let logout =
             harness_support::asserted_logout(&mut fresh, clients.url, recording.trace).await?;
+        reject_unexpected_chat(&mut fresh)?;
         check_log(&fresh, &[], role)?;
         save(
             role,
