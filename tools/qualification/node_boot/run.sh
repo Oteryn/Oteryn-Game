@@ -1202,6 +1202,15 @@ stage() { # name prerequisite... -- function
     # listed in known_fail_rows.txt (debt that every run prints).
     local known_fail="$GAME_SOURCE/tools/qualification/node_boot/known_fail_rows.txt" new_rows known_hit stale_rows
     new_rows=$(stage_rows "$WORK/stage-$name.log" FAIL | grep -vxFf <(known_rows "$known_fail") | paste -sd, - || true)
+    if [[ "$name" == seam_stages && -f "$WORK/m07-client-build.json" ]]; then
+      local m07_passes m07_replays
+      m07_passes=$(grep -cE 'e2e_all scenario=M07[.]client status=PASS( |$)' "$WORK/stage-$name.log" || true)
+      m07_replays=$(grep -cF 'M07_REPLAY status=PASS test=play::e2e_m07::m07_rope_ascent_native_replay ' "$WORK/stage-$name.log" || true)
+      if [[ "$m07_passes" != 1 || "$m07_replays" != 1 ]]; then
+        STATUS[$name]="FAIL(M07.client evidence)"
+        echo "NODE_BOOT_STAGE_FAILED $name M07.client pass_count=$m07_passes replay_count=$m07_replays"
+      fi
+    fi
     known_hit=$(stage_rows "$WORK/stage-$name.log" FAIL | grep -xFf <(known_rows "$known_fail") | paste -sd, - || true)
     stale_rows=$(stage_rows "$WORK/stage-$name.log" PASS | grep -xFf <(known_rows "$known_fail") | paste -sd, - || true)
     [[ -z $known_hit ]] || echo "NODE_BOOT_KNOWN_FAIL $name rows=$known_hit"
