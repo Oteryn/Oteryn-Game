@@ -209,9 +209,20 @@ async fn replay_production_path(
             }
             let actual = read_frame(&mut peer).await?;
             if actual != packet[4..] {
+                let classify = |body: &[u8]| {
+                    let frame = wire::decode_wire_envelope(body).ok()?;
+                    Some((
+                        frame.message_type(),
+                        frame
+                            .client_command(accepted.connection_generation)
+                            .ok()
+                            .map(|command| (command.command_id, command.command_type)),
+                    ))
+                };
                 return Err(format!(
-                    "N07c production command differs from live wire: {:?}",
-                    envelope.message_type()
+                    "N07c production wire differs: live={:?}, replay={:?}",
+                    classify(&packet[4..]),
+                    classify(&actual)
                 )
                 .into());
             }
@@ -226,6 +237,22 @@ async fn replay_production_path(
         tokio::try_join!(drive, exchange)
     })
     .await??;
+    let mut logged_out = false;
+    while let Some(event) = link.poll() {
+        match event {
+            crate::play::PlayEvent::LoggedOut => logged_out = true,
+            crate::play::PlayEvent::Ended(class) => {
+                return Err(format!("N07c client session ended unexpectedly: {class:?}").into());
+            }
+            crate::play::PlayEvent::LogoutRefused(result) => {
+                return Err(format!("N07c replay logout was refused: {result:?}").into());
+            }
+            _ => {}
+        }
+    }
+    if !logged_out {
+        return Err("N07c production play loop did not publish Accepted logout".into());
+    }
     if link.analyser_panel().selected {
         return Err("N07c production logout did not retire the analyser".into());
     }
