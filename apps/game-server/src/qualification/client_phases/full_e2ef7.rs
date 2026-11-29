@@ -3630,7 +3630,11 @@ async fn continuation_rows(clients: &SeamClients<'_>) {
         for connection in connections.iter_mut().rev().flatten() {
             let cleanup = async {
                 connection.session_mut().attack_target(None).await?;
-                release_when_unlocked(connection, Duration::from_secs(920)).await
+                if id == "P21" {
+                    p21_logout(connection, &required("NODE_BOOT_DATABASE_URL")?).await
+                } else {
+                    release_when_unlocked(connection, Duration::from_secs(920)).await
+                }
             };
             match tokio::time::timeout(Duration::from_secs(940), cleanup).await {
                 Ok(Ok(())) => released += 1,
@@ -3686,16 +3690,45 @@ pub(super) async fn player_level(client: &mut DevClientSession) -> TestResult<u3
     }
     Ok(level)
 }
+async fn p21_logout(client: &mut DevClientSession, database_url: &str) -> TestResult {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(150);
+    while client.session_mut().combat_state().is_some_and(|state| state.in_fight) {
+        if tokio::time::Instant::now() >= deadline {
+            return Err("P21 combat lock did not expire".into());
+        }
+        client.service_liveness(Duration::from_millis(250)).await?;
+    }
+    super::harness_support::asserted_logout(client, database_url).await?;
+    Ok(())
+}
+
 async fn fresh_player(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
     index: usize,
 ) -> TestResult {
     let old = client.join_snapshot().game_session_id;
-    release_when_unlocked(client, Duration::from_secs(920)).await?;
+    let database_url = required("NODE_BOOT_DATABASE_URL")?;
+    let inventory = super::full_row_p18::durable_inventory(
+        client.inventory().cloned().ok_or("P21 pre-logout inventory missing")?,
+    );
+    let gold = player_gold(client).await?;
+    p21_logout(client, &database_url).await?;
+    let character = &clients.characters[index];
+    let account = &clients.accounts[index];
+    let committed = super::client_row_p21::durable_items(&database_url, character, account).await?;
     *client = connect_character(clients, 0xf0 + u8::try_from(index)?, index).await?;
     if client.join_snapshot().game_session_id == old {
         return Err("fresh admission reused old session".into());
+    }
+    let fresh = super::full_row_p18::durable_inventory(
+        client.inventory().cloned().ok_or("P21 fresh inventory missing")?,
+    );
+    if fresh != inventory
+        || player_gold(client).await? != gold
+        || super::client_row_p21::durable_items(&database_url, character, account).await? != committed
+    {
+        return Err("P21 relog changed committed item custody, imbuements, or balance".into());
     }
     Ok(())
 }
@@ -4905,47 +4938,21 @@ async fn imbuement_journey(
     *connection = Some(connect_character(clients, 0xf6, 1).await?);
     let client = connection.as_mut().ok_or("imbuement admission absent")?;
     let definitions = provisioning::item_index()?;
-    let input = native_input()?;
-    let profiles: crate::content::native_gameplay::ItemProfilesDocument = serde_json::from_slice(
-        &input
-            .item_profiles
-            .as_ref()
-            .ok_or("pinned item profiles absent")?
-            .bytes,
-    )?;
-    use crate::content::ReferenceItemField::Known;
-    let candidate=profiles.records.iter().filter(|r|r.admission.materializable && matches!(&r.semantics.imbuement,Known(i) if matches!(i.slot_count,Known(1..=3)) && matches!(&i.allowed_family_tiers,Known(fs) if fs.iter().any(|f|f.family.wire()==1))))
-        .min_by_key(|r| {
-            let key=&r.production_definition.production_key;
-            let present=definitions.revision(key).and_then(|rev|definitions.definition_ref("Item",key,rev)).is_some_and(|d|carried(client,d).is_ok());
-            (!present,key!="oteryn:item.tibia.i3264",key.clone())
-        }).ok_or("no materializable strike-capable item in pinned native policy")?;
-    let key = &candidate.production_definition.production_key;
-    let id = character_prep::item_id(key)?;
-    let revision = definitions.revision(key).ok_or("P21 target revision absent")?;
-    let target = definitions.definition_ref("Item", key, revision).ok_or("P21 target definition absent")?;
-    if carried(client, target).is_err() {
-        character_prep::grant_item(client, id, 1).await.map_err(|error| format!("P21 target item {id}: {error}"))?;
+    // Global Imbuing table: https://tibia.fandom.com/wiki/Imbuing
+    const BASIC_GOLD: u64 = 7_500;
+    const INTRICATE_GOLD: u64 = 60_000;
+    const BASIC_MATERIALS: &[(&str, u32)] = &[("oteryn:item.tibia.i11444", 20)];
+    const INTRICATE_MATERIALS: &[(&str, u32)] = &[
+        ("oteryn:item.tibia.i11444", 20),
+        ("oteryn:item.tibia.i10311", 25),
+    ];
+    let target = acquire(client, world, &definitions, "oteryn:item.tibia.i3264", 1).await?;
+    for &(key, count) in BASIC_MATERIALS {
+        acquire(client, world, &definitions, key, count).await?;
     }
-    let basic = oteryn_gameplay_items::imbuement::imbuement_recipe(1, 1)
-        .ok_or("basic Strike recipe absent")?;
-    for &(key, count) in basic.materials {
-        character_prep::grant_item(client, character_prep::item_id(key)?, count).await
-            .map_err(|error| format!("P21 material {key} x{count}: {error}"))?;
-    }
-    character_prep::reload(client, clients).await?;
-    carried(client, target)?;
-    let required = basic.apply_gold.checked_add(15_000).ok_or("P21 fee overflow")?;
-    let shortfall = required.saturating_sub(player_gold(client).await?);
-    if shortfall > 0 {
-        character_prep::grant_item(client, 3043, u32::try_from(shortfall.div_ceil(10_000))?).await?;
-        character_prep::reload(client, clients).await?;
-    }
-    if player_gold(client).await? < required {
-        return Err("P21 seeded currency did not cover both real fees".into());
-    }
+    earn_gold(client, world, BASIC_GOLD + 15_000).await?;
     row.pass("seeded-prerequisites");
-    shrine(client, world).await?;
+    super::client_row_p21::require_shrine_picker(client, clients).await?;
     let baseline = strike_effect(client).await?;
     let payment_before = player_gold(client).await?;
     let materials_before = inventory_counts(client)?;
@@ -4954,9 +4961,9 @@ async fn imbuement_journey(
         &definitions,
         &materials_before,
         &inventory_counts(client)?,
-        basic.materials,
+        BASIC_MATERIALS,
     )?;
-    verify_gold_payment(payment_before, player_gold(client).await?, basic.apply_gold)?;
+    verify_gold_payment(payment_before, player_gold(client).await?, BASIC_GOLD)?;
     row.pass("shrine-apply");
     let refusal_inventory = inventory_counts(client)?;
     let refusal_gold = player_gold(client).await?;
@@ -5011,7 +5018,7 @@ async fn imbuement_journey(
         return Err("fresh admission changed unequipped duration/family/tier/effect".into());
     }
     row.pass("fresh-admission-active");
-    shrine(client, world).await?;
+    super::client_row_p21::require_shrine_picker(client, clients).await?;
     let clear_gold_before = player_gold(client).await?;
     let reply = imbue_request(
         client,
@@ -5045,13 +5052,11 @@ async fn imbuement_journey(
     // cleared item. Filled scroll custody is observed, never supplied by a fixture.
     let blank = acquire(client, world, &definitions, "oteryn:item.tibia.i51442", 1).await?;
     let etcher = acquire(client, world, &definitions, "oteryn:item.tibia.i51443", 1).await?;
-    let strong = oteryn_gameplay_items::imbuement::imbuement_recipe(1, 2)
-        .ok_or("intricate Strike recipe absent")?;
-    for &(key, count) in strong.materials {
+    for &(key, count) in INTRICATE_MATERIALS {
         acquire(client, world, &definitions, key, count).await?;
     }
-    earn_gold(client, world, strong.apply_gold).await?;
-    shrine(client, world).await?;
+    earn_gold(client, world, INTRICATE_GOLD).await?;
+    super::client_row_p21::require_shrine_picker(client, clients).await?;
     let window = imbue_window(client, blank).await?;
     let index = window
         .offers
@@ -5077,7 +5082,7 @@ async fn imbuement_journey(
     if reply.result != imbues::ImbuementResult::Ok {
         return Err(format!(
             "scroll inscription blocked:{reply:?};requires-premium=true;gold={};materials={:?}",
-            strong.apply_gold, strong.materials
+            INTRICATE_GOLD, INTRICATE_MATERIALS
         )
         .into());
     }
@@ -5091,13 +5096,13 @@ async fn imbuement_journey(
     verify_gold_payment(
         inscription_gold,
         player_gold(client).await?,
-        strong.apply_gold,
+        INTRICATE_GOLD,
     )?;
     verify_recipe_consumption(
         &definitions,
         &inscription_materials,
         &inventory_counts(client)?,
-        strong.materials,
+        INTRICATE_MATERIALS,
     )?;
     row.pass("scroll-create");
     use_on(

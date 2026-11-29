@@ -71,8 +71,8 @@ fn expected_offer_label(family: u8) -> Result<&'static str, Error> {
 }
 
 fn verify_offer_line(text: &str, expected: &str) -> Result<(), Error> {
-    if !text.lines().any(|row| row == expected) {
-        return Err(format!("P21 offer row missing: {expected}").into());
+    if text.lines().filter(|row| *row == expected).count() != 1 {
+        return Err(format!("P21 offer row missing or duplicated: {expected}").into());
     }
     Ok(())
 }
@@ -126,6 +126,10 @@ fn e2e_p21_replays_imbuement_window_and_refusal() -> Result<(), Error> {
     assert_eq!(
         text.lines().next(),
         Some(format!("{slots} slots; clear cost: {clear} gold").as_str())
+    );
+    assert_eq!(
+        text.lines().filter(|row| row.starts_with("Offer ")).count(),
+        offers
     );
     for (index, offer) in shown.offers.iter().enumerate() {
         let line = value(&expected, &format!("offer_{index}"))?;

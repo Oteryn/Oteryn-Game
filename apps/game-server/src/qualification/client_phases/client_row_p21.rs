@@ -110,7 +110,7 @@ fn verify_no_item_publication(client: &mut DevClientSession, stage: &str) -> Tes
     Ok(())
 }
 
-async fn durable_items(url: &str, character: &[u8; 16], account: &str) -> TestResult<String> {
+pub(super) async fn durable_items(url: &str, character: &[u8; 16], account: &str) -> TestResult<String> {
     use sqlx::Connection;
     let mut database = sqlx::PgConnection::connect(url).await?;
     // Start at the character's slots and include descendants even when they were never opened.
@@ -168,7 +168,7 @@ async fn query(
     Ok((reply.status, reply.server_sequence, reply.payload, payload))
 }
 
-async fn require_shrine_picker(
+pub(super) async fn require_shrine_picker(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
 ) -> TestResult {
@@ -278,6 +278,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     let setup_session = client.join_snapshot().game_session_id;
     character_prep::grant_item(&client, SWORD, 1).await?;
+    evidence(&format!(
+        "FIXTURE row=P21.client item={SWORD} count=1 session={setup_session:?}"
+    ));
     harness_support::asserted_logout(&mut client, &database_url).await?;
     drop(client);
     let mut client = connect_character(&scope, 0x46, 0).await?;
