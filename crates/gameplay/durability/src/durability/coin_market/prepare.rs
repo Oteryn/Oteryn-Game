@@ -1,5 +1,10 @@
 use super::*;
 use sha2::{Digest, Sha256};
+
+fn coin_market_fee(total: i64) -> i64 {
+    (total.saturating_mul(25) / 1_000).clamp(20, 2_500_000)
+}
+
 pub(super) async fn execute(tx: &mut PgConnection, id: Identity, r: Request) -> Result<Value> {
     let bytes = oteryn_protocol_oteryn::coin_market::encode(&r).map_err(|_| invalid())?;
     if !matches!(r.action, 3..=6) {
@@ -52,9 +57,8 @@ pub(super) async fn execute(tx: &mut PgConnection, id: Identity, r: Request) -> 
             .amount
             .checked_mul(r.price)
             .filter(|v| *v <= 999_999_999_999)
-            .ok_or_else(invalid)?;
-        let fee = oteryn_protocol_oteryn::coin_market::opening_fee(total) as i64;
-        let total = total as i64;
+            .ok_or_else(invalid)? as i64;
+        let fee = coin_market_fee(total);
         let side = if r.action == 4 { 1_i16 } else { 2_i16 };
         let count:i64=sqlx::query_scalar("SELECT count(*) FROM (SELECT 1 FROM game_coin_market_offers WHERE account_id=$1::uuid AND world_id=$2::uuid AND state IN(0,1,2) UNION ALL SELECT 1 FROM game_market_offers WHERE account_id=$1::uuid AND world_id=$2::uuid AND state IN(1,5) LIMIT 100) counted").bind(&account).bind(&id.world).fetch_one(&mut *tx).await?;
         if count >= 100 {
@@ -234,4 +238,23 @@ pub(super) struct Plan {
 pub(super) async fn insert(tx: &mut PgConnection, p: &Plan) -> Result<()> {
     sqlx::query("INSERT INTO game_coin_operations(operation_id,world_id,actor,account_id,kind,seller,buyer,seller_character,buyer_character,buy_offer,sell_offer,reservation_id,parent,amount,price,fee,held_gold,binding,phase) VALUES($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5,$6::uuid,$7::uuid,$8::uuid,$9::uuid,$10::uuid,$11::uuid,$12::uuid,$13::uuid,$14,$15,$16,$17,$18,$19)").bind(&p.operation).bind(&p.world).bind(&p.actor).bind(&p.account).bind(&p.kind).bind(&p.seller).bind(&p.buyer).bind(&p.seller_character).bind(&p.buyer_character).bind(&p.buy_offer).bind(&p.sell_offer).bind(&p.reservation).bind(&p.parent).bind(p.amount).bind(p.price).bind(p.fee).bind(p.held).bind(&p.binding).bind(p.phase).execute(tx).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::coin_market_fee;
+
+    #[test]
+    fn coin_market_fee_follows_market_fee_2026_10() {
+        for (total, fee) in [
+            (799, 20),
+            (1_000, 25),
+            (40_000_000, 1_000_000),
+            (100_000_000, 2_500_000),
+            (100_000_040, 2_500_000),
+            (999_999_999_999, 2_500_000),
+        ] {
+            assert_eq!(coin_market_fee(total), fee, "total {total}");
+        }
+    }
 }

@@ -108,7 +108,7 @@ fn review_text(panel: &CoinPanel, request: &wire::Request) -> Option<String> {
     };
     let total = request.amount.checked_mul(price)?;
     let fee = if matches!(request.action, 3 | 4) {
-        wire::opening_fee(total)
+        (total.saturating_mul(25) / 1_000).clamp(20, 2_500_000)
     } else {
         0
     };
@@ -320,6 +320,17 @@ pub fn coin_text(p: &CoinPanel) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn market_review_shows_2026_10_placement_fee() {
+        for (action, price, fee) in [(2, 25, 25), (3, 2_500_001, 2_500_000)] {
+            let mut p = CoinPanel::default();
+            let fields = ["40".into(), price.to_string(), String::new()];
+            assert!(coin_control(&mut p, true, action, fields, [0; 16]).is_none());
+            assert!(p.feedback.contains(&format!("fee {fee} gold")));
+        }
+    }
+
     #[test]
     fn market_confirmation_keeps_one_key_after_ambiguous_result_and_never_changes_balances()
     -> Result<(), &'static str> {

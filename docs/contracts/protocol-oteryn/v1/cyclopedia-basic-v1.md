@@ -10,7 +10,7 @@ No new state domain. Generic CommandResult payloads carry the following bytes.
 ## Request
 
 All multibyte scalars little endian. Command 72 uses an empty payload for the legacy discovery query; the opt-in
-atlas payload is defined below. Command 73
+atlas and advance raid-warning queries are defined below. Command 73
 has exactly 9 bytes: operation u8 (1 start, 2 shuffle, 3 find at server position,
 4 donate), area u32 (1), amount u32 (1..10,000,000 for donate; zero otherwise).
 The retained wire value 1 aliases the current canonical subarea resolved from the
@@ -24,14 +24,12 @@ World pool u64,
 reset epoch u64, respawn factor u8 (1 or 2), visible count u8, then count records
 of x u16, y u16, Global floor i8 from 0 through 15. At most eight records. Code 0 success, 1 invalid,
 2 historical Premium refusal, 3 already discovered, 4 historical no-exploration
-refusal, 5 insufficient reachable pool, 6 insufficient funds, 7 historical area-improved
-refusal. Current donations remain allowed during an active boost and fund a future
-save. Area percent counts completed canonical subareas within the current main area.
+refusal, 5 insufficient reachable pool, 6 insufficient funds, 7 area already improved
+(donation refused before charging a fee). Area percent counts completed canonical
+subareas within the current main area.
 Only the requesting character's unfound same-floor POIs in its viewport are sent.
 Committed intent and initializing-query receipts retain the exact result, including query-time facts, for retries.
 New queries read current facts; progress survives session and process replacement.
-An epoch is improved iff the pool is at least 10,000,000; the goal is subtracted
-and the excess carries over.
 
 ## Durable fee source
 
@@ -49,10 +47,26 @@ invalidate unfinished canonical POIs without clearing completion. Legacy donatio
 pools and epochs remain source-only under area 0; the reviewed Entry parent's pool
 imports their spendable balance once, guarded by a unique import constraint.
 
-Each canonical main area owns its pool and epoch selection. A funded save consumes
-exactly 10,000,000 gp, carries excess, and may improve consecutive days. There is no
-random draw or prior-winner exclusion. Exact source locators and compatibility
-decisions: `docs/reference/content-prep/world-src-1105/map.md`.
+Each canonical main area owns its pool. At server save the World selects one donation
+winner from the eligible areas with the highest pool of at least 10,000,000 gp,
+with a deterministic draw for tied totals. The winning pool resets to zero.
+All other pools carry forward in full.
+With 33% probability a separate draw improves one of the remaining eligible areas.
+Areas improved in the preceding epoch are ineligible for either draw. An improvement
+doubles home spawn rates until the next server save. Both draws use the World ID and
+epoch, with separate purposes for chance, area and tie. Selection, winning pool debit
+and immutable epoch records commit together across Channels. Migration 3359 binds the
+pool reset to the winning epoch record in the same transaction. Already-recorded
+days remain effective on upgrade.
+
+The Global Cyclopedia reference states “The area with the most gold donated (above
+10kk) at the Server Save will have its spawn increased.” It also documents the
+separate 33% random boost and the ban on consecutive boosts.
+[Cyclopedia, Improved Respawn Rate](https://tibia.fandom.com/wiki/Cyclopedia#Improved_Respawn_Rate)
+
+The retained Global interface reference specifies “Tie at highest donation = random
+winner; winning area's gold resets to 0, others carry their gold forward.”
+[Tibia interface reference](../../../reference/tibia-manual/interface.md#322-cyclopedia-map)
 
 ## Automatic discovery and POI reset (T186/T187, 2026-11-09)
 
@@ -174,3 +188,29 @@ A page carries at most 64 exact runs, their subareas and parent regions (at most
 coverage stays empty; the client must not fill gaps between runs. This atlas
 contains static region geometry, independently of the viewport-restricted
 exploration POIs in the existing result. A new activity scope clears cursors.
+
+
+## Advance raid warnings (capability 626)
+
+Command 72 accepts the one-byte selector 129 only when both CYCLOPEDIA_MAP_V1
+and CYCLOPEDIA_RAID_WARNINGS_V1 were selected. Existing requests and replies
+keep their wire layouts. The read-only reply contains a little-endian
+`count:u16` followed by up to 1024 pairs `area:u32, subarea:u32`. Pairs are
+unique and sorted in ascending order. An area ID is nonzero. A zero subarea
+marks the area itself. A nonzero subarea identifies a child of that area.
+Native client negotiation and rendering await the Cyclopedia Map integration.
+The consumer will refresh while the map is open and clear its overlay on a
+zero count or activity handoff. A failed advisory read rejects only the
+warning query.
+
+The server returns warnings only after the character completes all subareas
+of the affected area. The current World and Channel's committed raid plan supplies
+the first wave time and the pinned map supplies area membership. For a
+first-wave placement with no mask on its spawn floors, the projection uses
+overlapping ground-floor masks. The server includes the area when the first
+wave is within the next hour. During the last 15 minutes, it also includes
+the affected subarea if any part of it reaches ground floor.
+A firing leaves the projection at its first wave or on cancellation. Firings
+without a committed pre-wave interval carry no advance warning. This observation
+shares the current Character, session, node, bundle and scope fences and creates
+no raid or discovery state. [Global reference](https://tibia.fandom.com/wiki/Raid)
