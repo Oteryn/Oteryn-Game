@@ -25,7 +25,7 @@ async fn next_damage(
     client: &mut DevClientSession,
     above: u32,
     seconds: u64,
-    spiders: [oteryn_dev_client::EntityRef; 2],
+    spiders: [oteryn_dev_client::EntityRef; 3],
     periodic: bool,
 ) -> TestResult<(u64, ActorVitals, Vec<u32>)> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(seconds);
@@ -90,7 +90,7 @@ fn damage_kind(fact: &AttributedFact, spiders: &[oteryn_dev_client::EntityRef], 
     Err(format!("C08 unexpected damage attribution or magnitude: {fact:?}").into())
 }
 
-fn verify_tick_receipts(client: &DevClientSession, spiders: [oteryn_dev_client::EntityRef; 2], amounts: &[u32]) -> TestResult {
+fn verify_tick_receipts(client: &DevClientSession, spiders: [oteryn_dev_client::EntityRef; 3], amounts: &[u32]) -> TestResult {
     use std::io::BufRead;
     let session = format!("session={}", uuid_text(client.join_snapshot().game_session_id.as_bytes()));
     let sources = spiders.map(|spider| format!("source=creature:{}", spider.identity.iter().map(|byte| format!("{byte:02x}")).collect::<String>()));
@@ -182,13 +182,22 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Replay> {
         return Err("C08 initial character already poisoned".into());
     }
     let spider = travel_to_poison_spider(&mut client, world, &metadata.spawns).await?;
-    // This second source-authored member of the same pack can land a physical hit.
-    let companion = c08_spider_at(&mut client, &metadata.spawns, TilePos { x: 32463, y: 32229, floor: -7 }).await?;
-    if companion == spider {
+    // Both nearby authored pack members can approach this same player tile.
+    let south = c08_spider_at(
+        &mut client,
+        &metadata.spawns,
+        TilePos { x: 32463, y: 32229, floor: -7 },
+    ).await?;
+    let northeast = c08_spider_at(
+        &mut client,
+        &metadata.spawns,
+        TilePos { x: 32468, y: 32223, floor: -7 },
+    ).await?;
+    if south == spider || northeast == spider || south == northeast {
         return Err("C08 authored pack members share a runtime identity".into());
     }
-    let spiders = [spider, companion];
-    evidence(&format!("C08_CLIENT_PACK primary={spider:?} companion={companion:?}"));
+    let spiders = [spider, south, northeast];
+    evidence(&format!("C08_CLIENT_PACK spiders={spiders:?}"));
     if poison_status(&mut client).await? {
         return Err("C08 exposure started with pre-existing poison".into());
     }
