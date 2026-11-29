@@ -61,8 +61,8 @@ pub(super) async fn prepare(
     for command in purchase_commands(
         cosmetic.clone(), 80, first.operation_id, second.operation_id,
     )? {
-        let rejected = serve(owner, admitted, &[command]).await?;
-        assert_eq!(rejected, [(CommandStatus::Rejected, Vec::new())]);
+        let deferred = purchase(owner, admitted, command).await?;
+        assert_eq!(deferred.code, wire::StorePurchaseCode::Pending);
     }
     if matches!(snapshot, Snapshot::Sent) {
         sqlx::query("DROP TRIGGER interrupt_store_answer ON store_purchase_requests")

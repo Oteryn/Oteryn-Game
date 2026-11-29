@@ -240,7 +240,8 @@ fn scenario(case:Case)->TestResult {
                     .execute(&mut *tx).await?;
                 tx.commit().await?;
                 let failed_command=admitted.continuity.next_command_id;
-                assert_eq!(serve(&owner,&mut admitted,request.clone()).await?.0,CommandStatus::Rejected);
+                let deferred = purchase(&owner, &mut admitted, request.clone()).await?;
+                assert_eq!(deferred.code, wire::StorePurchaseCode::Pending);
                 assert_eq!(count(&harness,"SELECT count(*) FROM game_item_character_inbox_locations").await?,20);
                 assert_eq!(count(&harness,"SELECT count(*) FROM game_house_hirelings").await?,1);
                 assert_eq!(count(&harness,"SELECT count(*) FROM game_hireling_store_reservations WHERE state=1").await?,1);
@@ -261,7 +262,10 @@ fn scenario(case:Case)->TestResult {
                 tx.commit().await?;
 
                 let recovered=purchase(&owner,&mut admitted,request.clone()).await?;
-                assert_eq!(recovered.code,wire::StorePurchaseCode::Accepted);
+                assert_eq!(recovered, wire::StorePurchaseResult {
+                    code: wire::StorePurchaseCode::Accepted,
+                    ..deferred
+                });
                 assert_eq!(recovered.operation_id.map(|id|uuid(&id)).as_deref(),Some(operation.as_str()));
                 assert_eq!(purchase(&owner,&mut admitted,request).await?,recovered);
                 assert_eq!(ledger.lock().expect("ledger").debits,20);

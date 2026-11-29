@@ -410,8 +410,16 @@ pub(super) async fn execute(
                             payload: payload.to_vec(), answer: None,
                         }));
                     }
-                    Err(PurchaseError::Busy(_)) => return busy_refusal(),
-                    Err(_) => return REJECTED,
+                    Err(error) => {
+                        if let Some(result) = answer.pending_result() {
+                            return wire::encode_purchase_result(&result)
+                                .map_or(REJECTED, |bytes| (CommandStatus::Accepted, bytes));
+                        }
+                        return match error {
+                            PurchaseError::Busy(_) => busy_refusal(),
+                            _ => REJECTED,
+                        };
+                    }
                 }
             }
             let result = match purchase(owner, admitted, catalogue, command_id, request, customization, deferred.is_some()).await {
@@ -426,10 +434,14 @@ pub(super) async fn execute(
                     result
                 }
                 Err(PurchaseError::AnswerPending(answer)) => {
+                    let pending = answer.pending_result();
                     let _ = commands.set_deferred_store_purchase(session, command_id, Some(DeferredPurchase {
                         payload: payload.to_vec(), answer: Some(answer),
                     }));
-                    return busy_refusal();
+                    match pending {
+                        Some(result) => result,
+                        None => return busy_refusal(),
+                    }
                 }
                 Err(PurchaseError::Busy(_)) => return busy_refusal(),
                 Err(PurchaseError::Rejected | PurchaseError::PlatformUnavailable) => return REJECTED,
@@ -573,6 +585,17 @@ impl RetainedAnswer {
         }
     }
 
+    fn accepted_result(&self) -> Option<wire::StorePurchaseResult> {
+        if self.code()? != wire::StorePurchaseCode::Accepted {
+            return None;
+        }
+        Some(wire::StorePurchaseResult {
+            code: wire::StorePurchaseCode::Accepted,
+            order_id: Some(uuid_bytes(self.order_id.as_deref()?)?),
+            operation_id: Some(uuid_bytes(self.operation_ids.first()?)?),
+        })
+    }
+
     fn code(&self) -> Option<wire::StorePurchaseCode> {
         Some(match self.result.as_str() {
             "ACCEPTED" => wire::StorePurchaseCode::Accepted,
@@ -584,6 +607,19 @@ impl RetainedAnswer {
             _ => return None,
         })
     }
+}
+
+fn paid_pending(
+    mut result: wire::StorePurchaseResult,
+    request: &PurchaseRequest,
+    phase: &str,
+) -> wire::StorePurchaseResult {
+    result.code = wire::StorePurchaseCode::Pending;
+    super::operator_event(&format!(
+        "event=store_delivery_pending phase={phase} outcome=pending request_id={}",
+        uuid_text(&request.purchase_request_id),
+    ));
+    result
 }
 
 fn refusal(code: wire::StorePurchaseCode) -> wire::StorePurchaseResult {
@@ -627,9 +663,27 @@ pub(super) struct PendingAnswer {
     journal: PurchaseRequest,
     bytes: Vec<u8>,
     history: Option<StorePurchaseHistoryEntry>,
+    accepted: Option<wire::StorePurchaseResult>,
 }
 
 impl PendingAnswer {
+    fn new(
+        journal: PurchaseRequest,
+        answer: &RetainedAnswer,
+        history: Option<StorePurchaseHistoryEntry>,
+    ) -> Result<Self, PurchaseError> {
+        Ok(Self {
+            journal,
+            bytes: serde_json::to_vec(answer).map_err(|_| PurchaseError::Rejected)?,
+            history,
+            accepted: answer.accepted_result(),
+        })
+    }
+
+    fn pending_result(&self) -> Option<wire::StorePurchaseResult> {
+        Some(paid_pending(self.accepted.clone()?, &self.journal, "answer-journal"))
+    }
+
     async fn record(
         &self,
         owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -648,6 +702,7 @@ impl PendingAnswer {
         budget: &AdmissionRetryBudget<'_>,
     ) -> Result<Vec<u8>, PurchaseError> {
         match self.record(owner, budget).await {
+            Err(_) if self.accepted.is_some() => Err(PurchaseError::AnswerPending(Arc::new(self))),
             Err(PurchaseError::Busy(_)) => Err(PurchaseError::AnswerPending(Arc::new(self))),
             result => result,
         }
@@ -1090,8 +1145,8 @@ async fn purchase_retained_or_new(
                 }
                 _ => None,
             };
-            let bytes = serde_json::to_vec(&RetainedAnswer::of(&answer)).map_err(|_| PurchaseError::Rejected)?;
-            PendingAnswer { journal: journal.clone(), bytes, history }.retain(owner, budget).await?
+            PendingAnswer::new(journal.clone(), &RetainedAnswer::of(&answer), history)?
+                .retain(owner, budget).await?
         }
     };
     let answer: RetainedAnswer = serde_json::from_slice(&saved).map_err(|_| PurchaseError::Rejected)?;
@@ -1115,15 +1170,11 @@ async fn purchase_retained_or_new(
     }
     let command = CommandRef::new(admitted.game_session_id, CommandId::new(command_id).map_err(|_| PurchaseError::Rejected)?);
     if hireling_purchase.is_some() && answer.operation_ids.len()!=1 {return Err(PurchaseError::Rejected)}
-    let reply = wire::StorePurchaseResult {
-        code,
-        order_id: Some(answer.order_id.as_deref().and_then(uuid_bytes).ok_or(PurchaseError::Rejected)?),
-        operation_id: Some(answer.operation_ids.first().and_then(|id| uuid_bytes(id)).ok_or(PurchaseError::Rejected)?),
-    };
+    let reply = answer.accepted_result().ok_or(PurchaseError::Rejected)?;
     for operation in &answer.operation_ids {
         let result = deliver(owner, &platform, admitted, catalogue, &binding, command, operation, hireling_purchase.as_ref(), purchase_world, budget).await;
         if result.is_err() {
-            return retained_after_delivery(result, reply);
+            return Err(PurchaseError::DeliveryPending(paid_pending(reply, &journal, "delivery")));
         }
     }
     Ok(reply)

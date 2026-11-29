@@ -64,8 +64,8 @@ pub(super) async fn resume(
                 quantity: 1,
                 currency: "COINS".into(),
             }, unit_kind).await).ok_or(PurchaseError::Rejected)?;
-            let bytes = serde_json::to_vec(&RetainedAnswer::of(&answer)).map_err(|_| PurchaseError::Rejected)?;
-            PendingAnswer { journal: journal.clone(), bytes, history: None }.retain(owner, budget).await?
+            PendingAnswer::new(journal.clone(), &RetainedAnswer::of(&answer), None)?
+                .retain(owner, budget).await?
         }
     };
     let answer: RetainedAnswer = serde_json::from_slice(&saved).map_err(|_| PurchaseError::Rejected)?;
@@ -75,12 +75,15 @@ pub(super) async fn resume(
         return retained_after_delivery(released.map_err(Into::into), refusal(code)).map(Resume::Completed);
     }
     let (order_id, operation_id) = delivery_ids(&answer).ok_or(PurchaseError::Rejected)?;
-    let delivered = deliver(owner, platform, admitted, &binding, &answer.operation_ids[0]).await;
-    retained_after_delivery(delivered, wire::StorePurchaseResult {
+    let reply = wire::StorePurchaseResult {
         code,
         order_id: Some(order_id),
         operation_id: Some(operation_id),
-    }).map(Resume::Completed)
+    };
+    if deliver(owner, platform, admitted, &binding, &answer.operation_ids[0]).await.is_err() {
+        return Err(PurchaseError::DeliveryPending(paid_pending(reply, &journal, "delivery")));
+    }
+    Ok(Resume::Completed(reply))
 }
 
 /// The permanent offer has one entitlement effect, so its accepted order has one operation.
