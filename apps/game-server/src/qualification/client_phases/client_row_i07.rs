@@ -1775,12 +1775,12 @@ async fn run_journey(
     require_routes(&mut database, character, &pouch, false, false, full, false).await?;
     require_filters(&mut database, character, false, &expected_filters).await?;
     quick_loot_reply_barrier(&mut fresh).await?;
-    require_no_refusal_custody_events(fresh.take_events(), before_invalid_pouch, capture.previous)?;
+    require_no_loot_custody_events(fresh.take_events(), before_invalid_pouch, capture.previous)?;
     evidence("I07_INVALID_POUCH status=rejected settings=unchanged");
     let before_stale_click = fresh.session_mut().last_server_sequence();
     capture.probe(&mut fresh, 20, click, &[]).await?;
     quick_loot_reply_barrier(&mut fresh).await?;
-    require_no_refusal_custody_events(fresh.take_events(), before_stale_click, capture.previous)?;
+    require_no_loot_custody_events(fresh.take_events(), before_stale_click, capture.previous)?;
     require_placements(
         &mut database,
         Storage::Corpse,
@@ -1838,7 +1838,7 @@ async fn run_journey(
         )
         .await?;
     quick_loot_reply_barrier(&mut fresh).await?;
-    require_no_refusal_custody_events(fresh.take_events(), before_foreign_click, capture.previous)?;
+    require_no_loot_custody_events(fresh.take_events(), before_foreign_click, capture.previous)?;
     require_placements(
         &mut database,
         Storage::Corpse,
@@ -1859,7 +1859,7 @@ async fn run_journey(
     let before_distant_loot = fresh.session_mut().last_server_sequence();
     capture.loot_all(&mut fresh, 27, false, &[]).await?;
     quick_loot_reply_barrier(&mut fresh).await?;
-    require_no_refusal_custody_events(fresh.take_events(), before_distant_loot, capture.previous)?;
+    require_no_loot_custody_events(fresh.take_events(), before_distant_loot, capture.previous)?;
     evidence("I07_TARGETED_REACH distance=2 refusal=stale");
     let mut cap_items = Vec::new();
     {
@@ -1987,6 +1987,9 @@ async fn run_journey(
     let mut platinum_stack = platinum[0].clone();
     platinum_stack.quantity = 2;
     platinum_stack.slot = expected_pouch[0].slot + 1;
+    quick_loot_reply_barrier(&mut fresh).await?;
+    let _ = fresh.take_events();
+    let before_nearby = fresh.session_mut().last_server_sequence();
     capture
         .probe(
             &mut fresh,
@@ -2026,7 +2029,11 @@ async fn run_journey(
     }
     evidence("I07_NEARBY_FOLLOWUP west_corpses=1 skipped_fields=2 platinum_delta=2");
     timing.enter("corpse_logout");
-    require_logout(&mut fresh).await?;
+    require_no_loot_custody_events(
+        logout_events(&mut fresh).await?,
+        before_nearby,
+        capture.previous,
+    )?;
     drop(fresh);
     timing.enter("readback_admission");
     let mut readback = connect_world(clients, 0x07).await?;
@@ -2796,7 +2803,7 @@ fn i07_relog_rejects_missing_or_wrong_main_backpack() -> TestResult {
     Ok(())
 }
 
-fn require_no_refusal_custody_events(
+fn require_no_loot_custody_events(
     events: Vec<oteryn_dev_client::SessionEvent>,
     before_send: u64,
     (command_id, reply_sequence): (u64, u64),
@@ -2828,7 +2835,7 @@ fn require_no_refusal_custody_events(
 #[test]
 fn i07_refusal_custody_updates_fail_in_frame_order() -> TestResult {
     use oteryn_dev_client::SessionEvent;
-    require_no_refusal_custody_events(Vec::new(), 34, (23, 36))?;
+    require_no_loot_custody_events(Vec::new(), 34, (23, 36))?;
     let events = [35, 37]
         .into_iter()
         .map(|server_sequence| {
@@ -2840,7 +2847,7 @@ fn i07_refusal_custody_updates_fail_in_frame_order() -> TestResult {
             })
         })
         .collect();
-    let Err(error) = require_no_refusal_custody_events(events, 34, (23, 36)) else {
+    let Err(error) = require_no_loot_custody_events(events, 34, (23, 36)) else {
         return Err("I07 accepted container events around a refusal".into());
     };
     for event in [
@@ -2859,7 +2866,7 @@ fn i07_refusal_custody_updates_fail_in_frame_order() -> TestResult {
     ] {
         let label = format!("{event:?}");
         assert!(
-            require_no_refusal_custody_events(vec![event], 34, (23, 36)).is_err(),
+            require_no_loot_custody_events(vec![event], 34, (23, 36)).is_err(),
             "I07 accepted {label} after a refusal"
         );
     }
