@@ -872,8 +872,8 @@ pub(super) async fn qualify_first_corpse_open(
         Some(result) => result,
         None => open.await,
     };
-    assert!(injected, "corpse USE must exercise the first-read fault");
     let delta = result?;
+    assert!(injected, "corpse USE must exercise the first-read fault");
     assert_eq!(delta.domain_id, STATE_DOMAIN_OPEN_CONTAINER);
     let opened = decode_open_container(&delta.payload).map_err(debug)?;
     assert_eq!(opened.container_handle, Some(handle));

@@ -1754,6 +1754,20 @@ pub(in crate::gameplay_transport) async fn regression_routed_corpse_open(
         command_type: oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
         payload: &payload,
     };
+    let mut commands =
+        super::session_ingress::SessionCommandStream::open(authority.session_commands(), admitted)
+            .ok_or("could not open the corpse USE command stream")?;
+    let action = commands
+        .begin(
+            command.command_id,
+            admitted.continuity.connection_generation,
+            admitted.continuity.server_sequence,
+            false,
+        )
+        .map_err(|error| format!("corpse USE ingress rejected: {error:?}"))?;
+    if !matches!(action, super::session_ingress::CommandAction::Execute) {
+        return Err("corpse USE must be dispatched as a fresh command".into());
+    }
     match routing::use_item::route(
         authority,
         actor,

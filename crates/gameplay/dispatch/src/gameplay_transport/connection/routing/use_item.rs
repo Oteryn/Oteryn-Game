@@ -30,6 +30,33 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     if decoded.is_ok() && let (Some(ledger), Some(reference)) = (ledger, reference) {
         ledger.remember_use_wire(reference, command.payload)?;
     }
+    // A published corpse belongs to the read-only item-view owner, including
+    // in activity Instances. Retired handles still reach the receipt probes.
+    if let Ok(UseIntent {
+        target: UseTarget::Item(handle),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: None,
+    }) = &decoded
+        && let Some(view) = item_view.as_mut()
+        && let Some(key @ ItemKey::Entity(identity)) = view.resolve(*handle)
+        && visibility.as_ref().is_some_and(|shown| shown.shows_corpse(identity))
+    {
+        let use_command = UseCommand {
+            game_session_id: admitted.game_session_id,
+            command_id: command.command_id,
+            item_fence: admitted.item_fence,
+        };
+        if !authority.player_trade_item_available(actor, use_command, Some(key)).await? {
+            return Some(Dispatch::Use(UseOutcome::rejected()));
+        }
+        let Some(observation) = authority.observe_item_target(actor, key).await else {
+            return Some(Dispatch::UseItem(OpenDecision::StaleState, None));
+        };
+        let (decision, delta) = view.open(key, observation).ok()?;
+        admitted.continuity.item_view = view.continuity();
+        return Some(Dispatch::UseItem(decision, delta));
+    }
     // A harvest can have sent its durable write before an opaque error or timeout.
     if let Ok(UseIntent {
         target: UseTarget::WorldObject(target),
