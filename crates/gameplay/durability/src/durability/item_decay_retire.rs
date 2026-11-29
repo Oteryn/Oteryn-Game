@@ -147,16 +147,19 @@ pub struct CorpseDecayDeadline {
     pub decay_at_unix_ms: Option<i64>,
     /// Ground relocation uses the Item loop's map coordinates.
     pub loop_ground_spatial_position: Option<Vec<u8>>,
+    native_corpse_custody: bool,
 }
 
 impl CorpseDecayDeadline {
-    /// Rat drags retain native coordinates. Ordinary drops store the loop floor.
+    /// Channel rat custody retains native coordinates. Ordinary drops store the loop floor.
     pub fn relocated_position(&self) -> Option<crate::foundation::MovementLocalPosition> {
         let cell = super::spell_items_abi::decode_ground_cell(
             self.loop_ground_spatial_position.as_deref()?,
         ).ok()?;
         let floor = i16::try_from(cell.z).ok()?;
-        let floor = if super::item_loop_move::rat_drag_stage(&self.definition.production_key) {
+        let floor = if self.native_corpse_custody
+            && super::item_loop_move::rat_drag_stage(&self.definition.production_key)
+        {
             floor
         } else {
             floor.checked_neg()?
@@ -896,6 +899,29 @@ mod tests {
                 ChannelId::decode(&id(2)).unwrap(),
             ),
             scope_ownership_generation: ScopeOwnershipGeneration::new(2).unwrap(),
+        }
+    }
+
+    #[test]
+    fn relocated_rat_uses_the_floor_encoding_of_its_custody() {
+        for stage in [3994, 3995, 3996] {
+            for (native_corpse_custody, stored_floor) in [(true, 7_i16), (false, -7)] {
+                let mut position = vec![0; 8];
+                position.extend_from_slice(&stored_floor.to_be_bytes());
+                let corpse = CorpseDecayDeadline {
+                    corpse_item_instance_id: id(1),
+                    definition: super::super::item_mint::TypedDefinitionRef {
+                        family: "Item".into(),
+                        production_key: format!("oteryn:item.tibia.i{stage}"),
+                        revision_ref: "definition-r1".into(),
+                    },
+                    materialized_at_unix_ms: 0,
+                    decay_at_unix_ms: None,
+                    loop_ground_spatial_position: Some(position),
+                    native_corpse_custody,
+                };
+                assert_eq!(corpse.relocated_position().unwrap().floor, 7);
+            }
         }
     }
 

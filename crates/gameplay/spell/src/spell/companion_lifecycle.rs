@@ -1966,7 +1966,7 @@ pub fn prepare_animate_dead(
     }
     let owned = owned_ids(runtime, owner, session)?;
     let cell = corpse
-        .cell()
+        .cell(&runtime.content_pin().map_revision_digest())
         .map_err(|_| CompanionExecutionError::InvalidMap)?;
     let anchor = MovementLocalPosition {
         x: cell.x,

@@ -338,20 +338,23 @@ fn qualify_field_class(
     }
 }
 impl DurableCorpseReservation {
-    pub fn cell(&self) -> Result<crate::content::LogicalCell, &'static str> {
-        let mut cell = decode_ground_cell(&self.placement.spatial_position)?;
-        let loop_drop = self
+    pub fn cell(
+        &self,
+        native_map_digest: &[u8; 32],
+    ) -> Result<crate::content::LogicalCell, &'static str> {
+        if self
             .placement
             .corpse_ref
-            .strip_prefix(super::item_loop_move::ITEM_LOOP_DROP_REF_PREFIX);
-        if loop_drop.is_some_and(|receipt| receipt.len() == 16)
-            && !super::item_loop_move::rat_drag_stage(&self.definition.production_key)
+            .strip_prefix(super::item_loop_move::ITEM_LOOP_DROP_REF_PREFIX)
+            .is_some_and(|receipt| receipt.len() == 16)
         {
-            // Animate Dead spawns in runtime coordinates even when its exact
-            // removal reservation retains Command 9's bundle position.
-            cell.z = -cell.z;
+            return decode_corpse_action_cell(
+                &self.placement.spatial_position,
+                &self.placement.map_revision,
+                native_map_digest,
+            );
         }
-        Ok(cell)
+        decode_ground_cell(&self.placement.spatial_position)
     }
 }
 pub fn decode_ground_cell(bytes: &[u8]) -> Result<crate::content::LogicalCell, &'static str> {
@@ -370,8 +373,12 @@ pub(crate) fn decode_corpse_action_cell(
     map_revision: &str,
     native_map_digest: &[u8; 32],
 ) -> Result<crate::content::LogicalCell, &'static str> {
+    use sha2::{Digest, Sha256};
     let mut cell = decode_ground_cell(position)?;
     if map_revision != super::map_item_mint_audit::map_revision_of(native_map_digest) {
+        if Sha256::digest(map_revision.as_bytes()).as_slice() != native_map_digest {
+            return Err("corpse map revision differs from the active pin");
+        }
         cell.z = -cell.z;
     }
     Ok(cell)
@@ -554,7 +561,8 @@ mod tests {
 
     #[test]
     fn corpse_reach_uses_the_native_death_or_loop_floor_codec() -> Result<(), &'static str> {
-        let map_digest = [13; 32];
+        use sha2::{Digest, Sha256};
+        let map_digest: [u8; 32] = Sha256::digest(b"map-1").into();
         let native_map = super::super::map_item_mint_audit::map_revision_of(&map_digest);
         for (map, stored_floor) in [(native_map.as_str(), 7_i16), ("map-1", -7)] {
             let position = [
@@ -565,6 +573,8 @@ mod tests {
             .concat();
             let cell = decode_corpse_action_cell(&position, map, &map_digest)?;
             assert_eq!((cell.x, cell.y, cell.z), (3, 4, 7));
+            let repinned = Sha256::digest(b"map-2").into();
+            assert!(decode_corpse_action_cell(&position, map, &repinned).is_err());
         }
         Ok(())
     }
