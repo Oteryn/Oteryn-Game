@@ -414,6 +414,7 @@ where
                 && routing::quick_loot::loot_items_moved(command.command_type, &payload) =>
         {
             forge::refresh(stream, authority, session).await?;
+            inventory_capacity::refresh(stream, authority, session).await?;
         }
         Dispatch::Reply(CommandStatus::Accepted, _)
             if forge::changes_inventory(command)

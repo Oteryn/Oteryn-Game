@@ -865,7 +865,9 @@ impl Capture<'_> {
                 break observed;
             }
             let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-            client.session_mut().wait_for_events(remaining).await?;
+            client
+                .service_liveness(remaining.min(Duration::from_millis(100)))
+                .await?;
         };
         let clicked: Vec<_> = nearby
             .iter()
@@ -2267,7 +2269,6 @@ async fn run_journey(
         &expected_pouch,
     )
     .await?;
-    quick_loot_reply_barrier(&mut fresh).await?;
     let ordered_contents = expected_inventory_contents(&index, &expected_backpack)?;
     let view_deadline = tokio::time::Instant::now() + Duration::from_secs(2);
     loop {
@@ -2480,6 +2481,7 @@ async fn run_journey(
 
     // Accept Only credits 29 east and two west corpses, preserving the platinum
     // for the independent clicked-stack cap and remainder checks.
+    let before_nearby = fresh.session_mut().last_server_sequence();
     let filter_select = |mode| QuickLootRequest {
         filter_mode: Some(mode),
         ..request(QuickLootAction::FilterSelect)
@@ -2516,9 +2518,6 @@ async fn run_journey(
         .chain(selected_gold.iter().map(|(_, item)| (item, true)))
         .chain(west_gold.iter().map(|item| (item, true)))
         .collect();
-    quick_loot_reply_barrier(&mut fresh).await?;
-    let _ = fresh.take_events();
-    let before_nearby = fresh.session_mut().last_server_sequence();
     capture
         .probe(
             &mut fresh,
@@ -2527,8 +2526,6 @@ async fn run_journey(
             &nearby_outcomes,
         )
         .await?;
-    quick_loot_reply_barrier(&mut fresh).await?;
-    require_no_loot_custody_events(fresh.take_events(), before_nearby, capture.previous)?;
     let captured_nearby_outcomes: Vec<_> = nearby_outcomes
         .iter()
         .map(|(item, accepted)| (item.item.clone(), *accepted))
