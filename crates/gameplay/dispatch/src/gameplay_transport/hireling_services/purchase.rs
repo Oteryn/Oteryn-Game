@@ -25,14 +25,29 @@ pub(super) fn intent_binding(intent: &NpcTalkIntent) -> [u8; 32] {
         .into()
 }
 
-/// Retry-stable draw through the same native decision/uniform owner as fishing.
-/// No client roll or unbounded rejection loop enters the Cook command.
-pub(super) fn draw(
+pub(super) fn dialogue_action(
+    dialogue: &mut Dialogue,
+    text: &str,
+    skills: u8,
+    owner: bool,
     digest: [u8; 32],
     command: UseCommand,
     hireling: [u8; 16],
-    bound: u8,
-) -> Option<u8> {
+) -> Option<Action> {
+    let bound = if dialogue.topic == Topic::SurpriseFoodConfirmation
+        && text.trim().eq_ignore_ascii_case("yes")
+    {
+        6
+    } else {
+        5
+    };
+    let roll = draw(digest, command, hireling, bound)?;
+    Some(dialogue.step(text, skills, owner, roll))
+}
+
+/// Retry-stable draw through the same native decision/uniform owner as fishing.
+/// No client roll or unbounded rejection loop enters the Cook command.
+fn draw(digest: [u8; 32], command: UseCommand, hireling: [u8; 16], bound: u8) -> Option<u8> {
     use oteryn_simulation_determinism::{
         DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
     };
@@ -218,6 +233,9 @@ pub(super) async fn cook(
         ruleset_revision: crate::interaction_chest_use::entry_chest::RULESET_REVISION.into(),
         sim_revision: crate::interaction_chest_use::entry_chest::SIM_REVISION.into(),
     };
+    // This command owns the consumed dialogue selection. The durable writer
+    // rechecks the session generation and House scope during the transaction.
+    drop(runtime);
     let result = admission
         .root
         .commit_hireling_food(
@@ -229,7 +247,6 @@ pub(super) async fn cook(
             &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
         )
         .await;
-    drop(runtime);
     match result {
         Ok(_) => completed(intent, "Your meal has been delivered to your Inbox."),
         Err(HirelingFoodError::Unavailable(_)) => unknown(),
@@ -359,6 +376,9 @@ pub(super) async fn package(
             id(b"hireling-package-third"),
         ],
     };
+    // The request and selection bind the consumed confirmation to this command
+    // and NPC. The durable writer rechecks the session and House fence.
+    drop(runtime);
     let result = admission
         .root
         .commit_hireling_package(
@@ -370,7 +390,6 @@ pub(super) async fn package(
             &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
         )
         .await;
-    drop(runtime);
     match result {
         Ok(_) => completed(intent, "Your imbuement package is in your backpack."),
         Err(NpcTradeError::Unavailable(_)) => unknown(),
@@ -465,6 +484,49 @@ pub(super) async fn resume(
 mod draw_tests {
     #![allow(clippy::expect_used)]
     use super::*;
+
+    #[test]
+    fn cook_surprise_requires_confirmation_before_dispatch_selects_a_purchase() {
+        let mut id = [0; 16];
+        id[6] = 0x70;
+        id[8] = 0x80;
+        id[15] = 1;
+        let mut command = UseCommand {
+            game_session_id: GameSessionId::decode(&id).expect("session"),
+            command_id: 1,
+            item_fence: None,
+        };
+        let mut dialogue = Dialogue::default();
+        let mut talk = |text| {
+            command.command_id += 1;
+            let action = dialogue_action(&mut dialogue, text, 2, true, [7; 32], command, id);
+            (action, command)
+        };
+        talk("food");
+        assert_eq!(
+            talk("surprise").0,
+            Some(Action::Reply(
+                "Shall I prepare a surprise meal? Say yes or no."
+            ))
+        );
+        assert_eq!(talk("no").0, Some(Action::Services));
+        assert_eq!(talk("yes").0, Some(Action::Services));
+
+        talk("food");
+        talk("surprise");
+        let (action, confirmation) = talk("yes");
+        let roll = draw([7; 32], confirmation, id, 6).expect("confirmation draw");
+        let expected = crate::domain::hireling::food::surprise(roll)
+            .flatten()
+            .map_or(
+                Action::Reply(
+                    "Would you like to boost your magic, melee, shielding, or distance skill?",
+                ),
+                Action::Cook,
+            );
+        assert_eq!(action, Some(expected));
+    }
+
     #[test]
     fn cook_uses_retry_stable_native_decisions_with_only_source_draw_bounds() {
         let mut id = [0; 16];

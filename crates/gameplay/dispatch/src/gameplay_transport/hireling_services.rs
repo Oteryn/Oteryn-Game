@@ -121,26 +121,23 @@ pub(super) async fn talk(
             return Some(rejected());
         };
         state.snapshot = snapshot.clone();
-        let bound = if intent.text.trim().eq_ignore_ascii_case("surprise") {
-            6
-        } else {
-            5
-        };
         let Some(content) = admission
             .active_generation
             .and_then(|active| active.native_gameplay())
         else {
             return Some(rejected());
         };
-        let Some(roll) = purchase::draw(content.source_digest(), command, id, bound) else {
-            return Some(rejected());
-        };
-        let action = state.dialogue.step(
+        let Some(action) = purchase::dialogue_action(
+            &mut state.dialogue,
             &intent.text,
             snapshot.skills,
             snapshot.owner == *fence.character_id.as_bytes(),
-            roll,
-        );
+            content.source_digest(),
+            command,
+            id,
+        ) else {
+            return Some(rejected());
+        };
         if action == Action::OpenStash {
             state.stash = true;
         }
