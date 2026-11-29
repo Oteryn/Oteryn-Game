@@ -46,6 +46,11 @@ class ProvisionTests(unittest.TestCase):
     def test_qualified_reply_is_accepted(self):
         self.exchange(b"qualified\n")
 
+    def test_i15_build_only_fixture_reaches_the_control_socket(self):
+        with patch.object(PROVISION, "_request", return_value=b"qualified\n") as request:
+            PROVISION.provision("fixture.sock", SESSION, "i15-build")
+            request.assert_called_once_with("fixture.sock", f"qualify {SESSION} i15-build\n", 64)
+
     def test_exact_gold_fixture_reaches_the_control_socket(self):
         with patch.object(PROVISION, "_request", return_value=b"qualified\n") as request:
             PROVISION.provision("fixture.sock", SESSION, "item-3031-100")
