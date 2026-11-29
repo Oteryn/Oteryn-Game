@@ -184,7 +184,9 @@ async fn wait_for_lever_arrival(
 }
 
 const CORRIDOR_Y: u16 = 31659;
-const WEAPON_ID: u32 = 3265; // Two Handed Sword, sold by Sam.
+const WEAPON_ID: u32 = 34083; // Soulshredder, ice two-handed sword.
+const LEADER_LEVEL: u32 = 2000;
+const ANGRY_DEMON_HP: u64 = 8200;
 const REWARD_ID: u32 = 3388;
 
 fn bag_count(client: &DevClientSession, definition: std::num::NonZeroU32) -> Option<u32> {
@@ -210,7 +212,7 @@ async fn equip_corridor_weapon(client: &mut DevClientSession) -> TestResult {
     use oteryn_protocol_oteryn::item_view::{EquipmentSlot, ItemMoveOutcome};
     let definition = provisioning::item_reference(&provisioning::item_index()?, WEAPON_ID)?;
     if bag_count(client, definition) != Some(1) {
-        return Err("P11 expected exactly one purchased sword in the backpack".into());
+        return Err("P11 expected exactly one fixture sword in the backpack".into());
     }
     let equipped = |client: &DevClientSession| {
         client.inventory().is_some_and(|view| {
@@ -220,7 +222,7 @@ async fn equip_corridor_weapon(client: &mut DevClientSession) -> TestResult {
         })
     };
     if equipped(client) {
-        return Err("P11 purchased sword already equipped".into());
+        return Err("P11 fixture sword already equipped".into());
     }
     // The native equip action handles the shield displaced by a two-handed weapon.
     let command = client.next_command_id();
@@ -513,6 +515,7 @@ async fn clear_corridor(client: &mut DevClientSession, clients: &SeamClients<'_>
         let deadline = tokio::time::Instant::now() + TARGET_DEADLINE;
         verdict::Harness::global().bounded_wait(deadline, "p11-corridor-damage");
         let mut damage = 0u64;
+        let mut wire_hits = Vec::new();
         let mut last = target.position;
         let mut loot_report = String::new();
         loop {
@@ -555,6 +558,7 @@ async fn clear_corridor(client: &mut DevClientSession, clients: &SeamClients<'_>
                         {
                             let amount = primary.value + secondary.map_or(0, |value| value.value);
                             damage = damage.checked_add(amount).ok_or("P11 damage overflow")?;
+                            wire_hits.push((delta.server_sequence, amount));
                             evidence(&format!("P11_COMBAT damage target={hit:?} amount={amount} sequence={}", delta.server_sequence));
                         }
                     }
@@ -585,7 +589,9 @@ async fn clear_corridor(client: &mut DevClientSession, clients: &SeamClients<'_>
                 let mut first = None;
                 let mut last_hit = None;
                 let mut last_ordinal = None;
+                use super::harness_support::{DamageKey, DamageValue, ServerDamageEvidence, server_damage_oracle};
                 let mut committed_damage = 0u64;
+                let mut server_hits = Vec::new();
                 for line in hits.lines() {
                     let field = |key: &str| line.split_ascii_whitespace().find_map(|word| {
                         let (name, value) = word.split_once('=')?;
@@ -610,10 +616,23 @@ async fn clear_corridor(client: &mut DevClientSession, clients: &SeamClients<'_>
                     first.get_or_insert(timestamp);
                     last_hit = Some(timestamp);
                     last_ordinal = Some(ordinal);
+                    let (server_sequence, _) = wire_hits.get(server_hits.len())
+                        .ok_or("P11 committed hit has no corresponding presentation frame")?;
+                    server_hits.push(ServerDamageEvidence {
+                        key: DamageKey { target: target.entity, command_id, server_sequence: *server_sequence },
+                        value: DamageValue::Hit(amount),
+                    });
                     committed_damage = committed_damage.checked_add(amount).ok_or("P11 committed damage overflow")?;
                 }
                 let duration = last_hit.zip(first).map(|(last, first)| last - first)
                     .ok_or("P11 missing committed hit evidence")?;
+                for (server_sequence, amount) in wire_hits {
+                    server_damage_oracle(
+                        DamageKey { target: target.entity, command_id, server_sequence },
+                        DamageValue::Hit(amount),
+                        &server_hits,
+                    )?;
+                }
                 if committed_damage != damage || u128::from(duration) > TARGET_DEADLINE.as_micros() {
                     return Err(format!("P11 combat mismatch target={:?} wire={damage} committed={committed_damage} duration_us={duration}", target.entity).into());
                 }
@@ -1103,7 +1122,7 @@ async fn leave_reward_room(
 
 async fn prepare_knight(clients: &SeamClients<'_>, index: usize, leader: bool) -> TestResult {
     let (level, profile) = if leader {
-        ("knight-level-1000", "p11-corridor-knight")
+        ("knight-level-2000", "p11-corridor-knight")
     } else {
         ("knight-level-100", "p11-companion-knight")
     };
@@ -1124,9 +1143,12 @@ async fn prepare_knight(clients: &SeamClients<'_>, index: usize, leader: bool) -
     evidence(&format!("FIXTURE_P11 character={} profile={profile}", uuid_text(&clients.characters[index])));
     if leader {
         request_fixture_control_at(
-            "NODE_BOOT_CONTROL_SOCKET", session, "--profile", "item-3035-20".to_owned(),
+            "NODE_BOOT_CONTROL_SOCKET", session, "--profile", format!("item-{WEAPON_ID}-1"),
         ).await?;
-        evidence(&format!("FIXTURE_P11 character={} gold=2000", uuid_text(&clients.characters[index])));
+        evidence(&format!(
+            "FIXTURE_P11 character={} level={LEADER_LEVEL} weapon={WEAPON_ID} quantity=1 angry_demon_hp={ANGRY_DEMON_HP} deadline_ms={} hp_source=tibiawiki.com.br/wiki/Angry_Demon",
+            uuid_text(&clients.characters[index]), TARGET_DEADLINE.as_millis(),
+        ));
     }
     let (result, detail, _, _) = logout_once(&mut initial).await?;
     if result != Some(LogoutResult::Accepted) {
@@ -1135,13 +1157,64 @@ async fn prepare_knight(clients: &SeamClients<'_>, index: usize, leader: bool) -
     Ok(())
 }
 
+fn assert_capacity_baseline(
+    client: &mut DevClientSession,
+    expected_sequence: u64,
+    baseline_log: &mut std::fs::File,
+) -> TestResult {
+    use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
+    use std::io::Read;
+    let events = client.take_events();
+    let mut capacity_frames = events.iter().filter_map(|event| match event {
+        SessionEvent::InventoryCapacity(delta) => Some(delta),
+        _ => None,
+    });
+    let first = capacity_frames.next().ok_or("P11 admission capacity frame missing")?;
+    let session = format!("session={}", client.join_snapshot().game_session_id.as_bytes().iter().map(|byte| format!("{byte:02x}")).collect::<String>());
+    let mut window = String::new();
+    const LIMIT: u64 = 1024 * 1024;
+    baseline_log.take(LIMIT + 1).read_to_string(&mut window)?;
+    if window.len() as u64 > LIMIT {
+        return Err("P11 admission capacity evidence exceeded its bounded read".into());
+    }
+    let record = window.lines().find(|line| {
+        let mut fields = line.split_ascii_whitespace();
+        fields.clone().any(|field| field == "event=qualification_capacity_committed")
+            && fields.any(|field| field == session)
+    }).ok_or("P11 committed admission capacity evidence missing")?;
+    let read_field = |prefix: &str| -> TestResult<u64> {
+        Ok(record.split_ascii_whitespace().find_map(|field| field.strip_prefix(prefix))
+            .ok_or("P11 committed capacity field missing")?.parse()?)
+    };
+    let capacity = read_field("capacity=")?;
+    let carried = read_field("carried=")?;
+    let expected = InventoryCapacity::from_carried(capacity, carried)
+        .ok_or("P11 committed capacity out of range")?;
+    let mut baseline = super::harness_support::CapacityAssertions::new(
+        client.session_mut().selected_capabilities(), expected, carried, expected_sequence,
+    )?;
+    for delta in std::iter::once(first).chain(capacity_frames) {
+        baseline.observe_capacity(delta.value, delta.server_sequence, &mut None)?;
+    }
+    evidence(&format!(
+        "P11_CAPACITY_BASELINE {session} sequence={} capacity={capacity} carried={carried}",
+        first.server_sequence,
+    ));
+    Ok(())
+}
+
 async fn connect_knight(
     clients: &SeamClients<'_>,
     index: usize,
     leader: bool,
 ) -> TestResult<DevClientSession> {
-    let level = if leader { 1000 } else { 100 };
+    let level = if leader { LEADER_LEVEL } else { 100 };
+    use std::io::{Seek, SeekFrom};
+    let mut capacity_log = std::fs::File::open(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
+    capacity_log.seek(SeekFrom::End(0))?;
     let mut fresh = connect_character(clients, 0xc1, index).await?;
+    let initial_sequence = fresh.last_server_sequence().checked_add(1)
+        .ok_or("P11 admission capacity sequence overflow")?;
     use oteryn_dev_client::client_ui::cyclopedia_character as panel;
     use oteryn_protocol_oteryn::cyclopedia_character::CharacterTab;
     let mut view = panel::CyclopediaCharacterPanel {
@@ -1175,6 +1248,7 @@ async fn connect_knight(
         .into());
     }
     if leader {
+        assert_capacity_baseline(&mut fresh, initial_sequence, &mut capacity_log)?;
         evidence(&format!(
             "FIXTURE_P11 character={} level={level} verified_after_admission=true",
             uuid_text(&clients.characters[index]),
@@ -1272,16 +1346,6 @@ pub(super) async fn earn_and_logout(
     ] {
         prepare_knight(scope, index, leader).await?;
     }
-    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
-    let market = load_world(
-        bytes, &pin, WorldId::decode(&clients.world)?, ChannelId::decode(&clients.channel)?,
-    )?;
-    let mut shopper = connect_knight(clients, 1, true).await?;
-    // TibiaWiki Global: Sam sells the Two Handed Sword for 950 gold.
-    super::full_row_i14::acquire_from(&mut shopper, market, WEAPON_ID, 1, Some(("Sam", 950))).await?;
-    logout(clients, &mut shopper).await?;
-    drop(shopper);
     for (scope, index, x) in [
         (clients, 1, 33225),
         (clients, 0, 33224),
@@ -1757,15 +1821,13 @@ async fn logout(clients: &SeamClients<'_>, client: &mut DevClientSession) -> Tes
     let compact_session = session.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
     let mut log = std::fs::File::open(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
     log.seek(SeekFrom::End(0))?;
-    let outcome = client.session_mut().logout_with_clean_close().await?;
-    if outcome.result != Some(LogoutResult::Accepted) {
-        return Err(format!("P11 mechanic logout refused: {outcome:?}").into());
-    }
+    let command = client.next_command_id();
+    super::harness_support::asserted_logout(client, clients.url).await?;
     const LOG_LIMIT: u64 = 256 * 1024;
     let mut tail = String::new();
     log.take(LOG_LIMIT + 1).read_to_string(&mut tail)?;
     let session_field = format!("session={compact_session}");
-    let command_field = format!("command_id={}", outcome.command_id);
+    let command_field = format!("command_id={command}");
     let mut matching = tail.lines().filter(|line| {
         let mut fields = line.split_ascii_whitespace();
         fields.clone().any(|field| field == "event=qualification_logout_release")
@@ -1773,11 +1835,10 @@ async fn logout(clients: &SeamClients<'_>, client: &mut DevClientSession) -> Tes
             && fields.any(|field| field == command_field)
     });
     if tail.len() as u64 > LOG_LIMIT || matching.next().is_none() || matching.next().is_some() {
-        return Err(format!("P11 missing unique pre-reply logout release command={}", outcome.command_id).into());
+        return Err(format!("P11 missing unique pre-reply logout release command={command}").into());
     }
-    assert_released_now(clients, &session).await?;
-    evidence(&format!("P11_LOGOUT session={} command={} sequence={} clean_close=true committed=true",
-        uuid_text(&session), outcome.command_id, outcome.result_server_sequence));
+    evidence(&format!("P11_LOGOUT session={} command={command} clean_close=true committed=true",
+        uuid_text(&session)));
     Ok(())
 }
 

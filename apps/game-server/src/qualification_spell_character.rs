@@ -277,8 +277,8 @@ pub(super) async fn prepare_character_with_policy_until<const N: usize>(
     let playable = PLAYABLE_VOCATIONS.contains(&spec.vocation);
     #[cfg(feature = "qualification-spawn")]
     let playable = playable || (spec.vocation == NO_VOCATION && spec.level == 8);
-    if !playable || !(1..=1000).contains(&spec.level) {
-        return Err("qualification requires a base vocation and source level 1..1000".into());
+    if !playable || spec.level == 0 || usize::try_from(spec.level)? > N {
+        return Err(format!("qualification requires a base vocation and source level 1..{N}").into());
     }
     let xp_occurrence =
         ExperienceRewardOccurrence::from_bytes(spec.xp_occurrence).map_err(debug)?;

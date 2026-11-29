@@ -95,7 +95,7 @@ fn spell_build(profile: &str) -> Option<(&'static str, u32)> {
         "f5-c18a" => Some(("sorcerer", 1)),
         "f5-c17d" => Some(("knight", 20)),
         "p11-companion-knight" => Some(("knight", 100)),
-        "p11-corridor-knight" => Some(("knight", 1000)),
+        "p11-corridor-knight" => Some(("knight", 2000)),
         _ => None,
     }
 }
