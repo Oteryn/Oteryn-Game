@@ -46,7 +46,16 @@ const PASS: Duration = Duration::from_secs(3);
 #[path = "../../kill_reward_postgres_fixture/scenario_thread.rs"]
 pub(super) mod scenario_thread;
 
+#[path = "kill_reward_e2e/melee.rs"]
+mod melee;
 use summer_settlement::qualify_summer_settlement;
+
+pub(super) fn melee_scenario(lethal: bool) -> TestResult {
+    scenario_with_creature_observed(
+        None, false, None, false, false, false, (None, None, None), false, false, None,
+        Some(lethal),
+    )
+}
 
 pub(super) fn scenario() -> TestResult {
     scenario_with_decay(None)
@@ -131,6 +140,7 @@ pub(super) fn scenario_with_creature_charmed(
         false,
         false,
         None,
+        None,
     )
 }
 
@@ -145,6 +155,7 @@ pub(super) fn analyser_scenario() -> TestResult {
         (None, None, None),
         true,
         false,
+        None,
         None,
     )
 }
@@ -161,6 +172,7 @@ pub(super) fn scenario_with_logout_block(loot_corpse: bool) -> TestResult {
         false,
         false,
         Some(loot_corpse),
+        None,
     )
 }
 
@@ -178,6 +190,7 @@ pub(super) fn scenario_with_blocked_bounty_read() -> TestResult {
         (None, None, None),
         false,
         true,
+        None,
         None,
     )
 }
@@ -197,7 +210,15 @@ fn scenario_with_creature_observed(
     analyser: bool,
     blocked_bounty_read: bool,
     logout_block_loot: Option<bool>,
+    melee_lethal: Option<bool>,
 ) -> TestResult {
+    let bundle = melee_lethal.is_some();
+    let in_fixture_frame = |position: MovementLocalPosition| MovementLocalPosition {
+        floor: if bundle { -position.floor } else { position.floor },
+        ..position
+    };
+    let open_player = in_fixture_frame(OPEN_PLAYER);
+    let open_rat = in_fixture_frame(OPEN_RAT);
     let (charm, boss_policy, daily_target) = settings;
     let holy_target =
         matches!(radiant, Some("paragon" | "templar")) && ranged_spell && !elemental_area;
@@ -228,7 +249,25 @@ fn scenario_with_creature_observed(
 
         let active = controller.active().expect("activated generation");
         let native = active.native_gameplay().expect("native gameplay state");
-        let room = pin.qualified_room().clone();
+        let entry_room = pin.qualified_room();
+        let room = if bundle {
+            // ITEM_MOVE needs the same bundle-backed coordinates as the corpse mint.
+            let map = crate::map::spell_tiles::tests::movement_arena::world();
+            entry_room
+                .bundle_view(
+                    map.movement_cells(entry_room.movement_cells()).map_err(debug)?,
+                    map.frame_binding_digest(world),
+                    map.map_revision_digest(),
+                    crate::content::NativeEntryStart {
+                        x: open_player.x,
+                        y: open_player.y,
+                        floor: open_player.floor,
+                    },
+                )
+                .ok_or("combat bundle room")?
+        } else {
+            entry_room.clone()
+        };
         // The Thalom entry start is a protection-zone cell, where no swing is legal: enter the
         // Channel on the open cell beside it instead (as the owner auto-attack tests do).
         let channel_pin = ChannelContentPin::from_activation(
@@ -238,7 +277,7 @@ fn scenario_with_creature_observed(
             pin.identity().client_artifact_digest(),
             pin.frame_binding().digest(),
             room.map_revision_digest(),
-            (OPEN_PLAYER.x, OPEN_PLAYER.y, OPEN_PLAYER.floor),
+            (open_player.x, open_player.y, open_player.floor),
         );
 
         // ATTACK-2: the swing weapon is read from the equipment owner, which checks the
@@ -266,7 +305,7 @@ fn scenario_with_creature_observed(
             1,
             1,
             "runtime-scope-assignment:1",
-            if ranged_spell { 66 } else { 2 },
+            if ranged_spell { 66 } else if melee_lethal.is_some() { 3 } else { 2 },
             channel_pin.clone(),
         )
         .map_err(debug)?;
@@ -303,6 +342,11 @@ fn scenario_with_creature_observed(
             },
             |name| format!("oteryn:creature.radiant_{name}"),
         );
+        let creature_key = match melee_lethal {
+            Some(true) => "oteryn:creature.cockroach".to_owned(),
+            Some(false) => "oteryn:creature.cyclops".to_owned(),
+            None => creature_key,
+        };
         let expected_xp = if daily_target == Some("creature") {
             10
         } else if settle_radiant {
@@ -445,7 +489,7 @@ fn scenario_with_creature_observed(
             let before = runtime.read_actor_position(actor).map_err(debug)?;
             runtime
                 .borrow_movement_position()
-                .commit_cardinal(before, OPEN_RAT)
+                .commit_cardinal(before, open_rat)
                 .map_err(debug)?;
             assert!(
                 runtime
@@ -458,7 +502,7 @@ fn scenario_with_creature_observed(
             let before = runtime.read_actor_position(actor).map_err(debug)?;
             runtime
                 .borrow_movement_position()
-                .commit_cardinal(before, OPEN_PLAYER)
+                .commit_cardinal(before, open_player)
                 .map_err(debug)?;
             assert!(
                 runtime
@@ -473,7 +517,7 @@ fn scenario_with_creature_observed(
             );
         } else {
             runtime
-                .realize_native_qualification_spawn(channel_pin, &creature_key, OPEN_RAT)
+                .realize_native_qualification_spawn(channel_pin, &creature_key, open_rat)
                 .map_err(debug)?;
         }
         if ranged_spell {
@@ -494,7 +538,7 @@ fn scenario_with_creature_observed(
             let boss = runtime.boss_spawns()[0].actor.ok_or("boss actor")?;
             assert_eq!(
                 runtime.creature_spawn_cell(boss),
-                Some(OPEN_RAT),
+                Some(open_rat),
                 "boss AI retains its authored home without an ordinary respawn source"
             );
         }
@@ -666,6 +710,8 @@ fn scenario_with_creature_observed(
                             // its native HP, defence, loot and corpse facts stay unchanged.
                             level: if settle_radiant || check_logout_block {
                                 1_000_000
+                            } else if melee_lethal.is_some() {
+                                200
                             } else if charm.is_some() {
                                 30
                             } else if radiant == Some("templar") {
@@ -699,14 +745,14 @@ fn scenario_with_creature_observed(
                     100,
                     MovementLocalPosition {
                         x: if holy_target { 3 } else { 1 },
-                        ..OPEN_PLAYER
+                        ..open_player
                     },
                 ),
                 (
                     101,
                     MovementLocalPosition {
                         x: 5,
-                        ..OPEN_PLAYER
+                        ..open_player
                     },
                 ),
             ] {
@@ -830,7 +876,7 @@ fn scenario_with_creature_observed(
                         .commit_creature_relocation(
                             caster,
                             before,
-                            MovementLocalPosition { x: 0, ..OPEN_RAT },
+                            MovementLocalPosition { x: 0, ..open_rat },
                         )
                         .map_err(debug)?;
                 }
@@ -961,7 +1007,7 @@ fn scenario_with_creature_observed(
                         .commit_creature_relocation(
                             target,
                             before,
-                            MovementLocalPosition { x: -2, ..OPEN_RAT },
+                            MovementLocalPosition { x: -2, ..open_rat },
                         )
                         .map_err(debug)?;
                 }
@@ -1165,6 +1211,14 @@ fn scenario_with_creature_observed(
                 .boss_spawn_pass(&mut std::collections::BTreeMap::new())
                 .await
                 .map_err(debug)?;
+        }
+        if let Some(lethal) = melee_lethal {
+            let result = melee::qualify(&owner, &harness, admitted, rat, lethal).await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            harness.cleanup().await?;
+            return result;
         }
         if blocked_bounty_read {
             use crate::gameplay_transport::connection::FreshAdmissionAuthority;
