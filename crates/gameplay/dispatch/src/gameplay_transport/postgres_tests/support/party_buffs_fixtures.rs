@@ -20,14 +20,22 @@ use std::time::Duration;
 use tokio::sync::Mutex;
 
 pub(super) fn run_party_list() -> TestResult {
-    run_case(None, true)
+    run_case(None, true, false)
 }
 
 pub(super) fn run_party_buffs(extra: Option<(&'static str, &'static str)>) -> TestResult {
-    run_case(extra, false)
+    run_case(extra, false, false)
 }
 
-fn run_case(extra: Option<(&'static str, &'static str)>, party_list: bool) -> TestResult {
+pub(super) fn run_party_logout() -> TestResult {
+    run_case(Some(("protect_party", "paladin")), false, true)
+}
+
+fn run_case(
+    extra: Option<(&'static str, &'static str)>,
+    party_list: bool,
+    logout: bool,
+) -> TestResult {
     let Some(admin) = fixture::configured_admin() else {
         return Ok(());
     };
@@ -36,16 +44,18 @@ fn run_case(extra: Option<(&'static str, &'static str)>, party_list: bool) -> Te
         .spawn(move || {
             fixture::runtime().map_err(debug)?.block_on(async move {
                 let started = std::time::Instant::now();
-                let h = Harness::create(admin, extra.map_or("party_buffs", |(key, _)| key), false)
-                    .await
-                    .map_err(debug)?;
-                let result = scenario(&h, extra, party_list)
+                let tag = if logout {
+                    "c05_party_logout"
+                } else {
+                    extra.map_or("party_buffs", |(key, _)| key)
+                };
+                let h = Harness::create(admin, tag, false).await.map_err(debug)?;
+                let result = scenario(&h, extra, party_list, logout)
                     .await
                     .map_err(|error| error.to_string());
                 h.cleanup().await.map_err(debug)?;
                 eprintln!(
-                    "POSTGRES_EXECUTED case={} elapsed={:.3}s",
-                    extra.map_or("party_buffs", |(key, _)| key),
+                    "POSTGRES_EXECUTED case={tag} elapsed={:.3}s",
                     started.elapsed().as_secs_f64()
                 );
                 result
@@ -113,7 +123,12 @@ fn open_party_world(
     .map_err(debug)?)
 }
 
-async fn scenario(h: &Harness, extra: Option<(&str, &str)>, party_list: bool) -> TestResult {
+async fn scenario(
+    h: &Harness,
+    extra: Option<(&str, &str)>,
+    party_list: bool,
+    logout: bool,
+) -> TestResult {
     let now: i64 =
         sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
             .fetch_one(&h.pool)
@@ -204,8 +219,21 @@ async fn scenario(h: &Harness, extra: Option<(&str, &str)>, party_list: bool) ->
         runtime
             .initialize_first_entry_position(actor)
             .map_err(debug)?;
-        sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
-            .bind(current.current_character_lease().character_id().as_bytes().as_slice()).execute(&h.pool).await?;
+        let character = current.current_character_lease().character_id();
+        if logout && players.is_empty() {
+            super::player_trade_fixtures::seed_trade_backpack(
+                &h.pool,
+                *character.as_bytes(),
+                130,
+                131,
+                "oteryn:item.tibia.i2874",
+                1,
+            )
+            .await?;
+        } else {
+            sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
+                .bind(character.as_bytes().as_slice()).execute(&h.pool).await?;
+        }
         players.push((actor, session));
     }
     // Establish membership through the durable party command owner.
@@ -448,6 +476,26 @@ async fn scenario(h: &Harness, extra: Option<(&str, &str)>, party_list: bool) ->
     if extra.is_some_and(|(key, _)| key == "c11_monk") {
         return super::monk_virtues_fixtures::scenario(&mut owner, h, &players).await;
     }
+    let logout_admission = if logout {
+        use crate::gameplay_transport::connection::ControllerBinding;
+        let admitted = AdmittedSession {
+            game_session_id: players[0].1,
+            world_id: world,
+            channel_id: channel,
+            runtime_actor: Some(players[0].0),
+            first_entry: FirstEntryOutcome::Positioned,
+            controller: Some(ControllerBinding {
+                transport: first.current_transport().ok_or("party logout transport")?,
+                account_id: id(62),
+            }),
+            continuity: SessionContinuity::FRESH,
+            item_fence: crate::gameplay_transport::item_fence_of(first),
+        };
+        drink_fluid(h, &owner, admitted, players[0].0).await?;
+        Some(admitted)
+    } else {
+        None
+    };
     // Each eligible vocation casts on its own session; both nearby actors receive both buffs.
     let casts = extra.map_or_else(
         || vec![(20, "protect_party", 0), (21, "enlighten_party", 1)],
@@ -560,11 +608,169 @@ async fn scenario(h: &Harness, extra: Option<(&str, &str)>, party_list: bool) ->
             super::party_effects_fixtures::check_buffs(h, &owner, actor, session, key, index != 2).await?;
         }
     }
+    if let Some(admitted) = logout_admission {
+        return logout_after_fence_reads(h, &owner, admitted).await;
+    }
     super::party_member_effects_fixtures::check(&owner, &players).await?;
     if party_list {
         super::party_list_fixtures::check(&owner, &players).await?;
     }
     Ok(())
+}
+
+async fn drink_fluid(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    actor: crate::foundation::ExactActorRef,
+) -> TestResult {
+    use crate::gameplay_transport::{
+        connection::{FreshAdmissionAuthority, UseCommand},
+        item_view::ItemKey,
+    };
+    use oteryn_protocol_oteryn::world_object::UseDisposition;
+
+    let mut seed = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *seed)
+        .await?;
+    sqlx::query("INSERT INTO game_item_fluid_states(item_instance_id,world_id,fluid_subtype,last_transaction_id) SELECT item_instance_id,world_id,1,minted_transaction_id FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid")
+        .bind(id(131).as_slice())
+        .execute(&mut *seed)
+        .await?;
+    seed.commit().await?;
+    let result = owner
+        .use_item(
+            actor,
+            UseCommand {
+                game_session_id: admitted.game_session_id,
+                command_id: 19,
+                item_fence: admitted.item_fence,
+            },
+            ItemKey::Instance(id(131)),
+        )
+        .await;
+    assert_eq!(result.disposition, UseDisposition::Committed);
+    Ok(())
+}
+
+async fn logout_after_fence_reads(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult {
+    use crate::durability::fresh_admission::FreshAdmissionStore;
+    use crate::gameplay_transport::connection::{FreshAdmissionAuthority, LogoutReply};
+    use oteryn_protocol_oteryn::logout::LogoutResult;
+
+    let fence = admitted.item_fence.ok_or("logout fence")?;
+    let session = admitted.game_session_id;
+    assert_holder_released(
+        h,
+        owner,
+        fence,
+        "SELECT pg_advisory_xact_lock(hashtextextended('oteryn:character-recovery-admission', 0))",
+        h.root.read_current_character(owner.character, fence.character_id),
+    )
+    .await?;
+    assert_holder_released(
+        h,
+        owner,
+        fence,
+        "LOCK TABLE game_durability_admission_lifecycle_receipts IN ROW EXCLUSIVE MODE",
+        h.root.read_current_gameplay_fence(owner.character, session),
+    )
+    .await?;
+    assert_holder_released(
+        h,
+        owner,
+        fence,
+        "LOCK TABLE game_durability_fresh_admission_receipts IN ACCESS EXCLUSIVE MODE",
+        h.root.observe_current_gameplay_fence(owner.character, session, false),
+    )
+    .await?;
+
+    assert_eq!(
+        owner.logout_command(admitted, 21).await,
+        LogoutReply::Result(LogoutResult::Accepted)
+    );
+    let current = FreshAdmissionStore::from_root(h.root.clone())
+        .current_session(session)
+        .await?;
+    assert_eq!(
+        current.session_state(),
+        crate::foundation::GameSessionState::Terminal
+    );
+    Ok(())
+}
+
+async fn assert_holder_released<T: std::fmt::Debug>(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    lock: &'static str,
+    read: impl std::future::Future<
+        Output = Result<T, crate::durability::character_authority::CharacterAuthorityError>,
+    >,
+) -> TestResult {
+    use crate::durability::{
+        DurabilityError, SqlxFailureClass, character_authority::CharacterAuthorityError,
+        runtime_scope_assignment::AssignmentError,
+    };
+    use crate::gameplay_transport::{
+        AdmissionRetryBudget, COMMAND_HOLDER_WINDOW, item_ref_admission::NativeItemWeights,
+    };
+    let native = owner
+        .active_generation
+        .and_then(|generation| generation.native_gameplay())
+        .ok_or("native gameplay for capacity read")?;
+    let weights = NativeItemWeights(native).with_wheel(owner.premium_coordinator);
+
+    let mut blocker = h.pool.begin().await?;
+    sqlx::query(lock).execute(&mut *blocker).await?;
+    // Poll the fenced read first so the capacity read must retry its checkout.
+    // None of the injected locks conflict with the capacity or assignment queries.
+    let result = tokio::time::timeout(COMMAND_HOLDER_WINDOW, async {
+        tokio::join!(biased; read, async {
+            let budget = AdmissionRetryBudget::for_command(&h.root);
+            let capacity = budget
+                .retry_command_guard(async || {
+                    h.root.read_inventory_capacity(
+                        owner.character, owner.holder, fence, None, &weights,
+                    ).await
+                })
+                .await?
+                .ok_or("fenced capacity read")?;
+            assert!(capacity.0 > capacity.1, "capacity and carried weight: {capacity:?}");
+
+            let assignment = budget.retry_durability("assignment_after_character_read", async || {
+                h.root
+                    .read_runtime_scope_assignment(fence.runtime_scope)
+                    .await
+                    .map_err(|error| match error {
+                        AssignmentError::Unavailable(error) => error,
+                        _ => DurabilityError::InvalidStoredState,
+                    })
+            })
+            .await?;
+            assert!(assignment.is_some());
+            Ok::<(), Box<dyn std::error::Error>>(())
+        })
+    })
+    .await;
+    blocker.rollback().await?;
+    let (read, followers) =
+        result.map_err(|_| format!("holder exceeded command window under {lock}"))?;
+    assert!(
+        matches!(
+            read,
+            Err(CharacterAuthorityError::Unavailable(DurabilityError::Database(
+                SqlxFailureClass::RetryableStatement
+            )))
+        ),
+        "{read:?}"
+    );
+    followers
 }
 
 pub(super) async fn initialize_build(
