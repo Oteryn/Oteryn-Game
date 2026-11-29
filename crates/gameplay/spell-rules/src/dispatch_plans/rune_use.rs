@@ -5,10 +5,12 @@ use oteryn_gameplay_content::content::spell_data::{
     Carrier, Execution, SpellDefinition, SpellEffect,
 };
 
-/// The CrystalServer 3152 script limits ordinary healing to the caster.
+/// CrystalServer restricts ordinary Intense and Ultimate Healing rune casts to the caster.
 pub fn target_rule(spell: &SpellDefinition) -> AllowedTargets {
     match spell.carrier {
-        Carrier::Rune { item: 3152, .. } => AllowedTargets::SelfOnly,
+        Carrier::Rune {
+            item: 3152 | 3160, ..
+        } => AllowedTargets::SelfOnly,
         _ => spell.allowed_targets,
     }
 }

@@ -37,6 +37,22 @@ use std::num::NonZeroU32;
 pub(super) mod test_faults {
     use std::cell::Cell;
 
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    pub type ReadBarrier = (AtomicUsize, tokio::sync::Notify, tokio::sync::Notify);
+    tokio::task_local! {
+        pub static RUNE_READ_BARRIER: std::sync::Arc<ReadBarrier>;
+    }
+
+    pub async fn pause_rune_read() {
+        if let Ok(barrier) = RUNE_READ_BARRIER.try_with(std::sync::Arc::clone)
+            && barrier.0.fetch_add(1, Ordering::Relaxed) < 2
+        {
+            barrier.1.notify_one();
+            barrier.2.notified().await;
+        }
+    }
+
     #[derive(Clone, Copy, PartialEq, Eq)]
     pub(in crate::gameplay_transport) enum Point {
         BeforeCommit,

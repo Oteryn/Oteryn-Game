@@ -67,7 +67,7 @@ pub(super) const VICTIM: MovementLocalPosition = MovementLocalPosition {
 pub(super) enum Case {
     AntidotePlayer,
     EngencTraining,
-    IntenseHealingOwnSummon,
+    HealingOwnSummon(&'static str),
     ParalyzeMonster,
     ParalyzePlayer,
     Replay,
@@ -148,6 +148,44 @@ async fn send_use(
     }
 }
 
+async fn observe_blocked_rune_reads(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    harness: &Harness,
+) -> TestResult {
+    let barrier = test_faults::RUNE_READ_BARRIER.with(std::sync::Arc::clone);
+    let mut available = [false; 2];
+    for available in &mut available {
+        barrier.1.notified().await;
+        let mut blocker = harness.pool.begin().await?;
+        let pid: i32 = sqlx::query_scalar(
+            "SELECT pg_backend_pid() FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid FOR UPDATE",
+        )
+        .bind(id(71).as_slice())
+        .fetch_one(&mut *blocker)
+        .await?;
+        barrier.2.notify_one();
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                let blocked: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid)))",
+                )
+                .bind(pid)
+                .fetch_one(&harness.pool)
+                .await?;
+                if blocked {
+                    return Ok::<_, sqlx::Error>(());
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await??;
+        *available = owner.runtime.try_lock().is_ok();
+        blocker.rollback().await?;
+    }
+    assert_eq!(available, [true, true], "Channel available during revision lookup and cast reservation");
+    Ok(())
+}
+
 async fn client_cast(
     client: &mut DuplexStream,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -165,7 +203,7 @@ async fn client_cast(
         if envelope.message_type() == MessageType::SnapshotChunk {
             let (_, domains) = decode_snapshot_chunk(envelope.payload()).map_err(debug)?;
             for domain in domains {
-                if case == Case::IntenseHealingOwnSummon
+                if matches!(case, Case::HealingOwnSummon(_))
                     && domain.domain_id == oteryn_protocol_oteryn::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY
                 {
                     use oteryn_protocol_oteryn::world_spatial_entities as wire;
@@ -235,6 +273,14 @@ async fn client_cast(
         None => 0,
     };
     match case {
+        Case::UltimateHealingSelf if test_faults::RUNE_READ_BARRIER.try_with(|_| ()).is_ok() => {
+            let (cast, reads) = tokio::join!(
+                send_use(client, first_id, &intent, Expected::Result(UseDisposition::Committed)),
+                observe_blocked_rune_reads(owner, harness),
+            );
+            cast?;
+            reads?;
+        }
         Case::AntidotePlayer | Case::UltimateHealingSelf => {
             send_use(
                 client,
@@ -244,7 +290,7 @@ async fn client_cast(
             )
             .await?;
         }
-        Case::IntenseHealingOwnSummon => {
+        Case::HealingOwnSummon(_) => {
             assert!(own_summon_visible, "the admitted client must see the exact summon");
             assert_eq!(before, 1, "the owned summon must be healable");
             send_use(client, first_id, &intent, Expected::Result(UseDisposition::TargetIllegal))
@@ -550,7 +596,7 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
         case,
         Case::ParalyzeMonster
             | Case::ParalyzePlayer
-            | Case::IntenseHealingOwnSummon
+            | Case::HealingOwnSummon(_)
             | Case::UltimateHealingSelf
     );
     let targets_other_player = matches!(case, Case::AntidotePlayer | Case::ParalyzePlayer);
@@ -675,7 +721,7 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
                 .realize_native_qualification_spawn(channel_pin, target_key, target_position)
                 .map_err(debug)?;
             let creature = runtime.visible_entities().creatures[0];
-            if case == Case::IntenseHealingOwnSummon {
+            if matches!(case, Case::HealingOwnSummon(_)) {
                 runtime.set_test_creature_health(creature.actor, 1).map_err(debug)?;
                 let snapshot = runtime.companion_snapshot(creature.actor).map_err(debug)?;
                 let assigned = runtime.compare_assign_companion(actor, session, &snapshot).map_err(debug)?;
@@ -805,8 +851,8 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
         .bind(id(41).as_slice()).execute(&harness.pool).await?;
     let source_key = if case == Case::UnqualifiedSource {
         "oteryn:item.tibia.i3607"
-    } else if case == Case::IntenseHealingOwnSummon {
-        "oteryn:item.tibia.i3152"
+    } else if let Case::HealingOwnSummon(source_key) = case {
+        source_key
     } else if case == Case::AntidotePlayer {
         "oteryn:item.tibia.i3153"
     } else if case == Case::UltimateHealingSelf {

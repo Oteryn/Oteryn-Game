@@ -292,48 +292,25 @@ fn ultimate_healing_rune_on_another_player_is_refused() {
     );
 }
 
-/// D.3.4 test 3: the caster's own summon is healed (Q7, the F reading); `self_only` (the Canary
-/// reading) refuses it.
+/// D.3.4 test 3: Ultimate Healing refuses owned summons even with the wider authored rule.
 #[test]
-fn ultimate_healing_rune_heals_the_casters_own_summon() {
-    let rune = ultimate_healing_rune();
-    let resolution = resolve_targeted_cast(
-        &rune,
-        &caster(Vocation::Druid),
-        &Cooldowns::default(),
-        at_ms(0),
-        target(SUMMON, Some(CASTER)),
-        &mut lowest,
-    )
-    .expect("cast on own summon");
-    let plan = effect_plan(
-        &rune,
-        &resolution,
-        "actor:1",
-        Some("actor:3"),
-        occurrence("cast:uhr-summon"),
-        "channel:test",
-    )
-    .expect("plan");
-    let heal = plan.effects.expect("heal");
-    let mut engine = AbilityEngine::new();
-    engine.commit(heal).expect("commit");
-    assert_eq!(engine.fixture_health("actor:3"), Some(427));
-    assert_eq!(engine.fixture_health("actor:1"), None);
-
-    let (spell, dependencies) = ultimate_healing_rune_bundle("self_only");
-    let self_only = spell_from_bundle(&spell, &dependencies).expect("self_only admitted");
-    assert_eq!(
-        resolve_targeted_cast(
-            &self_only,
-            &caster(Vocation::Druid),
-            &Cooldowns::default(),
-            at_ms(0),
-            target(SUMMON, Some(CASTER)),
-            &mut lowest,
-        ),
-        Err(CastRejection::TargetNotAllowed)
-    );
+fn ultimate_healing_rune_refuses_owned_summons() -> Result<(), Box<dyn std::error::Error>> {
+    for allowed_targets in ["self_or_own_summons", "self_only"] {
+        let (spell, dependencies) = ultimate_healing_rune_bundle(allowed_targets);
+        let rune = spell_from_bundle(&spell, &dependencies)?;
+        assert_eq!(
+            resolve_targeted_cast(
+                &rune,
+                &caster(Vocation::Druid),
+                &Cooldowns::default(),
+                at_ms(0),
+                target(SUMMON, Some(CASTER)),
+                &mut lowest,
+            ),
+            Err(CastRejection::TargetNotAllowed)
+        );
+    }
+    Ok(())
 }
 
 /// D.3.4 test 4: used on a tile without a creature the rune has no target and is refused.
@@ -375,7 +352,7 @@ fn ultimate_healing_rune_refuses_both_monk_vocations() {
 /// the caster cannot heal another player, and a rune cast without the target facts cannot plan
 /// on a target at all.
 #[test]
-fn a_checked_cast_plans_only_on_its_checked_target() {
+fn a_checked_cast_plans_only_on_its_checked_target() -> Result<(), Box<dyn std::error::Error>> {
     let rune = ultimate_healing_rune();
     let resolution = resolve_targeted_cast(
         &rune,
@@ -403,8 +380,10 @@ fn a_checked_cast_plans_only_on_its_checked_target() {
     }
 
     // A spell without `allowed_targets` checked on a target keeps that target too.
-    let (spell, dependencies) = ultimate_healing_rune_bundle("any");
-    let any = spell_from_bundle(&spell, &dependencies).expect("any admitted");
+    let any = spell_from_bundle(
+        &serde_json::from_str(STRIKE)?,
+        &serde_json::from_str(STRIKE_DEPENDENCIES)?,
+    )?;
     let resolution = resolve_targeted_cast(
         &any,
         &caster(Vocation::Druid),
@@ -412,8 +391,7 @@ fn a_checked_cast_plans_only_on_its_checked_target() {
         at_ms(0),
         target(OTHER_PLAYER, None),
         &mut lowest,
-    )
-    .expect("cast on another player");
+    )?;
     assert_eq!(
         effect_plan(
             &any,
@@ -436,6 +414,7 @@ fn a_checked_cast_plans_only_on_its_checked_target() {
         )
         .is_ok()
     );
+    Ok(())
 }
 
 /// The target rule comes after the cast checks: a cooling rune reports the cooldown first.
