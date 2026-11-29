@@ -25,7 +25,7 @@ pub(super) fn snapshot<A: FreshAdmissionAuthority>(
         .find(|row| row.domain_id == wire::STATE_DOMAIN_ACTOR_COOLDOWNS)
         .ok_or(ServeEnd::Disconnected)?;
     row.revision = admitted.continuity.cooldown_revision;
-    row.payload = owner::payload(&deadlines, authority.cooldown_clock_us(), true)
+    row.payload = owner::payload(&deadlines, authority.cooldown_clock_us(), true, None)
         .map_err(|_| ServeEnd::Disconnected)?;
     Ok(())
 }
@@ -63,7 +63,14 @@ pub(super) fn frames<A: FreshAdmissionAuthority>(
             .server_sequence
             .checked_add(1)
             .ok_or(ServeEnd::Disconnected)?;
-        let payload = owner::payload(&deadlines, authority.cooldown_clock_us(), !sparse)
+        let now_us = authority.cooldown_clock_us();
+        #[cfg(test)]
+        let now_us = owner::TEST_PUBLICATION_DELAY_US
+            .try_with(|delay| {
+                now_us.saturating_add(delay.load(std::sync::atomic::Ordering::Relaxed))
+            })
+            .unwrap_or(now_us);
+        let payload = owner::payload(&deadlines, now_us, !sparse, Some(&committed.started))
             .map_err(|_| ServeEnd::Disconnected)?;
         frames.push(
             encode_state_delta(
