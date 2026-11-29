@@ -275,9 +275,13 @@ mod additional;
 fn use_with_sets_crosshair_cursor() {
     let (link, _, _) = play_channel();
     assert!(!link.use_with_armed());
-    super::super::mailbox::lock(&link.mailbox).world_context.begin_targeting(std::num::NonZeroU64::MIN);
+    super::super::mailbox::lock(&link.mailbox)
+        .world_context
+        .begin_targeting(std::num::NonZeroU64::MIN);
     assert!(link.use_with_armed());
-    super::super::mailbox::lock(&link.mailbox).world_context.cancel_targeting();
+    super::super::mailbox::lock(&link.mailbox)
+        .world_context
+        .cancel_targeting();
     assert!(!link.use_with_armed());
 }
 
@@ -324,4 +328,192 @@ fn pending_look_does_not_consume_primary_click() -> Result<(), BatchError> {
     view.primary_click(TileCoord::new(101, 200), &link)?;
     assert_eq!(view.inputs.front(), Some(&Input::Attack(creature.entity)));
     Ok(())
+}
+
+#[test]
+#[ignore = "requires a fresh live I12 capture"]
+fn pick_refining_replays_real_inventory_payload()
+-> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()?
+        .block_on(async {
+            use oteryn_session::{Admission, CLIENT_SUPPORTED_CAPABILITIES, CharacterId};
+            let root = std::path::PathBuf::from(
+                std::env::var_os("E2E_ALL_CAPTURE_DIR")
+                    .ok_or("missing live I12 capture directory")?,
+            );
+            use sha2::{Digest, Sha256};
+            let server = std::fs::read(root.join("i12-server.bin"))?;
+            let commands = std::fs::read(root.join("i12-command.bin"))?;
+            let limits = std::fs::read_to_string(root.join("i12-boundaries.txt"))?;
+            let identity = std::fs::read_to_string(root.join("i12-identity.txt"))?;
+            let actual = [
+                server.as_slice(),
+                commands.as_slice(),
+                limits.as_bytes(),
+                identity.as_bytes(),
+            ]
+            .map(|bytes| format!("{:x}", Sha256::digest(bytes)))
+            .join(" ");
+            assert_eq!(actual, std::env::var("OTERYN_I12_CAPTURE_DIGESTS")?);
+
+            let fields = identity.split_ascii_whitespace().collect::<Vec<_>>();
+            let [
+                character,
+                session,
+                pick,
+                stone,
+                reward,
+                initial_free,
+                final_free,
+            ] = fields.as_slice()
+            else {
+                return Err("invalid live I12 identity".into());
+            };
+            assert_eq!(*session, std::env::var("OTERYN_I12_SESSION")?);
+            let character_id = CharacterId::decode(
+                &crate::native_entry::test_support::channel_node::uuid(character)
+                    .ok_or("invalid character UUID")?,
+            )?;
+            let expected_session = crate::native_entry::test_support::channel_node::uuid(session)
+                .ok_or("invalid session UUID")?;
+            let pick = pick.parse::<std::num::NonZeroU64>()?;
+            let stone = stone.parse::<std::num::NonZeroU64>()?;
+            let reward = reward.parse::<std::num::NonZeroU32>()?;
+            let initial_free = initial_free.parse::<u32>()?;
+            let final_free = final_free.parse::<u32>()?;
+            let boundaries = limits
+                .lines()
+                .map(|line| {
+                    let (server, client) = line
+                        .split_once(' ')
+                        .ok_or("invalid captured wire boundary")?;
+                    Ok::<_, Box<dyn std::error::Error + Send + Sync>>((
+                        server.parse()?,
+                        client.parse()?,
+                    ))
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            oteryn_session::replay_production_path(
+                &server,
+                &commands,
+                &boundaries,
+                Admission {
+                    appearance_items: None,
+                    schema_revision: 1,
+                    character_id,
+                    // Session writes a local bootstrap before consuming the live ServerAccepted.
+                    // The wire comparison excludes bootstrap so the signed grant never leaves the node runner.
+                    admission_material: b"I12 replay",
+                    client_build_id: "oteryn-dev-client/world-qualification",
+                    supported_capabilities: CLIENT_SUPPORTED_CAPABILITIES,
+                    deadline: std::time::Duration::from_secs(5),
+                },
+                async |session| {
+                    assert_eq!(
+                        session.join_snapshot().game_session_id.as_bytes(),
+                        &expected_session
+                    );
+                    let (link, mut commands, outbox) = play_channel();
+                    outbox.targeting_initialize(true);
+                    let before = session
+                        .inventory()
+                        .ok_or("missing replay inventory")?
+                        .clone();
+                    outbox.inventory_initialize(Some(before.clone()), false);
+                    let original = *before
+                        .entries
+                        .iter()
+                        .find(|entry| entry.handle == pick)
+                        .ok_or("captured pick is absent from admitted inventory")?;
+                    let reward_before = before
+                        .entries
+                        .iter()
+                        .filter(|entry| entry.item_definition_ref == reward)
+                        .map(|entry| u64::from(entry.count.get()))
+                        .sum::<u64>();
+                    let events = session
+                        .wait_for_events(std::time::Duration::from_secs(5))
+                        .await?;
+                    outbox.push(events);
+                    assert_eq!(
+                        link.inventory_panel()
+                            .capacity
+                            .map(|capacity| capacity.free),
+                        Some(initial_free)
+                    );
+                    assert!(link.inventory_input(&[
+                        oteryn_input_actions::NormalizedInputEvent::Key {
+                            code: oteryn_input_actions::KeyCode::new(12)?,
+                            state: oteryn_input_actions::ButtonState::Pressed,
+                            modifiers: oteryn_input_actions::Modifiers::one(
+                                oteryn_input_actions::Modifier::Control
+                            ),
+                            repeat: false,
+                        }
+                    ]));
+                    assert!(link.inventory_select(pick));
+                    assert!(link.inventory_use_with());
+                    assert!(link.inventory_select(stone));
+                    assert!(link.inventory_use_with());
+                    let crate::combat_input::PlayCommand::WorldContext(command) =
+                        commands.try_recv()?
+                    else {
+                        return Err("inventory action did not send native Use With".into());
+                    };
+                    assert!(commands.try_recv().is_err());
+                    outbox.world_context_run(session, &command).await?;
+                    assert_eq!(
+                        link.world_context_feedback().as_deref(),
+                        Some("Use with: completed")
+                    );
+                    let mut inventory_seen = false;
+                    while !inventory_seen
+                        || link
+                            .inventory_panel()
+                            .capacity
+                            .map(|capacity| capacity.free)
+                            != Some(final_free)
+                    {
+                        let events = session
+                            .wait_for_events(std::time::Duration::from_secs(5))
+                            .await?;
+                        inventory_seen |= events.iter().any(|event| {
+                            matches!(event, oteryn_session::SessionEvent::Inventory(_))
+                        });
+                        outbox.push(events);
+                    }
+                    let panel = link.inventory_panel();
+                    assert!(panel.open);
+                    let rows = panel.rows();
+                    assert!(rows.contains(&original));
+                    assert!(!rows.iter().any(|entry| entry.handle == stone));
+                    assert_eq!(
+                        rows.iter()
+                            .filter(|entry| entry.item_definition_ref == reward)
+                            .map(|entry| u64::from(entry.count.get()))
+                            .sum::<u64>(),
+                        reward_before + 1
+                    );
+                    let reward_row = rows
+                        .iter()
+                        .find(|entry| entry.item_definition_ref == reward)
+                        .ok_or("reward missing from native inventory panel")?;
+                    assert!(link.inventory_select(reward_row.handle));
+                    assert_eq!(
+                        link.inventory_panel().text(),
+                        format!(
+                            "Selected: {} ×{} (handle {}, subtype {})",
+                            reward, reward_row.count, reward_row.handle, reward_row.sub_type
+                        )
+                    );
+                    let logout = session.logout().await?;
+                    session.drain_through_logout(logout).await?;
+                    Ok(())
+                },
+            )
+            .await?;
+            Ok(())
+        })
 }

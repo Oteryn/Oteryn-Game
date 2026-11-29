@@ -231,3 +231,65 @@ fn append_bytes(output: &mut Vec<u8>, bytes: &[u8]) -> Option<()> {
     output.extend(bytes);
     Some(())
 }
+
+/// Native Session over the in-memory wire used for qualification replay.
+pub type ReplaySession = Session<tokio::io::DuplexStream>;
+
+/// Admit and drive the native Session using exact live bytes. Each read boundary
+/// records how many server bytes were returned and how many client bytes had
+/// already been written (excluding ClientBootstrap).
+pub async fn replay_production_path<R>(
+    server_wire: &[u8],
+    expected_commands: &[u8],
+    read_boundaries: &[(usize, usize)],
+    admission: Admission<'_>,
+    drive_ui: impl AsyncFnOnce(
+        &mut ReplaySession,
+    ) -> Result<R, Box<dyn std::error::Error + Send + Sync>>,
+) -> Result<R, Box<dyn std::error::Error + Send + Sync>> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    if server_wire.is_empty()
+        || expected_commands.is_empty()
+        || read_boundaries.last() != Some(&(server_wire.len(), expected_commands.len()))
+    {
+        return Err("production replay requires complete live wire transcripts".into());
+    }
+    let (client, mut peer) = tokio::io::duplex(256 * 1024);
+    let serve = async {
+        read_frame(&mut peer).await?; // The replay's local ClientBootstrap.
+        let (mut sent, mut received) = (0, 0);
+        for &(server_end, client_end) in read_boundaries {
+            let expected = expected_commands
+                .get(received..client_end)
+                .ok_or("invalid captured client boundary")?;
+            if !expected.is_empty() {
+                let mut bytes = vec![0; expected.len()];
+                peer.read_exact(&mut bytes).await?;
+                if bytes != expected {
+                    return Err("production replay client bytes differ from capture".into());
+                }
+            }
+            peer.write_all(
+                server_wire
+                    .get(sent..server_end)
+                    .ok_or("invalid captured server boundary")?,
+            )
+            .await?;
+            sent = server_end;
+            received = client_end;
+        }
+        peer.shutdown().await?;
+        let mut byte = [0];
+        if peer.read(&mut byte).await? != 0 {
+            return Err("production replay emitted trailing client bytes".into());
+        }
+        Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
+    };
+    let drive = async {
+        let mut session = Session::admit(client, admission).await?;
+        drive_ui(&mut session).await
+    };
+    let (_, rendered) = tokio::try_join!(serve, drive)?;
+    Ok(rendered)
+}

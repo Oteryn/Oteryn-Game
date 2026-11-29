@@ -589,6 +589,17 @@
       "note": "A bounded structured replacement for legacy transport operator diagnostics."
     },
     {
+      "event": "use_inventory_publication_deferred",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "command_id",
+        "server_sequence"
+      ],
+      "codes": [],
+      "note": "A committed USE could not read its inventory during command delivery. A later visibility refresh may publish it. Correlate the original command and connection trace."
+    },
+    {
       "event": "visibility_refresh_refused",
       "level": "warn",
       "span": false,

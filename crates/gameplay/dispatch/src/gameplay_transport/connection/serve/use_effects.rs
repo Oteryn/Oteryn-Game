@@ -26,7 +26,8 @@ where
     // A busy display read defers to the visibility cadence; writes still prove authority.
     if outcome.disposition == UseDisposition::Committed
         && let Some(view) = session.item_view.as_mut()
-        && item_use_view_refresh::refresh(
+    {
+        if item_use_view_refresh::refresh(
             stream,
             authority,
             session.actor,
@@ -37,11 +38,18 @@ where
         )
         .await
         .is_none()
-    {
-        return Err(command::disconnected(
-            "use_effects.use_effects.inventory_refresh",
-            "none",
-        ));
+        {
+            return Err(command::disconnected(
+                "use_effects.use_effects.inventory_refresh",
+                "none",
+            ));
+        }
+        if view.inventory_refresh_pending {
+            operator_event(&format!(
+                "event=use_inventory_publication_deferred command_id={} server_sequence={}",
+                command.command_id, session.sequence,
+            ));
+        }
     }
     // ITEM-USE-1c: a committed food or potion changed the owner's vitals revision
     // (fed time or health/mana); its ACTOR_VITALS delta follows at once, as a spell's.

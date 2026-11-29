@@ -1468,6 +1468,9 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
       "$C12_MONK_ACCOUNT") requested_vocation=Monk ;;
       "$C06_CASTER_ACCOUNT") requested_vocation=Sorcerer ;;
     esac
+    if [[ "$account" == "$I12_ACCOUNT" ]]; then
+      evidence "FIXTURE row=I12 account=$account name=Pick_Refining_Tester vocation=$requested_vocation"
+    fi
     if ! python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
       "$WORK" "$account" "$WORLD_ID" "$operation" "${INTERPRETATION[@]}" "$name" "$requested_vocation"; then
       echo "platform intent issue failed for operation $operation"
@@ -1571,7 +1574,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     test_env+=("NODE_BOOT_C06_PEER_ACCOUNT=$C06_PEER_ACCOUNT" "NODE_BOOT_PLATFORM_GRANT_DIR=$WORK"
       "NODE_BOOT_PLATFORM_GRANT_ACCOUNTS=$C12_MONK_ACCOUNT,$C06_CASTER_ACCOUNT,$C06_PEER_ACCOUNT")
     test_env+=("NODE_BOOT_E03_CLIENT_ACCOUNT=$E03_CLIENT_ACCOUNT")
-    test_env+=("NODE_BOOT_Q_I12_ACCOUNT=$I12_ACCOUNT")
+    test_env+=("NODE_BOOT_Q_I12_ACCOUNT=$I12_ACCOUNT" "NODE_BOOT_ASSERTED_LOGOUT_LOG=$node_log")
     test_env+=("NODE_BOOT_I17C_ACCOUNT=$I17C_ACCOUNT")
     test_env+=("NODE_BOOT_G01_ACCOUNT=$G01_ACCOUNT")
     test_env+=("NODE_BOOT_W18_ACCOUNT=$W18_ACCOUNT")

@@ -1,23 +1,27 @@
-//! I12 client replay capture: use the real pick on a legitimately carried shiny stone and retain
-//! the command result plus the inventory snapshot/delta bytes consumed by `oteryn-session`.
+//! I12: a carried pick refines one shiny stone and the native client renders the live result.
+use super::harness_support::{CapacityAssertions, CapacityChange, capacity_baseline};
 use super::*;
-use oteryn_dev_client::SessionEvent;
-use oteryn_protocol_oteryn::item_view;
+use oteryn_dev_client::{SessionEvent, WireCapture, native_session::read_frame};
+use oteryn_protocol_oteryn::item_view::{self, CharacterInventory, ItemEntry};
 use oteryn_protocol_oteryn::world_object::{
     MapUseTarget, UseDisposition, UseIntent, UseTarget, encode_item_use_intent,
 };
 
+// D1199 fixes the level-one Global/Newhaven baseline at 600 oz.
+const CAPACITY: u64 = 60_000;
 const PICK: u32 = 3456;
 const SHINY_STONE: u32 = 10310;
+// https://tibia.fandom.com/wiki/Shiny_Stone/Refining_Statistics
+const REWARDS: [u32; 4] = [3028, 3031, 3035, 3043];
+const REPLAY: &str =
+    "play::tests::feature_0015_item_use::pick_refining_replays_real_inventory_payload";
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let budget = Duration::from_secs(30);
-    let deadline = tokio::time::Instant::now() + budget;
     let result =
-        verdict::indexed_timeout(budget, verdict::observe(journey(clients, deadline))).await;
+        verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await;
     let (status, detail) = match result {
-        Ok(Ok(detail)) => ("PASS", detail),
+        Ok(Ok(())) => ("PASS", "committed-inventory-delta-replayed".to_owned()),
         Ok(Err(error)) => ("FAIL", error.to_string().replace([' ', '\n', '\r'], "_")),
         Err(_) => ("FAIL", "timeout".to_owned()),
     };
@@ -27,230 +31,588 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     ));
 }
 
-async fn journey(clients: &SeamClients<'_>, deadline: tokio::time::Instant) -> TestResult<String> {
-    let capture_dir =
-        std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("I12 requires a fresh capture directory")?;
-    let capture_dir = Path::new(&capture_dir);
-    if std::fs::read_dir(capture_dir)?.next().is_some() {
+async fn journey(clients: &SeamClients<'_>) -> TestResult {
+    use sha2::{Digest, Sha256};
+    use sqlx::Connection;
+
+    let root = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("missing I12 capture directory")?;
+    let root = Path::new(&root);
+    if std::fs::read_dir(root)?.next().is_some() {
         return Err("I12 capture directory is not empty".into());
     }
-    let replay = std::env::var_os("OTERYN_I12_REPLAY_BIN")
-        .ok_or("I12 requires the named replay executable")?;
+    let replay =
+        std::env::var_os("OTERYN_I12_REPLAY_BIN").ok_or("missing I12 replay executable")?;
+    let url = required("NODE_BOOT_DATABASE_URL")?;
+    let mut db = sqlx::PgConnection::connect(&url).await?;
     let identity = character_prep::dedicated_character(clients, "NODE_BOOT_Q_I12_ACCOUNT").await?;
     let clients = &identity.clients(clients);
+    let character = uuid_text(&clients.characters[0]);
     evidence("I12_STEP phase=fixture_admission");
-    let mut client = connect_character(clients, 0xc2, 0).await?;
-    evidence("I12_STEP phase=fixture_grants");
-    character_prep::grant_item(&client, PICK, 1).await?;
-    character_prep::grant_item(&client, SHINY_STONE, 1).await?;
-    evidence("I12_STEP phase=prepared_admission");
-    relog(&mut client, clients).await?;
-    let index = provisioning::item_index()?;
-    let pick_ref = provisioning::item_reference(&index, PICK)?;
-    let stone_ref = provisioning::item_reference(&index, SHINY_STONE)?;
-    let inventory = client.inventory().ok_or("no inventory snapshot")?;
-    let pick = inventory
-        .entries
-        .iter()
-        .find(|entry| entry.item_definition_ref == pick_ref)
-        .ok_or("no legitimately carried pick")?
-        .handle;
-    let stone = inventory
-        .entries
-        .iter()
-        .find(|entry| entry.item_definition_ref == stone_ref)
-        .ok_or("no legitimately carried shiny stone")?
-        .handle;
-    let mut expected = super::full_row_w19a::quantities(&client)?;
-    if expected.remove(&stone_ref.get()) != Some(1) || expected.get(&pick_ref.get()) != Some(&1) {
-        return Err("I12 requires exactly one carried pick and shiny stone".into());
+    let mut fixture = connect_character(clients, 0xc2, 0).await?;
+    for id in [PICK, SHINY_STONE] {
+        evidence(&format!(
+            "FIXTURE row=I12 character={character} item={id} count=1"
+        ));
+        character_prep::grant_item(&fixture, id, 1).await?;
     }
-    let snapshot = client
-        .session_mut()
-        .admission_snapshot(item_view::STATE_DOMAIN_CHARACTER_INVENTORY)
-        .ok_or("no inventory admission snapshot")?
-        .clone();
+    harness_support::asserted_logout(&mut fixture, &url).await?;
+
+    let capture = WireCapture::default();
+    let mut client =
+        connect_character_with_capture(clients, 0xc3, 0, Some(capture.clone())).await?;
+    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+    let admission_wire = capture.inspect(|wire, _, _| wire.to_vec())?;
+    let first = read_frame(&mut admission_wire.as_slice()).await?;
+    let accepted = oteryn_protocol_oteryn::decode_wire_envelope(&first)?;
+    let trace = oteryn_protocol_oteryn::decode_server_accepted(accepted.payload())?
+        .connection_trace
+        .map_or_else(|| "unavailable".to_owned(), |trace| uuid_text(&trace));
+    evidence(&format!("I12_WIRE session={session} trace={trace}"));
+    let index = provisioning::item_index()?;
+    let [pick_ref, stone_ref] =
+        [PICK, SHINY_STONE].map(|id| provisioning::item_reference(&index, id));
+    let (pick_ref, stone_ref) = (pick_ref?, stone_ref?);
+    let rewards = REWARDS
+        .into_iter()
+        .map(|id| provisioning::item_reference(&index, id))
+        .collect::<Result<Vec<_>, _>>()?;
+    let before = client.inventory().ok_or("no admitted inventory")?.clone();
+    let exact = |reference| -> TestResult<ItemEntry> {
+        let mut entries = before
+            .entries
+            .iter()
+            .filter(|entry| entry.item_definition_ref == reference);
+        let item = *entries.next().ok_or("missing carried refining input")?;
+        if item.count.get() != 1 || entries.next().is_some() {
+            return Err("refining input is not unique".into());
+        }
+        Ok(item)
+    };
+    let pick = exact(pick_ref)?;
+    let stone = exact(stone_ref)?;
+    let durable_before = carried(&mut db, &character).await?;
+    let carried_before = global_carried_weight(&durable_before)?;
+    let (level, vocation): (i64, String) = sqlx::query_as(
+        "SELECT p.level, b.vocation FROM game_character_progression_state p
+         JOIN game_character_build_state b USING (character_id) WHERE p.character_id=$1::uuid",
+    )
+    .bind(&character)
+    .fetch_one(&mut db)
+    .await?;
+    if (level, vocation.as_str()) != (1, "sorcerer") {
+        return Err("I12 requires the fresh level-one Sorcerer fixture".into());
+    }
+    let admitted_sequence = client.session_mut().last_server_sequence();
+    wait_capacity(&mut client, carried_before, admitted_sequence + 1).await?;
+    let open_before = client.session_mut().open_container().cloned();
     let payload = encode_item_use_intent(&UseIntent {
-        target: UseTarget::Item(pick),
+        target: UseTarget::Item(pick.handle),
         use_with: None,
-        use_with_map_item: Some(MapUseTarget::Item(stone)),
+        use_with_map_item: Some(MapUseTarget::Item(stone.handle)),
         use_with_position: None,
     })
     .map_err(|error| format!("pick intent: {error:?}"))?;
-    client.take_events();
-    client.session_mut().take_inventory_frame();
-    let session = client.join_snapshot().game_session_id;
-    let baseline_sequence = client.session_mut().last_server_sequence();
-    let selected = client.session_mut().selected_capabilities().to_vec();
-    let command_id = client.session_mut().next_command_id();
+    let command = client.session_mut().next_command_id();
     evidence(&format!(
-        "I12_STEP phase=refine_use session={} command_id={command_id}",
-        uuid_text(session.as_bytes()),
+        "I12_STEP phase=refine_use session={session} command_id={command} pick={} stone={}",
+        pick.handle, stone.handle
     ));
     let reply = client.session_mut().world_context_use(&payload).await?;
-    let reply_received_ts = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)?
-        .as_millis();
     evidence(&format!(
-        "I12_USE_RESULT session={} command_id={} status={:?} payload={:02x?} server_sequence={}",
-        uuid_text(session.as_bytes()),
-        reply.command_id,
-        reply.status,
-        reply.payload,
-        reply.server_sequence,
+        "I12_USE_RESULT session={session} command_id={} status={:?} payload={:02x?} server_sequence={}",
+        reply.command_id, reply.status, reply.payload, reply.server_sequence
     ));
     let disposition = oteryn_protocol_oteryn::world_object::decode_use_result(&reply.payload)
         .map_err(|error| format!("pick reply: {error:?}"))?;
-    if reply.status != CommandStatus::Accepted || disposition != UseDisposition::Committed {
+    if reply.command_id != command
+        || reply.status != CommandStatus::Accepted
+        || disposition != UseDisposition::Committed
+    {
         return Err(format!("pick refine returned {:?}/{disposition:?}", reply.status).into());
     }
-    evidence(&format!(
-        "I12_REFINE_COMMITTED session={} command_id={} result_server_sequence={} client_observed_ts={reply_received_ts}",
-        uuid_text(session.as_bytes()),
-        reply.command_id,
-        reply.server_sequence,
-    ));
-    evidence("I12_STEP phase=inventory_publication_wait bound=row_deadline");
-    let delta = loop {
-        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-        let events = client.wait_for_events(remaining).await?;
-        if let Some(delta) = events.into_iter().find_map(|event| match event {
-            SessionEvent::Inventory(delta) => Some(delta),
-            _ => None,
-        }) {
-            break delta;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let mut inventory = None;
+    let mut capacity_seen = false;
+    while inventory.is_none() || !capacity_seen {
+        for event in client
+            .wait_for_events(deadline.saturating_duration_since(tokio::time::Instant::now()))
+            .await?
+        {
+            match event {
+                SessionEvent::Inventory(delta) => {
+                    if inventory.replace(delta).is_some() {
+                        return Err("duplicate inventory publication after refining".into());
+                    }
+                }
+                SessionEvent::InventoryCapacity(_) => capacity_seen = true,
+                _ => {}
+            }
         }
-    };
-    let (frame, received_at) = client
-        .session_mut()
-        .take_inventory_frame()
-        .ok_or("no received inventory frame")?;
-    let envelope = oteryn_protocol_oteryn::decode_wire_envelope(&frame)?;
-    if envelope.server_sequence() != delta.server_sequence
-        || delta.base_revision != snapshot.revision
-        || delta.server_sequence <= baseline_sequence
-    {
-        return Err("inventory frame does not match refining observation".into());
     }
-    evidence(&format!(
-        "I12_INVENTORY_RECEIVED session={} server_sequence={} client_received_ts={}",
-        uuid_text(session.as_bytes()),
-        delta.server_sequence,
-        received_at
-            .duration_since(std::time::UNIX_EPOCH)?
-            .as_millis(),
-    ));
-    if !delta
-        .value
-        .entries
+    let delta = inventory.ok_or("missing inventory publication")?;
+    if delta.server_sequence != reply.server_sequence + 1 {
+        return Err("inventory publication did not immediately follow the USE result".into());
+    }
+    let after = delta.value;
+    let reward = check_inventory(&before, &after, pick, stone, &rewards)?;
+    if client.inventory() != Some(&after)
+        || client.session_mut().open_container() != open_before.as_ref()
+    {
+        return Err("unexpected live state after refining".into());
+    }
+    let reward_id = REWARDS[rewards
         .iter()
-        .any(|entry| entry.handle == pick && entry.item_definition_ref == pick_ref)
-    {
-        return Err("I12 inventory delta replaced the original pick".into());
+        .position(|item| *item == reward)
+        .ok_or("unknown reward")?];
+    let weight_delta =
+        i64::from(global_weight(reward_id)?) - i64::from(global_weight(SHINY_STONE)?);
+    let carried_after = carried_before
+        .checked_add_signed(weight_delta)
+        .ok_or("invalid refining weight change")?;
+    let initial_capacity =
+        oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity::from_carried(
+            CAPACITY,
+            carried_before,
+        )
+        .ok_or("invalid initial capacity")?;
+    let final_capacity =
+        oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity::from_carried(
+            CAPACITY,
+            carried_after,
+        )
+        .ok_or("invalid final capacity")?;
+    harness_support::asserted_logout(&mut client, &url).await?;
+    if trace == "unavailable" {
+        return Err("I12 requires the connection trace for inventory publication".into());
     }
-    let mut observed = std::collections::BTreeMap::<u32, u64>::new();
-    for entry in &delta.value.entries {
-        *observed.entry(entry.item_definition_ref.get()).or_default() +=
-            u64::from(entry.count.get());
-    }
-    if client.inventory() != Some(&delta.value) {
-        return Err("I12 live inventory diverged from the refining delta".into());
-    }
-    let mut rewards = Vec::new();
-    // Global: https://tibia.fandom.com/wiki/Shiny_Stone (documented outputs).
-    let mut matches_reward = false;
-    for id in [3028, 3031, 3035, 3043] {
-        let reward = provisioning::item_reference(&index, id)?.get();
-        rewards.push(reward);
-        let mut candidate = expected.clone();
-        *candidate.entry(reward).or_default() += 1;
-        matches_reward |= candidate == observed;
-    }
-    if !matches_reward {
-        return Err(format!("unexpected refining inventory: {observed:?}").into());
-    }
-    evidence("I12_STEP phase=durability_relog");
-    relog(&mut client, clients).await?;
-    if super::full_row_w19a::quantities(&client)? != observed {
-        return Err("refining inventory changed after fresh admission".into());
-    }
-    evidence("I12_STEP phase=final_logout");
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("refining final logout refused".into());
-    }
-    capture(
-        capture_dir,
-        &snapshot.payload,
-        &frame,
-        &reply.payload,
-        &format!(
-            "{} {} {} {} {} {} {} {} {} {}",
-            uuid_text(session.as_bytes()),
-            baseline_sequence,
-            snapshot.revision,
-            delta.base_revision,
-            delta.new_revision,
-            delta.server_sequence,
-            selected
-                .iter()
-                .map(u32::to_string)
-                .collect::<Vec<_>>()
-                .join(","),
-            pick_ref,
-            stone_ref,
-            rewards
-                .iter()
-                .map(u32::to_string)
-                .collect::<Vec<_>>()
-                .join(",")
-        ),
-    )?;
-    let replay_result = std::process::Command::new(replay)
-        .args([
-            "--ignored",
-            "--exact",
-            "tests::e2e_i12::pick_refining_replays_real_inventory_payload",
-        ])
-        .env("OTERYN_I12_SESSION", uuid_text(session.as_bytes()))
-        .output()?;
-    let report = String::from_utf8(replay_result.stdout)?;
-    evidence(report.trim());
-    if !replay_result.status.success()
-        || !report
-            .contains("test tests::e2e_i12::pick_refining_replays_real_inventory_payload ... ok")
-    {
-        return Err(format!("I12 named replay failed: {}", replay_result.status).into());
-    }
-    Ok("committed-inventory-delta-replayed".into())
-}
+    require_direct_publication(&trace, command)?;
+    let (wire, sent, reads) = capture.inspect(|incoming, outgoing, reads| {
+        (incoming.to_vec(), outgoing.to_vec(), reads.to_vec())
+    })?;
+    let mut commands = sent.as_slice();
+    read_frame(&mut commands).await?; // Never write ClientBootstrap's signed grant to disk.
+    let selected = client.session_mut().selected_capabilities();
+    let mut capacity =
+        capacity_baseline(selected, CAPACITY, carried_before, admitted_sequence + 1)?;
+    check_frames(
+        &wire,
+        admitted_sequence,
+        Some((reply.server_sequence, command, weight_delta)),
+        &mut capacity,
+    )
+    .await?;
 
-async fn relog(
-    client: &mut oteryn_dev_client::DevClientSession,
-    clients: &SeamClients<'_>,
-) -> TestResult {
-    let original = client.join_snapshot().game_session_id;
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("refining logout refused".into());
+    let rejoin_capture = WireCapture::default();
+    let mut rejoined =
+        connect_character_with_capture(clients, 0xc4, 0, Some(rejoin_capture.clone())).await?;
+    if uuid_text(rejoined.join_snapshot().game_session_id.as_bytes()) == session {
+        return Err("refining relog reused its original GameSession".into());
     }
-    *client = connect_character(clients, 0xc2, 0).await?;
-    if client.join_snapshot().game_session_id == original {
-        return Err("refining reused its original session".into());
+    if without_handles(rejoined.inventory().ok_or("missing relog inventory")?)
+        != without_handles(&after)
+    {
+        return Err("fresh admission inventory differs from committed refining state".into());
+    }
+    let durable_after = carried(&mut db, &character).await?;
+    check_durable(
+        &mut db,
+        &character,
+        &session,
+        command,
+        &durable_before,
+        &durable_after,
+        reward_id,
+        &Sha256::digest(&payload),
+    )
+    .await?;
+    let relog_sequence = rejoined.session_mut().last_server_sequence();
+    wait_capacity(&mut rejoined, carried_after, relog_sequence + 1).await?;
+    harness_support::asserted_logout(&mut rejoined, &url).await?;
+    let rejoin_wire = rejoin_capture.inspect(|wire, _, _| wire.to_vec())?;
+    let mut rejoin_capacity = capacity_baseline(
+        rejoined.session_mut().selected_capabilities(),
+        CAPACITY,
+        carried_after,
+        relog_sequence + 1,
+    )?;
+    check_frames(&rejoin_wire, relog_sequence, None, &mut rejoin_capacity).await?;
+    if carried(&mut db, &character).await? != durable_after {
+        return Err("refining inventory changed during the final logout".into());
+    }
+
+    let bootstrap = sent.len() - commands.len();
+    let mut boundaries = String::new();
+    for (server, client) in reads {
+        use std::fmt::Write as _;
+        writeln!(
+            boundaries,
+            "{server} {}",
+            client
+                .checked_sub(bootstrap)
+                .ok_or("server read before ClientBootstrap")?
+        )?;
+    }
+    let identity = format!(
+        "{character} {session} {} {} {reward} {} {}",
+        pick.handle, stone.handle, initial_capacity.free, final_capacity.free,
+    );
+    let mut seals = Vec::new();
+    for (name, bytes) in [
+        ("i12-server.bin", wire.as_slice()),
+        ("i12-command.bin", commands),
+        ("i12-boundaries.txt", boundaries.as_bytes()),
+        ("i12-identity.txt", identity.as_bytes()),
+    ] {
+        write_capture(root, name, bytes)?;
+        seals.push(format!("{:x}", Sha256::digest(bytes)));
+    }
+    let seals = seals.join(" ");
+    evidence(&format!(
+        "I12_CAPTURE session={session} directory={}",
+        root.display()
+    ));
+
+    let report = tokio::task::spawn_blocking(move || {
+        std::process::Command::new(replay)
+            .args(["--ignored", "--exact", REPLAY, "--nocapture"])
+            .env("OTERYN_I12_SESSION", session)
+            .env("OTERYN_I12_CAPTURE_DIGESTS", seals)
+            .output()
+    })
+    .await??;
+    let mut log = report.stdout;
+    log.extend(report.stderr);
+    write_capture(root, "i12-replay.log", &log)?;
+    let log = String::from_utf8_lossy(&log);
+    evidence(log.trim());
+    if !report.status.success()
+        || !log
+            .lines()
+            .any(|line| line == format!("test {REPLAY} ... ok"))
+        || !log.lines().any(|line| {
+            line.starts_with("test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured;")
+        })
+    {
+        return Err(format!("I12 named replay failed: {}", report.status).into());
     }
     Ok(())
 }
 
-fn capture(root: &Path, snapshot: &[u8], delta: &[u8], reply: &[u8], metadata: &str) -> TestResult {
-    for (name, bytes) in [
-        ("i12-snapshot.bin", snapshot),
-        ("i12-inventory.bin", delta),
-        ("i12-result.bin", reply),
-        ("i12-revisions.txt", metadata.as_bytes()),
-    ] {
-        std::io::Write::write_all(&mut std::fs::File::create_new(root.join(name))?, bytes)?;
+fn require_direct_publication(trace: &str, command: u64) -> TestResult {
+    use std::io::BufRead as _;
+    let path = required("NODE_BOOT_ASSERTED_LOGOUT_LOG")?;
+    let log = std::io::BufReader::new(std::fs::File::open(path)?);
+    let trace = format!("trace={trace}");
+    let command = format!("command_id={command}");
+    for line in log.lines() {
+        let line = line?;
+        let mut fields = line.split_ascii_whitespace();
+        if fields.any(|field| field == "event=use_inventory_publication_deferred")
+            && line.split_ascii_whitespace().any(|field| field == trace)
+            && line.split_ascii_whitespace().any(|field| field == command)
+        {
+            evidence(&line);
+            return Err("I12 committed USE deferred its first inventory publication".into());
+        }
     }
+    Ok(())
+}
+
+fn check_inventory(
+    before: &CharacterInventory,
+    after: &CharacterInventory,
+    pick: ItemEntry,
+    stone: ItemEntry,
+    rewards: &[std::num::NonZeroU32],
+) -> TestResult<std::num::NonZeroU32> {
+    let mut retained = before.clone();
+    retained
+        .entries
+        .retain(|entry| entry.handle != stone.handle);
+    let mut remaining = after.clone();
+    if !remaining.entries.contains(&pick)
+        || remaining
+            .entries
+            .iter()
+            .any(|entry| entry.handle == stone.handle)
+    {
+        return Err("refining did not retain the exact pick and consume the exact stone".into());
+    }
+    for (position, item) in after.entries.iter().enumerate() {
+        if !rewards.contains(&item.item_definition_ref) {
+            continue;
+        }
+        remaining.entries.clone_from(&after.entries);
+        match retained
+            .entries
+            .iter()
+            .find(|entry| entry.handle == item.handle)
+        {
+            None if item.count.get() == 1 => {
+                remaining.entries.remove(position);
+            }
+            Some(old) if old.count.get().checked_add(1) == Some(item.count.get()) => {
+                remaining.entries[position].count = old.count;
+            }
+            _ => continue,
+        }
+        if remaining == retained {
+            return Ok(item.item_definition_ref);
+        }
+    }
+    Err("expected exactly one refining reward and no collateral inventory change".into())
+}
+
+fn without_handles(inventory: &CharacterInventory) -> CharacterInventory {
+    let mut inventory = inventory.clone();
+    for entry in inventory
+        .main_backpack
+        .iter_mut()
+        .chain(&mut inventory.entries)
+        .chain(inventory.equipment.iter_mut().map(|slot| &mut slot.item))
+    {
+        entry.handle = std::num::NonZeroU64::MIN;
+    }
+    inventory
+}
+
+async fn check_frames(
+    mut wire: &[u8],
+    admission: u64,
+    conversion: Option<(u64, u64, i64)>,
+    capacity: &mut CapacityAssertions,
+) -> TestResult {
+    use oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS;
+    use oteryn_protocol_oteryn::{MessageType, decode_state_delta, decode_wire_envelope};
+    let mut publications = 0;
+    let mut admitted = false;
+    let mut change = None;
+    while !wire.is_empty() {
+        let frame = read_frame(&mut wire).await?;
+        let message = decode_wire_envelope(&frame)?;
+        if message.message_type() == MessageType::SnapshotBegin && admitted {
+            return Err("replacement snapshot during refining".into());
+        }
+        if message.message_type() == MessageType::SnapshotCommit {
+            admitted = true;
+        }
+        if let Some((refine_reply, command, weight_delta)) = conversion
+            && message.message_type() == MessageType::CommandResult
+            && message.server_sequence() == refine_reply
+        {
+            capacity.require_publication()?;
+            change = Some(CapacityChange::from_command(&frame, command, weight_delta)?);
+        }
+        if message.message_type() != MessageType::StateDelta
+            || message.server_sequence() <= admission
+        {
+            continue;
+        }
+        let delta = decode_state_delta(message.payload())?;
+        capacity.observe_delta(delta, message.server_sequence(), &mut change)?;
+        match delta.domain_id {
+            item_view::STATE_DOMAIN_CHARACTER_INVENTORY
+                if conversion
+                    .is_some_and(|(reply, _, _)| message.server_sequence() == reply + 1) =>
+            {
+                publications += 1
+            }
+            item_view::STATE_DOMAIN_CHARACTER_INVENTORY
+            | item_view::STATE_DOMAIN_OPEN_CONTAINER
+            | STATE_DOMAIN_CONTAINER_VIEWS => {
+                return Err(format!(
+                    "unexpected item publication domain={} sequence={}",
+                    delta.domain_id,
+                    message.server_sequence()
+                )
+                .into());
+            }
+            _ => {}
+        }
+    }
+    capacity.require_publication()?;
+    if publications != usize::from(conversion.is_some()) || change.is_some() {
+        return Err("missing original refining inventory or capacity publication".into());
+    }
+    Ok(())
+}
+
+async fn wait_capacity(
+    client: &mut oteryn_dev_client::DevClientSession,
+    carried: u64,
+    sequence: u64,
+) -> TestResult {
+    use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
+    let expected =
+        InventoryCapacity::from_carried(CAPACITY, carried).ok_or("invalid fixture capacity")?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        for event in client
+            .wait_for_events(deadline.saturating_duration_since(tokio::time::Instant::now()))
+            .await?
+        {
+            if let SessionEvent::InventoryCapacity(delta) = event {
+                if delta.value != expected || delta.server_sequence != sequence {
+                    return Err(format!(
+                        "I12 capacity expected {expected:?} at {sequence:?}, got {delta:?}"
+                    )
+                    .into());
+                }
+                return Ok(());
+            }
+        }
+    }
+}
+
+fn global_carried_weight(inventory: &Carried) -> TestResult<u64> {
+    inventory
+        .iter()
+        .try_fold(0_u64, |total, (_, key, quantity, _)| {
+            let id = key
+                .strip_prefix("oteryn:item.tibia.i")
+                .ok_or("non-Tibia carried item")?
+                .parse()?;
+            Ok(total + u64::from(global_weight(id)?) * u64::try_from(*quantity)?)
+        })
+}
+
+fn global_weight(id: u32) -> TestResult<u32> {
+    // Centi-ounces from the corresponding TibiaWiki/Fandom item pages.
+    // Scorcher has no Global article, so use Crystal 201189f8 data/items/items.xml.
+    Ok(match id {
+        266 | 268 => 270,
+        2854 | 3003 | 3559 => 1800,
+        3028 | 3035 | 3043 => 10,
+        3031 => 1,
+        3355 => 2200,
+        3456 => 4500,
+        3457 => 3500,
+        3552 => 900,
+        3561 => 2400,
+        3578 => 520,
+        10310 => 156,
+        21348 => 1500,
+        21351 => 210,
+        21400 => 1400,
+        34017 => 500,
+        _ => return Err(format!("missing Global weight for carried item {id}").into()),
+    })
+}
+
+type Carried = Vec<(String, String, i64, String)>;
+
+async fn carried(db: &mut sqlx::PgConnection, character: &str) -> TestResult<Carried> {
+    Ok(sqlx::query_as(
+        "WITH RECURSIVE carried(id, position) AS (
+           SELECT item_instance_id, 'backpack'::text FROM game_item_container_slots WHERE character_id=$1::uuid
+           UNION ALL
+           SELECT item_instance_id, 'entry:' || placement_ordinal FROM game_item_container_entries WHERE character_id=$1::uuid
+           UNION ALL
+           SELECT item_instance_id, 'equipment:' || slot FROM game_character_equipment_slots WHERE character_id=$1::uuid
+           UNION ALL
+           SELECT n.item_instance_id, n.parent_item_instance_id::text || ':' || n.placement_ordinal
+             FROM game_item_nested_entries n JOIN carried c ON c.id=n.parent_item_instance_id
+         )
+         SELECT i.item_instance_id::text, i.definition_production_key, i.quantity,
+                c.position || ':' || i.definition_revision_ref
+         FROM carried c JOIN game_item_instances i ON i.item_instance_id=c.id ORDER BY i.item_instance_id",
+    ).bind(character).fetch_all(db).await?)
+}
+
+#[allow(clippy::too_many_arguments)] // The receipt binds the exact live command and both inventory observations.
+async fn check_durable(
+    db: &mut sqlx::PgConnection,
+    character: &str,
+    session: &str,
+    command: u64,
+    before: &Carried,
+    after: &Carried,
+    reward: u32,
+    binding: &[u8],
+) -> TestResult {
+    let receipts: Vec<(String, String, String, Vec<u8>)> = sqlx::query_as(
+        "SELECT p.tool_item_instance_id::text, u.source_item_instance_id::text, u.flask_item_instance_id::text, p.wire_binding
+         FROM game_item_use_records u JOIN game_pick_refinements p USING(transaction_id)
+         WHERE u.character_id=$1::uuid AND u.game_session_id=$2::uuid AND u.command_id=$3::text::numeric",
+    ).bind(character).bind(session).bind(command.to_string()).fetch_all(db).await?;
+    let [(pick, stone, output, actual_binding)] = receipts.as_slice() else {
+        return Err("expected exactly one durable refining receipt for the live command".into());
+    };
+    if actual_binding != binding {
+        return Err("PostgreSQL refining receipt does not bind the captured USE payload".into());
+    }
+    let mut expected = before.clone();
+    let stone_key = format!("oteryn:item.tibia.i{SHINY_STONE}");
+    let pick_key = format!("oteryn:item.tibia.i{PICK}");
+    if !before
+        .iter()
+        .any(|(id, key, count, _)| id == pick && *key == pick_key && *count == 1)
+        || !before
+            .iter()
+            .any(|(id, key, count, _)| id == stone && *key == stone_key && *count == 1)
+    {
+        return Err("durable receipt does not bind the original pick and stone".into());
+    }
+    expected.retain(|(id, _, _, _)| id != stone);
+    let reward_key = format!("oteryn:item.tibia.i{reward}");
+    if let Some(entry) = expected.iter_mut().find(|entry| &entry.0 == output) {
+        if entry.1 != reward_key {
+            return Err("wrong reward stack".into());
+        }
+        entry.2 += 1;
+    } else {
+        let created = after
+            .iter()
+            .find(|entry| {
+                &entry.0 == output
+                    && entry.1 == reward_key
+                    && entry.2 == 1
+                    && entry.3.starts_with("entry:")
+            })
+            .ok_or("missing exact new reward in main backpack")?;
+        expected.push(created.clone());
+        expected.sort_by(|left, right| left.0.cmp(&right.0));
+    }
+    if &expected != after {
+        return Err("PostgreSQL inventory changed beyond the consuming conversion".into());
+    }
+    Ok(())
+}
+
+fn write_capture(root: &Path, name: &str, bytes: &[u8]) -> TestResult {
+    std::io::Write::write_all(&mut std::fs::File::create_new(root.join(name))?, bytes)?;
+    Ok(())
+}
+
+#[test]
+fn refining_rejects_identical_replacement_pick() -> TestResult {
+    use std::num::{NonZeroU32, NonZeroU64};
+    let item = |handle: u64, definition: u32| -> TestResult<ItemEntry> {
+        Ok(ItemEntry {
+            appearance_id: 0,
+            handle: NonZeroU64::try_from(handle)?,
+            item_definition_ref: NonZeroU32::try_from(definition)?,
+            count: NonZeroU32::MIN,
+            sub_type: 0,
+        })
+    };
+    let pick = item(1, PICK)?;
+    let stone = item(2, SHINY_STONE)?;
+    let reward = item(3, 3028)?;
+    let rewards = [reward.item_definition_ref];
+    let before = CharacterInventory {
+        entries: vec![pick, stone],
+        ..CharacterInventory::default()
+    };
+    let mut after = CharacterInventory {
+        entries: vec![pick, reward],
+        ..CharacterInventory::default()
+    };
+    assert_eq!(
+        check_inventory(&before, &after, pick, stone, &rewards)?,
+        rewards[0]
+    );
+    after.entries[0] = item(4, PICK)?;
+    assert!(check_inventory(&before, &after, pick, stone, &rewards).is_err());
     Ok(())
 }
