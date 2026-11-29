@@ -23,6 +23,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             transport::task_board::TaskBoardReply::Payload(bytes) => {
                 Dispatch::Reply(crate::foundation::CommandStatus::Accepted, bytes)
             }
+            transport::task_board::TaskBoardReply::Delivered(bytes) => {
+                Dispatch::TaskBoardDelivery(bytes)
+            }
             transport::task_board::TaskBoardReply::Rejected => Dispatch::Unregistered,
             transport::task_board::TaskBoardReply::Unavailable => {
                 return None;

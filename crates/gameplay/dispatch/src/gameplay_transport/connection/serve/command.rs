@@ -538,6 +538,32 @@ where
     if matches!(dispatch, Dispatch::Vip(None)) {
         return Err(disconnect(command, "vip_result", "owner_unavailable"));
     }
+    if matches!(dispatch, Dispatch::TaskBoardDelivery(_))
+        && let Some(view) = session.item_view.as_mut()
+    {
+        // The client can read its cached inventory as soon as it sees this result.
+        // Publish the committed custody deltas before allocating the result sequence.
+        let publication = tokio::time::timeout(
+            session.policy.interval,
+            item_use_view_refresh::refresh(
+                stream,
+                authority,
+                session.actor,
+                &mut session.admitted,
+                view,
+                session.container_views.as_mut(),
+                &mut session.sequence,
+            ),
+        )
+        .await;
+        if !matches!(publication, Ok(Some(()))) || view.inventory_refresh_pending {
+            return Err(disconnect(
+                command,
+                "task_board_delivery_inventory",
+                "publication_incomplete",
+            ));
+        }
+    }
     let Some(result_sequence) = session.sequence.checked_add(1) else {
         return Err(disconnect(command, "result_sequence", "sequence_overflow"));
     };

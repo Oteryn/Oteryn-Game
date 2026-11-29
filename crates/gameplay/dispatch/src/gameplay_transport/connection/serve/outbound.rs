@@ -245,6 +245,7 @@ where
             | Dispatch::NpcTrade(..)
             | Dispatch::NpcShop(..)
             | Dispatch::Reply(crate::foundation::CommandStatus::Accepted, _)
+            | Dispatch::TaskBoardDelivery(_)
     );
     let committed_store_claim = matches!(
         &dispatch,
@@ -703,6 +704,7 @@ where
         | Dispatch::Highscores(_)
         | Dispatch::Guild(_)
         | Dispatch::Reply(..)
+        | Dispatch::TaskBoardDelivery(_)
         | Dispatch::ServerModal(_)
         | Dispatch::Vip(_)
         | Dispatch::Appearance(_)
