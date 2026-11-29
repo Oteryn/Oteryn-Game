@@ -599,3 +599,6 @@ fn on_session_test_thread(test: fn() -> Result<(), String>) -> Result<(), String
         .join()
         .map_err(|_| "session regression thread failed".to_owned())?
 }
+
+#[path = "../features/0179-hotkey-equip/tests/i17c.rs"]
+mod i17c;

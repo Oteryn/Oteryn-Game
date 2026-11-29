@@ -16,6 +16,9 @@ const ARROW: u32 = 3447;
 const STARTER_LEFT_HAND: u32 = 21400;
 const STARTER_RIGHT_HAND: u32 = 21348;
 const ARROWS: u32 = 10;
+const BACKPACK_FILLER: u32 = 3270;
+const QUIVER_FILLERS: [u32; 5] = [3446, 3448, 3449, 7363, 7364];
+const BLOCKED_AMMO: u32 = 7365;
 const LEVEL: u32 = 100;
 const VOCATION: &str = "paladin";
 const TAG: u8 = 0xe3;
@@ -27,8 +30,7 @@ const INPUTS: [(u32, u32); 5] = [
     (ARROW, ARROWS),
 ];
 
-const REPLAY_TEST: &str =
-    "qualification::client_world::full_row_i17c::tests::replays_i17c_client_from_live_capture";
+const REPLAY_TEST: &str = "play::tests::i17c::replays_i17c_native_hotkeys_from_live_capture";
 const CAPTURE_ENV: &str = "OTERYN_I17C_CAPTURE";
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) -> Option<Vec<HotkeyReceipt>> {
@@ -59,7 +61,7 @@ pub(super) async fn run_client_replay(capture: Option<Vec<HotkeyReceipt>>) -> Te
     match replay {
         Ok(()) => {
             evidence(
-                "e2e_all scenario=I17c.client status=PASS evidence=live-hotkey-panel-replay;tests=1",
+                "e2e_all scenario=I17c.client status=PASS evidence=live-native-hotkey-replay;tests=1",
             );
             Ok(())
         }
@@ -81,9 +83,20 @@ fn replay_capture(capture: &[HotkeyReceipt]) -> Result<(), String> {
     let result = (|| {
         let encoded = serde_json::to_vec(capture).map_err(|error| error.to_string())?;
         std::fs::write(&path, encoded).map_err(|error| error.to_string())?;
-        let binary = std::env::current_exe().map_err(|error| error.to_string())?;
+        let binary = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+        let manifest =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../client/Cargo.toml");
         let output = std::process::Command::new(binary)
-            .args([REPLAY_TEST, "--ignored", "--exact", "--nocapture"])
+            .args(["test", "--locked", "--manifest-path"])
+            .arg(manifest)
+            .args([
+                "--lib",
+                REPLAY_TEST,
+                "--",
+                "--ignored",
+                "--exact",
+                "--nocapture",
+            ])
             .env(CAPTURE_ENV, &path)
             .output()
             .map_err(|error| error.to_string())?;
@@ -179,6 +192,7 @@ pub(super) struct HotkeyReceipt {
     server_sequence: u64,
     status: u32,
     response: Vec<u8>,
+    outcome: String,
 }
 
 fn hotkey_panel(
@@ -231,12 +245,18 @@ async fn hotkey(
         server_sequence: response.server_sequence,
         status: response.status as u32,
         response: response.payload,
+        outcome: format!("{expected:?}"),
     });
     Ok(())
 }
 
 async fn logout_once(
-    request: impl Future<Output = Result<oteryn_dev_client::native_session::LogoutOutcome, oteryn_dev_client::SessionError>>,
+    request: impl Future<
+        Output = Result<
+            oteryn_dev_client::native_session::LogoutOutcome,
+            oteryn_dev_client::SessionError,
+        >,
+    >,
 ) -> TestResult {
     let reply = request.await?;
     if reply.status != CommandStatus::Accepted || reply.result != Some(LogoutResult::Accepted) {
@@ -346,7 +366,7 @@ async fn assert_build(client: &mut DevClientSession) -> TestResult<()> {
     Ok(())
 }
 
-async fn prepared_character(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
+async fn prepared_character(clients: &SeamClients<'_>) -> TestResult<(DevClientSession, usize)> {
     character_prep::declare_seeded(
         "I17c.full",
         "Paladin build, wooden shield, two-handed Espada, two-handed bow, blue quiver, ten arrows",
@@ -359,6 +379,18 @@ async fn prepared_character(clients: &SeamClients<'_>) -> TestResult<DevClientSe
         VOCATION.to_owned(),
     )
     .await?;
+    let initial = inventory(&client)?;
+    let bag = initial.main_backpack.ok_or("missing starter backpack")?;
+    let capacity = usize::from(open_item_view(&mut client, bag.handle).await?.capacity);
+    let occupied = initial.entries.len() + INPUTS.len() + QUIVER_FILLERS.len() + 1;
+    let filler_count = capacity
+        .checked_sub(occupied)
+        .filter(|count| *count > 0)
+        .ok_or("starter backpack has no fixture filler space")?;
+    character_prep::grant_item(&client, BACKPACK_FILLER, u32::try_from(filler_count)?).await?;
+    for id in QUIVER_FILLERS.into_iter().chain([BLOCKED_AMMO]) {
+        character_prep::grant_item(&client, id, 1).await?;
+    }
     for (id, count) in INPUTS {
         character_prep::grant_item(&client, id, count).await?;
     }
@@ -374,7 +406,7 @@ async fn prepared_character(clients: &SeamClients<'_>) -> TestResult<DevClientSe
             },
         )?;
     }
-    Ok(client)
+    Ok((client, capacity))
 }
 
 fn check_quiver_view(
@@ -404,23 +436,53 @@ fn check_quiver_view(
     }
 }
 
+async fn open_item_view(
+    client: &mut DevClientSession,
+    handle: ItemHandle,
+) -> TestResult<oteryn_protocol_oteryn::container_tree::ContainerView> {
+    let outcome = client
+        .session_mut()
+        .container_view(ContainerViewIntent::Open {
+            handle,
+            replace_view: None,
+        })
+        .await?;
+    if outcome != Some(ContainerViewOutcome::Opened) {
+        return Err(format!("I17c container open refused: {outcome:?}").into());
+    }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        if let Some(view) = client.session_mut().container_views().and_then(|views| {
+            views
+                .views
+                .iter()
+                .find(|view| view.container_handle == handle)
+        }) {
+            return Ok(view.clone());
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("I17c opened container view absent".into());
+        }
+        client.service_liveness(Duration::from_millis(20)).await?;
+    }
+}
+
 async fn open_quiver(
     client: &mut DevClientSession,
     definition: std::num::NonZeroU32,
 ) -> TestResult<ItemHandle> {
-    let handle = client.inventory()
-        .and_then(|inventory| inventory.equipment.iter().find(|entry| {
-            entry.slot == EquipmentSlot::LeftHand && entry.item.item_definition_ref == definition
-        }))
+    let handle = client
+        .inventory()
+        .and_then(|inventory| {
+            inventory.equipment.iter().find(|entry| {
+                entry.slot == EquipmentSlot::LeftHand
+                    && entry.item.item_definition_ref == definition
+            })
+        })
         .ok_or("I17c quiver absent from left hand")?
-        .item.handle;
-    let outcome = client.session_mut().container_view(ContainerViewIntent::Open {
-        handle,
-        replace_view: None,
-    }).await?;
-    if outcome != Some(ContainerViewOutcome::Opened) {
-        return Err(format!("I17c equipped quiver open refused: {outcome:?}").into());
-    }
+        .item
+        .handle;
+    open_item_view(client, handle).await?;
     Ok(handle)
 }
 
@@ -432,7 +494,12 @@ async fn await_quiver_view(
 ) -> TestResult {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
-        let result = check_quiver_view(client.session_mut().container_views(), handle, arrow, expected);
+        let result = check_quiver_view(
+            client.session_mut().container_views(),
+            handle,
+            arrow,
+            expected,
+        );
         if result.is_ok() || tokio::time::Instant::now() >= deadline {
             return result;
         }
@@ -507,14 +574,28 @@ fn check_inventory_frame(
     Ok(())
 }
 
+enum QuiverFrames<'a> {
+    Arrow(ItemHandle, std::num::NonZeroU32, &'a [u32]),
+    Unchanged(&'a ContainerViews),
+}
+
 // Consume all sequenced inventory and container frames received during this step.
 fn check_step_frames(
     client: &mut DevClientSession,
     before: &CharacterInventory,
     moves: &[(std::num::NonZeroU32, Destination)],
-    quiver: Option<(ItemHandle, std::num::NonZeroU32, &[u32])>,
+    quiver: Option<QuiverFrames<'_>>,
 ) -> TestResult {
     let expected = expected_inventory(before, moves)?;
+    check_expected_frames(client, &expected, moves, quiver)
+}
+
+fn check_expected_frames(
+    client: &mut DevClientSession,
+    expected: &CharacterInventory,
+    moves: &[(std::num::NonZeroU32, Destination)],
+    quiver: Option<QuiverFrames<'_>>,
+) -> TestResult {
     let mut quiver_progress = 0;
     if !client.take_duplicate_outcomes().is_empty() {
         return Err("I17c received a duplicate command outcome".into());
@@ -522,43 +603,56 @@ fn check_step_frames(
     for event in client.take_events() {
         match event {
             SessionEvent::Inventory(delta) => {
-                check_inventory_frame(&expected, &delta.value, moves)
+                check_inventory_frame(expected, &delta.value, moves)
                     .map_err(|error| format!("sequence={}: {error}", delta.server_sequence))?;
             }
             SessionEvent::ContainerViews(delta) => {
-                let allowed = match quiver {
-                    None => delta.value.views.is_empty(),
-                    Some((handle, arrow, counts)) => {
-                        let next = counts.iter().enumerate().skip(quiver_progress).find(|(_, count)| {
-                            check_quiver_view(Some(&delta.value), handle, arrow, **count).is_ok()
-                        });
-                        if let Some((index, _)) = next {
-                            quiver_progress = index;
+                let allowed =
+                    match quiver {
+                        None => delta.value.views.is_empty(),
+                        Some(QuiverFrames::Unchanged(expected)) => &delta.value == expected,
+                        Some(QuiverFrames::Arrow(handle, arrow, counts)) => {
+                            let next = counts.iter().enumerate().skip(quiver_progress).find(
+                                |(_, count)| {
+                                    check_quiver_view(Some(&delta.value), handle, arrow, **count)
+                                        .is_ok()
+                                },
+                            );
+                            if let Some((index, _)) = next {
+                                quiver_progress = index;
+                            }
+                            delta.value.views.len() == 1 && next.is_some()
                         }
-                        delta.value.views.len() == 1 && next.is_some()
-                    }
-                };
+                    };
                 if !allowed {
                     return Err("I17c unexpected container frame".into());
                 }
             }
-            SessionEvent::OpenContainer(delta) if delta.value.container_handle.is_some()
-                || !delta.value.entries.is_empty() =>
+            SessionEvent::OpenContainer(delta)
+                if delta.value.container_handle.is_some() || !delta.value.entries.is_empty() =>
             {
                 return Err("I17c unexpected corpse container frame".into());
             }
             _ => {}
         }
     }
+    if let Some(QuiverFrames::Unchanged(before)) = quiver
+        && client.session_mut().container_views() != Some(before)
+    {
+        return Err("I17c refused command changed container state".into());
+    }
     check_inventory_frame(
-        &expected,
+        expected,
         client.inventory().ok_or("I17c inventory absent")?,
         moves,
     )
 }
 
 fn inventory(client: &DevClientSession) -> TestResult<CharacterInventory> {
-    client.inventory().cloned().ok_or_else(|| "I17c inventory absent".into())
+    client
+        .inventory()
+        .cloned()
+        .ok_or_else(|| "I17c inventory absent".into())
 }
 
 fn session_independent_inventory(mut inventory: CharacterInventory) -> CharacterInventory {
@@ -594,6 +688,156 @@ async fn quiver_arrows(clients: &SeamClients<'_>) -> TestResult<i64> {
     Ok(count)
 }
 
+async fn move_item(
+    client: &mut DevClientSession,
+    source: ItemHandle,
+    destination: oteryn_dev_client::ItemMoveDestination,
+) -> TestResult {
+    let result = client
+        .move_item(&oteryn_dev_client::ItemMoveIntent {
+            source,
+            destination,
+        })
+        .await?;
+    if result.outcome != ItemMoveOutcome::Moved {
+        return Err(format!("I17c capacity setup MOVE failed: {result:?}").into());
+    }
+    Ok(())
+}
+
+async fn verify_full_quiver_refusal(
+    client: &mut DevClientSession,
+    handle: ItemHandle,
+    arrow: std::num::NonZeroU32,
+    capture: &mut Vec<HotkeyReceipt>,
+) -> TestResult {
+    let mut fillers = Vec::new();
+    for id in QUIVER_FILLERS {
+        let definition = reference(id)?;
+        fillers.push(definition);
+        move_quiver_filler(client, handle, definition, true).await?;
+    }
+    let views = client
+        .session_mut()
+        .container_views()
+        .cloned()
+        .ok_or("quiver not open")?;
+    let [view] = views.views.as_slice() else {
+        return Err("expected only the quiver view".into());
+    };
+    if view.container_handle != handle
+        || view.entries.len() != usize::from(view.capacity)
+        || view.entries.len() != fillers.len() + 1
+        || fillers.iter().any(|definition| {
+            view.entries
+                .iter()
+                .filter(|entry| entry.item_definition_ref == *definition && entry.count.get() == 1)
+                .count()
+                != 1
+        })
+        || !view
+            .entries
+            .iter()
+            .any(|entry| entry.item_definition_ref == arrow && entry.count.get() == ARROWS)
+    {
+        return Err(format!("I17c expected exact full quiver: {view:?}").into());
+    }
+    let before = inventory(client)?;
+    hotkey(
+        client,
+        reference(BLOCKED_AMMO)?,
+        ItemMoveOutcome::NoRoom,
+        capture,
+    )
+    .await?;
+    client.service_liveness(Duration::from_millis(50)).await?;
+    check_step_frames(client, &before, &[], Some(QuiverFrames::Unchanged(&views)))?;
+
+    for definition in fillers {
+        move_quiver_filler(client, handle, definition, false).await?;
+    }
+    await_quiver_view(client, handle, arrow, ARROWS).await
+}
+
+async fn move_quiver_filler(
+    client: &mut DevClientSession,
+    handle: ItemHandle,
+    definition: std::num::NonZeroU32,
+    into_quiver: bool,
+) -> TestResult {
+    use oteryn_dev_client::ItemMoveDestination;
+    let before = inventory(client)?;
+    let mut views = client
+        .session_mut()
+        .container_views()
+        .cloned()
+        .ok_or("quiver not open")?;
+    let [view] = views.views.as_mut_slice() else {
+        return Err("expected only the quiver view".into());
+    };
+    if view.container_handle != handle {
+        return Err("I17c wrong quiver view".into());
+    }
+    let (entry, expected_inventory, moves, destination) = if into_quiver {
+        let entry = *before
+            .entries
+            .iter()
+            .find(|item| item.item_definition_ref == definition)
+            .ok_or("missing carried quiver filler")?;
+        view.entries.insert(0, entry);
+        let moves = [(definition, Destination::Quiver)];
+        let expected = expected_inventory(&before, &moves)?;
+        (
+            entry,
+            expected,
+            moves,
+            ItemMoveDestination::Container(handle, None),
+        )
+    } else {
+        let index = view
+            .entries
+            .iter()
+            .position(|entry| entry.item_definition_ref == definition)
+            .ok_or("missing nested quiver filler")?;
+        let entry = view.entries.remove(index);
+        let mut expected = before.clone();
+        expected.entries.push(entry);
+        (
+            entry,
+            expected,
+            [(definition, Destination::Backpack)],
+            ItemMoveDestination::MainBackpack,
+        )
+    };
+    move_item(client, entry.handle, destination).await?;
+    await_custody(
+        client,
+        definition,
+        Custody {
+            carried: u64::from(!into_quiver),
+            worn: None,
+        },
+    )
+    .await?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while client.session_mut().container_views() != Some(&views) {
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!(
+                "I17c filler MOVE view mismatch: expected={views:?}; observed={:?}",
+                client.session_mut().container_views()
+            )
+            .into());
+        }
+        client.service_liveness(Duration::from_millis(20)).await?;
+    }
+    check_expected_frames(
+        client,
+        &expected_inventory,
+        &moves,
+        Some(QuiverFrames::Unchanged(&views)),
+    )
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyReceipt>)> {
     use Destination::{Backpack, Hand, Quiver};
     use EquipmentSlot::{LeftHand, RightHand};
@@ -610,7 +854,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
     ];
     let starter_left = reference(STARTER_LEFT_HAND)?;
     let starter_right = reference(STARTER_RIGHT_HAND)?;
-    let mut client = prepared_character(clients).await?;
+    let (mut client, backpack_capacity) = prepared_character(clients).await?;
     let mut capture = Vec::new();
     let mut baseline = inventory(&client)?;
     check_step_frames(&mut client, &baseline, &[], None)?;
@@ -649,6 +893,38 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
     )?;
     baseline = inventory(&client)?;
     require_custody(&client, starter_right, weapon_hand)?;
+    if baseline.entries.len() != backpack_capacity {
+        return Err("I17c needs an exactly full backpack for Espada refusal".into());
+    }
+    hotkey(&mut client, espada, ItemMoveOutcome::NoRoom, &mut capture).await?;
+    client.service_liveness(Duration::from_millis(50)).await?;
+    check_step_frames(&mut client, &baseline, &[], None)?;
+    let filler = reference(BACKPACK_FILLER)?;
+    let filler_handle = baseline
+        .entries
+        .iter()
+        .find(|item| item.item_definition_ref == filler)
+        .ok_or("missing backpack filler")?
+        .handle;
+    let spot = client.world_spatial().actor_position;
+    let mut after_drop = baseline.clone();
+    after_drop
+        .entries
+        .retain(|item| item.handle != filler_handle);
+    move_item(
+        &mut client,
+        filler_handle,
+        oteryn_dev_client::ItemMoveDestination::Ground(
+            oteryn_protocol_oteryn::item_view::WorldTilePosition {
+                x: spot.x,
+                y: spot.y,
+                floor: spot.floor,
+            },
+        ),
+    )
+    .await?;
+    check_step_frames(&mut client, &after_drop, &[], None)?;
+    baseline = after_drop;
     hotkey(&mut client, espada, Moved, &mut capture).await?;
     await_custody(&mut client, espada, weapon_hand).await?;
     await_custody(&mut client, shield, shield_carried).await?;
@@ -665,13 +941,24 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
     )?;
 
     baseline = inventory(&client)?;
-    hotkey(&mut client, bow, Moved, &mut capture).await?;
-    await_custody(&mut client, bow, weapon_hand).await?;
+    hotkey(&mut client, shield, Moved, &mut capture).await?;
+    await_custody(&mut client, shield, off_hand).await?;
     await_custody(&mut client, espada, shield_carried).await?;
     check_step_frames(
         &mut client,
         &baseline,
-        &[(bow, Hand(RightHand)), (espada, Backpack)],
+        &[(shield, Hand(LeftHand)), (espada, Backpack)],
+        None,
+    )?;
+
+    baseline = inventory(&client)?;
+    hotkey(&mut client, bow, Moved, &mut capture).await?;
+    await_custody(&mut client, bow, weapon_hand).await?;
+    await_custody(&mut client, shield, shield_carried).await?;
+    check_step_frames(
+        &mut client,
+        &baseline,
+        &[(bow, Hand(RightHand)), (shield, Backpack)],
         None,
     )?;
 
@@ -695,11 +982,46 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
         &mut client,
         &before,
         &[(quiver, Hand(LeftHand))],
-        Some((quiver_handle, arrow, &[0])),
+        Some(QuiverFrames::Arrow(quiver_handle, arrow, &[0])),
     )?;
     if quiver_arrows(clients).await? != 0 {
         return Err("I17c quiver already contained arrows".into());
     }
+
+    baseline = inventory(&client)?;
+    let views = client
+        .session_mut()
+        .container_views()
+        .cloned()
+        .ok_or("quiver not open")?;
+    let worn_bow = baseline
+        .equipment
+        .iter()
+        .find(|entry| entry.slot == RightHand && entry.item.item_definition_ref == bow)
+        .ok_or("bow missing before reverse equip")?
+        .item;
+    move_item(
+        &mut client,
+        worn_bow.handle,
+        oteryn_dev_client::ItemMoveDestination::MainBackpack,
+    )
+    .await?;
+    await_custody(&mut client, bow, shield_carried).await?;
+    check_step_frames(
+        &mut client,
+        &baseline,
+        &[(bow, Backpack)],
+        Some(QuiverFrames::Unchanged(&views)),
+    )?;
+    baseline = inventory(&client)?;
+    hotkey(&mut client, bow, Moved, &mut capture).await?;
+    await_custody(&mut client, bow, weapon_hand).await?;
+    check_step_frames(
+        &mut client,
+        &baseline,
+        &[(bow, Hand(RightHand))],
+        Some(QuiverFrames::Unchanged(&views)),
+    )?;
 
     baseline = inventory(&client)?;
     hotkey(&mut client, arrow, Moved, &mut capture).await?;
@@ -709,8 +1031,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
         &mut client,
         &baseline,
         &[(arrow, Quiver)],
-        Some((quiver_handle, arrow, &[0, ARROWS])),
+        Some(QuiverFrames::Arrow(quiver_handle, arrow, &[0, ARROWS])),
     )?;
+    verify_full_quiver_refusal(&mut client, quiver_handle, arrow, &mut capture).await?;
     let credited = quiver_arrows(clients).await?;
     if credited != i64::from(ARROWS) {
         return Err(format!("I17c quiver credit observed={credited}; expected={ARROWS}").into());
@@ -722,7 +1045,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
         &mut client,
         &baseline,
         &[],
-        Some((quiver_handle, arrow, &[ARROWS])),
+        Some(QuiverFrames::Arrow(quiver_handle, arrow, &[ARROWS])),
     )?;
     for (item, expected) in [
         (shield, shield_carried),
@@ -754,11 +1077,33 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
         &mut fresh,
         &fresh_inventory,
         &[],
-        Some((quiver_handle, arrow, &[ARROWS])),
+        Some(QuiverFrames::Arrow(quiver_handle, arrow, &[ARROWS])),
     )?;
+    let expected = [
+        (shield, Moved),
+        (espada, ItemMoveOutcome::NoRoom),
+        (espada, Moved),
+        (shield, Moved),
+        (bow, Moved),
+        (arrow, SlotMismatch),
+        (quiver, Moved),
+        (bow, Moved),
+        (arrow, Moved),
+        (reference(BLOCKED_AMMO)?, ItemMoveOutcome::NoRoom),
+    ];
+    if capture.len() != expected.len()
+        || capture
+            .iter()
+            .zip(expected)
+            .any(|(receipt, (definition, outcome))| {
+                receipt.definition != definition.get() || receipt.outcome != format!("{outcome:?}")
+            })
+    {
+        return Err("I17c incomplete native replay sequence".into());
+    }
     Ok((
         format!(
-            "espada-displaced-shield-and-weapon;bow-displaced-espada;missing-quiver=SlotMismatch;quiver-wire-arrows={ARROWS};quiver-pg-arrows={reloaded};relog=verified"
+            "espada-displaced-shield-and-weapon;shield-displaced-espada;bow-retained-quiver;backpack-and-quiver=NoRoom;missing-quiver=SlotMismatch;quiver-wire-arrows={ARROWS};quiver-pg-arrows={reloaded};relog=verified"
         ),
         capture,
     ))
@@ -820,9 +1165,25 @@ mod tests {
         let after_distance = expected_inventory(&after_melee, &distance)?;
         let bow_still_carried = expected_inventory(&after_melee, &[distance[1]])?;
 
+        let distance_with_shield = [
+            (bow.item_definition_ref, Hand(RightHand)),
+            (shield.item_definition_ref, Backpack),
+            (starter.item_definition_ref, Backpack),
+        ];
+        let after_distance_with_shield = expected_inventory(&before, &distance_with_shield)?;
+        let bow_and_shield_worn =
+            expected_inventory(&before, &[distance_with_shield[0], distance_with_shield[2]])?;
+        // A partial displacement during a NoRoom reply must fail even if it rolls back on the wire.
+        assert!(check_inventory_frame(&before, &shield_still_worn, &[]).is_err());
+
         for (moves, wrong, repaired) in [
             (&melee[..], shield_still_worn, after_melee),
             (&distance[..], bow_still_carried, after_distance),
+            (
+                &distance_with_shield[..],
+                bow_and_shield_worn,
+                after_distance_with_shield,
+            ),
         ] {
             check_inventory_frame(&repaired, &repaired, moves)?;
             assert!(
@@ -832,56 +1193,6 @@ mod tests {
                     .is_err(),
                 "a repaired frame must not excuse an earlier custody error"
             );
-        }
-        Ok(())
-    }
-
-    #[test]
-    #[ignore = "requires a fresh live I17c receipt capture"]
-    fn replays_i17c_client_from_live_capture() -> TestResult {
-        use ItemMoveOutcome::{Moved, SlotMismatch};
-        use oteryn_dev_client::{
-            client_runtime::server_mechanic::ServerMechanicResponse, client_ui::hotkey_equip,
-        };
-
-        let path = std::env::var_os(CAPTURE_ENV).ok_or("missing live I17c capture")?;
-        let receipt: Vec<HotkeyReceipt> = serde_json::from_slice(&std::fs::read(path)?)?;
-        let expected = [
-            (SHIELD, Moved),
-            (ESPADA, Moved),
-            (BOW, Moved),
-            (ARROW, SlotMismatch),
-            (QUIVER, Moved),
-            (ARROW, Moved),
-        ];
-        assert_eq!(receipt.len(), expected.len());
-        let mut previous_command = 0;
-        let mut previous_sequence = 0;
-        for (receipt, (definition, outcome)) in receipt.into_iter().zip(expected) {
-            assert_eq!(receipt.definition, reference(definition)?.get());
-            assert_eq!(receipt.status, CommandStatus::Accepted as u32);
-            assert!(
-                receipt.command_id > previous_command
-                    && receipt.server_sequence > previous_sequence
-            );
-            previous_command = receipt.command_id;
-            previous_sequence = receipt.server_sequence;
-
-            let mut panel = hotkey_panel(receipt.definition, receipt.tiered);
-            let command =
-                hotkey_equip::control_request(&mut panel).ok_or("missing replay panel command")?;
-            assert_eq!(command.payload, receipt.request);
-            hotkey_equip::apply_result(
-                &mut panel,
-                &ServerMechanicResponse {
-                    command_id: receipt.command_id,
-                    status: CommandStatus::Accepted,
-                    server_sequence: receipt.server_sequence,
-                    payload: receipt.response,
-                },
-            );
-            assert_eq!(panel.outcome, Some(outcome));
-            assert!(!panel.pending && panel.feedback.is_none());
         }
         Ok(())
     }
@@ -898,7 +1209,8 @@ mod tests {
                     result,
                     result_server_sequence: 1,
                 })
-            }).await;
+            })
+            .await;
             assert!(response.is_err(), "refusal became success: {result:?}");
             assert_eq!(requests, 1);
         }
