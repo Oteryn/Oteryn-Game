@@ -164,7 +164,8 @@ async fn capture_journey(
     let baseline = *client
         .actor_vitals()
         .ok_or("C20a pre-encounter vitals missing")?;
-    if baseline.health == 0 || baseline.health != baseline.max_health {
+    // Global Formulae, Rookie row: 5 × (level + 29) HP and 5 × (level + 10) mana.
+    if (baseline.health, baseline.max_health, baseline.max_mana) != (175, 175, 80) {
         return Err(format!("C20a fixture did not enter at full health: {baseline:?}").into());
     }
     let inventory = client
@@ -279,9 +280,7 @@ async fn capture_journey(
                 && delta.value.max_health != baseline.max_health
                 && !level_changed
             {
-                if baseline.max_health.checked_sub(5) != Some(delta.value.max_health)
-                    || baseline.max_mana.checked_sub(30) != Some(delta.value.max_mana)
-                {
+                if (delta.value.max_health, delta.value.max_mana) != (170, 75) {
                     return Err(
                         format!("C20a incorrect sorcerer level-loss vitals: {delta:?}").into(),
                     );

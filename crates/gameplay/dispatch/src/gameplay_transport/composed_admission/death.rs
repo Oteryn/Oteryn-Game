@@ -6,7 +6,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// death is committed (or replayed) off the owner lane, with no lock held across the database;
     /// the dead actor is then placed at its respawn position in one owner step while the session's
     /// current durable fence is held, and its pending respawn consumed after that placement in the
-    /// same transaction ([`Self::place_and_consume_settled_respawn`]); only then is it refilled in
+    /// same transaction ([`Self::place_and_consume_settled_respawn_for`]); only then is it refilled in
     /// another owner step, which ends the death. `None` (a durable attempt without an outcome, a
     /// session without a durable death, a refused fence, a stale actor, a recorded cell no
     /// admission reproduces or a consumption without an outcome) keeps the player dead, and the
@@ -218,16 +218,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// the row stays for the next attempt or, after a restart, for the next admission.
     ///
     /// [`DurabilityRoot::place_and_consume_pending_respawn_placed`]: crate::durability::DurabilityRoot::place_and_consume_pending_respawn_placed
-    pub(in crate::gameplay_transport) async fn place_and_consume_settled_respawn(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        occurrence: crate::durability::character_death::PlayerDeathOccurrence,
-    ) -> bool {
-        self.place_and_consume_settled_respawn_for(actor, session, occurrence, None)
-            .await
-    }
-
     async fn place_and_consume_settled_respawn_for(
         &self,
         actor: ExactActorRef,
