@@ -71,6 +71,7 @@ fn lane_spell_build(profile: &str) -> Option<(&'static str, u32)> {
         "w20b-light" => Some(("sorcerer", 26)),
         "c05-exiva" => Some(("sorcerer", 8)),
         "c10-sorcerer" => Some(("sorcerer", 20)),
+        "c20c-knight" => Some(("knight", 100)),
         "c20c-sorcerer" => Some(("sorcerer", 21)),
         "c11-unassigned" => Some((crate::durability::character_build::NO_VOCATION, 8)),
         "c11-knight" => Some(("knight", 625)),
@@ -982,6 +983,7 @@ async fn prepare_build(
         profile,
         "premium"
             | "c20c-gold"
+            | "c20c-knight"
             | "c20c-sorcerer"
             | "c10-sorcerer"
             | "c11-unassigned"
@@ -1043,6 +1045,7 @@ async fn prepare_build(
             ("c11-unassigned", UNASSIGNED_ACCOUNT)
             | ("c10-sorcerer", C10_FULL_ACCOUNT | C10_CLIENT_ACCOUNT)
             | ("c20c-sorcerer", C20C_ACCOUNT)
+            | ("c20c-knight", PVP_KNIGHT_ACCOUNT)
             | ("c11-knight", KNIGHT_ACCOUNT)
             | ("c12-monk", MONK_ACCOUNT)
             | ("c06-sorcerer", C06_CASTER_ACCOUNT)
@@ -2287,6 +2290,7 @@ mod tests {
             "c11-knight",
             "c10-sorcerer",
             "c20c-gold",
+            "c20c-knight",
             "c20c-sorcerer",
             "c12-monk",
             "c06-sorcerer",

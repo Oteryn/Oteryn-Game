@@ -2429,41 +2429,16 @@ pub(super) async fn while_keeping_alive<T>(
     }
 }
 
-/// Use paced autowalk for straight transit and a typed STEP at floor transitions.
+/// Follow the planned path once, pacing each advance by the accepted STEP receipt.
 pub(super) async fn walk_once(
     client: &mut DevClientSession,
     world: &BundleWorld,
-    mut path: &[StepDirection],
+    path: &[StepDirection],
 ) -> TestResult {
-    const TARGET_REACH: usize = 12;
-    while let Some(&direction) = path.first() {
+    for &direction in path {
         let from = tile(client.world_spatial().actor_position)?;
         let expected =
             destination(world, from, direction).ok_or("C20c planned step has no landing")?;
-        let (dx, dy) = direction.delta();
-        let mut segment = Vec::new();
-        let mut at = from;
-        for &step in path.iter().take(TARGET_REACH) {
-            if step != direction {
-                break;
-            }
-            let Some(next) = destination(world, at, step) else {
-                break;
-            };
-            if next.floor != at.floor
-                || i32::from(next.x) != i32::from(at.x) + dx
-                || i32::from(next.y) != i32::from(at.y) + dy
-            {
-                break;
-            }
-            segment.push(next);
-            at = next;
-        }
-        if segment.len() > 1 {
-            walk_segment_once(client, from, &segment).await?;
-            path = &path[segment.len()..];
-            continue;
-        }
         let outcome = client.step(direction).await?;
         let observed = tile(client.world_spatial().actor_position)?;
         if outcome.status != CommandStatus::Accepted
@@ -2480,63 +2455,8 @@ pub(super) async fn walk_once(
             .service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms)))
             .await?;
         client.take_events();
-        path = &path[1..];
     }
     Ok(())
-}
-
-async fn walk_segment_once(
-    client: &mut DevClientSession,
-    from: TilePos,
-    segment: &[TilePos],
-) -> TestResult {
-    use oteryn_dev_client::client_runtime::target_move::{WalkDisposition, send};
-    use oteryn_protocol_oteryn::tutorial_notices::TutorialNotice;
-
-    let target = *segment.last().ok_or("C20c empty autowalk segment")?;
-    let basis = spatial_basis::current(client)?;
-    verdict::Harness::global().progress("walk-segment");
-    client.take_events();
-    let outcome = send(client.session_mut(), basis.position(target)).await?;
-    if outcome.status != CommandStatus::Accepted
-        || outcome.disposition != Some(WalkDisposition::Accepted)
-    {
-        return Err(
-            format!("C20c autowalk from={from:?} target={target:?} refused: {outcome:?}").into(),
-        );
-    }
-    let mut index = 0;
-    let mut previous = from;
-    loop {
-        for event in client.take_events() {
-            match event {
-                SessionEvent::WorldSpatial(delta) => {
-                    let position = tile(delta.value.actor_position)?;
-                    if position == previous {
-                        continue;
-                    }
-                    if segment.get(index) != Some(&position) {
-                        return Err(format!(
-                            "C20c autowalk departed from its planned segment at {position:?} en route to {target:?}"
-                        ).into());
-                    }
-                    index += 1;
-                    previous = position;
-                }
-                SessionEvent::TutorialNotice(delta) if matches!(delta.value, TutorialNotice::StatusText(ref message) if message == "There is no way.") =>
-                {
-                    return Err(
-                        format!("C20c autowalk could not reach {target:?} from {from:?}").into(),
-                    );
-                }
-                _ => {}
-            }
-        }
-        if index == segment.len() {
-            return Ok(());
-        }
-        client.service_liveness(Duration::from_millis(25)).await?;
-    }
 }
 
 /// Plan once around spawn cells and the wolf pack near the blessing route.

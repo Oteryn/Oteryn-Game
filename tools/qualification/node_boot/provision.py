@@ -16,6 +16,7 @@ PROFILES = (
     "c12-monk",
     "c16c-sorcerer",
     "c20c-gold",
+    "c20c-knight",
     "c20c-sorcerer",
     "druid",
     "explorer",

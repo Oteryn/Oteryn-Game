@@ -19,13 +19,13 @@ const BLESSING_PRICE: u64 = 2_000;
 const CRYSTAL_GOLD: u64 = 10_000;
 const BASKET_PRICE: u64 = 6;
 const ROPE_PRICE: u64 = 50;
-const ATTACKER_AXE: u32 = 3276;
+const STARTER_SWORD: u32 = 3272;
 const TWIST: &str = "oteryn:blessing.twist_of_fate";
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     character_prep::declare_seeded(
         ROW,
-        "level-21-sorcerer,level-100-knight,purchase-gold,axe",
+        "level-21-sorcerer,level-100-knight,purchase-gold,vendor-placement",
         "isolate Twist consumption on a legal Open PvP death",
     );
     match verdict::indexed_timeout(
@@ -154,6 +154,18 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
     .await?;
     let funded_gold = funded_gold - BASKET_PRICE - ROPE_PRICE;
     assert_gold(&mut victim, &coins, funded_gold).await?;
+    let gorn_stand = tile(victim.world_spatial().actor_position)?;
+    let norf = "oteryn:npc.norf";
+    let route = vendor_route(world, &metadata.npcs, &metadata.spawns, gorn_stand, norf)?;
+    let norf_stand = route.iter().try_fold(gorn_stand, |at, &direction| {
+        destination(world, at, direction).ok_or("C20c Norf route has no landing")
+    })?;
+    place_for_purchase(&mut victim, clients, 0xc7, norf_stand, norf).await?;
+    assert_gold(&mut victim, &coins, funded_gold).await?;
+    let placed_basket = open_nested_basket(&mut victim, basket).await?;
+    if item_contents(&placed_basket.entries) != item_contents(&nested.entries) {
+        return Err("C20c basket contents changed before the Norf purchase".into());
+    }
     let inventory_before_blessings = without_coins(&victim, &coins)?;
     victim.take_events();
     buy(
@@ -161,26 +173,47 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
         world,
         &metadata.npcs,
         &metadata.spawns,
-        ("oteryn:npc.norf", "Norf"),
+        (norf, "Norf"),
         "The Spiritual Shielding",
     )
     .await?;
     assert_gold(&mut victim, &coins, funded_gold - BLESSING_PRICE).await?;
-    assert_purchase_inventory(&mut victim, &coins, &inventory_before_blessings, &nested)?;
+    assert_purchase_inventory(
+        &mut victim,
+        &coins,
+        &inventory_before_blessings,
+        &placed_basket,
+    )?;
     if full_e2ef6::blessings(&mut victim).await? != [SHIELDING] {
         return Err("C20c regular blessing purchase did not change ownership exactly".into());
     }
+    let quentin = "oteryn:npc.quentin";
+    place_for_purchase(&mut victim, clients, 0xc8, gorn_stand, quentin).await?;
+    assert_gold(&mut victim, &coins, funded_gold - BLESSING_PRICE).await?;
+    let placed_basket = open_nested_basket(&mut victim, basket).await?;
+    if item_contents(&placed_basket.entries) != item_contents(&nested.entries)
+        || full_e2ef6::blessings(&mut victim).await? != [SHIELDING]
+    {
+        return Err("C20c Shielding or basket contents changed before the Quentin purchase".into());
+    }
+    let inventory_before_blessings = without_coins(&victim, &coins)?;
+    victim.take_events();
     buy(
         &mut victim,
         world,
         &metadata.npcs,
         &metadata.spawns,
-        ("oteryn:npc.quentin", "Quentin"),
+        (quentin, "Quentin"),
         "Twist of Fate",
     )
     .await?;
     assert_gold(&mut victim, &coins, funded_gold - 2 * BLESSING_PRICE).await?;
-    assert_purchase_inventory(&mut victim, &coins, &inventory_before_blessings, &nested)?;
+    assert_purchase_inventory(
+        &mut victim,
+        &coins,
+        &inventory_before_blessings,
+        &placed_basket,
+    )?;
     if full_e2ef6::blessings(&mut victim).await? != [SHIELDING, TWIST] {
         return Err("C20c must hold both regular and Twist protections before the kill".into());
     }
@@ -196,12 +229,23 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
         );
     }
 
-    let mut attacker =
-        full_e2ef6::while_keeping_alive(&mut victim, prepare_build(clients, 0xc4, 0, "knight"))
-            .await?;
+    let mut attacker = full_e2ef6::while_keeping_alive(
+        &mut victim,
+        prepare_build(clients, 0xc4, 0, "c20c-knight"),
+    )
+    .await?;
     assert_build(&mut attacker, 100, 1565, 550).await?;
-    let axe = provisioning::item_reference(&item_index, ATTACKER_AXE)?;
-    full_e2ef6::while_keeping_alive(&mut victim, equip_weapon(&mut attacker, axe)).await?;
+    let sword = provisioning::item_reference(&item_index, STARTER_SWORD)?;
+    let inventory = attacker
+        .inventory()
+        .ok_or("C20c attacker inventory absent")?;
+    if !inventory.equipment.iter().any(|entry| {
+        entry.slot == oteryn_protocol_oteryn::item_view::EquipmentSlot::RightHand
+            && entry.item.item_definition_ref == sword
+            && entry.item.count.get() == 1
+    }) {
+        return Err("C20c Knight did not enter with its ordinary starter sword equipped".into());
+    }
     full_e2ef6::while_keeping_alive(&mut attacker, stow_armour(&mut victim)).await?;
     let (before, after) =
         full_e2ef6::drive_pvp_death(&mut victim, &mut attacker, world, &metadata.spawns, true)
@@ -381,59 +425,6 @@ async fn prepare_build(
     Ok(client)
 }
 
-async fn equip_weapon(client: &mut DevClientSession, definition: NonZeroU32) -> TestResult {
-    use oteryn_protocol_oteryn::item_view::{EquipmentSlot, ItemMoveOutcome};
-    let inventory = client.inventory().ok_or("C20c attacker inventory absent")?;
-    let carried = inventory
-        .entries
-        .iter()
-        .find(|entry| entry.item_definition_ref == definition && entry.count.get() == 1)
-        .ok_or("C20c fixture axe missing from the backpack")?;
-    let handle = carried.handle;
-    if inventory
-        .equipment
-        .iter()
-        .any(|entry| entry.item.item_definition_ref == definition)
-    {
-        return Err("C20c attacker already wielded the fixture axe".into());
-    }
-
-    let outcome = client
-        .session_mut()
-        .equip_item_definition(definition)
-        .await?;
-    if outcome.status != CommandStatus::Accepted || outcome.outcome != ItemMoveOutcome::Moved {
-        return Err(format!("C20c first axe equip refused: {outcome:?}").into());
-    }
-    tokio::time::timeout(Duration::from_secs(6), async {
-        loop {
-            if client.take_events().into_iter().any(|event| {
-                let SessionEvent::Inventory(delta) = event else {
-                    return false;
-                };
-                delta.server_sequence > outcome.result_server_sequence
-                    && delta.value.equipment.iter().any(|entry| {
-                        entry.slot == EquipmentSlot::RightHand
-                            && entry.item.item_definition_ref == definition
-                    })
-                    && delta
-                        .value
-                        .entries
-                        .iter()
-                        .all(|entry| entry.handle != handle)
-            }) {
-                evidence(&format!(
-                    "C20c_CHECK attacker-axe-equipped PASS definition={definition}"
-                ));
-                return TestResult::Ok(());
-            }
-            client.service_liveness(Duration::from_millis(25)).await?;
-        }
-    })
-    .await
-    .map_err(|_| "C20c axe equip did not publish the expected inventory delta")?
-}
-
 async fn stow_armour(client: &mut DevClientSession) -> TestResult {
     use oteryn_protocol_oteryn::item_view::{ItemMoveDestination, ItemMoveIntent, ItemMoveOutcome};
     let equipment = client
@@ -565,14 +556,13 @@ async fn leave_vendor(
     Ok(())
 }
 
-async fn approach_vendor(
-    client: &mut DevClientSession,
+fn vendor_route(
     world: &BundleWorld,
     npcs: &oteryn_world_bundle::npc::Table,
     spawns: &oteryn_world_bundle::spawn::Table,
+    from: TilePos,
     seller: &str,
-    display_name: &str,
-) -> TestResult<oteryn_dev_client::EntityRef> {
+) -> TestResult<Vec<StepDirection>> {
     let npc = npcs
         .npcs
         .iter()
@@ -581,17 +571,29 @@ async fn approach_vendor(
     let [placement] = npc.placements.as_slice() else {
         return Err(format!("C20c requires one authored {seller} placement").into());
     };
+    full_e2ef6::spawn_clear_route(world, from, spawns, |at| {
+        at.floor == placement.floor
+            && at.x.abs_diff(placement.x).max(at.y.abs_diff(placement.y)) <= 3
+    })
+    .ok_or_else(|| format!("C20c no route to {seller}").into())
+}
+
+async fn approach_vendor(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    npcs: &oteryn_world_bundle::npc::Table,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    seller: &str,
+    display_name: &str,
+) -> TestResult<oteryn_dev_client::EntityRef> {
     verdict::Harness::global().progress("vendor-route");
-    let path = full_e2ef6::spawn_clear_route(
+    let path = vendor_route(
         world,
-        tile(client.world_spatial().actor_position)?,
+        npcs,
         spawns,
-        |at| {
-            at.floor == placement.floor
-                && at.x.abs_diff(placement.x).max(at.y.abs_diff(placement.y)) <= 3
-        },
-    )
-    .ok_or_else(|| format!("C20c no route to {seller}"))?;
+        tile(client.world_spatial().actor_position)?,
+        seller,
+    )?;
     full_e2ef6::walk_once(client, world, &path).await?;
     let entities = client
         .world_entities()
@@ -939,6 +941,70 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
         return Err("C20c duplicate reply through logout".into());
     }
     client.session_mut().confirm_logout_closed().await?;
+    Ok(())
+}
+
+fn placement_inventory(
+    client: &DevClientSession,
+) -> TestResult<(InventoryContents, EquippedContents)> {
+    let inventory = client
+        .inventory()
+        .ok_or("C20c placement inventory missing")?;
+    let backpack = inventory
+        .main_backpack
+        .ok_or("C20c placement backpack missing")?;
+    let equipped = inventory
+        .equipment
+        .iter()
+        .map(|entry| {
+            (
+                entry.slot,
+                entry.item.item_definition_ref.get(),
+                entry.item.count.get(),
+                entry.item.sub_type,
+            )
+        })
+        .collect();
+    Ok((
+        item_contents(&[&[backpack], inventory.entries.as_slice()].concat()),
+        equipped,
+    ))
+}
+
+type InventoryContents = Vec<(u32, u32, u32)>;
+type EquippedContents = Vec<(
+    oteryn_protocol_oteryn::item_view::EquipmentSlot,
+    u32,
+    u32,
+    u32,
+)>;
+
+async fn place_for_purchase(
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    tag: u8,
+    at: TilePos,
+    seller: &str,
+) -> TestResult {
+    let before_inventory = placement_inventory(client)?;
+    let previous = client.join_snapshot().game_session_id;
+    logout(client).await?;
+    if !character_prep::place_released_character(clients, 1, at).await? {
+        return Err("C20c purchase placement requires the released victim's saved position".into());
+    }
+    evidence(&format!(
+        "FIXTURE_PLACEMENT row=C20c purpose={seller} tile={at:?}"
+    ));
+    *client = connect_character(clients, tag, 1).await?;
+    if client.join_snapshot().game_session_id == previous
+        || tile(client.world_spatial().actor_position)? != at
+        || placement_inventory(client)? != before_inventory
+    {
+        return Err(
+            "C20c purchase placement changed inventory or did not persist on fresh admission"
+                .into(),
+        );
+    }
     Ok(())
 }
 
