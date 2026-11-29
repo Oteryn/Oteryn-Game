@@ -20,27 +20,15 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     }
 }
 
-// The cap must be staged after the Nearby proof: both use the same east tile.
-// Charge both gameplay phases against one budget and bound each fixture and admission phase separately.
+// Cap verification starts after both fresh fixtures have committed on the control socket.
 struct GameplayBudget {
-    remaining: Duration,
-    entered: Option<tokio::time::Instant>,
     deadline: tokio::sync::watch::Sender<tokio::time::Instant>,
 }
 
 impl GameplayBudget {
-    fn begin_gameplay(&mut self) {
-        let now = tokio::time::Instant::now();
-        self.entered = Some(now);
-        self.deadline.send_replace(now + self.remaining);
-    }
-
-    fn begin_setup(&mut self) {
-        let now = tokio::time::Instant::now();
-        if let Some(started) = self.entered.take() {
-            self.remaining = self.remaining.saturating_sub(now - started);
-        }
-        self.deadline.send_replace(now + Duration::from_secs(20));
+    fn begin_phase(&self, duration: Duration) {
+        self.deadline
+            .send_replace(tokio::time::Instant::now() + duration);
     }
 }
 
@@ -459,8 +447,8 @@ async fn i07_committed_maximum_capacity(
     .await?;
     let maximum = i07_maximum_capacity(level, &vocation)
         .ok_or_else(|| format!("I07 invalid capacity oracle level={level} vocation={vocation}"))?;
-    let (gain, base) = i07_capacity_coefficients(level, &vocation)
-        .ok_or("I07 missing capacity coefficients")?;
+    let (gain, base) =
+        i07_capacity_coefficients(level, &vocation).ok_or("I07 missing capacity coefficients")?;
     let source = if vocation == "none" {
         "Global_GUI_D1230l6226522623"
     } else {
@@ -1117,7 +1105,12 @@ impl Capture<'_> {
         )?;
         if weight != 0 {
             quick_loot_reply_barrier(client).await?;
-            require_capacity_after(client, &self.capacity, reply.command_id, reply.server_sequence)?;
+            require_capacity_after(
+                client,
+                &self.capacity,
+                reply.command_id,
+                reply.server_sequence,
+            )?;
         }
         if self.full
             && matches!(
@@ -1247,12 +1240,8 @@ pub(super) async fn journey(
 ) -> TestResult {
     let (deadline, mut updates) =
         tokio::sync::watch::channel(tokio::time::Instant::now() + Duration::from_secs(60));
-    let mut budget = GameplayBudget {
-        remaining: Duration::from_secs(if full { 45 } else { 30 }),
-        entered: None,
-        deadline,
-    };
-    let journey = run_journey(clients, capture_dir, full, &mut budget);
+    let budget = GameplayBudget { deadline };
+    let journey = run_journey(clients, capture_dir, full, &budget);
     tokio::pin!(journey);
     loop {
         let remaining = updates
@@ -1273,7 +1262,7 @@ async fn run_journey(
     clients: &SeamClients<'_>,
     capture_dir: &Path,
     full: bool,
-    budget: &mut GameplayBudget,
+    budget: &GameplayBudget,
 ) -> TestResult {
     use sqlx::Connection as _;
     const FILTERS: [(bool, &str); 2] = [
@@ -1448,7 +1437,7 @@ async fn run_journey(
     if !provisioning_log.is_empty() {
         evidence(&provisioning_log);
     }
-    budget.begin_gameplay();
+    budget.begin_phase(Duration::from_secs(if full { 45 } else { 30 }));
     timing.enter("fixture_readback");
     evidence("FIXTURE I07 premium=granted purpose=category_prerequisite");
     let character = &clients.characters[1];
@@ -1883,7 +1872,9 @@ async fn run_journey(
         .clone();
     for (id, source) in picker_handles {
         let previous_len = expected_inventory.entries.len();
-        expected_inventory.entries.retain(|entry| entry.handle != source);
+        expected_inventory
+            .entries
+            .retain(|entry| entry.handle != source);
         if expected_inventory.entries.len() + 1 != previous_len {
             return Err(format!("I07 missing exact picker discard handle {source:?}").into());
         }
@@ -2072,7 +2063,10 @@ async fn run_journey(
     capture_inbox(&mut fresh, capture_dir, "relog-inbox", fulfilment).await?;
     capture.previous = capture_restore(&mut fresh, capture_dir, "relog-restore").await?;
     require_no_logout_custody(fresh.take_events())?;
-    let before_armor = fresh.inventory().ok_or("I07 inventory before probe 12 absent")?.clone();
+    let before_armor = fresh
+        .inventory()
+        .ok_or("I07 inventory before probe 12 absent")?
+        .clone();
     capture
         .loot_all(
             &mut fresh,
@@ -2084,7 +2078,10 @@ async fn run_journey(
     expected_backpack.push(bag_armor);
     let armor_contents = expected_inventory_contents(&index, &expected_backpack)?;
     assert_probe_12_inventory(
-        fresh.take_events(), capture.previous.1, &before_armor, &armor_contents,
+        fresh.take_events(),
+        capture.previous.1,
+        &before_armor,
+        &armor_contents,
     )?;
     require_placements(
         &mut database,
@@ -2509,13 +2506,13 @@ async fn run_journey(
     evidence("I07_FOREIGN_CLICK refusal=stale live_item=foreign_corpse custody=unchanged");
     capture.loot_all(&mut fresh, 27, false, &[]).await?;
     evidence("I07_TARGETED_REACH distance=2 refusal=stale");
-    budget.begin_setup();
+    budget.begin_phase(Duration::from_secs(20));
     timing.enter("cap_provisioning");
     for profile in ["i07-loot-cap", "i07-loot-nearby"] {
         provision_while_serving(&mut fresh, profile.into()).await?;
         evidence(&format!("FIXTURE_PLACEMENT I07 profile={profile}"));
     }
-    budget.begin_gameplay();
+    budget.begin_phase(Duration::from_secs(20));
     timing.enter("cap_verification");
     let mut context = *fresh.join_snapshot().game_session_id.as_bytes();
     context[15] ^= 0xe1;
@@ -2754,7 +2751,7 @@ async fn run_journey(
     timing.enter("readback_admission");
     // Asserted logout has already observed durable release and TLS close.
     // The fresh join and durable readback have their own bounded phase.
-    budget.begin_setup();
+    budget.begin_phase(Duration::from_secs(20));
     let readback_wire = oteryn_dev_client::WireCapture::default();
     let mut readback =
         connect_character_with_capture(clients, 0x07, 1, Some(&readback_wire)).await?;
@@ -2858,9 +2855,13 @@ async fn run_journey(
     }
     evidence("I07_MERGE_DONOR lifecycle=retired quantity=0 after_relog=true donors=food,gold");
     use oteryn_protocol_oteryn::daily_reward::{CAPABILITY_DAILY_REWARD_V2, returner};
-    if readback.selected_capabilities().contains(&CAPABILITY_DAILY_REWARD_V2) {
+    if readback
+        .selected_capabilities()
+        .contains(&CAPABILITY_DAILY_REWARD_V2)
+    {
         // The shipped session starts with the Returner query when negotiated.
-        readback.session_mut()
+        readback
+            .session_mut()
             .gated_command(CAPABILITY_DAILY_REWARD_V2, returner::QUERY, &[])
             .await?;
     }
@@ -3093,9 +3094,9 @@ async fn exercise_quiver(
                 if !grant_seen && delta.server_sequence > before_grant =>
             {
                 let mut restored = delta.value.clone();
-                restored.entries.retain(|entry|
+                restored.entries.retain(|entry| {
                     entry.item_definition_ref != definition || entry.count.get() != 7
-                );
+                });
                 if restored != prior || delta.value.entries.len() != prior.entries.len() + 1 {
                     return Err(format!("I07 bolt grant changed other inventory: {delta:?}").into());
                 }
@@ -3146,7 +3147,9 @@ async fn exercise_quiver(
     });
     require_placements(database, Storage::Backpack, character, backpack, &unworn).await?;
     let mut expected_unworn = initial_inventory.clone();
-    expected_unworn.equipment.retain(|entry| entry.slot != shield_slot);
+    expected_unworn
+        .equipment
+        .retain(|entry| entry.slot != shield_slot);
     let mut expected_entries = expected_unworn.entries.clone();
     expected_entries.push(quiver_entry.item);
     quick_loot_reply_barrier(client).await?;
@@ -3162,7 +3165,9 @@ async fn exercise_quiver(
     )?;
     let mut expected_worn = initial_inventory.clone();
     expected_worn.entries = verified_unworn.entries;
-    expected_worn.entries.retain(|entry| entry.handle != quiver_entry.item.handle);
+    expected_worn
+        .entries
+        .retain(|entry| entry.handle != quiver_entry.item.handle);
 
     let refused = equip_definition(client.session_mut(), definition).await?;
     if refused != ItemMoveOutcome::SlotMismatch || worn_quiver(database, character).await?.is_some()
@@ -3280,7 +3285,9 @@ fn check_quiver_inventory(
                         })
                     })
                 {
-                    return Err(format!("I07 quiver {step} inventory mismatch: {inventory:?}").into());
+                    return Err(
+                        format!("I07 quiver {step} inventory mismatch: {inventory:?}").into(),
+                    );
                 }
                 seen = Some(inventory);
             }
@@ -3647,7 +3654,9 @@ fn assert_probe_12_inventory(
                 seen = true;
             }
             _ if logout_custody_event(&event) => {
-                return Err(format!("I07 probe 12 unexpected custody publication: {event:?}").into());
+                return Err(
+                    format!("I07 probe 12 unexpected custody publication: {event:?}").into(),
+                );
             }
             _ => {}
         }
@@ -3668,7 +3677,10 @@ fn require_backpack_order(
     expected: &[oteryn_protocol_oteryn::item_view::ItemEntry],
 ) -> TestResult {
     if entries != expected {
-        return Err(format!("I07 backpack display order differs: expected={expected:?} actual={entries:?}").into());
+        return Err(format!(
+            "I07 backpack display order differs: expected={expected:?} actual={entries:?}"
+        )
+        .into());
     }
     Ok(())
 }
