@@ -97,6 +97,25 @@ pub(super) async fn observe(
     view: &mut world_map::SessionMapView,
     items: &mut item_view::SessionItemView,
 ) -> Option<Result<Option<world_map::MapUpdate>, world_map::MapViewError>> {
+    observe_map(admission, actor, view, items, false).await
+}
+
+pub(super) async fn observe_periodic(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    view: &mut world_map::SessionMapView,
+    items: &mut item_view::SessionItemView,
+) -> Option<Result<Option<world_map::MapUpdate>, world_map::MapViewError>> {
+    observe_map(admission, actor, view, items, true).await
+}
+
+async fn observe_map(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    view: &mut world_map::SessionMapView,
+    items: &mut item_view::SessionItemView,
+    periodic: bool,
+) -> Option<Result<Option<world_map::MapUpdate>, world_map::MapViewError>> {
     // The view reads the same Ground owner as field casts, retirement and
     // expiry. Resolve an uncertain writer and serialize cache rebuilds before
     // borrowing runtime or issuing the bounded durable read.
@@ -117,8 +136,13 @@ pub(super) async fn observe(
         )
     };
     // ITEM-LOOP-1: the dropped items, read after the runtime lock is released.
-    let ground = match loop_move::loop_ground_for_view(admission, at.map.overlay.base(), index)
-        .await
+    let ground = match loop_move::loop_ground_for_view(
+        admission,
+        at.map.overlay.base(),
+        index,
+        periodic,
+    )
+    .await
     {
         Ok(ground) => ground,
         Err(error) => {

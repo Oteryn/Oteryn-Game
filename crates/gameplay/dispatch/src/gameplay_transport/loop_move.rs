@@ -845,13 +845,19 @@ pub(super) async fn reconcile_cask_collision(
 /// when the item owner cannot be read.
 async fn ground_projection<T, E>(
     root: &super::DurabilityRoot,
+    periodic: bool,
     stage: &'static str,
     mut read: impl AsyncFnMut() -> Result<T, E>,
     busy: impl Fn(&E) -> bool,
 ) -> Result<T, super::world_map::MapViewError> {
     use super::world_map::MapViewError;
-    let budget =
-        super::AdmissionRetryBudget::for_holder_window(root, std::time::Duration::from_secs(10));
+    // Periodic refreshes must release the spell lane promptly when a command
+    // or admission is waiting. Required publications keep their original budget.
+    let budget = if periodic {
+        super::AdmissionRetryBudget::for_command(root)
+    } else {
+        super::AdmissionRetryBudget::for_holder_window(root, std::time::Duration::from_secs(10))
+    };
     loop {
         match tokio::time::timeout_at(budget.deadline, read()).await {
             Ok(Ok(value)) => return Ok(value),
@@ -878,13 +884,16 @@ pub async fn loop_ground(
     base: &Arc<WorldBase>,
     index: Option<&ItemDefinitionIndex>,
 ) -> Option<Arc<LoopGroundOverlay>> {
-    loop_ground_for_view(admission, base, index).await.ok()
+    loop_ground_for_view(admission, base, index, false)
+        .await
+        .ok()
 }
 
 pub(super) async fn loop_ground_for_view(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     base: &Arc<WorldBase>,
     index: Option<&ItemDefinitionIndex>,
+    periodic: bool,
 ) -> Result<Arc<LoopGroundOverlay>, super::world_map::MapViewError> {
     use super::world_map::MapViewError::GroundUnavailable;
     let (scope, field_pin) = {
@@ -909,6 +918,7 @@ pub(super) async fn loop_ground_for_view(
     let index = index.ok_or(GroundUnavailable)?;
     let items = ground_projection(
         admission.root,
+        periodic,
         "items",
         async || {
             if synchronize_sculpture {
@@ -930,6 +940,7 @@ pub(super) async fn loop_ground_for_view(
     {
         ground_projection(
             admission.root,
+            periodic,
             "map_placements",
             async || {
                 admission

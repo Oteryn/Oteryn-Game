@@ -1465,7 +1465,14 @@ async fn world_map_frames<A: FreshAdmissionAuthority>(
     items: &mut SessionItemView,
     defer_holder_busy: bool,
 ) -> Option<Option<(u64, Vec<Vec<u8>>)>> {
-    match authority.observe_world_map(actor, view, items).await? {
+    let observed = if defer_holder_busy {
+        authority
+            .observe_world_map_refresh(actor, view, items)
+            .await
+    } else {
+        authority.observe_world_map(actor, view, items).await
+    };
+    match observed? {
         Ok(None) => Some(None),
         Ok(Some(MapUpdate::Delta(delta))) => {
             let (sequence, frame) = item_view_delta(generation, sequence, &delta)?;

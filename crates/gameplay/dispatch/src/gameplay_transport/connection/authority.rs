@@ -1895,6 +1895,16 @@ pub trait FreshAdmissionAuthority {
         async { None }
     }
 
+    /// A periodic refresh may defer an unchanged cursor when the Ground holder is busy.
+    fn observe_world_map_refresh(
+        &self,
+        actor: ExactActorRef,
+        view: &mut SessionMapView,
+        items: &mut SessionItemView,
+    ) -> impl Future<Output = Option<Result<Option<MapUpdate>, MapViewError>>> {
+        self.observe_world_map(actor, view, items)
+    }
+
     /// ATTACK-1b: run the Channel's due auto-attack swings, every [`COMBAT_REFRESH`] while the
     /// session has domain 10, and return the actor's current combat state.
     fn tick_combat(
