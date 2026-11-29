@@ -181,6 +181,7 @@ pub use db::{
     HolderCheckoutRefusal, HolderWaiter, IssuedSemanticPass, ROOT_RECOVERY_WINDOW,
     observe_holder_checkout_refusal, set_holder_session_generations, with_holder_session,
     with_holder_trace,
+    observe_refused_checkout,
 };
 pub use schema::{MigrationExecutor, SchemaCompatibility};
 

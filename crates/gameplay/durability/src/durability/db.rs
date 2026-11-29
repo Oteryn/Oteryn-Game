@@ -91,6 +91,8 @@ tokio::task_local! {
     /// (LOGDBG-C). Diagnostics only: nothing decides on it.
     static HOLDER_CONTEXT: Cell<HolderContext>;
     static CHECKOUT_REFUSAL: Cell<Option<HolderCheckoutRefusal>>;
+    // The outer option records a refusal even if no owner was available.
+    static REFUSED_CHECKOUT_OWNER: std::cell::Cell<Option<Option<Site>>>;
 }
 
 /// Runs `future` with `trace` as the connection trace of the semantic passes it issues, and of
@@ -147,6 +149,16 @@ pub async fn observe_holder_checkout_refusal<F: Future>(
 
 fn holder_context() -> Option<HolderContext> {
     HOLDER_CONTEXT.try_with(Cell::get).ok()
+/// Capture the owner observed at a refused checkout in this attempt, for diagnostics.
+pub async fn observe_refused_checkout<F: Future>(future: F) -> (F::Output, Option<Option<Site>>) {
+    REFUSED_CHECKOUT_OWNER
+        .scope(std::cell::Cell::new(None), async {
+            let result = future.await;
+            (result, REFUSED_CHECKOUT_OWNER.with(std::cell::Cell::get))
+        })
+        .await
+}
+
 }
 
 /// The same text as the transport's connection trace, so holder and transport lines join.
@@ -312,6 +324,7 @@ fn record_refused_checkout(slot: &StdMutex<HolderOwner>, waiter: Site) {
         }));
     });
     let owner = owner.map(|(site, ..)| site);
+    let _ = REFUSED_CHECKOUT_OWNER.try_with(|observed| observed.set(Some(owner)));
     record_holder_use(Some(waiter), None, Some(owner));
     if let Ok(mut waits) = HOLDER_WAITS.lock() {
         note_wait_refused(&mut waits, waiter, owner, Instant::now());
