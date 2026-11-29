@@ -21,7 +21,7 @@
 use super::*;
 use oteryn_dev_client::{DevClientSession, EntityRef, SessionEvent};
 use oteryn_protocol_oteryn::{CommandStatus, party_skull};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 
 const STEPS: &[&str] = &[
     "admit-walk-neutral",
@@ -304,41 +304,99 @@ async fn wait_for_creature_to_clear(
     .map_err(|_| format!("S02 blocker {creature:?} did not clear {landing:?} within {budget:?}"))?
 }
 
+fn visible_creature_at(client: &DevClientSession, landing: TilePos) -> Option<EntityRef> {
+    client.world_entities()?.iter().find_map(|entry| {
+        (entry.kind == oteryn_dev_client::EntityKind::Creature
+            && tile(entry.position).ok() == Some(landing))
+        .then_some(entry.entity)
+    })
+}
+
 pub(super) async fn walk_s02(
     client: &mut DevClientSession,
     world: &BundleWorld,
     path: &[StepDirection],
 ) -> TestResult {
-    for &direction in path {
+    const MAX_CREATURE_RECOVERIES: usize = 3;
+    const MAX_EXTRA_STEPS: usize = 8;
+
+    let mut remaining = VecDeque::from_iter(path.iter().copied());
+    let mut recoveries = 0;
+    while let Some(direction) = remaining.pop_front() {
         let from = tile(client.world_spatial().actor_position)?;
         let expected = destination(world, from, direction).ok_or("S02 step has no landing")?;
-        // Wait for visible occupancy before submitting the movement command.
-        // Follow the observed incarnation even if another creature takes its place.
-        let blocker = client.world_entities().and_then(|view| {
-            view.iter()
-                .find(|entry| {
-                    entry.kind == oteryn_dev_client::EntityKind::Creature
-                        && tile(entry.position).ok() == Some(expected)
-                })
-                .map(|entry| entry.entity)
-        });
-        if let Some(creature) = blocker {
-            wait_for_creature_to_clear(client, creature, expected).await?;
+        client.service_liveness(Duration::from_millis(25)).await?;
+        check_pending_events(client)?;
+        let blocker = if let Some(creature) = visible_creature_at(client, expected) {
+            creature
+        } else {
+            let reply = client.step(direction).await?;
+            let actual = tile(client.world_spatial().actor_position)?;
+            check_pending_events(client)?;
+            if reply.status == CommandStatus::Accepted
+                && reply.disposition == StepDisposition::Moved
+                && reply.world_spatial_delta.is_some()
+                && actual == expected
+            {
+                verdict::Harness::global().progress("walk");
+                tokio::time::sleep(Duration::from_millis(u64::from(reply.step_wait_ms))).await;
+                continue;
+            }
+
+            evidence(&format!(
+                "S02_MOVE refusal direction={direction:?} from={from:?} landing={expected:?} reply={reply:?}"
+            ));
+            if reply.status != CommandStatus::Accepted
+                || reply.disposition != StepDisposition::Blocked
+                || actual != from
+                || reply.world_spatial_delta.is_some()
+                || reply.world_object_overlay_delta.is_some()
+            {
+                return Err(format!(
+                    "S02 unexpected step outcome actual={actual:?} reply={reply:?}"
+                )
+                .into());
+            }
+            client.service_liveness(Duration::from_millis(100)).await?;
+            check_pending_events(client)?;
+            visible_creature_at(client, expected).ok_or_else(|| {
+                format!("S02 blocked step had no identifiable creature at {expected:?}: {reply:?}")
+            })?
+        };
+
+        recoveries += 1;
+        if recoveries > MAX_CREATURE_RECOVERIES {
+            return Err(format!(
+                "S02 movement recovery budget exhausted at {expected:?} creature={blocker:?}"
+            )
+            .into());
+        }
+        let occupied: BTreeSet<_> = client
+            .world_entities()
+            .into_iter()
+            .flat_map(|view| view.iter())
+            .filter_map(|entry| tile(entry.position).ok())
+            .collect();
+        let detour = route_around_occupant(
+            from,
+            expected,
+            &remaining,
+            |at| !occupied.contains(&at),
+            |at, step| destination(world, at, step),
+        );
+        if let Some(detour) = detour.filter(|path| path.len() <= remaining.len() + MAX_EXTRA_STEPS)
+        {
+            evidence(&format!(
+                "S02_MOVE detour creature={blocker:?} landing={expected:?} recovery={recoveries}/{MAX_CREATURE_RECOVERIES} path={detour:?}"
+            ));
+            remaining = detour.into();
+        } else {
+            wait_for_creature_to_clear(client, blocker, expected).await?;
             if tile(client.world_spatial().actor_position)? != from {
                 return Err("S02 player moved while waiting for the creature".into());
             }
+            remaining.push_front(direction);
         }
-        let reply = client.step(direction).await?;
-        let actual = tile(client.world_spatial().actor_position)?;
-        if reply.disposition != StepDisposition::Moved
-            || reply.world_spatial_delta.is_none()
-            || actual != expected
-        {
-            return Err(format!("S02 step {direction:?} from={from:?} expected={expected:?} actual={actual:?} reply={reply:?}").into());
-        }
-        verdict::Harness::global().progress("walk");
-        check_pending_events(client)?;
-        tokio::time::sleep(Duration::from_millis(u64::from(reply.step_wait_ms))).await;
     }
     Ok(())
 }
@@ -627,6 +685,10 @@ async fn prepare_fighter(
     )
     .await
     .map_err(|error| format!("S02 preparation {profile} refused: {error}"))?;
+    evidence(&format!(
+        "FIXTURE row=S02 player={index} profile={profile} session={}",
+        uuid_text(session.as_bytes())
+    ));
     require_capacity(
         observe_capacity(&mut initial, index, "after-seed").await?,
         expected,
