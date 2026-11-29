@@ -1856,7 +1856,11 @@ async fn run_journey(
         require_placements(&mut database, Storage::Corpse, character, remainder, items).await?;
         evidence("I07_STACK_CAP accepted=30 thirty_first=excluded");
 
-        let remainder_outcomes: Vec<_> = items.iter().map(|item| (item, true)).collect();
+        let remainder_outcomes: Vec<_> = items
+            .iter()
+            .map(|item| (item, true))
+            .chain([(listed, false)])
+            .collect();
         capture
             .loot_all(&mut fresh, 28, true, &remainder_outcomes)
             .await?;
@@ -1870,7 +1874,15 @@ async fn run_journey(
             &expected_pouch,
         )
         .await?;
-        evidence("I07_STACK_CAP_REPEAT corpses=1 items=2");
+        require_placements(
+            &mut database,
+            Storage::Corpse,
+            character,
+            listed_corpse,
+            std::slice::from_ref(listed),
+        )
+        .await?;
+        evidence("I07_STACK_CAP_REPEAT moved=2 skipped=1");
     }
     budget.begin_fixture();
     timing.enter("nearby_cap_provisioning");

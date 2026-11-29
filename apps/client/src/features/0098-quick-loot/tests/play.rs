@@ -1100,10 +1100,11 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
         .iter()
         .copied()
         .map(|item| (item, true))
+        .chain([(expected.listed, false)])
         .collect();
     probes.push((
         28,
-        (Action::LootAll, &remainder, Some("Looted 2 of 2 items")),
+        (Action::LootAll, &remainder, Some("Looted 2 of 3 items")),
     ));
     assert_eq!(expected.nearby_cap_items.len(), 62);
     assert_eq!(
