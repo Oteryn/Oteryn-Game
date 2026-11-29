@@ -391,7 +391,7 @@ async fn buy_bread(
     Ok(bread)
 }
 
-async fn bread_status(client: &mut DevClientSession, after: u64) -> TestResult<i32> {
+async fn bread_status(client: &mut DevClientSession, after: u64) -> TestResult<(i32, u64)> {
     use oteryn_protocol_oteryn::rest_status as wire;
     let reply = client.session_mut().gated_command(
         wire::CAPABILITY_REST_STATUS_V1, wire::COMMAND_TYPE_REST_STATUS_QUERY, &[],
@@ -404,7 +404,16 @@ async fn bread_status(client: &mut DevClientSession, after: u64) -> TestResult<i
         return Err("C08 fed observation entered a resting area".into());
     }
     evidence(&format!("C08_FOOD_STATUS command_id={} server_sequence={} remaining_ms={}", reply.command_id, reply.server_sequence, status.food_remaining_ms));
-    Ok(status.food_remaining_ms)
+    let command = format!("command_id={}", reply.command_id);
+    let receipts: Vec<_> = c08_timing_receipts(client, "qualification_food_sample")?
+        .into_iter()
+        .filter(|line| line.split_whitespace().any(|field| field == command))
+        .collect();
+    let [receipt] = receipts.as_slice() else {
+        return Err("C08 expected exactly one owner sample for the food status reply".into());
+    };
+    evidence(&format!("C08_FOOD_SAMPLE {receipt}"));
+    Ok((status.food_remaining_ms, timing_field(receipt, "sampled_us")?))
 }
 
 async fn eat_bread(
@@ -413,7 +422,7 @@ async fn eat_bread(
     row: &mut Row,
 ) -> TestResult<()> {
     use oteryn_protocol_oteryn::world_object::UseDisposition;
-    if bread_status(client, client.last_server_sequence()).await? != 0 {
+    if bread_status(client, client.last_server_sequence()).await?.0 != 0 {
         return Err("C08 expected to be hungry before the asserted Bread use".into());
     }
     let mut expected = client.inventory().ok_or("C08 inventory absent before eating")?.clone();
@@ -439,9 +448,21 @@ async fn eat_bread(
         return Err(format!("C08 Bread committed an unexpected food duration: {receipt}").into());
     }
     evidence(&format!("C08_FOOD_COMMIT {receipt}"));
-    let food = bread_status(client, used.result_server_sequence).await?;
-    if !(1..=BREAD_DURATION_MS).contains(&food) {
-        return Err(format!("C08 Bread did not establish the Global 120-second food timer: {food}ms").into());
+    let (food, sampled_us) = bread_status(client, used.result_server_sequence).await?;
+    let committed_us = timing_field(receipt, "owner_ms")?
+        .checked_mul(1_000)
+        .ok_or("C08 food commit timestamp overflow")?;
+    let elapsed = sampled_us
+        .checked_sub(committed_us)
+        .ok_or("C08 food status preceded the Bread commit")?;
+    let remaining_us = u64::try_from(BREAD_DURATION_MS)?
+        .checked_mul(1_000)
+        .and_then(|duration| duration.checked_sub(elapsed))
+        .filter(|remaining| *remaining > 0)
+        .ok_or("C08 Bread expired before its first food status")?;
+    let expected = i32::try_from((remaining_us / 1_000).max(1))?;
+    if food != expected {
+        return Err(format!("C08 first Bread status disagreed with its Global duration: expected {expected}ms, got {food}ms").into());
     }
     Ok(())
 }
@@ -1109,6 +1130,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         return Err("step=poison-persistence observed=fresh-admission-position-mismatch".into());
     }
     let restored_health = client.actor_vitals().ok_or("C08 restored vitals absent")?.health;
+    verify_saved_actor(&dedicated, &client, saved_position).await?;
+    if c08_saved_conditions(&dedicated).await? != snapshot {
+        return Err("C08 fresh admission changed the committed condition snapshot".into());
+    }
     let admission_sequence = client.last_server_sequence();
     c08_wait_first_capacity(&mut client).await?;
     let receipts = c08_timing_receipts(&client, "qualification_poison_restore")?;
@@ -1144,6 +1169,44 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     wait_for_c08_logout(&mut client, None).await?;
     harness_support::asserted_logout(&mut client).await?;
     row.pass((second, tick, saved_position, saved_remaining, restored));
+    Ok(())
+}
+
+pub(super) async fn verify_saved_actor(
+    clients: &SeamClients<'_>,
+    fresh: &DevClientSession,
+    expected_position: ActorPosition,
+) -> TestResult {
+    use sqlx::Connection;
+
+    let position = fresh.world_spatial().actor_position;
+    let vitals = fresh
+        .actor_vitals()
+        .ok_or("C08 fresh admission is missing vitals")?;
+    let mut connection = sqlx::PgConnection::connect(clients.url).await?;
+    let saved: (i32, i32, i16, i64, i64) = sqlx::query_as(
+        "SELECT tile_x, tile_y, tile_floor, health::bigint, mana::bigint
+           FROM game_character_last_positions
+          WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(clients.world.as_slice())
+    .fetch_one(&mut connection)
+    .await?;
+    let observed = (
+        position.x,
+        position.y,
+        position.floor,
+        i64::from(vitals.health),
+        i64::from(vitals.mana),
+    );
+    if expected_position != position || observed != saved {
+        return Err(format!("C08 fresh admission disagreed with durable position or vitals: expected={expected_position:?} client={observed:?} durable={saved:?}").into());
+    }
+    evidence(&format!(
+        "C08_DURABLE_ACTOR position={position:?} health={} mana={}",
+        vitals.health, vitals.mana
+    ));
     Ok(())
 }
 

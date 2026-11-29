@@ -98,6 +98,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             },
             None => 0,
         };
+        #[cfg(feature = "qualification-cast-evidence")]
+        super::operator_event(&format!(
+            "event=qualification_food_sample session={} command_id={_command_id} sampled_us={now}",
+            super::format_connection_trace(*admitted.game_session_id.as_bytes()),
+        ));
         RestStatus {
             inside_resting_area: inside,
             streak,

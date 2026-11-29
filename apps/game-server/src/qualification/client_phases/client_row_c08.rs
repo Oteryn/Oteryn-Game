@@ -426,6 +426,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Replay> {
         return Err("C08 committed logout retained the cured poison".into());
     }
     let mut fresh = connect_character(&dedicated, 0x31, 0).await?;
+    super::full_row_c08::verify_saved_actor(&dedicated, &fresh, saved_position).await?;
+    if super::full_row_c08::c08_saved_conditions(&dedicated).await? != saved_conditions {
+        return Err("C08 fresh admission changed the committed condition snapshot".into());
+    }
     c08_wait_first_capacity(&mut fresh).await?;
     if fresh.join_snapshot().game_session_id == session
         || fresh.world_spatial().actor_position != saved_position
