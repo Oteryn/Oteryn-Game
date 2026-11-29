@@ -4,6 +4,7 @@
 //! query reply, while `panel_text`/`status_text` in that feature's `view.rs` exposes Haste.
 
 use super::*;
+use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellTarget};
 use oteryn_protocol_oteryn::chat::{ChatDisposition, ChatIntent, ChatSpeechMode};
 use oteryn_protocol_oteryn::condition_status::{
     CAPABILITY_CONDITION_STATUS_V1, COMMAND_TYPE_CONDITION_STATUS_QUERY, ConditionStatus,
@@ -36,6 +37,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let clients = &fixture.clients(clients);
     let mut client = connect_character(clients, 0xca, 0).await?;
     let session = client.join_snapshot().game_session_id;
+    evidence(
+        "FIXTURE row=C17a.client profile=c17a-client vocation=sorcerer level=20 premium=none health=245 mana=450",
+    );
     request_fixture_control(
         uuid_text(session.as_bytes()),
         "--profile",
@@ -75,28 +79,33 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let inventory = client.inventory().cloned();
     let world = full_e2ef7::qualification_world(clients)?;
-    let start = tile(client.world_spatial().actor_position)?;
-    let (outward, inward, neighbor) = [
-        (StepDirection::North, StepDirection::South),
-        (StepDirection::East, StepDirection::West),
-        (StepDirection::South, StepDirection::North),
-        (StepDirection::West, StepDirection::East),
-    ]
-    .into_iter()
-    .find_map(|(outward, inward)| {
-        let neighbor = destination(world, start, outward)?;
-        (neighbor.floor == start.floor
-            && world.ground_speed(neighbor) == world.ground_speed(start)
-            && destination(world, neighbor, inward) == Some(start)
-            && world
-                .base()
-                .tile(neighbor.x, neighbor.y, neighbor.floor)
-                .is_some_and(|tile| tile.protection_zone()))
-        .then_some((outward, inward, neighbor))
-    })
-    .ok_or("C17a no same-ground protected speed probe from the start")?;
-    let ground = world.ground_speed(start);
-    let pace = global_step_pace(ground).ok_or("C17a terrain has no distinct reference paces")?;
+    let start = TilePos {
+        x: 32369,
+        y: 32238,
+        floor: -7,
+    };
+    let neighbor = TilePos {
+        x: 32369,
+        y: 32237,
+        floor: -7,
+    };
+    let outward = StepDirection::North;
+    let inward = StepDirection::South;
+    if tile(client.world_spatial().actor_position)? != start
+        || destination(world, start, outward) != Some(neighbor)
+        || destination(world, neighbor, inward) != Some(start)
+        || [start, neighbor].iter().any(|at| {
+            world.ground_speed(*at) != 150
+                || !world
+                    .base()
+                    .tile(at.x, at.y, at.floor)
+                    .is_some_and(|tile| tile.protection_zone())
+        })
+    {
+        return Err("C17a planned protected grass route unavailable".into());
+    }
+    // Global Speed Breakpoints, friction 150 at speeds 129, 155 and 191.
+    let pace = [500, 400, 350];
     check_step(&mut client, outward, neighbor, 129, pace[0]).await?;
     require_premium_state(&mut client, "before_free_cast", PremiumState::None).await?;
     let strong_index = client
@@ -113,7 +122,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     assert_refusal(
         &mut client,
         strong_index,
-        oteryn_protocol_oteryn::actor_spell::SpellCastDisposition::NotAvailable,
+        SpellCastDisposition::NotAvailable,
         None,
     )
     .await?;
@@ -124,6 +133,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         "premium",
         "enable Strong Haste on the same actor after the free-account probe",
     );
+    evidence("FIXTURE row=C17a.client profile=premium state=active");
     character_prep::grant_premium(&client).await?;
     require_premium_state(&mut client, "after_free_cast", PremiumState::Active).await?;
     wait_support_cooldown(&mut client, free_ready).await?;
@@ -152,16 +162,47 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("C17a Global Strong Haste must require Premium".into());
     }
     full_e2ef5::prepare_spell_access(&mut client, strong_spell).await?;
-    let (_, haste_payload, support_ready) =
-        cast_and_query(&mut client, "utani hur", 330, 30_000, 26).await?;
-    let haste_sequence = client.last_server_sequence();
-    assert_refusal(
+    let haste_index = client
+        .session_mut()
+        .spell_catalog()?
+        .and_then(|catalog| {
+            catalog
+                .entries
+                .into_iter()
+                .find(|entry| entry.words == "utani hur" && entry.available)
+        })
+        .and_then(|entry| std::num::NonZeroU32::new(entry.cast_index))
+        .ok_or("C17a Haste index absent on Premium admission")?;
+    // The typed cast consumes its own vitals delta before returning. Send the
+    // next spell immediately, with no intervening status query or poll.
+    let paid = client
+        .cast_spell(haste_index, SpellTarget::None, false)
+        .await?;
+    if paid.status != CommandStatus::Accepted
+        || paid.disposition != SpellCastDisposition::Cast
+        || paid
+            .actor_vitals_delta
+            .as_ref()
+            .map(|delta| delta.value.mana)
+            != Some(330)
+    {
+        return Err(format!("C17a shared-cooldown setup cast failed: {paid:?}").into());
+    }
+    let support_ready = assert_paid_cast(
+        &client,
+        paid.command_id,
+        "candidate:spell/haste",
+        30_000,
+        26,
+    )?;
+    let haste_payload = assert_refusal(
         &mut client,
         strong_index,
-        oteryn_protocol_oteryn::actor_spell::SpellCastDisposition::CoolingDown,
+        SpellCastDisposition::CoolingDown,
         Some(support_ready),
     )
     .await?;
+    let haste_sequence = client.last_server_sequence();
     let before_strong = wait_support_cooldown(&mut client, support_ready).await?;
     if haste_remaining(&before_strong)? <= 22_000 {
         return Err("C17a pre-Strong Haste condition does not distinguish replacement".into());
@@ -316,16 +357,6 @@ async fn durable_state(
 // Tibia Fandom Speed Breakpoints gives the corresponding cardinal step times:
 // https://tibia.fandom.com/wiki/Formulae
 // https://tibia.fandom.com/wiki/Speed_Breakpoints
-fn global_step_pace(friction: u16) -> Option<[u32; 3]> {
-    match friction {
-        100 | 110 => Some([350, 300, 250]),
-        140 => Some([450, 400, 350]),
-        150 => Some([500, 400, 350]),
-        160 => Some([500, 450, 400]),
-        _ => None,
-    }
-}
-
 async fn check_step(
     client: &mut oteryn_dev_client::DevClientSession,
     direction: StepDirection,
@@ -348,10 +379,9 @@ async fn check_step(
 async fn assert_refusal(
     client: &mut oteryn_dev_client::DevClientSession,
     spell: std::num::NonZeroU32,
-    expected: oteryn_protocol_oteryn::actor_spell::SpellCastDisposition,
+    expected: SpellCastDisposition,
     support_ready: Option<u64>,
-) -> TestResult {
-    use oteryn_protocol_oteryn::actor_spell::SpellTarget;
+) -> TestResult<Vec<u8>> {
     let vitals = client.actor_vitals().copied();
     let refusal = client.cast_spell(spell, SpellTarget::None, false).await?;
     evidence(&format!(
@@ -363,7 +393,7 @@ async fn assert_refusal(
         &format!("command_id={} ", refusal.command_id),
         0,
     )?;
-    let (after, _, now) = query_conditions(client).await?;
+    let (after, payload, now) = query_conditions(client).await?;
     let unchanged = match support_ready {
         Some(ready) => {
             assert_condition_at(&after, now, haste_expiry(ready)?)?;
@@ -384,7 +414,10 @@ async fn assert_refusal(
                 && after.conditions.is_empty()
         }
     };
-    if refusal.status != CommandStatus::Accepted
+    if owner
+        .get("spell")
+        .is_none_or(|spell| spell != "candidate:spell/strong_haste")
+        || refusal.status != CommandStatus::Accepted
         || refusal.disposition != expected
         || refusal.actor_vitals_delta.is_some()
         || client.actor_vitals().copied() != vitals
@@ -394,7 +427,7 @@ async fn assert_refusal(
             format!("C17a expected {expected:?} without a state change: {refusal:?}").into(),
         );
     }
-    Ok(())
+    Ok(payload)
 }
 
 async fn require_premium_state(
@@ -501,6 +534,40 @@ fn assert_condition_at(status: &ConditionStatus, now: u64, expiry: u64) -> TestR
     Err(format!("C17a condition mismatch at server_us={now} expiry_us={expiry}: {status:?}").into())
 }
 
+fn assert_paid_cast(
+    client: &oteryn_dev_client::DevClientSession,
+    command_id: u64,
+    expected_spell: &str,
+    duration_ms: i64,
+    speed_delta: i64,
+) -> TestResult<u64> {
+    let owner = owner_receipt(
+        client,
+        "HASTE_OWNER",
+        &format!("command_id={command_id} "),
+        0,
+    )?;
+    let now: u64 = owner_number::<u64>(&owner, "server_us")?;
+    let ready = now
+        .checked_add(2_000_000)
+        .ok_or("C17a cooldown deadline overflow")?;
+    if owner.get("result").is_none_or(|value| value != "Cast")
+        || owner
+            .get("spell")
+            .is_none_or(|spell| spell != expected_spell)
+        || owner_number::<u64>(&owner, "group_ready")? != ready
+        || owner_number::<u64>(&owner, "spell_ready")? != ready
+        || owner_number::<u64>(&owner, "before_group")? > now
+        || owner_number::<i64>(&owner, "duration_ms")? != duration_ms
+        || owner_number::<i64>(&owner, "speed_delta")? != speed_delta
+    {
+        return Err(
+            format!("C17a committed support cast has wrong timing or speed: {owner:?}").into(),
+        );
+    }
+    Ok(ready)
+}
+
 async fn cast_and_query(
     client: &mut oteryn_dev_client::DevClientSession,
     words: &str,
@@ -532,27 +599,19 @@ async fn cast_and_query(
         )
         .into());
     }
-    let owner = owner_receipt(
+    let expected_spell = match words {
+        "utani hur" => "candidate:spell/haste",
+        "utani gran hur" => "candidate:spell/strong_haste",
+        _ => return Err(format!("C17a unexpected spell words {words}").into()),
+    };
+    let ready = assert_paid_cast(
         client,
-        "HASTE_OWNER",
-        &format!("command_id={} ", cast.command_id),
-        0,
+        cast.command_id,
+        expected_spell,
+        duration_ms,
+        speed_delta,
     )?;
-    let now: u64 = owner_number::<u64>(&owner, "server_us")?;
-    let ready = now
-        .checked_add(2_000_000)
-        .ok_or("C17a cooldown deadline overflow")?;
-    if owner.get("result").is_none_or(|value| value != "Cast")
-        || owner_number::<u64>(&owner, "group_ready")? != ready
-        || owner_number::<u64>(&owner, "spell_ready")? != ready
-        || owner_number::<u64>(&owner, "before_group")? > now
-        || owner_number::<i64>(&owner, "duration_ms")? != duration_ms
-        || owner_number::<i64>(&owner, "speed_delta")? != speed_delta
-    {
-        return Err(
-            format!("C17a committed support cast has wrong timing or speed: {owner:?}").into(),
-        );
-    }
+    let now = ready - 2_000_000;
     let (status, payload, queried_at) = query_conditions(client).await?;
     let expiry = now
         .checked_add(u64::try_from(duration_ms)? * 1_000)

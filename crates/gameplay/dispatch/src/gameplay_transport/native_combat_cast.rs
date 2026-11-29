@@ -1147,7 +1147,8 @@ fn prepare_paid_self(
                 .map_or(0, |at| at.get());
             let access = owned.check_current_access(spell, now.get());
             eprintln!(
-                "SEAM_EVIDENCE HASTE_OWNER session={session} command_id={command_id} result={disposition:?} server_us={timestamp} before_group={before_group} before_spell={before_spell} access={access:?}"
+                "SEAM_EVIDENCE HASTE_OWNER session={session} command_id={command_id} result={disposition:?} spell={} server_us={timestamp} before_group={before_group} before_spell={before_spell} access={access:?}",
+                spell.key
             );
         }
         let paid = result?;
@@ -1259,11 +1260,24 @@ async fn prepare_source_self_from_owners(
             before.owned_harmony_multiplier(spell)?,
             now.get(),
         )
-        .map_err(|error| match error {
-            OwnedFactsError::UnavailablePremium | OwnedFactsError::UnavailableLearning => {
-                SpellCastDisposition::NotAvailable
+        .map_err(|error| {
+            let disposition = match error {
+                OwnedFactsError::UnavailablePremium | OwnedFactsError::UnavailableLearning => {
+                    SpellCastDisposition::NotAvailable
+                }
+                _ => SpellCastDisposition::Rejected,
+            };
+            #[cfg(feature = "qualification-cast-evidence")]
+            if matches!(&spell.execution, Execution::NativeProfile(profile) if profile.spell()["execution"]["native_behavior"]["key"] == "companion_haste")
+            {
+                let session = super::hex(command.game_session_id().as_bytes());
+                let command_id = command.command_id().get();
+                let timestamp = now.get();
+                eprintln!(
+                    "SEAM_EVIDENCE HASTE_OWNER session={session} command_id={command_id} result={disposition:?} spell={} server_us={timestamp} access=Err({error:?})", spell.key
+                );
             }
-            _ => SpellCastDisposition::Rejected,
+            disposition
         })?;
     let current = runtime
         .read_actor_position(b.actor)
@@ -1507,7 +1521,8 @@ async fn prepare_source_self_from_owners(
         let duration = speed.remaining_duration_ms(now.get()).unwrap_or(-1);
         let delta = speed.speed_delta();
         eprintln!(
-            "SEAM_EVIDENCE HASTE_OWNER session={session} command_id={command_id} result=Cast server_us={timestamp} before_group={before_group} group_ready={group} spell_ready={spell_ready} duration_ms={duration} speed_delta={delta}"
+            "SEAM_EVIDENCE HASTE_OWNER session={session} command_id={command_id} result=Cast spell={} server_us={timestamp} before_group={before_group} group_ready={group} spell_ready={spell_ready} duration_ms={duration} speed_delta={delta}",
+            spell.key
         );
     }
     let mut selected_cues = BTreeSet::new();
