@@ -26,6 +26,7 @@ enum ElementalMeleeCase {
     SplitCritical,
     ProficiencyAttackPoints,
     PlainProficiencyAttackPoints,
+    PhysicalResistance,
     ConvertedCritical,
     AlphaCutoff,
     AlphaPrey,
@@ -97,6 +98,14 @@ fn crystal_equipment_melee_critical_follows_intrinsic_split_postgres() -> TestRe
 #[test]
 fn crystal_equipment_amber_slayer_proficiency_adds_physical_attack_points_postgres() -> TestResult {
     super::item_look_fixtures::large_stack(|| scenario(false, Some(ElementalMeleeCase::ProficiencyAttackPoints)))
+}
+
+#[test]
+fn creature_melee_resistance_follows_armor_in_live_dispatch_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::item_look_fixtures::large_stack(|| scenario(false, Some(ElementalMeleeCase::PhysicalResistance)))
 }
 
 #[test]
@@ -201,6 +210,7 @@ fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>
             Some(ElementalMeleeCase::SecondaryImmuneTraining | ElementalMeleeCase::SplitCritical
                 | ElementalMeleeCase::AlphaProficiency) => "oteryn:creature.elf_overseer",
             Some(Case::AlphaCutoff | Case::AlphaPrey | Case::PlainProficiencyAttackPoints | Case::ConvertedCritical) => "oteryn:creature.lizard_chosen",
+            Some(Case::PhysicalResistance) => "oteryn:creature.demon",
             Some(Case::ResistedSecondaryTraining) => "oteryn:creature.mounted_thorn_knight",
             Some(Case::SplitLethalAttribution) => "oteryn:creature.rat",
             Some(ElementalMeleeCase::DamageHealing) => "oteryn:creature.mounted_thorn_knight",
@@ -466,7 +476,7 @@ fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>
                         "knight", (u16::try_from(state.facts.magic_level)?, 0), [(100, 0); 7],
                     ).map_err(debug)?).map_err(debug)?;
                 }
-                if alpha || matches!(case, Case::SplitCritical | Case::ConvertedCritical | Case::PlainProficiencyAttackPoints) {
+                if alpha || matches!(case, Case::SplitCritical | Case::ConvertedCritical | Case::PlainProficiencyAttackPoints | Case::PhysicalResistance) {
                     use oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence;
                     let mut offence = if matches!(case, Case::SplitCritical | Case::ConvertedCritical) {
                         EquippedOffence::from_sums(10_000, 0, 0, 0)
@@ -882,6 +892,14 @@ fn expected_creature_damage(
             Ok(roll(b"damage-draw", "attack.damage", low, high)?)
         };
         let raw = draw(attack)?;
+        if case == Case::PhysicalResistance {
+            // A fully blocked swing cannot distinguish the resistance ordering.
+            let landed = settle(critical(raw)?)?;
+            if landed > 0 {
+                return Ok((level, landed));
+            }
+            continue;
+        }
         let (expected, legacy) = match case {
             Case::SplitCritical => (
                 settle(critical(split(raw)?)?)?,
@@ -962,7 +980,7 @@ async fn seed(h: &Harness, hand_defence_only: bool, elemental: Option<ElementalM
         use ElementalMeleeCase as Case;
         let weapon = match case {
             ElementalMeleeCase::SecondaryImmuneTraining | ElementalMeleeCase::SplitCritical => "oteryn:item.tibia.i49523",
-            Case::AlphaProficiency | Case::AlphaCutoff | Case::AlphaPrey | Case::PlainProficiencyAttackPoints | Case::ConvertedCritical => "oteryn:item.tibia.i52338",
+            Case::AlphaProficiency | Case::AlphaCutoff | Case::AlphaPrey | Case::PlainProficiencyAttackPoints | Case::ConvertedCritical | Case::PhysicalResistance => "oteryn:item.tibia.i52338",
             Case::SplitLethalAttribution => "oteryn:item.tibia.i49523",
             // The Flail's physical attack floor guarantees a nonzero roll through the same
             // healing path and leaves a physical component to settle after the source heal.

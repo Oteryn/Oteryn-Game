@@ -23,7 +23,7 @@ use crate::world_runtime::LocalObjectRuntime;
 use oteryn_gameplay_combat_rules::attack::formulas::player_monk_formula;
 use oteryn_gameplay_combat_rules::attack::target::Swing;
 use oteryn_gameplay_combat_rules::resolution::{
-    creature_melee_mitigation, creature_physical_resistance, creature_physically_immune,
+    creature_physical_response, creature_physically_immune,
     equipped_offence::{CRITICAL_ROLL_MAX, CRITICAL_ROLL_MIN, EquippedOffence},
     swing_mitigated,
 };
@@ -2376,16 +2376,13 @@ pub(super) fn creature_melee_damage(
     damage: i64,
     blocked: bool,
     armor: u32,
-    reduce: impl Fn(i64, bool, u32) -> Option<(i64, HitBlock)>,
+    reduce: impl FnOnce(i64, bool, u32) -> Option<(i64, HitBlock)>,
 ) -> Option<(HitBlock, i64)> {
-    let (defended, defence_block) = reduce(damage, blocked, 0)?;
-    if defended == 0 {
-        return Some((defence_block, 0));
+    let (armored, block) = reduce(damage, blocked, armor)?;
+    if armored == 0 {
+        return Some((block, 0));
     }
-    let resisted = creature_physical_resistance(policy, defended)?;
-    let (armored, armor_block) = reduce(resisted, false, armor)?;
-    let landed = creature_melee_mitigation(policy, armored)?;
-    Some((armor_block, landed))
+    Some((block, creature_physical_response(policy, armored)?))
 }
 
 fn melee_swing_formula(

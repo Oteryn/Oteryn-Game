@@ -635,7 +635,7 @@ fn fight_modes_are_runtime_state_with_the_admission_defaults() {
 }
 
 #[test]
-fn global_parity_creature_resistance_precedes_armor_and_mitigation() {
+fn creature_melee_resistance_follows_armor_and_mitigation() {
     use oteryn_gameplay_content::content::creature_policy::{
         CreatureExactRatio, CreatureResistance,
     };
@@ -666,12 +666,12 @@ fn global_parity_creature_resistance_precedes_armor_and_mitigation() {
             armor,
         )
     };
-    // 200 -> 100 after resistance -> 99 after armor -> 89 after mitigation.
+    // 203 -> 202 after armor -> 181 after mitigation -> 91 after resistance.
     assert_eq!(
-        drain::creature_melee_damage(&policy, 200, false, 2, reduce),
+        drain::creature_melee_damage(&policy, 203, false, 2, reduce),
         Some((
             oteryn_gameplay_progression::hit_training::HitBlock::Unblocked,
-            89
+            91
         )),
     );
 }

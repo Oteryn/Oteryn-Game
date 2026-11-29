@@ -370,20 +370,6 @@ pub fn creature_damage_response_with_reduction(
     )?)
 }
 
-/// Physical resistance on a melee component, before the armor draw.
-pub fn creature_physical_resistance(policy: &CompiledCreaturePolicy, damage: i64) -> Option<i64> {
-    if creature_physically_immune(policy) {
-        return Some(0);
-    }
-    let resisted = resisted_creature_damage(policy, damage as f64, PHYSICAL, 0)?;
-    (resisted.is_finite() && resisted < i64::MAX as f64).then_some(resisted.max(0.0) as i64)
-}
-
-/// Creature mitigation on a melee component after the armor draw.
-pub fn creature_melee_mitigation(policy: &CompiledCreaturePolicy, damage: i64) -> Option<i64> {
-    creature_magnitude(mitigated_creature_damage(policy, damage as f64)?)
-}
-
 fn creature_percent(ratio: CreatureExactRatio) -> Option<f64> {
     (ratio.denominator != 0).then(|| ratio.numerator as f64 / ratio.denominator as f64)
 }

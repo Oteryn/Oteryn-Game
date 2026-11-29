@@ -130,9 +130,7 @@ pub(in super::super) fn fixture_fist_damage(
 ) -> TestResult<impl Fn(u64) -> Option<(i64, i64)> + use<>> {
     use oteryn_gameplay_combat_rules::{
         attack::{AttackConstants, formulas::player_monk_formula, player_fist_formula},
-        resolution::{
-            creature_melee_mitigation, creature_physical_resistance, swing_draw, swing_mitigated,
-        },
+        resolution::{creature_physical_response, swing_draw, swing_mitigated},
     };
     use oteryn_simulation_determinism::GameplayDecisionRoot;
 
@@ -183,13 +181,9 @@ pub(in super::super) fn fixture_fist_damage(
             maximum,
         )?;
         let damage = |defense| {
-            let defended =
-                swing_mitigated(&root, constants, attacker, lineage, 0, raw, defense, 0)?;
-            let resisted = creature_physical_resistance(&policy, defended)?;
-            let armored = swing_mitigated(
-                &root, constants, attacker, lineage, 0, resisted, None, armor,
-            )?;
-            creature_melee_mitigation(&policy, armored)
+            let armored =
+                swing_mitigated(&root, constants, attacker, lineage, 0, raw, defense, armor)?;
+            creature_physical_response(&policy, armored)
         };
         Some((damage(Some((defense / 2, defense)))?, damage(None)?))
     })
