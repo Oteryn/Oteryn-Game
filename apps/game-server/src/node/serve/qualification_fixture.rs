@@ -32,7 +32,7 @@ fn spell_build(profile: &str) -> Option<(&str, u32, bool)> {
     match profile {
         "c16c-sorcerer" => Some(("sorcerer", 100, false)),
         "p11-companion-knight" => Some(("knight", 100, false)),
-        "p11-corridor-knight" => Some(("knight", 2_000, false)),
+        "p11-corridor-knight" => Some(("knight", 1_000, false)),
         "w10-primal" => Some(("knight", 1000, false)),
         W11_BOSS_PROFILE => Some(("knight", W11_BOSS_LEVEL, false)),
         "explorer" => Some(("knight", 100, false)),

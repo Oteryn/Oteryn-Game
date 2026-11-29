@@ -186,7 +186,7 @@ const CORRIDOR_Y: u16 = 31659;
 // Global: https://www.tibiawiki.com.br/wiki/Falcon_Longsword
 // Two-handed, attack 56, knight level 300.
 const WEAPON_ID: u32 = 28723;
-const LEADER_LEVEL: u32 = 2_000;
+const LEADER_LEVEL: u32 = 1_000;
 const ANGRY_DEMON_HP: u64 = 8200;
 const REWARD_ID: u32 = 3388;
 
@@ -1482,7 +1482,7 @@ async fn leave_reward_room(
 
 async fn prepare_knight(clients: &SeamClients<'_>, index: usize, leader: bool) -> TestResult {
     let (level, profile) = if leader {
-        ("knight-level-2000", "p11-corridor-knight")
+        ("knight-level-1000", "p11-corridor-knight")
     } else {
         ("knight-level-100", "p11-companion-knight")
     };
