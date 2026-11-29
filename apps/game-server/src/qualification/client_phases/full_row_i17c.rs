@@ -288,7 +288,9 @@ async fn logout_once(
 }
 
 pub(super) async fn logout(client: &mut DevClientSession) -> TestResult {
-    logout_once(client.session_mut().logout()).await
+    logout_once(client.session_mut().logout()).await?;
+    client.session_mut().drain_through_logout().await?;
+    Ok(())
 }
 
 async fn relog(
@@ -314,7 +316,8 @@ async fn assert_build(client: &mut DevClientSession) -> TestResult<()> {
     let views = client.session_mut().container_views().cloned();
     check_step_frames(client, &baseline, &[], None)?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-    let stats = tokio::time::timeout_at(deadline, async {
+    let attempts = tokio::time::timeout_at(deadline, async {
+        let mut attempts: Vec<oteryn_dev_client::native_session::GatedCommandResult> = Vec::new();
         for attempt in 1..=4 {
             use std::io::{Read, Seek, SeekFrom};
             let mut log = std::fs::File::open(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
@@ -324,9 +327,20 @@ async fn assert_build(client: &mut DevClientSession) -> TestResult<()> {
                 general::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
                 &[1, 0, 0, 1],
             ).await?;
-            if response.status == CommandStatus::Accepted {
-                return TestResult::Ok(response);
+            if let Some(previous) = attempts.last()
+                && response.command_id <= previous.command_id
+            {
+                return Err("I17c GeneralStats reused a command id".into());
             }
+            attempts.push(response);
+            let response = attempts.last().ok_or("I17c GeneralStats attempt missing")?;
+            if response.status == CommandStatus::Accepted {
+                return TestResult::Ok(attempts);
+            }
+            evidence(&format!(
+                "I17C Refusal step=GeneralStats attempt={attempt} command_id={} server_sequence={} status={:?} payload={:?}",
+                response.command_id, response.server_sequence, response.status, response.payload,
+            ));
             if response.status != CommandStatus::Rejected
                 || response.payload != oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
             {
@@ -368,6 +382,9 @@ async fn assert_build(client: &mut DevClientSession) -> TestResult<()> {
         }
         Err("I17c GeneralStats retry budget exhausted".into())
     }).await.map_err(|_| "I17c GeneralStats deadline")??;
+    let stats = attempts
+        .last()
+        .ok_or("I17c GeneralStats accepted attempt missing")?;
     let vocation = general_stats::validate(&stats.payload, selected)?;
     let level = u32::from_le_bytes(stats.payload[9..13].try_into()?);
     let vitals = client.actor_vitals().ok_or("I17c actor vitals absent")?;
@@ -403,6 +420,7 @@ async fn prepared_character(clients: &SeamClients<'_>) -> TestResult<DevClientSe
         VOCATION.to_owned(),
     )
     .await?;
+    evidence("FIXTURE row=I17c.full profile=paladin");
     let initial = inventory(&client)?;
     let bag = initial.main_backpack.ok_or("missing starter backpack")?;
     if bag.item_definition_ref != reference(STARTER_BACKPACK)? {
@@ -410,9 +428,11 @@ async fn prepared_character(clients: &SeamClients<'_>) -> TestResult<DevClientSe
     }
     for id in QUIVER_FILLERS.into_iter().chain([BLOCKED_AMMO]) {
         character_prep::grant_item(&client, id, 1).await?;
+        evidence(&format!("FIXTURE row=I17c.full item={id} count=1"));
     }
     for (id, count) in INPUTS {
         character_prep::grant_item(&client, id, count).await?;
+        evidence(&format!("FIXTURE row=I17c.full item={id} count={count}"));
     }
     // Setup grants install inventory on the next admission. Count their durable
     // entries, including the profile's starter gear, before filling the last slots.
@@ -433,6 +453,9 @@ async fn prepared_character(clients: &SeamClients<'_>) -> TestResult<DevClientSe
         .filter(|count| *count > 0)
         .ok_or("starter backpack has no fixture filler space")?;
     character_prep::grant_item(&client, BACKPACK_FILLER, u32::try_from(filler_count)?).await?;
+    evidence(&format!(
+        "FIXTURE row=I17c.full item={BACKPACK_FILLER} count={filler_count}"
+    ));
     let mut client = relog(&mut client, clients).await?;
     assert_build(&mut client).await?;
     for (id, count) in INPUTS {

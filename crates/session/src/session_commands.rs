@@ -305,6 +305,25 @@ impl<S: SessionStream> Session<S> {
         self.poison_on_error(outcome)
     }
 
+    /// Call after an accepted logout. Any trailing application byte or
+    /// transport read error fails; on TLS only close_notify produces clean EOF.
+    pub async fn drain_through_logout(&mut self) -> Result<(), SessionError> {
+        let mut trailing = [0];
+        let count = bounded(
+            self.deadline,
+            "logout TLS close",
+            self.stream.read(&mut trailing),
+        )
+        .await?;
+        if count != 0 {
+            return Err(SessionError::Io(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "application data after accepted logout",
+            )));
+        }
+        Ok(())
+    }
+
     pub(super) async fn exchange_logout(&mut self) -> Result<LogoutOutcome, SessionError> {
         let result = self
             .send_and_read_result(
