@@ -4,7 +4,7 @@ use crate::combat_input::PlayCommand;
 use oteryn_input_actions::Modifier;
 use oteryn_renderer::TileCoord;
 use oteryn_session::test_support::wire::{self, MessageType};
-use oteryn_session::world_map::MapOrigin;
+use oteryn_session::world_map::{MapDefinition, MapOrigin};
 use oteryn_session::{Admission, CharacterId, Session, read_frame, write_frame};
 use std::io::{BufReader, Read};
 use std::path::Path;
@@ -44,12 +44,28 @@ fn open_capture(path: &Path) -> Result<Vec<Vec<Record>>, Error> {
 
 fn scene_door(view: &PlayView, tile: TileCoord) -> Result<(u16, u64), Error> {
     match view.scene().item_target_at(tile) {
-        Some(GroundItem::Map { item, .. }) => match item.origin {
-            MapOrigin::BaseOrdinal {
-                object_revision, ..
-            } => Ok((item.appearance_id, object_revision)),
-            _ => Err("M05 door has no base placement".into()),
-        },
+        Some(GroundItem::Map { item, position, .. }) => {
+            let MapDefinition::Item(reference) = item.definition else {
+                return Err("M05 door has no item definition".into());
+            };
+            if !view
+                .local
+                .world()
+                .native_item_resolved_at(position, reference.get())
+            {
+                return Err(format!(
+                    "M05 door appearance {} is unresolved at {position:?}",
+                    item.appearance_id
+                )
+                .into());
+            }
+            match item.origin {
+                MapOrigin::BaseOrdinal {
+                    object_revision, ..
+                } => Ok((item.appearance_id, object_revision)),
+                _ => Err("M05 door has no base placement".into()),
+            }
+        }
         _ => Err("M05 door is absent from the native scene".into()),
     }
 }

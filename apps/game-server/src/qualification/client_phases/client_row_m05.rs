@@ -460,7 +460,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .bind(uuid_text(&clients.world))
         .fetch_one(&mut database)
         .await?;
-        if position != (i32::from(at.x), i32::from(at.y), i16::from(at.floor)) {
+        // Last position stores the same coordinate frame as the wire actor.
+        let (x, y, floor) = position;
+        if tile(ActorPosition { x, y, floor })? != at {
             return Err(
                 format!("M05 {family} durable position {position:?} differs from {at:?}").into(),
             );
