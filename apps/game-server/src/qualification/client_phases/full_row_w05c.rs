@@ -979,13 +979,26 @@ async fn observe_day_night_transition(
         .filter(|entity| named_fitzmaurice(entity))
         .map(|entity| (entity.entity, *entity))
         .collect();
-    let mut transitions = NightTransitions { previous: None, sunrise: false, sunset: false };
     use oteryn_gameplay_world::world_clock::{
-        SUNRISE_START, SUNSET_START, TIBIAN_MINUTE_MS, in_world_time,
+        MIN_DELTA_INTERVAL_MS, SUNRISE_START, SUNSET_START, TIBIAN_MINUTE_MS, in_world_time,
+    };
+    use oteryn_protocol_oteryn::world_clock::{STATE_DOMAIN_WORLD_CLOCK, decode_world_clock};
+
+    let snapshot = client.session_mut().gated_snapshot(STATE_DOMAIN_WORLD_CLOCK)
+        .ok_or("step=Fitzmaurice-approach observed=missing-admission-clock")?;
+    let baseline = decode_world_clock(&snapshot.payload)
+        .map_err(|error| format!("step=Fitzmaurice-approach invalid-admission-clock {error:?}"))?;
+    let minute = u32::from(baseline.tibian_minute);
+    let day = in_world_time(minute, SUNRISE_START, SUNSET_START);
+    let observed = fitzmaurice_at(residents.values().copied())?;
+    let mut transitions = NightTransitions {
+        previous: (day != observed.is_some()).then_some(day),
+        sunrise: false,
+        sunset: false,
     };
 
-    // The clock and the timed NPC worker publish independently. A boundary clock
-    // frame can arrive before the next timed-NPC tick publishes its visibility edge.
+    // The clock and timed NPC updates may arrive in either order. Correlate
+    // them within the unused portion of the existing clock observation window.
     let mut pending_edge = None::<(u32, tokio::time::Instant)>;
     let now = tokio::time::Instant::now();
     let deadline = now + Duration::from_secs(W05C_BUDGET_SECONDS);
@@ -993,7 +1006,7 @@ async fn observe_day_night_transition(
     let mut next_activity = now + activity_interval;
     verdict::Harness::global().bounded_wait(deadline, DAY_NIGHT_ACTION);
     while tokio::time::Instant::now() < deadline {
-        if tokio::time::Instant::now() >= next_activity {
+        if pending_edge.is_none() && tokio::time::Instant::now() >= next_activity {
             // A night can outlast the gameplay idle limit even while transport pings succeed.
             let cleared = client.session_mut().attack_target(None).await?;
             if cleared.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {
@@ -1031,11 +1044,16 @@ async fn observe_day_night_transition(
                     }
                     let minute = u32::from(delta.value.tibian_minute);
                     let observed = fitzmaurice_at(residents.values().copied())?;
-                    if matches!(minute, SUNRISE_START | SUNSET_START)
-                        && in_world_time(minute, SUNRISE_START, SUNSET_START) == observed.is_some()
+                    let day = in_world_time(minute, SUNRISE_START, SUNSET_START);
+                    let boundary = if day { SUNRISE_START } else { SUNSET_START };
+                    let remaining = minute.checked_sub(boundary).and_then(|elapsed| {
+                        MIN_DELTA_INTERVAL_MS.checked_sub(u64::from(elapsed) * TIBIAN_MINUTE_MS)
+                    });
+                    if day == observed.is_some()
+                        && let Some(remaining) = remaining.filter(|&ms| ms > 0)
                     {
                         pending_edge = Some((minute, tokio::time::Instant::now()
-                            + Duration::from_millis(TIBIAN_MINUTE_MS)));
+                            + Duration::from_millis(remaining)));
                         continue;
                     }
                     minute
@@ -1043,7 +1061,11 @@ async fn observe_day_night_transition(
                 _ => continue,
             };
             let observed = fitzmaurice_at(residents.values().copied())?;
+            let prior = transitions.previous;
             complete |= transitions.observe(minute, observed)?;
+            if prior.is_some() && prior != transitions.previous {
+                evidence(&format!("W05c_CLOCK minute={minute} Fitzmaurice={observed:?}"));
+            }
         }
         if let Some((minute, until)) = pending_edge
             && tokio::time::Instant::now() >= until
