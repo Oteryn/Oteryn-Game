@@ -170,9 +170,15 @@ class HirelingItemProfiles(unittest.TestCase):
         self.assertEqual(description["state"], "KNOWN")
         self.assertIn("level 80", description["value"])
 
-    def test_answer_q14_preserves_only_the_five_asserted_shared_weights(self):
-        self.assertEqual(len(hireling.SHARED_NATIVE_WEIGHTS), 5)
+    def test_answer_q14_preserves_only_the_four_remaining_weight_exceptions(self):
+        self.assertEqual(set(hireling.SHARED_NATIVE_WEIGHTS), {
+            "oteryn:item.tibia.i283", "oteryn:item.tibia.i284",
+            "oteryn:item.tibia.i285", "oteryn:item.tibia.i23721",
+        })
         self.check_shared_weights(hireling.SHARED_NATIVE_WEIGHTS)
+        gold = self.profiles["oteryn:item.tibia.i3031"]
+        self.assertEqual(gold["semantics"]["physical"]["value"]["weight"],
+                         {"state": "KNOWN", "value": 1})
 
     def test_package_merge_preserves_exactly_main_task_board_weights(self):
         self.assertEqual(hireling.MERGED_MAIN_NATIVE_WEIGHTS, {
