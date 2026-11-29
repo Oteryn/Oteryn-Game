@@ -163,7 +163,7 @@ async fn drain_keeps_every_frame_through_logout() -> TestResult {
                 delta_type: 1,
                 payload: b"expected",
             }],
-            &mut capacity_assertions(),
+            &mut capacity_assertions(&[])?,
             None,
         )
         .await?,
@@ -232,7 +232,7 @@ async fn drain_rejects_extra_deltas_late_replies_and_missing_logout() -> TestRes
             &mut wire.as_slice(),
             9,
             &allowed,
-            &mut capacity_assertions(),
+            &mut capacity_assertions(&[])?,
             None,
         )
         .await;
@@ -303,13 +303,15 @@ fn exact_actor_requires_identity_generation_kind_and_case_sensitive_name() -> Te
     Ok(())
 }
 
-fn capacity_assertions() -> CapacityAssertions {
+fn capacity_assertions(capabilities: &[u32]) -> TestResult<CapacityAssertions> {
     CapacityAssertions::new(
-        &[CAPABILITY_INVENTORY_CAPACITY_V1],
+        capabilities,
         InventoryCapacity {
             capacity: 600,
             free: 500,
         },
+        100,
+        2,
     )
 }
 
@@ -319,7 +321,7 @@ async fn drain_rejects_unexplained_capacity_change() -> TestResult {
 
     let frames = [
         capacity_delta(2, 500)?,
-        capacity_delta(3, 500)?,
+        delta(3, 18, b"clock")?,
         capacity_delta(4, 400)?,
         logout_reply(5)?,
     ];
@@ -327,20 +329,31 @@ async fn drain_rejects_unexplained_capacity_change() -> TestResult {
     for frame in &frames {
         write_frame(&mut wire, frame).await?;
     }
-    let mut capacity = capacity_assertions();
+    let mut capacity = capacity_assertions(&[CAPABILITY_INVENTORY_CAPACITY_V1])?;
     let error = drain_through_logout(&mut wire.as_slice(), 9, &[], &mut capacity, None)
         .await
         .err()
         .ok_or("accepted unexplained capacity change")?;
     assert!(error.to_string().contains("unexplained capacity change"));
 
-    let expected = InventoryCapacity {
-        capacity: 600,
-        free: 400,
-    };
-    let mut capacity = capacity_assertions();
+    let accepted = encode_command_result(1, 3, 8, CommandStatus::Accepted, b"")?;
+    let change = || CapacityChange::from_command(&accepted, 8, 100);
+    let too_late = encode_command_result(1, 4, 8, CommandStatus::Accepted, b"")?;
+    let mut capacity = capacity_assertions(&[CAPABILITY_INVENTORY_CAPACITY_V1])?;
+    let error = drain_through_logout(
+        &mut wire.as_slice(),
+        9,
+        &[],
+        &mut capacity,
+        Some(CapacityChange::from_command(&too_late, 8, 100)?),
+    )
+    .await
+    .err()
+    .ok_or("accepted a capacity frame at its command barrier")?;
+    assert!(error.to_string().contains("unexplained capacity change"));
+    let mut capacity = capacity_assertions(&[CAPABILITY_INVENTORY_CAPACITY_V1])?;
     assert_eq!(
-        drain_through_logout(&mut wire.as_slice(), 9, &[], &mut capacity, Some(expected)).await?,
+        drain_through_logout(&mut wire.as_slice(), 9, &[], &mut capacity, Some(change()?)).await?,
         frames
     );
 
@@ -350,8 +363,8 @@ async fn drain_rejects_unexplained_capacity_change() -> TestResult {
         &mut wire.as_slice(),
         9,
         &[],
-        &mut capacity_assertions(),
-        Some(expected),
+        &mut capacity_assertions(&[CAPABILITY_INVENTORY_CAPACITY_V1])?,
+        Some(change()?),
     )
     .await
     .err()
@@ -429,4 +442,37 @@ fn migrated_rows_keep_shared_logout_and_route_assertions() {
         .unwrap_or_default();
     assert!(walk.contains("harness_support::route_occupant("));
     assert!(!walk.contains("step_retrying("));
+}
+
+#[tokio::test]
+async fn capacity_negotiation_requires_the_admission_frame() -> TestResult {
+    let mut wire = Vec::new();
+    oteryn_dev_client::native_session::write_frame(&mut wire, &logout_reply(2)?).await?;
+    let error = drain_through_logout(
+        &mut wire.as_slice(),
+        9,
+        &[],
+        &mut capacity_assertions(&[CAPABILITY_INVENTORY_CAPACITY_V1])?,
+        None,
+    )
+    .await
+    .err()
+    .ok_or("accepted missing admission capacity")?;
+    assert!(
+        error
+            .to_string()
+            .contains("missing admission capacity frame")
+    );
+    Ok(())
+}
+
+#[test]
+fn recovery_evidence_requires_the_exact_session_and_event() {
+    let line = "trace=abcd-12 event=logout_fence_recovered detail=\"session=specific\"";
+    assert_eq!(logout_recovery_trace(line, "specific"), Some("abcd-12"));
+    assert_eq!(logout_recovery_trace(line, "spec"), None);
+    assert_eq!(
+        logout_recovery_trace("trace=abcd event=other session=specific", "specific"),
+        None
+    );
 }
