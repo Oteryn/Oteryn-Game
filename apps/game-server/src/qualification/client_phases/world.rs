@@ -1487,6 +1487,14 @@ pub(super) async fn journeys(
                     release_row_characters(clients).await
                 })
                 .await;
+                const W12_CLIENT_ROW: usize = 195;
+                if !e2e_row_selected(W12_CLIENT_ROW) {
+                    verdict::indexed("W12.client", async {
+                        client_row_w12::run_packet(clients).await;
+                        release_row_characters(clients).await
+                    })
+                    .await;
+                }
             }
             if e2e_row_selected(37) {
                 verdict::indexed("W05c.full", async {
