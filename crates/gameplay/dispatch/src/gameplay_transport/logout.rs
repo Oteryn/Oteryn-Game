@@ -418,18 +418,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let mut hold = FenceHold::new(session, token);
             let mut kills = None;
             attempts += 1;
-            let step = LogoutFenceWait::attempt(
-                &mut wait,
-                self.release_attempt(
-                    &admitted,
-                    &store,
-                    release,
-                    &mut hold,
-                    &mut settled_death,
-                    &mut kills,
-                ),
-            )
-            .await;
+            // The release future contains the full sequence of actor-end saves.
+            // Keep it out of the nested checkout-observation future's stack frame.
+            let attempt = Box::pin(self.release_attempt(
+                &admitted,
+                &store,
+                release,
+                &mut hold,
+                &mut settled_death,
+                &mut kills,
+            ));
+            let step = LogoutFenceWait::attempt(&mut wait, attempt).await;
             return Ok(match step {
                 ReleaseAttempt::Done(GraceExpiryResult::Released) => {
                     LogoutFenceWait::recovered(wait);
