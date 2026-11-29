@@ -93,7 +93,8 @@ pub async fn run_combat<S: SessionStream>(
             }
         }
         CombatCommand::CastAt { spell, position } => {
-            crate::cursor_spell::cast_at(session, feedback, spell, position).await
+            let outcome = crate::cursor_spell::cast_at(session, feedback, spell, position).await?;
+            Ok(CombatReport::Cast(outcome.disposition))
         }
     }
 }

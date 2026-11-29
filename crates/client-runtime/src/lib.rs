@@ -63,7 +63,7 @@ pub use oteryn_session::guild_emblem;
 pub mod cast_view;
 
 pub mod connection;
-mod cursor_spell;
+pub mod cursor_spell;
 #[path = "features/0037-depot/protocol.rs"]
 pub mod depot;
 #[path = "features/0098-quick-loot/protocol.rs"]

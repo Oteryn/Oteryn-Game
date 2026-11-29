@@ -12,6 +12,7 @@ category = "runtime"
 release-role = "production"
 
 [dependencies]
+oteryn-input-actions = { version = "=0.1.0", path = "../input-actions" }
 oteryn-diagnostics = { version = "=0.1.0", path = "../diagnostics" }
 oteryn-foundation = { version = "=0.1.0", path = "../foundation" }
 oteryn-session = { version = "=0.1.0", path = "../session" }

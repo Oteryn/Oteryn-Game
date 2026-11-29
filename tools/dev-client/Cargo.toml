@@ -12,6 +12,7 @@ category = "tool"
 release-role = "tool-only"
 
 [dependencies]
+oteryn-input-actions = { version = "=0.1.0", path = "../../crates/input-actions" }
 oteryn-client-runtime = { version = "=0.1.0", path = "../../crates/client-runtime" }
 oteryn-client-ui = { version = "=0.1.0", path = "../../crates/client-ui" }
 oteryn-protocol-oteryn = { version = "=0.1.0", path = "../../crates/protocol-oteryn" }

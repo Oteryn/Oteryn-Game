@@ -213,3 +213,55 @@ fn active_ground_drag_and_prompt_revalidate_existing_cursor_or_use_with_owner_mo
     }
     Ok(())
 }
+
+#[test]
+fn cursor_spell_focus_loss_cannot_cast_on_the_next_ground_press() -> TestResult {
+    let (owner, ui, gesture, viewport, point, mut rx) = fixture(false, false)?;
+    let mut app = App::new();
+    super::super::super::initialize_item_pointer_test_state(&mut app);
+    app.insert_non_send(owner)
+        .insert_resource(ui)
+        .insert_resource(gesture);
+    route(&mut app, viewport, point, spell_key()?)?;
+    {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        assert!(
+            owner
+                .play
+                .as_ref()
+                .ok_or("play")?
+                .view
+                .combat_status()
+                .contains("Click a tile")
+        );
+        crate::bevy_shell::input::route_keyboard(
+            &mut owner,
+            NormalizedInputEvent::FocusChanged { focused: false },
+            true,
+            None,
+        );
+        crate::bevy_shell::input::route_keyboard(
+            &mut owner,
+            NormalizedInputEvent::FocusChanged { focused: true },
+            false,
+            None,
+        );
+    }
+    route(&mut app, viewport, point, motion(point)?)?;
+    route(&mut app, viewport, point, button(ButtonState::Pressed))?;
+    route(&mut app, viewport, point, button(ButtonState::Released))?;
+    let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+    let play = owner.play.as_mut().ok_or("play")?;
+    play.view
+        .tick(&play.link)
+        .map_err(|error| format!("focus-loss dispatch: {error:?}"))?;
+    assert!(!play.view.combat_status().contains("Click a tile"));
+    assert!(
+        !std::iter::from_fn(|| rx.try_recv().ok()).any(|command| matches!(
+            command,
+            PlayCommand::Combat(crate::combat_input::CombatCommand::CastAt { .. })
+        )),
+        "a ground press after refocus must not cast the previously armed spell"
+    );
+    Ok(())
+}

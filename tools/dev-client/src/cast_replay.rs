@@ -2,7 +2,9 @@
 
 use super::*;
 use oteryn_client_runtime::combat::{CombatCommand, CombatReport, run_combat};
+use oteryn_client_runtime::cursor_spell;
 use oteryn_client_runtime::spell::SpellFeedback;
+use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
 use oteryn_protocol_oteryn::actor_spell::{
     SpellCastDisposition, SpellCastIntent, SpellTargetPosition, decode_spell_cast_intent,
 };
@@ -18,6 +20,8 @@ use std::task::{Context, Poll};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 type ReplayError = Box<dyn StdError + Send + Sync>;
+// Client appearance binding for CONST_ME_DEATH_ECHO.
+const DEATH_ECHO_EFFECT_ID: u32 = 321;
 const MAX_CAPTURE_BYTES: usize = 8 * 1024 * 1024;
 
 struct IncomingCapture<S> {
@@ -166,9 +170,15 @@ pub async fn replay_live_position_cast(
         return Err("C18b fixture has an active cooldown".into());
     }
     let session = live.join_snapshot().game_session_id;
-    let result = live
-        .cast_spell(spell, SpellTarget::Position(target), false)
-        .await?;
+    let CombatCommand::CastAt {
+        spell: armed,
+        position,
+    } = select_and_click(spell, target)?
+    else {
+        return Err("C18b ground press did not produce an ordinary cursor cast".into());
+    };
+    let mut live_feedback = SpellFeedback::default();
+    let result = cursor_spell::cast_at(&mut live, &mut live_feedback, armed, position).await?;
     if result.disposition != SpellCastDisposition::Cast {
         return Err(format!("C18b first position cast refused: {result:?}").into());
     }
@@ -217,15 +227,7 @@ pub async fn replay_live_position_cast(
     }
     *writes.lock().map_err(|_| "C18b replay lock poisoned")? = Some(Vec::new());
     let mut feedback = SpellFeedback::default();
-    let report = run_combat(
-        &mut replay,
-        &mut feedback,
-        CombatCommand::CastAt {
-            spell,
-            position: target,
-        },
-    )
-    .await?;
+    let report = run_combat(&mut replay, &mut feedback, select_and_click(spell, target)?).await?;
     let replay_impact = cursor_impact(
         &mut replay,
         target,
@@ -236,6 +238,7 @@ pub async fn replay_live_position_cast(
     if replay_impact != impact
         || report != CombatReport::Cast(SpellCastDisposition::Cast)
         || feedback.text() != Some("Spell cast")
+        || live_feedback.text() != feedback.text()
         || replay.actor_vitals() != live.actor_vitals()
     {
         return Err("C18b native replay did not reproduce impact, feedback and vitals".into());
@@ -286,7 +289,7 @@ pub async fn replay_live_position_cast(
         live.service_liveness(remaining.min(Duration::from_millis(100)))
             .await?;
         for event in live.take_events() {
-            check_cast_event(&event, None)?;
+            check_after_echo(&event)?;
         }
     }
     if live.actor_vitals() != result.actor_vitals_delta.as_ref().map(|delta| &delta.value) {
@@ -297,7 +300,7 @@ pub async fn replay_live_position_cast(
         return Err(format!("C18b asserted logout refused: {logout:?}").into());
     }
     for event in live.take_events() {
-        check_cast_event(&event, None)?;
+        check_after_echo(&event)?;
     }
     let duplicates = live.take_duplicate_outcomes();
     if !duplicates.is_empty() {
@@ -307,6 +310,45 @@ pub async fn replay_live_position_cast(
     }
     live.drain_through_logout(logout).await?;
     Ok((result, *session.as_bytes()))
+}
+
+fn select_and_click(
+    spell: NonZeroU32,
+    target: SpellTargetPosition,
+) -> Result<CombatCommand, ReplayError> {
+    let mut selection = None;
+    let arm = |selection: &mut Option<NonZeroU32>| -> Result<(), ReplayError> {
+        for digit in spell.get().to_string().bytes() {
+            let code = KeyCode::new(if digit == b'0' {
+                39
+            } else {
+                u16::from(digit - b'1') + 30
+            })?;
+            let event = NormalizedInputEvent::Key {
+                code,
+                state: ButtonState::Pressed,
+                modifiers: Modifiers::one(Modifier::Shift),
+                repeat: false,
+            };
+            if !cursor_spell::select(selection, &event) {
+                return Err("C18b native input did not arm the spell digit".into());
+            }
+        }
+        Ok(())
+    };
+    arm(&mut selection)?;
+    // The production shell delivers DeviceLost when focus blocks input.
+    cursor_spell::select(&mut selection, &NormalizedInputEvent::DeviceLost);
+    if cursor_spell::click(&mut selection, target).is_some() {
+        return Err("C18b ordinary refocused click consumed a stale spell".into());
+    }
+    arm(&mut selection)?;
+    let command = cursor_spell::click(&mut selection, target)
+        .ok_or("C18b rearmed click did not produce a cast")?;
+    if cursor_spell::click(&mut selection, target).is_some() {
+        return Err("C18b cursor selection produced a second cast".into());
+    }
+    Ok(command)
 }
 
 fn check_cast_event(event: &SessionEvent, vitals_sequence: Option<u64>) -> Result<(), ReplayError> {
@@ -323,40 +365,86 @@ fn check_cast_event(event: &SessionEvent, vitals_sequence: Option<u64>) -> Resul
     }
 }
 
+fn check_after_echo(event: &SessionEvent) -> Result<(), ReplayError> {
+    check_cast_event(event, None)?;
+    match event {
+        SessionEvent::InventoryCapacity(_) => Err("C18b unexpected late capacity update".into()),
+        SessionEvent::Presentation(delta)
+            if delta.value.iter().any(|event| {
+                matches!(
+                    event.kind,
+                    PresentationEventKind::MagicEffect {
+                        effect_id: DEATH_ECHO_EFFECT_ID,
+                        source: PresentationSource::Own,
+                        ..
+                    }
+                )
+            }) =>
+        {
+            Err("C18b emitted an additional Death Echo after both impacts".into())
+        }
+        _ => Ok(()),
+    }
+}
+
 async fn cursor_impact<S: oteryn_session::SessionStream>(
     session: &mut Session<S>,
     target: SpellTargetPosition,
     after: u64,
     vitals_sequence: u64,
-) -> Result<(u64, PresentationEvent), ReplayError> {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+) -> Result<Vec<(u64, PresentationEvent)>, ReplayError> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    let mut centers = Vec::new();
+    let mut impacts = Vec::new();
     loop {
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
         if remaining.is_zero() {
-            return Err("C18b cast emitted no own magic impact at the cursor".into());
+            return Err("C18b did not publish both Death Echo impacts at the cursor".into());
         }
-        let mut impact = None;
         for event in session.wait_for_events(remaining).await? {
             check_cast_event(&event, Some(vitals_sequence))?;
+            if matches!(&event, SessionEvent::InventoryCapacity(delta) if delta.server_sequence > after)
+            {
+                return Err("C18b cast unexpectedly changed inventory capacity".into());
+            }
             if let SessionEvent::Presentation(delta) = event
                 && delta.server_sequence > after
             {
+                let mut tiles = std::collections::BTreeSet::new();
                 for event in delta.value {
-                    if matches!(
-                        event.kind,
-                        PresentationEventKind::MagicEffect { position, source: PresentationSource::Own, .. }
-                            if position.x == target.x && position.y == target.y && position.floor == target.floor
-                    ) && impact.replace((delta.server_sequence, event)).is_some()
-                    {
-                        return Err(
-                            "C18b cast emitted more than one own magic impact at the cursor".into(),
-                        );
+                    let PresentationEventKind::MagicEffect {
+                        position,
+                        effect_id,
+                        source: PresentationSource::Own,
+                    } = event.kind
+                    else {
+                        continue;
+                    };
+                    if effect_id != DEATH_ECHO_EFFECT_ID {
+                        return Err(format!("C18b unexpected own magic effect {effect_id}").into());
                     }
+                    if position.floor != target.floor
+                        || position.x.abs_diff(target.x) > 2
+                        || position.y.abs_diff(target.y) > 2
+                        || !tiles.insert((position.x, position.y))
+                    {
+                        return Err(format!(
+                            "C18b unexpected or duplicate Death Echo tile {position:?}"
+                        )
+                        .into());
+                    }
+                    if position.x == target.x && position.y == target.y {
+                        centers.push(delta.server_sequence);
+                    }
+                    impacts.push((delta.server_sequence, event));
                 }
             }
         }
-        if let Some(impact) = impact {
-            return Ok(impact);
+        if centers.len() == 2 {
+            return Ok(impacts);
+        }
+        if centers.len() > 2 {
+            return Err("C18b emitted more than two Death Echo centers".into());
         }
     }
 }

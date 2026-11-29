@@ -100,6 +100,17 @@ impl HostOwner {
         };
         let controls = self.settings.control_events(events, chat);
         if let Some(play) = &mut self.play {
+            // Resets must clear the selection even when normal input dispatch returns early.
+            for event in events {
+                if matches!(
+                    event,
+                    NormalizedInputEvent::DeviceLost
+                        | NormalizedInputEvent::FocusChanged { focused: false }
+                        | NormalizedInputEvent::CaptureChanged { captured: false }
+                ) {
+                    play.view.cursor_spell_input(std::slice::from_ref(event));
+                }
+            }
             play.view.observe_arrow_releases(&controls);
         }
         // A native keyboard event is routed on its own. The minimap handles Alt+arrows
