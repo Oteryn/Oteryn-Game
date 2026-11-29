@@ -29,6 +29,12 @@ pub(in crate::gameplay_transport) fn capture(
     if batch.effects.len() > crate::foundation::runtime_actor_spell_types::MAX_EFFECTS {
         return Err(Error::TooManyEffects);
     }
+    let suppress_charms = batch.anchor.is_none()
+        && serde_json::from_slice::<serde_json::Value>(&batch.binding).is_ok_and(|binding| {
+            binding["delayed_strike_due"] == true
+                && binding["spell"]["execution"]["native_behavior"]["parameters"]["suppress_charms"]
+                    == true
+        });
     let mut targets = Vec::new();
     targets
         .try_reserve(batch.effects.len())
@@ -40,8 +46,7 @@ pub(in crate::gameplay_transport) fn capture(
             _ => continue,
         };
         let mut target_rates = rates;
-        let creature = runtime.companion_snapshot(effect.target).ok();
-        if let Some(creature) = &creature {
+        if !suppress_charms && let Ok(creature) = runtime.companion_snapshot(effect.target) {
             let outcomes = charm_combat::evaluate(
                 states,
                 runtime,

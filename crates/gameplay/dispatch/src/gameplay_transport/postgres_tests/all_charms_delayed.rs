@@ -682,7 +682,7 @@ async fn scenario_with_harness(
                 actor,
                 session,
                 target,
-                charm == "savage_blow",
+                !delayed && charm == "savage_blow",
                 matches!(charm, "savage_blow" | "savage_wrong_species"),
             )?)
         } else {
@@ -728,14 +728,15 @@ async fn scenario_with_harness(
         }
         if charm == "cripple" {
             let runtime = deps.runtime.lock().await;
-            assert!(
+            assert_eq!(
                 runtime
                     .actor_conditions(target, None)
                     .map_err(debug)?
                     .instances()
                     .iter()
                     .any(|i| i.provenance().definition_key == "oteryn:charm.paralysis"),
-                "due callback must apply current assigned Cripple"
+                !delayed,
+                "the due chain applies assigned Cripple and Death Echo suppresses it"
             );
         }
         let effects = &report.receipts[0].batch.effects;
@@ -746,7 +747,7 @@ async fn scenario_with_harness(
             .filter_map(|e| e.health)
             .map(|h| h.health_before - h.health_after)
             .sum::<i64>();
-        if matches!(
+        if delayed || matches!(
             charm,
             "wrong_species"
                 | "immune"
@@ -832,10 +833,12 @@ async fn scenario_with_harness(
                 .observe_vitals(actor, session)
                 .await
                 .ok_or("after due")?;
-            let (life_rate, mana_rate) = match charm {
-                "vampiric_embrace" => (1920, 1600),
-                "voids_call" | "leech_overkill" => (1600, 1760),
-                "voids_wrong_species" => (1600, 1600),
+            let (life_rate, mana_rate) = match (delayed, charm) {
+                (false, "vampiric_embrace") => (1920, 1600),
+                (false, "voids_call" | "leech_overkill") => (1600, 1760),
+                (_, "vampiric_embrace" | "voids_call" | "voids_wrong_species" | "leech_overkill") => {
+                    (1600, 1600)
+                }
                 _ => (10000, 10000),
             };
             let basis = if charm == "leech_overkill" {
@@ -907,8 +910,8 @@ async fn scenario_with_harness(
             }
             owner.clock_origin -= std::time::Duration::from_secs(1);
             owner.drain_monster_melee().await;
-            assert!(
-                !owner
+            assert_eq!(
+                owner
                     .states
                     .spell_states
                     .lock()
@@ -918,7 +921,8 @@ async fn scenario_with_harness(
                     .state(target)
                     .ok_or("flee owner")?
                     .is_fleeing(),
-                "due Fatal Hold suppresses fleeing"
+                delayed,
+                "the due chain applies Fatal Hold and Death Echo allows fleeing"
             );
             owner.clock_origin -= std::time::Duration::from_secs(31);
             owner.drain_monster_melee().await;
@@ -1184,7 +1188,11 @@ fn expected_due_damage(
         Some(oteryn_gameplay_progression::charm_effects::CharmEffectOutcome::CriticalExtraDamageBonus { percent }) => Some(percent.hundredths()),
         _ => None,
     }).sum();
-    let extra = u32::from(base_extra) + bonus;
+    let extra = u32::from(base_extra)
+        + match payload {
+            crate::spell::delayed_execution::TimerPayload::Strike(_) => 0,
+            _ => bonus,
+        };
     if guaranteed {
         assert_eq!(
             chance, 10_000,
