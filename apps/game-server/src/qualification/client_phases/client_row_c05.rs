@@ -11,7 +11,8 @@ const REPLAY_TEST: &str =
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let result =
-        verdict::indexed_timeout(Duration::from_secs(60), verdict::observe(journey(clients))).await;
+        verdict::indexed_timeout(Duration::from_secs(150), verdict::observe(journey(clients)))
+            .await;
     match result.unwrap_or_else(|_| Err("C05 client qualification timed out".into())) {
         Ok(()) => evidence(
             "e2e_all scenario=C05.client status=PASS evidence=exiva-whitelist-relog-and-live-ui-replay",
@@ -66,12 +67,13 @@ async fn require_protected(
         .actor_vitals()
         .copied()
         .ok_or("C05 caster vitals absent")?;
-    let (refusal, feedback) = full_row_c05::cast(caster, target_name).await?;
+    let (refusal, feedback) =
+        full_row_c05::cast(caster, target_name, CommandStatus::Rejected).await?;
     if refusal.status != CommandStatus::Rejected
         || refusal.disposition != ChatDisposition::Rejected
         || caster
             .actor_vitals()
-            .is_none_or(|after| after.mana < before_refusal.mana)
+            .is_none_or(|after| after != &before_refusal)
         || feedback
             != [
                 "The character you are trying to find with Exiva is currently protected from your spell.",
@@ -144,7 +146,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
-    let (locate, feedback) = full_row_c05::cast(&mut caster, &target_name).await?;
+    let (locate, feedback) =
+        full_row_c05::cast(&mut caster, &target_name, CommandStatus::Accepted).await?;
     if locate.status != CommandStatus::Accepted
         || locate.disposition != ChatDisposition::Ok
         || feedback != [format!("{target_name} is standing next to you.")]
@@ -154,6 +157,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         );
     }
 
+    full_row_c05::wait_full_mana(&mut caster, &mut target).await?;
     let mut remove = vec![2];
     remove.extend(caster_id);
     if settings(&mut target, &remove).await?.payload != [1] {

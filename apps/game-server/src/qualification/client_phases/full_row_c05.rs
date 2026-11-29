@@ -96,21 +96,6 @@ impl ManaDebit {
     }
 }
 
-pub(super) async fn cast(
-    client: &mut DevClientSession,
-    target: &str,
-) -> TestResult<(oteryn_dev_client::ChatOutcome, Vec<String>)> {
-    cast_checked(client, target, None).await
-}
-
-async fn cast_full(
-    client: &mut DevClientSession,
-    target: &str,
-    expected: CommandStatus,
-) -> TestResult<(oteryn_dev_client::ChatOutcome, Vec<String>)> {
-    cast_checked(client, target, Some(expected)).await
-}
-
 fn verify_commit(log: &str, session: &str, command: u64, before: u32, after: u32) -> TestResult {
     let prefix = format!("SEAM_EVIDENCE exiva_commit {session} {command} ");
     let mut records = log.lines().filter_map(|line| line.strip_prefix(&prefix));
@@ -134,17 +119,17 @@ fn verify_commit(log: &str, session: &str, command: u64, before: u32, after: u32
     Ok(())
 }
 
-async fn cast_checked(
+pub(super) async fn cast(
     client: &mut DevClientSession,
     target: &str,
-    expected: Option<CommandStatus>,
+    expected: CommandStatus,
 ) -> TestResult<(oteryn_dev_client::ChatOutcome, Vec<String>)> {
     check_quiet(client, None)?;
     let before = client
         .actor_vitals()
         .copied()
         .ok_or("C05 caster vitals absent")?;
-    if expected.is_some() && before.mana != before.max_mana {
+    if before.mana != before.max_mana {
         return Err("C05 full cast requires a full mana pool".into());
     }
     let reply = client
@@ -153,7 +138,7 @@ async fn cast_checked(
             text: format!("exiva \"{target}\""),
         })
         .await?;
-    if expected.is_some_and(|status| status != reply.status) {
+    if expected != reply.status {
         return Err(format!("C05 unexpected cast status: {reply:?}").into());
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
@@ -172,7 +157,7 @@ async fn cast_checked(
                     }
                 }
                 SessionEvent::ActorVitals(delta) => {
-                    if expected == Some(CommandStatus::Rejected) {
+                    if expected == CommandStatus::Rejected {
                         require_unchanged_vitals(before, delta.value)?;
                     }
                     check_vitals(
@@ -187,11 +172,8 @@ async fn cast_checked(
                 _ => {}
             }
         }
-        // The full row observes the complete refusal window, including after
-        // feedback. The client row keeps its existing feedback-driven wait.
-        if (expected.is_none() && reply.status == CommandStatus::Rejected && !messages.is_empty())
-            || tokio::time::Instant::now() >= deadline
-        {
+        // Keep observing after feedback for a delayed debit or collateral frame.
+        if tokio::time::Instant::now() >= deadline {
             break;
         }
         client.service_liveness(Duration::from_millis(50)).await?;
@@ -199,7 +181,7 @@ async fn cast_checked(
     if reply.status == CommandStatus::Accepted && !debit.observed {
         return Err("C05 accepted cast emitted no 20-mana debit".into());
     }
-    if expected == Some(CommandStatus::Accepted) {
+    if expected == CommandStatus::Accepted {
         let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
         let log = std::fs::read_to_string(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
         verify_commit(
@@ -280,7 +262,7 @@ fn require_unchanged_vitals(before: ActorVitals, after: ActorVitals) -> TestResu
     Ok(())
 }
 
-async fn wait_full_mana(
+pub(super) async fn wait_full_mana(
     client: &mut DevClientSession,
     target: &mut DevClientSession,
 ) -> TestResult {
@@ -469,7 +451,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .copied()
         .ok_or("initial privacy step missing caster vitals")?;
     let (default_reply, default_messages) =
-        cast_full(&mut caster, &target_name, CommandStatus::Rejected).await?;
+        cast(&mut caster, &target_name, CommandStatus::Rejected).await?;
     if default_reply.status != CommandStatus::Rejected
         || default_reply.disposition != ChatDisposition::Rejected
         || caster
@@ -497,7 +479,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         ACTIONS[0]
     ));
 
-    let (reply, messages) = cast_full(&mut caster, &target_name, CommandStatus::Accepted).await?;
+    let (reply, messages) = cast(&mut caster, &target_name, CommandStatus::Accepted).await?;
     if reply.status != CommandStatus::Accepted
         || reply.disposition != ChatDisposition::Ok
         || messages != [format!("{target_name} is standing next to you.")]
@@ -530,7 +512,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .actor_vitals()
         .copied()
         .ok_or("refusal step missing vitals")?;
-    let (refused, messages) = cast_full(&mut caster, &target_name, CommandStatus::Rejected).await?;
+    let (refused, messages) = cast(&mut caster, &target_name, CommandStatus::Rejected).await?;
     let after_refusal = caster
         .actor_vitals()
         .copied()
@@ -562,7 +544,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .actor_vitals()
         .copied()
         .ok_or("fresh refusal missing vitals")?;
-    let (refused, messages) = cast_full(&mut caster, &target_name, CommandStatus::Rejected).await?;
+    let (refused, messages) = cast(&mut caster, &target_name, CommandStatus::Rejected).await?;
     let after = caster
         .actor_vitals()
         .copied()
