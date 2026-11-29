@@ -4,7 +4,7 @@
 //! (`crates/session/src/session_access.rs`).
 use super::*;
 use oteryn_dev_client::{ChatDisposition, ChatIntent, ChatSpeechMode, DevClientSession};
-use oteryn_protocol_oteryn::{actor_spell, world_spatial};
+use oteryn_protocol_oteryn::{actor_spell, presentation, world_spatial};
 
 const WORDS: &str = "exani tera";
 const ROPE_GROUNDS: &[u32] = &[
@@ -140,6 +140,36 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("rope cast did not produce expected client state".into());
     }
+    // CONST_ME_TELEPORT (11), Crystal vertical-move presentation.
+    let teleport_effects: Vec<_> = client
+        .take_events()
+        .into_iter()
+        .filter_map(|event| match event {
+            oteryn_dev_client::SessionEvent::Presentation(delta)
+                if delta.server_sequence > cast.result_server_sequence =>
+            {
+                Some(delta.value)
+            }
+            _ => None,
+        })
+        .flatten()
+        .filter(|event| {
+            matches!(event.kind, presentation::PresentationEventKind::MagicEffect {
+                effect_id: 11,
+                source: presentation::PresentationSource::Own,
+                ..
+            })
+        })
+        .collect();
+    match teleport_effects.as_slice() {
+        [event] if matches!(event.kind, presentation::PresentationEventKind::MagicEffect {
+            position, ..
+        } if position == after_position.actor_position) => {}
+        _ => return Err(format!("rope cast command={} sequence={} expected one own teleport effect at the landing, got {teleport_effects:?}", cast.command_id, cast.result_server_sequence).into()),
+    }
+    let teleport_capture = presentation::encode_presentation_batch(&teleport_effects)
+        .map_err(|error| format!("rope presentation codec: {error:?}"))?;
+    write_capture(directory, "m11b-teleport.bin", &teleport_capture)?;
     let spatial_before = world_spatial::encode_world_spatial(&before_position);
     let spatial_after = world_spatial::encode_world_spatial(&after_position);
     let vitals_before = actor_spell::encode_actor_vitals(&before_vitals)

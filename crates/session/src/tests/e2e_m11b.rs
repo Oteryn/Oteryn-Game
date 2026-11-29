@@ -3,7 +3,7 @@
 //! `Session::actor_vitals` in `crates/session/src/session_access.rs` expose the result.
 use super::*;
 use crate::tests::{admission_with, block_on, join_peer_with};
-use oteryn_protocol_oteryn::{actor_spell, encode_state_delta, world_spatial};
+use oteryn_protocol_oteryn::{actor_spell, encode_state_delta, presentation, world_spatial};
 
 #[test]
 #[ignore = "requires the live M11b.client qualification capture"]
@@ -15,6 +15,20 @@ fn e2e_m11b_magic_rope_replay() -> Result<(), Box<dyn std::error::Error + Send +
     let spatial_delta = std::fs::read(path.join("m11b-spatial-delta.bin"))?;
     let vitals_before = std::fs::read(path.join("m11b-vitals-before.bin"))?;
     let vitals_delta = std::fs::read(path.join("m11b-vitals-delta.bin"))?;
+    let teleport_capture = std::fs::read(path.join("m11b-teleport.bin"))?;
+    let teleport = presentation::decode_presentation_batch(&teleport_capture)
+        .map_err(|error| format!("rope presentation codec: {error:?}"))?;
+    assert!(matches!(
+        teleport.as_slice(),
+        [event] if matches!(
+            event.kind,
+            presentation::PresentationEventKind::MagicEffect {
+                position: world_spatial::ActorPosition { x: 32296, y: 32335, floor: 7 },
+                effect_id: 11,
+                source: presentation::PresentationSource::Own,
+            }
+        )
+    ), "expected exactly one own teleport cue at the rope landing: {teleport:?}");
     block_on(async {
         let (client, mut server) = tokio::io::duplex(64 * 1024);
         let peer = tokio::spawn(async move {
