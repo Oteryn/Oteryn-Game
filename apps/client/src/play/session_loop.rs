@@ -55,10 +55,20 @@ pub async fn run_session<T: Stepper>(
 }
 
 pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
+    session: T,
+    commands: UnboundedReceiver<PlayCommand>,
+    outbox: Outbox,
+    modal: super::feature_0450_server_modal::protocol::Driver,
+) {
+    run_session_command_loop(session, commands, outbox, modal, true).await;
+}
+
+async fn run_session_command_loop<T: Stepper>(
     mut session: T,
     commands: UnboundedReceiver<PlayCommand>,
     outbox: Outbox,
     mut modal: super::feature_0450_server_modal::protocol::Driver,
+    background_queries: bool,
 ) {
     modal = modal.with_outbox(&outbox);
     outbox.performance_reset();
@@ -92,7 +102,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             }
             read_initial_features = true;
         }
-        if std::mem::take(&mut read_initial_features) {
+        if background_queries && std::mem::take(&mut read_initial_features) {
             // An initial recovery receipt clears the admission mailbox. Wait for
             // the destination to be presented and initialized before querying.
             if query_initial_returner(
@@ -149,7 +159,8 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 return;
             }
         }
-        if !scope_waiting
+        if background_queries
+            && !scope_waiting
             && session.feature_selected(451)
             && std::time::Instant::now() >= personal_marks_refresh
         {

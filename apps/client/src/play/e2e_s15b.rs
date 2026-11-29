@@ -1,7 +1,7 @@
 //! Replay an entire live admission and logout exchange through the shipped play handler.
 use super::*;
 use crate::play::{PlayEvent, play_channel};
-use oteryn_protocol_oteryn::{MessageType, attack, decode_wire_envelope, logout, world_spatial};
+use oteryn_protocol_oteryn::{MessageType, decode_wire_envelope, logout, world_spatial};
 use oteryn_session::{Admission, CLIENT_SUPPORTED_CAPABILITIES, CharacterId, Session};
 use tokio::io::DuplexStream;
 use tokio::sync::mpsc;
@@ -89,7 +89,7 @@ async fn e2e_s15b_in_fight_logout_refusal_keeps_the_session_playing() -> Result 
     let (ready, mut command_ready) = mpsc::unbounded_channel();
     tokio::time::timeout(Duration::from_secs(30), async {
         tokio::try_join!(replay_peer(peer, &records, ready), async {
-            let mut session = Session::admit(
+            let session = Session::admit(
                 transport,
                 Admission {
                     appearance_items: None,
@@ -106,88 +106,104 @@ async fn e2e_s15b_in_fight_logout_refusal_keeps_the_session_playing() -> Result 
                 u128::from_be_bytes(*session.join_snapshot().game_session_id.as_bytes()),
                 u128::from_str_radix(&session_id.replace('-', ""), 16)?
             );
-            let (link, mut commands, outbox) = play_channel();
-            let mut held = Vec::new();
-            let mut logouts = 0;
-            for &(direction, body) in &records {
-                if direction != b'C' {
-                    continue;
-                }
-                let envelope = decode_wire_envelope(body)?;
-                if envelope.message_type() == MessageType::LivenessAck {
-                    continue;
-                }
-                // Service the recorded probes and pushes until the peer reaches this request.
-                let command = envelope.client_command(envelope.connection_generation())?;
-                loop {
-                    match command_ready.try_recv() {
-                        Ok(id) => {
-                            assert_eq!(id, command.command_id);
-                            break;
+            let (link, commands, outbox) = play_channel();
+            let selected = session.selected_capabilities().to_vec();
+            let modal = super::super::feature_0450_server_modal::protocol::Driver::new(false);
+            let drive = async {
+                let mut expected_logouts = [
+                    (refused_id, refused_sequence, false),
+                    (accepted_id, accepted_sequence, true),
+                ]
+                .into_iter();
+                let mut step_after_refusal = false;
+                let mut refused = false;
+                for &(direction, body) in &records {
+                    if direction != b'C' {
+                        continue;
+                    }
+                    let envelope = decode_wire_envelope(body)?;
+                    if envelope.message_type() == MessageType::LivenessAck {
+                        continue;
+                    }
+                    let command = envelope.client_command(envelope.connection_generation())?;
+                    assert_eq!(command_ready.recv().await, Some(command.command_id));
+                    match command.command_type {
+                        world_spatial::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => {
+                            let direction = world_spatial::decode_step_intent_selected(
+                                &selected,
+                                command.payload,
+                            )
+                            .map_err(|error| format!("invalid captured STEP: {error:?}"))?;
+                            use crate::input::StepDir;
+                            use world_spatial::StepDirection;
+                            link.request(match direction {
+                                StepDirection::North => StepDir::North,
+                                StepDirection::East => StepDir::East,
+                                StepDirection::South => StepDir::South,
+                                StepDirection::West => StepDir::West,
+                                _ => return Err("unexpected non-cardinal S15b STEP".into()),
+                            });
+                            step_after_refusal |= refused;
                         }
-                        Err(mpsc::error::TryRecvError::Empty) => {
-                            session.service_liveness(Duration::from_millis(5)).await?;
+                        logout::COMMAND_TYPE_LOGOUT_INTENT => {
+                            let (id, sequence, terminal) =
+                                expected_logouts.next().ok_or("extra LOGOUT")?;
+                            assert_eq!(command.command_id, id);
+                            assert!(records.iter().any(|&(direction, raw)| {
+                                direction == b'S'
+                                    && decode_wire_envelope(raw).ok().is_some_and(|reply| {
+                                        reply.message_type() == MessageType::CommandResult
+                                            && reply.server_sequence() == sequence
+                                            && oteryn_protocol_oteryn::decode_command_result(
+                                                reply.payload(),
+                                            )
+                                            .is_ok_and(|result| result.command_id == id)
+                                    })
+                            }));
+                            link.request_logout();
+                            loop {
+                                match link.poll() {
+                                    Some(PlayEvent::LoggedOut) if terminal => {
+                                        assert!(step_after_refusal);
+                                        break;
+                                    }
+                                    Some(PlayEvent::LogoutRefused(Some(
+                                        LogoutResult::InFight {
+                                            retry_after_ms: observed,
+                                        },
+                                    ))) if !terminal && observed == retry_after_ms => {
+                                        refused = true;
+                                        break;
+                                    }
+                                    Some(
+                                        PlayEvent::LoggedOut
+                                        | PlayEvent::LogoutRefused(_)
+                                        | PlayEvent::Ended(_),
+                                    ) => {
+                                        return Err(
+                                            "shipped loop produced the wrong logout outcome".into(),
+                                        );
+                                    }
+                                    Some(_) => {}
+                                    None => tokio::time::sleep(Duration::from_millis(1)).await,
+                                }
+                            }
                         }
-                        Err(error) => return Err(error.into()),
+                        _ => return Err("unsupported client command in S15b transcript".into()),
                     }
                 }
-                assert_eq!(session.next_command_id(), command.command_id);
-                match command.command_type {
-                    world_spatial::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => {
-                        let direction = world_spatial::decode_step_intent_selected(
-                            session.selected_capabilities(),
-                            command.payload,
-                        )
-                        .map_err(|error| format!("invalid captured STEP: {error:?}"))?;
-                        assert_eq!(
-                            session.step(direction).await?.disposition,
-                            world_spatial::StepDisposition::Moved,
-                        );
-                    }
-                    attack::COMMAND_TYPE_ATTACK_TARGET_INTENT => {
-                        let target = attack::decode_attack_target_intent(command.payload)
-                            .map_err(|error| format!("invalid captured attack: {error:?}"))?;
-                        assert_eq!(
-                            session.attack_target(target.as_ref()).await?.disposition,
-                            attack::AttackIntentDisposition::Ok
-                        );
-                    }
-                    logout::COMMAND_TYPE_LOGOUT_INTENT => {
-                        link.request_logout();
-                        assert!(matches!(commands.try_recv()?, PlayCommand::Logout));
-                        let terminal = handle_logout(&mut session, &outbox, &mut held).await?;
-                        assert!(commands.try_recv().is_err());
-                        let expected = match logouts {
-                            0 => (false, refused_id, refused_sequence),
-                            1 => (true, accepted_id, accepted_sequence),
-                            _ => return Err("unexpected extra logout".into()),
-                        };
-                        assert_eq!(
-                            (terminal, command.command_id, session.last_server_sequence()),
-                            expected
-                        );
-                        let event = std::iter::from_fn(|| link.poll()).find(|event| {
-                            matches!(event, PlayEvent::LoggedOut | PlayEvent::LogoutRefused(_))
-                        });
-                        if terminal {
-                            assert!(matches!(event, Some(PlayEvent::LoggedOut)));
-                        } else {
-                            assert!(matches!(event,
-                                Some(PlayEvent::LogoutRefused(Some(LogoutResult::InFight {
-                                    retry_after_ms: observed,
-                                }))) if observed == retry_after_ms
-                            ));
-                        }
-                        logouts += 1;
-                    }
-                    _ => return Err("unsupported client command in S15b transcript".into()),
-                }
-                session.take_events();
-            }
-            assert_eq!(logouts, 2);
-            session
-                .expect_logout_transport_end(Duration::from_secs(3))
-                .await?;
+                assert!(expected_logouts.next().is_none());
+                Ok::<_, Box<dyn std::error::Error>>(())
+            };
+            // Drive the same command loop and loop-exit branches as the shipped client.
+            // Optional UI polling is outside the recorded logout and movement interaction.
+            tokio::try_join!(
+                async {
+                    run_session_command_loop(session, commands, outbox, modal, false).await;
+                    Ok::<_, Box<dyn std::error::Error>>(())
+                },
+                drive,
+            )?;
             Ok(())
         })?;
         Ok::<_, Box<dyn std::error::Error>>(())

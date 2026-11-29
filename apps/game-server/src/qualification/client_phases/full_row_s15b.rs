@@ -173,6 +173,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     client_row_s15b::require_exact_logout_lock(
         client.join_snapshot().game_session_id.as_bytes(),
         retry_after_ms,
+        None,
     )?;
     retreat_and_logout(&mut collateral, &mut client, world).await?;
     evidence("S15B_CHECK step=4 expiry-damage-and-logout-refusal PASS");
@@ -594,7 +595,7 @@ async fn wait_combat_state(
     }
 }
 
-fn incoming_damage(event: &SessionEvent, attacker_filter: Option<EntityRef>) -> u64 {
+pub(super) fn incoming_damage(event: &SessionEvent, attacker_filter: Option<EntityRef>) -> u64 {
     use oteryn_protocol_oteryn::analyser::{AnalyserDamageSource, AnalyserFact};
     let SessionEvent::AnalyserAttributedFacts(delta) = event else {
         return 0;
@@ -615,7 +616,7 @@ fn incoming_damage(event: &SessionEvent, attacker_filter: Option<EntityRef>) -> 
         .sum()
 }
 
-fn health(client: &DevClientSession) -> TestResult<u32> {
+pub(super) fn health(client: &DevClientSession) -> TestResult<u32> {
     client
         .actor_vitals()
         .map(|vitals| vitals.health)
@@ -651,7 +652,7 @@ async fn require_quiet(
     }
 }
 
-fn exact_health_loss(before: u32, after: u32, attributed_damage: u64) -> bool {
+pub(super) fn exact_health_loss(before: u32, after: u32, attributed_damage: u64) -> bool {
     attributed_damage > 0 && before.checked_sub(after).map(u64::from) == Some(attributed_damage)
 }
 

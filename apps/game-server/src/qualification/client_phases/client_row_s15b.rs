@@ -1,11 +1,10 @@
 //! S15b client replay capture: the in-fight logout refusal after a real rat fight. Character one
-//! walks out of town protection, attacks a Rat placed by the qualification spawn fixture,
+//! walks out of town protection, takes a hit from a Rat placed by the qualification spawn fixture,
 //! and sends the native LOGOUT while in
 //! fight; the server refuses it (`InFight`), and logout on a protection tile
 //! is accepted. The capture preserves the full admission-to-logout wire exchange.
 use super::*;
 use oteryn_dev_client::EntityKind;
-use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
 use oteryn_protocol_oteryn::logout::LogoutResult;
 
 pub(super) async fn walk_s15b(
@@ -146,29 +145,38 @@ async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<St
     {
         return Err("step=attack expected no selected target".into());
     }
-    let attack = client
-        .session_mut()
-        .attack_target(Some(&target.entity))
-        .await?;
-    if attack.disposition != AttackIntentDisposition::Ok {
-        return Err(format!("step=attack reply={attack:?}").into());
-    }
+    let before = full_row_s15b::health(&client)?;
+    collateral.take_checked_events(&mut client)?;
     let combat_deadline = tokio::time::Instant::now() + Duration::from_secs(20);
-    while !client
-        .session_mut()
-        .combat_state()
-        .is_some_and(|state| state.in_fight && state.target == Some(target.entity))
-    {
+    let mut damage = 0;
+    loop {
         let remaining = combat_deadline.saturating_duration_since(tokio::time::Instant::now());
         if remaining.is_zero() {
             return Err(
-                "step=attack accepted Rat target never acquired a served combat logout lock".into(),
+                "step=attack missing actual Rat damage and served combat logout lock".into(),
             );
         }
         client
             .service_liveness(remaining.min(Duration::from_millis(50)))
             .await?;
+        damage += collateral
+            .take_checked_events(&mut client)?
+            .iter()
+            .map(|event| full_row_s15b::incoming_damage(event, Some(rat_ref)))
+            .sum::<u64>();
+        if full_row_s15b::exact_health_loss(before, full_row_s15b::health(&client)?, damage)
+            && client
+                .session_mut()
+                .combat_state()
+                .is_some_and(|state| state.in_fight && state.target.is_none())
+        {
+            break;
+        }
     }
+    evidence(&format!(
+        "S15B_CLIENT_HIT rat={rat_ref:?} damage={damage} hp_before={before} hp_after={}",
+        full_row_s15b::health(&client)?
+    ));
     let refusal_position = client.world_spatial().actor_position;
     let refusal_tile = tile(refusal_position)?;
     if !world
@@ -183,7 +191,7 @@ async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<St
     let Some(LogoutResult::InFight { retry_after_ms }) = refused.result else {
         return Err(format!("step=logout-refusal observed {refused:?}, expected InFight").into());
     };
-    require_exact_logout_lock(session_id.as_bytes(), retry_after_ms)?;
+    require_exact_logout_lock(session_id.as_bytes(), retry_after_ms, Some(rat_ref))?;
     if client.world_spatial().actor_position != refusal_position
         || client.join_snapshot().game_session_id != session_id
         || client.session_mut().combat_state() != refusal_combat.as_ref()
@@ -194,10 +202,6 @@ async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<St
         "S15B_CLIENT_CHECK outside-refusal=InFight retry_after_ms={retry_after_ms} state=unchanged command_id={} server_sequence={}",
         refused.command_id, refused.result_server_sequence
     ));
-    let cleared = client.session_mut().attack_target(None).await?;
-    if cleared.disposition != AttackIntentDisposition::Ok {
-        return Err(format!("step=logout-cleanup could not clear Rat target: {cleared:?}").into());
-    }
     let shelter = route(world, tile(client.world_spatial().actor_position)?, |at| {
         world
             .base()
@@ -231,6 +235,12 @@ async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<St
     if accepted.result != Some(LogoutResult::Accepted) {
         return Err(format!("step=logout-in-protection-zone observed {accepted:?}").into());
     }
+    let released = observe_logout_session(&mut durability, session_id.as_bytes()).await?;
+    if released != (TERMINAL, false, false) {
+        return Err(format!(
+            "step=logout-release expected terminal session without control loss before client drop; observed={released:?}"
+        ).into());
+    }
     collateral.take_checked_events(&mut client)?;
     if client.inventory() != Some(&inventory) {
         return Err("step=logout changed inventory".into());
@@ -239,12 +249,6 @@ async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<St
         .session_mut()
         .expect_logout_transport_end(Duration::from_secs(3))
         .await?;
-    let released = observe_logout_session(&mut durability, session_id.as_bytes()).await?;
-    if released != (TERMINAL, false, false) {
-        return Err(format!(
-            "step=logout-release expected terminal session without control loss before client drop; observed={released:?}"
-        ).into());
-    }
     evidence(&format!(
         "S15B_CLIENT_CHECK protection-zone=accepted-in-fight release=terminal-without-control-loss command_id={} server_sequence={}",
         accepted.command_id, accepted.result_server_sequence
@@ -468,7 +472,11 @@ mod collateral_tests {
     }
 }
 
-pub(super) fn require_exact_logout_lock(session_id: &[u8; 16], retry_after_ms: u32) -> TestResult {
+pub(super) fn require_exact_logout_lock(
+    session_id: &[u8; 16],
+    retry_after_ms: u32,
+    fresh_rat: Option<oteryn_dev_client::EntityRef>,
+) -> TestResult {
     let log = std::fs::read_to_string(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
     let binding = format!("session={}", uuid_text(session_id));
     let mut decisions = log.lines().filter(|line| {
@@ -486,9 +494,37 @@ pub(super) fn require_exact_logout_lock(session_id: &[u8; 16], retry_after_ms: u
             .ok_or(key)?;
         Ok(value.parse()?)
     };
-    let remaining_us = number("until_us")?
-        .checked_sub(number("owner_us")?)
+    let until_us = number("until_us")?;
+    let owner_us = number("owner_us")?;
+    let remaining_us = until_us
+        .checked_sub(owner_us)
         .ok_or("step=logout-refusal owner lock had already expired")?;
+    if let Some(rat) = fresh_rat {
+        let attacker = format!("attacker={}", uuid_text(&rat.identity));
+        let generation = format!("generation={}", rat.generation);
+        let last_swing = log
+            .lines()
+            .filter(|line| {
+                let has = |token| line.split_whitespace().any(|field| field == token);
+                has("event=monster_melee_swing")
+                    && has(&binding)
+                    && has(&attacker)
+                    && has(&generation)
+                    && !has("outcome=rejected")
+            })
+            .filter_map(|line| {
+                line.split_whitespace()
+                    .find_map(|field| field.strip_prefix("owner_us="))
+                    .and_then(|value| value.parse::<u64>().ok())
+            })
+            .filter(|at| *at <= owner_us)
+            .max();
+        let last_swing =
+            last_swing.ok_or("step=logout-refusal missing exact Rat swing on owner clock")?;
+        if !fresh_pve_lock(last_swing, owner_us, until_us, retry_after_ms) {
+            return Err(format!("step=logout-refusal expected a fresh 60s lock from Rat swing at {last_swing}: {line}").into());
+        }
+    }
     if decisions.next().is_some()
         || !line
             .split_whitespace()
@@ -504,6 +540,22 @@ pub(super) fn require_exact_logout_lock(session_id: &[u8; 16], retry_after_ms: u
     }
     evidence(&format!("S15B_OWNER_LOGOUT {line}"));
     Ok(())
+}
+
+fn fresh_pve_lock(swing_us: u64, sample_us: u64, expiry_us: u64, retry_ms: u32) -> bool {
+    expiry_us.checked_sub(swing_us) == Some(60_000_000)
+        && expiry_us
+            .checked_sub(sample_us)
+            .is_some_and(|remaining| remaining.div_ceil(1_000) == u64::from(retry_ms))
+        && (55_000..=60_000).contains(&retry_ms)
+}
+
+#[test]
+fn a_fresh_pve_lock_rejects_a_shortened_or_stale_deadline() {
+    assert!(fresh_pve_lock(10_000, 1_010_000, 60_010_000, 59_000));
+    assert!(!fresh_pve_lock(10_000, 10_000, 1_010_000, 1_000));
+    assert!(!fresh_pve_lock(10_000, 59_010_000, 60_010_000, 1_000));
+    assert!(!fresh_pve_lock(10_000, 1_010_000, 59_010_000, 58_000));
 }
 
 // Observe the same admission before and after LOGOUT. A grace release requires a

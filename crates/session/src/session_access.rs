@@ -316,16 +316,10 @@ impl<S: SessionStream> Session<S> {
             .into());
         }
         let mut first = [0_u8; 1];
-        match tokio::time::timeout(deadline, self.stream.read(&mut first)).await {
-            Ok(Ok(0)) => Ok(()),
-            Ok(Err(error)) => Err(error.into()),
-            Ok(Ok(_)) => Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "frame after accepted logout",
-            )
-            .into()),
-            Err(_) => Err(SessionError::Timeout("logout transport close")),
-        }
+        let result = tokio::time::timeout(deadline, self.stream.read(&mut first))
+            .await
+            .map_err(|_| SessionError::Timeout("logout transport close"))?;
+        verify_logout_close(result)
     }
 
     /// Keeps an otherwise idle session alive: for up to `duration`, reads frames, answers each
@@ -421,4 +415,25 @@ impl<S: SessionStream> Session<S> {
             }
         }
     }
+}
+
+fn verify_logout_close(result: io::Result<usize>) -> Result<(), SessionError> {
+    match result {
+        Ok(0) => Ok(()),
+        Err(error) => Err(error.into()),
+        Ok(_) => {
+            Err(io::Error::new(io::ErrorKind::InvalidData, "frame after accepted logout").into())
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn logout_drain_rejects_unclean_eof_and_trailing_bytes() {
+    assert!(verify_logout_close(Ok(0)).is_ok());
+    assert!(matches!(
+        verify_logout_close(Err(io::ErrorKind::UnexpectedEof.into())),
+        Err(SessionError::Io(error)) if error.kind() == io::ErrorKind::UnexpectedEof
+    ));
+    assert!(verify_logout_close(Ok(1)).is_err());
 }
