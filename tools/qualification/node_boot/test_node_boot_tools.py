@@ -859,8 +859,8 @@ class CloudRunSummaryTests(unittest.TestCase):
     def test_i18a_browse_fence_read_has_no_retry(self):
         source = (HERE.parents[2] / 'crates/gameplay/dispatch/src/gameplay_transport/browse_field.rs').read_text()
         current = source.split('async fn current(', 1)[1]
-        self.assertIn('store.current_session_at(fence.game_session_id).await.map_err(', current)
-        self.assertEqual(current.count('current_session_at('), 1)
+        self.assertIn('store.current_session_at_ready(fence.game_session_id).await.map_err(', current)
+        self.assertEqual(current.count('current_session_at_ready('), 1)
         self.assertNotIn('retry', current)
 
     def test_i18a_full_requires_named_replay(self):

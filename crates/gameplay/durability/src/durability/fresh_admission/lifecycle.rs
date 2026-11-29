@@ -321,9 +321,39 @@ impl FreshAdmissionStore {
         GameSessionAuthoritySnapshot<AuthenticatedTransportRefV1>,
         i64,
     )> {
+        let backend = &self.guards.backend;
+        let issued = backend.try_issue_root()?;
+        self.read_current_session_at(session, issued).await
+    }
+
+    /// Queues for a holder before issuing a single fenced session read.
+    pub async fn current_session_at_ready(
+        &self,
+        session: GameSessionId,
+    ) -> Result<(
+        GameSessionAuthoritySnapshot<AuthenticatedTransportRefV1>,
+        i64,
+    )> {
+        let issued = match &self.guards.backend {
+            super::admission_journal::JournalBackend::Root(root) => {
+                Some(root.issue_ready_semantic_pass().await?)
+            }
+            #[cfg(any(test, feature = "test-support"))]
+            super::admission_journal::JournalBackend::Legacy(_) => None,
+        };
+        self.read_current_session_at(session, issued).await
+    }
+
+    async fn read_current_session_at(
+        &self,
+        session: GameSessionId,
+        issued: Option<super::db::IssuedSemanticPass>,
+    ) -> Result<(
+        GameSessionAuthoritySnapshot<AuthenticatedTransportRefV1>,
+        i64,
+    )> {
         let store = self.clone();
         let backend = self.guards.backend.clone();
-        let issued = backend.try_issue_root()?;
         backend
             .run_pass(issued, move |holder, deadline| {
                 Box::pin(async move {

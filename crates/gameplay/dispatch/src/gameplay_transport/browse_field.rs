@@ -70,8 +70,11 @@ async fn current(
     phase: &'static str,
 ) -> Option<bool> {
     let store = super::FreshAdmissionStore::from_root(admission.root.clone());
-    let (session, _) = store.current_session_at(fence.game_session_id).await.map_err(|error| {
-        eprintln!("Browse Field session fence read failed phase={phase} error={error:?}");
+    let (session, _) = store.current_session_at_ready(fence.game_session_id).await.map_err(|error| {
+        super::operator_event(&format!(
+            "event=browse_fence_unavailable phase={phase} error={error:?} source={}:{}",
+            file!(), line!(),
+        ));
     }).ok()?;
     Some(session.session_state() == super::GameSessionState::Active && super::item_fence_of(session) == Some(fence))
 }

@@ -25,7 +25,8 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let mut context = weights;
-        self.try_issue_semantic_pass()?
+        self.issue_ready_semantic_pass()
+            .await?
             .run_with_context(&mut context, move |holder, deadline, weights| {
                 Box::pin(async move {
                     let weights: &dyn ItemWeightLookup = *weights;

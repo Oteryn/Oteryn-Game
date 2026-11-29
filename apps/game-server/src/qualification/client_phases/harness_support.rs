@@ -39,6 +39,7 @@ pub(super) async fn logout_retrying_busy(
 }
 
 /// Assert the first logout, read the release once, and finish the TLS exchange.
+#[allow(dead_code)] // Raw-wire rows use the same commit witness with their own drain.
 pub(super) async fn asserted_logout(
     client: &mut DevClientSession,
     url: &str,
@@ -376,8 +377,7 @@ impl CapacityAssertions {
                     .carried
                     .checked_add_signed(change.weight_delta)
                     .ok_or("capacity weight delta overflow")?;
-                let expected =
-                    capacity_from_weights(u64::from(previous.capacity), carried)?;
+                let expected = capacity_from_weights(u64::from(previous.capacity), carried)?;
                 if current != expected {
                     return Err(format!("capacity command={:?} after_sequence={} expected {expected:?}, got {current:?}", change.command_id, change.after_sequence).into());
                 }
