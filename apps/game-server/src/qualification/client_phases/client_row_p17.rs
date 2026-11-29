@@ -14,13 +14,19 @@ fn capture(root: &Path, name: &str, bytes: &[u8]) -> TestResult {
     Ok(())
 }
 
-async fn logout(client: &mut DevClientSession) -> TestResult {
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("P17 client logout refused".into());
+pub(super) fn seal_capture(root: &Path, binding: &str) -> TestResult<String> {
+    use sha2::{Digest, Sha256};
+
+    let mut digest = Sha256::new();
+    for name in [
+        "denied", "allowed", "refused", "retained", "removed", "expected",
+    ] {
+        let extension = if name == "expected" { "txt" } else { "bin" };
+        let bytes = std::fs::read(root.join(format!("p17-{name}.{extension}")))?;
+        digest.update((bytes.len() as u64).to_be_bytes());
+        digest.update(&bytes);
     }
-    Ok(())
+    Ok(format!("{binding}:{:x}", digest.finalize()))
 }
 
 async fn settings(
@@ -35,6 +41,9 @@ async fn settings(
             payload,
         )
         .await?;
+    if reply.status != CommandStatus::Accepted {
+        evidence(&format!("P17_REFUSAL {reply:?}"));
+    }
     Ok((
         reply.status,
         reply.payload,
@@ -72,14 +81,63 @@ fn own_name(client: &DevClientSession) -> TestResult<String> {
         .map_err(|error| format!("own name invalid UTF-8: {error:?}").into())
 }
 
+pub(super) async fn privacy_revision(clients: &SeamClients<'_>) -> TestResult<u64> {
+    use sqlx::Connection;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let revision: Option<String> = sqlx::query_scalar(
+        "SELECT revision::text FROM game_character_spell_privacy
+         WHERE character_id = encode($1, 'hex')::uuid",
+    )
+    .bind(clients.characters[0].as_slice())
+    .fetch_optional(&mut db)
+    .await?;
+    Ok(revision.as_deref().unwrap_or("0").parse()?)
+}
+
+pub(super) async fn assert_persisted(
+    clients: &SeamClients<'_>,
+    players: &[[u8; 16]],
+    revision: u64,
+) -> TestResult {
+    use sqlx::Connection;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let (actual_revision, preferences): (String, serde_json::Value) = sqlx::query_as(
+        "SELECT revision::text, preferences FROM game_character_spell_privacy
+         WHERE character_id = encode($1, 'hex')::uuid",
+    )
+    .bind(clients.characters[0].as_slice())
+    .fetch_one(&mut db)
+    .await?;
+    let expected = serde_json::json!({
+        "allow_all": false,
+        "allow_own_guild": false,
+        "allow_own_party": false,
+        "allow_vip_list": false,
+        "allow_player_whitelist": true,
+        "allow_guild_whitelist": true,
+        "player_whitelist": players,
+        "guild_whitelist": [],
+    });
+    if preferences != expected || actual_revision.parse::<u64>()? != revision {
+        return Err(format!(
+            "P17 durable preferences expected revision={revision} {expected}, got revision={actual_revision} {preferences}"
+        ).into());
+    }
+    evidence(&format!(
+        "E2E_P17_CHECK durable-preferences PASS revision={revision} players={players:?}"
+    ));
+    Ok(())
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let capture_root =
         std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("P17 capture directory absent")?;
     let capture_root = Path::new(&capture_root);
     let mut caster = connect_character(clients, 0x43, 1).await?;
     let caster_name = own_name(&caster)?;
-    logout(&mut caster).await?;
+    harness_support::asserted_logout(&mut caster, clients.url).await?;
     drop(caster);
+    let revision = privacy_revision(clients).await?;
     let mut target = connect_character(clients, 0x42, 0).await?;
     let (_, initial, _, _) = list(&mut target).await?;
     if matches!(initial.modes, 0 | 2) || !initial.players.is_empty() {
@@ -134,7 +192,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
 
     let previous_session = target.join_snapshot().game_session_id;
-    logout(&mut target).await?;
+    harness_support::asserted_logout(&mut target, clients.url).await?;
     drop(target);
     let mut target = connect_character(clients, 0x45, 0).await?;
     let retained_session = target.join_snapshot().game_session_id;
@@ -142,6 +200,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if retained_session == previous_session || retained != allowed {
         return Err(format!("fresh admission did not retain named permissions: expected {allowed:?}, got {retained:?}").into());
     }
+    assert_persisted(clients, &[*caster_id], revision + 3).await?;
     capture(capture_root, "p17-retained.bin", &retained_bytes)?;
 
     let mut remove = vec![2];
@@ -155,7 +214,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     capture(capture_root, "p17-removed.bin", &removed_bytes)?;
     let previous_session = target.join_snapshot().game_session_id;
-    logout(&mut target).await?;
+    harness_support::asserted_logout(&mut target, clients.url).await?;
     drop(target);
     let mut target = connect_character(clients, 0x44, 0).await?;
     if target.join_snapshot().game_session_id == previous_session
@@ -163,13 +222,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err("fresh admission did not retain the removed list".into());
     }
+    assert_persisted(clients, &[], revision + 4).await?;
     // Leave the target's permissions as found.
     if accepted(&mut target, &[0, initial.modes]).await?.0 != [1]
         || list(&mut target).await?.1 != initial
     {
         return Err("restoring the target's initial settings did not take".into());
     }
-    logout(&mut target).await?;
+    harness_support::asserted_logout(&mut target, clients.url).await?;
     release_row_characters(clients).await?;
     let id_hex: String = caster_id.iter().map(|byte| format!("{byte:02x}")).collect();
     if !(0 < denied_sequence
@@ -189,7 +249,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         denied.modes, allowed.modes, removed.modes
     );
     capture(capture_root, "p17-expected.txt", expected.as_bytes())?;
-    Ok(binding)
+    seal_capture(capture_root, &binding)
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
@@ -197,7 +257,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         .await
     {
         Ok(Ok(expected)) => evidence(&format!(
-            "e2e_all scenario=P17.client status=CAPTURED evidence={expected}"
+            "e2e_capture scenario=P17.client status=CAPTURED evidence={expected}"
         )),
         Ok(Err(error)) => evidence(&format!(
             "e2e_all scenario=P17.client status=FAIL evidence={error}"

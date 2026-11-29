@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-set +x
-umask 077
 
 blocked() {
   printf 'CLOUD_RUN=BLOCKED reason=%s\n' "$1"
@@ -90,11 +88,13 @@ replay_exiva_capture() {
     return 1
   fi
   local binding
-  binding=$(sed -nE "s/^SEAM_EVIDENCE e2e_capture scenario=P17\.$row status=CAPTURED evidence=([0-9a-f-]{36}(:[0-9]+){3}:[0-9a-f-]{36}(:[0-9]+){2})$/\1/p" "$log")
+  printf 'P17.%s capture=%s replay_log=%s\n' "$row" "$capture_dir" "$replay_log" >&2
+  binding=$(sed -nE "s/^SEAM_EVIDENCE e2e_capture scenario=P17\.$row status=CAPTURED evidence=([0-9a-f-]{36}(:[0-9]+){3}:[0-9a-f-]{36}(:[0-9]+){2}:[0-9a-f]{64})$/\1/p" "$log")
   if ! grep -q "^SEAM_EVIDENCE e2e_all scenario=P17\.$row status=PASS " "$log" &&
     [[ -n "$binding" && "$binding" != *$'\n'* ]] &&
-    E2E_ALL_CAPTURE_DIR="$capture_dir" E2E_P17_BINDING="$binding" cargo +1.100.0 test --locked -p oteryn-client --lib "$test" -- --exact >"$replay_log" 2>&1 &&
-    grep -Fqx "test $test ... ok" "$replay_log"; then
+    E2E_ALL_CAPTURE_DIR="$capture_dir" E2E_P17_BINDING="$binding" cargo +1.100.0 test --locked -p oteryn-client --lib "$test" -- --ignored --exact --show-output >"$replay_log" 2>&1 &&
+    grep -Fqx "test $test ... ok" "$replay_log" &&
+    grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay_log"; then
     printf 'SEAM_EVIDENCE e2e_all scenario=P17.%s status=PASS seconds=%s evidence=live-capture-replayed\n' "$row" "$((SECONDS - started))" >>"$log"
     return 0
   fi
@@ -128,6 +128,10 @@ replay_loyalty_capture() {
   printf 'SEAM_EVIDENCE e2e_all scenario=P13.client status=FAIL seconds=%s evidence=client-replay-failed\n' "$((SECONDS - started))" >>"$log"
   return 1
 }
+
+[[ "${BASH_SOURCE[0]}" == "$0" ]] || return 0
+set +x
+umask 077
 
 if [[ ${1:-} == --summarize ]]; then
   [[ $# == 3 && -r "$2" && "$3" =~ ^[a-z0-9_]+$ ]] || blocked invalid_summary_arguments

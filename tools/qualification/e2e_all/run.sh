@@ -8,7 +8,8 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd)"
 cd -- "$ROOT" || exit 1
 RUN="$(mktemp -d "$ROOT/.e2e-all.XXXXXX")" || exit 1
 mkdir "$RUN/captures" || exit 1
-export E2E_ALL_CAPTURE_DIR="$RUN/captures"
+mkdir "$RUN/p17-full" || exit 1
+export E2E_ALL_CAPTURE_DIR="$RUN/captures" E2E_P17_FULL_CAPTURE_DIR="$RUN/p17-full"
 readonly CARGO="${CARGO:-cargo}"
 node_status=0
 client_status=0
@@ -18,9 +19,10 @@ client_status=0
 NODE_BOOT_WORLD=1 NODE_BOOT_SPELLS=0 \
     bash tools/qualification/node_boot/run.sh 2>&1 | tee "$RUN/node.log" || node_status=$?
 
-# Bind the P17 replay to the completed live row's capture marker.
-E2E_P17_BINDING=$(sed -nE 's/^SEAM_EVIDENCE e2e_capture scenario=P17\.client status=CAPTURED evidence=([0-9a-f-]{36}(:[0-9]+){3}:[0-9a-f-]{36}(:[0-9]+){2})$/\1/p' "$RUN/node.log")
-export E2E_P17_BINDING
+# Apply the same mandatory replay verdict as the selected cloud runner.
+source tools/qualification/node_boot/cloud_run.sh
+replay_exiva_capture "$RUN/node.log" "$E2E_ALL_CAPTURE_DIR" "$RUN/p17-client.log" client || client_status=1
+replay_exiva_capture "$RUN/node.log" "$E2E_P17_FULL_CAPTURE_DIR" "$RUN/p17-full.log" full || client_status=1
 # Missing captures are an error. A failed boot cannot silently use unit fixtures.
 "$CARGO" test --offline --locked -p oteryn-client-runtime -p oteryn-client-domain -p oteryn-client-ui \
     -p oteryn-client -p oteryn-session -p oteryn-dev-client --lib --quiet 2>&1 | tee "$RUN/client.log" || client_status=$?

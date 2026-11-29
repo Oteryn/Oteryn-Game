@@ -125,13 +125,70 @@ fn exiva_native_input_runs_edits_and_server_refresh_through_the_session_queue() 
         .map_err(|_| "Exiva UI test thread panicked")?
 }
 
+struct ReplayPeer {
+    replies: std::collections::VecDeque<(Vec<u8>, GatedCommandResult)>,
+}
+
+impl Stepper for ReplayPeer {
+    fn exiva_selected(&self) -> bool {
+        true
+    }
+
+    async fn exiva(&mut self, payload: &[u8]) -> Result<GatedCommandResult, SessionError> {
+        let (expected, reply) = self
+            .replies
+            .pop_front()
+            .ok_or(SessionError::SessionUnusable)?;
+        assert_eq!(
+            payload, expected,
+            "client command differs from the captured operation"
+        );
+        Ok(reply)
+    }
+
+    async fn serve(&mut self, duration: Duration) -> Result<(), SessionError> {
+        tokio::time::sleep(duration).await;
+        Ok(())
+    }
+
+    fn drain(&mut self) -> Vec<SessionEvent> {
+        vec![]
+    }
+
+    async fn step(&mut self, _: StepDirection) -> Result<StepOutcome, SessionError> {
+        Err(SessionError::SessionUnusable)
+    }
+
+    async fn combat(&mut self, _: CombatCommand) -> Result<CombatReport, SessionError> {
+        Err(SessionError::SessionUnusable)
+    }
+
+    async fn logout(&mut self) -> Result<Option<LogoutResult>, SessionError> {
+        assert!(self.replies.is_empty(), "replay left unused captures");
+        Ok(Some(LogoutResult::Accepted))
+    }
+}
+
+async fn open_exiva(link: &PlayLink) -> Result<(), Error> {
+    ready(link, None).await?;
+    let open = NormalizedInputEvent::Key {
+        code: KeyCode::new(8)?,
+        state: ButtonState::Pressed,
+        modifiers: Modifiers::one(Modifier::Control),
+        repeat: false,
+    };
+    assert!(link.exiva_input(&[open]));
+    assert!(link.exiva_panel().open);
+    Ok(())
+}
+
 #[test]
+#[ignore = "requires the live P17 capture from the selected node run"]
 fn e2e_p17_replays_live_exiva_results() -> Result<(), Error> {
     use oteryn_session::CommandStatus;
 
-    let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
-        return Ok(());
-    };
+    let root =
+        std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("P17 live capture directory absent")?;
     let root = std::path::Path::new(&root);
     let expected = std::fs::read_to_string(root.join("p17-expected.txt"))?;
     let field = |key: &str| -> Result<&str, Error> {
@@ -141,8 +198,30 @@ fn e2e_p17_replays_live_exiva_results() -> Result<(), Error> {
             .find_map(|(name, value)| (name == key).then_some(value))
             .ok_or_else(|| format!("expected line {key} absent").into())
     };
-    let binding = std::env::var("E2E_P17_BINDING")?;
+    use sha2::{Digest, Sha256};
+
+    let marker = std::env::var("E2E_P17_BINDING")?;
+    let (binding, seal) = marker.rsplit_once(':').ok_or("capture seal absent")?;
     assert_eq!(field("binding")?, binding);
+    let names = ["denied", "allowed", "refused", "retained", "removed"];
+    let frames = names
+        .into_iter()
+        .map(|name| Ok((name, std::fs::read(root.join(format!("p17-{name}.bin")))?)))
+        .collect::<Result<std::collections::BTreeMap<_, _>, std::io::Error>>()?;
+    let mut digest = Sha256::new();
+    for bytes in names
+        .iter()
+        .map(|name| frames[*name].as_slice())
+        .chain([expected.as_bytes()])
+    {
+        digest.update((bytes.len() as u64).to_be_bytes());
+        digest.update(bytes);
+    }
+    assert_eq!(
+        format!("{:x}", digest.finalize()),
+        seal,
+        "capture changed after publication"
+    );
     let fields: Vec<_> = binding.split(':').collect();
     let [original, deny, allow, refuse, relog, retain, remove] = fields.as_slice() else {
         return Err("expected two sessions and five server sequences".into());
@@ -164,7 +243,7 @@ fn e2e_p17_replays_live_exiva_results() -> Result<(), Error> {
             command_id,
             status,
             server_sequence,
-            payload: std::fs::read(root.join(format!("p17-{name}.bin")))?,
+            payload: frames.get(name).ok_or("unexpected capture file")?.clone(),
         })
     };
     let (id_hex, name) = field("player")?
@@ -179,79 +258,97 @@ fn e2e_p17_replays_live_exiva_results() -> Result<(), Error> {
         modes: 2,
         players: vec![(id, name.to_owned())],
     };
-    let (link, _commands, outbox) = play_channel();
-    outbox.exiva_initialize(true);
-    outbox.exiva_result(&result("denied", CommandStatus::Accepted, deny)?);
-    assert_eq!(
-        link.exiva_panel().list,
-        Some(PlayerList {
-            modes: 0,
-            players: vec![]
-        })
-    );
-    assert_eq!(
-        panel_text(&link.exiva_panel()),
-        "Exiva allow list (0/100)\r\n"
-    );
+    let denied = result("denied", CommandStatus::Accepted, deny)?;
     let allowed = result("allowed", CommandStatus::Accepted, allow)?;
-    outbox.exiva_result(&allowed);
-    assert_eq!(link.exiva_panel().list.as_ref(), Some(&listed));
-    assert_eq!(
-        panel_text(&link.exiva_panel()),
-        format!("Exiva allow list (1/100)\r\n{name}")
-    );
-    assert_eq!(link.exiva_panel().error, None);
-
-    let authoritative = link.exiva_panel();
-    let truncated = &allowed.payload[..allowed.payload.len() - 1];
-    for (case, payload) in [
-        ("out-of-range mode reply", &[0, 32][..]),
-        ("truncated allow-list reply", truncated),
-    ] {
-        let mut panel = authoritative.clone();
-        assert!(!panel.apply(payload), "{case} must be rejected");
-        assert_eq!(panel.list, authoritative.list, "{case} changed the list");
-        assert_eq!(
-            panel.error,
-            Some("Exiva request refused; refresh the list"),
-            "{case} did not set the decoder error"
-        );
-    }
-
-    link.exiva_request(vec![5]);
-    assert!(link.exiva_panel().pending);
-    let status = match field("refused_status")? {
-        "Rejected" => CommandStatus::Rejected,
-        other => return Err(format!("expected Rejected, captured {other}").into()),
-    };
-    let refused = result("refused", status, refuse)?;
+    let retained = result("retained", CommandStatus::Accepted, retain)?;
+    let removed = result("removed", CommandStatus::Accepted, remove)?;
+    assert_eq!(field("refused_status")?, "Rejected");
+    let refused = result("refused", CommandStatus::Rejected, refuse)?;
     assert_eq!(refused.payload, [0]);
-    outbox.exiva_result(&refused);
-    let panel = link.exiva_panel();
-    assert_eq!(panel.error, Some("Exiva request refused; refresh the list"));
-    assert!(!panel.pending);
-    assert_eq!(panel.list.as_ref(), Some(&listed));
 
-    let (link, _commands, outbox) = play_channel();
-    outbox.exiva_initialize(true);
-    outbox.exiva_result(&result("retained", CommandStatus::Accepted, retain)?);
-    assert_eq!(
-        link.exiva_panel().list,
-        Some(listed),
-        "relogin lost named permissions"
-    );
-    assert_eq!(link.exiva_panel().error, None);
-    outbox.exiva_result(&result("removed", CommandStatus::Accepted, remove)?);
-    assert_eq!(
-        link.exiva_panel().list,
-        Some(PlayerList {
-            modes: 2,
-            players: vec![]
-        })
-    );
-    assert_eq!(
-        panel_text(&link.exiva_panel()),
-        "Exiva allow list (0/100)\r\n"
-    );
-    Ok(())
+    // Decoder-negative cases are kept separate from the live replies used by the session queue.
+    let allowed_bytes = allowed.payload.clone();
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            let runtime = oteryn_client_runtime::ClientRuntime::new()?;
+            runtime.block_on(async move {
+                let peer = ReplayPeer {
+                    replies: [(vec![5], denied), (vec![5], allowed)].into(),
+                };
+                let (link, incoming, outbox) = play_channel();
+                let result_handler = outbox.clone();
+                let task = tokio::spawn(run_session(peer, incoming, outbox));
+                open_exiva(&link).await?;
+                ready(&link, Some(0)).await?;
+                assert_eq!(
+                    link.exiva_panel().list.as_ref().map(|list| list.modes),
+                    Some(0)
+                );
+                assert_eq!(
+                    panel_text(&link.exiva_panel()),
+                    "Exiva allow list (0/100)\r\n"
+                );
+
+                link.exiva_request(vec![5]);
+                ready(&link, Some(1)).await?;
+                let authoritative = link.exiva_panel();
+                assert_eq!(authoritative.list.as_ref(), Some(&listed));
+                assert_eq!(
+                    panel_text(&authoritative),
+                    format!("Exiva allow list (1/100)\r\n{}", listed.players[0].1)
+                );
+                assert_eq!(authoritative.error, None);
+
+                let truncated = &allowed_bytes[..allowed_bytes.len() - 1];
+                for (case, payload) in [
+                    ("out-of-range mode reply", &[2, 32, 0][..]),
+                    ("truncated allow-list reply", truncated),
+                ] {
+                    let mut panel = authoritative.clone();
+                    assert!(!panel.apply(payload), "{case} must be rejected");
+                    assert_eq!(panel.list, authoritative.list, "{case} changed the list");
+                    assert_eq!(panel.error, Some("Exiva request refused; refresh the list"));
+                    println!("P17 decoder check passed: {case}");
+                }
+
+                link.exiva_request(vec![0, 32]);
+                assert!(!link.exiva_panel().pending);
+                result_handler.exiva_result(&refused);
+                let panel = link.exiva_panel();
+                assert_eq!(panel.error, Some("Exiva request refused; refresh the list"));
+                assert_eq!(panel.list.as_ref(), Some(&listed));
+                link.request_logout();
+                task.await?;
+                drop(link);
+
+                let peer = ReplayPeer {
+                    replies: [(vec![5], retained), (vec![5], removed)].into(),
+                };
+                let (link, incoming, outbox) = play_channel();
+                let task = tokio::spawn(run_session(peer, incoming, outbox));
+                open_exiva(&link).await?;
+                ready(&link, Some(1)).await?;
+                assert_eq!(link.exiva_panel().list, Some(listed));
+                assert_eq!(link.exiva_panel().error, None);
+                link.exiva_request(vec![5]);
+                ready(&link, Some(0)).await?;
+                assert_eq!(
+                    link.exiva_panel().list,
+                    Some(PlayerList {
+                        modes: 2,
+                        players: vec![]
+                    })
+                );
+                assert_eq!(
+                    panel_text(&link.exiva_panel()),
+                    "Exiva allow list (0/100)\r\n"
+                );
+                link.request_logout();
+                task.await?;
+                Ok::<(), Error>(())
+            })?
+        })?
+        .join()
+        .map_err(|_| "Exiva replay thread panicked")?
 }

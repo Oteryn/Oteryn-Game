@@ -114,6 +114,7 @@ include!("client_row_p13_mount.rs");
 include!("client_row_p14_mount.rs");
 include!("client_row_p15_mount.rs");
 include!("client_row_p16_mount.rs");
+mod harness_support;
 include!("client_row_p17_mount.rs");
 include!("client_row_p18_mount.rs");
 include!("client_row_p19_mount.rs");
