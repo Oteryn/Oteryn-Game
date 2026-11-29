@@ -77,10 +77,11 @@ mod journey {
         let protected_custody = death_custody::custody(
             client.inventory().ok_or("C20b protected relog inventory missing")?,
         );
-        if tile(client.world_spatial().actor_position)? != protected_encounter.return_start {
-            client = relocate_setup(
-                client, clients, protected_encounter.return_start, 0xda, "second-encounter-predecessor",
-            ).await?;
+        let respawn = tile(client.world_spatial().actor_position)?;
+        let path = route(world, respawn, |at| at == protected_encounter.return_start)
+            .ok_or("C20b no route from the respawn temple to the original approach")?;
+        for direction in path {
+            encounter_step(&mut client, world, direction).await?;
         }
         if client.inventory().is_none_or(|inventory| death_custody::custody(inventory) != protected_custody) {
             return Err("C20b custody changed while returning to the encounter start".into());
