@@ -3,7 +3,14 @@ use super::npcfix_m38_travel_guards_fixtures::NoPremium;
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::content::{NpcDataCatalogue, npc_catalogue_preproduction_limits};
 use crate::durability::npc_travel::TravelRefusal;
+use crate::durability::quest_state::{QuestCause, QuestTransitionOutcome, QuestTransitionRequest};
+use crate::foundation::{CommandId, CommandRef};
 use crate::gameplay_transport::NpcTalkBook;
+use oteryn_gameplay_quests::quest::{
+    QuestComparison, QuestEffect, QuestEffectKind, QuestStateCatalogue, QuestTransition,
+    loader::load_embedded_quest_state,
+};
+use std::sync::Arc;
 
 #[test]
 fn free_account_refused_at_premium_boundaries() -> TestResult {
@@ -31,8 +38,9 @@ async fn check_quotes(h: &Harness) -> TestResult {
         .map_err(debug)?;
     let deps = Dependencies::new()?;
     let owner = deps.owner(h, &authority);
+    let session = deps.admitted.game_session_id;
     let fence = owner
-        .current_quest_fence(deps.admitted.game_session_id)
+        .current_quest_fence(session)
         .await
         .map_err(|()| "current fence")?
         .ok_or("current fence")?;
@@ -54,7 +62,7 @@ async fn check_quotes(h: &Harness) -> TestResult {
             .cloned()
             .ok_or_else(|| format!("missing production route {npc}/{destination}"))
     };
-    let quote = |route| {
+    let quote = |fence, route| {
         h.root
             .quote_npc_travel(&authority, &h.node, fence, route, &NoPremium)
     };
@@ -63,17 +71,21 @@ async fn check_quotes(h: &Harness) -> TestResult {
         ("captain_seagull", "gray_island"),
         ("captain_seahorse", "oramond"),
         ("karith", "port_hope"),
-        ("captain_bluebear", "yalahar"),
-        ("captain_fearless", "yalahar"),
-        ("captain_greyhound", "yalahar"),
-        ("captain_sinbeard", "yalahar"),
     ] {
         assert_eq!(
-            quote(route(npc, destination)?).await.map_err(debug)?,
+            quote(fence, route(npc, destination)?)
+                .await
+                .map_err(debug)?,
             Err(TravelRefusal::PremiumRequired),
             "{npc}/{destination}",
         );
     }
+    let inbound_passages = [
+        ("captain_bluebear", "yalahar"),
+        ("captain_fearless", "yalahar"),
+        ("captain_greyhound", "yalahar"),
+        ("captain_sinbeard", "yalahar"),
+    ];
 
     let free_passages = [
         ("karith", "ab_dendriel"),
@@ -81,34 +93,73 @@ async fn check_quotes(h: &Harness) -> TestResult {
         ("karith", "thais"),
         ("karith", "venore"),
     ];
-    for (npc, destination) in free_passages {
+    for (npc, destination) in free_passages.into_iter().chain(inbound_passages) {
         assert_eq!(
-            quote(route(npc, destination)?).await.map_err(debug)?,
+            quote(fence, route(npc, destination)?)
+                .await
+                .map_err(debug)?,
             Err(TravelRefusal::UnavailableRoute),
             "{npc}/{destination} still requires the quest",
         );
     }
 
-    // Seed the donor's all-routes quest milestone under the same fixture fence.
-    let mut tx = h.pool.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role=replica")
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query(
-        "INSERT INTO game_character_quest_tracks(character_id, track_key, quest_key, value, committed_character_revision)
-         SELECT character_id, 'oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/searoutes_around_yalahar/towns_counter',
-         'oteryn:quest.in_service_of_yalahar_quest', 5, character_revision
-         FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
-    )
-    .bind(fence.character_id.as_bytes().as_slice())
-    .execute(&mut *tx)
-    .await?;
-    tx.commit().await?;
-    for (npc, destination) in free_passages {
+    // Arrange the all-routes milestone through the fenced Character writer.
+    let track_key = "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/searoutes_around_yalahar/towns_counter";
+    let transition_key = "oteryn:quest-transition/fixture/yalahar-sea-routes";
+    let source = load_embedded_quest_state("content-1").map_err(debug)?;
+    let track = source
+        .catalogue()
+        .track(track_key)
+        .ok_or("sea routes track")?;
+    let transition = QuestTransition {
+        key: transition_key.into(),
+        quest: track.quest.clone(),
+        completes: false,
+        experience: None,
+        world_change: None,
+        effects: vec![QuestEffect {
+            track: track.key.clone(),
+            from: QuestComparison::Eq(track.initial),
+            effect: QuestEffectKind::Set(5),
+        }],
+    };
+    let catalogue = QuestStateCatalogue::new("content-1", vec![track.clone()], vec![transition])
+        .map_err(debug)?;
+    let cause = QuestCause::Command(CommandRef::new(session, CommandId::new(1).map_err(debug)?));
+    let outcome = owner
+        .revision_sequencer
+        .acquire(fence.character_id)
+        .await
+        .commit_quest_transition(
+            &h.root,
+            &authority,
+            &h.node,
+            fence,
+            QuestTransitionRequest {
+                transition_key: transition_key.into(),
+                cause,
+            },
+            Arc::new(catalogue),
+        )
+        .await
+        .map_err(debug)?;
+    let QuestTransitionOutcome::Committed(receipt) = outcome else {
+        return Err(format!("sea routes milestone did not commit: {outcome:?}").into());
+    };
+    let fence = owner
+        .current_quest_fence(session)
+        .await
+        .map_err(|()| "committed fence")?
+        .ok_or("committed fence")?;
+    assert_eq!(
+        fence.expected_character_revision,
+        receipt.committed_character_revision
+    );
+    for (npc, destination) in free_passages.into_iter().chain(inbound_passages) {
         let passage = route(npc, destination)?;
         let fare = passage.route.price;
         assert_eq!(
-            quote(passage).await.map_err(debug)?,
+            quote(fence, passage).await.map_err(debug)?,
             Ok(fare),
             "{npc}/{destination}"
         );

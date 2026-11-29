@@ -820,10 +820,11 @@ mod tests {
             assert_eq!(found.route.price, price);
             assert_eq!(
                 found.route.premium,
-                !matches!(
-                    npc,
-                    "captain_jack_rat" | "captain_max" | "captain_waverider"
-                )
+                route != "yalahar"
+                    && !matches!(
+                        npc,
+                        "captain_jack_rat" | "captain_max" | "captain_waverider"
+                    )
             );
             assert_eq!(
                 (
