@@ -3,6 +3,7 @@ use super::{ComposedFreshAdmission, operator_event};
 use crate::foundation::owner_timer::{OwnerClock, SemanticTimeMicros};
 use crate::monster_owner_cycle::respawn_job::{MonsterRespawnJob, RespawnExit};
 use oteryn_foundation::CancellationToken;
+use oteryn_gameplay_entities::ScopeRuntimeAssignmentBinding;
 
 #[path = "world_respawns/elemental.rs"]
 pub(super) mod elemental;
@@ -83,19 +84,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let raids = self.run_raid_effects(shutdown);
         tokio::pin!(raids);
         std::future::poll_fn(|cx| {
-            if let std::task::Poll::Ready(exit) = raids.as_mut().poll(cx) {
-                return std::task::Poll::Ready(exit);
+            use std::task::Poll;
+            let (owner, exit) = if let Poll::Ready(exit) = raids.as_mut().poll(cx) {
+                ("raids", exit)
+            } else if let Poll::Ready(exit) = soulpits.as_mut().poll(cx) {
+                ("soulpits", exit)
+            } else if let Poll::Ready(exit) = echoes.as_mut().poll(cx) {
+                ("echo_wardens", exit)
+            } else if let Poll::Ready(exit) = bosses.as_mut().poll(cx) {
+                ("bosses", exit)
+            } else if let Poll::Ready(exit) = ordinary.as_mut().poll(cx) {
+                ("ordinary", exit)
+            } else {
+                return Poll::Pending;
+            };
+            if exit != RespawnExit::Shutdown {
+                operator_event(&format!(
+                    "gameplay_respawn_owner_exit owner={owner} reason={exit:?}"
+                ));
             }
-            if let std::task::Poll::Ready(exit) = soulpits.as_mut().poll(cx) {
-                return std::task::Poll::Ready(exit);
-            }
-            if let std::task::Poll::Ready(exit) = echoes.as_mut().poll(cx) {
-                return std::task::Poll::Ready(exit);
-            }
-            if let std::task::Poll::Ready(exit) = bosses.as_mut().poll(cx) {
-                return std::task::Poll::Ready(exit);
-            }
-            ordinary.as_mut().poll(cx)
+            Poll::Ready(exit)
         })
         .await
     }
@@ -262,7 +270,7 @@ pub(super) async fn drive(
     wake: &impl RespawnWake,
     shutdown: &CancellationToken,
 ) -> RespawnExit {
-    let mut job = None;
+    let mut installed: Option<(ScopeRuntimeAssignmentBinding, MonsterRespawnJob)> = None;
     loop {
         // Poll shutdown first, including while waiting for the runtime mutex.
         let pass = async {
@@ -270,12 +278,29 @@ pub(super) async fn drive(
             if shutdown.is_cancelled() {
                 return Err(RespawnExit::Shutdown);
             }
-            if job.is_none() {
-                job = Some(MonsterRespawnJob::new(&runtime)?);
-            }
-            let Some(job) = job.as_mut() else {
-                return Err(RespawnExit::StaleOwner);
+            let binding = runtime.binding();
+            let (previous, job) = match installed {
+                Some(ref mut current) => current,
+                None => installed.insert((binding, MonsterRespawnJob::new(&runtime)?)),
             };
+            if *previous != binding {
+                // The replacement must have its own current fence for the same incarnation.
+                if previous.runtime_scope() != binding.runtime_scope()
+                    || previous.node_id() != binding.node_id()
+                    || previous.node_registration_revision() != binding.node_registration_revision()
+                    || previous.scope_generation() >= binding.scope_generation()
+                    || previous.source_revision() >= binding.source_revision()
+                {
+                    return Err(RespawnExit::StaleOwner);
+                }
+                *job = MonsterRespawnJob::new(&runtime)?;
+                operator_event(&format!(
+                    "gameplay_respawn_owner_reacquired previous_generation={} generation={}",
+                    previous.scope_generation().get(),
+                    binding.scope_generation().get()
+                ));
+                *previous = binding;
+            }
             let now = wake.now().get();
             job.pass(&mut runtime, now, wake.world_clock_utc_ms())?;
             job.next_owner_window(now)
