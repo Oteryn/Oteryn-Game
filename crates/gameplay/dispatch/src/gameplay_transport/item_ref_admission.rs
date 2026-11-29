@@ -296,7 +296,7 @@ impl ItemWeightLookup for NativeInboxItemWeights<'_> {
 }
 
 /// The Channel half of a corpse take, decided before any durable call: the corpse is a bound
-/// D85 entity and the entry an Item instance, and a dead actor takes nothing. Gives the corpse's
+/// D85 entity or native-map Item instance. The entry is an Item instance and a dead actor takes nothing. Gives the corpse's
 /// bound Item id and the entry id. An unbound corpse is refused as `AuthorityRejected`; no Item
 /// id is ever derived for it.
 fn corpse_for_take(
@@ -306,13 +306,21 @@ fn corpse_for_take(
     entry: ItemKey,
 ) -> Result<([u8; 16], [u8; 16]), GroundPickupError> {
     let rejected = || GroundPickupError::Transfer(ItemTransferError::AuthorityRejected);
-    let (ItemKey::Entity(identity), ItemKey::Instance(entry_id)) = (corpse, entry) else {
+    let ItemKey::Instance(entry_id) = entry else {
         return Err(rejected());
     };
     if dead {
         return Err(rejected());
     }
-    let corpse = runtime.bound_corpse(identity).ok_or_else(rejected)?;
+    let corpse = match corpse {
+        ItemKey::Entity(identity) => runtime.bound_corpse(identity),
+        ItemKey::Instance(instance) => runtime
+            .visible_corpses()
+            .into_iter()
+            .find(|corpse| corpse.item.item_instance_id == instance),
+        _ => None,
+    }
+    .ok_or_else(rejected)?;
     Ok((corpse.item.item_instance_id, entry_id))
 }
 

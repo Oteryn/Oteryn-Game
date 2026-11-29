@@ -654,18 +654,12 @@ async fn fight(
             _ => None,
         })
         .sum();
-    if reported_gold != 0 {
-        return Err(format!(
-            "BLOCKER-SERVER N07c uncollected corpse gold reported as loot before inventory move handle={handle} analyser_gold={reported_gold} session={}",
-            uuid_text(client.join_snapshot().game_session_id.as_bytes())
-        ).into());
-    }
-    if !(1..=4).contains(&actual_gold) || actual_cheese > 1 {
+    if reported_gold != actual_gold || !(1..=4).contains(&actual_gold) || actual_cheese > 1 {
         return Err(format!("Rat corpse totals gold={actual_gold} cheese={actual_cheese} analyser_gold={reported_gold}").into());
     }
-    if !reported.is_empty() {
+    if actual != reported {
         return Err(format!(
-            "Rat uncollected corpse items reported as loot actual={actual:?} reported={reported:?}"
+            "Rat corpse mint differs from kill-time analyser loot actual={actual:?} reported={reported:?}"
         )
         .into());
     }
@@ -674,6 +668,121 @@ async fn fight(
         target.entity
     ));
     Ok((facts, events, corpse))
+}
+
+async fn collect_corpse_gold(
+    client: &mut DevClientSession,
+    inventory: &CharacterInventory,
+    corpse: &OpenContainer,
+    aggressors: &mut Vec<EntityRef>,
+) -> TestResult<(CharacterInventory, OpenContainer)> {
+    use oteryn_dev_client::{ItemMoveDestination, ItemMoveIntent};
+    use oteryn_protocol_oteryn::item_view::ItemMoveOutcome;
+
+    let mut coins = corpse
+        .entries
+        .iter()
+        .filter(|entry| entry.appearance_id == 3031);
+    let gold = coins.next().ok_or("Rat corpse gold stack missing")?;
+    if coins.next().is_some() {
+        return Err("Rat pickup requires exactly one corpse gold stack".into());
+    }
+    let mut expected_inventory = inventory.clone();
+    let mut expected_corpse = corpse.clone();
+    expected_corpse
+        .entries
+        .retain(|entry| entry.handle != gold.handle);
+    let mut saw_inventory = false;
+    let mut saw_corpse = false;
+    let result = client
+        .move_item(&ItemMoveIntent {
+            source: gold.handle,
+            destination: ItemMoveDestination::MainBackpack,
+        })
+        .await?;
+    if result.outcome != ItemMoveOutcome::Moved {
+        return Err(format!("Rat gold transfer refused: {result:?}").into());
+    }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        for event in client.take_events() {
+            track_aggressors(&event, aggressors)?;
+            match &event {
+                SessionEvent::Inventory(delta) => {
+                    if saw_inventory || !gold_transfer_matches(inventory, &delta.value, gold) {
+                        return Err("Rat pickup changed unrelated carried items".into());
+                    }
+                    saw_inventory = true;
+                    expected_inventory = delta.value.clone();
+                }
+                SessionEvent::OpenContainer(delta) => {
+                    if saw_corpse || delta.value != expected_corpse {
+                        return Err("Rat pickup changed unrelated corpse contents".into());
+                    }
+                    saw_corpse = true;
+                }
+                SessionEvent::AnalyserFacts(_) | SessionEvent::AnalyserAttributedFacts(_) => {
+                    return Err("Rat pickup repeated kill-time analyser credit".into());
+                }
+                _ => check_collateral(&event, &expected_inventory, Some(&expected_corpse))?,
+            }
+        }
+        if saw_inventory && saw_corpse {
+            evidence(&format!(
+                "N07C_GOLD_PICKUP handle={} quantity={}",
+                gold.handle, gold.count
+            ));
+            return Ok((expected_inventory, expected_corpse));
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("Rat pickup has no committed inventory and corpse deltas".into());
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
+    }
+}
+
+fn gold_transfer_matches(
+    before: &CharacterInventory,
+    after: &CharacterInventory,
+    gold: &oteryn_protocol_oteryn::item_view::ItemEntry,
+) -> bool {
+    let mut after = after.clone();
+    after.entries.sort_by_key(|entry| entry.handle);
+    let matches = |mut expected: CharacterInventory| {
+        expected.entries.sort_by_key(|entry| entry.handle);
+        expected == after
+    };
+    let mut new_stack = before.clone();
+    new_stack.entries.push(gold.clone());
+    if matches(new_stack) {
+        return true;
+    }
+    before.entries.iter().enumerate().any(|(index, entry)| {
+        entry.item_definition_ref == gold.item_definition_ref
+            && entry.sub_type == gold.sub_type
+            && (1..=gold.count.get()).any(|merged| {
+                let Some(increased) = entry.count.checked_add(merged) else {
+                    return false;
+                };
+                let mut expected = before.clone();
+                expected.entries[index].count = increased;
+                if let Some(remainder) = std::num::NonZeroU32::new(gold.count.get() - merged) {
+                    let mut rest = gold.clone();
+                    rest.count = remainder;
+                    expected.entries.push(rest);
+                }
+                matches(expected)
+            })
+    })
+}
+
+fn carried_gold(inventory: &CharacterInventory) -> u64 {
+    inventory
+        .entries
+        .iter()
+        .filter(|entry| entry.appearance_id == 3031)
+        .map(|entry| u64::from(entry.count.get()))
+        .sum()
 }
 
 fn line(fact: &AnalyserFact) -> String {
@@ -880,6 +989,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .into());
     }
     drain_rat_tail(&mut client, &mut aggressors, &inventory_before, &corpse)?;
+    let expected_carried_gold = carried_gold(&inventory_before)
+        .checked_add(gold)
+        .ok_or("Rat carried gold overflow")?;
+    let (inventory_before, corpse) =
+        collect_corpse_gold(&mut client, &inventory_before, &corpse, &mut aggressors).await?;
+    if carried_gold(&inventory_before) != expected_carried_gold {
+        return Err("Rat committed backpack gold differs from the corpse mint".into());
+    }
+    drain_rat_tail(&mut client, &mut aggressors, &inventory_before, &corpse)?;
     verify_no_aggressor(&client, &aggressors)?;
     let saved_position = client.world_spatial().actor_position;
     let combat_expiry = tokio::time::Instant::now() + Duration::from_secs(60);
@@ -917,6 +1035,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if fresh.join_snapshot().game_session_id == combat_session
         || fresh.world_spatial().actor_position != saved_position
         || durable_xp != expected_xp
+        || fresh.inventory().map(carried_gold) != Some(expected_carried_gold)
     {
         return Err(format!(
             "Rat relog state mismatch expected_xp={expected_xp} actual_xp={durable_xp}"
