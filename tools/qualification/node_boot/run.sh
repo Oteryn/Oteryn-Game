@@ -1605,8 +1605,10 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
       if (( first <= 284 && 284 - first < count )); then s14b_selected=1; fi
     fi
   fi
-  local capture_dir="$WORK/s14b-captures" capture_marker="$WORK/s14b-capture-start"
+  local capture_dir capture_marker
   if [[ "$s14b_selected" == 1 ]]; then
+    capture_dir="$WORK/s14b-captures"
+    capture_marker="$WORK/s14b-capture-start"
     mkdir -- "$capture_dir"
     touch -- "$capture_marker"
     test_env+=("S14B_CAPTURE_DIR=$capture_dir" "NODE_BOOT_ASSERTED_LOGOUT_LOG=$node_log")
