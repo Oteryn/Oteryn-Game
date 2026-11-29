@@ -45,6 +45,8 @@ const REWARD_CALLBACKS: &[&str] = &[
 ];
 #[cfg(test)]
 mod m09_rookie_tests;
+// Global transcript: https://www.tibiawiki.com.br/wiki/King_Tibianus
+const KING_TIBIANUS_GREETING: &str = "I greet thee, my loyal subject.";
 const REWARD_GREETINGS: &[&str] = &[
     include_str!("../../../../content/dialogues/quests/chosen-reward-greetings.json"),
     include_str!("../../../../content/dialogues/quests/qd-greetings.json"),
@@ -439,7 +441,7 @@ impl NpcTalkBook {
                 ),
                 isle_of_evil::revision_material(),
                 format_args!("{}\0{}", REWARD_CALLBACKS.join("\0"), source),
-                REWARD_GREETINGS.join("\0"),
+                format_args!("{}\0{}", REWARD_GREETINGS.join("\0"), KING_TIBIANUS_GREETING),
                 crate::content::npc_catalogue::healing::DATA,
                 crate::content::npc_catalogue::travel::revision_material(),
                 YASIR_SOURCE,
@@ -632,7 +634,11 @@ impl NpcTalkBook {
                 // Open only their source-authored greeting; no scripted branch
                 // or unconfirmed item/storage effect is admitted by this book.
                 (
-                    messages.greet.clone(),
+                    if reference.key == "oteryn:npc.king_tibianus" {
+                        KING_TIBIANUS_GREETING.to_owned()
+                    } else {
+                        messages.greet.clone()
+                    },
                     messages.farewell.clone(),
                     None,
                     Vec::new(),
@@ -2250,6 +2256,21 @@ mod questpc8_source_tests;
 #[cfg(test)]
 mod qnpcfx_m10_greeting_tests {
     use super::*;
+    #[test]
+    fn king_tibianus_uses_the_global_greeting() -> Result<(), Box<dyn std::error::Error>> {
+        let content = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../content"));
+        let catalogue = crate::content::NpcDataCatalogue::load(
+            content,
+            std::ffi::OsStr::new("world"),
+            crate::content::npc_catalogue_preproduction_limits(),
+        )?;
+        let model = catalogue.service_model_for_project()?;
+        let book = NpcTalkBook::from_model(&model);
+        let king = book.get("oteryn:npc.king_tibianus").ok_or("King Tibianus")?;
+        assert_eq!(king.greeting_reply, "I greet thee, my loyal subject.");
+        Ok(())
+    }
+
     #[test]
     fn production_reward_greetings_admit_all_m10_npcs_without_fixture_overrides() {
         for key in [

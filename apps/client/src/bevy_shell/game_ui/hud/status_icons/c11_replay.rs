@@ -167,7 +167,7 @@ impl Stepper for CapturedPeer {
     }
 
     async fn logout(&mut self) -> Result<Option<LogoutResult>, SessionError> {
-        Ok(Some(LogoutResult::Accepted))
+        Err(SessionError::SessionUnusable)
     }
 }
 
@@ -286,13 +286,7 @@ fn c11_live_native_replay() -> Result<(), Error> {
                     }
                 })
                 .await?;
-                let owner = app.world().non_send::<HostOwner>();
-                owner
-                    .play
-                    .as_ref()
-                    .ok_or("native play link missing")?
-                    .link
-                    .request_logout();
+                drop(app);
                 task.await?;
                 Ok(())
             })?
