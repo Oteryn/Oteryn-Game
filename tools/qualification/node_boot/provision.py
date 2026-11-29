@@ -11,7 +11,7 @@ import uuid
 PROFILES = (
     "explorer", "knight", "paladin", "sorcerer", "druid", "monk", "knight-underlevel",
     "levitate", "magic-rope",
-    "c05-exiva", "c10-sorcerer", "w10-primal", "w12-donation", "w20b-light", "s13-party", "s08-knight", "s08-sorcerer", "f5-c17a", "f5-c17c", "f5-c13", "f5-c18a", "f5-c17d", "c11-unassigned", "c11-knight", "c12-monk", "premium",
+    "c05-exiva", "c10-sorcerer", "w10-primal", "w10-primal-full", "w12-donation", "w20b-light", "s13-party", "s08-knight", "s08-sorcerer", "f5-c17a", "f5-c17c", "f5-c13", "f5-c18a", "f5-c17d", "c11-unassigned", "c11-knight", "c12-monk", "premium",
     "c16c-sorcerer", "i12",
 )
 CREATURE_KEY = re.compile(r"[A-Za-z0-9:._/-]{1,128}")

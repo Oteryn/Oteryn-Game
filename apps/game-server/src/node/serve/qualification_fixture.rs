@@ -68,7 +68,7 @@ fn lane_spell_build(profile: &str) -> Option<(&'static str, u32)> {
         "s08-knight" => Some(("knight", 8)),
         "s08-sorcerer" => Some(("sorcerer", 8)),
         "s13-party" => Some(("sorcerer", 32)),
-        "w10-primal" => Some(("knight", 500)),
+        "w10-primal-full" => Some(("knight", 500)),
         "w20b-light" => Some(("sorcerer", 26)),
         "c05-exiva" => Some(("sorcerer", 8)),
         "c10-sorcerer" => Some(("sorcerer", 20)),
@@ -923,6 +923,7 @@ async fn prepare_build(
             | "c06-sorcerer"
             | "s13-party"
             | "w10-primal"
+            | "w10-primal-full"
             | "w12-donation"
             | "w20b-light"
             | "s08-knight"
@@ -982,7 +983,7 @@ async fn prepare_build(
             | ("c06-sorcerer", C06_CASTER_ACCOUNT)
             | ("s13-party", PARTY_CASTER_ACCOUNT)
             | (
-                "w10-primal",
+                "w10-primal" | "w10-primal-full",
                 "01934f10-7c00-7000-8000-000000000027" | "01934f10-7c00-7000-8000-00000000000e",
             )
             | ("w20b-light", LIGHT_ACCOUNT)
@@ -1015,7 +1016,7 @@ async fn prepare_build(
     )
     .await?;
     #[cfg(feature = "qualification-spawn")]
-    if lane_spell_build(profile).is_some() && profile != "w10-primal" {
+    if lane_spell_build(profile).is_some() && profile != "w10-primal-full" {
         return Ok(());
     }
     let gear: &[(u32, u32)] = if profile == "w10-primal" {
