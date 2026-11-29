@@ -859,6 +859,14 @@ pub(super) async fn start_trader_missions(
     }
     for keyword in ["mission", "yes"] {
         tokio::time::sleep(Duration::from_millis(260)).await;
+        if keyword == "yes" {
+            let items = durable_items(clients).await?;
+            let has_trophy = items.iter().any(|item| item.contains(r#""oteryn:item.tibia.i7397""#));
+            evidence(&format!(
+                "W05c_TROPHY_INPUT session={:?} stage={} carried_trophy_present={has_trophy}",
+                client.join_snapshot().game_session_id, trader_stage(clients).await?
+            ));
+        }
         let sequence = talk(client, actor, keyword).await?;
         let delta = client.session_mut()
             .read_gated_delta(npc::STATE_DOMAIN_NPC_CONVERSATION, 1).await?;
@@ -866,7 +874,8 @@ pub(super) async fn start_trader_missions(
             .map_err(|error| format!("Travelling Trader {keyword} dialogue: {error:?}"))?;
         if delta.server_sequence <= sequence
             || conversation.open != Some((actor, npc::NpcConversationState::Open))
-            || conversation.lines.is_empty()
+            || (keyword == "mission"
+                && conversation.lines.as_slice() != ["Bring me a rare deer trophy. May I take it?"])
         {
             return Err(format!("step=Travelling-Trader-{keyword} result_sequence={sequence} observed={conversation:?}").into());
         }

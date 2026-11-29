@@ -443,6 +443,12 @@ pub(crate) async fn apply(
     )
     .await?
     {
+        if callback.key == "oteryn:quest-reward/chosen/trader/trophy" {
+            eprintln!(
+                "event=quest_reward_refused callback={} cause={:?} reason=carried_inputs source={}:{}",
+                callback.key, request.cause, file!(), line!()
+            );
+        }
         return Ok(false);
     }
     let mut grant_keys = Vec::new();
