@@ -151,9 +151,14 @@ pub(in crate::qualification) async fn retry_busy(
     is_busy: impl Fn(&[u8]) -> bool,
     send: impl AsyncFnMut(u64) -> TestResult<RetryAttempt>,
 ) -> TestResult<Vec<RetryAttempt>> {
-    retry_busy_observed(step, command_type, first_command_id, is_busy, send, |line| {
-        println!("{line}")
-    })
+    retry_busy_observed(
+        step,
+        command_type,
+        first_command_id,
+        is_busy,
+        send,
+        |line| println!("{line}"),
+    )
     .await
 }
 
@@ -216,8 +221,8 @@ pub(super) async fn route_step(
     direction: super::StepDirection,
 ) -> TestResult<()> {
     let before = super::tile(client.world_spatial().actor_position)?;
-    let expected = super::destination(world, before, direction)
-        .ok_or("planned route step has no landing")?;
+    let expected =
+        super::destination(world, before, direction).ok_or("planned route step has no landing")?;
     let outcome = client.step(direction).await?;
     let actual = super::tile(client.world_spatial().actor_position)?;
     if outcome.disposition != super::StepDisposition::Moved || actual != expected {
@@ -337,7 +342,9 @@ impl CapacityAssertions {
     }
 
     pub(super) fn require_admission(&self) -> TestResult {
-        self.last.map(|_| ()).ok_or_else(|| "first inventory capacity publication absent".into())
+        self.last
+            .map(|_| ())
+            .ok_or_else(|| "first inventory capacity publication absent".into())
     }
 
     /// The row supplies the committed result of an asserted command as a

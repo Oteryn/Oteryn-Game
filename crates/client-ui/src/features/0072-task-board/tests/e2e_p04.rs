@@ -254,7 +254,9 @@ fn parse_live_result(
     command_id: u64,
     server_sequence: u64,
 ) -> Result<GatedCommandResult, Error> {
-    use oteryn_protocol_oteryn::{Direction, MessageType, decode_command_result, decode_wire_envelope};
+    use oteryn_protocol_oteryn::{
+        Direction, MessageType, decode_command_result, decode_wire_envelope,
+    };
 
     let capture: serde_json::Value = serde_json::from_slice(bytes)?;
     if capture.as_object().is_none_or(|object| object.len() != 2)
@@ -611,8 +613,12 @@ fn verify_master_replay(master: MasterCapture, baseline: &Reply) -> Result<(), E
             .current = count;
         if let Some(previous_count) = previous_count {
             let mut prior = available.clone();
-            prior.1.iter_mut().find(|task| task.0 == master.available_item)
-                .ok_or("mixed refresh requires a populated delivery")?.2 = previous_count;
+            prior
+                .1
+                .iter_mut()
+                .find(|task| task.0 == master.available_item)
+                .ok_or("mixed refresh requires a populated delivery")?
+                .2 = previous_count;
             verify_rendered_assignments(&panel_text(&readmission), &prior)?;
         } else {
             readmission = TaskBoardPanel {
@@ -627,9 +633,15 @@ fn verify_master_replay(master: MasterCapture, baseline: &Reply) -> Result<(), E
             decode_request(&request.payload).map_err(|error| format!("{error:?}"))?,
             task_board::full::Request::query()
         );
-        assert!(readmission.pending, "availability refresh must await its live result");
+        assert!(
+            readmission.pending,
+            "availability refresh must await its live result"
+        );
         apply_full_result(&mut readmission, reply);
-        assert!(!readmission.pending, "availability result must settle the refresh");
+        assert!(
+            !readmission.pending,
+            "availability result must settle the refresh"
+        );
         verify_master_panel(&readmission, &available)?;
         assert_eq!(readmission.weekly.as_ref(), Some(&expected));
         assert!(readmission.feedback.is_none());
@@ -985,7 +997,11 @@ fn p04_shop_oracle_rejects_omitted_or_reordered_rendered_offers() -> Result<(), 
 fn p04_envelope_parser_requires_exact_binding_and_shape() -> Result<(), Error> {
     let session = "01890f4c-3b2a-7c01-8d11-9a321b7c0004";
     let wire = oteryn_protocol_oteryn::encode_command_result(
-        1, 12, 7, CommandStatus::Rejected, &[0, 255],
+        1,
+        12,
+        7,
+        CommandStatus::Rejected,
+        &[0, 255],
     )?;
     let mut envelope = serde_json::json!({
         "game_session_id": session,

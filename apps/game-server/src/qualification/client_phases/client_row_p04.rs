@@ -38,7 +38,7 @@ async fn send(
     Ok((reply, result))
 }
 
-async fn send_live(
+pub(super) async fn send_live(
     client: &mut DevClientSession,
     action: u8,
     selection: u16,
@@ -58,6 +58,10 @@ async fn send_live(
         )
         .await?;
     if result.status != CommandStatus::Accepted {
+        evidence(&format!(
+            "P04_REFUSAL action={action} selection={selection} command_id={} server_sequence={} status={:?}",
+            result.command_id, result.server_sequence, result.status,
+        ));
         return Err(format!("task-board action={action} status={:?}", result.status).into());
     }
     let reply =
@@ -500,9 +504,9 @@ fn verify_delivery_pool(expected: &DeliveryPool, actual: &DeliveryPool) -> TestR
     Ok(())
 }
 
-type Custody = Vec<(String, Option<String>, String, String, String, i64, i16)>;
+pub(super) type Custody = Vec<(String, Option<String>, String, String, String, i64, i16)>;
 
-async fn durable_carried(
+pub(super) async fn durable_carried(
     database: &mut sqlx::PgConnection,
     character: &[u8; 16],
 ) -> TestResult<Custody> {

@@ -18,9 +18,8 @@
 //!    durable board, bounty, shop, soulseal and talisman state to match.
 
 use super::*;
-use oteryn_dev_client::client_runtime::task_board;
 use oteryn_protocol_oteryn::task_board::full::{
-    CAPABILITY_TASK_BOARD_DAILY_BOUNTY_V1, Reply, Request,
+    CAPABILITY_TASK_BOARD_DAILY_BOUNTY_V1, Reply,
 };
 
 struct Journey {
@@ -76,28 +75,15 @@ impl Journey {
     }
 }
 
-fn request(action: u8, selection: u16) -> Request {
-    Request {
-        action,
-        selection,
-        race: String::new(),
-    }
-}
-
 async fn send(
     client: &mut oteryn_dev_client::DevClientSession,
     action: u8,
     selection: u16,
 ) -> TestResult<Reply> {
-    task_board::send_full(client.session_mut(), &request(action, selection))
+    let (reply, _, _) = client_row_p04::send_live(client, action, selection)
         .await
-        .map_err(|error| {
-            verdict::record_error(verdict::IndexedError::as_error(&error));
-            verdict::context(
-                format!("task-board action={action} selection={selection}: {error:?}"),
-                error,
-            )
-        })
+        .map_err(|error| format!("task-board action={action} selection={selection}: {error}"))?;
+    Ok(reply)
 }
 
 async fn query(client: &mut oteryn_dev_client::DevClientSession) -> TestResult<Reply> {
@@ -281,26 +267,42 @@ async fn run(
     }) {
         return Err("weekly-delivery did not recognize the exact carried fixture items".into());
     }
-    if carried_delivery_count(&mut client, reference, bag).await? != inventory_funded {
+    let handles: Vec<_> = delivery_inventory(&client)?
+        .entries
+        .iter()
+        .filter(|entry| entry.item_definition_ref == bag)
+        .map(|entry| entry.handle)
+        .collect();
+    for &handle in &handles {
+        open_delivery_bag(&mut client, handle).await?;
+    }
+    if carried_delivery_count(&mut client, reference, &handles)? != inventory_funded {
         return Err("weekly-delivery carried inventory differs from the required items".into());
     }
+    let before_delivery = unrelated_delivery_custody(&mut client, reference)?;
     let delivered = send(&mut client, 6, u16::try_from(index)?).await?;
-    journey.check(
-        4,
-        delivered.refusal == 0
-            && delivered
-                .weekly
-                .deliveries
-                .get(index)
-                .is_some_and(|task| task.delivered),
-        (&delivered.refusal, delivered.weekly.deliveries.get(index)),
-    );
-    if delivered.refusal != 0 {
-        return Err(format!("P04 funded delivery refused: {delivered:?}").into());
+    let mut expected_deliveries = funded.weekly.deliveries.clone();
+    expected_deliveries[index].delivered = true;
+    let actual = delivered
+        .weekly
+        .deliveries
+        .get(index)
+        .ok_or("P04 Deliver omitted the selected task")?;
+    expected_deliveries[index].current = task.required;
+    if delivered.refusal != 0
+        || delivered.weekly.deliveries != expected_deliveries
+        || delivered.weekly.kills != funded.weekly.kills
+    {
+        return Err(format!("P04 funded delivery changed unexpected board state: {delivered:?}").into());
     }
-    let consumed = carried_delivery_count(&mut client, reference, bag).await?;
+    journey.check(4, true, actual);
+    let consumed = carried_delivery_count(&mut client, reference, &handles)?;
     if consumed != inventory_funded - required {
         return Err(format!("weekly-delivery first custody read left {consumed} carried items").into());
+    }
+
+    if unrelated_delivery_custody(&mut client, reference)? != before_delivery {
+        return Err("P04 Deliver changed unrelated inventory or open containers".into());
     }
 
     let opened = send(&mut client, 7, 0).await?;
@@ -394,6 +396,8 @@ async fn run(
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let committed = client_row_p04::durable_board(&mut database, &clients.characters[0])
         .await?.ok_or("P04 full board was never committed")?;
+    let before_logout_custody =
+        client_row_p04::durable_carried(&mut database, &clients.characters[0]).await?;
     let prior_session = client.join_snapshot().game_session_id;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(70);
     verdict::Harness::global().bounded_wait(deadline, "P04 combat lock expiry");
@@ -411,7 +415,15 @@ async fn run(
     }
     let persisted = query(&mut fresh).await?;
     let durable = client_row_p04::durable_board(&mut database, &clients.characters[0]).await?;
-    journey.check(8, persisted == reset && durable.as_ref() == Some(&committed), (&reset, &persisted));
+    let readmitted_custody =
+        client_row_p04::durable_carried(&mut database, &clients.characters[0]).await?;
+    journey.check(
+        8,
+        persisted == reset
+            && durable.as_ref() == Some(&committed)
+            && readmitted_custody == before_logout_custody,
+        (&reset, &persisted, readmitted_custody.len()),
+    );
     logout_once(&mut fresh).await?;
     Ok(())
 }
@@ -479,10 +491,10 @@ async fn open_delivery_bag(
     }
 }
 
-async fn carried_delivery_count(
+fn carried_delivery_count(
     client: &mut oteryn_dev_client::DevClientSession,
     reference: std::num::NonZeroU32,
-    bag_reference: std::num::NonZeroU32,
+    bags: &[oteryn_protocol_oteryn::item_view::ItemHandle],
 ) -> TestResult<u32> {
     let inventory = delivery_inventory(client)?;
     let mut count = inventory
@@ -491,15 +503,11 @@ async fn carried_delivery_count(
         .filter(|entry| entry.item_definition_ref == reference)
         .map(|entry| entry.count.get())
         .sum::<u32>();
-    let bags: Vec<_> = inventory
-        .entries
-        .iter()
-        .filter(|entry| entry.item_definition_ref == bag_reference)
-        .map(|entry| entry.handle)
-        .collect();
-    for bag in bags {
-        count += open_delivery_bag(client, bag)
-            .await?
+    let views = client.session_mut().container_views();
+    for &bag in bags {
+        count += views
+            .and_then(|views| views.views.iter().find(|view| view.container_handle == bag))
+            .ok_or("P04 open delivery bag missing from the first custody read")?
             .entries
             .iter()
             .filter(|entry| entry.item_definition_ref == reference)
@@ -507,6 +515,24 @@ async fn carried_delivery_count(
             .sum::<u32>();
     }
     Ok(count)
+}
+
+fn unrelated_delivery_custody(
+    client: &mut oteryn_dev_client::DevClientSession,
+    reference: std::num::NonZeroU32,
+) -> TestResult<(
+    oteryn_protocol_oteryn::item_view::CharacterInventory,
+    Option<oteryn_protocol_oteryn::container_tree::ContainerViews>,
+)> {
+    let mut inventory = delivery_inventory(client)?.clone();
+    inventory.entries.retain(|entry| entry.item_definition_ref != reference);
+    let mut views = client.session_mut().container_views().cloned();
+    if let Some(views) = &mut views {
+        for view in &mut views.views {
+            view.entries.retain(|entry| entry.item_definition_ref != reference);
+        }
+    }
+    Ok((inventory, views))
 }
 
 async fn seed_build(
@@ -522,6 +548,7 @@ async fn seed_build(
         reason,
     );
     let original_session = client.join_snapshot().game_session_id;
+    evidence(&format!("FIXTURE row=P04.full profile={profile} level={level} vocation={vocation} reason={reason}"));
     request_fixture_control_at(
         "NODE_BOOT_CONTROL_SOCKET",
         uuid_text(original_session.as_bytes()),
@@ -549,7 +576,6 @@ async fn seed_build(
             "fresh Task Board admission did not serve the seeded level and derived vitals".into(),
         );
     }
-    evidence(&format!("FIXTURE row=P04.full fixture_level={level} vocation={vocation} reason={reason}"));
     Ok(client)
 }
 
@@ -559,6 +585,7 @@ async fn fund_delivery(
     reference: std::num::NonZeroU32,
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
     let prior = client.join_snapshot().game_session_id;
+    evidence(&format!("FIXTURE row=P04.full profile=p04-max-item-{reference} session={}", uuid_text(prior.as_bytes())));
     request_fixture_control_at(
         "NODE_BOOT_CONTROL_SOCKET",
         uuid_text(prior.as_bytes()),
@@ -583,6 +610,14 @@ async fn logout_once(client: &mut oteryn_dev_client::DevClientSession) -> TestRe
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn request(action: u8, selection: u16) -> oteryn_protocol_oteryn::task_board::full::Request {
+        oteryn_protocol_oteryn::task_board::full::Request {
+            action,
+            selection,
+            race: String::new(),
+        }
+    }
 
     #[test]
     fn delivery_resolves_the_negotiated_id_even_when_both_id_spaces_overlap() -> TestResult {

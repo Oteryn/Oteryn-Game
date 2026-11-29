@@ -3,9 +3,7 @@ use oteryn_protocol_oteryn::entity_names::EntityDisplayName;
 use oteryn_protocol_oteryn::inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1;
 use oteryn_protocol_oteryn::world_spatial::{ActorPosition, StepDirection};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityDetail;
-use oteryn_protocol_oteryn::{
-    encode_command_result, encode_state_delta, logout,
-};
+use oteryn_protocol_oteryn::{encode_command_result, encode_state_delta, logout};
 
 #[tokio::test]
 async fn mechanic_logout_observes_exactly_one_reply() -> TestResult {
@@ -102,12 +100,7 @@ async fn busy_retry_stops_on_logout_collateral_or_nonbusy() -> TestResult {
         ),
         (100, CommandStatus::Rejected, BUSY_FIXTURE, false),
         (100, CommandStatus::Rejected, &[][..], true),
-        (
-            100,
-            CommandStatus::DuplicateReplay,
-            BUSY_FIXTURE,
-            true,
-        ),
+        (100, CommandStatus::DuplicateReplay, BUSY_FIXTURE, true),
         (100, CommandStatus::Accepted, &[][..], true),
     ] {
         let attempts = retry_busy("move", kind, 14, is_fixture_busy, async |id| {

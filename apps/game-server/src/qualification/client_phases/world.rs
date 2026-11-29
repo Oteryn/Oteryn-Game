@@ -3651,12 +3651,17 @@ async fn connect_character_once(
     index: usize,
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
     let token = character_admission_token(clients, tag, index).await?;
-    let client = oteryn_dev_client::connect_session(character_join_request(clients, index, &token)?).await?;
+    let client =
+        oteryn_dev_client::connect_session(character_join_request(clients, index, &token)?).await?;
     verdict::Harness::global().progress("admission");
     Ok(client)
 }
 
-async fn character_admission_token(clients: &SeamClients<'_>, tag: u8, index: usize) -> TestResult<String> {
+async fn character_admission_token(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    index: usize,
+) -> TestResult<String> {
     Ok(if requires_platform_grant(&clients.accounts[index]) {
         platform_row_grant(clients, index).await?
     } else {
@@ -3679,7 +3684,9 @@ async fn character_admission_token(clients: &SeamClients<'_>, tag: u8, index: us
 }
 
 fn character_join_request<'a>(
-    clients: &'a SeamClients<'_>, index: usize, token: &'a str,
+    clients: &'a SeamClients<'_>,
+    index: usize,
+    token: &'a str,
 ) -> TestResult<oteryn_dev_client::JoinRequest<'a>> {
     Ok(oteryn_dev_client::JoinRequest {
         address: clients.address,

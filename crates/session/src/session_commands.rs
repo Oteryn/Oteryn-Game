@@ -300,16 +300,31 @@ impl<S: SessionStream> Session<S> {
 
     /// Require EOF immediately after Accepted. On a rustls stream, EOF without a
     /// close_notify is an I/O error. Any byte here starts an unexpected trailing frame.
-    pub async fn drain_through_logout(&mut self, outcome: LogoutOutcome) -> Result<(), SessionError> {
-        if !self.unusable || outcome.result != Some(LogoutResult::Accepted)
+    pub async fn drain_through_logout(
+        &mut self,
+        outcome: LogoutOutcome,
+    ) -> Result<(), SessionError> {
+        if !self.unusable
+            || outcome.result != Some(LogoutResult::Accepted)
             || outcome.status != CommandStatus::Accepted
         {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "logout was not accepted").into());
+            return Err(
+                io::Error::new(io::ErrorKind::InvalidInput, "logout was not accepted").into(),
+            );
         }
         let mut byte = [0_u8; 1];
-        let received = bounded(self.deadline, "logout TLS close", self.stream.read(&mut byte)).await?;
+        let received = bounded(
+            self.deadline,
+            "logout TLS close",
+            self.stream.read(&mut byte),
+        )
+        .await?;
         if received != 0 {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "trailing bytes after Accepted logout").into());
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "trailing bytes after Accepted logout",
+            )
+            .into());
         }
         Ok(())
     }

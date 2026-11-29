@@ -27,7 +27,11 @@ impl<S: SessionStream> Session<S> {
         label: &'static str,
     ) -> Result<(MessageType, u64, Vec<u8>), SessionError> {
         let (message_type, server_sequence, frame) = self.read_sequenced_push_frame(label).await?;
-        Ok((message_type, server_sequence, decode_wire_envelope(&frame)?.payload().to_vec()))
+        Ok((
+            message_type,
+            server_sequence,
+            decode_wire_envelope(&frame)?.payload().to_vec(),
+        ))
     }
 
     pub(super) async fn read_sequenced_push_frame(

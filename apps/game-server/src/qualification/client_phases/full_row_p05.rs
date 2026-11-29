@@ -502,38 +502,20 @@ pub(super) async fn hunt_p04_fixture(
     world: &BundleWorld,
     key: &str,
 ) -> TestResult<KillSample> {
-    let mut detours = BTreeSet::new();
-    let mut placed = false;
-    for attempt in 0..32 {
-        let before = tile(client.world_spatial().actor_position)?;
-        let mut blocked = p04_visible_blockers(client);
-        blocked.extend(detours.iter().copied());
-        let path = p04_fixture_route(world, before, &blocked)
-            .ok_or("P04 hunt fixture needs a nearby open combat tile")?;
-        let Some(&direction) = path.first() else {
-            placed = true;
-            break;
-        };
-        let expected = destination(world, before, direction).ok_or("P04 hunt fixture route lost its landing")?;
-        evidence(&format!("FIXTURE row=P04.full fixture_walk_position={before:?} target={expected:?} race={key} step={attempt} route_steps={} blockers={}", path.len(), blocked.len()));
-        let step = client.step(direction).await?;
-        let actual = tile(client.world_spatial().actor_position)?;
-        if step.disposition == StepDisposition::Blocked && actual == before
-            && p04_visible_blockers(client).contains(&expected) && detours.insert(expected)
-        {
-            evidence(&format!("FIXTURE row=P04.full fixture_detour from={before:?} occupied={expected:?} race={key}"));
-            continue;
-        }
-        if step.disposition != StepDisposition::Moved || step.world_spatial_delta.is_none() || actual != expected {
-            return Err(format!("P04 hunt fixture walk refused at {before:?} target={expected:?} actual={actual:?}: {:?}", step.disposition).into());
-        }
+    let start = tile(client.world_spatial().actor_position)?;
+    let path = p04_fixture_route(world, start, &p04_visible_blockers(client))
+        .ok_or("P04 hunt fixture needs a nearby open combat tile")?;
+    if path.len() > 32 {
+        return Err("P04 hunt fixture route exceeds its 32-step budget".into());
     }
-    if !placed {
-        return Err("P04 hunt fixture route exhausted its 32-step budget".into());
+    evidence(&format!("P04_HUNT_ROUTE from={start:?} race={key} directions={path:?}"));
+    for direction in path {
+        client.service_liveness(Duration::from_secs(1)).await?;
+        super::harness_support::route_step(client, world, direction).await?;
     }
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     let position = client.world_spatial().actor_position;
-    evidence(&format!("FIXTURE row=P04.full fixture_hunt_position={position:?} target_race={key}"));
+    evidence(&format!("FIXTURE_PLACEMENT row=P04.full fixture_hunt_position={position:?} target_race={key}"));
     let target = parse_spawned_entity(&request_spawn(session, key.to_owned()).await?)?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let target = loop {
@@ -548,7 +530,7 @@ pub(super) async fn hunt_p04_fixture(
         }
         client.service_liveness(Duration::from_millis(50)).await?;
     };
-    evidence(&format!("FIXTURE row=P04.full fixture_hunt_position={position:?} target={:?} target_position={:?}", target.entity, target.position));
+    evidence(&format!("FIXTURE_PLACEMENT row=P04.full fixture_hunt_position={position:?} target={:?} target_position={:?}", target.entity, target.position));
     hunt_target(client, key, target).await
 }
 
