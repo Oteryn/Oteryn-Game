@@ -1,4 +1,4 @@
-use super::cyclopedia_fixtures::support::exchange;
+use super::cyclopedia_fixtures::support::{exchange, exchange_frame};
 use super::fixture::{Harness, debug, id, pvp_source_death_fixture};
 use super::{
     Dependencies, TestResult, kill_reward_e2e_fixtures::scenario_thread, prepare_current_session,
@@ -7,20 +7,36 @@ use crate::domain::CharacterId;
 use crate::gameplay_transport::capabilities::{
     BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
 };
-use crate::gameplay_transport::character_info::{offered, unix_now_ms};
+use crate::gameplay_transport::character_info::unix_now_ms;
 use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
 use oteryn_protocol_oteryn::character_info::{
-    CAPABILITY_CHARACTER_INFO_V1, COMMAND_TYPE_CHARACTER_INFO, PageRequest,
+    CAPABILITY_CHARACTER_INFO_REFUSAL_V1, CAPABILITY_CHARACTER_INFO_V1,
+    COMMAND_TYPE_CHARACTER_INFO, PageRequest,
 };
 use oteryn_protocol_oteryn::cyclopedia_character::{CharacterTab, TabView};
-use oteryn_protocol_oteryn::{CommandStatus, vip};
+use oteryn_protocol_oteryn::{CommandStatus, encode_command_result, vip};
+
+#[test]
+fn p12c_character_info_legacy_refusal_keeps_empty_wire_payload() -> TestResult {
+    character_info_refusal(&[CAPABILITY_CHARACTER_INFO_V1], &[])
+}
 
 #[test]
 fn p12c_character_info_consent_denial_differs_from_storage_failure() -> TestResult {
+    character_info_refusal(
+        &[
+            CAPABILITY_CHARACTER_INFO_V1,
+            CAPABILITY_CHARACTER_INFO_REFUSAL_V1,
+        ],
+        &[1],
+    )
+}
+
+fn character_info_refusal(supported: &'static [u32], payload: &'static [u8]) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    scenario_thread::run_async(async |admin| {
+    scenario_thread::run_async(async move |admin| {
         let h = Harness::create_with_admission_seed(admin, "p12c_consent", true, false).await?;
         prepare_current_session(&h).await?;
         h.seed_appearance_observer().await?;
@@ -49,11 +65,16 @@ fn p12c_character_info_consent_denial_differs_from_storage_failure() -> TestResu
                 .item_fence(),
         );
         admitted.continuity.selected_capabilities =
-            SelectedCapabilities::select(&offered(&[], true), &[CAPABILITY_CHARACTER_INFO_V1])
+            SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, supported)
                 .ok_or("Character Info capability")?;
+        assert_eq!(
+            admitted.continuity.selected_capabilities.as_slice(),
+            supported
+        );
         let mut look = vec![4];
         look.extend_from_slice(&id(101));
-        let denied = exchange(&owner, &mut admitted, 1, COMMAND_TYPE_CHARACTER_INFO, &look).await?;
+        let denied =
+            exchange_frame(&owner, &mut admitted, 1, COMMAND_TYPE_CHARACTER_INFO, &look).await?;
         sqlx::query("ALTER TABLE game_vip_consents RENAME TO p12c_unavailable_consents")
             .execute(&h.pool)
             .await?;
@@ -63,7 +84,10 @@ fn p12c_character_info_consent_denial_differs_from_storage_failure() -> TestResu
         drop(seal);
         h.cleanup().await?;
         assert_eq!(failed?, (CommandStatus::Rejected, vec![]));
-        assert_eq!(denied, (CommandStatus::Rejected, vec![1]));
+        assert_eq!(
+            denied,
+            encode_command_result(1, 1, 1, CommandStatus::Rejected, payload).map_err(debug)?,
+        );
         Ok(())
     })
 }
@@ -203,12 +227,32 @@ fn p12c_history_windows_keep_eligible_kill_participation() -> TestResult {
     })
 }
 
+const VIP_WITH_PRESENCE: &[u32] = &[6, 7, vip::CAPABILITY_VIP_V1, 258];
+
+#[test]
+fn p12c_vip_legacy_holder_unavailable_keeps_empty_view_bytes() -> TestResult {
+    vip_unavailable(VIP_WITH_PRESENCE, b"\x08\x09\x10\x00\x18\x00\x20\x00")
+}
+
 #[test]
 fn p12c_vip_holder_and_relay_unavailability_are_distinct() -> TestResult {
+    vip_unavailable(
+        &[
+            6,
+            7,
+            vip::CAPABILITY_VIP_V1,
+            258,
+            vip::CAPABILITY_VIP_UNAVAILABLE_DETAIL_V1,
+        ],
+        b"\x08\x09\x10\x00\x18\x00\x20\x00\x2a\x1f{\"reason\":\"holder_unavailable\"}",
+    )
+}
+
+fn vip_unavailable(supported: &'static [u32], holder_bytes: &'static [u8]) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    scenario_thread::run_async(async |admin| {
+    scenario_thread::run_async(async move |admin| {
         let h = Harness::create_with_admission_seed(admin, "p12c_vip_holder", true, false).await?;
         prepare_current_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
@@ -229,8 +273,12 @@ fn p12c_vip_holder_and_relay_unavailability_are_distinct() -> TestResult {
                 .item_fence(),
         );
         admitted.continuity.selected_capabilities =
-            SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &[6, 7, 43, 258])
+            SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, supported)
                 .ok_or("VIP presence capability")?;
+        assert_eq!(
+            admitted.continuity.selected_capabilities.as_slice(),
+            supported
+        );
         let kind = vip::COMMAND_TYPE_VIP_LIST;
         let request = [8, 2, 16, 1]; // Remove entry 1.
         let held = h.root.try_issue_semantic_pass()?;
@@ -251,12 +299,17 @@ fn p12c_vip_holder_and_relay_unavailability_are_distinct() -> TestResult {
         drop(authority);
         drop(seal);
         h.cleanup().await?;
+        assert_eq!(busy, holder_bytes);
         let busy = vip::decode_result(&busy).map_err(debug)?;
         let relay = vip::decode_result(&unavailable).map_err(debug)?;
         assert_eq!(replay, unavailable);
         assert_eq!((busy.code, relay.code), (9, 9));
-        assert_eq!(busy.view, r#"{"reason":"holder_unavailable"}"#);
-        assert_ne!(busy.view, relay.view);
+        if supported.contains(&vip::CAPABILITY_VIP_UNAVAILABLE_DETAIL_V1) {
+            assert_eq!(busy.view, r#"{"reason":"holder_unavailable"}"#);
+            assert_ne!(busy.view, relay.view);
+        } else {
+            assert!(busy.view.is_empty());
+        }
         Ok(())
     })
 }

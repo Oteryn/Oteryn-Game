@@ -5,6 +5,26 @@ use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::client_runtime::character_info_panel as info;
 
+pub(super) async fn connect_p12c(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    index: usize,
+) -> TestResult<DevClientSession> {
+    let extensions = [
+        oteryn_protocol_oteryn::character_info::CAPABILITY_CHARACTER_INFO_REFUSAL_V1,
+        oteryn_protocol_oteryn::vip::CAPABILITY_VIP_UNAVAILABLE_DETAIL_V1,
+    ];
+    let mut supported = oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES.to_vec();
+    supported.extend(extensions);
+    let client = connect_character_with_capabilities(clients, tag, index, &supported).await?;
+    for capability in extensions {
+        if !client.selected_capabilities().contains(&capability) {
+            return Err(format!("P12c admission did not select capability {capability}").into());
+        }
+    }
+    Ok(client)
+}
+
 fn frame(
     reply: &oteryn_dev_client::client_runtime::server_mechanic::ServerMechanicResponse,
 ) -> serde_json::Value {
@@ -164,7 +184,7 @@ fn confirm_summary(
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let target = clients.characters[1];
-    let mut peer = connect_character(clients, 0x30, 1).await?;
+    let mut peer = connect_p12c(clients, 0x30, 1).await?;
     let peer_values = expected_summary(&peer, clients.url, target).await?;
     if peer_values != "values=1,0,0,0,15,0,0,0" {
         return Err(format!("P12c foreign target fixture: observed {peer_values}").into());
@@ -175,7 +195,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     ));
     let target_summary = format!("{peer_values}|deaths=0|kills=0");
 
-    let mut client = connect_character(clients, 0x31, 0).await?;
+    let mut client = connect_p12c(clients, 0x31, 0).await?;
     let session_id = client.join_snapshot().game_session_id;
     let session = uuid_text(session_id.as_bytes());
     let self_query =
@@ -216,7 +236,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err(format!("QueryVisible expected authorization denied, got {refused:?}").into());
     }
-    let mut peer = connect_character(clients, 0x33, 1).await?;
+    let mut peer = connect_p12c(clients, 0x33, 1).await?;
     authorize_foreign(&mut client, &mut peer, clients).await?;
     let visible = send(&mut client, foreign).await?;
     confirm_summary(
@@ -227,7 +247,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     full_row_p12c::logout(&mut peer).await?;
 
     full_row_p12c::logout(&mut client).await?;
-    let mut fresh = connect_character(clients, 0x32, 0).await?;
+    let mut fresh = connect_p12c(clients, 0x32, 0).await?;
     let fresh_id = fresh.join_snapshot().game_session_id;
     if fresh_id == session_id {
         return Err("P12c replay reused the original session".into());

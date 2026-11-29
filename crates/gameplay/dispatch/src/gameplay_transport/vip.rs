@@ -108,7 +108,16 @@ pub(super) async fn execute(
         Ok(prepared) => prepared,
         // A busy root issued no semantic pass; no new VIP write has started.
         Err(crate::durability::DurabilityError::RootUnavailable) => {
-            return wire::encode_result(9, 0, 0, 0, r#"{"reason":"holder_unavailable"}"#).ok();
+            let detail = if admitted
+                .continuity
+                .selected_capabilities
+                .contains(wire::CAPABILITY_VIP_UNAVAILABLE_DETAIL_V1)
+            {
+                r#"{"reason":"holder_unavailable"}"#
+            } else {
+                ""
+            };
+            return wire::encode_result(9, 0, 0, 0, detail).ok();
         }
         Err(_) => return None,
     };

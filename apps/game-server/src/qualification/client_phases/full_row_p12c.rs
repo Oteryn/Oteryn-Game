@@ -2,8 +2,10 @@
 //!
 //! Record a real Open PvP kill with the level-eight fixture pair, verify the
 //! victim's temple respawn and relog, and query the same victim before and after
-//! the VIP consent flow, requiring a typed denial before consent. Check the attacker's level and offset page, then
+//! the VIP consent flow, requiring a typed denial before consent. Check the
+//! attacker's level and offset page, then
 //! observe a PvE death and verify the attacker's history after a fresh admission.
+use super::client_row_p12c::connect_p12c;
 use super::*;
 use oteryn_dev_client::{DevClientSession, SessionEvent};
 use oteryn_protocol_oteryn::character_info as info;
@@ -482,7 +484,7 @@ async fn earn_pvp_kill(
         .own_identity();
 
     let moving = async {
-        let mut attacker = connect_character(clients, 0xce, 0).await?;
+        let mut attacker = connect_p12c(clients, 0xce, 0).await?;
         equip_pvp_axe(&mut attacker, axe).await?;
         evidence(&format!(
             "P12C_PVP_ROUTE stationary_victim={victim_identity:?} tile={victim_tile:?}"
@@ -624,7 +626,7 @@ async fn earn_pvp_kill(
     let victim_session = victim.join_snapshot().game_session_id;
     let releasing = async {
         logout(&mut victim).await?;
-        let mut fresh = connect_character(clients, 0xcc, 1).await?;
+        let mut fresh = connect_p12c(clients, 0xcc, 1).await?;
         if fresh.join_snapshot().game_session_id == victim_session {
             return Err("P12c victim re-admission reused its GameSession".into());
         }
@@ -665,7 +667,7 @@ async fn earn_pvp_kill(
         .await?;
     if refused.status != CommandStatus::Rejected
         || refused.payload != [info::CharacterInfoRefusal::AuthorizationDenied as u8]
-     {
+    {
         return Err(format!("P12c foreign target before consent: {refused:?}").into());
     }
     client_row_p12c::authorize_foreign(&mut attacker, &mut fresh, clients).await?;
@@ -1001,7 +1003,7 @@ async fn journey(core: &SeamClients<'_>) -> TestResult {
     )?;
     let old_session = client.join_snapshot().game_session_id;
     logout(&mut client).await?;
-    client = connect_character(clients, 0xcb, 0).await?;
+    client = connect_p12c(clients, 0xcb, 0).await?;
     if client.join_snapshot().game_session_id == old_session {
         return Err("step 5 fresh admission: server reused GameSession".into());
     }

@@ -1,0 +1,13 @@
+{
+  "id": 671,
+  "name": "VIP_UNAVAILABLE_DETAIL_V1",
+  "owner_decision": "S7 batch 29 P12c.full coordinator contract correction",
+  "owner": "Game Account + World VIP command result",
+  "requires": [
+    43
+  ],
+  "command_types": [],
+  "state_domains": [],
+  "offered": false,
+  "offer_gate": "Extends capability 43 and commands 48\u201350 on bundle Worlds. A holder-unavailable result carries a reason in view_json when selected. The S7 P12c qualification client negotiates this extension."
+}

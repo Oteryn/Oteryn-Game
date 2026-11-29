@@ -3,6 +3,7 @@
 use crate::world_interaction::WorldInteractionWireError as Error;
 
 pub const CAPABILITY_VIP_V1: u32 = 43;
+pub const CAPABILITY_VIP_UNAVAILABLE_DETAIL_V1: u32 = 671;
 pub const COMMAND_TYPE_VIP_LIST: u32 = 48;
 pub const COMMAND_TYPE_VIP_CONSENT: u32 = 49;
 pub const COMMAND_TYPE_VIP_QUERY: u32 = 50;
