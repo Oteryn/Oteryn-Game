@@ -222,26 +222,43 @@ impl CapturedSession {
         use crate::play::session_loop::Stepper;
         let (link, commands, outbox) = crate::play::play_channel();
         let first = if self.session.daily_reward_selected() {
-            command_id.checked_sub(1).ok_or("missing Returner command")?
+            command_id
+                .checked_sub(1)
+                .ok_or("missing Returner command")?
         } else {
             command_id
         };
         self.setup_before(first, &outbox)?;
         self.set_limit(sequence)?;
         let session = self.session;
+        let actor = session.world_spatial().actor_position;
+        let mut view = crate::play::PlayView::new(
+            oteryn_renderer::TileCoord::new(actor.x, actor.y),
+            actor.floor,
+            &[],
+        )?;
+        view.use_shared_frontend();
         self.runtime.block_on(async move {
-            let task = tokio::spawn(crate::play::session_loop::run_session(session, commands, outbox));
+            let task = tokio::spawn(crate::play::session_loop::run_session(
+                session, commands, outbox,
+            ));
             let panel = tokio::time::timeout(Duration::from_secs(2), async {
                 loop {
+                    view.tick(&link)
+                        .map_err(|error| format!("I07 admission presentation failed: {error:?}"))?;
                     let panel = link.quick_loot_panel();
                     if panel.filter_mode.is_some() {
-                        break panel;
+                        break Ok::<_, String>(panel);
                     }
                     tokio::task::yield_now().await;
                 }
-            }).await;
+            })
+            .await;
             task.abort();
-            panel.map_err(|_| "I07 shipped admission did not restore the captured settings".into())
+            match panel {
+                Ok(result) => Ok(result?),
+                Err(_) => Err("I07 shipped admission did not restore the captured settings".into()),
+            }
         })
     }
 

@@ -1507,8 +1507,8 @@ fn i07_duplicate_final_request_fails_queue_check() -> Result<(), Box<dyn std::er
     require_empty_loot_queue(&mut commands, 28)?;
     send.send(crate::combat_input::PlayCommand::ServerMechanic(
         oteryn_client_runtime::server_mechanic::ServerMechanicCommand {
-            capability: 98,
-            command_type: 113,
+            capability: oteryn_session::quick_loot::CAPABILITY_QUICK_LOOT_V1,
+            command_type: oteryn_session::quick_loot::COMMAND_TYPE_QUICK_LOOT,
             payload: vec![],
         },
     ))?;
