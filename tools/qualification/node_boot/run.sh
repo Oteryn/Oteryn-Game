@@ -400,7 +400,7 @@ import subprocess
 import sys
 
 work = Path(sys.argv[1])
-world, *accounts = sys.argv[2:]
+world, *accounts, g12_account = sys.argv[2:]
 env = json.loads((work / "portal/secrets/env.json").read_text())
 binary = json.loads((work / "identity.json").read_text())["portal_binary"]
 
@@ -418,6 +418,8 @@ for account in accounts:
     seed("account", {"accountId": account, **credentials})
     if account.endswith(("000000000016", "00000000001c", "00000000001d")):
         row_accounts[account] = credentials
+seed("account", {"accountId": g12_account, "email": "q_g12@example.invalid",
+                 "password": secrets.token_urlsafe(48)})
 (work / "row-accounts.json").write_text(json.dumps(row_accounts))
 PY_MP_SEED
 }

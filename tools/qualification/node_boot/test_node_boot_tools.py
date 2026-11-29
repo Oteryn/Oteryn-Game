@@ -411,6 +411,19 @@ WORK=.
         self.assertEqual(len(set(accounts)), len(accounts))
         self.assertEqual(accounts[11], "01934f10-7c00-7000-8000-00000000000e")
 
+    def test_g12_fixture_has_an_account_operation_and_name(self):
+        constants = section('readonly G12_ACCOUNT=', '# Runtime build writers')
+        result = bash('set -Eeuo pipefail\n' + constants + '''
+            printf '%s\n' "${#INTENT_OPERATIONS[@]}" "${#INTENT_NAMES[@]}" \
+              "${INTENT_OPERATIONS[32]}" "${INTENT_NAMES[32]}"
+        ''')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(result.stdout.splitlines(), [
+            '35', '35', '01934f10-7c04-7024-805b-3b1122334424',
+            'Proficiency Perk Player',
+        ])
+        self.assertIn('"email": "q_g12@example.invalid"', RUN_TEXT)
+
 
 class ReuseTests(unittest.TestCase):
     GUARD = re.search(r'(?ms)^if \[\[ "\$NODE_BOOT_REUSE_STACK" != 0 \]\]; then.*?^fi\n', RUN_TEXT)

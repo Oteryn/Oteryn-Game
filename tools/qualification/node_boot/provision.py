@@ -10,7 +10,7 @@ import uuid
 
 PROFILES = (
     "c05-exiva", "c11-knight", "c11-unassigned", "c12-monk", "c16c-sorcerer", "druid",
-    "explorer", "f5-c13", "f5-c17a", "f5-c17c", "f5-c17d", "f5-c18a",
+    "explorer", "f5-c13", "f5-c17a", "f5-c17c", "f5-c17d", "g12-catalyst", "f5-c18a",
     "house-g01", "house-g01-build", "i12", "knight", "knight-underlevel", "levitate",
     "magic-rope", "monk", "paladin", "premium", "s08-knight", "s08-sorcerer",
     "s13-party", "sorcerer", "w10-primal", "w20b-light",

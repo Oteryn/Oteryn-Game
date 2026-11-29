@@ -80,7 +80,7 @@ fn request(bytes: &[u8]) -> Option<([u8; 16], &str)> {
     let text = std::str::from_utf8(bytes).ok()?.trim_end_matches('\n');
     let (session, profile) = text.strip_prefix("qualify ")?.split_once(' ')?;
     let session = parse_operation_id(session.as_bytes())?;
-    let allowed = spell_build(profile).is_some() || profile == "i12";
+    let allowed = spell_build(profile).is_some() || matches!(profile, "g12-catalyst" | "i12");
     #[cfg(feature = "qualification-spawn")]
     let allowed = allowed || named_item(profile).is_some() || profile == "house-g01";
     (allowed || profile == "premium").then_some((session, profile))
@@ -1011,6 +1011,33 @@ async fn prepare_build(
         *current.current_character_lease().character_id().as_bytes(),
     )
     .map_err(|error| format!("qualification character: {error:?}"))?;
+    if profile == "g12-catalyst" {
+        if current.session_state() != crate::foundation::GameSessionState::Active {
+            return Err("G12 catalyst requires an active fixture session".into());
+        }
+        let record = qualification_build::retry_holder(
+            Some(root),
+            deadline,
+            qualification_build::authority_busy,
+            async || root.read_current_character(authority, character).await,
+        )
+        .await
+        .map_err(qualification_build::debug)?;
+        if uuid_text(record.account_id.as_bytes()) != "01934f10-7c00-7000-8000-000000000024" {
+            return Err("G12 catalyst requires the dedicated fixture account".into());
+        }
+        return prepare_items(
+            root,
+            authority,
+            proof,
+            &current,
+            native,
+            deadline,
+            &[(54266, 1)],
+            true,
+        )
+        .await;
+    }
     #[cfg(not(feature = "qualification-spawn"))]
     if profile == "premium" {
         return Err("qualification Premium support absent".into());
@@ -2295,7 +2322,15 @@ mod tests {
     #[test]
     fn qualification_request_accepts_only_named_profiles_and_v7_sessions() {
         let id = "01890f4c-3b2a-7c01-8d11-9a321b7c0004";
-        for profile in ["explorer", "knight", "paladin", "sorcerer", "druid", "monk"] {
+        for profile in [
+            "explorer",
+            "knight",
+            "paladin",
+            "sorcerer",
+            "druid",
+            "monk",
+            "g12-catalyst",
+        ] {
             assert!(request(format!("qualify {id} {profile}\n").as_bytes()).is_some());
         }
         for profile in [
