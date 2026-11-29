@@ -1,0 +1,137 @@
+//! Replay the real pocket-watch reply through the native inventory action and chat.
+use super::{PlayView, play_channel, run_session};
+use oteryn_protocol_oteryn as wire;
+use sha2::{Digest, Sha256};
+use std::time::Duration;
+use tokio::io::AsyncWriteExt;
+
+type Error = Box<dyn std::error::Error + Send + Sync>;
+
+#[ignore = "requires fresh node-boot G09 capture"]
+#[test]
+fn e2e_g09_live_watch_use_reaches_native_chat() -> Result<(), Error> {
+    let root = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("missing G09 capture directory")?;
+    let root = std::path::Path::new(&root);
+    let bytes = std::fs::read(root.join("g09-wire.bin"))?;
+    let sent = std::fs::read(root.join("g09-command.bin"))?;
+    let meta: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(root.join("g09-watch.json"))?)?;
+    assert_eq!(
+        meta["wire_sha256"].as_str(),
+        Some(format!("{:x}", Sha256::digest(&bytes)).as_str())
+    );
+    assert_eq!(
+        meta["command_sha256"].as_str(),
+        Some(format!("{:x}", Sha256::digest(&sent)).as_str())
+    );
+    let boundary = usize::try_from(
+        meta["before_command"]
+            .as_u64()
+            .ok_or("G09 boundary absent")?,
+    )?;
+    assert!((1..bytes.len()).contains(&boundary));
+    let character: [u8; 16] = serde_json::from_value(meta["character"].clone())?;
+    let command_id = meta["command"].as_u64().ok_or("G09 command ID absent")?;
+    let watch = meta["watch_definition"]
+        .as_u64()
+        .ok_or("G09 definition absent")?;
+    let expected_handle = meta["handle"].as_u64().ok_or("G09 handle absent")?;
+    let minute = (meta["utc_ms"].as_u64().ok_or("G09 timestamp absent")? / 2500) % 1440;
+    let expected = format!("The time is {}:{:02}.", minute / 60, minute % 60);
+
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(async {
+            tokio::time::timeout(Duration::from_secs(15), async {
+                let (transport, mut peer) = tokio::io::duplex(256 * 1024);
+                let (done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
+                let peer = tokio::spawn(async move {
+                    let bootstrap = oteryn_session::read_frame(&mut peer).await?;
+                    assert_eq!(
+                        wire::decode_wire_envelope(&bootstrap)?.message_type(),
+                        wire::MessageType::ClientBootstrap
+                    );
+                    peer.write_all(&bytes[..boundary]).await?;
+                    let captured_command = oteryn_session::read_frame(&mut sent.as_slice()).await?;
+                    loop {
+                        let frame = oteryn_session::read_frame(&mut peer).await?;
+                        let envelope = wire::decode_wire_envelope(&frame)?;
+                        if envelope.message_type() == wire::MessageType::LivenessAck {
+                            continue;
+                        }
+                        assert_eq!(frame, captured_command);
+                        let command = envelope.client_command(envelope.connection_generation())?;
+                        assert_eq!(command.command_id, command_id);
+                        assert_eq!(
+                            command.command_type,
+                            wire::world_object::COMMAND_TYPE_USE_INTENT
+                        );
+                        assert_eq!(
+                            command.payload,
+                            wire::world_object::encode_use_item_intent(expected_handle.try_into()?)
+                        );
+                        break;
+                    }
+                    peer.write_all(&bytes[boundary..]).await?;
+                    done_rx.await?;
+                    Ok::<(), Error>(())
+                });
+                let session = oteryn_session::Session::admit(
+                    transport,
+                    oteryn_session::Admission {
+                        appearance_items: None,
+                        schema_revision: 1,
+                        character_id: wire::CharacterId::decode(&character)?,
+                        // The offline peer consumes the bootstrap and plays back the actual acceptance.
+                        admission_material: b"offline replay",
+                        client_build_id: "oteryn-dev-client/world-qualification",
+                        supported_capabilities: oteryn_session::CLIENT_SUPPORTED_CAPABILITIES,
+                        deadline: Duration::from_secs(5),
+                    },
+                )
+                .await?;
+                let mut view = PlayView::from_join(session.join_snapshot())?;
+                view.set_live_map(&session.world_map_snapshot().ok_or("G09 map absent")?)?;
+                let (link, commands, outbox) = play_channel();
+                let runner = tokio::spawn(run_session(session, commands, outbox));
+                let row = loop {
+                    view.tick(&link)
+                        .map_err(|end| format!("G09 native play ended: {end:?}"))?;
+                    let rows = link.inventory_panel().rows();
+                    if let Some(row) = rows
+                        .iter()
+                        .find(|row| u64::from(row.item_definition_ref.get()) == watch)
+                    {
+                        assert_eq!(row.handle.get(), expected_handle);
+                        assert_eq!(row.count.get(), 1);
+                        break *row;
+                    }
+                    tokio::task::yield_now().await;
+                };
+                use oteryn_client_ui::world_interaction::menu::{Action, Menu, Target};
+                let menu = Menu::new(Target::Item(row.handle), true, false).with_targeting(true);
+                assert!(view.world_context_choose(&link, &menu, Action::Use));
+                loop {
+                    view.tick(&link)
+                        .map_err(|end| format!("G09 native play ended: {end:?}"))?;
+                    let panel = link.chat_panel();
+                    if panel.lines.iter().any(|line| {
+                        matches!(line,
+                    oteryn_client_runtime::chat::ChatLine::Private { speaker_name, text }
+                    if speaker_name == "Game" && text == &expected)
+                    }) {
+                        assert!(link.inventory_panel().rows().contains(&row));
+                        break;
+                    }
+                    tokio::task::yield_now().await;
+                }
+                drop(link);
+                runner.await?;
+                done_tx.send(()).map_err(|()| "G09 replay peer stopped")?;
+                peer.await??;
+                Ok::<(), Error>(())
+            })
+            .await?
+        })
+}

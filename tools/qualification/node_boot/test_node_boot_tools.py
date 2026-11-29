@@ -728,6 +728,21 @@ class CloudRunSummaryTests(unittest.TestCase):
                     f'SEAM_EVIDENCE e2e_all scenario={scenario} status=PASS'
                 ))
 
+    def test_g09_pair_requires_live_capture_and_one_named_replay(self):
+        replay = load('client_replay')
+        self.assertEqual(replay.selected_rows('g09')[0], {'G09.full', 'G09.client'})
+        package, test, names = replay.replay_targets()['e2e_g09'][0]
+        self.assertEqual(package, 'oteryn-client')
+        self.assertEqual(test, 'e2e_g09_live_watch_use_reaches_native_chat')
+        self.assertEqual(names, {'g09-wire.bin', 'g09-command.bin', 'g09-watch.json'})
+        with tempfile.TemporaryDirectory() as temp, patch.dict(
+            os.environ, E2E_ALL_CAPTURE_DIR=temp
+        ):
+            log = Path(temp, 'rows.log')
+            log.write_text('SEAM_EVIDENCE e2e_all scenario=G09.full status=PASS\n')
+            self.assertEqual(replay.main(log, '241:1'), 1)
+            self.assertEqual(replay.main(log, 'g09'), 1)
+
     def test_legacy_greet_ten_selector_requires_one_verdict(self):
         replay = load('client_replay')
         with tempfile.TemporaryDirectory() as tmp, patch.object(replay, 'PHASES', Path(tmp)):

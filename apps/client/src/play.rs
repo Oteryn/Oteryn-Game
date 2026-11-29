@@ -163,6 +163,8 @@ pub use mailbox::{Outbox, PlayEvent, PlayLink, Pushed, play_channel};
 pub use session_loop::Stepper;
 
 #[cfg(test)]
+mod e2e_g09;
+#[cfg(test)]
 mod tests;
 
 #[cfg(test)]

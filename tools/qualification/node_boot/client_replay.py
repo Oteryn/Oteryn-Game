@@ -41,7 +41,9 @@ def selected_rows(batch):
         if default is None:
             raise ValueError("missing E2E_ROW_BATCH_DEFAULT")
         batch = ":".join(default.groups())
-    if batch == "all":
+    if batch == "g09":
+        selected = {241, 306}
+    elif batch == "all":
         selected = range(2**64)
     elif re.fullmatch(r"\+?[0-9]+:\+?[0-9]+", batch):
         start, length = map(int, batch.split(":"))
@@ -138,10 +140,15 @@ def replay_cause(row, package, test, names, captures, server, log):
     if not package or not server:
         return "replay-not-run"
 
+    flags = ["--ignored", "--exact"] if row == "G09" else []
+    if row == "G09":
+        test_filter = f"play::e2e_g09::{test}"
+    else:
+        test_filter = test
     try:
         result = subprocess.run(
             [os.environ.get("CARGO", "cargo"), "test", "--locked", "-p", package,
-             "--lib", test, "--", "--nocapture"],
+             "--lib", test_filter, "--", "--nocapture", *flags],
             cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
     except OSError:

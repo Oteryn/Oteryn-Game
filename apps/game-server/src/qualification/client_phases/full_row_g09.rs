@@ -14,7 +14,7 @@ use oteryn_protocol_oteryn::{
     chat::ChatLine,
     item_view::CharacterInventory,
     npc_service as npc,
-    world_object::{self, UseDisposition, UseIntent, UseTarget},
+    world_object::{self, UseDisposition},
     world_spatial_entities::{EntityKind, EntityRef, WorldSpatialEntity},
 };
 const GOLD: u32 = 3031;
@@ -30,25 +30,81 @@ const LUBO_APPROACH: TilePos = TilePos {
     floor: -7,
 };
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+pub(super) struct WatchCapture {
+    wire: Vec<u8>,
+    before_command: usize,
+    character: [u8; 16],
+    command: u64,
+    utc_ms: u64,
+    watch_definition: u32,
+    handle: u64,
+    sent: Vec<u8>,
+}
+
+pub(super) fn publish_capture(capture: Option<WatchCapture>) -> TestResult {
+    use sha2::{Digest, Sha256};
+    use std::io::Write;
+
+    let capture = capture.ok_or("G09.full did not produce live watch evidence")?;
+    let directory =
+        std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("missing G09 capture directory")?;
+    let directory = std::path::Path::new(&directory);
+    let mut wire = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(directory.join("g09-wire.bin"))?;
+    wire.write_all(&capture.wire)?;
+    let mut command = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(directory.join("g09-command.bin"))?;
+    command.write_all(&capture.sent)?;
+    let mut metadata = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(directory.join("g09-watch.json"))?;
+    serde_json::to_writer(
+        &mut metadata,
+        &serde_json::json!({
+            "before_command": capture.before_command,
+            "character": capture.character,
+            "command": capture.command,
+            "utc_ms": capture.utc_ms,
+            "watch_definition": capture.watch_definition,
+            "handle": capture.handle,
+            "wire_sha256": format!("{:x}", Sha256::digest(&capture.wire)),
+            "command_sha256": format!("{:x}", Sha256::digest(&capture.sent)),
+        }),
+    )?;
+    evidence(
+        "e2e_capture scenario=G09.client status=CAPTURED files=g09-wire.bin,g09-command.bin,g09-watch.json",
+    );
+    Ok(())
+}
+
+pub(super) async fn run_packet(clients: &SeamClients<'_>, capture: bool) -> Option<WatchCapture> {
     let started = std::time::Instant::now();
     // The cardinal walk from Thais to Lubo may take several minutes at the
     // server's ordinary step pace. Each step still has to commit on the first send.
-    let result =
-        verdict::indexed_timeout(Duration::from_secs(950), verdict::observe(journey(clients)))
-            .await;
-    let (status, detail) = match result {
-        Ok(Ok(())) => (
+    let result = verdict::indexed_timeout(
+        Duration::from_secs(950),
+        verdict::observe(journey(clients, capture)),
+    )
+    .await;
+    let (status, detail, capture) = match result {
+        Ok(Ok(capture)) => (
             "PASS",
             "lubo-purchase-watch-time-line-and-not-consumed".to_owned(),
+            capture,
         ),
-        Ok(Err(error)) => ("FAIL", token(&error.to_string())),
-        Err(_) => ("FAIL", "step=journey;observed=timeout".to_owned()),
+        Ok(Err(error)) => ("FAIL", token(&error.to_string()), None),
+        Err(_) => ("FAIL", "step=journey;observed=timeout".to_owned(), None),
     };
     evidence(&format!(
         "e2e_all scenario=G09.full status={status} seconds={:.3} evidence={detail}",
         started.elapsed().as_secs_f64()
     ));
+    capture
 }
 
 fn token(value: &str) -> String {
@@ -156,15 +212,9 @@ fn carried_in(
 
 async fn use_target(
     client: &mut DevClientSession,
-    target: UseTarget,
+    handle: oteryn_dev_client::ItemHandle,
 ) -> TestResult<(CommandStatus, UseDisposition, u64)> {
-    let payload = world_object::encode_item_use_intent(&UseIntent {
-        target,
-        use_with: None,
-        use_with_map_item: None,
-        use_with_position: None,
-    })
-    .map_err(|error| format!("step=encode observed={error:?}"))?;
+    let payload = world_object::encode_use_item_intent(handle);
     let reply = client.session_mut().world_context_use(&payload).await?;
     let disposition = world_object::decode_use_result(&reply.payload).map_err(|error| {
         format!(
@@ -226,7 +276,8 @@ async fn read_time(
     before: &CharacterInventory,
     npc: &NpcEvidence,
     url: &str,
-) -> TestResult<u64> {
+    capture: Option<&oteryn_dev_client::WireCapture>,
+) -> TestResult<(u64, Option<(Vec<u8>, Vec<u8>)>)> {
     let mut minute = None;
     let mut published_utc_ms = None;
     observe_use(
@@ -238,7 +289,13 @@ async fn read_time(
         None,
     )?;
     let command = client.next_command_id();
-    let (status, disposition, reply) = use_target(client, UseTarget::Item(handle)).await?;
+    if let Some(capture) = capture {
+        capture.arm_command();
+    }
+    let (status, disposition, reply) = use_target(client, handle).await?;
+    let sent = capture
+        .map(oteryn_dev_client::WireCapture::stop_command)
+        .transpose()?;
     if status != CommandStatus::Accepted || disposition != UseDisposition::Committed {
         return Err(format!("step=use command_id={command} server_sequence={reply} status={status:?} disposition={disposition:?}").into());
     }
@@ -274,6 +331,9 @@ async fn read_time(
         }
         client.service_liveness(Duration::from_millis(50)).await?;
     }
+    let wire = capture
+        .map(oteryn_dev_client::WireCapture::snapshot)
+        .transpose()?;
     harness_support::asserted_logout(client, url).await?;
     observe_use(
         client,
@@ -286,7 +346,7 @@ async fn read_time(
     evidence(&format!(
         "G09_CHECK step=clock status=PASS minute={expected} utc_ms={utc_ms} reply_sequence={reply}"
     ));
-    Ok(utc_ms)
+    Ok((utc_ms, wire.zip(sent)))
 }
 
 fn observe_use(
@@ -968,7 +1028,7 @@ fn assert_clock_snapshot(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
-async fn journey(clients: &SeamClients<'_>) -> TestResult {
+async fn journey(clients: &SeamClients<'_>, capture: bool) -> TestResult<Option<WatchCapture>> {
     character_prep::declare_seeded(
         "G09",
         &format!("{PURCHASE_FUNDING} gold"),
@@ -1018,12 +1078,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("step=fixture observed=expected-exactly-one-served-watch".into());
     };
     let handle = *handle;
-    let first_utc_ms = read_time(
+    let (first_utc_ms, _) = read_time(
         &mut client,
         handle,
         &purchased_inventory,
         &npc_state,
         clients.url,
+        None,
     )
     .await?;
     if carried(&client, definition) != inventory {
@@ -1031,7 +1092,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     let previous_session = client.join_snapshot().game_session_id;
     drop(client);
-    let mut fresh = connect_character(clients, 0xcf, 0).await?;
+    let recording = capture.then(oteryn_dev_client::WireCapture::new);
+    let mut fresh = connect_character_with_capture(clients, 0xcf, 0, recording.clone()).await?;
     if fresh.join_snapshot().game_session_id == previous_session
         || gold_balance(&fresh, gold) != remaining_gold
     {
@@ -1053,12 +1115,18 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let [(again, 1)] = durable_inventory.as_slice() else {
         return Err("step=fresh observed=expected-exactly-one-durable-watch".into());
     };
-    let second_utc_ms = read_time(
+    let before_command = recording
+        .as_ref()
+        .map(|capture| capture.snapshot().map(|wire| wire.len()))
+        .transpose()?;
+    let command = fresh.next_command_id();
+    let (second_utc_ms, wire) = read_time(
         &mut fresh,
         *again,
         &fresh_inventory,
         &NpcEvidence::default(),
         clients.url,
+        recording.as_ref(),
     )
     .await
     .map_err(|error| verdict::context("step=fresh-clock".into(), error))?;
@@ -1069,7 +1137,24 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if durable_items(clients).await? != durable_purchase || after != durable_inventory {
         return Err("step=fresh observed=watch-consumed-on-second-read".into());
     }
-    Ok(())
+    match (before_command, wire) {
+        (Some(before_command), Some((wire, sent)))
+            if before_command > 0 && before_command < wire.len() =>
+        {
+            Ok(Some(WatchCapture {
+                wire,
+                before_command,
+                character: clients.characters[0],
+                command,
+                utc_ms: second_utc_ms,
+                watch_definition: definition.get(),
+                handle: again.get(),
+                sent,
+            }))
+        }
+        (None, None) => Ok(None),
+        _ => Err("G09 missing post-command wire data".into()),
+    }
 }
 
 #[cfg(test)]
