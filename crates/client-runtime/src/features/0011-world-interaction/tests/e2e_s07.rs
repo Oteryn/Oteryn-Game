@@ -1,12 +1,4 @@
-//! S07 replay coverage for the native bed result consumer.
-//!
-//! The production path is `world_interaction::send` with `Action::Bed` in
-//! `crates/client-runtime/src/features/0011-world-interaction/protocol.rs`: it revalidates the
-//! selected bed item against the session stores, sends BED_SLEEP_INTENT (capability 11,
-//! command 31) through `Session::gated_command`, and projects the raw command result through
-//! `world_object::decode_use_result_with_gate` into the popup string. A scripted peer admits a
-//! real `Session` (with a ground-item entity carrying the bed handle), checks the exact intent
-//! bytes it receives, and answers with the captured server bed payloads.
+//! S07 qualification gate and isolated legacy handle-command coverage.
 
 use super::*;
 use oteryn_session::{
@@ -25,21 +17,6 @@ const SPOT: ActorPosition = ActorPosition {
 };
 const SKILL: u8 = 6;
 
-struct Replies {
-    sleep: Vec<u8>,
-    occupied: Vec<u8>,
-}
-
-fn replies() -> Result<Replies, BoxError> {
-    let directory = std::env::var_os("E2E_ALL_CAPTURE_DIR")
-        .ok_or("S07 replay requires a live capture directory")?;
-    let directory = std::path::Path::new(&directory);
-    Ok(Replies {
-        sleep: std::fs::read(directory.join("s07-sleep.bin"))?,
-        occupied: std::fs::read(directory.join("s07-occupied.bin"))?,
-    })
-}
-
 fn bed_command() -> Command {
     Command {
         target: Target::Item(ItemHandle::MIN),
@@ -54,6 +31,11 @@ fn bed_command() -> Command {
 #[test]
 #[ignore = "requires a fresh live S07 capture; select explicitly with --ignored"]
 fn e2e_s07_replays_server_bed_results_through_world_interaction_send() -> Result<(), BoxError> {
+    Err("S07 qualification requires a recorded fixed-pillow and native modal exchange".into())
+}
+
+#[test]
+fn legacy_handle_bed_command_projects_scripted_results() -> Result<(), BoxError> {
     std::thread::Builder::new()
         .name("s07-bed-session".into())
         .stack_size(64 << 20)
@@ -68,9 +50,13 @@ fn e2e_s07_replays_server_bed_results_through_world_interaction_send() -> Result
 }
 
 async fn exchange() -> Result<(), BoxError> {
-    let replies = replies()?;
     let intent = bed_payload(ItemHandle::MIN, SKILL)?;
-    let script = [replies.sleep, replies.occupied];
+    let script = [
+        world_object::encode_use_result(world_object::UseDisposition::OfflineTraining)
+            .map_err(|error| format!("legacy bed test reply: {error:?}"))?,
+        world_object::encode_use_result(world_object::UseDisposition::BedOccupied)
+            .map_err(|error| format!("legacy bed test reply: {error:?}"))?,
+    ];
     let (client, mut server) = tokio::io::duplex(16 * 1024);
     let peer = tokio::spawn({
         let intent = intent.clone();
