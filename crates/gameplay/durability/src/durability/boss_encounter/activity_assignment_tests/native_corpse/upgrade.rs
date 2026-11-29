@@ -209,21 +209,27 @@ fn takeover_skinning_observes_only_receipt_backed_ground_postgres() -> TestResul
         return Ok(());
     };
     fixture::runtime()?.block_on(async move {
-        let h = fixture::Harness::create_with_admission_seed(
-            admin,
-            "takeover_skinning_ground",
-            true,
-            true,
-        )
-        .await?;
-        let result = read_prior_corpse(&h).await;
-        h.cleanup().await?;
-        result
+        for (name, instance) in [
+            ("takeover_skinning_ground", false),
+            ("takeover_skinning_instance", true),
+        ] {
+            let h =
+                fixture::Harness::create_with_admission_seed(admin.clone(), name, true, !instance)
+                    .await?;
+            let result = read_prior_corpse(&h, instance).await;
+            h.cleanup().await?;
+            result?;
+        }
+        Ok(())
     })
 }
 
-async fn read_prior_corpse(h: &fixture::Harness) -> TestResult {
+async fn read_prior_corpse(h: &fixture::Harness, instance: bool) -> TestResult {
     let mut fence = fixture::fence(1)?.item_fence();
+    if instance {
+        fence.runtime_scope = primal_deadline::ready_instance(h).await?;
+        activity_entry::enter(h, fence.runtime_scope).await?;
+    }
     let scope = fence.runtime_scope;
     let seal = h.recovery.seal_current().map_err(fixture::debug)?;
     let authority = h
@@ -274,8 +280,8 @@ async fn read_prior_corpse(h: &fixture::Harness) -> TestResult {
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
-    sqlx::query("UPDATE game_runtime_scope_assignments SET ownership_generation=2 WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid")
-        .bind(scope.world_id().as_bytes().as_slice()).bind(scope.channel_id().ok_or("channel")?.as_bytes().as_slice()).execute(&mut *tx).await?;
+    sqlx::query("UPDATE game_runtime_scope_assignments SET ownership_generation=2 WHERE scope_key=(SELECT death_scope_key FROM game_item_mint_receipts WHERE item_instance_id=encode($1,'hex')::uuid)")
+        .bind(item.as_slice()).execute(&mut *tx).await?;
     tx.commit().await?;
     fence.scope_ownership_generation = ScopeOwnershipGeneration::new(2).map_err(fixture::debug)?;
     assert!(

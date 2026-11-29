@@ -8,7 +8,9 @@ const LINE: &str = "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line
 const TOKEN: &str = "oteryn:item.tibia.i16128";
 const QUOTED: i32 = 1_000;
 // A paid NPC hand-in can read up to 500 stacks of 100.
-const MAX_TOKENS: i32 = 50_000;
+const MAX_PAYABLE: i32 = 50_000;
+// Larger quotes all lead to the same insufficient-inventory reply.
+const UNPAYABLE_TOPIC: i32 = QUOTED + MAX_PAYABLE + 1;
 type Response = (Vec<NpcRuleEffect>, Vec<String>);
 
 pub(super) fn resolve(
@@ -35,11 +37,11 @@ pub(super) fn resolve(
                 .message
                 .split(|ch: char| !ch.is_ascii_digit())
                 .find(|part| !part.is_empty())
-                .and_then(|digits| digits.parse::<i32>().ok())
+                .and_then(|digits| digits.parse::<i64>().ok())
             else {
                 return Ok(None);
             };
-            if !(1..=MAX_TOKENS).contains(&amount) {
+            if !(1..(1_i64 << 53)).contains(&amount) {
                 return Ok(None);
             }
             for line in &mut reply {
@@ -47,9 +49,17 @@ pub(super) fn resolve(
                     .replace("$tokens", &amount.to_string())
                     .replace("$renown", &(amount * 5).to_string());
             }
-            QUOTED + amount
+            if amount <= i64::from(MAX_PAYABLE) {
+                QUOTED + amount as i32
+            } else {
+                UNPAYABLE_TOPIC
+            }
         }
-        RenownAction::Confirm if (1..=MAX_TOKENS).contains(&quoted) => {
+        RenownAction::Confirm if input.topic == UNPAYABLE_TOPIC => {
+            reply.clone_from(&rule.inventory_failure_reply);
+            0
+        }
+        RenownAction::Confirm if (1..=MAX_PAYABLE).contains(&quoted) => {
             if storage_only {
                 return Err(NpcRuleError::MissingNativeResolution(TOKEN.into()));
             }
@@ -100,7 +110,7 @@ pub(super) fn resolve(
             }
             0
         }
-        RenownAction::Cancel if (1..=MAX_TOKENS).contains(&quoted) => 0,
+        RenownAction::Cancel if (QUOTED + 1..=UNPAYABLE_TOPIC).contains(&input.topic) => 0,
         _ => return Ok(None),
     };
     effects.push(NpcRuleEffect::SetTopic { value: topic });
