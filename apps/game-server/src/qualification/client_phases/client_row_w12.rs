@@ -465,6 +465,10 @@ pub(super) async fn logout_once(
 async fn require_logout(client: &mut DevClientSession, clients: &SeamClients<'_>) -> TestResult {
     let session = client.join_snapshot().game_session_id;
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    log_command_send(
+        client,
+        oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT,
+    );
     let result = client.session_mut().logout().await?;
     if result.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("W12 first logout refused: {result:?}").into());
@@ -519,11 +523,21 @@ fn capture_reply(
     capture(root, file, &frame)
 }
 
+pub(super) fn log_command_send(client: &mut DevClientSession, command_type: u32) {
+    let session = client.join_snapshot().game_session_id;
+    let command_id = client.session_mut().next_command_id();
+    let previous_sequence = client.session_mut().last_server_sequence();
+    evidence(&format!(
+        "W12_CLIENT_SEND session={session:?} command_id={command_id} command_type={command_type} previous_sequence={previous_sequence}"
+    ));
+}
+
 async fn exchange(
     client: &mut DevClientSession,
     operation: u8,
 ) -> TestResult<(wire::MapResult, Reply)> {
     let (kind, payload) = wire::request(operation, 0).map_err(|_| "map request encoder")?;
+    log_command_send(client, kind);
     let reply = client
         .session_mut()
         .gated_command(wire::CAPABILITY_CYCLOPEDIA_MAP_V1, kind, &payload)
@@ -682,6 +696,10 @@ pub(super) async fn explore(
             destination(world, from, direction).ok_or("W12 planned landing disappeared")?;
         let command = client.session_mut().next_command_id();
         let sequence = client.session_mut().last_server_sequence();
+        log_command_send(
+            client,
+            oteryn_protocol_oteryn::world_spatial::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+        );
         let stepped = client.session_mut().step(direction).await.map_err(|error| {
             format!("W12 STEP command={command} previous_sequence={sequence} from={from:?} direction={direction:?} planned={expected:?} found={}: {error}", observed.found)
         })?;
@@ -848,6 +866,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         start.code, start_reply.command_id, start_reply.server_sequence
     ));
     capture_reply(&mut client, &root, "w12-start.bin", &start_reply)?;
+    log_command_send(&mut client, wire::COMMAND_TYPE_CYCLOPEDIA_INTENT);
     let refused = client
         .session_mut()
         .gated_command(

@@ -4,7 +4,7 @@
 //! Read the server's speed contribution before and after donating, then after fresh
 //! admission at the saved tile, alongside discovery and donation readback.
 use super::*;
-use client_row_w12::CheckedClient;
+use client_row_w12::{CheckedClient, log_command_send};
 use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::cyclopedia as wire;
 use oteryn_protocol_oteryn::item_view::{CharacterInventory, ItemEntry};
@@ -51,6 +51,7 @@ async fn exchange(
     kind: u32,
     payload: &[u8],
 ) -> TestResult<oteryn_dev_client::client_runtime::server_mechanic::ServerMechanicResponse> {
+    log_command_send(client, kind);
     Ok(client
         .session_mut()
         .gated_command(wire::CAPABILITY_CYCLOPEDIA_MAP_V1, kind, payload)
@@ -160,6 +161,10 @@ async fn paced_probe(
     expected: ActorPosition,
     step: u8,
 ) -> Result<u32, Box<Failure>> {
+    log_command_send(
+        client,
+        oteryn_protocol_oteryn::world_spatial::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+    );
     let outcome = client
         .session_mut()
         .step(direction)
