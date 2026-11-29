@@ -196,6 +196,7 @@ async fn replay() -> TestResult {
         ("main-a", vip::Operation::MainCharacter, 1),
         ("main-b-before", vip::Operation::FriendsQuery, 1),
         ("main-b", vip::Operation::MainCharacter, 1),
+        ("free-invite", vip::Operation::FriendInvite, 10),
         ("invite", vip::Operation::FriendInvite, 1),
         ("incoming-after-relog", vip::Operation::FriendsQuery, 1),
         ("self-accept", vip::Operation::FriendAccept, 10),
@@ -377,7 +378,8 @@ async fn replay() -> TestResult {
                 }
                 "revoke" => {
                     revoke_session = session;
-                    assert_eq!(Some(name), main_a.as_deref());
+                    assert_eq!(session, accepted_b_session);
+                    assert_eq!(Some(name), main_b.as_deref());
                     assert!(entries.is_empty());
                 }
                 _ => return Err("unexpected Social refresh".into()),
@@ -518,9 +520,9 @@ async fn replay() -> TestResult {
                 assert_eq!(session, hidden_owner_session, "{step}: owner session")
             }
             "badge-restore-after-relog" => {
-                assert_eq!(
+                assert_ne!(
                     session, revoke_session,
-                    "{step}: owner session before revoke"
+                    "{step}: badge owner must differ from Free revoker"
                 );
                 assert_ne!(session, hidden_owner_session, "{step}: owner must relog");
                 assert_ne!(session, pending_a_session, "{step}: owner session reused");

@@ -726,6 +726,29 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         check_friend_view(step, code, &refresh, Some(name), None)?;
         expect_friends(client, "main-character", Some(name), None).await?;
     }
+    let (code, _) = friends(
+        &mut b,
+        vip::Operation::FriendInvite,
+        0,
+        &name_a,
+        Some("free-invite"),
+    )
+    .await?;
+    if code != 10 {
+        return Err(format!("step=free-invite observed=code:{code};needed=10").into());
+    }
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let wrote: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_account_friends
+                       WHERE $1::text::uuid IN (left_account, right_account))",
+    )
+    .bind(&clients.accounts[1])
+    .fetch_one(&mut database)
+    .await?;
+    if wrote {
+        return Err("step=free-invite observed=friendship-write".into());
+    }
+    database.close().await?;
     let (code, refresh) = friends(
         &mut a,
         vip::Operation::FriendInvite,
@@ -860,13 +883,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .await?;
     }
     b = relog(clients, b, 0xd8, 1).await?;
-    let accepted_handle = expect_friends(&mut a, "accepted-after-relog-inviter", a_main, a_friend)
+    expect_friends(&mut a, "accepted-after-relog-inviter", a_main, a_friend).await?;
+    let accepted_handle = expect_friends(&mut b, "accepted-after-relog-invitee", b_main, b_friend)
         .await?
-        .ok_or("step=accepted-after-relog-inviter observed=no-handle")?;
-    expect_friends(&mut b, "accepted-after-relog-invitee", b_main, b_friend).await?;
+        .ok_or("step=accepted-after-relog-invitee observed=no-handle")?;
 
     let (code, refresh) = friends(
-        &mut a,
+        &mut b,
         vip::Operation::FriendRevoke,
         accepted_handle,
         "",
@@ -876,7 +899,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if code != 1 {
         return Err(format!("step=revoke observed=code:{code};needed=1").into());
     }
-    check_friend_view("revoke-refresh", code, &refresh, a_main, None)?;
+    check_friend_view("revoke-refresh", code, &refresh, b_main, None)?;
     expect_friends(&mut a, "revoked-inviter", a_main, None).await?;
     expect_friends(&mut b, "revoked-invitee", b_main, None).await?;
     expect_peer_profile_refused(&mut b, clients.characters[0], "revoked-peer-profile").await?;

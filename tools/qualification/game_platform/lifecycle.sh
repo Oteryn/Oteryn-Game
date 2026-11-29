@@ -138,6 +138,24 @@ game_platform_start() {
     sleep 0.2
   done
   [[ "$ready" == 1 ]] || game_platform_fail platform harness_not_ready
+  if [[ "${OTERYN_G27_PREMIUM_FIXTURE:-0}" == 1 ]]; then
+    local database
+    database="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["database"])' "$WORK/portal-report.json")" \
+      || game_platform_fail platform g27_premium_database_missing
+    docker exec -i "$GP_PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -qAt \
+      -U game_platform_admin -d "$database" -v account="$PACKET_ACCOUNT_ID" <<'SQL' || game_platform_fail platform g27_premium_fixture_failed
+BEGIN;
+INSERT INTO premium_authority(account_id, authority_revision) VALUES (:'account', 1);
+INSERT INTO premium_ledger(request_id, account_id, actor_id, event_type, duration_days,
+                           reason_sha256, entitlement_id, lifecycle_revision, delta_seconds,
+                           effective_from, effective_until)
+SELECT gen_random_uuid(), :'account', :'account', 'GRANT', 2, decode(repeat('00', 32), 'hex'),
+       gen_random_uuid(), 1, 172800, date_trunc('second', now()) - interval '1 day',
+       date_trunc('second', now()) + interval '1 day';
+COMMIT;
+SQL
+    evidence "FIXTURE row=G27.full premium_account=$PACKET_ACCOUNT_ID"
+  fi
   python3 "$GAME_SOURCE/tools/qualification/game_platform/route_check.py" "$WORK" \
     || game_platform_fail platform route_seed_conflict_failed
   evidence "flow=route_seed result=pass revision_format=1 idempotent=1 conflict_exit=2"
