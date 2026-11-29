@@ -46,6 +46,16 @@
       "note": "Platform stream page applied."
     },
     {
+      "event": "premium_snapshot_pull_failed",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "pull_error"
+      ],
+      "codes": [],
+      "note": "Retryable Premium snapshot pull failure with a bounded kind. Logs no identities, origins, headers or response bodies."
+    },
+    {
       "event": "profile_b_alarm",
       "level": "warn",
       "span": false,
