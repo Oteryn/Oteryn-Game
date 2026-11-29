@@ -126,6 +126,9 @@ async fn ask(client: &mut DevClientSession, query: &wire::Query) -> TestResult<w
 }
 
 const PRICE: u64 = 1;
+// TibiaWiki's The Market documents a 2% placement fee with a 20 gp minimum.
+// https://tibia.fandom.com/wiki/The_Market_(Object)
+const EXPECTED_PLACEMENT_FEE: u64 = 20;
 
 fn market_request(
     action: u8,
@@ -312,10 +315,8 @@ async fn settle(
     let seller_before = bank_balance(seller_scope, 0).await?;
     let buyer_before = bank_balance(buyer_scope, 0).await?;
     let inbox_before = inbox(&depot_search(buyer, id).await?);
-    let fee = oteryn_gameplay_economy::market::placement_fee(1, PRICE)
-        .map_err(|error| format!("step=fee observed={error:?}"))?;
     let escrow_balance = buyer_before
-        .checked_sub(PRICE + fee)
+        .checked_sub(PRICE + EXPECTED_PLACEMENT_FEE)
         .ok_or("step=buyer-prestate observed=insufficient-gold")?;
     let seller_paid = seller_before
         .checked_add(PRICE)
