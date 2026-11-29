@@ -292,6 +292,11 @@ impl<S: SessionStream> Session<S> {
         self.next_command_id
     }
 
+    /// Generation checked on every frame from the currently admitted transport.
+    pub fn connection_generation(&self) -> u64 {
+        self.connection_generation
+    }
+
     /// The `server_sequence` of the last frame applied (initially the snapshot's target).
     pub fn last_server_sequence(&self) -> u64 {
         self.last_server_sequence

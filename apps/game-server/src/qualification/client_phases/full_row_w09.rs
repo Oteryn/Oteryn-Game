@@ -306,48 +306,38 @@ async fn wait_inventory(
     Ok(())
 }
 
-async fn cast_with_busy_retry(
+async fn cast_once(
     client: &mut DevClientSession,
     spell: NonZeroU32,
 ) -> TestResult<(u64, u64, oteryn_dev_client::CastOutcome)> {
-    for attempt in 1..=3 {
-        let command = client.next_command_id();
-        let sequence = client.last_server_sequence();
-        let vitals = client.actor_vitals().copied();
-        let inventory = quantities(client)?;
-        let result = client.cast_spell(spell, SpellTarget::None, false).await?;
-        if result.disposition != SpellCastDisposition::Busy {
-            return Ok((command, sequence, result));
-        }
-        if result.status != CommandStatus::Rejected
-            || result.command_id != command
-            || result.result_server_sequence <= sequence
-            || command.checked_add(1) != Some(client.next_command_id())
-            || result.actor_vitals_delta.is_some()
-            || client.actor_vitals().copied() != vitals
-            || quantities(client)? != inventory
-        {
-            return Err(format!("W09 typed Busy changed cast state: {result:?}").into());
-        }
-        evidence(&format!(
-            "W09_CAST_BUSY spell={spell} command={command} sequence={} attempt={attempt}/3",
-            result.result_server_sequence
-        ));
+    let command = client.next_command_id();
+    let sequence = client.last_server_sequence();
+    let result = client.cast_spell(spell, SpellTarget::None, false).await?;
+    if result.command_id != command || result.result_server_sequence <= sequence {
+        return Err(
+            format!("W09 cast outcome does not match command {command}: {result:?}").into(),
+        );
     }
-    Err("W09 typed cast Busy exhausted three attempts".into())
+    Ok((command, sequence, result))
+}
+
+struct PaidCast {
+    command: u64,
+    previous_sequence: u64,
+    events: Vec<SessionEvent>,
 }
 
 async fn cast_paid(
     client: &mut DevClientSession,
     spell: NonZeroU32,
     mana_cost: u32,
-) -> TestResult<Vec<SessionEvent>> {
+) -> TestResult<PaidCast> {
     let before_sequence = client.last_server_sequence();
     let mut before = client
         .actor_vitals()
         .copied()
         .ok_or("W09 caster vitals missing")?;
-    let (_, _, cast) = cast_with_busy_retry(client, spell).await?;
+    let (command, previous_sequence, cast) = cast_once(client, spell).await?;
     let events = client.take_events();
     // The transport can deliver a regeneration frame before the cast result.
     // Use that exact wire state when it is the immediate predecessor of the debit.
@@ -395,68 +385,136 @@ async fn cast_paid(
         )
         .into());
     }
-    Ok(events)
+    Ok(PaidCast {
+        command,
+        previous_sequence,
+        events,
+    })
+}
+
+fn log_field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+    line.split_ascii_whitespace()
+        .filter_map(|word| word.split_once('='))
+        .find_map(|(name, value)| (name == key).then_some(value))
+}
+
+fn log_number(line: &str, field: &str) -> TestResult<u64> {
+    Ok(log_field(line, field)
+        .ok_or_else(|| format!("W09 cooldown publication omitted {field}: {line}"))?
+        .parse()?)
+}
+
+struct CooldownPublication<'a> {
+    session: &'a str,
+    generation: u64,
+    command: u64,
+    sequence: u64,
+}
+
+impl CooldownPublication<'_> {
+    fn matches(&self, line: &str) -> bool {
+        log_field(line, "event") == Some("cooldown_publication")
+            && log_field(line, "session") == Some(self.session)
+            && log_number(line, "generation").ok() == Some(self.generation)
+            && log_number(line, "command_id").ok() == Some(self.command)
+            && log_number(line, "server_sequence").ok() == Some(self.sequence)
+    }
 }
 
 async fn assert_cast_cooldowns(
     client: &mut DevClientSession,
     spell: NonZeroU32,
-    cast_started: tokio::time::Instant,
     spell_ms: u64,
     stance: bool,
-    mut events: Vec<SessionEvent>,
-) -> TestResult<[ActorCooldown; 2]> {
+    mut cast: PaidCast,
+) -> TestResult<([ActorCooldown; 2], u64)> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+    let generation = client.session_mut().connection_generation();
     loop {
-        events.extend(client.take_events());
-        for event in std::mem::take(&mut events) {
-            if let SessionEvent::ActorCooldowns(frame) = event {
-                let now = frame.value.server_now_ms;
-                // Global: https://www.tibiawiki.com.br/wiki/Conjure_Wand_of_Darkness
-                // The frame samples server time after commit. Both cooldowns share the cast time.
-                let entries = frame.value.entries.as_slice();
-                let [spell_entry, group_entry, additional @ ..] = entries else {
-                    return Err(format!(
-                        "W09 cooldown entry count diverged sequence={} frame={:?}",
-                        frame.server_sequence, frame.value
-                    )
-                    .into());
-                };
-                let elapsed_ms =
-                    u64::try_from(cast_started.elapsed().as_millis())?.saturating_add(1);
-                let group_remaining = group_entry.expires_at_ms.checked_sub(now);
-                let expected_stance = ActorCooldown {
-                    kind: ActorCooldownKind::Group,
-                    id: 9,
-                    expires_at_ms: spell_entry.expires_at_ms,
-                };
-                let expected_additional = if stance {
-                    std::slice::from_ref(&expected_stance)
-                } else {
-                    &[]
-                };
-                if (spell_entry.kind, spell_entry.id) != (ActorCooldownKind::Spell, spell.get())
-                    || (group_entry.kind, group_entry.id) != (ActorCooldownKind::Group, 3)
-                    || additional != expected_additional
-                    || spell_entry
-                        .expires_at_ms
-                        .checked_sub(group_entry.expires_at_ms)
-                        != spell_ms.checked_sub(2_000)
-                    || !group_remaining.is_some_and(|ms| {
-                        ms > 0 && (2_000_u64.saturating_sub(elapsed_ms)..=2_000).contains(&ms)
-                    })
-                {
-                    return Err(format!(
-                        "W09 cooldown update diverged sequence={} frame={:?} cast_elapsed_ms={elapsed_ms}",
-                        frame.server_sequence, frame.value
-                    ).into());
-                }
-                evidence(&format!(
-                    "W09_CHECK cooldown-update sequence={} spell_ms={spell_ms} support_ms=2000",
-                    frame.server_sequence
-                ));
-                return Ok([*spell_entry, *group_entry]);
+        cast.events.extend(client.take_events());
+        for event in std::mem::take(&mut cast.events) {
+            let SessionEvent::ActorCooldowns(frame) = event else {
+                continue;
+            };
+            if frame.server_sequence <= cast.previous_sequence {
+                continue;
             }
+            let identity = CooldownPublication {
+                session: &session,
+                generation,
+                command: cast.command,
+                sequence: frame.server_sequence,
+            };
+            let trace = std::fs::read_to_string(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
+            let lines: Vec<_> = trace
+                .lines()
+                .filter(|line| identity.matches(line))
+                .collect();
+            if lines.is_empty() {
+                return Err(format!(
+                    "W09 missing Server clock trace command={} sequence={}",
+                    cast.command, frame.server_sequence
+                )
+                .into());
+            }
+            let mut expected = vec![
+                (ActorCooldownKind::Spell, spell.get(), spell_ms),
+                (ActorCooldownKind::Group, 3, 2_000),
+            ];
+            if stance {
+                expected.push((ActorCooldownKind::Group, 9, spell_ms));
+            }
+            if frame.value.snapshot
+                || frame.value.server_now_ms != 0
+                || lines.len() != expected.len()
+                || frame.value.entries.len() != expected.len()
+            {
+                return Err(format!(
+                    "W09 sparse cooldown frame or trace count mismatch: {frame:?} {lines:?}"
+                )
+                .into());
+            }
+            let commit = log_number(lines[0], "commit_clock_us")?;
+            let publication = log_number(lines[0], "publication_clock_us")?;
+            if publication < commit {
+                return Err("W09 Server published before cooldown commit".into());
+            }
+            let mut absolute = Vec::with_capacity(expected.len());
+            for ((kind, id, duration_ms), entry) in expected.into_iter().zip(&frame.value.entries) {
+                let field = match kind {
+                    ActorCooldownKind::Spell => "spell_deadline_us",
+                    ActorCooldownKind::Group => "group_deadline_us",
+                };
+                let mut source = lines.iter().filter(|line| {
+                    log_field(line, field).is_some()
+                        && log_number(line, "cooldown_id").ok() == Some(u64::from(id))
+                });
+                let line = *source
+                    .next()
+                    .ok_or("W09 missing exact cooldown slot trace")?;
+                let expiry = log_number(line, field)?;
+                if source.next().is_some()
+                    || log_number(line, "commit_clock_us")? != commit
+                    || log_number(line, "publication_clock_us")? != publication
+                    || expiry.checked_sub(commit) != duration_ms.checked_mul(1_000)
+                    || entry.kind != kind
+                    || entry.id != id
+                    || entry.expires_at_ms != expiry.saturating_sub(publication).div_ceil(1_000)
+                {
+                    return Err(format!("W09 cooldown value diverged: {entry:?} {line}").into());
+                }
+                absolute.push(ActorCooldown {
+                    kind,
+                    id,
+                    expires_at_ms: expiry.div_ceil(1_000),
+                });
+                evidence(&format!("W09_CLOCK {line}"));
+            }
+            let [spell_entry, support, ..] = absolute.as_slice() else {
+                return Err("W09 cooldowns did not include spell and Support".into());
+            };
+            return Ok(([*spell_entry, *support], commit));
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(format!(
@@ -564,7 +622,7 @@ async fn assert_cooling_down(
         .actor_vitals()
         .copied()
         .ok_or("W09 caster vitals missing")?;
-    let (command_id, sequence, blocked) = cast_with_busy_retry(client, spell).await?;
+    let (command_id, sequence, blocked) = cast_once(client, spell).await?;
     if blocked.status != CommandStatus::Accepted
         || blocked.disposition != SpellCastDisposition::CoolingDown
         || blocked.command_id != command_id
@@ -806,18 +864,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("W09 requires a main backpack with no Wand of Darkness".into());
     }
     client.take_events();
-    let first_cast = tokio::time::Instant::now();
     let cast_events = cast_paid(&mut client, spell, 250).await?;
     *expected.entry(wand).or_default() += 1;
-    let cooldowns = assert_cast_cooldowns(
-        &mut client,
-        spell,
-        first_cast,
-        1_800_000,
-        false,
-        cast_events,
-    )
-    .await?;
+    let (cooldowns, first_commit) =
+        assert_cast_cooldowns(&mut client, spell, 1_800_000, false, cast_events).await?;
     wait_inventory(&mut client, &expected).await?;
     let mut client = reconnect_cooldowns(client, &scope, cooldowns).await?;
     if quantities(&client)? != expected {
@@ -838,10 +888,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     // Its 30-second stance group survives the live command latency.
     let stance = crate::qualification::client_spell_journey::spell_index(book, "uteta vis")?;
     client.take_events();
-    let stance_cast = tokio::time::Instant::now();
     let cast_events = cast_paid(&mut client, stance, 400).await?;
-    let [stance_spell, support] =
-        assert_cast_cooldowns(&mut client, stance, stance_cast, 30_000, true, cast_events).await?;
+    let ([stance_spell, support], stance_commit) =
+        assert_cast_cooldowns(&mut client, stance, 30_000, true, cast_events).await?;
     let stance_group = ActorCooldown {
         kind: ActorCooldownKind::Group,
         id: 9,
@@ -850,89 +899,121 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut reset_prestate = [cooldowns[0], stance_spell, support, stance_group];
     reset_prestate.sort_by_key(|entry| (entry.kind, entry.id));
     client.take_events();
-    let (reset, capture) = oteryn_dev_client::capture_qualification_exchange(async {
-    let used_at = tokio::time::Instant::now();
+    let capture_dir = std::path::PathBuf::from(required("E2E_ALL_CAPTURE_DIR")?);
+    let aid_session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+    let aid_generation = client.session_mut().connection_generation();
     let aid_command = client.next_command_id();
-    let aid_session = client.join_snapshot().game_session_id;
-    let aid_sequence = use_item(&mut client, aid, committed).await?;
-    let trace = std::fs::read_to_string(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
-    let receipt = format!("session={} command={aid_command} ", uuid_text(aid_session.as_bytes()));
-    let mut receipts = trace.lines().filter(|line| line.contains("event=kooldown_aid_receipt ")).filter_map(|line| line.split_once(&receipt).map(|(_, fields)| fields));
-    let fields = receipts.next().ok_or("W09 committed Aid receipt trace missing")?;
-    if receipts.next().is_some() {
-        return Err("W09 duplicate Aid receipt trace".into());
-    }
-    let (commit, deadline) = fields.split_once(" support_deadline_us=")
-        .ok_or("W09 malformed Aid receipt trace")?;
-    let commit_us: u64 = commit.strip_prefix("commit_us=").ok_or("W09 missing commit time")?.parse()?;
-    let support_deadline_us: u64 = deadline.parse()?;
-    if support_deadline_us.div_ceil(1_000) != support.expires_at_ms {
-        return Err("W09 Aid receipt Support deadline differs from cast frame".into());
-    }
-    let support_active = support_deadline_us > commit_us;
-    let committed_at = tokio::time::Instant::now();
-    let reset_until = tokio::time::Instant::now() + Duration::from_secs(5);
-    let mut saw_reset = false;
-    let mut publication_ms = None;
-    while !saw_reset || publication_ms.is_none() {
-        for event in client.take_events() {
-            match event {
-                SessionEvent::ActorCooldowns(frame) if frame.server_sequence > aid_sequence => {
-                    let expected_clear = reset_prestate
-                        .iter()
-                        .filter(|entry| **entry != support || support_active)
-                        .map(|entry| ActorCooldown {
-                            expires_at_ms: 0,
-                            ..*entry
-                        })
-                        .collect::<Vec<_>>();
-                    if frame.value.server_now_ms < commit_us / 1_000
-                        || reset_prestate.iter().any(|entry| *entry != support && entry.expires_at_ms <= commit_us.div_ceil(1_000))
-                        || frame.value.entries != expected_clear
+    let before_aid = client.last_server_sequence();
+    let (reset, capture) = oteryn_dev_client::capture_qualification_exchange(async {
+        let used_at = tokio::time::Instant::now();
+        let aid_result_sequence = use_item(&mut client, aid, committed).await?;
+        let committed_at = tokio::time::Instant::now();
+        let trace = std::fs::read_to_string(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
+        let mut receipts = trace.lines().filter(|line| {
+            log_field(line, "event") == Some("kooldown_aid_receipt")
+                && log_field(line, "session") == Some(&aid_session)
+                && log_number(line, "command").ok() == Some(aid_command)
+        });
+        let receipt = receipts.next().ok_or("W09 committed Aid receipt trace missing")?;
+        if receipts.next().is_some() {
+            return Err("W09 duplicate Aid receipt trace".into());
+        }
+        let commit = log_number(receipt, "commit_us")?;
+        let support_deadline = log_number(receipt, "support_deadline_us")?;
+        if stance_commit.checked_add(2_000_000) != Some(support_deadline) {
+            return Err("W09 Aid receipt Support deadline differs from cast".into());
+        }
+        let expected_clear: Vec<_> = reset_prestate.iter()
+            .filter(|entry| **entry != support || support_deadline != commit)
+            .map(|entry| ActorCooldown { expires_at_ms: 0, ..*entry })
+            .collect();
+        if commit >= first_commit.checked_add(1_800_000_000).ok_or("W09 spell expiry overflow")?
+            || commit >= stance_commit.checked_add(30_000_000).ok_or("W09 stance expiry overflow")?
+        {
+            return Err("W09 Aid was used after a cooldown had naturally cleared".into());
+        }
+        let reset_until = tokio::time::Instant::now() + Duration::from_secs(5);
+        let mut saw_reset = false;
+        let mut clearance = None;
+        loop {
+            for event in client.take_events() {
+                match event {
+                    SessionEvent::ActorCooldowns(frame) if frame.server_sequence > before_aid => {
+                        let identity = CooldownPublication {
+                            session: &aid_session,
+                            generation: aid_generation,
+                            command: aid_command,
+                            sequence: frame.server_sequence,
+                        };
+                        let trace = std::fs::read_to_string(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
+                        let lines: Vec<_> = trace.lines().filter(|line| identity.matches(line)).collect();
+                        if lines.len() != expected_clear.len() || frame.value.snapshot
+                            || frame.value.server_now_ms != 0 || frame.value.entries != expected_clear
+                        {
+                            return Err(format!("W09 Aid clearance mismatch: {frame:?} expected={expected_clear:?} traces={lines:?}").into());
+                        }
+                        let publication = log_number(lines[0], "publication_clock_us")?;
+                        if publication < commit {
+                            return Err("W09 Aid was published before commit".into());
+                        }
+                        for entry in &expected_clear {
+                            let field = match entry.kind {
+                                ActorCooldownKind::Spell => "spell_deadline_us",
+                                ActorCooldownKind::Group => "group_deadline_us",
+                            };
+                            let mut matches = lines.iter().filter(|line| {
+                                log_field(line, field).is_some()
+                                    && log_number(line, "cooldown_id").ok() == Some(u64::from(entry.id))
+                            });
+                            let line = *matches.next().ok_or("W09 Aid clearance trace omitted a slot")?;
+                            if matches.next().is_some() || log_number(line, field)? != commit
+                                || log_number(line, "commit_clock_us")? != commit
+                                || log_number(line, "publication_clock_us")? != publication
+                            {
+                                return Err(format!("W09 Aid clearance trace diverged: {line}").into());
+                            }
+                            evidence(&format!("W09_CLOCK {line}"));
+                        }
+                        if clearance.replace((frame.server_sequence, publication)).is_some() {
+                            return Err("W09 duplicate Aid clearance frame".into());
+                        }
+                    }
+                    SessionEvent::TutorialNotice(delta)
+                        if delta.server_sequence > aid_result_sequence && matches!(&delta.value,
+                            TutorialNotice::StatusText(text) if text == RESET_NOTICE) =>
                     {
-                        return Err(format!("W09 Aid clearance mismatch sequence={} expected={expected_clear:?} frame={:?}", frame.server_sequence, frame.value).into());
+                        if saw_reset {
+                            return Err("W09 duplicate Aid notice".into());
+                        }
+                        saw_reset = true;
                     }
-                    if publication_ms.replace(frame.value.server_now_ms).is_some() {
-                        return Err("W09 duplicate Aid clearance frame".into());
-                    }
-                    evidence(&format!("W09_AID_RECEIPT command={aid_command} result_sequence={aid_sequence} clearance_sequence={} commit_us={commit_us} support_deadline_us={support_deadline_us} publication_ms={}", frame.server_sequence, frame.value.server_now_ms));
+                    _ => {}
                 }
-                SessionEvent::TutorialNotice(delta)
-                    if delta.server_sequence > aid_sequence && matches!(&delta.value,
-                    TutorialNotice::StatusText(text) if text == RESET_NOTICE) =>
-                {
-                    saw_reset = true
-                }
-                _ => {}
             }
+            if let Some((sequence, publication)) = clearance && saw_reset {
+                return Ok::<_, Box<dyn std::error::Error>>((used_at, committed_at, commit, support_deadline, sequence, publication));
+            }
+            if tokio::time::Instant::now() >= reset_until {
+                return Err("W09 missing Aid clearance or notice".into());
+            }
+            client.service_liveness(Duration::from_millis(50)).await?;
         }
-        if saw_reset && publication_ms.is_some() {
-            break;
-        }
-        if tokio::time::Instant::now() >= reset_until {
-            return Err(format!(
-                "W09 missing Aid clearance or notice after sequence={}",
-                client.last_server_sequence()
-            )
-            .into());
-        }
-        client.service_liveness(Duration::from_millis(50)).await?;
-    }
-        Ok::<_, Box<dyn std::error::Error>>((used_at, committed_at, commit_us, support_deadline_us, publication_ms.ok_or("W09 missing publication time")?))
     }).await;
-    let (used_at, committed_at, commit_us, support_deadline_us, publication_ms) = reset?;
-    if let Some(dir) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-        let dir = std::path::PathBuf::from(dir);
-        std::fs::write(
-            dir.join("w09-aid-receipt.txt"),
-            format!("{commit_us} {support_deadline_us} {publication_ms}"),
-        )?;
-        std::fs::write(dir.join("w09-aid-server.bin"), capture.inbound)?;
-        std::fs::write(dir.join("w09-aid-client.bin"), capture.outbound)?;
-        std::fs::write(
-            dir.join("w09-aid-session.bin"),
-            client.join_snapshot().game_session_id.as_bytes(),
-        )?;
+    let (used_at, committed_at, commit, support_deadline, sequence, publication) = reset?;
+    let receipt = format!(
+        "{commit} {support_deadline} {publication} {aid_generation} {aid_command} {sequence}"
+    );
+    for (file, bytes) in [
+        ("w09-aid-receipt.txt", receipt.as_bytes()),
+        ("w09-aid-server.bin", capture.inbound.as_slice()),
+        ("w09-aid-client.bin", capture.outbound.as_slice()),
+        (
+            "w09-aid-session.bin",
+            client.join_snapshot().game_session_id.as_bytes().as_slice(),
+        ),
+    ] {
+        use std::io::Write;
+        std::fs::File::create_new(capture_dir.join(file))?.write_all(bytes)?;
     }
     expected.insert(aid, 1);
     wait_inventory(&mut client, &expected).await?;
@@ -947,35 +1028,24 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         "W09_CHECK aid-debit=one gift-before-ms={gift_before} gift-after-ms={gift_after}"
     ));
 
-    let stance_recast = tokio::time::Instant::now();
     let cast_events = cast_paid(&mut client, stance, 400).await?;
-    let [new_stance, _] = assert_cast_cooldowns(
-        &mut client,
-        stance,
-        stance_recast,
-        30_000,
-        true,
-        cast_events,
-    )
-    .await?;
-    if stance_cast.elapsed() >= Duration::from_secs(30) {
+    let ([new_stance, _], stance_recast_commit) =
+        assert_cast_cooldowns(&mut client, stance, 30_000, true, cast_events).await?;
+    if !(stance_commit
+        ..stance_commit
+            .checked_add(30_000_000)
+            .ok_or("W09 stance deadline overflow")?)
+        .contains(&stance_recast_commit)
+    {
         return Err("W09 Master of Thunder recast did not precede natural Stance expiry".into());
     }
     let support_end = tokio::time::Instant::now() + Duration::from_secs(2);
     while tokio::time::Instant::now() < support_end {
         client.service_liveness(Duration::from_millis(50)).await?;
     }
-    let second_cast = tokio::time::Instant::now();
     let cast_events = cast_paid(&mut client, spell, 250).await?;
-    let [new_conjure, new_support] = assert_cast_cooldowns(
-        &mut client,
-        spell,
-        second_cast,
-        1_800_000,
-        false,
-        cast_events,
-    )
-    .await?;
+    let ([new_conjure, new_support], second_commit) =
+        assert_cast_cooldowns(&mut client, spell, 1_800_000, false, cast_events).await?;
     let mut durable_cooldowns = [
         new_conjure,
         new_stance,
@@ -986,7 +1056,17 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         },
     ];
     durable_cooldowns.sort_by_key(|entry| (entry.kind, entry.id));
-    if first_cast.elapsed() >= natural_cooldown {
+    let original_deadline = first_commit
+        .checked_add(u64::try_from(natural_cooldown.as_micros())?)
+        .ok_or("W09 Conjure deadline overflow")?;
+    evidence(&format!(
+        "W09_SECOND_CAST commit_clock_us={second_commit} original_spell_deadline_us={original_deadline} before_deadline={}",
+        second_commit < original_deadline
+    ));
+    let recast_support_deadline = stance_recast_commit
+        .checked_add(2_000_000)
+        .ok_or("W09 Support deadline overflow")?;
+    if second_commit < recast_support_deadline || second_commit >= original_deadline {
         return Err(
             "W09 Conjure Wand of Darkness recast did not precede natural cooldown expiry".into(),
         );

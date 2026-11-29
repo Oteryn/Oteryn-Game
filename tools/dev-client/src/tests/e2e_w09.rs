@@ -26,10 +26,19 @@ fn e2e_w09_replays_aid_clearance() -> Result<(), Box<dyn Error>> {
         .split_whitespace()
         .map(str::parse::<u64>)
         .collect::<Result<Vec<_>, _>>()?;
-    let [commit_us, support_deadline_us, publication_ms] = times.as_slice() else {
+    let [
+        commit_us,
+        support_deadline_us,
+        publication_us,
+        traced_generation,
+        traced_command,
+        traced_sequence,
+    ] = times.as_slice()
+    else {
         return Err("malformed Aid receipt times".into());
     };
-    let support_active = support_deadline_us > commit_us;
+    let support_changed = support_deadline_us != commit_us;
+    assert!(publication_us >= commit_us);
     let inbound = std::fs::read(root.join("w09-aid-server.bin"))?;
     let outbound = std::fs::read(root.join("w09-aid-client.bin"))?;
     let session = std::fs::read(root.join("w09-aid-session.bin"))?;
@@ -43,12 +52,14 @@ fn e2e_w09_replays_aid_clearance() -> Result<(), Box<dyn Error>> {
         "capture must contain one command"
     );
     let generation = request.connection_generation();
+    assert_eq!(generation, *traced_generation);
     // V1 can omit the redundant session field. Capture metadata binds the transport.
     if let Some(wire_session) = request.client_command_session_id()? {
         assert_eq!(wire_session, session.as_slice());
     }
     let command = request.client_command(generation)?;
     assert_eq!(command.command_type, world_object::COMMAND_TYPE_USE_INTENT);
+    assert_eq!(command.command_id, *traced_command);
 
     let mut result_sequence = None;
     let mut clear = false;
@@ -71,12 +82,15 @@ fn e2e_w09_replays_aid_clearance() -> Result<(), Box<dyn Error>> {
             MessageType::StateDelta => {
                 let delta = wire::decode_state_delta(frame.payload())?;
                 if delta.domain_id == presentation::STATE_DOMAIN_ACTOR_COOLDOWNS {
-                    assert!(result_sequence.is_some_and(|seq| frame.server_sequence() > seq));
+                    assert_eq!(frame.server_sequence(), *traced_sequence);
+                    assert_eq!(
+                        delta.delta_type,
+                        presentation::DELTA_TYPE_ACTOR_COOLDOWNS_SPARSE_V1
+                    );
                     let update = presentation::decode_actor_cooldowns(delta.payload)
                         .map_err(|error| format!("{error:?}"))?;
-                    assert_eq!(update.server_now_ms, *publication_ms);
-                    assert!(*publication_ms >= commit_us / 1_000);
-                    assert_eq!(update.entries.len(), 3 + usize::from(support_active));
+                    assert_eq!(update.server_now_ms, 0);
+                    assert_eq!(update.entries.len(), 3 + usize::from(support_changed));
                     assert!(update.entries.iter().all(|entry| entry.expires_at_ms == 0));
                     assert_eq!(
                         update
@@ -84,7 +98,7 @@ fn e2e_w09_replays_aid_clearance() -> Result<(), Box<dyn Error>> {
                             .iter()
                             .any(|entry| entry.kind == presentation::ActorCooldownKind::Group
                                 && entry.id == 3),
-                        support_active
+                        support_changed
                     );
                     assert!(!clear);
                     clear = true;
