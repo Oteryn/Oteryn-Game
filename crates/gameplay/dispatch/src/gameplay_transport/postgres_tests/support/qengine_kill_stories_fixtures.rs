@@ -1123,8 +1123,30 @@ async fn spike_hunting(
         0,
         "an incomplete report earns no fame"
     );
+    let character = admitted.item_fence.ok_or("character fence")?.character_id;
+    let party: sqlx::types::Uuid = sqlx::query_scalar(
+        "WITH party AS (
+            INSERT INTO game_parties (party_id, world_id, leader_character_id, revision, next_seq)
+            VALUES (uuidv7(), encode($1,'hex')::uuid, encode($2,'hex')::uuid, 1, 2)
+            RETURNING party_id, leader_character_id)
+         INSERT INTO game_party_members (party_id, character_id, seq, presence_state, presence_channel_id)
+         SELECT party_id, leader_character_id, 1, 1, encode($3,'hex')::uuid FROM party RETURNING party_id",
+    )
+    .bind(admitted.world_id.as_bytes().as_slice())
+    .bind(character.as_bytes().as_slice())
+    .bind(admitted.channel_id.as_bytes().as_slice())
+    .fetch_one(&h.pool)
+    .await?;
     for kills in 1..=7 {
-        death(owner, admitted, DRILLWORM, 20_000 + kills).await?;
+        let target = queue_death(owner, admitted, DRILLWORM, 20_000 + kills).await?;
+        if kills == 7 {
+            let changed = sqlx::query("UPDATE game_parties SET shared_xp_enabled=true, revision=revision+1 WHERE party_id=$1 AND NOT shared_xp_enabled")
+                .bind(party)
+                .execute(&h.pool)
+                .await?;
+            assert_eq!(changed.rows_affected(), 1);
+        }
+        drain_deaths(owner, admitted, &[target]).await?;
         assert_eq!(
             count(h, KILLS).await?,
             i64::try_from(kills)?,

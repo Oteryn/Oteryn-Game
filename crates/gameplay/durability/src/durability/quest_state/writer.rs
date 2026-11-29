@@ -1791,7 +1791,8 @@ impl DurabilityRoot {
                     } else { refusal };
                     let refusal = if refusal.is_none() {
                         if let Some(source) = grizzly_party.as_ref().or_else(||native.as_ref().and_then(|death|death.party())) {
-                            match super::super::world_party::frozen_kill_membership(&mut tx, &fence, source).await {
+                            let at_death = native.is_some() && oteryn_gameplay_quests::quest::native_kills::credits_party_at_death(&request.transition_key);
+                            match super::super::world_party::frozen_kill_membership(&mut tx, &fence, source, at_death).await {
                                 Ok(true) => None,
                                 Ok(false) => Some(QuestRefusal::StageMismatch),
                                 Err(super::super::spell_item_transaction::SpellItemError::Durability(error)) => return Err(error),

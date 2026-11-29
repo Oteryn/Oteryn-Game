@@ -12,6 +12,12 @@ mod phase_settlements;
 
 pub const PREFIX: &str = "oteryn:quest-transition/native-kills/";
 
+/// Crystal awards these hunts to the eligible roster at the moment of death.
+#[must_use]
+pub fn credits_party_at_death(transition: &str) -> bool {
+    super::kill_objectives::party_hunt(transition).is_some() || great_dragon_hunt::owns(transition)
+}
+
 #[derive(Debug, Clone, Copy, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Counter {
