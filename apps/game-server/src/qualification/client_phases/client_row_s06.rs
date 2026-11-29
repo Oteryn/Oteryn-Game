@@ -479,6 +479,35 @@ pub(super) fn require_unchanged_actor(
     Ok(())
 }
 
+async fn admission_publications(client: &mut DevClientSession) -> TestResult {
+    use oteryn_protocol_oteryn::inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1;
+    if !client
+        .selected_capabilities()
+        .contains(&CAPABILITY_INVENTORY_CAPACITY_V1)
+    {
+        return Err("step=admission inventory capacity capability not selected".into());
+    }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let mut capacity = false;
+        for event in client.take_events() {
+            if let SessionEvent::InventoryCapacity(delta) = event {
+                if capacity || delta.server_sequence != 1 {
+                    return Err("step=admission expected exactly one initial capacity publication at sequence 1".into());
+                }
+                capacity = true;
+            }
+        }
+        if capacity {
+            return Ok(());
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("step=admission initial capacity publication missing".into());
+        }
+        client.service_liveness(Duration::from_millis(25)).await?;
+    }
+}
+
 async fn flow(clients: &SeamClients<'_>) -> TestResult<Observed> {
     let mut observer = connect_character(clients, 0x68, 0).await?;
     let mut client = connect_world(clients, 0x69).await?;
@@ -488,12 +517,11 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<Observed> {
     {
         return Err("step=admission appearance capability not selected".into());
     }
+    admission_publications(&mut client).await?;
     let (before_bytes, before) = raw_snapshot(&mut client)?;
     citizen(&before.catalogue)?;
     let actor = own_binding(&client, &before)?.entity;
     let before_look = visible_look(&mut client)?;
-    // Admission publications are the baseline. Check every subsequent item event.
-    client.take_events();
     require_peer_look(&mut observer, actor, None, &before_look).await?;
     let colours = match before
         .catalogue
