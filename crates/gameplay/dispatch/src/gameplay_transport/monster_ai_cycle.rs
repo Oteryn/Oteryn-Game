@@ -1076,8 +1076,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         let attacker = super::format_connection_trace(actor.placement_identity());
                         let generation = actor.actor_local_generation();
                         let owner_us = semantic_now.get();
+                        let vitals_revision = match dispatch {
+                            Dispatch::Bite(Ok(hit)) => hit.vitals_revision,
+                            _ => 0,
+                        };
                         super::operator_event(&format!(
-                            "event=monster_melee_swing session={session} attacker={attacker} generation={generation} owner_us={owner_us} outcome={outcome} damage={damage} source={}:{}",
+                            "event=monster_melee_swing session={session} attacker={attacker} generation={generation} owner_us={owner_us} vitals_revision={vitals_revision} outcome={outcome} damage={damage} source={}:{}",
                             file!(),
                             line!(),
                         ));

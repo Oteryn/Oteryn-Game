@@ -526,21 +526,46 @@ pub(in crate::qualification) enum DamageValue {
 /// One record decoded from the server hit/HP log or committed readback by the caller.
 #[allow(dead_code)]
 #[derive(Clone, Copy, Debug)]
-pub(in crate::qualification) struct ServerDamageEvidence {
-    pub key: DamageKey,
+pub(in crate::qualification) struct ServerDamageEvidence<K = DamageKey> {
+    pub key: K,
     pub value: DamageValue,
+}
+
+/// Unsolicited damage has no command ID. The owner vitals revision is also
+/// carried by the native client vitals delta, independently of the wire sequence.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct UnsolicitedDamageKey {
+    pub session: [u8; 16],
+    pub attacker: EntityRef,
+    pub vitals_revision: u64,
+}
+
+pub(in crate::qualification) trait DamageCorrelation: std::fmt::Debug + Eq {
+    fn valid(&self) -> bool;
+}
+
+impl DamageCorrelation for DamageKey {
+    fn valid(&self) -> bool {
+        self.command_id != 0 && self.server_sequence != 0
+    }
+}
+
+impl DamageCorrelation for UnsolicitedDamageKey {
+    fn valid(&self) -> bool {
+        self.vitals_revision != 0
+    }
 }
 
 /// Require exactly one matching authoritative record. Pass the assertion's correlation
 /// separately from evidence decoded from the server source.
 #[allow(dead_code)]
-pub(in crate::qualification) fn server_damage_oracle(
-    key: DamageKey,
+pub(in crate::qualification) fn server_damage_oracle<K: DamageCorrelation>(
+    key: K,
     asserted: DamageValue,
-    evidence: &[ServerDamageEvidence],
+    evidence: &[ServerDamageEvidence<K>],
 ) -> TestResult<()> {
-    if key.command_id == 0 || key.server_sequence == 0 {
-        return Err("damage evidence requires a nonzero command ID and sequence".into());
+    if !key.valid() {
+        return Err(format!("missing damage correlation for {key:?}").into());
     }
     let mut matching = evidence.iter().filter(|record| record.key == key);
     let record = matching

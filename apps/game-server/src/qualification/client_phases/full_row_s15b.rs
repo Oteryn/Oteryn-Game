@@ -94,6 +94,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         ChannelId::decode(&clients.channel)?,
     )?;
     let mut client = connect_world(clients, 0x8b).await?;
+    let mut pending_collateral = Collateral::default();
+    pending_collateral.require_admission_capacity(&mut client).await?;
     let pending_landing = destination(
         world,
         tile(client.world_spatial().actor_position)?,
@@ -110,15 +112,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         }),
     )
     .await?;
-    let mut pending_collateral = Collateral::default();
     logout_checked(&mut pending_collateral, &mut client, clients.url).await?;
     drop(client);
     let mut client = connect_world(clients, 0x8d).await?;
     let baseline_joined = tokio::time::Instant::now();
+    let mut collateral = Collateral::default();
+    collateral.require_admission_capacity(&mut client).await?;
     stow_equipment(&mut client).await?;
     // Establish the baseline after the deliberate setup moves.
     client.take_events();
-    let mut collateral = Collateral::default();
     let mut durability = tokio::time::timeout(
         Duration::from_secs(3),
         sqlx::PgConnection::connect(clients.url),
@@ -232,6 +234,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         verdict::context(format!("step=5 fresh admission observed={error}"), error)
     })?;
     let admitted_at = tokio::time::Instant::now();
+    collateral.require_admission_capacity(&mut fresh).await?;
     if !fresh
         .inventory()
         .is_some_and(|view| view.equipment.is_empty())
@@ -924,6 +927,7 @@ async fn require_damage(
     let before = health(client)?;
     let mut observed_hp = before;
     let mut observed_loss = 0;
+    let mut hp_edges = Vec::new();
     let deadline = tokio::time::Instant::now() + duration;
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
     let mut attributed_damage = 0;
@@ -932,13 +936,48 @@ async fn require_damage(
         for event in collateral.take_checked_events(client)? {
             attributed_damage += incoming_damage(&event, Some(monster));
             if let SessionEvent::ActorVitals(delta) = event {
-                observed_loss += hp_loss_edge(&mut observed_hp, delta.value.health);
+                let loss = hp_loss_edge(&mut observed_hp, delta.value.health);
+                if loss > 0 {
+                    observed_loss += loss;
+                    hp_edges.push((delta.new_revision, loss));
+                }
             }
         }
         if attributed_damage > 0
             && observed_loss == attributed_damage
             && observed_hp == health(client)?
         {
+            use client_row_s15b::owner_field as field;
+            use harness_support::{DamageValue, ServerDamageEvidence, UnsolicitedDamageKey};
+            let session = *client.join_snapshot().game_session_id.as_bytes();
+            let session_id = uuid_text(&session);
+            let attacker_id = uuid_text(&monster.identity);
+            let generation = monster.generation.to_string();
+            let log = client_row_s15b::read_owner_log()?;
+            let mut records = Vec::new();
+            for line in log.lines().filter(|line| {
+                field(line, "event") == Some("monster_melee_swing")
+                    && field(line, "session") == Some(session_id.as_str())
+                    && field(line, "attacker") == Some(attacker_id.as_str())
+                    && field(line, "generation") == Some(generation.as_str())
+                    && field(line, "outcome") == Some("hit")
+            }) {
+                records.push(ServerDamageEvidence {
+                    key: UnsolicitedDamageKey {
+                        session,
+                        attacker: monster,
+                        vitals_revision: field(line, "vitals_revision").ok_or("missing owner vitals revision")?.parse()?,
+                    },
+                    value: DamageValue::Hit(field(line, "damage").ok_or("missing applied Rat damage")?.parse()?),
+                });
+            }
+            for (vitals_revision, loss) in &hp_edges {
+                harness_support::server_damage_oracle(
+                    UnsolicitedDamageKey { session, attacker: monster, vitals_revision: *vitals_revision },
+                    DamageValue::Hit(*loss),
+                    &records,
+                )?;
+            }
             evidence(&format!(
                 "S15B_CLIENT_DAMAGE step={step} rat={monster:?} attributed={attributed_damage} observed_loss={observed_loss} hp_before={before} hp_after={observed_hp}"
             ));

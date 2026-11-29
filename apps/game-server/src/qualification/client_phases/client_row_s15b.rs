@@ -69,22 +69,19 @@ async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<St
     // initiate combat before its fresh-admission monster protection expires.
     let mut setup = connect_character(clients, 0x63, 1).await?;
     let mut collateral = Collateral::default();
-    // The full-row Rat remains alive at the north exit. Walk only through the
-    // protection zone until reaching an exit on the opposite side of the temple.
+    collateral.require_admission_capacity(&mut setup).await?;
+    // Use a connected exit beyond the northern full-row arena, including the
+    // unprotected streets that lead around the temple walls.
     let outside_client_arena = |at: TilePos| {
-        at.floor == TOWN.floor && at.y > TOWN.y && logout_enabled(world, at)
+        at.floor == TOWN.floor && at.x <= TOWN.x - 10 && logout_enabled(world, at)
     };
     let path = route_avoiding(
         world,
         tile(setup.world_spatial().actor_position)?,
         outside_client_arena,
-        |at| {
-            outside_client_arena(at)
-                || world.base().tile(at.x, at.y, at.floor)
-                    .is_some_and(|tile| tile.protection_zone())
-        },
+        |at| at.y >= 32231 || at.x <= TOWN.x - 7,
     )
-    .ok_or("step=setup need=protected-route-to-southern-client-exit")?;
+    .ok_or("step=setup need=connected-western-client-exit")?;
     walk_s15b(&mut collateral, &mut setup, world, &path).await?;
     let starting_position = setup.world_spatial().actor_position;
     if !outside_client_arena(tile(starting_position)?) {
@@ -124,6 +121,7 @@ async fn capture_combat(
     .await??;
     let durable_before = durable_inventory(&mut durability, clients).await?;
     let mut client = connect_character(clients, 0x64, 1).await?;
+    collateral.require_admission_capacity(&mut client).await?;
     let inventory = client
         .inventory()
         .ok_or("step=setup missing inventory")?
@@ -358,6 +356,7 @@ async fn capture_combat(
         .ok_or("missing S15b live transcript")?;
     drop(client);
     let mut fresh = connect_character(clients, 0x65, 1).await?;
+    collateral.require_admission_capacity(&mut fresh).await?;
     if fresh.join_snapshot().game_session_id == session_id
         || fresh.world_spatial().actor_position != saved_position
         || fresh
@@ -480,6 +479,31 @@ pub(super) struct Collateral {
 }
 
 impl Collateral {
+    pub(super) async fn require_admission_capacity(
+        &mut self,
+        client: &mut oteryn_dev_client::DevClientSession,
+    ) -> TestResult {
+        let snapshot_sequence = client.last_server_sequence();
+        let expected = snapshot_sequence.checked_add(1).ok_or("admission sequence exhausted")?;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+        loop {
+            for event in self.take_checked_events(client)? {
+                if let oteryn_dev_client::SessionEvent::InventoryCapacity(delta) = event {
+                    if delta.server_sequence != expected {
+                        return Err(format!("first capacity sequence {} expected {expected}", delta.server_sequence).into());
+                    }
+                    evidence(&format!("S15B_ADMISSION_CAPACITY server_sequence={expected}"));
+                    return Ok(());
+                }
+            }
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
+                return Err("missing capacity immediately after admission".into());
+            }
+            client.service_liveness(remaining.min(Duration::from_millis(25))).await?;
+        }
+    }
+
     pub(super) fn take_checked_events(
         &mut self,
         client: &mut oteryn_dev_client::DevClientSession,

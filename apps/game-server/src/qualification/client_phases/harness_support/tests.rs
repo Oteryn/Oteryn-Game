@@ -535,6 +535,30 @@ fn damage_oracle_requires_exact_correlation_and_value() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn unsolicited_damage_requires_the_same_session_attacker_and_vitals_revision() -> TestResult {
+    let key = UnsolicitedDamageKey {
+        session: [9; 16],
+        attacker: EntityRef { identity: [4; 16], generation: 3 },
+        vitals_revision: 18,
+    };
+    let value = DamageValue::Hit(4);
+    let record = ServerDamageEvidence { key, value };
+    server_damage_oracle(key, value, &[record])?;
+    for wrong in [
+        UnsolicitedDamageKey { session: [8; 16], ..key },
+        UnsolicitedDamageKey {
+            attacker: EntityRef { generation: 4, ..key.attacker },
+            ..key
+        },
+        UnsolicitedDamageKey { vitals_revision: 19, ..key },
+    ] {
+        assert!(server_damage_oracle(wrong, value, &[record]).is_err());
+    }
+    assert!(server_damage_oracle(key, DamageValue::Hit(5), &[record]).is_err());
+    Ok(())
+}
+
 #[path = "audit_inventory.rs"]
 mod audit_inventory;
 
