@@ -413,6 +413,27 @@ where
                 return Err(command::disconnected("outbound.emit.reply_refresh", "none"));
             }
         }
+        Dispatch::Reply(CommandStatus::Accepted, payload)
+            if routing::boss_rewards::collect_committed(command.command_type, &payload) =>
+        {
+            if let Some(view) = session.item_view.as_mut() {
+                item_use_view_refresh::refresh(
+                    stream,
+                    authority,
+                    session.actor,
+                    &mut session.admitted,
+                    view,
+                    session.container_views.as_mut(),
+                    &mut session.sequence,
+                )
+                .await
+                .ok_or_else(|| {
+                    command::disconnected("outbound.emit.boss_reward_inventory", "none")
+                })?;
+            }
+            session.inventory_capacity_refresh_at = None;
+            inventory_capacity::refresh(stream, authority, session).await?;
+        }
         Dispatch::Reply(CommandStatus::Accepted, _)
             if forge::changes_inventory(command)
                 || command.command_type

@@ -161,7 +161,8 @@ async fn retry_busy_observed(
             )
             .into());
         }
-        if result.status != CommandStatus::Accepted {
+        let busy = typed_busy(command_type, result.status, result.payload);
+        if busy || result.status != CommandStatus::Accepted {
             log(&format!(
                 "RETRY step={step} attempt={} command_id={command_id} server_sequence={} server_ts={} refusal={result:?}",
                 attempts.len() + 1,
@@ -169,10 +170,7 @@ async fn retry_busy_observed(
                 attempt.server_ts,
             ));
         }
-        let retry = command_type != oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT
-            && result.status == CommandStatus::Rejected
-            && result.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
-            && attempt.state_unchanged;
+        let retry = busy && attempt.state_unchanged;
         attempts.push(attempt);
         if !retry || attempts.len() == MAX_ATTEMPTS {
             return Ok(attempts);
@@ -180,6 +178,28 @@ async fn retry_busy_observed(
         command_id = command_id
             .checked_add(1)
             .ok_or("busy retry command ID exhausted")?;
+    }
+}
+
+// This lane predates a common Busy result. Decode the command's negotiated reply.
+fn typed_busy(command_type: u32, status: CommandStatus, payload: &[u8]) -> bool {
+    use oteryn_protocol_oteryn::boss_rewards::*;
+    if status != CommandStatus::Accepted {
+        return false;
+    }
+    match command_type {
+        COMMAND_TYPE_BOSS_REWARD_BROWSE => decode_browse_reply(payload).is_ok_and(|reply| {
+            reply.status == BossRewardStatus::Busy
+                && reply.expires_at_unix_ms == 0
+                && reply.rows.is_empty()
+                && !reply.more
+        }),
+        COMMAND_TYPE_BOSS_REWARD_TAKE | COMMAND_TYPE_BOSS_REWARD_COLLECT_ALL => {
+            decode_collect_reply(payload).is_ok_and(|reply| {
+                reply.status == BossRewardStatus::Busy && reply.moved == 0 && reply.remaining == 0
+            })
+        }
+        _ => false,
     }
 }
 
@@ -195,6 +215,66 @@ pub(super) fn route_occupant(
         .into_iter()
         .next()
         .ok_or_else(|| "Blocked route tile has no visible occupant".into())
+}
+
+/// Send one planned step, record its typed result and honor the committed pacing receipt.
+pub(super) async fn route_step(
+    client: &mut DevClientSession,
+    direction: super::StepDirection,
+    expected: crate::map::overlay::TilePos,
+) -> TestResult {
+    use oteryn_protocol_oteryn::world_spatial::StepDisposition;
+    let before = client.world_spatial().actor_position;
+    let step = client.step(direction).await?;
+    let after = client.world_spatial().actor_position;
+    if step.disposition != StepDisposition::Moved {
+        super::evidence(&format!(
+            "ROUTE_REFUSAL direction={direction:?} expected={expected:?} command_id={} server_sequence={} status={:?} disposition={:?}",
+            step.command_id, step.result_server_sequence, step.status, step.disposition,
+        ));
+        if step.disposition == StepDisposition::Blocked {
+            let occupant = route_occupant(
+                before == after,
+                client.world_entities().into_iter().flat_map(|entities| {
+                    entities.iter().filter_map(|entity| {
+                        (matches!(
+                            entity.kind,
+                            EntityKind::Creature | EntityKind::Npc | EntityKind::Player
+                        ) && &entity.entity.identity != entities.own_identity()
+                            && super::tile(entity.position).ok() == Some(expected))
+                        .then_some(entity.entity)
+                    })
+                }),
+            )?;
+            return Err(format!("planned route blocked at {expected:?} by {occupant:?}").into());
+        }
+        return Err(format!("planned route step refused: {step:?}").into());
+    }
+    if step.world_spatial_delta.is_none() || super::tile(after)? != expected {
+        return Err(format!("planned route expected {expected:?}, arrived at {after:?}").into());
+    }
+    super::verdict::Harness::global().progress("walk");
+    if step.step_wait_ms != 0 {
+        client
+            .service_liveness(Duration::from_millis(u64::from(step.step_wait_ms)))
+            .await?;
+    }
+    client.take_events();
+    Ok(())
+}
+
+/// Follow the planned route without taking a different tile after a refusal.
+pub(super) async fn walk_exact(
+    client: &mut DevClientSession,
+    world: &super::BundleWorld,
+    path: &[super::StepDirection],
+) -> TestResult<crate::map::overlay::TilePos> {
+    let mut at = super::tile(client.world_spatial().actor_position)?;
+    for &direction in path {
+        at = super::destination(world, at, direction).ok_or("invalid planned route step")?;
+        route_step(client, direction, at).await?;
+    }
+    Ok(at)
 }
 
 /// A publication the row explicitly permits once in the logout tail.
@@ -489,6 +569,7 @@ pub(in crate::qualification) fn exact_visible_actor<'a>(
 }
 
 #[cfg(test)]
+#[path = "harness_support/tests.rs"]
 mod tests;
 
 /// Correlation for one asserted hit in a live capture. EntityRef includes the incarnation.

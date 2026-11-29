@@ -70,6 +70,10 @@ fn value<'a>(expected: &'a str, key: &str) -> Result<&'a str, Error> {
         .ok_or_else(|| format!("expected line {key} absent").into())
 }
 
+fn hex_id(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 #[test]
 #[ignore = "requires a fresh live node capture"]
 fn e2e_w03_replays_reward_chest_browse_refusal_and_collect_refusal() -> Result<(), Error> {
@@ -93,12 +97,22 @@ fn e2e_w03_replays_reward_chest_browse_refusal_and_collect_refusal() -> Result<(
         exchange(root, expected, "browse", 428, CommandStatus::Accepted)?;
     let (collect_wire, collect_frame) =
         exchange(root, expected, "collect", 430, CommandStatus::Accepted)?;
+    let (known_wire, known_frame) =
+        exchange(root, expected, "known_browse", 428, CommandStatus::Accepted)?;
+    let (reachable_wire, reachable_frame) = exchange(
+        root,
+        expected,
+        "reachable_collect",
+        430,
+        CommandStatus::Accepted,
+    )?;
     assert_eq!(rejected_wire, [0xff]);
     assert!(rejected_frame.payload.is_empty());
     for (first, next) in [
         (&open_frame, &rejected_frame),
         (&rejected_frame, &collect_frame),
-        (&collect_frame, &browse_frame),
+        (&collect_frame, &known_frame),
+        (&known_frame, &browse_frame),
     ] {
         assert!(first.command_id < next.command_id && first.server_sequence < next.server_sequence);
     }
@@ -150,8 +164,76 @@ fn e2e_w03_replays_reward_chest_browse_refusal_and_collect_refusal() -> Result<(
     assert!(!apply_result(&mut panel, &rejected_frame));
     assert_eq!(panel.summary, summary);
     assert_eq!(panel.rewards, chest);
+    assert!(!panel.pending);
+    assert_eq!(
+        panel.feedback,
+        Some("The server refused the boss status query")
+    );
 
-    // BROWSE of an unknown death is refused by the server's status, not applied as items.
+    let earned_death = panel
+        .rewards
+        .as_ref()
+        .and_then(|chest| {
+            chest.entries.iter().find(|entry| {
+                entry.boss_key == "oteryn:boss.faceless_bane"
+                    && hex_id(&entry.death) == value(expected, "earned_death").unwrap_or_default()
+            })
+        })
+        .ok_or("live OPEN omitted the earned death")?
+        .death;
+    let mut earned_panel = BossRewardsPanel {
+        selected: true,
+        death: earned_death,
+        ..BossRewardsPanel::default()
+    };
+    let Some(BossRewardsCommand::Browse(request)) =
+        crate::boss_rewards::request(&mut earned_panel, RewardIntent::Browse)
+    else {
+        return Err("earned BROWSE request missing".into());
+    };
+    assert_eq!(
+        rewards_wire::encode_browse_request(&request).map_err(|e| format!("{e:?}"))?,
+        known_wire
+    );
+    let known = rewards_wire::decode_browse_reply(&known_frame.payload)
+        .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(known.status, rewards_wire::BossRewardStatus::Ok);
+    assert_eq!(known.death, earned_death);
+    let expiry: u64 = value(expected, "earned_expiry")?.parse()?;
+    assert_eq!(known.expires_at_unix_ms, expiry);
+    assert!(!known.more);
+    let item_count: usize = value(expected, "earned_rows")?.parse()?;
+    assert!(item_count > 0);
+    assert_eq!(known.rows.len(), item_count);
+    let mut rendered = format!(
+        "Boss rewards\nDeath: {}\nExpires: {expiry}\n",
+        hex_id(&earned_death)
+    );
+    for (index, row) in known.rows.iter().enumerate() {
+        let item = value(expected, &format!("item{index}"))?;
+        assert_eq!(
+            format!(
+                "{}|{}|{}",
+                row.ordinal, row.definition_reference, row.quantity
+            ),
+            item
+        );
+        let parts: Vec<_> = item.split('|').collect();
+        let [ordinal, definition, quantity] = parts.as_slice() else {
+            return Err("invalid captured reward item".into());
+        };
+        rendered.push_str(&format!("#{ordinal}: item {definition} x{quantity}\n"));
+    }
+    assert!(crate::boss_rewards::apply_result(
+        &mut earned_panel,
+        &BossRewardsResponse {
+            status: known_frame.status,
+            reply: Some(BossRewardsReply::Browse(known)),
+        }
+    ));
+    assert_eq!(crate::boss_rewards::panel_text(&earned_panel), rendered);
+
+    // An unknown death produces a typed empty page.
     let mut rewards = BossRewardsPanel {
         selected: true,
         death: [0x57; 16],
@@ -172,6 +254,7 @@ fn e2e_w03_replays_reward_chest_browse_refusal_and_collect_refusal() -> Result<(
     assert_eq!(browse.death, [0x57; 16]);
     assert_eq!(browse.expires_at_unix_ms, 0);
     assert!(!browse.more);
+    assert!(browse.rows.is_empty());
     assert_eq!(
         format!("{:?}", browse.status),
         value(expected, "browse_status")?
@@ -221,11 +304,40 @@ fn e2e_w03_replays_reward_chest_browse_refusal_and_collect_refusal() -> Result<(
         assert_eq!(value(expected, "collect_moved")?, "0");
         assert_eq!(value(expected, "collect_remaining")?, "0");
     }
-    let feedback = match value(expected, "collect_status")? {
-        "OutOfReach" => "Move next to a qualified reward chest",
-        "Empty" => "No live rewards remain",
-        other => return Err(format!("unexpected collect status {other}").into()),
+    assert_eq!(
+        rewards.feedback,
+        Some("Move next to a qualified reward chest")
+    );
+    assert_eq!(
+        crate::boss_rewards::panel_text(&rewards),
+        "Boss rewards\nEnter the server death id, then browse\nMove next to a qualified reward chest\n",
+    );
+
+    let Some(BossRewardsCommand::CollectAll(request)) =
+        crate::boss_rewards::request(&mut earned_panel, RewardIntent::CollectAll)
+    else {
+        return Err("reachable COLLECT_ALL request missing".into());
     };
-    assert_eq!(rewards.feedback, Some(feedback));
+    assert_eq!(
+        rewards_wire::encode_collect_all_request(&request).map_err(|e| format!("{e:?}"))?,
+        reachable_wire
+    );
+    let reachable = rewards_wire::decode_collect_reply(&reachable_frame.payload)
+        .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(reachable.status, rewards_wire::BossRewardStatus::Ok);
+    assert_eq!(usize::from(reachable.moved), item_count);
+    assert_eq!(reachable.remaining, 0);
+    assert!(crate::boss_rewards::apply_result(
+        &mut earned_panel,
+        &BossRewardsResponse {
+            status: reachable_frame.status,
+            reply: Some(BossRewardsReply::Collect(reachable)),
+        }
+    ));
+    assert!(earned_panel.browse.is_none());
+    assert_eq!(
+        crate::boss_rewards::panel_text(&earned_panel),
+        "Boss rewards\nEnter the server death id, then browse\n"
+    );
     Ok(())
 }

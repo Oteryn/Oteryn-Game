@@ -3,7 +3,7 @@ replay_client() {
   local status=FAIL binding=
   local -a replay_flags=()
   if [[ "$row" == W03.client ]]; then
-    replay_flags=(-- --ignored)
+    replay_flags=(-- --ignored --exact)
     binding=$(sed -n "s/^SEAM_EVIDENCE e2e_capture scenario=W03[.]client status=CAPTURED evidence=//p" "$log")
   fi
   # The journey owns its failure verdict. A second result would invalidate
@@ -12,10 +12,12 @@ replay_client() {
     return 1
   fi
   # The live journey and the exact client replay must both reach their assertions.
-  if [[ $(grep -cF "e2e_capture scenario=$row status=CAPTURED " "$log") == 1 ]] \
+  if [[ -d "$captures" && ! -L "$captures" ]] \
+    && [[ $(grep -cF "e2e_capture scenario=$row status=CAPTURED " "$log") == 1 ]] \
     && W03_CAPTURE_BINDING="$binding" E2E_ALL_CAPTURE_DIR="$captures" "${CARGO:-cargo}" test --locked -p "$package" --lib "$case_name" "${replay_flags[@]}" \
       > "$captures/$row.replay.log" 2>&1 \
-    && grep -qE '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$captures/$row.replay.log"; then
+    && grep -qE '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$captures/$row.replay.log" \
+    && { [[ "$row" != W03.client ]] || grep -Fxq "test $case_name ... ok" "$captures/$row.replay.log"; }; then
     status=PASS
   fi
   printf 'SEAM_EVIDENCE e2e_all scenario=%s status=%s seconds=%s.000 evidence=live-capture-replay\n' \
@@ -36,11 +38,12 @@ selected_client_replays() {
     return 0
   fi
   while read -r index row package case_name; do
-    if (( index >= start && index - start < length )); then
+    if (( index >= start && index - start < length )) ||
+      { [[ "$row" == W03.client ]] && (( 24 >= start && 24 - start < length )); }; then
       printf '%s %s %s\n' "$row" "$package" "$case_name"
     fi
   done <<'REPLAYS'
-189 W03.client oteryn-client-ui e2e_w03_replays_reward_chest_browse_refusal_and_collect_refusal
+189 W03.client oteryn-client-ui boss_encounter::e2e_w03::e2e_w03_replays_reward_chest_browse_refusal_and_collect_refusal
 190 W04.client oteryn-client e2e_w04_replays_raid_schedule_state_and_refusal
 192 W05c.client oteryn-client-ui w05c_rashid_payloads_replay_into_service_panel
 193 W10.client oteryn-client-ui e2e_w10_replays_hazard_state_selection_and_locked_refusal

@@ -18,9 +18,7 @@
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::client_runtime::{boss_encounter, boss_rewards};
-use oteryn_protocol_oteryn::boss_rewards::{
-    BossRewardStatus, BrowseRequest, CollectAllRequest,
-};
+use oteryn_protocol_oteryn::boss_rewards::{BossRewardStatus, BrowseRequest, CollectAllRequest};
 use std::collections::BTreeMap;
 
 const ACTIONS: &[&str] = &[
@@ -46,14 +44,18 @@ impl Row {
 
     fn pass(&mut self, action: &'static str, observed: impl std::fmt::Debug) {
         if ACTIONS.contains(&action) && self.passed.insert(action) {
-            evidence(&format!("W03_CHECK step={action} status=PASS observed={observed:?}"));
+            evidence(&format!(
+                "W03_CHECK step={action} status=PASS observed={observed:?}"
+            ));
         }
     }
 
     fn finish(self, result: TestResult) {
         for action in ACTIONS {
             if !self.passed.contains(action) {
-                evidence(&format!("W03_CHECK step={action} status=FAIL observed=not-proven"));
+                evidence(&format!(
+                    "W03_CHECK step={action} status=FAIL observed=not-proven"
+                ));
             }
         }
         if let Err(error) = &result {
@@ -74,10 +76,19 @@ impl Row {
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let mut row = Row::new();
-    let result = verdict::indexed_timeout(Duration::from_secs(420), verdict::observe(journey(&mut row, clients))).await;
+    let result = verdict::indexed_timeout(
+        Duration::from_secs(420),
+        verdict::observe(oteryn_dev_client::native_session::QUALIFICATION_WIRE.scope(
+            std::cell::RefCell::new(Vec::new()),
+            journey(&mut row, clients),
+        )),
+    )
+    .await;
     row.finish(match result {
         Ok(result) => result,
-        Err(_) => Err("step=journey observed=timeout need=reachable-eligible-boss-and-reward-chest".into()),
+        Err(_) => Err(
+            "step=journey observed=timeout need=reachable-eligible-boss-and-reward-chest".into(),
+        ),
     });
 }
 
@@ -105,196 +116,268 @@ fn earned_group<'a>(
     opened.entries.iter().find(|group| {
         group.boss_key == super::full_row_w02::BOSS
             && group.minted_at_unix_ms >= prior.now
+            && group.item_count > 0
             && !prior.entries.iter().any(|old| old.death == group.death)
     })
 }
 
-pub(super) async fn approach_chest(client: &mut DevClientSession, clients: &SeamClients<'_>) -> TestResult {
-    const CHEST: &str = "oteryn:item.tibia.i19250";
-    const OWNER: &str = "crates/gameplay/dispatch/src/gameplay_transport/boss_rewards/physical.rs:10";
-    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
+/// The Global Reward Chest object (Tibia Fandom), resolved to authored map identities.
+const CHEST: &str = "oteryn:item.tibia.i19250";
+
+fn chest_placements(bytes: &[u8]) -> TestResult<Vec<(TilePos, u64)>> {
     let mut placements = Vec::new();
-    oteryn_world_bundle::bundle::visit(&bytes, |manifest, sector| {
+    oteryn_world_bundle::bundle::visit(bytes, |manifest, sector| {
         for tile in sector.tiles {
-            if tile.items.iter().any(|item| {
-                item.depth == 0 && manifest.palette[item.palette as usize].key == CHEST
-            }) {
-                placements.push(TilePos { x: tile.x, y: tile.y, floor: sector.floor });
+            let at = TilePos {
+                x: tile.x,
+                y: tile.y,
+                floor: sector.floor,
+            };
+            for (ordinal, item) in tile.items.iter().filter(|item| item.depth == 0).enumerate() {
+                if manifest.palette[item.palette as usize].key == CHEST
+                    && let Ok(ordinal) = u8::try_from(ordinal)
+                    && let Some(placement) = crate::map::view::placement_key(at, ordinal)
+                {
+                    placements.push((at, placement));
+                }
             }
         }
         Ok(())
     })?;
-    let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
-    let world = load_world(bytes, &pin, WorldId::decode(&clients.world)?, ChannelId::decode(&clients.channel)?)?;
-    let from = tile(client.world_spatial().actor_position)?;
-    let path = route(world, from, |at| {
-        placements.iter().any(|chest| {
-            at.floor == chest.floor && at.x.abs_diff(chest.x).max(at.y.abs_diff(chest.y)) <= 1
+    Ok(placements)
+}
+
+fn chest_at(placements: &[(TilePos, u64)], at: TilePos) -> Option<u64> {
+    placements
+        .iter()
+        .filter_map(|(pos, placement)| {
+            let distance = at.x.abs_diff(pos.x).max(at.y.abs_diff(pos.y));
+            (at.floor == pos.floor && distance <= 1).then_some((distance, *placement))
         })
-    }).ok_or_else(|| format!("step=walk-to-reward-chest observed=no-route from={from:?} authored={} need={CHEST} source={OWNER}", placements.len()))?;
-    walk(client, world, &path).await
+        .min()
+        .map(|(_, placement)| placement)
+}
+
+pub(super) fn assert_away_from_chest(client: &DevClientSession) -> TestResult {
+    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
+    let at = tile(client.world_spatial().actor_position)?;
+    if chest_at(&chest_placements(&bytes)?, at).is_some() {
+        return Err(format!("remote collection position {at:?} is within chest reach").into());
+    }
+    Ok(())
+}
+
+pub(super) async fn approach_chest(
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+) -> TestResult<u64> {
+    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
+    let placements = chest_placements(&bytes)?;
+    let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
+    let world = load_world(
+        bytes,
+        &pin,
+        WorldId::decode(&clients.world)?,
+        ChannelId::decode(&clients.channel)?,
+    )?;
+    let from = tile(client.world_spatial().actor_position)?;
+    let path = route(world, from, |at| chest_at(&placements, at).is_some()).ok_or_else(|| {
+        format!(
+            "step=walk-to-reward-chest observed=no-route from={from:?} authored={} need={CHEST}",
+            placements.len()
+        )
+    })?;
+    let at = harness_support::walk_exact(client, world, &path).await?;
+    let placement =
+        chest_at(&placements, at).ok_or("planned route did not reach a reward chest")?;
+    evidence(&format!("W03_CHEST placement={placement} use_from={at:?}"));
+    Ok(placement)
+}
+
+pub(super) async fn wait_until_out_of_fight(client: &mut DevClientSession) -> TestResult {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(65);
+    loop {
+        if client
+            .session_mut()
+            .combat_state()
+            .is_some_and(|state| !state.in_fight && state.target.is_none())
+        {
+            evidence(&format!(
+                "W03_COMBAT_CLEAR server_sequence={}",
+                client.last_server_sequence()
+            ));
+            return Ok(());
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("W03 expected published combat lock clearance before logout".into());
+        }
+        client.service_liveness(Duration::from_millis(25)).await?;
+        client.take_events();
+    }
 }
 
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let mut client = connect_character(clients, 0xf8, 0).await?;
     let prior = open(&mut client).await?;
-    super::full_row_w02::defeat_faceless_bane(&mut client, clients).await?;
+    super::full_row_w02::defeat_faceless_bane(&mut client, clients, true).await?;
     let before = open(&mut client).await?;
-    let mut repeated_collection = None;
     let group = earned_group(&prior, &before).ok_or_else(|| format!(
         "step=open-after-player-boss-kill observed=no-new-Faceless-Bane-reward-group count={} need=personal-reward-for-this-defeat source=crates/gameplay/dispatch/src/gameplay_transport/kill_reward.rs",
         before.entries.len()
     ))?;
     let death = group.death;
-    approach_chest(&mut client, clients).await?;
+    let placement = approach_chest(&mut client, clients).await?;
+    use super::client_row_w03::{assert_item_publications, durable_items, wire_cursor};
+    use sqlx::Connection as _;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let character = &clients.characters[0];
+    let durable_before = durable_items(&mut database, character).await?;
+    let collect_wire = wire_cursor()?;
+    row.pass(
+        "open-after-player-boss-kill",
+        (&group.boss_key, death, placement),
+    );
+    if group
+        .expires_at_unix_ms
+        .checked_sub(group.minted_at_unix_ms)
+        != Some(super::client_row_w03::REWARD_LIFETIME_MS)
+        || group.expires_at_unix_ms <= before.now
     {
-        row.pass("open-after-player-boss-kill", (&group.boss_key, group.death));
-        if group.expires_at_unix_ms.saturating_sub(group.minted_at_unix_ms)
-            != boss_encounter::BOSS_REWARD_EXPIRY_MS
-            || group.expires_at_unix_ms <= before.now
-        {
-            return Err(format!("step=expiry observed=invalid-group:{group:?}").into());
-        }
-        let browse = boss_rewards::send(
-            client.session_mut(),
-            &boss_rewards::BossRewardsCommand::Browse(BrowseRequest {
-                death: group.death,
-                after_ordinal: 0,
-            }),
-        )
-        .await?;
-        match browse.reply {
-            Some(boss_rewards::BossRewardsReply::Browse(reply))
-                if reply.status == BossRewardStatus::Ok
-                    && reply.death == group.death
-                    && reply.expires_at_unix_ms == group.expires_at_unix_ms
-                    && !reply.rows.is_empty() =>
-            {
-                row.pass(
-                    "browse-server-items-and-expiry",
-                    (reply.rows.len(), reply.expires_at_unix_ms),
-                );
-            }
-            observed => {
-                return Err(format!(
-                    "step=browse-server-items-and-expiry observed=status:{:?},reply:{observed:?}",
-                    browse.status
-                )
-                .into());
-            }
-        }
+        return Err(format!("step=expiry observed=invalid-group:{group:?}").into());
     }
-
-    // A concrete unknown death exercises the private-handle refusal through the same native
-    // BROWSE route. This is sent even when OPEN proves that node boot has no earned group.
-    let unknown = [0x57; 16];
-    let refused = boss_rewards::send(
+    let browse = boss_rewards::send(
         client.session_mut(),
         &boss_rewards::BossRewardsCommand::Browse(BrowseRequest {
-            death: unknown,
+            death,
             after_ordinal: 0,
         }),
     )
     .await?;
-    let refused_status = match refused.reply {
-        Some(boss_rewards::BossRewardsReply::Browse(reply)) => reply.status,
-        _ => {
+    let rows = match browse.reply {
+        Some(boss_rewards::BossRewardsReply::Browse(reply))
+            if browse.status == CommandStatus::Accepted
+                && reply.status == BossRewardStatus::Ok
+                && reply.death == death
+                && reply.expires_at_unix_ms == group.expires_at_unix_ms
+                && !reply.more
+                && !reply.rows.is_empty()
+                && reply.rows.len() == usize::try_from(group.item_count)? =>
+        {
+            reply.rows
+        }
+        observed => {
             return Err(format!(
-                "step=unknown-death-refusal observed=status:{:?},missing-browse-frame",
-                refused.status
+                "step=browse observed={observed:?} status={:?}",
+                browse.status
             )
             .into());
         }
     };
-    if !matches!(
-        refused_status,
-        BossRewardStatus::OutOfReach | BossRewardStatus::Rejected | BossRewardStatus::Empty
-    ) {
-        return Err(format!(
-            "step=unknown-death-refusal observed=reward-status:{refused_status:?}"
-        )
-        .into());
+    row.pass(
+        "browse-server-items-and-expiry",
+        (&rows, group.expires_at_unix_ms),
+    );
+
+    let mut expected_inventory = inventory_quantities(&client)?;
+    for item in &rows {
+        *expected_inventory
+            .entry(item.definition_reference)
+            .or_default() += u64::from(item.quantity);
     }
-
-    // COLLECT_ALL is also a real mechanic attempt, not a source-derived probe. With no nearby
-    // physical chest the expected runtime observation is OutOfReach and no mint.
-    let inventory_before = inventory_quantities(&client)?;
-    let collect = boss_rewards::send(
-        client.session_mut(),
-        &boss_rewards::BossRewardsCommand::CollectAll(CollectAllRequest { death: Some(death) }),
-    )
-    .await?;
-    let collect_reply = match collect.reply {
-        Some(boss_rewards::BossRewardsReply::Collect(reply)) => reply,
-        _ => {
+    let collect =
+        boss_rewards::BossRewardsCommand::CollectAll(CollectAllRequest { death: Some(death) });
+    let result = boss_rewards::send(client.session_mut(), &collect).await?;
+    let collect_sequence = client.last_server_sequence();
+    let collected = match result.reply {
+        Some(boss_rewards::BossRewardsReply::Collect(reply))
+            if result.status == CommandStatus::Accepted
+                && reply.status == BossRewardStatus::Ok
+                && usize::from(reply.moved) == rows.len()
+                && reply.remaining == 0 =>
+        {
+            reply
+        }
+        observed => {
             return Err(format!(
-                "step=collect-all observed=status:{:?},missing-collect-frame",
-                collect.status
+                "step=collect observed={observed:?} status={:?}",
+                result.status
             )
             .into());
         }
     };
-    evidence(&format!(
-        "W03_ATTEMPT command=COLLECT_ALL reply={collect_reply:?} groups={}",
-        before.entries.len()
-    ));
-
-    if collect_reply.status == BossRewardStatus::Ok
-        && collect_reply.moved > 0
-        && collect_reply.remaining == 0
-        && inventory_quantities(&client)? != inventory_before
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    while inventory_quantities(&client)? != expected_inventory
+        && tokio::time::Instant::now() < deadline
     {
-        row.pass("collect-all-inventory-delta", collect_reply);
-        let inventory_after = inventory_quantities(&client)?;
-        let repeated = boss_rewards::send(
-            client.session_mut(),
-            &boss_rewards::BossRewardsCommand::CollectAll(CollectAllRequest {
-                death: Some(death),
-            }),
-        )
-        .await?;
-        match repeated.reply {
-            Some(boss_rewards::BossRewardsReply::Collect(reply))
-                if reply.status == BossRewardStatus::Empty
-                    && reply.moved == 0
-                    && reply.remaining == 0
-                    && inventory_quantities(&client)? == inventory_after =>
-            {
-                row.pass("repeat-collect-refusal", reply);
-                repeated_collection = Some(reply);
-            }
-            observed => {
-                return Err(format!(
-                    "step=repeat-collect-refusal observed=status:{:?},reply:{observed:?}",
-                    repeated.status
-                )
-                .into());
-            }
+        client.service_liveness(Duration::from_millis(25)).await?;
+    }
+    if inventory_quantities(&client)? != expected_inventory {
+        return Err("step=collect observed=incorrect-inventory".into());
+    }
+    row.pass("collect-all-inventory-delta", collected);
+    let delivered = client
+        .inventory()
+        .cloned()
+        .ok_or("missing delivered inventory")?;
+    let repeat_id = client.session_mut().next_command_id();
+    let repeated = boss_rewards::send(client.session_mut(), &collect).await?;
+    evidence(&format!(
+        "W03_REFUSAL step=repeat-collect command_id={repeat_id} server_sequence={} response={repeated:?}",
+        client.last_server_sequence(),
+    ));
+    match repeated.reply {
+        Some(boss_rewards::BossRewardsReply::Collect(reply))
+            if repeated.status == CommandStatus::Accepted
+                && reply.status == BossRewardStatus::Empty
+                && reply.moved == 0
+                && reply.remaining == 0
+                && client.inventory() == Some(&delivered) =>
+        {
+            row.pass("repeat-collect-refusal", reply)
+        }
+        observed => {
+            return Err(format!(
+                "step=repeat-collect observed={observed:?} status={:?}",
+                repeated.status
+            )
+            .into());
         }
     }
-
+    let session = client.join_snapshot().game_session_id;
+    wait_until_out_of_fight(&mut client).await?;
     harness_support::asserted_logout(&mut client, clients.url).await?;
+    assert_item_publications(collect_wire, Some(collect_sequence))?;
+    let durable_after = durable_items(&mut database, character).await?;
+    if !durable_before
+        .iter()
+        .all(|entry| durable_after.binary_search(entry).is_ok())
+        || durable_after.len() != durable_before.len() + 2 * rows.len()
+    {
+        return Err("step=collect observed=unexpected-durable-inventory-custody".into());
+    }
     let mut fresh = connect_character(clients, 0xf9, 0).await?;
     let after = open(&mut fresh).await?;
-    if repeated_collection.is_some() && !after.entries.iter().eq(before.entries.iter().filter(|group| group.death != death)) {
-        return Err("step=fresh-admission observed=collected-death-retained-or-uncollected-group-changed".into());
+    if fresh.join_snapshot().game_session_id == session
+        || !after
+            .entries
+            .iter()
+            .eq(before.entries.iter().filter(|group| group.death != death))
+        || !fresh.inventory().is_some_and(|inventory| {
+            super::client_row_w03::same_inventory_contents(&delivered, inventory)
+        })
+    {
+        return Err("step=fresh-admission observed=inventory-or-reward-chest-changed".into());
     }
-    if repeated_collection.is_none() && !same_chest(&before, &after) {
-        return Err("step=fresh-admission observed=reward-chest-snapshot-changed-without-accepted-collection".into());
+    harness_support::asserted_logout(&mut fresh, clients.url).await?;
+    if durable_items(&mut database, character).await? != durable_after {
+        return Err("step=fresh-admission observed=unexpected-durable-inventory-custody".into());
     }
     row.pass("fresh-admission-durable-state", after.entries.len());
-    harness_support::asserted_logout(&mut fresh, clients.url).await?;
 
-    if let Some(repeated) = repeated_collection {
-        return Err(format!("step=expiry-refusal observed=death:{death:?},collect:{collect_reply:?},repeat:{repeated:?},fresh-server-now:{},expiry:{}; need=separate-uncollected-player-earned-death-past-seven-day-expiry source=crates/gameplay/dispatch/src/gameplay_transport/boss_rewards.rs:49", after.now, group.expires_at_unix_ms).into());
-    }
-    Err(format!(
-        "step=collect-all-inventory-delta observed={collect_reply:?};need=ordinary-walkable-route-to-authored-reward-chest"
-    )
-    .into())
+    Err(format!("step=expiry-refusal observed=fresh-server-now:{} need=separate-uncollected-player-earned-death-past-seven-day-expiry source=crates/gameplay/durability/src/durability/reward_claim_mint/boss_reward/store.rs:21", after.now).into())
 }
 
-fn inventory_quantities(client: &DevClientSession) -> TestResult<BTreeMap<u32, u64>> {
+pub(super) fn inventory_quantities(client: &DevClientSession) -> TestResult<BTreeMap<u32, u64>> {
     let mut quantities = BTreeMap::new();
     for entry in &client
         .inventory()
@@ -308,13 +391,6 @@ fn inventory_quantities(client: &DevClientSession) -> TestResult<BTreeMap<u32, u
     Ok(quantities)
 }
 
-fn same_chest(
-    left: &boss_encounter::RewardChest,
-    right: &boss_encounter::RewardChest,
-) -> bool {
-    left.entries == right.entries
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -325,33 +401,26 @@ mod tests {
             death: v7(7, 1),
             boss_key: "oteryn:boss.faceless_bane".into(),
             minted_at_unix_ms: 9,
-            expires_at_unix_ms: 9 + boss_encounter::BOSS_REWARD_EXPIRY_MS,
+            expires_at_unix_ms: 9 + super::super::client_row_w03::REWARD_LIFETIME_MS,
             item_count: 1,
         };
-        let prior = boss_encounter::RewardChest { now: 10, entries: vec![reward.clone()] };
+        let prior = boss_encounter::RewardChest {
+            now: 10,
+            entries: vec![reward.clone()],
+        };
         let mut other = reward.clone();
         other.death = v7(7, 2);
         other.boss_key = "oteryn:boss.the_primal_menace".into();
-        let mut opened = boss_encounter::RewardChest { now: 11, entries: vec![reward.clone(), other] };
+        let mut opened = boss_encounter::RewardChest {
+            now: 11,
+            entries: vec![reward.clone(), other],
+        };
         assert_eq!(earned_group(&prior, &opened), None);
         let mut new = reward;
         new.death = v7(7, 3);
         new.minted_at_unix_ms = 11;
-        new.expires_at_unix_ms = 11 + boss_encounter::BOSS_REWARD_EXPIRY_MS;
+        new.expires_at_unix_ms = 11 + super::super::client_row_w03::REWARD_LIFETIME_MS;
         opened.entries.push(new.clone());
         assert_eq!(earned_group(&prior, &opened), Some(&new));
-    }
-
-    #[test]
-    fn durable_comparison_ignores_only_server_observation_time() {
-        let left = boss_encounter::RewardChest {
-            now: 10,
-            entries: Vec::new(),
-        };
-        let right = boss_encounter::RewardChest {
-            now: 11,
-            entries: Vec::new(),
-        };
-        assert!(same_chest(&left, &right));
     }
 }

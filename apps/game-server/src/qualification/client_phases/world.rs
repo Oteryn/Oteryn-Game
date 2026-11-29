@@ -1266,7 +1266,8 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
-            if e2e_row_selected(24) {
+            let w03_full_selected = e2e_row_selected(24);
+            if w03_full_selected {
                 verdict::indexed("W03.full", async {
                     full_row_w03::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -2430,7 +2431,7 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
-            if e2e_row_selected(189) {
+            if e2e_row_selected(189) || w03_full_selected {
                 verdict::indexed("W03.client", async {
                     client_row_w03::run_packet(clients).await;
                     release_row_characters(clients).await

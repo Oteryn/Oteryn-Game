@@ -128,7 +128,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     evidence("W02_CHECK step=1 status=PASS observed=accepted-empty-target-cooldown");
 
-    defeat_faceless_bane(&mut client, clients).await?;
+    defeat_faceless_bane(&mut client, clients, false).await?;
     evidence("W02_CHECK step=3 status=PASS observed=native-boss-removal-and-channel-return");
 
     let after = cooldowns(&mut client).await?;
@@ -223,6 +223,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
 pub(super) async fn defeat_faceless_bane(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
+    exact_route: bool,
 ) -> TestResult {
     // Make the real walking attempt before operating the lever. `route` uses the
     // same immutable production map facts and bound as the other full-row phases.
@@ -237,7 +238,11 @@ pub(super) async fn defeat_faceless_bane(
     let from = tile(client.world_spatial().actor_position)?;
     let path =
         route(world, from, |at| LEVERS.contains(&at)).ok_or_else(|| lever_route_gap(from))?;
-    walk(client, world, &path).await?;
+    if exact_route {
+        harness_support::walk_exact(client, world, &path).await?;
+    } else {
+        walk(client, world, &path).await?;
+    }
     let lever_position = client.world_spatial().actor_position;
     let channel_session = client.join_snapshot().game_session_id;
 
@@ -255,7 +260,13 @@ pub(super) async fn defeat_faceless_bane(
         wire::BossActivityReply::Refused(reason) => {
             // This is a real server decision after the native command, not a
             // source-derived verdict. Preserve the exact typed refusal in evidence.
-            let _ = client.session_mut().logout().await;
+            evidence(&format!(
+                "BOSS_LEVER_REFUSAL command_id={} server_sequence={} status={:?} reason={reason:?}",
+                lever.command_id, lever.server_sequence, lever.status
+            ));
+            if !exact_route {
+                let _ = client.session_mut().logout().await;
+            }
             return Err(format!(
                 "step-2-lever-entry:observed-status={:?},refusal={reason:?};need=reachable-authored-lever-and-legitimate-level-250-party",
                 lever.status

@@ -28,3 +28,13 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         },
     )
 }
+
+/// A decoded collection reply identifies the inventory mutation to publish.
+pub(in super::super) fn collect_committed(command_type: u32, payload: &[u8]) -> bool {
+    use oteryn_protocol_oteryn::boss_rewards::*;
+    matches!(
+        command_type,
+        COMMAND_TYPE_BOSS_REWARD_TAKE | COMMAND_TYPE_BOSS_REWARD_COLLECT_ALL
+    ) && decode_collect_reply(payload)
+        .is_ok_and(|reply| reply.status == BossRewardStatus::Ok && reply.moved > 0)
+}

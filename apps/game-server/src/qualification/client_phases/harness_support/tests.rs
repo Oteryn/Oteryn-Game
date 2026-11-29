@@ -3,9 +3,7 @@ use oteryn_protocol_oteryn::entity_names::EntityDisplayName;
 use oteryn_protocol_oteryn::inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1;
 use oteryn_protocol_oteryn::world_spatial::{ActorPosition, StepDirection};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityDetail;
-use oteryn_protocol_oteryn::{
-    COMMAND_BUSY_REFUSAL, encode_command_result, encode_state_delta, logout,
-};
+use oteryn_protocol_oteryn::{encode_command_result, encode_state_delta, logout};
 
 #[tokio::test]
 async fn mechanic_logout_observes_exactly_one_reply() -> TestResult {
@@ -44,24 +42,33 @@ async fn mechanic_logout_observes_exactly_one_reply() -> TestResult {
     Ok(())
 }
 
+fn busy_collect_reply() -> TestResult<Vec<u8>> {
+    use oteryn_protocol_oteryn::boss_rewards::{
+        BossRewardStatus, CollectReply, encode_collect_reply,
+    };
+    encode_collect_reply(&CollectReply {
+        status: BossRewardStatus::Busy,
+        moved: 0,
+        remaining: 0,
+    })
+    .map_err(|error| format!("{error:?}").into())
+}
+
+const COLLECT: u32 = oteryn_protocol_oteryn::boss_rewards::COMMAND_TYPE_BOSS_REWARD_COLLECT_ALL;
+
 #[tokio::test]
 async fn busy_retry_uses_fresh_ids_and_retains_every_attempt() -> TestResult {
+    let payload = busy_collect_reply()?;
     let mut ids = Vec::new();
     let mut logs = Vec::new();
     let attempts = retry_busy_observed(
-        "cast",
-        100,
+        "collect",
+        COLLECT,
         14,
         async |id| {
             ids.push(id);
             Ok(RetryAttempt {
-                frame: encode_command_result(
-                    1,
-                    id + 10,
-                    id,
-                    CommandStatus::Rejected,
-                    COMMAND_BUSY_REFUSAL,
-                )?,
+                frame: encode_command_result(1, id + 10, id, CommandStatus::Accepted, &payload)?,
                 state_unchanged: true,
                 server_ts: id + 100,
             })
@@ -86,22 +93,24 @@ async fn busy_retry_uses_fresh_ids_and_retains_every_attempt() -> TestResult {
 
 #[tokio::test]
 async fn busy_retry_stops_on_logout_collateral_or_nonbusy() -> TestResult {
+    let busy = busy_collect_reply()?;
     for (kind, status, payload, unchanged) in [
         (
             logout::COMMAND_TYPE_LOGOUT_INTENT,
-            CommandStatus::Rejected,
-            COMMAND_BUSY_REFUSAL,
+            CommandStatus::Accepted,
+            busy.as_slice(),
             true,
         ),
-        (100, CommandStatus::Rejected, COMMAND_BUSY_REFUSAL, false),
-        (100, CommandStatus::Rejected, &[][..], true),
+        (COLLECT, CommandStatus::Accepted, busy.as_slice(), false),
+        (COLLECT, CommandStatus::Rejected, &[][..], true),
+        (COLLECT, CommandStatus::Rejected, busy.as_slice(), true),
         (
-            100,
+            COLLECT,
             CommandStatus::DuplicateReplay,
-            COMMAND_BUSY_REFUSAL,
+            busy.as_slice(),
             true,
         ),
-        (100, CommandStatus::Accepted, &[][..], true),
+        (COLLECT, CommandStatus::Accepted, &[][..], true),
     ] {
         let attempts = retry_busy("move", kind, 14, async |id| {
             assert_eq!(id, 14);
@@ -119,9 +128,10 @@ async fn busy_retry_stops_on_logout_collateral_or_nonbusy() -> TestResult {
 
 #[tokio::test]
 async fn busy_retry_rejects_a_reply_reusing_the_previous_id() -> TestResult {
-    let result = retry_busy("cast", 100, 14, async |_| {
+    let payload = busy_collect_reply()?;
+    let result = retry_busy("collect", COLLECT, 14, async |_| {
         Ok(RetryAttempt {
-            frame: encode_command_result(1, 27, 14, CommandStatus::Rejected, COMMAND_BUSY_REFUSAL)?,
+            frame: encode_command_result(1, 27, 14, CommandStatus::Accepted, &payload)?,
             state_unchanged: true,
             server_ts: 200,
         })
@@ -443,28 +453,15 @@ fn route_occupant_rejects_empty_tile_and_unexpected_motion() -> TestResult {
 }
 
 #[test]
-fn migrated_rows_keep_shared_logout_and_route_assertions() {
-    for (source, expected) in [
-        (include_str!("../full_row_g01.rs"), 2),
-        (include_str!("../full_row_g07.rs"), 1),
-        (include_str!("../full_row_g17.rs"), 1),
-        (include_str!("../full_row_g27.rs"), 2),
-        (include_str!("../client_row_w10.rs"), 1),
-    ] {
-        assert_eq!(
-            source.matches("harness_support::asserted_logout(").count(),
-            expected
-        );
-        assert!(!source.contains(".logout().await"));
-    }
-    let world = include_str!("../world.rs");
-    let walk = world
-        .split("async fn walk_with_landing_budget(")
-        .nth(1)
-        .and_then(|body| body.split("async fn ").next())
-        .unwrap_or_default();
-    assert!(walk.contains("harness_support::route_occupant("));
-    assert!(!walk.contains("step_retrying("));
+fn w03_uses_shared_logout_and_route_assertions() {
+    let full = include_str!("../full_row_w03.rs");
+    let client = include_str!("../client_row_w03.rs");
+    assert_eq!(full.matches("harness_support::asserted_logout(").count(), 2);
+    assert_eq!(
+        client.matches("harness_support::asserted_logout(").count(),
+        3
+    );
+    assert!(full.contains("harness_support::walk_exact("));
 }
 
 #[tokio::test]
