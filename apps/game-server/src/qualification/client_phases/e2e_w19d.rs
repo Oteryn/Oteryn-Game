@@ -144,20 +144,20 @@ fn e2e_w19d_replays_sparkion_use_and_achievement_panel() -> TestResult {
                         return Err("W19d replay admitted a different game session".into());
                     }
                     let inventory = session.inventory().ok_or("W19d replay has no inventory")?;
-                    let handles: Vec<_> = inventory
+                    let tokens: Vec<_> = inventory
                         .entries
                         .iter()
-                        .filter(|entry| {
-                            entry.item_definition_ref == reference && entry.count.get() == 1
-                        })
-                        .map(|entry| entry.handle)
+                        .filter(|entry| entry.item_definition_ref == reference)
                         .collect();
-                    let [handle] = handles.as_slice() else {
+                    let [token] = tokens.as_slice() else {
                         return Err(
                             "W19d replay requires exactly one issued Sparkion handle".into()
                         );
                     };
-                    let handle = *handle;
+                    if token.count.get() != 1 {
+                        return Err("W19d replay requires exactly one Sparkion token".into());
+                    }
+                    let handle = token.handle;
                     let mut expected_inventory = inventory.clone();
                     expected_inventory
                         .entries

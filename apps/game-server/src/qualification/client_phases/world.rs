@@ -333,12 +333,12 @@ include!("native_content.rs");
 #[path = "full_e2ef1.rs"]
 mod provisioning;
 include!("quest_journal.rs");
+#[path = "harness_support.rs"]
+mod harness_support;
 #[path = "spatial_basis.rs"]
 mod spatial_basis;
 #[path = "starter_inventory.rs"]
 mod starter_inventory;
-#[path = "harness_support.rs"]
-mod harness_support;
 #[path = "verdict.rs"]
 pub(crate) mod verdict;
 
