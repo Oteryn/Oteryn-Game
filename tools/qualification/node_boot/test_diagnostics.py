@@ -716,6 +716,7 @@ class KnownFailRowsTests(unittest.TestCase):
                 "declare -A STATUS=(); ORDER=()",
                 "evidence() { :; }; start_runtime_diagnostics() { :; }",
                 "stop_runtime_diagnostics() { :; }; pg_observability_dump() { :; }",
+                "row_capture_directory() { :; }",
                 helpers,
                 function("node_boot_row_selection"),
                 function("w19a_rows"),
@@ -782,6 +783,11 @@ set -Eeuo pipefail
 GAME_SOURCE=$PWD; NODE_BOOT_LIBTEST=$1
 export OTERYN_E2E_ROW_BATCH=$2
 NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0; NODE_BOOT_LIFECYCLE=native_reference
+node_log=/dev/null; WORK=/tmp
+EXIVA_ACCOUNT_ID=e; F5_C17A_ACCOUNT=a; F5_C17C_ACCOUNT=a; F5_C13_ACCOUNT=a; F5_C18A_ACCOUNT=a; F5_C17D_ACCOUNT=a
+C11_UNASSIGNED_ACCOUNT=a; C11_KNIGHT_ACCOUNT=a; C12_MONK_ACCOUNT=a; S13_ACCOUNT=a; W19A_ACCOUNT=a
+C05_TARGET_ACCOUNT=a; S13_PEER_ACCOUNT=a; C06_CASTER_ACCOUNT=a; C06_PEER_ACCOUNT=a; W18_ACCOUNT=a
+C01_ACCOUNT=a; C20D_ACCOUNT=a; C19B_ACCOUNT=a; C10_FULL_ACCOUNT=a; C10_CLIENT_ACCOUNT=a; G17_ACCOUNT=a; G01_ACCOUNT=a
 BASE=/x; MAP_REVISION=m; WP5_PKI=/x; ADMIN_URL=u; WORLD_ID=w; CHANNEL_ID=c; WP5_PORT=1
 ACCOUNT_ID=a; SECOND_ACCOUNT_ID=b; FRESH_KEY_ID=f; FRESH_SEED_HEX=s
 RECOVERY_KEY_ID=r; RECOVERY_SEED_HEX=t

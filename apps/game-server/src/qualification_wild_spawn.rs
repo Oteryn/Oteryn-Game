@@ -128,7 +128,7 @@ enum Placement {
     // Only the cfg(test) seam rat (realize_rat_in_transaction) places at a fixed cell.
     #[cfg_attr(not(test), allow(dead_code))]
     Fixed(MovementLocalPosition),
-    Adjacent(GameSessionId),
+    Adjacent(GameSessionId, bool),
 }
 
 /// The Rat of the seam harness, at its Thalom cell, unchanged.
@@ -173,8 +173,15 @@ pub(crate) fn snapshot_adjacent_spawn(
     runtime: &mut ChannelRuntimeV1,
     key: &str,
     session: GameSessionId,
+    north_only: bool,
 ) -> Result<SpawnPlan, SpawnRefusal> {
-    snapshot_spawn(room, native, runtime, key, Placement::Adjacent(session))
+    snapshot_spawn(
+        room,
+        native,
+        runtime,
+        key,
+        Placement::Adjacent(session, north_only),
+    )
 }
 
 fn snapshot_spawn(
@@ -209,13 +216,22 @@ fn snapshot_spawn(
     require_policy(runtime, key)?;
     let (candidates, player) = match placement {
         Placement::Fixed(position) => (vec![position], None),
-        Placement::Adjacent(session) => {
+        Placement::Adjacent(session, north_only) => {
             let (actor, snapshot) = runtime
                 .positioned_player_for_session(session)
                 .map_err(|error| fence(format!("qualification spawn session actor: {error:?}")))?
                 .ok_or(SpawnRefusal::SessionUnknown)?;
             let position = snapshot.position();
-            (adjacent_cells(position), Some((session, actor, position)))
+            let candidates = if north_only {
+                let y = position
+                    .y
+                    .checked_sub(1)
+                    .ok_or_else(|| fence("north spawn overflows".into()))?;
+                vec![MovementLocalPosition { y, ..position }]
+            } else {
+                adjacent_cells(position)
+            };
+            (candidates, Some((session, actor, position)))
         }
     };
     let mut targets = Vec::with_capacity(candidates.len());

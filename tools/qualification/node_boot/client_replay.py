@@ -2,6 +2,7 @@
 """Gate node boot's selected client rows on their fresh Rust replays."""
 
 import argparse
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -139,6 +140,16 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
     if not package or not server:
         return "replay-not-run"
 
+    def c20a_capture_matches():
+        if row.lower() != "c20a":
+            return True
+        hashes = re.findall(r"^SEAM_EVIDENCE C20A_CAPTURE .* sha256=([a-f0-9]{64})$",
+                            log.read_text(errors="replace"), re.MULTILINE)
+        path = captures / "c20a-general-stats.json"
+        return len(hashes) == 1 and hashlib.sha256(path.read_bytes()).hexdigest() == hashes[0]
+
+    if not c20a_capture_matches():
+        return "capture-altered"
     try:
         result = subprocess.run(
             [os.environ.get("CARGO", "cargo"), "test", "--locked", "-p", package,
@@ -147,7 +158,12 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
         )
     except OSError:
         return "replay-not-run"
-    log.with_name(f"{log.stem}-{row}.replay.log").write_text(result.stdout)
+    replay_log = log.with_name(f"{log.stem}-{row}.replay.log")
+    if row.lower() == "c20a":
+        replay_log = captures / "c20a.replay.log"
+    replay_log.write_text(result.stdout)
+    if not c20a_capture_matches():
+        return "capture-altered"
     if result.returncode:
         if re.search(r"^test result: FAILED\.", result.stdout, re.MULTILINE) and (
             "kind: NotFound" in result.stdout or "No such file or directory (os error 2)" in result.stdout

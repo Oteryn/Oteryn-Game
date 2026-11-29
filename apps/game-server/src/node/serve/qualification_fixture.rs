@@ -414,6 +414,8 @@ async fn place(
     published: &mut Option<crate::foundation::CompanionSnapshot>,
 ) -> Result<(), wild_spawn::SpawnRefusal> {
     let fence = wild_spawn::SpawnRefusal::Fence;
+    let north_only = key.starts_with("north:");
+    let key = key.strip_prefix("north:").unwrap_or(key);
     let session = crate::foundation::GameSessionId::decode(&session)
         .map_err(|_| wild_spawn::SpawnRefusal::SessionUnknown)?;
     let source = wild_spawn::next_command_source()?;
@@ -424,6 +426,7 @@ async fn place(
         &mut runtime,
         key,
         session,
+        north_only,
     )?);
     drop(runtime);
     let acquire_holder = async || {
@@ -488,6 +491,9 @@ async fn place(
                     key,
                     &tiles,
                 )?));
+            }
+            if north_only {
+                return Err(fence("qualification fixed north spawn runtime busy".into()));
             }
             Ok(None)
         },
@@ -857,6 +863,9 @@ async fn prepare_build(
         root, authority, proof, &current, spec, policy, deadline,
     )
     .await?;
+    if profile == "c20a" {
+        return Ok(());
+    }
     #[cfg(feature = "qualification-spawn")]
     if lane_spell_build(profile).is_some() {
         return Ok(());

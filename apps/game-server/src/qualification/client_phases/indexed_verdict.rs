@@ -43,10 +43,17 @@ impl Watch {
             // An error during cleanup cannot leave an earlier optimistic PASS.
             let state = self.state();
             let failed_exit = state.failed_exit;
-            let failed_pass = state.stall.is_some() && line.contains(" status=PASS ");
+            let failed_pass = state.stall.is_some()
+                && (line.contains(" status=PASS ") || line.contains(" status=CAPTURED "));
             drop(state);
             if failed_exit || failed_pass {
-                for status in ["PASS", "SKIPPED", "MISSING-SERVER", "MISSING-CLIENT"] {
+                for status in [
+                    "PASS",
+                    "CAPTURED",
+                    "SKIPPED",
+                    "MISSING-SERVER",
+                    "MISSING-CLIENT",
+                ] {
                     line = line.replacen(&format!(" status={status} "), " status=FAIL ", 1);
                 }
             }

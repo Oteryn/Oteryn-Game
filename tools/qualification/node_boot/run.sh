@@ -1260,13 +1260,10 @@ stage() { # name prerequisite... -- function
       export E2E_ALL_CAPTURE_DIR="$row_capture_dir"
     fi
     "$@"
-  ) 2>&1 | tee "$WORK/stage-$name.log" |
-    sed -uE -e 's/^(SEAM_EVIDENCE )e2e_all (scenario=[^ ]+\.client) status=(PASS|CAPTURED)( |$)/\1e2e_capture \2 status=CAPTURED\4/' \
-      -e 's/^(SEAM_EVIDENCE )e2e_all (scenario=[^ ]+\.client status=)/\1e2e_server \2/'
+  ) 2>&1 | tee "$WORK/stage-$name.log"
   local -a stage_pipeline=("${PIPESTATUS[@]}")
   local rc=${stage_pipeline[0]}
   (( rc != 0 )) || rc=${stage_pipeline[1]}
-  (( rc != 0 )) || rc=${stage_pipeline[2]}
   stop_runtime_diagnostics
   pg_observability_dump "$name" "$rc"
   set -e

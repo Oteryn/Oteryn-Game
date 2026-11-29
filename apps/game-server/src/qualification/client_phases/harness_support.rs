@@ -28,6 +28,7 @@ use tokio::io::AsyncRead;
 type MechanicLogoutReport = (Option<LogoutResult>, String, usize, bool);
 
 /// Indexed rows retain this entry point for mechanic assertions. Send one request.
+#[allow(dead_code)]
 pub(super) async fn logout_retrying_busy(
     client: &mut DevClientSession,
 ) -> TestResult<MechanicLogoutReport> {
@@ -195,6 +196,41 @@ pub(super) fn route_occupant(
         .into_iter()
         .next()
         .ok_or_else(|| "Blocked route tile has no visible occupant".into())
+}
+
+/// Send one asserted move and retain its exact refusal evidence.
+pub(super) async fn route_step(
+    client: &mut DevClientSession,
+    direction: super::StepDirection,
+    landing: super::TilePos,
+) -> TestResult {
+    let from = super::tile(client.world_spatial().actor_position)?;
+    let reply = client.step(direction).await?;
+    let actual = super::tile(client.world_spatial().actor_position)?;
+    if reply.status != CommandStatus::Accepted
+        || reply.disposition != super::StepDisposition::Moved
+        || actual != landing
+    {
+        let occupant = (reply.disposition == super::StepDisposition::Blocked).then(|| {
+            let occupants = client
+                .world_entities()
+                .into_iter()
+                .flat_map(|entries| entries.iter())
+                .filter_map(|entry| {
+                    (super::tile(entry.position).ok() == Some(landing)).then_some(entry.entity)
+                });
+            route_occupant(actual == from, occupants)
+        });
+        let detail = format!(
+            "ROUTE_FAILURE command_id={} server_sequence={} from={from:?} expected={landing:?} observed={actual:?} occupant={occupant:?} reply={reply:?}",
+            reply.command_id, reply.result_server_sequence
+        );
+        super::evidence(&detail);
+        return Err(detail.into());
+    }
+    super::verdict::Harness::global().progress("walk");
+    tokio::time::sleep(Duration::from_millis(u64::from(reply.step_wait_ms))).await;
+    Ok(())
 }
 
 /// A publication the row explicitly permits once in the logout tail.
@@ -489,6 +525,7 @@ pub(in crate::qualification) fn exact_visible_actor<'a>(
 }
 
 #[cfg(test)]
+#[path = "harness_support/tests.rs"]
 mod tests;
 
 /// Correlation for one asserted hit in a live capture. EntityRef includes the incarnation.
