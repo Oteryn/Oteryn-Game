@@ -700,6 +700,7 @@ async fn assign_minted_gold_pouch(
                     filter_definition_ref: None,
                 }),
                 selected_corpse: None,
+                include_committed_corpse_count: false,
             },
         )
         .await

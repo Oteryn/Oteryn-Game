@@ -2,7 +2,7 @@
 use super::full_row_e09::{depot_search, inbox};
 use super::*;
 use oteryn_protocol_oteryn::quick_loot::{
-    QuickLootAction, QuickLootCategory, QuickLootClickOutcome, QuickLootFilterMode,
+    CAPABILITY_QUICK_LOOT_CORPSE_COUNT_V1, QuickLootAction, QuickLootCategory, QuickLootClickOutcome, QuickLootFilterMode,
     QuickLootRecipient, QuickLootRefusal, QuickLootRequest, decode_quick_loot_refusal,
     decode_quick_loot_result, encode_quick_loot_request,
 };
@@ -662,6 +662,19 @@ impl Capture<'_> {
         } else {
             let result =
                 decode_quick_loot_result(&reply.payload).map_err(|error| format!("{error:?}"))?;
+            if request.action == QuickLootAction::LootAll {
+                let count = match key {
+                    6 => 8,
+                    10 | 16 | 22 => 0,
+                    12 | 28 | 29 => 1,
+                    18 => 2,
+                    26 => 30,
+                    _ => return Err(format!("I07 unknown Loot All probe {key}").into()),
+                };
+                if result.committed_corpse_count != Some(count) {
+                    return Err(format!("I07 probe {key} expected committed corpse count {count}, got {reply:?}").into());
+                }
+            }
             let mut actual: Vec<_> = result
                 .items
                 .iter()
@@ -872,6 +885,7 @@ async fn run_journey(
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
     timing.enter("picker_admission");
     let mut client = connect_world(clients, 0x07).await?;
     timing.enter("picker_grants");
@@ -906,7 +920,7 @@ async fn run_journey(
     // Fixture completion and its optional inventory publication arrive on different sockets.
     // Correlate both queued and late publications with the exact explicitly granted inputs.
     let mut events = client.take_events();
-    events.extend(logout_events(&mut client).await?);
+    events.extend(logout_events(&mut client, &mut database).await?);
     let mut published = 0;
     for event in events {
         if let oteryn_dev_client::SessionEvent::Inventory(delta) = event {
@@ -940,6 +954,9 @@ async fn run_journey(
     drop(client);
     timing.enter("loot_admission");
     let mut client = connect_world(clients, 0x07).await?;
+    if !client.selected_capabilities().contains(&CAPABILITY_QUICK_LOOT_CORPSE_COUNT_V1) {
+        return Err("I07 loot admission did not negotiate capability 672".into());
+    }
     client.session_mut().enable_extended_world_entity_replay();
     if client.join_snapshot().game_session_id == picker_seed_session {
         return Err("I07 picker inventory admission reused its provisioning session".into());
@@ -984,7 +1001,6 @@ async fn run_journey(
     timing.enter("fixture_readback");
     evidence("FIXTURE I07 premium=granted purpose=category_prerequisite");
     let character = &clients.characters[1];
-    let mut database = sqlx::PgConnection::connect(clients.url).await?;
     require_filters(&mut database, character, false, &[]).await?;
     let settings_exist: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM game_character_quick_loot_settings
@@ -1481,10 +1497,13 @@ async fn run_journey(
         None
     };
     timing.enter("loot_logout");
-    require_logout(&mut client).await?;
+    require_logout(&mut client, &mut database).await?;
     drop(client);
     timing.enter("relog_admission");
     let mut fresh = connect_world(clients, 0x07).await?;
+    if !fresh.selected_capabilities().contains(&CAPABILITY_QUICK_LOOT_CORPSE_COUNT_V1) {
+        return Err("I07 relog did not negotiate capability 672".into());
+    }
     fresh.session_mut().enable_extended_world_entity_replay();
     timing.enter("relog_loot_commands");
     let fresh_session = fresh.join_snapshot().game_session_id;
@@ -2149,7 +2168,7 @@ async fn run_journey(
     evidence("I07_STACK_CAP_REPEAT moved=2 skipped=1");
     timing.enter("corpse_logout");
     require_no_loot_custody_events(
-        logout_events(&mut fresh).await?,
+        logout_events(&mut fresh, &mut database).await?,
         before_nearby,
         capture.previous,
     )?;
@@ -2300,7 +2319,7 @@ async fn run_journey(
         ));
     }
     timing.enter("final_logout");
-    require_logout(&mut readback).await?;
+    require_logout(&mut readback, &mut database).await?;
     timing.record("complete");
     evidence(
         "I07_LOOT_CUSTODY final_relog=true exact_ids_counts_slots=true pouch=inbox backpack=equipped click_sibling=retained skip_listed=retained",
@@ -2353,10 +2372,13 @@ fn logout_custody_event(event: &oteryn_dev_client::SessionEvent) -> bool {
     )
 }
 
-async fn require_logout(client: &mut oteryn_dev_client::DevClientSession) -> TestResult {
+async fn require_logout(
+    client: &mut oteryn_dev_client::DevClientSession,
+    database: &mut sqlx::PgConnection,
+) -> TestResult {
     // Events already read by the preceding steps are outside the logout exchange.
     let _ = client.take_events();
-    for event in logout_events(client).await? {
+    for event in logout_events(client, database).await? {
         if logout_custody_event(&event) {
             return Err(format!("I07 unexpected publication through logout: {event:?}").into());
         }
@@ -2366,6 +2388,7 @@ async fn require_logout(client: &mut oteryn_dev_client::DevClientSession) -> Tes
 
 async fn logout_events(
     client: &mut oteryn_dev_client::DevClientSession,
+    database: &mut sqlx::PgConnection,
 ) -> TestResult<Vec<oteryn_dev_client::SessionEvent>> {
     // The session exchange applies and queues every delta preceding the correlated reply.
     let logout = client.session_mut().logout().await?;
@@ -2378,6 +2401,23 @@ async fn logout_events(
     {
         return Err(format!("I07 first-attempt logout refused: {logout:?}").into());
     }
+    let session = client.join_snapshot().game_session_id;
+    let released: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions
+         WHERE game_session_id=encode($1,'hex')::uuid AND session_state=3
+           AND current_transport_ref IS NULL)",
+    )
+    .bind(session.as_bytes().as_slice())
+    .fetch_one(database)
+    .await?;
+    if !released {
+        return Err(format!("I07 release absent at Accepted logout: session={session:?} {logout:?}").into());
+    }
+    client.session_mut().drain_through_logout(logout).await?;
+    evidence(&format!(
+        "I07_LOGOUT_CLOSE session={} command_id={} server_sequence={} tls=close_notify",
+        uuid_text(session.as_bytes()), logout.command_id, logout.result_server_sequence
+    ));
     Ok(client.take_events())
 }
 

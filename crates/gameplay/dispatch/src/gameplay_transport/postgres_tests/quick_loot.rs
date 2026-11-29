@@ -1768,7 +1768,7 @@ async fn wire_requests(
         .map(|(status, payload)| {
             let result = if status == CommandStatus::Rejected && !payload.is_empty() {
                 decode_quick_loot_refusal(&payload).map_err(debug)?;
-                QuickLootResult { items: Vec::new() }
+                QuickLootResult { items: Vec::new(), committed_corpse_count: None }
             } else {
                 decode_quick_loot_result(&payload).map_err(debug)?
             };

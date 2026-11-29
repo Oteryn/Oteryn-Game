@@ -931,7 +931,7 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
         (unassigned_pouch.clone(), &[], None),
         (gold, &[], None),
         (main.clone(), &[], None),
-        (Action::LootAll, &nearby_items, Some("Looted 8 of 15 items")),
+        (Action::LootAll, &nearby_items, Some("Looted 8 of 15 items from 8 corpses")),
         (gold_main.clone(), &[], None),
         (armor(false), &[], None),
         (
@@ -949,7 +949,7 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
                 (expected.filtered, false),
                 (expected.spare, false),
             ],
-            Some("Looted 0 of 3 items"),
+            Some("Looted 0 of 3 items from 0 corpses"),
         ),
         (armor(true), &[], None),
         (
@@ -959,7 +959,7 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
                 (expected.filtered, false),
                 (expected.spare, false),
             ],
-            Some("Looted 1 of 3 items"),
+            Some("Looted 1 of 3 items from 1 corpse"),
         ),
         (click.clone(), &[], None),
         (Action::Select(skip), &[], None),
@@ -977,7 +977,7 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
             &[],
             None,
         ),
-        (Action::LootAll, &east_refused, Some("Looted 0 of 4 items")),
+        (Action::LootAll, &east_refused, Some("Looted 0 of 4 items from 0 corpses")),
         (
             if full {
                 route(
@@ -992,7 +992,7 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
             &[],
             None,
         ),
-        (Action::LootAll, &east_moved, Some("Looted 3 of 4 items")),
+        (Action::LootAll, &east_moved, Some("Looted 3 of 4 items from 2 corpses")),
         (
             route(
                 None,
@@ -1110,7 +1110,7 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
                     (
                         Action::LootAll,
                         &east_refused[..],
-                        Some("Looted 0 of 4 items"),
+                        Some("Looted 0 of 4 items from 0 corpses"),
                     ),
                 ),
                 (23, (main.clone(), &[][..], None)),
@@ -1161,14 +1161,14 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
         (
             Action::LootAll,
             &expected.nearby_followup_items,
-            Some("Looted 1 of 61 items"),
+            Some("Looted 1 of 61 items from 1 corpse"),
         ),
     ));
     probes.push((31, (Action::Select(skip), &[], None)));
     {
         probes.push((
             26,
-            (Action::LootAll, &cap_items, Some("Looted 60 of 60 items")),
+            (Action::LootAll, &cap_items, Some("Looted 60 of 60 items from 30 corpses")),
         ));
     }
     let remainder: Vec<_> = expected.cap_coins[60..]
@@ -1179,7 +1179,7 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
         .collect();
     probes.push((
         28,
-        (Action::LootAll, &remainder, Some("Looted 2 of 3 items")),
+        (Action::LootAll, &remainder, Some("Looted 2 of 3 items from 1 corpse")),
     ));
     for (key, (action, expected_items, notice)) in probes {
         let session_index = usize::from(key >= 12);

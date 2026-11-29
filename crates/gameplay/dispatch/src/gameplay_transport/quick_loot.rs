@@ -61,13 +61,16 @@ macro_rules! authority_methods {
             async move {
                 use oteryn_protocol_oteryn::quick_loot as wire;
                 let (status, payload) = self.quick_loot_wire(admitted, command, request).await?;
-                let items = if status == crate::foundation::CommandStatus::Rejected {
+                let result = if status == crate::foundation::CommandStatus::Rejected {
                     wire::decode_quick_loot_refusal(&payload).ok()?;
-                    Vec::new()
+                    wire::QuickLootResult {
+                        items: Vec::new(),
+                        committed_corpse_count: None,
+                    }
                 } else {
-                    wire::decode_quick_loot_result(&payload).ok()?.items
+                    wire::decode_quick_loot_result(&payload).ok()?
                 };
-                Some((status, wire::QuickLootResult { items }))
+                Some((status, result))
             }
         }
     };

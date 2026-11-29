@@ -436,6 +436,7 @@ fn stale_selected_item_refusal_decodes_to_player_message() -> Result<(), Error> 
         selected: true,
         open: true,
         result: Some(QuickLootResult {
+            committed_corpse_count: None,
             items: vec![QuickLootItemResult {
                 item: [8; 16],
                 accepted: false,
@@ -493,6 +494,7 @@ fn typed_refusals_preserve_quick_loot_panel_state() -> Result<(), Error> {
         skipped: [4097].into(),
         accepted: [4098].into(),
         result: Some(QuickLootResult {
+            committed_corpse_count: None,
             items: vec![QuickLootItemResult {
                 item: [8; 16],
                 accepted: true,
