@@ -4,6 +4,7 @@
 //! survive terminal logout and fresh admission before another refresh.
 use super::*;
 use oteryn_dev_client::DevClientSession;
+use oteryn_protocol_oteryn::analyser::AnalyserFact;
 use oteryn_protocol_oteryn::cyclopedia_character::{
     CAPABILITY_CYCLOPEDIA_CHARACTER_V1, COMMAND_TYPE_CYCLOPEDIA_BADGES, badge_visibility,
 };
@@ -457,39 +458,45 @@ async fn lose_eligibility(clients: &SeamClients<'_>, client: &mut DevClientSessi
     expect(encounter != town, "death-combat-tile", encounter)?;
     inspect_events(clients, client).await?;
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
-    let dragon =
-        parse_spawned_entity(&request_spawn(session, "oteryn:creature.dragon".into()).await?)?;
+    // Global Behemoth has sustained physical attacks and no damaging fields.
+    // https://tibia.fandom.com/wiki/Behemoth
+    let attacker_ref =
+        parse_spawned_entity(&request_spawn(session, "oteryn:creature.behemoth".into()).await?)?;
     evidence(&format!(
-        "FIXTURE_PLACEMENT row=P12b eligibility-loss creature=dragon attacker={dragon:?} position={encounter:?}"
+        "FIXTURE_PLACEMENT row=P12b eligibility-loss creature=behemoth attacker={attacker_ref:?} position={encounter:?}"
     ));
     let deadline = tokio::time::Instant::now() + DEATH_OBSERVATION_LIMIT;
-    let mut damaged_by_dragon = false;
-    let mut seen_dragon = false;
+    let mut damaged_by_attacker = false;
+    let mut seen_attacker = false;
     loop {
         client.service_liveness(Duration::from_millis(100)).await?;
         if let Some(entities) = client.world_entities()
-            && entities.get(&dragon).is_some()
+            && entities.get(&attacker_ref).is_some()
         {
-            harness_support::exact_visible_actor(entities.iter(), dragon, "Dragon")?;
-            seen_dragon = true;
+            harness_support::exact_visible_actor(entities.iter(), attacker_ref, "Behemoth")?;
+            seen_attacker = true;
         }
         for event in inspect_events(clients, client).await? {
             if let oteryn_dev_client::SessionEvent::AnalyserAttributedFacts(delta) = event {
                 for fact in delta.value {
-                    if let Some(attacker) = fact.attacker {
-                        expect(attacker == dragon, "death-attacker", attacker)?;
-                        damaged_by_dragon = true;
+                    if matches!(fact.fact, AnalyserFact::DamageInput { .. }) {
+                        expect(
+                            fact.attacker == Some(attacker_ref),
+                            "death-attacker",
+                            fact.attacker,
+                        )?;
+                        damaged_by_attacker = true;
                     }
                 }
             }
         }
         let position = tile(client.world_spatial().actor_position)?;
-        if seen_dragon && damaged_by_dragon && position == TUTORIAL_TEMPLE {
+        if seen_attacker && damaged_by_attacker && position == TUTORIAL_TEMPLE {
             break;
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(format!(
-                "P12b eligibility loss did not respawn: dragon_visible={seen_dragon} dragon_damage={damaged_by_dragon} position={position:?}"
+                "P12b eligibility loss did not respawn: attacker_visible={seen_attacker} attacker_damage={damaged_by_attacker} position={position:?}"
             )
             .into());
         }
@@ -551,7 +558,7 @@ async fn lose_eligibility(clients: &SeamClients<'_>, client: &mut DevClientSessi
         .is_some_and(|state| !state.in_fight)
     {
         if tokio::time::Instant::now() >= combat_deadline {
-            return Err("P12b combat lock did not clear after leaving the dragon".into());
+            return Err("P12b combat lock did not clear after leaving the Behemoth".into());
         }
         client.service_liveness(Duration::from_millis(100)).await?;
         inspect_events(clients, client).await?;
