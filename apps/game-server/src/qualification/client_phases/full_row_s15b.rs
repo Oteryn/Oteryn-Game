@@ -114,6 +114,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     logout_checked(&mut pending_collateral, &mut client).await?;
     drop(client);
     let mut client = connect_world(clients, 0x8d).await?;
+    let baseline_joined = tokio::time::Instant::now();
     stow_equipment(&mut client).await?;
     // Establish the baseline after the deliberate setup moves.
     client.take_events();
@@ -127,7 +128,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let (monster, _) = approach_rat(&mut collateral, &mut client, world).await?;
     require_attribution(&client)?;
     client
-        .service_liveness(fresh_quiet_budget(Duration::ZERO))
+        .service_liveness(fresh_quiet_budget(baseline_joined.elapsed()))
         .await?;
     require_damage(
         &mut collateral,
