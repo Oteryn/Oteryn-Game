@@ -2,9 +2,7 @@
 //! server envelopes, including fresh admissions, for the Session replay.
 use super::*;
 use oteryn_dev_client::native_session::{Admission, Session};
-use oteryn_dev_client::{
-    ChatDisposition, ChatIntent, ChatLine, ChatSpeechMode, DevClientSession, SessionEvent,
-};
+use oteryn_dev_client::{ChatDisposition, ChatIntent, ChatLine, ChatSpeechMode, SessionEvent};
 use oteryn_protocol_oteryn::{
     FrameLength, MessageType, chat, decode_command_result, decode_wire_envelope,
 };
@@ -193,41 +191,6 @@ fn capture(root: &Path, name: &str, bytes: &[u8]) -> TestResult {
         .and_then(|mut file| file.write_all(bytes))
         .map_err(|error| format!("S18 capture write failed for {name}: {error}"))?;
     Ok(())
-}
-
-pub(super) async fn speak(
-    client: &mut DevClientSession,
-    mode: ChatSpeechMode,
-    text: &str,
-) -> TestResult<ChatLine> {
-    let outcome = client
-        .chat(&ChatIntent::Say {
-            mode,
-            text: text.into(),
-        })
-        .await?;
-    if outcome.status != CommandStatus::Accepted || outcome.disposition != ChatDisposition::Ok {
-        return Err(format!("speech {mode:?} refused: {outcome:?}").into());
-    }
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    loop {
-        let found = client.chat_log().and_then(|log| {
-            log.lines()
-                .find(|line| {
-                    matches!(line, ChatLine::Local { mode: seen, text: said, .. }
-                        if *seen == mode && said == text)
-                })
-                .cloned()
-        });
-        if let Some(line) = found {
-            return Ok(line);
-        }
-        if tokio::time::Instant::now() >= deadline {
-            return Err(format!("speech {mode:?} echo absent from the client chat log").into());
-        }
-        client.service_liveness(Duration::from_millis(50)).await?;
-        client.take_events();
-    }
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -721,7 +684,10 @@ async fn journey(
             )
             .await?;
             require_mechanic_acceptance(outcome.status, "S18 speech").map_err(|error| {
-                format!("{error}: trace={} {outcome:?}", uuid_text(&speaker_capture.trace))
+                format!(
+                    "{error}: trace={} {outcome:?}",
+                    uuid_text(&speaker_capture.trace)
+                )
             })?;
             if outcome.disposition != ChatDisposition::Ok {
                 return Err(format!(
@@ -1092,6 +1058,247 @@ async fn journey(
     Ok(format!(
         "head={head};run={run};speaker=Packet_Two;near=verified;four_boundaries=verified;outside_sides_and_corners=verified;other_floor=verified;relog=verified;capture_sha256={capture_digest}"
     ))
+}
+
+/// The paired client journey covers say, whisper, range and fresh capture replay.
+pub(super) async fn run_full(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
+    let mut row = verdict::Row::new("S18", "S18", &["yell-gate", "yell", "mute", "fresh-login"]);
+    let result = verdict::indexed_timeout(
+        Duration::from_secs(180),
+        verdict::observe(full_speech(clients, world, &mut row)),
+    )
+    .await
+    .unwrap_or_else(|_| Err("S18 full speech deadline".into()));
+    row.finish(&result);
+    verdict::Harness::global().progress("s18-full-verdict");
+    Ok(())
+}
+
+async fn full_speech(
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    row: &mut verdict::Row,
+) -> TestResult {
+    let (mut low, low_capture) = recorded_character(clients, 1).await?;
+    let denied = low
+        .chat(&ChatIntent::Say {
+            mode: ChatSpeechMode::Yell,
+            text: "s18 low level".into(),
+        })
+        .await?;
+    evidence(&format!(
+        "S18_YELL_GATE trace={} {denied:?}",
+        uuid_text(&low_capture.trace)
+    ));
+    if (denied.status, denied.disposition, denied.wait_seconds)
+        != (CommandStatus::Accepted, ChatDisposition::LevelTooLow, 0)
+    {
+        return Err(format!("S18 expected LevelTooLow: {denied:?}").into());
+    }
+    observe_delivery(
+        &mut low,
+        &[],
+        0,
+        denied.result_server_sequence,
+        "low-level yell",
+    )
+    .await?;
+    row.pass("yell-gate", "typed under-level refusal and no publication");
+
+    // The level fixture changes eligibility before the tested admission. It does not
+    // grant a cooldown, mute, publication, or any state checked after the final logout.
+    let low_session = low.join_snapshot().game_session_id;
+    evidence(&format!(
+        "FIXTURE row=S18.full profile=sorcerer level=100 session={low_session:?}"
+    ));
+    request_fixture_control(
+        uuid_text(low_session.as_bytes()),
+        "--profile",
+        "sorcerer".into(),
+    )
+    .await?;
+    harness_support::asserted_logout(&mut low, clients.url, low_capture.trace).await?;
+    reject_unexpected_chat(&mut low)?;
+    let (mut speaker, capture) = recorded_character(clients, 1).await?;
+    let (mut peer, peer_capture) =
+        service_while(&mut speaker, recorded_character(clients, 0)).await?;
+    let speaker_items = committed_items(clients, 1).await?;
+    let peer_items = committed_items(clients, 0).await?;
+    let speaker_inventory = speaker
+        .inventory()
+        .cloned()
+        .ok_or("S18 full speaker inventory absent")?;
+    let peer_inventory = peer
+        .inventory()
+        .cloned()
+        .ok_or("S18 full peer inventory absent")?;
+    let position = speaker.world_spatial().actor_position;
+    let origin = tile(position)?;
+    let observer_at = tile(peer.world_spatial().actor_position)?;
+    let path = route(world, observer_at, |at| {
+        let x = at.x.abs_diff(origin.x);
+        let y = at.y.abs_diff(origin.y);
+        at.floor == origin.floor && x == 9 && y <= 5
+    })
+    .ok_or("S18 no authored route to the yell observation tile")?;
+    let target = path.iter().try_fold(observer_at, |from, &direction| {
+        destination(world, from, direction).ok_or("S18 invalid yell-route step")
+    })?;
+    service_while(
+        &mut speaker,
+        move_listener(&mut peer, world, origin, target, &mut Vec::new()),
+    )
+    .await?;
+
+    let entities = speaker
+        .world_entities()
+        .ok_or("S18 speaker entities absent")?;
+    let actor = entities
+        .iter()
+        .find(|entity| &entity.entity.identity == entities.own_identity())
+        .ok_or("S18 speaker actor absent")?
+        .entity;
+    let attribution = chat::ChatSpeaker {
+        identity: actor.identity,
+        generation: std::num::NonZeroU64::new(actor.generation)
+            .ok_or("S18 speaker generation is zero")?,
+    };
+    let yell = ChatIntent::Say {
+        mode: ChatSpeechMode::Yell,
+        text: "s18 eligible yell".into(),
+    };
+    let expected = [ChatLine::Local {
+        speaker: attribution,
+        speaker_name: "Packet Two".into(),
+        mode: ChatSpeechMode::Yell,
+        text: "S18 ELIGIBLE YELL".into(),
+        position,
+    }];
+    let speaker_before = speaker.last_server_sequence();
+    let peer_before = peer.last_server_sequence();
+    let accepted =
+        service_during(&mut peer, async { Ok(speaker.chat(&yell).await?) }, true).await?;
+    if (accepted.status, accepted.disposition, accepted.wait_seconds)
+        != (CommandStatus::Accepted, ChatDisposition::Ok, 0)
+    {
+        return Err(format!(
+            "S18 eligible yell refused: trace={} {accepted:?}",
+            uuid_text(&capture.trace)
+        )
+        .into());
+    }
+    let (own, other) = tokio::join!(
+        observe_delivery(
+            &mut speaker,
+            &expected,
+            0,
+            speaker_before,
+            "eligible yell echo"
+        ),
+        observe_delivery(
+            &mut peer,
+            &expected,
+            0,
+            peer_before,
+            "eligible yell beyond say range"
+        ),
+    );
+    own?;
+    other?;
+    row.pass(
+        "yell",
+        "one uppercase echo and one attributed delivery beyond say range",
+    );
+
+    // Tibia's chat manual defines the first spam mute as five seconds.
+    let mut speaker_expected = expected.to_vec();
+    for index in 0..32 {
+        let text = format!("s18 flood {index}");
+        let submitted = speaker
+            .chat(&ChatIntent::Say {
+                mode: ChatSpeechMode::Say,
+                text: text.clone(),
+            })
+            .await?;
+        match (
+            submitted.status,
+            submitted.disposition,
+            submitted.wait_seconds,
+        ) {
+            (CommandStatus::Accepted, ChatDisposition::Ok, 0) => {
+                speaker_expected.push(ChatLine::Local {
+                    speaker: attribution,
+                    speaker_name: "Packet Two".into(),
+                    mode: ChatSpeechMode::Say,
+                    text,
+                    position,
+                })
+            }
+            (CommandStatus::Accepted, ChatDisposition::Muted, 5) => {
+                evidence(&format!(
+                    "S18_MUTE trace={} {submitted:?}",
+                    uuid_text(&capture.trace)
+                ));
+                row.pass("mute", "first spam mute: five seconds");
+                break;
+            }
+            _ => {
+                return Err(format!(
+                    "S18 unexpected spam reply: trace={} {submitted:?}",
+                    uuid_text(&capture.trace)
+                )
+                .into());
+            }
+        }
+    }
+    service_while(
+        &mut peer,
+        harness_support::asserted_logout(&mut speaker, clients.url, capture.trace),
+    )
+    .await?;
+    check_log(&speaker, &speaker_expected, "speaker through logout")?;
+    harness_support::asserted_logout(&mut peer, clients.url, peer_capture.trace).await?;
+    reject_unexpected_chat(&mut peer)?;
+    check_log(&peer, &expected, "S18 full listener through logout")?;
+
+    if speaker.inventory() != Some(&speaker_inventory) || peer.inventory() != Some(&peer_inventory)
+    {
+        return Err("S18 full speech changed visible inventory".into());
+    }
+    let (mut fresh, fresh_capture) = recorded_character(clients, 1).await?;
+    if fresh.join_snapshot().game_session_id == speaker.join_snapshot().game_session_id {
+        return Err("S18 full reused the original session".into());
+    }
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let saved: Option<(i32, i32, i16)> = sqlx::query_as(
+        "SELECT tile_x, tile_y, tile_floor FROM game_character_last_positions
+         WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid",
+    )
+    .bind(clients.characters[1].as_slice())
+    .bind(clients.world.as_slice())
+    .fetch_optional(&mut database)
+    .await?;
+    if saved != Some((position.x, position.y, position.floor))
+        || committed_items(clients, 1).await? != speaker_items
+        || committed_items(clients, 0).await? != peer_items
+        || fresh.inventory().cloned().map(inventory_without_handles)
+            != Some(inventory_without_handles(speaker_inventory))
+    {
+        return Err("S18 full durable position or inventory differs at relog".into());
+    }
+    check_saved_position(
+        "S18 full fresh speaker",
+        position,
+        fresh.world_spatial().actor_position,
+    )?;
+    harness_support::asserted_logout(&mut fresh, clients.url, fresh_capture.trace).await?;
+    reject_unexpected_chat(&mut fresh)?;
+    check_log(&fresh, &[], "S18 full fresh speaker through logout")?;
+    row.pass(
+        "fresh-login",
+        "new session at saved position with no prior speech",
+    );
+    Ok(())
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>, world: &BundleWorld) {

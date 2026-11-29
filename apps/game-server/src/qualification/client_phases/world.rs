@@ -2523,7 +2523,7 @@ pub(super) async fn journeys(
                 })
                 .await;
                 verdict::indexed("S18.full", async {
-                    full_e2ef4::run_s18(clients, world).await;
+                    client_row_s18::run_full(clients, world).await?;
                     release_row_characters(clients).await
                 })
                 .await;
