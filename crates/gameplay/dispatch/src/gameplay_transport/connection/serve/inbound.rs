@@ -216,7 +216,7 @@ where
         Next::Frame(Err(error)) => {
             use std::io::ErrorKind;
 
-            let (prefix, body) = session.frames.pending_frame();
+            let (prefix, _) = session.frames.pending_frame();
             operator_event(&frame_read_error_event(&session.frames, &error));
 
             let source = error.get_ref();

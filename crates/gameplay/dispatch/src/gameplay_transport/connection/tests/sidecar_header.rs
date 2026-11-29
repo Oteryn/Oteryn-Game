@@ -96,7 +96,10 @@ impl FreshAdmissionAuthority for RelocatingAuthority {
         }])
     }
 
-    async fn observe_party_icons(&self, admitted: AdmittedSession) -> Result<Vec<PartyIcon>, crate::durability::DurabilityError> {
+    async fn observe_party_icons(
+        &self,
+        admitted: AdmittedSession,
+    ) -> Result<Vec<PartyIcon>, crate::durability::DurabilityError> {
         self.relocate(Relocating::Party);
         Ok(vec![PartyIcon {
             entity: Self::own(admitted).ok_or(crate::durability::DurabilityError::Unavailable)?,

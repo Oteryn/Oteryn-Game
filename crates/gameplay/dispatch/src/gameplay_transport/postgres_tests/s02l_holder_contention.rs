@@ -16,7 +16,8 @@ use oteryn_protocol_oteryn::party_skull::{
 };
 use oteryn_protocol_oteryn::{
     COMMAND_BUSY_REFUSAL, ClientCommandValue, CommandStatus, decode_command_result,
-    encode_client_command, party::CAPABILITY_PARTY_V1,
+    encode_client_command,
+    party::CAPABILITY_PARTY_V1,
     world_spatial_entities::{CAPABILITY_WORLD_SPATIAL_ENTITIES, EntityRef},
 };
 use std::{
@@ -45,16 +46,22 @@ fn logout_waits_for_gameplay_fence_holder_at_condition_checkpoint() -> TestResul
         }
         // Poll the real character_authority gameplay-fence owner until it checks
         // out the holder, then leave that future parked during the release read.
-        let read = h.root.observe_current_gameplay_fence(
-            owner.character,
-            admitted.game_session_id,
-            false,
-        );
+        let read =
+            h.root
+                .observe_current_gameplay_fence(owner.character, admitted.game_session_id, false);
         tokio::pin!(read);
-        assert!(poll_fn(|cx| Poll::Ready(read.as_mut().poll(cx))).await.is_pending());
+        assert!(
+            poll_fn(|cx| Poll::Ready(read.as_mut().poll(cx)))
+                .await
+                .is_pending()
+        );
         assert!(!h.root.is_ready());
         barrier.1.notify_one();
-        assert!(poll_fn(|cx| Poll::Ready(logout.as_mut().poll(cx))).await.is_pending());
+        assert!(
+            poll_fn(|cx| Poll::Ready(logout.as_mut().poll(cx)))
+                .await
+                .is_pending()
+        );
         assert!(read.await.map_err(debug)?.is_some());
         assert_eq!(logout.await, LogoutReply::Result(LogoutResult::Accepted));
         let current = FreshAdmissionStore::from_root(h.root.clone())
@@ -76,7 +83,11 @@ fn party_icon_query_retries_and_returns_typed_busy_until_holder_returns() -> Tes
             .bind(world.as_bytes().as_slice()).bind(policy).execute(&h.pool).await?;
         admitted.continuity.selected_capabilities = SelectedCapabilities::select(
             owner.offered_capabilities(),
-            &[CAPABILITY_WORLD_SPATIAL_ENTITIES, CAPABILITY_PARTY_V1, CAPABILITY_PARTY_SKULL_V1],
+            &[
+                CAPABILITY_WORLD_SPATIAL_ENTITIES,
+                CAPABILITY_PARTY_V1,
+                CAPABILITY_PARTY_SKULL_V1,
+            ],
         )
         .ok_or("party icon capabilities")?;
         let actor = admitted.runtime_actor.ok_or("observer")?;
@@ -102,7 +113,9 @@ fn party_icon_query_retries_and_returns_typed_busy_until_holder_returns() -> Tes
         let read = owner.observe_party_icons(admitted);
         tokio::pin!(read);
         assert!(
-            poll_fn(|cx| Poll::Ready(read.as_mut().poll(cx))).await.is_pending(),
+            poll_fn(|cx| Poll::Ready(read.as_mut().poll(cx)))
+                .await
+                .is_pending(),
             "icon query must wait for a returning holder"
         );
         assert!(owner.runtime.try_lock().is_ok());
@@ -111,9 +124,8 @@ fn party_icon_query_retries_and_returns_typed_busy_until_holder_returns() -> Tes
         assert_eq!(read.await?, expected);
 
         let (mut server, mut client) = tokio::io::duplex(32_768);
-        let serving = async move {
-            serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await
-        };
+        let serving =
+            async move { serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await };
         let driving = async move {
             let generation = admitted.continuity.connection_generation;
             super::party_skull_fixtures::icon_snapshot_revision(&mut client, generation).await?;
@@ -171,7 +183,9 @@ fn with_player(
         &'a Harness,
         &'a crate::gameplay_transport::ComposedFreshAdmission<'a, 'f, 's>,
         AdmittedSession,
-    ) -> TestResult + Send + 'static,
+    ) -> TestResult
+    + Send
+    + 'static,
 ) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
@@ -182,7 +196,11 @@ fn with_player(
         let deps = Dependencies::new()?;
         let result = {
             let seal = h.recovery.seal_current().map_err(debug)?;
-            let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+            let authority = h
+                .root
+                .open_character_authority(&seal)
+                .await
+                .map_err(debug)?;
             let owner = deps.owner(&h, &authority);
             let mut admitted = deps.admitted;
             let current = FreshAdmissionStore::from_root(h.root.clone())
@@ -201,7 +219,9 @@ fn with_player(
                         current.current_character_lease(),
                     )
                     .map_err(debug)?;
-                runtime.initialize_first_entry_position(deps.actor).map_err(debug)?;
+                runtime
+                    .initialize_first_entry_position(deps.actor)
+                    .map_err(debug)?;
             }
             deps.initialize(&owner).await;
             track(&owner, &deps)?;

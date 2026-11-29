@@ -1222,7 +1222,12 @@ pub trait FreshAdmissionAuthority {
     fn observe_party_icons(
         &self,
         _admitted: AdmittedSession,
-    ) -> impl Future<Output = Result<Vec<oteryn_protocol_oteryn::party_skull::PartyIcon>, crate::durability::DurabilityError>> {
+    ) -> impl Future<
+        Output = Result<
+            Vec<oteryn_protocol_oteryn::party_skull::PartyIcon>,
+            crate::durability::DurabilityError,
+        >,
+    > {
         std::future::ready(Err(crate::durability::DurabilityError::Unavailable))
     }
 

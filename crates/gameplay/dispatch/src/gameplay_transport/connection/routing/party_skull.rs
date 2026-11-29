@@ -28,7 +28,15 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     }
     let mut icons = match authority.observe_party_icons(admitted).await {
         Ok(icons) => icons,
-        Err(crate::durability::DurabilityError::RootUnavailable | crate::durability::DurabilityError::RootPassDeadlineExceeded) => return Dispatch::Reply(crate::foundation::CommandStatus::Rejected, oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec()),
+        Err(
+            crate::durability::DurabilityError::RootUnavailable
+            | crate::durability::DurabilityError::RootPassDeadlineExceeded,
+        ) => {
+            return Dispatch::Reply(
+                crate::foundation::CommandStatus::Rejected,
+                oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
+            );
+        }
         Err(_) => return Dispatch::Unregistered,
     };
     icons.retain(|icon| visibility.is_some_and(|view| view.shows(icon.entity)));
