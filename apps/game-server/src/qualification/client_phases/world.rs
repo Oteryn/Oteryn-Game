@@ -57,6 +57,8 @@ include!("client_row_c18a_mount.rs");
 include!("client_row_c18b_mount.rs");
 include!("client_row_c20a_mount.rs");
 include!("client_row_c20b_mount.rs");
+#[path = "full_e2ef6.rs"]
+mod full_e2ef6;
 include!("client_row_c20c_mount.rs");
 include!("client_row_c20d_mount.rs");
 include!("client_row_e01_mount.rs");
@@ -2007,6 +2009,14 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
+            if e2e_row_selected(230) {
+                verdict::indexed("C20b.full", async {
+                    full_e2ef6::run_item_loss(clients, world, &metadata.spawns, &metadata.npcs)
+                        .await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
             if e2e_row_selected(110) {
                 verdict::indexed("C20b.client", async {
                     client_row_c20b::run_packet(clients, world, &metadata.spawns, &metadata.npcs)
@@ -3650,13 +3660,21 @@ pub(super) async fn connect_character(
     tag: u8,
     index: usize,
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
-    connect_character_recording(clients, tag, index, None).await
+    connect_character_recording(
+        clients,
+        tag,
+        index,
+        oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES,
+        None,
+    )
+    .await
 }
 
 pub(super) async fn connect_character_recording(
     clients: &SeamClients<'_>,
     tag: u8,
     index: usize,
+    supported_capabilities: &[u32],
     frames: Option<&mut Vec<Vec<u8>>>,
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
     wait_character_released(clients, index).await?;
@@ -3679,16 +3697,20 @@ pub(super) async fn connect_character_recording(
         };
         sign_grant(&grant, now_seconds()?)
     };
-    let client = oteryn_dev_client::connect_session_recording(oteryn_dev_client::JoinRequest {
-        address: clients.address,
-        server_name: "localhost",
-        root_certificate: clients.certificate,
-        schema_revision: 1,
-        character_id: crate::foundation::CharacterId::decode(&clients.characters[index])?,
-        admission_material: token.as_bytes(),
-        client_build_id: "oteryn-dev-client/world-qualification",
-        deadline: Duration::from_secs(20),
-    }, frames)
+    let client = oteryn_dev_client::connect_session_recording(
+        oteryn_dev_client::JoinRequest {
+            address: clients.address,
+            server_name: "localhost",
+            root_certificate: clients.certificate,
+            schema_revision: 1,
+            character_id: crate::foundation::CharacterId::decode(&clients.characters[index])?,
+            admission_material: token.as_bytes(),
+            client_build_id: "oteryn-dev-client/world-qualification",
+            deadline: Duration::from_secs(20),
+        },
+        supported_capabilities,
+        frames,
+    )
     .await?;
     verdict::Harness::global().progress("admission");
     Ok(client)

@@ -60,8 +60,13 @@ impl<S: SessionStream> Session<S> {
             frames.push(begin_frame);
         }
         let assembled_body = snapshot_transfer::read_body_recording(
-            &mut stream, deadline, session_generation, &begin, frames,
-        ).await?;
+            &mut stream,
+            deadline,
+            session_generation,
+            &begin,
+            frames,
+        )
+        .await?;
 
         let projected_scope = activity_scope::current_projection(
             &assembled_body,

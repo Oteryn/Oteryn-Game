@@ -33,10 +33,7 @@ mod journey {
         evidence("FIXTURE row=C20b profile=levitate purpose=sorcerer-level-12");
         character_prep::grant_item(&client, 3043, 5).await?;
         evidence("FIXTURE row=C20b item=3043 quantity=5 purpose=50,000-gold-purchase");
-        let (result, detail, _, _) = logout_once(&mut client).await?;
-        if result != Some(LogoutResult::Accepted) {
-            return Err(format!("C20b setup logout refused: {detail}").into());
-        }
+        harness_support::asserted_logout(&mut client, clients.url).await?;
         drop(client);
         let mut client = connect_character(clients, 0xcc, 0).await?;
         if client.join_snapshot().game_session_id == fixture_session {
@@ -166,11 +163,23 @@ mod journey {
             .clone();
         let pending = open_backpack(&mut client, &[]).await?;
         let previous = client.join_snapshot().game_session_id;
-        drain_through_logout(&mut client, clients.url, &settled, pending).await?;
+        drain_through_logout(&mut client, clients.url, &settled, pending, None).await?;
         drop(client);
+        use oteryn_protocol_oteryn::{
+            daily_reward::CAPABILITY_DAILY_REWARD_V2,
+            personal_map_marks::CAPABILITY_PERSONAL_MAP_MARKS_V1,
+            server_info::CAPABILITY_SERVER_INFO_V1,
+        };
+        // The relog capture negotiates the inventory journey without the
+        // unrelated on-admission Returner, map-mark, and Server Info queries.
+        let capabilities: Vec<_> = oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES
+            .iter().copied().filter(|capability| !matches!(
+                *capability,
+                CAPABILITY_DAILY_REWARD_V2 | CAPABILITY_PERSONAL_MAP_MARKS_V1 | CAPABILITY_SERVER_INFO_V1
+            )).collect();
         let mut admission_frames = Vec::new();
         let mut client = super::super::connect_character_recording(
-            clients, 0xcc, 0, Some(&mut admission_frames),
+            clients, 0xcc, 0, &capabilities, Some(&mut admission_frames),
         ).await?;
         let session = client.join_snapshot().game_session_id;
         if session == previous || client.world_spatial().actor_position != temple {
@@ -186,8 +195,17 @@ mod journey {
         .fetch_one(&mut database)
         .await?;
         database.close().await?;
+        client.session_mut().begin_replay_exchange();
         let pending = open_backpack(&mut client, &[]).await?;
-        verify_relog_capacity(&client, level, pending)?;
+        let exchange = client.session_mut().finish_replay_exchange()
+            .filter(|frames| !frames.is_empty())
+            .ok_or("C20b live backpack exchange missing")?;
+        let mut capacity = relog_capacity_baseline(&client, level)?;
+        if !pending.iter().any(|event| matches!(
+            event, oteryn_dev_client::SessionEvent::InventoryCapacity(_)
+        )) {
+            return Err("C20b relog omitted the first capacity publication".into());
+        }
         let client_session = client.session_mut();
         let (sequence, revision, payload) = client_session
             .raw_inventory_snapshot()
@@ -216,22 +234,25 @@ mod journey {
         {
             return Err("C20b fresh admission changed settled equipment".into());
         }
+        let payload = payload.to_vec();
+        let inventory = inventory.clone();
+        drain_through_logout(&mut client, clients.url, &inventory, pending, Some(&mut capacity)).await?;
         capture_inventory(
             uuid_text(session.as_bytes()),
             sequence,
             revision,
-            payload,
-            inventory,
+            &payload,
+            &inventory,
             &admission_frames,
+            &exchange,
             clients.characters[0],
         )
     }
 
-    fn verify_relog_capacity(
+    fn relog_capacity_baseline(
         client: &oteryn_dev_client::DevClientSession,
         level: i64,
-        publications: Vec<oteryn_dev_client::SessionEvent>,
-    ) -> TestResult {
+    ) -> TestResult<harness_support::CapacityAssertions> {
         use oteryn_protocol_oteryn::inventory_capacity::{
             CAPABILITY_INVENTORY_CAPACITY_V1, InventoryCapacity,
         };
@@ -248,20 +269,8 @@ mod journey {
         let carried = 800;
         let expected = InventoryCapacity::from_carried(capacity, carried)
             .ok_or("C20b relog capacity outside wire range")?;
-        let mut assertions =
-            harness_support::CapacityAssertions::new(capabilities, expected, carried, 1)?;
-        let mut observed = false;
-        for event in publications {
-            if let oteryn_dev_client::SessionEvent::InventoryCapacity(delta) = event {
-                assertions.observe_capacity(delta.value, delta.server_sequence, &mut None)?;
-                observed = true;
-            }
-        }
-        if !observed {
-            return Err("C20b relog omitted the first capacity publication".into());
-        }
         evidence(&format!("C20b relog capacity level={level} expected={expected:?}"));
-        Ok(())
+        harness_support::CapacityAssertions::new(capabilities, expected, carried, 1)
     }
 
     async fn require_level(
@@ -352,9 +361,10 @@ mod journey {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         let source = loop {
             let inventory = client.inventory().ok_or("C20b purchase inventory absent")?;
-            if let Some(item) = inventory.entries.iter().find(|item| item.item_definition_ref == amulet) {
-                if item.count.get() != 1 {
-                    return Err("C20b purchase returned the wrong amulet count".into());
+            let mut amulets = inventory.entries.iter().filter(|item| item.item_definition_ref == amulet);
+            if let Some(item) = amulets.next() {
+                if item.count.get() != 1 || amulets.next().is_some() {
+                    return Err("C20b purchase did not deliver exactly one amulet".into());
                 }
                 break item.handle;
             }
@@ -418,7 +428,7 @@ mod journey {
         let settled = client.inventory().ok_or("C20b protected respawn inventory missing")?.clone();
         let pending = open_backpack(&mut client, &settled.entries).await?;
         let previous = client.join_snapshot().game_session_id;
-        drain_through_logout(&mut client, clients.url, &settled, pending).await?;
+        drain_through_logout(&mut client, clients.url, &settled, pending, None).await?;
         drop(client);
         let mut fresh = connect_character(clients, 0xcd, 0).await?;
         if fresh.join_snapshot().game_session_id == previous
@@ -473,10 +483,7 @@ mod journey {
         purpose: &str,
     ) -> TestResult<oteryn_dev_client::DevClientSession> {
         let previous = client.join_snapshot().game_session_id;
-        let (result, detail, _, _) = logout_once(&mut client).await?;
-        if result != Some(LogoutResult::Accepted) {
-            return Err(format!("C20b placement setup logout refused: {detail}").into());
-        }
+        harness_support::asserted_logout(&mut client, clients.url).await?;
         drop(client);
         client_row_c16c::place_released_character(clients, 0, at, "C20b", purpose).await?;
         let fresh = connect_character(clients, tag, 0).await?;
@@ -881,6 +888,7 @@ mod journey {
         url: &str,
         settled: &oteryn_dev_client::CharacterInventory,
         mut pending: Vec<oteryn_dev_client::SessionEvent>,
+        mut capacity: Option<&mut harness_support::CapacityAssertions>,
     ) -> TestResult {
         use oteryn_dev_client::SessionEvent;
 
@@ -895,6 +903,11 @@ mod journey {
                     | SessionEvent::GatedSnapshotReplaced(_)
                     | SessionEvent::ActivityScope(_) => {
                         return Err(format!("C20b unexpected post-respawn event: {event:?}").into());
+                    }
+                    SessionEvent::InventoryCapacity(delta) => {
+                        if let Some(assertions) = &mut capacity {
+                            assertions.observe_capacity(delta.value, delta.server_sequence, &mut None)?;
+                        }
                     }
                     _ => {}
                 }
@@ -1103,14 +1116,14 @@ mod journey {
         let key: String = sqlx::query_scalar(
             "SELECT definition_production_key FROM game_item_instances WHERE item_instance_id=$1::uuid",
         ).bind(corpse).fetch_one(database).await?;
-        let appearance: u16 = key.strip_prefix("oteryn:item.tibia.i")
-            .ok_or("C20b corpse has no native item appearance")?.parse()?;
+        // Crystal 201189f8 data/items/items.xml:13237 identifies native Dead Human.
+        const CORPSE_APPEARANCE: u16 = 4240;
+        if key != "oteryn:item.tibia.i4240" {
+            return Err(format!("C20b corpse {corpse} has definition {key}, expected Dead Human 4240").into());
+        }
         // Ensure the observer has a saved position before assigning its observation placement.
         let mut observer = connect_character(clients, 0xdb, 1).await?;
-        let (result, detail, _, _) = logout_once(&mut observer).await?;
-        if result != Some(LogoutResult::Accepted) {
-            return Err(format!("C20b observer logout refused: {detail}").into());
-        }
+        harness_support::asserted_logout(&mut observer, clients.url).await?;
         drop(observer);
         client_row_c16c::place_released_character(clients, 1, observer_tile, "C20b", "corpse observation").await?;
         let mut observer = connect_character(clients, 0xdc, 1).await?;
@@ -1136,10 +1149,10 @@ mod journey {
             .gated_snapshot(oteryn_protocol_oteryn::world_map::STATE_DOMAIN_WORLD_MAP_VIEW)
             .ok_or("C20b observer map revision missing")?.revision;
         let map = observer.session_mut().world_map_snapshot().ok_or("C20b observer map missing")?;
-        let definition = provisioning::item_reference(&provisioning::item_index()?, u32::from(appearance))?;
+        let definition = provisioning::item_reference(&provisioning::item_index()?, u32::from(CORPSE_APPEARANCE))?;
         let mut targets = map.tiles.iter().filter(|entry| entry.position == lethal_tile)
             .flat_map(|entry| entry.items.iter().map(move |item| (entry.position, item)))
-            .filter(|(_, item)| item.appearance_id == appearance && item.count == 1
+            .filter(|(_, item)| item.appearance_id == CORPSE_APPEARANCE && item.count == 1
                 && item.definition == oteryn_protocol_oteryn::world_map::MapDefinition::Item(definition))
             .filter_map(|(position, item)| match item.origin {
                 MapOrigin::Handle(handle) => Some((position, handle)),
@@ -1196,10 +1209,7 @@ mod journey {
         evidence(&format!(
             "C20b opened corpse={corpse} handle={handle:?} at {lethal_tile:?} sequence={publication}"
         ));
-        let (result, detail, _, _) = logout_once(&mut observer).await?;
-        if result != Some(LogoutResult::Accepted) {
-            return Err(format!("C20b observer terminal logout refused: {detail}").into());
-        }
+        harness_support::asserted_logout(&mut observer, clients.url).await?;
         Ok(())
     }
 
@@ -1237,7 +1247,9 @@ mod journey {
                 }
             }
             2 => {
-                use crate::durability::item_decay_retire::PLAYER_CORPSE_DECAY_AFTER_MS;
+                // Crystal 201189f8 data/items/items.xml:13237–13252, the
+                // 4240 → 4241 → 4242 chain retains the body for three 1,200 s stages.
+                const HUMAN_CORPSE_RETIREMENT_MS: i64 = 3_600_000;
                 let retired: Vec<(String, i64)> = sqlx::query_as(
                     "SELECT r.item_instance_id::text, r.quantity_before
                      FROM game_item_decay_retire_receipts r
@@ -1249,7 +1261,7 @@ mod journey {
                      ORDER BY r.item_instance_id",
                 )
                 .bind(&custody.corpse)
-                .bind(PLAYER_CORPSE_DECAY_AFTER_MS)
+                .bind(HUMAN_CORPSE_RETIREMENT_MS)
                 .fetch_all(&mut *db)
                 .await?;
                 let mut expected: Vec<_> = contents.iter().map(|item| (item.0.clone(), item.5)).collect();
@@ -1298,6 +1310,7 @@ mod journey {
         payload: &[u8],
         inventory: &oteryn_dev_client::CharacterInventory,
         admission_frames: &[Vec<u8>],
+        exchange: &[(bool, Vec<u8>)],
         character: [u8; 16],
     ) -> TestResult {
         let directory =
@@ -1325,8 +1338,12 @@ mod journey {
             inventory.equipment.len()
         );
         let admission = serde_json::to_vec(admission_frames)?;
+        let exchange = serde_json::to_vec(exchange)?;
+        use sha2::{Digest, Sha256};
+        let mut hashes = Vec::new();
         for (name, bytes) in [
             ("c20b-admission.json", admission.as_slice()),
+            ("c20b-exchange.json", exchange.as_slice()),
             ("c20b-inventory.bin", payload),
             ("c20b-expected.txt", expected.as_bytes()),
         ] {
@@ -1336,11 +1353,17 @@ mod journey {
                 .create_new(true)
                 .open(&path)?;
             std::io::Write::write_all(&mut file, bytes)?;
+            let sha256: String = Sha256::digest(bytes)
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect();
+            hashes.push(format!("{name}={sha256}"));
         }
         evidence(&format!(
-            "C20b inventory capture session={session} sequence={sequence} revision={revision} domain={} bytes={}",
+            "C20b inventory capture session={session} sequence={sequence} revision={revision} domain={} bytes={} {}",
             item_view::STATE_DOMAIN_CHARACTER_INVENTORY,
-            payload.len()
+            payload.len(),
+            hashes.join(" ")
         ));
         Ok(())
     }

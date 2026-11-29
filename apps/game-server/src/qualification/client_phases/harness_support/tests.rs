@@ -292,10 +292,11 @@ async fn drain_rejects_unexplained_capacity_change() -> TestResult {
         write_frame(&mut wire, frame).await?;
     }
     let mut capacity = capacity_assertions(&[CAPABILITY_INVENTORY_CAPACITY_V1])?;
-    let error = drain_through_logout_with_capacity(&mut wire.as_slice(), 9, &[], &mut capacity, None)
-        .await
-        .err()
-        .ok_or("accepted unexplained capacity change")?;
+    let error =
+        drain_through_logout_with_capacity(&mut wire.as_slice(), 9, &[], &mut capacity, None)
+            .await
+            .err()
+            .ok_or("accepted unexplained capacity change")?;
     assert!(error.to_string().contains("unexplained capacity change"));
 
     let accepted = encode_command_result(1, 3, 8, CommandStatus::Accepted, b"")?;
@@ -315,7 +316,14 @@ async fn drain_rejects_unexplained_capacity_change() -> TestResult {
     assert!(error.to_string().contains("unexplained capacity change"));
     let mut capacity = capacity_assertions(&[CAPABILITY_INVENTORY_CAPACITY_V1])?;
     assert_eq!(
-        drain_through_logout_with_capacity(&mut wire.as_slice(), 9, &[], &mut capacity, Some(change()?)).await?,
+        drain_through_logout_with_capacity(
+            &mut wire.as_slice(),
+            9,
+            &[],
+            &mut capacity,
+            Some(change()?)
+        )
+        .await?,
         frames
     );
 

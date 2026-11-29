@@ -61,7 +61,11 @@ pub(super) async fn buy_amulet(
     .map_err(|error| format!("Amulet of Loss greeting encode: {error:?}"))?;
     let greeting = client
         .session_mut()
-        .gated_command(wire::CAPABILITY_NPC_SERVICE_V1, wire::COMMAND_TYPE_NPC_TALK_INTENT, &payload)
+        .gated_command(
+            wire::CAPABILITY_NPC_SERVICE_V1,
+            wire::COMMAND_TYPE_NPC_TALK_INTENT,
+            &payload,
+        )
         .await?;
     let disposition = wire::decode_npc_intent_result(&greeting.payload);
     super::evidence(&format!(
@@ -71,7 +75,10 @@ pub(super) async fn buy_amulet(
     if greeting.status != oteryn_protocol_oteryn::CommandStatus::Accepted
         || disposition != Ok(wire::NpcIntentDisposition::Ok)
     {
-        return Err(format!("Amulet of Loss greeting refused: {greeting:?} disposition={disposition:?}").into());
+        return Err(format!(
+            "Amulet of Loss greeting refused: {greeting:?} disposition={disposition:?}"
+        )
+        .into());
     }
     let greeting_boundary = greeting.server_sequence;
     let reply = client
@@ -110,8 +117,15 @@ pub(super) async fn buy_amulet(
         .open
         .filter(|(actor, _)| *actor == npc)
         .ok_or("Amulet of Loss shop did not open for approached NPC")?;
-    let (offer_index, offer) = window.offers.iter().enumerate().find(|(_, offer)| offer.side == wire::NpcTradeSide::Buy && offer.item_definition_ref == definition.get())
-        .ok_or("Amulet of Loss prerequisite blocked: Eremo's real trade window has no oteryn:item.tibia.i3057 buy offer")?;
+    let mut offers = window.offers.iter().enumerate().filter(|(_, offer)| {
+        offer.side == wire::NpcTradeSide::Buy && offer.item_definition_ref == definition.get()
+    });
+    let (offer_index, offer) = offers
+        .next()
+        .ok_or("Eremo did not publish an Amulet of Loss buy offer")?;
+    if offers.next().is_some() {
+        return Err("Eremo published duplicate Amulet of Loss buy offers".into());
+    }
     require_amulet_price(offer.unit_price)?;
     let disposition = npc_shop::buy(
         client.session_mut(),
@@ -135,6 +149,7 @@ pub(super) async fn buy_amulet(
     Ok(())
 }
 
+// Crystal 201189f8 data-global/npc/eremo.lua:227 lists the 50,000 gold buy offer.
 fn require_amulet_price(price: u32) -> TestResult {
     if price != 50_000 {
         return Err(format!(

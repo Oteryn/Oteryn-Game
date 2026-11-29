@@ -76,7 +76,9 @@ pub(super) fn frames<A: FreshAdmissionAuthority>(
             })
             .unwrap_or(now_us);
         let payload = owner::payload(&deadlines, now_us, !sparse, Some(&committed.started))
-            .map_err(|error| command::disconnected("cooldowns.frames.encode_payload", format_args!("{error:?}")))?;
+            .map_err(|error| {
+                command::disconnected("cooldowns.frames.encode_payload", format_args!("{error:?}"))
+            })?;
         frames.push(
             encode_state_delta(
                 generation,

@@ -448,7 +448,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let stage_budget = stage_budgets
                     .entry(stage)
                     .or_insert_with(|| AdmissionRetryBudget::for_root(&session, self.root));
-                if !LogoutFenceWait::retry(&mut wait, stage_budget, AdmissionRefusal::Unavailable, true).await
+                if !LogoutFenceWait::retry(
+                    &mut wait,
+                    stage_budget,
+                    AdmissionRefusal::Unavailable,
+                    true,
+                )
+                .await
                 {
                     break (step, refusal);
                 }
@@ -481,7 +487,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 {
                     UnendedSettle::Lifted => {
                         if !channel_switch
-                            && LogoutFenceWait::retry(&mut wait, &budget, AdmissionRefusal::Unavailable, true).await
+                            && LogoutFenceWait::retry(
+                                &mut wait,
+                                &budget,
+                                AdmissionRefusal::Unavailable,
+                                true,
+                            )
+                            .await
                         {
                             if let Err(reply) = self.logout_preflight(admitted).await {
                                 return Ok(reply);
@@ -498,7 +510,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             .retire_reconciled(controller.account_id, session, actor)
                             .await
                         {
-                            GraceExpiryResult::Released => LogoutReply::Result(LogoutResult::Accepted),
+                            GraceExpiryResult::Released => {
+                                LogoutReply::Result(LogoutResult::Accepted)
+                            }
                             _ => {
                                 operator_event("event=logout_unknown stage=retire kind=unknown");
                                 LogoutReply::Unknown

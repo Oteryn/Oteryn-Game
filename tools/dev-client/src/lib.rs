@@ -235,12 +235,13 @@ pub async fn connect_and_join(request: JoinRequest<'_>) -> Result<JoinSnapshot, 
 /// `connect_and_join`'s full join, but keeps the admitted connection: see
 /// `oteryn_session::Session` for the sequence, revision and liveness discipline it carries.
 pub async fn connect_session(request: JoinRequest<'_>) -> Result<DevClientSession, DevClientError> {
-    connect_session_recording(request, None).await
+    connect_session_recording(request, CLIENT_SUPPORTED_CAPABILITIES, None).await
 }
 
 /// Join and optionally record the exact incoming admission wire frames.
 pub async fn connect_session_recording(
     request: JoinRequest<'_>,
+    supported_capabilities: &[u32],
     frames: Option<&mut Vec<Vec<u8>>>,
 ) -> Result<DevClientSession, DevClientError> {
     let started = Instant::now();
@@ -260,7 +261,7 @@ pub async fn connect_session_recording(
             character_id: request.character_id,
             admission_material: request.admission_material,
             client_build_id: request.client_build_id,
-            supported_capabilities: CLIENT_SUPPORTED_CAPABILITIES,
+            supported_capabilities,
             deadline: request.deadline,
         },
         frames,

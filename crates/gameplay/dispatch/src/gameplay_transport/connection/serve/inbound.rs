@@ -170,7 +170,10 @@ where
                 .await
                 .unwrap_or(ServeEnd::Disconnected));
             }
-            return Err(command::disconnected("inbound.receive_inner.read_frame", format_args!("{:?}", error.kind())));
+            return Err(command::disconnected(
+                "inbound.receive_inner.read_frame",
+                format_args!("{:?}", error.kind()),
+            ));
         }
         Next::Probe => {
             // Idle work (including the durable logout) stays within the existing database

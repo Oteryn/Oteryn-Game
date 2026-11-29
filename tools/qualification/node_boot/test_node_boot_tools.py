@@ -51,6 +51,17 @@ KNOBS = section('# Local parallel stacks', 'GAME_SOURCE=')
 
 
 class ClassARowWiringTests(unittest.TestCase):
+    def test_c20b_full_selects_its_named_client_replay(self):
+        replay = load("client_replay")
+        self.assertEqual(replay.selected_rows("230:1")[0], {"C20b.full", "C20b.client"})
+        self.assertEqual(replay.selected_rows("110:1")[0], {"C20b.client"})
+        [(package, test, files)] = replay.replay_targets()["c20b"]
+        self.assertEqual(package, "oteryn-client")
+        self.assertEqual(test, "c20b_inventory_loss_renders_in_live_panel")
+        self.assertEqual(files, {
+            "c20b-admission.json", "c20b-exchange.json", "c20b-inventory.bin", "c20b-expected.txt",
+        })
+
     phases = Path(os.environ.get(
         'NODE_BOOT_ROW_SOURCE',
         HERE.parents[2] / 'apps/game-server/src/qualification/client_phases',
@@ -415,12 +426,12 @@ class ReuseTests(unittest.TestCase):
             ''') + self.WORLD_SELECTION + guard + 'printf "kept=%s work=%s pid=%s fresh=%s\\n" "$STACK_KEPT" "$WORK" "$NODE_PID" "$([[ -e ' + f'{temp}/fresh' + ' ]] && echo yes || echo no)"\n'
         return bash(script)
 
-    def save_state(self, temp, batch='0:15'):
+    def save_state(self, temp, batch='0:15', groups='rows'):
         script = textwrap.dedent(f'''\
             set -Eeuo pipefail
             REUSE_STATE={temp}/state.env
             NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0; STACK_KEPT=0
-            NODE_BOOT_E2E_ONLY=rows; OTERYN_E2E_ROW_BATCH={batch}
+            NODE_BOOT_E2E_ONLY={groups}; OTERYN_E2E_ROW_BATCH={batch}
             GAME_SOURCE={HERE.parents[2]}
             blocked() {{ echo "NODE_BOOT_RESULT=BLOCKED reason=$1"; exit 2; }}
             PVP_GAME_PORT=17182
@@ -502,12 +513,13 @@ class ReuseTests(unittest.TestCase):
             self.assertIn('reason=kept_stack_missing_premium_activation', rows.stdout)
             w10 = self.run_guard(temp, 1, f'{without_activation}; OTERYN_E2E_ROW_BATCH=193:1')
             self.assertEqual(w10.returncode, 0, w10.stdout + w10.stderr)
-            for mode, groups in ((1, 'f6'), ('teardown', 'rows')):
-                result = self.run_guard(
-                    temp, mode, f'{without_activation}; NODE_BOOT_E2E_ONLY={groups}'
-                )
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            teardown = self.run_guard(temp, 'teardown', without_activation)
+            self.assertEqual(teardown.returncode, 0, teardown.stdout + teardown.stderr)
             self.assertEqual(self.run_guard(temp, 1).returncode, 0)
+
+            self.assertEqual(self.save_state(temp, groups='f6').returncode, 0)
+            f6 = self.run_guard(temp, 1, f'{without_activation}; NODE_BOOT_E2E_ONLY=f6')
+            self.assertEqual(f6.returncode, 0, f6.stdout + f6.stderr)
 
     def test_every_premium_row_blocks_reuse_without_activation(self):
         world = (HERE.parents[2] / "apps/game-server/src/qualification/client_phases/world.rs").read_text()

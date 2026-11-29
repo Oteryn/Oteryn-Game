@@ -2,6 +2,7 @@
 """Gate node boot's selected client rows on their fresh Rust replays."""
 
 import argparse
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -56,7 +57,10 @@ def selected_rows(batch):
     }
     if len(rows) != len(re.findall(r"e2e_row_selected\(\d+\)", source)):
         raise RuntimeError("unmapped row selector")
-    return {scenario for index, scenario in rows.items() if index in selected}, set(rows.values())
+    scenarios = {scenario for index, scenario in rows.items() if index in selected}
+    if "C20b.full" in scenarios:
+        scenarios.add("C20b.client")
+    return scenarios, set(rows.values())
 
 
 def read_verdicts(log):
@@ -142,13 +146,24 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
     environment = os.environ.copy()
     test_filter = [test, "--", "--nocapture"]
     if row == "C20b":
-        sessions = re.findall(
-            r"^SEAM_EVIDENCE C20b inventory capture session=([0-9a-f-]{36}) ",
+        if server not in ([("e2e_capture", "CAPTURED")], [("e2e_all", "CAPTURED")]):
+            return "server-failed"
+        evidence = re.findall(
+            r"^SEAM_EVIDENCE C20b inventory capture session=([0-9a-f-]{36}) "
+            r"sequence=0 revision=[1-9][0-9]* domain=[0-9]+ bytes=[1-9][0-9]* (.+)$",
             log.read_text(errors="replace"), re.MULTILINE,
         )
-        if len(sessions) != 1:
+        if len(evidence) != 1:
             return "capture-missing"
-        environment["OTERYN_C20B_REPLAY_SESSION"] = sessions[0]
+        session, hashes = evidence[0]
+        recorded = hashes.split()
+        observed = {
+            f"{name}={hashlib.sha256((captures / name).read_bytes()).hexdigest()}"
+            for name in names
+        }
+        if len(recorded) != len(names) or set(recorded) != observed:
+            return "capture-stale"
+        environment["OTERYN_C20B_REPLAY_SESSION"] = session
         test_filter = [
             f"play::feature_0004_item_view_move::protocol::e2e_c20b::{test}",
             "--", "--ignored", "--exact", "--nocapture",
@@ -164,6 +179,11 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
     except OSError:
         return "replay-not-run"
     log.with_name(f"{log.stem}-{row}.replay.log").write_text(result.stdout)
+    if row == "C20b":
+        (captures / "c20b.replay.log").write_text(result.stdout)
+        if any(f"{name}={hashlib.sha256((captures / name).read_bytes()).hexdigest()}"
+               not in observed for name in names):
+            return "capture-stale"
     if result.returncode:
         if re.search(r"^test result: FAILED\.", result.stdout, re.MULTILINE) and (
             "kind: NotFound" in result.stdout or "No such file or directory (os error 2)" in result.stdout
@@ -216,6 +236,14 @@ def main(log, batch, validate=False, started=None):
         print(f"SEAM_EVIDENCE e2e_all scenario={scenario} status={verdict} "
               f"seconds=0.000 evidence=replay:{test}{detail}")
         failed |= cause is not None
+        if row == "C20b" and "C20b.full" in selected:
+            server_pass = server_rows.get("C20b.full") == [("e2e_all", "PASS")]
+            full_cause = "server-failed" if not server_pass else cause
+            full_verdict = "FAIL" if full_cause else "PASS"
+            full_detail = f" cause={full_cause}" if full_cause else ""
+            print(f"SEAM_EVIDENCE e2e_all scenario=C20b.full status={full_verdict} "
+                  f"seconds=0.000 evidence=replay:{test}{full_detail}")
+            failed |= full_cause is not None
     return int(failed)
 
 

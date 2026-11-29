@@ -1983,7 +1983,11 @@ mod tests {
             ],
         );
         assert!(states.hit_vitals_after(dead, living_session, 0).is_empty());
-        assert!(states.hit_vitals_after(dead, dead_session, hit.vitals_revision).is_empty());
+        assert!(
+            states
+                .hit_vitals_after(dead, dead_session, hit.vitals_revision)
+                .is_empty()
+        );
         assert!(
             states.get(&runtime, dead, dead_session).is_some(),
             "death remains observable"

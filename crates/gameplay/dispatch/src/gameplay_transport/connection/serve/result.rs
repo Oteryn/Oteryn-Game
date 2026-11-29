@@ -452,11 +452,15 @@ pub(super) fn encode(
         if status != CommandStatus::Accepted || disposition != Ok(NpcIntentDisposition::Ok) {
             let npc = decode_npc_talk_intent(command.payload).map_or_else(
                 |_| "malformed".to_owned(),
-                |intent| format!(
-                    "{}:{}",
-                    crate::gameplay_transport::format_connection_trace(intent.npc_actor.identity),
-                    intent.npc_actor.generation,
-                ),
+                |intent| {
+                    format!(
+                        "{}:{}",
+                        crate::gameplay_transport::format_connection_trace(
+                            intent.npc_actor.identity
+                        ),
+                        intent.npc_actor.generation,
+                    )
+                },
             );
             operator_event(&format!(
                 "event=npc_talk_refusal source={}:{} command_id={} server_sequence={} npc={npc} status={status:?} disposition={disposition:?}",

@@ -15,13 +15,15 @@ fn bundle_route(
     from: TilePos,
     goal: impl Fn(TilePos) -> bool,
 ) -> Option<Vec<StepDirection>> {
-    find_route(from, goal, |at, direction| destination(world, at, direction))
-        .inspect_err(|explored| {
-            evidence(&format!(
-                "f6_route_unreachable from={from:?} explored_tiles={explored}"
-            ));
-        })
-        .ok()
+    find_route(from, goal, |at, direction| {
+        destination(world, at, direction)
+    })
+    .inspect_err(|explored| {
+        evidence(&format!(
+            "f6_route_unreachable from={from:?} explored_tiles={explored}"
+        ));
+    })
+    .ok()
 }
 
 async fn travel_to_bundle_spawn(
@@ -150,20 +152,12 @@ pub(super) async fn run(
 
     first_vocation_rows(clients, world, spawns, npcs).await;
 
-    let mut custody = Row::new("C20b", ITEM_LOSS).needs(&[character_release_need(clients, 1)]);
-    let watch = custody.0.watch();
-    let result = watch
-        .bound(
-            Duration::from_secs(850),
-            "item-loss journey deadline; remaining actions unproven",
-            item_loss(&mut custody, clients, world, spawns, npcs),
-        )
-        .await;
-    custody.finish(result);
-
     run_blessing_services(clients, world, spawns, npcs).await;
 
-    let mut consumption = Row::new("C20c", BLESSING_DEATH).needs(&[character_release_need(clients, 0), character_release_need(clients, 1)]);
+    let mut consumption = Row::new("C20c", BLESSING_DEATH).needs(&[
+        character_release_need(clients, 0),
+        character_release_need(clients, 1),
+    ]);
     let watch = consumption.0.watch();
     let result = watch
         .bound(
@@ -194,7 +188,10 @@ pub(super) async fn run_blessing_services(
 ) {
     // Purchase qualification precedes consumption: Character 0 must retain its
     // never-aggressed low-level Adventurer eligibility for both protected deaths.
-    let mut services = Row::new("P16", BLESSING_SERVICES).needs(&[character_release_need(clients, 1), character_release_need(clients, 0)]);
+    let mut services = Row::new("P16", BLESSING_SERVICES).needs(&[
+        character_release_need(clients, 1),
+        character_release_need(clients, 0),
+    ]);
     let watch = services.0.watch();
     let result = watch
         .bound(
@@ -213,22 +210,35 @@ async fn first_vocation_rows(
     npcs: &oteryn_world_bundle::npc::Table,
 ) {
     use verdict::Need::Row as After;
-    character_prep::declare_seeded("S16a", "unassigned-level-1-zero-xp-birth", "first vocation and earned level progression");
+    character_prep::declare_seeded(
+        "S16a",
+        "unassigned-level-1-zero-xp-birth",
+        "first vocation and earned level progression",
+    );
     let scope = async {
         let dedicated = character_prep::dedicated_named_character(
-            clients, "NODE_BOOT_C11_UNASSIGNED_ACCOUNT", Some("First Vocation Candidate"),
-        ).await?;
+            clients,
+            "NODE_BOOT_C11_UNASSIGNED_ACCOUNT",
+            Some("First Vocation Candidate"),
+        )
+        .await?;
         dedicated.replace_slot(clients, 1)
-    }.await;
+    }
+    .await;
     let (accounts, characters) = match scope {
         Ok(scope) => scope,
         Err(error) => {
             Row::new("S16a", VOCATION).finish(Err(error));
-            Row::new("C20a", EXPERIENCE_LOSS).finish(Err("S16a dedicated birth unavailable".into()));
+            Row::new("C20a", EXPERIENCE_LOSS)
+                .finish(Err("S16a dedicated birth unavailable".into()));
             return;
         }
     };
-    let clients = &SeamClients { accounts: &accounts, characters: &characters, ..*clients };
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
     let mut vocation = Row::new("S16a", VOCATION).needs(&[character_release_need(clients, 1)]);
     let watch = vocation.0.watch();
     let result = watch
@@ -241,7 +251,8 @@ async fn first_vocation_rows(
     vocation.finish(result);
 
     // Promotion starts from the knight the first-vocation row produces.
-    let mut loss = Row::new("C20a", EXPERIENCE_LOSS).needs(&[character_release_need(clients, 1), After("S16a")]);
+    let mut loss = Row::new("C20a", EXPERIENCE_LOSS)
+        .needs(&[character_release_need(clients, 1), After("S16a")]);
     let watch = loss.0.watch();
     let result = watch
         .bound(
@@ -254,7 +265,6 @@ async fn first_vocation_rows(
         Ok(Some(source)) => finish_missing_receipt(loss, source),
         other => loss.finish(other.map(|_| ())),
     }
-
 }
 
 // P10 owns its connection and never borrows the fixture-provisioned character.
@@ -1957,6 +1967,100 @@ async fn ground_entries(
     }
 }
 
+pub(super) async fn run_item_loss(
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    npcs: &oteryn_world_bundle::npc::Table,
+) {
+    let mut custody = Row::new("C20b", ITEM_LOSS).needs(&[character_release_need(clients, 1)]);
+    let watch = custody.0.watch();
+    let result = watch
+        .bound(
+            Duration::from_secs(850),
+            "item-loss journey deadline; remaining actions unproven",
+            item_loss(&mut custody, clients, world, spawns, npcs),
+        )
+        .await;
+    custody.finish(result);
+}
+
+async fn relog_item_loss(
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    tag: u8,
+) -> TestResult {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(70);
+    while !client
+        .session_mut()
+        .combat_state()
+        .is_some_and(|state| !state.in_fight)
+    {
+        if tokio::time::Instant::now() >= deadline {
+            return Err("C20b.full combat lock did not clear before relog".into());
+        }
+        client.service_liveness(Duration::from_millis(100)).await?;
+    }
+    let previous = client.join_snapshot().game_session_id;
+    harness_support::asserted_logout(client, clients.url).await?;
+    *client = connect_world(clients, tag).await?;
+    if client.join_snapshot().game_session_id == previous {
+        return Err("C20b.full relog reused the preceding GameSession".into());
+    }
+    Ok(())
+}
+
+async fn open_item_loss_container(
+    client: &mut DevClientSession,
+    handle: items::ItemHandle,
+) -> TestResult<oteryn_protocol_oteryn::container_tree::ContainerView> {
+    use oteryn_protocol_oteryn::container_tree as tree;
+    let boundary = client.last_server_sequence();
+    let payload = tree::encode_container_view_intent(&tree::ContainerViewIntent::Open {
+        handle,
+        replace_view: None,
+    })
+    .map_err(|error| format!("C20b.full encode container open: {error:?}"))?;
+    let reply = client
+        .session_mut()
+        .gated_command(
+            tree::CAPABILITY_CONTAINER_TREE_V1,
+            tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT,
+            &payload,
+        )
+        .await?;
+    let outcome = tree::decode_container_view_result(&reply.payload);
+    if reply.status != CommandStatus::Accepted || outcome != Ok(tree::ContainerViewOutcome::Opened)
+    {
+        return Err(
+            format!("C20b.full open handle={handle} reply={reply:?} outcome={outcome:?}").into(),
+        );
+    }
+    let delta = client
+        .session_mut()
+        .read_gated_delta(
+            tree::STATE_DOMAIN_CONTAINER_VIEWS,
+            tree::DELTA_TYPE_CONTAINER_VIEWS_V1,
+        )
+        .await?;
+    if delta.server_sequence <= boundary {
+        return Err("C20b.full container view publication preceded open".into());
+    }
+    let views = selected_container_views(client.selected_capabilities(), &delta.payload)
+        .map_err(|error| format!("C20b.full decode container views: {error:?}"))?;
+    let mut matching = views
+        .views
+        .into_iter()
+        .filter(|view| view.container_handle == handle);
+    let view = matching
+        .next()
+        .ok_or("C20b.full first container publication omitted the open handle")?;
+    if matching.next().is_some() {
+        return Err("C20b.full first container publication duplicated the open handle".into());
+    }
+    Ok(view)
+}
+
 async fn item_loss(
     row: &mut Row,
     clients: &SeamClients<'_>,
@@ -1977,7 +2081,13 @@ async fn item_loss(
         let amulet = provisioning::item_reference(&index, 3057)?;
         buy_amulet(&mut client, npc, amulet).await?;
         let purchased = wait_inventory(&mut client, |view| view.entries.iter().any(|item| item.item_definition_ref == amulet), "purchased Amulet of Loss inventory delta absent").await?;
-        let owned = purchased.entries.iter().find(|item| item.item_definition_ref == amulet).ok_or("purchased amulet disappeared")?;
+        let amulets = purchased.entries.iter().filter(|item| item.item_definition_ref == amulet).collect::<Vec<_>>();
+        let [owned] = amulets.as_slice() else {
+            return Err("C20b.full purchase did not deliver exactly one amulet stack".into());
+        };
+        if owned.count.get() != 1 {
+            return Err("C20b.full purchase did not deliver exactly one amulet".into());
+        }
         let refused = client.move_item(&items::ItemMoveIntent { source: owned.handle, destination: items::ItemMoveDestination::Equipment(items::EquipmentSlot::RightHand) }).await?;
         if refused.outcome != items::ItemMoveOutcome::SlotMismatch { return Err(format!("amulet invalid slot did not refuse: {refused:?}").into()); }
         let unchanged = custody(&purchased);
@@ -1998,7 +2108,7 @@ async fn item_loss(
         if actual_encounter != protected_position { return Err("protected death encounter moved after ground baseline".into()); }
         wait_inventory(&mut client, |view| custody(view) == expected, "Amulet of Loss death did not consume only amulet and preserve backpack/contents/equipment").await?;
         row.pass("protected-death-consumes-amulet", &expected);
-        relog(&mut client, clients, 0xc6).await?;
+        relog_item_loss(&mut client, clients, 0xc6).await?;
         if custody(client.inventory().ok_or("protected relog inventory absent")?) != expected { return Err("protected death custody/amulet consumption differs after fresh admission".into()); }
         row.pass("protected-relog-custody", &expected);
         let destination = tile(protected_position)?;
@@ -2011,13 +2121,18 @@ async fn item_loss(
         let inventory = client.inventory().ok_or("unprotected inventory missing")?.clone();
         let original = inventory.main_backpack.ok_or("unprotected death requires a real main backpack")?;
         if inventory.entries.is_empty() { return Err("unprotected death requires actual earned loot in backpack".into()); }
+        let mut database = sqlx::PgConnection::connect(clients.url).await?;
+        let character = clients.characters[1].as_slice();
+        let original_id: String = sqlx::query_scalar(
+            "SELECT item_instance_id::text FROM game_item_container_slots WHERE character_id=encode($1,'hex')::uuid",
+        ).bind(character).fetch_one(&mut database).await?;
         row.pass("unprotected-bag-and-contents", &inventory);
         let (encounter, _, _) = observed_death(&mut client, world, spawns).await?;
         let after = wait_inventory(&mut client, |view| view.main_backpack.is_none_or(|bag| bag.handle != original.handle) && view.entries.is_empty(),
             "unprotected death did not remove the original backpack and its contents").await?;
         row.pass("unprotected-death-loss", &after);
         let saved = custody(&after);
-        relog(&mut client, clients, 0xc5).await?;
+        relog_item_loss(&mut client, clients, 0xc5).await?;
         if custody(client.inventory().ok_or("unprotected relog inventory absent")?) != saved { return Err("unprotected death custody differs after fresh admission".into()); }
         row.pass("unprotected-relog-custody", &saved);
         let destination = tile(encounter)?;
@@ -2025,23 +2140,56 @@ async fn item_loss(
             .ok_or("no real return route to death ground")?;
         walk(&mut client, world, &path).await?;
         let ground = ground_entries(&mut client, encounter).await?;
-        let bag = ground.iter().find(|entry| entry.item_definition_ref == original.item_definition_ref && entry.count == original.count && entry.sub_type == original.sub_type)
-            .ok_or("lost original backpack not observed in native ground view")?;
-        use oteryn_protocol_oteryn::container_tree as tree;
-        let payload = tree::encode_container_view_intent(&tree::ContainerViewIntent::Open { handle: bag.handle, replace_view: None }).map_err(|error| format!("lost bag open: {error:?}"))?;
-        let reply = client.session_mut().gated_command(tree::CAPABILITY_CONTAINER_TREE_V1, tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT, &payload).await?;
-        if reply.status != CommandStatus::Accepted || tree::decode_container_view_result(&reply.payload).map_err(|error| format!("lost bag result: {error:?}"))? != tree::ContainerViewOutcome::Opened { return Err("lost bag native open refused".into()); }
-        loop {
-            let delta = client.session_mut().read_gated_delta(tree::STATE_DOMAIN_CONTAINER_VIEWS, tree::DELTA_TYPE_CONTAINER_VIEWS_V1).await?;
-            if delta.server_sequence <= reply.server_sequence { continue; }
-            let views = selected_container_views(client.selected_capabilities(), &delta.payload).map_err(|error| format!("lost bag view: {error:?}"))?;
-            let view = views.views.iter().find(|view| view.container_handle == bag.handle).ok_or("lost bag container delta absent")?;
-            let observed = CharacterInventory { entries: view.entries.clone(), ..Default::default() };
-            let expected = CharacterInventory { entries: inventory.entries.clone(), ..Default::default() };
-            if custody(&observed) != custody(&expected) { return Err("ground backpack did not retain exact earned contents".into()); }
-            row.pass("ground-original-bag-contents", &view.entries);
-            break;
+        let dead_human = provisioning::item_reference(&index, 4240)?;
+        let corpses = ground.iter().filter(|entry| entry.item_definition_ref == dead_human)
+            .collect::<Vec<_>>();
+        let [corpse] = corpses.as_slice() else {
+            return Err("C20b.full lethal tile did not publish exactly one Dead Human corpse".into());
+        };
+        if corpse.appearance_id != 4240 || corpse.count.get() != 1 {
+            return Err("C20b.full published the wrong corpse appearance or quantity".into());
         }
+        let mut address = [0; 10];
+        address[..4].copy_from_slice(&encounter.x.to_be_bytes());
+        address[4..8].copy_from_slice(&encounter.y.to_be_bytes());
+        address[8..].copy_from_slice(&encounter.floor.to_be_bytes());
+        let durable: Vec<(String, String)> = sqlx::query_as(
+            "SELECT g.item_instance_id::text, s.item_instance_id::text
+             FROM game_player_death_item_records r
+             JOIN game_item_corpse_container_entries c ON c.item_instance_id=r.item_instance_id
+                AND c.parent_item_instance_id=r.destination_corpse_id
+                AND c.placement_ordinal=r.destination_ordinal
+             JOIN game_item_ground_locations g ON g.item_instance_id=c.parent_item_instance_id
+                AND g.world_id=r.world_id AND g.channel_id=r.channel_id
+             JOIN game_item_instances i ON i.item_instance_id=g.item_instance_id
+             JOIN game_item_container_slots s ON s.character_id=r.character_id
+                AND s.item_instance_id=r.replacement_bag_id
+             WHERE r.character_id=encode($1,'hex')::uuid AND r.item_instance_id=$2::uuid
+                AND r.source_slot=9 AND r.operation=1 AND g.spatial_position=$3
+                AND i.definition_production_key='oteryn:item.tibia.i4240' AND i.quantity=1 AND i.lifecycle=1",
+        ).bind(character).bind(&original_id).bind(address.as_slice())
+            .fetch_all(&mut database).await?;
+        let [(corpse_id, replacement_id)] = durable.as_slice() else {
+            return Err("C20b.full fresh relog did not retain the exact durable corpse and replacement bag".into());
+        };
+        let corpse_view = open_item_loss_container(&mut client, corpse.handle).await?;
+        let [bag] = corpse_view.entries.as_slice() else {
+            return Err("C20b.full corpse did not retain exactly the lost backpack".into());
+        };
+        if (bag.item_definition_ref, bag.count, bag.sub_type, bag.appearance_id)
+            != (original.item_definition_ref, original.count, original.sub_type, original.appearance_id) {
+            return Err("C20b.full published a different backpack inside the corpse".into());
+        }
+        let bag_view = open_item_loss_container(&mut client, bag.handle).await?;
+        if bag_view.parent_handle != Some(corpse.handle) {
+            return Err("C20b.full backpack handle is not bound to the published corpse".into());
+        }
+        let observed = CharacterInventory { entries: bag_view.entries, ..Default::default() };
+        let expected = CharacterInventory { entries: inventory.entries, ..Default::default() };
+        if custody(&observed) != custody(&expected) {
+            return Err("C20b.full corpse backpack did not retain exact earned contents".into());
+        }
+        row.pass("ground-original-bag-contents", (corpse_id, replacement_id, &observed.entries));
         Ok(())
     }.await;
     let cleanup = return_and_release(&mut client, world).await;

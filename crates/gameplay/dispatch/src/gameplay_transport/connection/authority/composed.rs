@@ -1720,7 +1720,10 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         sent: u64,
     ) -> std::collections::VecDeque<(u64, actor_spell::ActorVitals)> {
         let runtime = self.runtime.lock().await;
-        if runtime.player_control_facts(actor, game_session_id).is_err() {
+        if runtime
+            .player_control_facts(actor, game_session_id)
+            .is_err()
+        {
             return Default::default();
         }
         self.states

@@ -6,7 +6,9 @@ use oteryn_dev_client::native_session::{LogoutOutcome, SessionError, read_frame}
 use oteryn_protocol_oteryn::achievement_notices::STATE_DOMAIN_ACCOUNT_ACHIEVEMENT_NOTICES;
 use oteryn_protocol_oteryn::activity_scope::STATE_DOMAIN_ACTIVITY_SCOPE;
 use oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS;
-use oteryn_protocol_oteryn::inventory_capacity::{CAPABILITY_INVENTORY_CAPACITY_V1, InventoryCapacity};
+use oteryn_protocol_oteryn::inventory_capacity::{
+    CAPABILITY_INVENTORY_CAPACITY_V1, InventoryCapacity,
+};
 use oteryn_protocol_oteryn::item_view::{
     STATE_DOMAIN_CHARACTER_INVENTORY, STATE_DOMAIN_OPEN_CONTAINER,
 };
@@ -166,7 +168,10 @@ fn route_occupant(
     if !stationary {
         return Err("Blocked route step changed actor position".into());
     }
-    occupants.into_iter().next().ok_or_else(|| "Blocked route tile has no visible occupant".into())
+    occupants
+        .into_iter()
+        .next()
+        .ok_or_else(|| "Blocked route tile has no visible occupant".into())
 }
 
 /// Send one route step and require its accepted spatial publication at the planned tile.
@@ -179,7 +184,10 @@ pub(super) async fn route_step(
     let outcome = client.step(direction).await?;
     let actual = super::tile(client.world_spatial().actor_position)?;
     if outcome.disposition == super::StepDisposition::Blocked {
-        let matching = client.world_entities().into_iter().flat_map(|entities| entities.others())
+        let matching = client
+            .world_entities()
+            .into_iter()
+            .flat_map(|entities| entities.others())
             .filter(|entity| super::tile(entity.position).ok() == Some(expected))
             .map(|entity| entity.entity);
         let occupant = route_occupant(actual == from, matching);
@@ -198,7 +206,9 @@ pub(super) async fn route_step(
     }
     super::verdict::Harness::global().progress("asserted route step");
     if outcome.step_wait_ms != 0 {
-        client.service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms))).await?;
+        client
+            .service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms)))
+            .await?;
     }
     Ok(())
 }

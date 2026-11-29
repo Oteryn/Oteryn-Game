@@ -207,6 +207,7 @@ impl<S: SessionStream> Session<S> {
         )
         .await?;
 
+        self.record_replay_exchange(true, &frame)?;
         Ok(command_id)
     }
 
@@ -370,6 +371,7 @@ impl<S: SessionStream> Session<S> {
             let envelope = decode_wire_envelope(&frame)?;
             envelope.validate(Direction::ServerToClient, true)?;
             self.check_generation(&envelope)?;
+            self.record_replay_exchange(false, &frame)?;
             if let Some(error) = self.terminal_protocol_error(&envelope)? {
                 return Err(error);
             }

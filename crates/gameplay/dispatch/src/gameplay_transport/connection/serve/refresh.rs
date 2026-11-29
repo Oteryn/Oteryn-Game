@@ -42,7 +42,9 @@ where
     if let Some(latest) = current
         .filter(|(revision, _)| *revision > sent)
         .or(changed.filter(|(revision, _)| *revision > sent))
-        && observations.back().is_none_or(|(revision, _)| *revision < latest.0)
+        && observations
+            .back()
+            .is_none_or(|(revision, _)| *revision < latest.0)
     {
         observations.push_back(latest);
     }
@@ -62,7 +64,10 @@ where
         session.sequence = delta_sequence;
         session.admitted.continuity.server_sequence = session.sequence;
         if write_frame(stream, &delta).await.is_err() {
-            return Err(command::disconnected("refresh.serene.write_vitals", "write_failed"));
+            return Err(command::disconnected(
+                "refresh.serene.write_vitals",
+                "write_failed",
+            ));
         }
         session.admitted.continuity.vitals_revision = to;
         inventory_capacity::reread_after_vitals(session, &value);

@@ -698,9 +698,8 @@ impl ChannelSpellStates {
                     .house_player_control_facts(*present, *session)
                     .is_ok()
         });
-        self.hit_vitals.retain(|(actor, session, _)| {
-            runtime.player_control_facts(*actor, *session).is_ok()
-        });
+        self.hit_vitals
+            .retain(|(actor, session, _)| runtime.player_control_facts(*actor, *session).is_ok());
         self.cooldown_generations.retain(|_, (actor, session, _)| {
             runtime.player_control_facts(*actor, *session).is_ok()
                 || runtime.house_player_control_facts(*actor, *session).is_ok()
@@ -1298,7 +1297,8 @@ impl ChannelSpellStates {
         before: (u64, ActorVitals),
         after: (u64, ActorVitals),
     ) {
-        let index = self.hit_vitals
+        let index = self
+            .hit_vitals
             .iter()
             .position(|(owner, held, _)| *owner == actor && *held == session)
             .unwrap_or_else(|| {
@@ -1308,7 +1308,10 @@ impl ChannelSpellStates {
         let pending = &mut self.hit_vitals[index].2;
         // Keep each hit's own pre-state, including regeneration, and its committed
         // post-state, including zero health if a refill occurs before transport wakes.
-        if pending.back().is_none_or(|(revision, _)| *revision < before.0) {
+        if pending
+            .back()
+            .is_none_or(|(revision, _)| *revision < before.0)
+        {
             pending.push_back(before);
         }
         pending.push_back(after);

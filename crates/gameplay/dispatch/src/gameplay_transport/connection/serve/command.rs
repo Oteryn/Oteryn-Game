@@ -254,6 +254,10 @@ where
             )
             .await;
         if outcome.as_ref().is_some_and(|outcome| outcome.unknown) {
+            operator_event(&format!(
+                "event=command_unavailable stage=retained_npc_receipt_unknown command_type={} command_id={}",
+                command.command_type, command.command_id,
+            ));
             return Err(disconnected("command.execute.bank_unknown", "unknown"));
         }
         session.reconcile_original_bank = false;
