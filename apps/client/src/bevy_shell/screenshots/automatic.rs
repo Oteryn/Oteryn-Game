@@ -192,3 +192,267 @@ pub(in crate::bevy_shell) fn observe(
         .id();
     Some(entity)
 }
+
+#[cfg(test)]
+pub(super) mod pvp_test {
+    use super::super::tests::{TestResult, app, frame, wait_for_writes};
+    use super::super::*;
+    use crate::play::screenshot::TestDir;
+
+    pub(in crate::bevy_shell::screenshots) fn run()
+    -> Result<(), crate::play::capture_test_support::Error> {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(|| {
+                tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()?
+                    .block_on(async {
+                        tokio::time::timeout(
+                            std::time::Duration::from_secs(10),
+                            pvp_screenshot_scenario(),
+                        )
+                        .await?
+                        .map_err(|error| error.to_string().into())
+                    })
+            })?
+            .join()
+            .map_err(|_| "PvP screenshot scenario panicked")?
+    }
+
+    async fn pvp_screenshot_scenario() -> TestResult {
+        use oteryn_session::{Admission, Session, read_frame, test_support::wire, write_frame};
+        use std::time::Duration;
+        use wire::{analyser::*, party_skull::*};
+
+        let id = |marker| {
+            let mut id = [marker; 16];
+            id[6] = 0x70;
+            id[8] = 0x80;
+            id
+        };
+        let caps = [
+            CAPABILITY_ANALYSER_V1,
+            CAPABILITY_PARTY_SKULL_V1,
+            CAPABILITY_PVP_SITUATION_ID_V1,
+        ];
+        let (client, mut peer) = tokio::io::duplex(64 * 1024);
+        // Buffer the handshake so the main test can drive each later exchange in order.
+        write_frame(
+            &mut peer,
+            &wire::encode_server_accepted(&wire::ServerAcceptedValue {
+                game_session_id: wire::GameSessionId::decode(&id(1))?,
+                world_id: wire::WorldId::decode(&id(2))?,
+                channel_id: wire::ChannelId::decode(&id(3))?,
+                connection_generation: 1,
+                current_server_sequence: 0,
+                next_command_id: 1,
+                schema_revision: 1,
+                selected_capabilities: &caps,
+            })?,
+        )
+        .await?;
+        let spatial = wire::world_spatial::encode_world_spatial(
+            &wire::world_spatial::WorldSpatialObservation {
+                content_generation: [17; 32],
+                actor_position: wire::world_spatial::ActorPosition {
+                    x: 100,
+                    y: 100,
+                    floor: 7,
+                },
+            },
+        );
+        let objects = wire::world_object::encode_world_object_overlay_snapshot(&[])
+            .map_err(|error| format!("{error:?}"))?;
+        for frame in wire::encode_single_chunk_snapshot(
+            1,
+            1,
+            0,
+            &[
+                wire::DomainSnapshot {
+                    domain_id: 1,
+                    revision: 1,
+                    snapshot_type: 1,
+                    payload: &spatial,
+                },
+                wire::DomainSnapshot {
+                    domain_id: 2,
+                    revision: 1,
+                    snapshot_type: 1,
+                    payload: &objects,
+                },
+                wire::DomainSnapshot {
+                    domain_id: STATE_DOMAIN_ACTOR_ANALYSER,
+                    revision: 1,
+                    snapshot_type: SNAPSHOT_TYPE_ANALYSER_V1,
+                    payload: &[],
+                },
+            ],
+        )? {
+            write_frame(&mut peer, &frame).await?;
+        }
+        let session = Session::admit(
+            client,
+            Admission {
+                appearance_items: None,
+                schema_revision: 1,
+                character_id: wire::CharacterId::decode(&id(4))?,
+                admission_material: b"grant",
+                client_build_id: "pvp-screenshot-test",
+                supported_capabilities: &caps,
+                deadline: Duration::from_secs(5),
+            },
+        )
+        .await?;
+        read_frame(&mut peer).await?; // ClientBootstrap
+
+        let (link, commands, outbox) = crate::play::play_channel();
+        let runner = tokio::spawn(crate::play::run_session(session, commands, outbox));
+        while !link.party_skull_panel().selected {
+            tokio::task::yield_now().await;
+        }
+        let fixture = TestDir::new()?;
+        let mut app = app(fixture.path(), false)?;
+        {
+            let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+            owner.settings.preferences.screenshots.on_player_attacking = true;
+            owner.play = Some(crate::bevy_shell::owner::ActivePlay {
+                link,
+                view: crate::play::PlayView::new(
+                    oteryn_renderer::TileCoord::new(100, 100),
+                    7,
+                    &[],
+                )?,
+            });
+        }
+
+        let start = app
+            .world()
+            .resource::<Time<Real>>()
+            .last_update()
+            .ok_or("test clock")?;
+        let advance = |app: &mut App, seconds| {
+            app.world_mut()
+                .resource_mut::<Time<Real>>()
+                .update_with_instant(start + Duration::from_secs(seconds));
+            app.update();
+        };
+        let mut sequence = 0;
+        for (seconds, ids, captures) in [
+            (0, &[][..], 0),
+            (3, &[9][..], 0),
+            (6, &[9, 10][..], 1), // A separate status-only attack still triggers.
+        ] {
+            if seconds == 3 {
+                sequence += 1;
+                let facts = encode_analyser_facts(&[AnalyserFact::DamageInput {
+                    value: std::num::NonZeroU32::MIN,
+                    element: wire::damage_element::DamageElement::Physical,
+                    source: AnalyserDamageSource::Player,
+                }])
+                .map_err(|error| format!("{error:?}"))?;
+                write_frame(
+                    &mut peer,
+                    &wire::encode_state_delta(
+                        1,
+                        sequence,
+                        STATE_DOMAIN_ACTOR_ANALYSER,
+                        1,
+                        2,
+                        DELTA_TYPE_ANALYSER_FACTS_V1,
+                        &facts,
+                    )?,
+                )
+                .await?;
+                while active_link(&app)?.combat_capture_facts().player_hits == 0 {
+                    tokio::task::yield_now().await;
+                }
+                app.update();
+                complete_automatic_capture(&mut app)?;
+                assert_eq!(std::fs::read_dir(fixture.path())?.count(), 1);
+            }
+            advance(&mut app, seconds);
+            let packet = read_frame(&mut peer).await?;
+            let command = wire::decode_wire_envelope(&packet)?.client_command(1)?;
+            assert_eq!(command.command_type, COMMAND_TYPE_PARTY_SKULL_QUERY);
+            assert_eq!(command.payload, [8, 1]);
+            sequence += 1;
+            let status = PvpStatus {
+                points_milli: [0; 3],
+                red_limits_milli: [3000; 3],
+                black_limits_milli: [6000; 3],
+                skull: 0,
+                remaining_ms: 0,
+                situations: ids
+                    .iter()
+                    .map(|id| PvpSituation {
+                        incoming: true,
+                        situation_id: Some(*id),
+                        remaining_ms: 9000,
+                    })
+                    .collect(),
+            };
+            let payload = status.encode().map_err(|error| format!("{error:?}"))?;
+            write_frame(
+                &mut peer,
+                &wire::encode_command_result(
+                    1,
+                    sequence,
+                    command.command_id,
+                    wire::CommandStatus::Accepted,
+                    &payload,
+                )?,
+            )
+            .await?;
+            while active_link(&app)?.party_skull_panel().pending {
+                tokio::task::yield_now().await;
+            }
+            assert_eq!(
+                active_link(&app)?
+                    .party_skull_panel()
+                    .incoming_ids
+                    .as_deref(),
+                Some(ids)
+            );
+            app.update();
+            let requested = app
+                .world_mut()
+                .query::<&Screenshot>()
+                .iter(app.world())
+                .count();
+            assert_eq!(
+                requested, captures,
+                "screenshot requests after PvP status {ids:?}"
+            );
+            if captures != 0 {
+                complete_automatic_capture(&mut app)?;
+            }
+        }
+        assert_eq!(std::fs::read_dir(fixture.path())?.count(), 2);
+        drop(app);
+        runner.await?;
+        Ok(())
+    }
+
+    fn active_link(app: &App) -> Result<&crate::play::PlayLink, &'static str> {
+        app.world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .map(|play| &play.link)
+            .ok_or("active play")
+    }
+
+    fn complete_automatic_capture(app: &mut App) -> TestResult {
+        let entity = app
+            .world_mut()
+            .query_filtered::<Entity, With<Screenshot>>()
+            .single(app.world())?;
+        app.world_mut().trigger(ScreenshotCaptured {
+            entity,
+            image: frame(),
+        });
+        app.world_mut().despawn(entity);
+        wait_for_writes(app)
+    }
+}

@@ -153,6 +153,12 @@ fn death_event_captures_without_f12_and_deduplicates() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn one_attack_requests_one_pvp_screenshot() -> Result<(), crate::play::capture_test_support::Error>
+{
+    super::automatic::pvp_test::run()
+}
+
 fn capture_death(destination: &std::path::Path, backlog: bool) -> TestResult {
     let mut app = app(destination, true)?;
     let (link, _, outbox) = crate::play::play_channel();

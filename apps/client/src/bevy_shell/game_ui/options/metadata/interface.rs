@@ -422,3 +422,43 @@ pub(super) const ACTION_BARS: [Row; 27] = [
         bar_layout.rows[8].enabled
     ),
 ];
+
+#[cfg(test)]
+impl crate::play::SettingsState {
+    pub(crate) fn apply_three_rows_checkbox_for_test(
+        &mut self,
+        enabled: bool,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use super::super::{Control, HostOwner, OptionsState, activate, toggle};
+        use bevy::{
+            prelude::*,
+            ui_widgets::{Activate, ValueChange},
+        };
+
+        let mut owner = HostOwner::new(None)?;
+        std::mem::swap(&mut owner.settings, self);
+        owner.open_graphics();
+        let generation = owner.generation();
+        let mut app = App::new();
+        app.insert_non_send(owner).insert_resource(OptionsState {
+            page: Page::ActionBars,
+            advanced: true,
+            generation: Some(generation),
+            ..default()
+        });
+        let world = app.world_mut();
+        let source = world
+            .spawn(Control::Check("action_bars.three_rows"))
+            .observe(toggle)
+            .id();
+        world.trigger(ValueChange {
+            source,
+            value: enabled,
+            is_final: true,
+        });
+        let entity = world.spawn(Control::Apply).observe(activate).id();
+        world.trigger(Activate { entity });
+        std::mem::swap(&mut world.non_send_mut::<HostOwner>().settings, self);
+        Ok(())
+    }
+}

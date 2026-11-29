@@ -17,6 +17,8 @@ pub(in super::super) struct ScreenshotRuntime {
     incoming_situations: Option<Vec<u64>>,
     incoming_ids: Option<Vec<u64>>,
     last_pvp_observation: Option<Instant>,
+    pvp_hits_at_query: u64,
+    pvp_hits_accounted_for: u64,
     last_bestiary_query: Option<Instant>,
     activity: Option<u64>,
     previous: Option<Signals>,
@@ -202,7 +204,7 @@ impl SettingsState {
         for (pending, active) in runtime.automatic_pending.iter_mut().zip(enabled) {
             *pending &= active;
         }
-        if let (Some(link), Some(signals)) = (link, signals) {
+        if let (Some(link), Some(mut signals)) = (link, signals) {
             let bestiary = !preferences.automatic_disabled
                 && (preferences.on_bestiary_complete || preferences.on_bestiary_unlock);
             let killed = runtime.queried_kills != Some(signals.events.credited_kills);
@@ -227,6 +229,13 @@ impl SettingsState {
             }
             if preferences.on_player_attacking && !preferences.automatic_disabled {
                 let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
+                // Observe both sources under one lock so a hit arriving during this
+                // frame can be reconciled with the status reply seen in the same frame.
+                let hits = mailbox.combat_capture.player_hits;
+                signals.combat.player_hits = hits;
+                if !enabled[3] || runtime.previous.is_none() {
+                    runtime.pvp_hits_accounted_for = hits;
+                }
                 let panel = &mailbox.properties.party_skull;
                 if runtime.last_pvp_query.is_none() {
                     runtime.last_pvp_observation = panel.status_received_at;
@@ -250,7 +259,21 @@ impl SettingsState {
                     runtime.automatic_pending[3] |= enabled[3]
                         && match (&panel.incoming_ids, old_ids) {
                             (Some(current), Some(previous)) => {
-                                oteryn_client_ui::pvp_situation_id::renewed(current, &previous)
+                                let new_ids =
+                                    current.iter().filter(|id| !previous.contains(id)).count()
+                                        as u64;
+                                // The status payload has no attacker identity. Match new
+                                // situations to immediate hit captures from this poll window.
+                                // Retire unmatched hits already known when the poll was sent.
+                                let unmatched = hits.saturating_sub(runtime.pvp_hits_accounted_for);
+                                runtime.pvp_hits_accounted_for =
+                                    (runtime.pvp_hits_accounted_for + new_ids.min(unmatched))
+                                        .max(runtime.pvp_hits_at_query);
+                                new_ids > unmatched
+                            }
+                            (Some(_), None) => {
+                                runtime.pvp_hits_accounted_for = hits;
+                                false
                             }
                             _ => legacy_change,
                         };
@@ -267,12 +290,15 @@ impl SettingsState {
                         oteryn_client_ui::party_skull::Intent::PvpStatus,
                     );
                     runtime.last_pvp_query = Some(now);
+                    runtime.pvp_hits_at_query = hits;
                 }
             } else {
                 runtime.incoming_situations = None;
                 runtime.incoming_ids = None;
                 runtime.last_pvp_query = None;
                 runtime.last_pvp_observation = None;
+                runtime.pvp_hits_at_query = 0;
+                runtime.pvp_hits_accounted_for = 0;
             }
             let (boss_baseline, boss_advanced) = if signals.events.personal_boss_events {
                 (
