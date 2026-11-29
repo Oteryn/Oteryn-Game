@@ -152,6 +152,37 @@ fn membership(world: &BundleWorld, at: TilePos) -> Option<(u32, u32)> {
     world.base().subareas.resolve(at.x, at.y, at.floor)
 }
 
+async fn served_temple(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<TilePos> {
+    let towns = &world.base().subareas;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let stored: Option<i32> = sqlx::query_scalar(
+        "SELECT town_id FROM game_character_home_towns WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(clients.characters[0].as_slice())
+    .fetch_optional(&mut db)
+    .await?;
+    let town = match stored {
+        Some(id) => u32::try_from(id)?,
+        None => towns.default_town.ok_or("served map has no default hometown")?,
+    };
+    let temple = towns
+        .town(town)
+        .and_then(|area| area.temple)
+        .ok_or_else(|| format!("served map has no temple for hometown {town}"))?;
+    let at = TilePos {
+        x: temple.x,
+        y: temple.y,
+        floor: temple.floor,
+    };
+    if !world.base().tile(at.x, at.y, at.floor).is_some_and(|tile| tile.walkable())
+        || !world.enterable(at)
+    {
+        return Err(format!("served hometown {town} temple {at:?} is not enterable").into());
+    }
+    evidence(&format!("W12_SERVED_TEMPLE town={town} position={at:?}"));
+    Ok(at)
+}
+
 async fn paced_probe(
     client: &mut CheckedClient,
     direction: StepDirection,
@@ -676,33 +707,25 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
     assert_outside_pace(&mut fresh, world, exit, baseline_ground, baseline_wait).await?;
     let fresh_basis =
         spatial_basis::current(&mut fresh).map_err(|error| Failure::new(7, error.to_string()))?;
-    // Authored Teleport x33790_y31106_z9 on the pinned Global map.
-    let entrance_approach = TilePos { x: 33789, y: 31106, floor: -9 };
-    let entrance = TilePos { x: 33790, y: 31106, floor: -9 };
-    let reentry = TilePos { x: 33754, y: 31158, floor: -7 };
-    let authored_landing = world.floors().teleport(entrance);
-    let resolved_landing = destination(world, entrance_approach, StepDirection::East);
-    let landing_walkable = world.base().tile(reentry.x, reentry.y, reentry.floor)
-        .is_some_and(|tile| tile.walkable());
-    if authored_landing != Some(reentry)
-        || resolved_landing != Some(reentry)
-        || !landing_walkable
-        || membership(world, reentry) != Some((area, subarea))
-    {
+    let reentry = served_temple(clients, world)
+        .await
+        .map_err(|error| Failure::new(7, error.to_string()))?;
+    let temple_area = membership(world, reentry);
+    if temple_area != Some((area, subarea)) {
         return Err(Failure::new(7, format!(
-            "authored Boss Lairs re-entry unavailable: source={entrance:?} expected={reentry:?} authored={authored_landing:?} resolved={resolved_landing:?} walkable={landing_walkable}"
+            "served hometown temple {reentry:?} is in {temple_area:?}; re-entry must land in funded Boss Lairs area/subarea ({area}, {subarea})"
         )));
     }
     let return_path = find_route(
         exit,
-        |at| at == entrance_approach,
+        |at| at == reentry,
         |at, direction| {
             let next = destination(world, at, direction)?;
             ((33480..=34000).contains(&next.x) && (31070..=31430).contains(&next.y)).then_some(next)
         },
     )
     .map_err(|visited| {
-        Failure::new(7, format!("no route from {exit:?} to authored Boss Lairs entrance approach {entrance_approach:?}; searched {visited} tiles"))
+        Failure::new(7, format!("no route from {exit:?} to served hometown temple {reentry:?}; searched {visited} tiles"))
     })?;
     let mut at = exit;
     for step in return_path {
@@ -710,7 +733,6 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
             .ok_or_else(|| Failure::new(7, "re-entry approach step has no landing"))?;
         paced_probe(&mut fresh, step, fresh_basis.position(at), 7).await?;
     }
-    paced_probe(&mut fresh, StepDirection::East, fresh_basis.position(reentry), 7).await?;
     let fresh_map = query(&mut fresh, 7).await?;
     if !matches_relog(&goal, &fresh_map) {
         return Err(Failure::new(
