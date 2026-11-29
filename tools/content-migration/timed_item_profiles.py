@@ -17,21 +17,26 @@ from native_profile_composition import encode_native_profile
 # (:7392-7457); each active form lasts 1800 s with stopduration on the base.
 SKILL_RINGS = {3050: 3087, 3091: 3094, 3092: 3095, 3093: 3096}
 
-IDS = {3051, 3053, 3081, 3088, 3090, 3097, 3099, 3549, 6529, 6530} | set(SKILL_RINGS) | set(SKILL_RINGS.values())
+IDS = {3051, 3053, 3081, 3088, 3089, 3090, 3097, 3099, 3549, 6529, 6530} | set(SKILL_RINGS) | set(SKILL_RINGS.values())
 SKILL_RING_KEYS = {f'oteryn:item.tibia.i{i}' for i in set(SKILL_RINGS) | set(SKILL_RINGS.values())}
 
 
 def admit(root, generated, profile_path, manifest_path, order, canonical):
     document = json.loads(generated[profile_path])
     bindings = json.loads((root / 'imports/crystalserver/bindings/items.json').read_bytes())['bindings']
+    # The dragon hoard grants the active life ring directly. The callback provider
+    # already admits its base, so use 3052 only as the source of wearable facts.
+    life_ring_base = 'oteryn:item.tibia.i3052'
+    required = {f'oteryn:item.tibia.i{i}' for i in IDS} | {life_ring_base}
     definitions = {}
     for path in (root / 'content/items/definitions').glob('items-*.json'):
         for row in json.loads(path.read_bytes())['records']:
             definition = row['definition']
-            if definition['identity']['key'] in {f'oteryn:item.tibia.i{i}' for i in IDS}:
+            if definition['identity']['key'] in required:
                 definitions[definition['identity']['key']] = definition
-    if len(definitions) != len(IDS):
+    if definitions.keys() != required:
         raise ValueError('TIMED_PROFILE_DEFINITIONS_MISSING')
+    life_ring = definitions.pop(life_ring_base)['semantics']
     for key, source in sorted(definitions.items()):
         if any(row['production_definition']['production_key'] == key for row in document['records']):
             raise ValueError('TIMED_PROFILE_DUPLICATE')
@@ -44,8 +49,8 @@ def admit(root, generated, profile_path, manifest_path, order, canonical):
         # Canary items.xml: 3053 -> 3090, speed=30, duration=600, deequip=3053.
         if key == 'oteryn:item.tibia.i3053':
             semantics['skill_modifiers'] = {'state': 'UNKNOWN'}
-        if key == 'oteryn:item.tibia.i3090':
-            base = definitions['oteryn:item.tibia.i3053']['semantics']
+        if key in ('oteryn:item.tibia.i3089', 'oteryn:item.tibia.i3090'):
+            base = life_ring if key == 'oteryn:item.tibia.i3089' else definitions['oteryn:item.tibia.i3053']['semantics']
             for group in ('equipment', 'stack', 'physical'):
                 semantics[group] = copy.deepcopy(base[group])
         # I05: Crystal 201189f8 data/items/items.xml:7458-7489: dwarven ring 3097 ->
@@ -91,7 +96,7 @@ def admit(root, generated, profile_path, manifest_path, order, canonical):
             for pattern in semantics['equipment']['value']['patterns']['value']:
                 if key not in ('oteryn:item.tibia.i3051', 'oteryn:item.tibia.i3088'):
                     pattern['vocations'] = {'state': 'KNOWN', 'value': []}
-                if key in ('oteryn:item.tibia.i3053', 'oteryn:item.tibia.i3090',
+                if key in ('oteryn:item.tibia.i3053', 'oteryn:item.tibia.i3089', 'oteryn:item.tibia.i3090',
                            'oteryn:item.tibia.i3097', 'oteryn:item.tibia.i3099') or key in SKILL_RING_KEYS:
                     pattern['vocations']['value'] = ['DRUID', 'KNIGHT', 'MONK', 'PALADIN', 'SORCERER']
                 pattern['level'] = {'state': 'KNOWN', 'value': 0}

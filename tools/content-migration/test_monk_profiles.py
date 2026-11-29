@@ -40,6 +40,22 @@ class MonkProfiles(unittest.TestCase):
                          hashlib.sha256(generated[PROFILE]).hexdigest())
         self.assertEqual(historical.read_bytes(), original)
 
+    def test_dragon_hoard_active_life_ring_can_be_minted(self):
+        generated = {PROFILE: b'{"records":[]}', MANIFEST: b'{"item_profiles":{}}'}
+        timed_item_profiles.admit(ROOT, generated, PROFILE, MANIFEST,
+                                  register.provider_order, register.spell_import.canonical_bytes)
+        ring, = (row for row in json.loads(generated[PROFILE])['records']
+                 if row['production_binding']['external_id'] == '3089')
+        self.assertEqual(ring['production_definition']['production_key'], 'oteryn:item.tibia.i3089')
+        self.assertTrue(ring['admission']['materializable'])
+        self.assertEqual(ring['admission']['stack_class'], 'NonStackable')
+        self.assertIn('CharacterInventory', ring['admission']['legal_destinations'])
+        semantics = ring['semantics']
+        self.assertEqual(semantics['temporal']['value']['duration'], {'state': 'KNOWN', 'value': 1200000})
+        targets = semantics['use_transform']['value']['targets']
+        de_equip, = (target['target'] for target in targets if target['kind'] == 'DEEQUIP')
+        self.assertEqual(de_equip['value']['key'], 'oteryn:item.tibia.i3052')
+
     def test_timed_power_ring_keeps_current_active_bonus_and_inactive_base(self):
         generated = {PROFILE: b'{"records":[]}', MANIFEST: b'{"item_profiles":{}}'}
         timed_item_profiles.admit(ROOT, generated, PROFILE, MANIFEST,
