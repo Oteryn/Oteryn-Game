@@ -23,6 +23,112 @@ use tokio::io::DuplexStream;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
+#[test]
+fn frame_error_classifies_serve_termination() -> TestResult {
+    use std::io::{Error, ErrorKind};
+    use tokio_rustls::rustls::{AlertDescription, Error as TlsError};
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> TestResult {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?;
+            let authority = SlowOwner::default();
+            let (mut server, _client) = tokio::io::duplex(1 << 20);
+            let mut admitted = admitted(false)?;
+            let actor = admitted.runtime_actor.ok_or("fixture actor")?;
+            let mut session = runtime
+                .block_on(setup::prepare(
+                    &mut server,
+                    &mut admitted,
+                    &authority,
+                    IDLE_LIVENESS,
+                    actor,
+                    observation(),
+                    integrity::Integrity::default(),
+                ))
+                .map_err(|_| "prepare connection")?;
+
+            const COMMAND: u8 = MessageType::ClientCommand as u8;
+            let cases: [(std::io::Result<&[u8]>, &str); 8] = [
+                (
+                    Ok(&[0, 0, 0, 8, 8, COMMAND, 0xff]),
+                    "kind=eof closed_by=peer_eof bytes_read=7 frame_type=7",
+                ),
+                (
+                    Err(ErrorKind::ConnectionReset.into()),
+                    "kind=reset closed_by=peer_reset bytes_read=0",
+                ),
+                (
+                    Err(Error::new(
+                        ErrorKind::InvalidData,
+                        TlsError::AlertReceived(AlertDescription::DecodeError),
+                    )),
+                    "kind=tls_alert closed_by=peer_tls_alert bytes_read=0",
+                ),
+                (
+                    Ok(&[0, 0, 0, 0]),
+                    "kind=length_limit closed_by=local_refusal bytes_read=4",
+                ),
+                (
+                    Err(Error::new(ErrorKind::InvalidData, TlsError::DecryptError)),
+                    "kind=decode closed_by=local_refusal bytes_read=0",
+                ),
+                (
+                    Ok(&[0, 0, 0, 4, 8, COMMAND, 0x22, 0xff]),
+                    "kind=decode closed_by=local_refusal bytes_read=8 frame_type=7",
+                ),
+                (
+                    Ok(&[0, 0, 0, 4, 8, 0x7f, 0x22, 0]),
+                    "kind=unknown_frame_type closed_by=local_refusal bytes_read=8 frame_type=127",
+                ),
+                (
+                    Err(ErrorKind::BrokenPipe.into()),
+                    "kind=unknown closed_by=unknown bytes_read=0",
+                ),
+            ];
+            for (input, expected) in cases {
+                session.frames = FrameReader::default();
+                let frame = match input {
+                    Ok(mut bytes) => runtime.block_on(session.frames.next(&mut bytes)),
+                    Err(error) => Err(error),
+                };
+                // An invalid prefix can carry a typed refusal on this lane, which
+                // is sent before closing rather than ending as a raw disconnect.
+                let disconnects = frame.as_ref().err().is_some_and(|error| {
+                    error
+                        .get_ref()
+                        .and_then(|cause| cause.downcast_ref::<FoundationProtocolError>())
+                        .is_none()
+                });
+                let mut end = None;
+                let lines = oteryn_error_codes::capture(|| {
+                    end = Some(runtime.block_on(receive(
+                        &mut server,
+                        &authority,
+                        &mut session,
+                        Next::Frame(frame),
+                    )));
+                });
+                assert!(matches!(
+                    (disconnects, end),
+                    (true, Some(Err(ServeEnd::Disconnected)))
+                        | (false, Some(Err(ServeEnd::Closed(_))))
+                ));
+                let mut events = lines.iter().filter_map(|line| {
+                    line.split_once(" event=frame_error ")
+                        .map(|(_, fields)| fields)
+                });
+                assert_eq!(events.next(), Some(expected));
+                assert_eq!(events.next(), None);
+            }
+            Ok(())
+        })?
+        .join()
+        .map_err(|_| "frame error test thread panicked")?
+}
+
 const FIELD: WorldTilePosition = WorldTilePosition {
     x: 300,
     y: 300,
