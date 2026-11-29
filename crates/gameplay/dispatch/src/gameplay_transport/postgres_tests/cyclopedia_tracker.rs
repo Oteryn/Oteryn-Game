@@ -778,13 +778,28 @@ fn scenario() -> TestResult {
             let (overflow, tracked) = races.split_last().ok_or("Bestiary races")?;
             assert_eq!(tracked.len(), cap);
             let first = tracked.first().ok_or("tracked race")?;
-            for key in tracked {
+            let (last, already_tracked) = tracked.split_last().ok_or("tracked races")?;
+            for key in already_tracked {
                 client
                     .accepted(BESTIARY, &change(TrackerAction::Add, key))
                     .await?;
             }
-            let full = client.accepted(BESTIARY, &[]).await?;
+            let stale = "oteryn:creature.nosuch";
+            let character = fence.character_id.as_bytes().as_slice();
+            sqlx::query("INSERT INTO game_character_cyclopedia_tracker (character_id, tracker_kind, creature_key) VALUES (encode($1,'hex')::uuid, 1, $2)")
+                .bind(character)
+                .bind(stale)
+                .execute(&harness.pool)
+                .await?;
+            assert_eq!(client.accepted(BESTIARY, &[]).await?.entries.len(), cap - 1);
+            let full = client.accepted(BESTIARY, &change(TrackerAction::Add, last)).await?;
             assert_eq!(full.entries.len(), cap);
+            let stale_exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_cyclopedia_tracker WHERE character_id = encode($1,'hex')::uuid AND tracker_kind = 1 AND creature_key = $2)")
+                .bind(character)
+                .bind(stale)
+                .fetch_one(&harness.pool)
+                .await?;
+            assert!(!stale_exists);
             assert_eq!(
                 client
                     .accepted(BESTIARY, &change(TrackerAction::Add, first))
