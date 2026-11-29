@@ -47,8 +47,10 @@ fn capacity_baseline(
         let weight: u64 = match key.as_str() {
             "oteryn:item.tibia.i266" | "oteryn:item.tibia.i268" => 270, // Health and Mana Potion
             "oteryn:item.tibia.i2854" => 1_800,                         // Backpack
+            "oteryn:item.tibia.i3003" => 1_800,                         // Rope
             "oteryn:item.tibia.i3031" => 1,                             // Gold Coin
             "oteryn:item.tibia.i3355" => 2_200,                         // Leather Helmet
+            "oteryn:item.tibia.i3457" => 3_500,                         // Shovel
             "oteryn:item.tibia.i3552" => 900,                           // Leather Boots
             "oteryn:item.tibia.i3559" => 1_800,                         // Leather Legs
             "oteryn:item.tibia.i3561" => 2_400,                         // Jacket
