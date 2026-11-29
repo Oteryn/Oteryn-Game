@@ -289,9 +289,7 @@ async fn e02_shipped_client_replay() -> TestResult {
                         assert_eq!(actual, counts);
                     }
                     logout::COMMAND_TYPE_LOGOUT_INTENT => {
-                        let outcome = session.logout().await?;
-                        assert_eq!(outcome.result, Some(logout::LogoutResult::Accepted));
-                        session.drain_through_logout(outcome).await?;
+                        harness_support::asserted_logout_replay(session).await?;
                         logout_seen = true;
                     }
                     other => return Err(format!("unexpected E02 client command {other}").into()),

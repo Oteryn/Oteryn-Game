@@ -2,7 +2,7 @@
 
 use super::TestResult;
 use oteryn_dev_client::DevClientSession;
-use oteryn_dev_client::native_session::{LogoutOutcome, SessionError, read_frame};
+use oteryn_dev_client::native_session::{LogoutOutcome, Session, SessionError, read_frame};
 use oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS;
 use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
 use oteryn_protocol_oteryn::item_view::{
@@ -23,7 +23,7 @@ use oteryn_protocol_oteryn::{
     decode_state_delta, decode_wire_envelope,
 };
 use std::time::Duration;
-use tokio::io::AsyncRead;
+use tokio::io::{AsyncRead, AsyncWrite};
 
 type MechanicLogoutReport = (Option<LogoutResult>, String, usize, bool);
 
@@ -43,26 +43,20 @@ pub(super) async fn asserted_logout(
     let mut database = sqlx::PgConnection::connect(url).await?;
     let session = client.join_snapshot().game_session_id;
     mechanic_logout_once(async || {
-        let outcome = client.session_mut().logout().await?;
-        let duplicates = client.session_mut().take_duplicate_outcomes();
-        if !duplicates.is_empty() {
-            return Err(format!("duplicate outcomes through logout: {duplicates:?}").into());
-        }
-        if outcome.status != CommandStatus::Accepted || outcome.result != Some(LogoutResult::Accepted) {
-            return Err(format!("asserted logout refused: {outcome:?}").into());
-        }
-        let released: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions
-             WHERE game_session_id=encode($1,'hex')::uuid AND session_state=3
-               AND current_transport_ref IS NULL)",
-        )
-        .bind(session.as_bytes().as_slice())
-        .fetch_one(&mut database)
-        .await?;
-        if !released {
-            return Err(format!("release absent at Accepted logout: session={session:?} {outcome:?}").into());
-        }
-        client.session_mut().drain_through_logout(outcome).await?;
+        let outcome = assert_logout_exchange(client.session_mut(), async |outcome| {
+            let released: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions
+                 WHERE game_session_id=encode($1,'hex')::uuid AND session_state=3
+                   AND current_transport_ref IS NULL)",
+            )
+            .bind(session.as_bytes().as_slice())
+            .fetch_one(&mut database)
+            .await?;
+            if !released {
+                return Err(format!("release absent at Accepted logout: session={session:?} {outcome:?}").into());
+            }
+            Ok(())
+        }).await?;
         super::evidence(&format!("ASSERTED_LOGOUT session={session:?} command_id={} server_sequence={} tls=close_notify release=observed", outcome.command_id, outcome.result_server_sequence));
         if let Some(path) = std::env::var_os("NODE_BOOT_ASSERTED_LOGOUT_LOG").filter(|path| !path.is_empty()) {
             use tokio::io::AsyncBufReadExt;
@@ -77,6 +71,30 @@ pub(super) async fn asserted_logout(
         }
         Ok(outcome)
     }).await
+}
+
+/// Assert the same terminal exchange over captured application bytes. The live
+/// assertion supplies the PostgreSQL release and TLS close evidence.
+pub(super) async fn asserted_logout_replay(session: &mut ReplaySession<'_, '_>) -> TestResult {
+    assert_logout_exchange(session, async |_| Ok(())).await?;
+    Ok(())
+}
+
+async fn assert_logout_exchange<S: AsyncRead + AsyncWrite + Unpin>(
+    session: &mut Session<S>,
+    at_acceptance: impl AsyncFnOnce(LogoutOutcome) -> TestResult,
+) -> TestResult<LogoutOutcome> {
+    let outcome = session.logout().await?;
+    let duplicates = session.take_duplicate_outcomes();
+    if !duplicates.is_empty() {
+        return Err(format!("duplicate outcomes through logout: {duplicates:?}").into());
+    }
+    if outcome.status != CommandStatus::Accepted || outcome.result != Some(LogoutResult::Accepted) {
+        return Err(format!("asserted logout refused: {outcome:?}").into());
+    }
+    at_acceptance(outcome).await?;
+    session.drain_through_logout(outcome).await?;
+    Ok(outcome)
 }
 
 fn logout_recovery_trace<'a>(line: &'a str, session: &str) -> Option<&'a str> {
