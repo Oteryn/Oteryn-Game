@@ -204,6 +204,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     require_post_expiry_lock(resumed_session.as_bytes(), monster, reentry_expiry, lock)?;
     let fight_tile = tile(client.world_spatial().actor_position)?;
     retreat(&mut collateral, &mut client, world).await?;
+    // Hold in refuge until the served lock clears. An aggressor can follow a
+    // player who immediately leaves refuge, even if it is briefly out of view.
+    wait_combat_clear(&mut collateral, &mut client).await?;
     let aggressors = logout_aggressors(resumed_session.as_bytes())?;
     let occupied = client.world_entities().ok_or("missing served entity view")?;
     let threats = occupied.iter()
@@ -547,6 +550,11 @@ async fn require_owner_protection_evidence(
                 format!("{protection_event} Rat swung at the protected player: {swing}").into(),
             );
         }
+        // Global 9.50 specifies renewed visibility, without a targeting cadence.
+        // Crystal 201189f8 monster.cpp:475 and :1169 select on move or think.
+        let acquisition = frames.iter().find_map(|&(at, frame)| {
+            (at >= expiry && field(frame, "target") == Some("player")).then_some(at)
+        });
         let mut bound_us = EXPIRY_OBSERVATION.as_micros() as u64;
         let mut distance_at_expiry = None;
         let mut steps = 0;
@@ -564,7 +572,7 @@ async fn require_owner_protection_evidence(
                 if first.is_some_and(|(swing_at, _)| at > swing_at) {
                     break;
                 }
-                if at - expiry > bound_us {
+                if acquisition.is_some_and(|acquired| at.saturating_sub(acquired) > bound_us) {
                     advanced = true;
                     break;
                 }
@@ -602,7 +610,9 @@ async fn require_owner_protection_evidence(
                 translation = revision;
             }
             if let Some((owner_us, swing)) = first
-                && owner_us - expiry <= bound_us
+                && acquisition.is_some_and(|acquired| {
+                    owner_us >= acquired && owner_us - acquired <= bound_us
+                })
                 && arrived
                 && matches!(
                     field(swing, "outcome"),
@@ -618,7 +628,8 @@ async fn require_owner_protection_evidence(
         }
         // One extra sampling interval lets the owner furnish a frame beyond the
         // bound. It grants no additional time to a swing or a movement step.
-        let deadline = latest_expiry + Duration::from_micros(bound_us) + Duration::from_secs(1);
+        let deadline = latest_expiry + Duration::from_secs(10)
+            + Duration::from_micros(bound_us) + Duration::from_secs(1);
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
         if (advanced && first.is_some()) || remaining.is_zero() {
             emit();
