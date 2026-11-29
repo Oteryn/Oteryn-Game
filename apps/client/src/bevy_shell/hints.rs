@@ -12,6 +12,21 @@ struct HintRoot;
 #[derive(Component)]
 struct LensRoot;
 #[derive(Component)]
+pub(super) enum LensHudTarget {
+    Monk,
+    Conditions,
+}
+
+impl LensHudTarget {
+    fn key(&self) -> &'static str {
+        match self {
+            Self::Monk => "monk",
+            Self::Conditions => "conditions",
+        }
+    }
+}
+
+#[derive(Component)]
 struct HintText;
 #[derive(Resource)]
 struct HintState {
@@ -148,6 +163,7 @@ fn lens_click(
     guard: super::game_ui::modal::ModalGuard,
     regions: Res<super::game_ui::GameRegions>,
     viewport: Res<super::game_ui::viewport::WorldViewport>,
+    hud_targets: Query<(Entity, &LensHudTarget, &Node, &InheritedVisibility)>,
     geometry: Query<(
         &ComputedNode,
         &UiGlobalTransform,
@@ -178,24 +194,29 @@ fn lens_click(
         PointerButton::Primary
     };
     let point = event.pointer.position * windows.single().map_or(1., Window::scale_factor);
-    let key = if event.button == primary {
-        [
-            (regions.world, "world"),
-            (regions.minimap, "minimap"),
-            (regions.vitals, "resources"),
-            (regions.battle, "combat"),
-        ]
-        .into_iter()
-        .find_map(|(entity, key)| {
-            geometry
-                .get(entity)
-                .ok()
-                .filter(|(node, transform, clip)| {
-                    node.contains_point(**transform, point)
-                        && clip.is_none_or(|clip| clip.contains_point(point))
-                })
-                .map(|_| key)
+    let hit = |entity| {
+        geometry.get(entity).is_ok_and(|(node, transform, clip)| {
+            node.contains_point(*transform, point)
+                && clip.is_none_or(|clip| clip.contains_point(point))
         })
+    };
+    let key = if event.button == primary {
+        hud_targets
+            .iter()
+            .find_map(|(entity, target, node, visible)| {
+                (node.display != Display::None && visible.get() && hit(entity))
+                    .then(|| target.key())
+            })
+            .or_else(|| {
+                [
+                    (regions.world, "world"),
+                    (regions.minimap, "minimap"),
+                    (regions.vitals, "resources"),
+                    (regions.battle, "combat"),
+                ]
+                .into_iter()
+                .find_map(|(entity, key)| hit(entity).then_some(key))
+            })
     } else {
         None
     };
@@ -215,6 +236,8 @@ fn lens_click(
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(super) use tests::with_hud_reply;
 
 // The lens captures picking above the world; its own modal must retain the help cursor.
 fn lens_cursor(

@@ -429,7 +429,7 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 38,
+          "minimum": 0,
           "maximum": 38,
           "set": 39
         },
@@ -1460,7 +1460,7 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 38,
+          "minimum": 0,
           "maximum": 38,
           "set": 39
         },

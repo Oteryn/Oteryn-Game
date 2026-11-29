@@ -133,6 +133,10 @@ pub(super) fn build(
                     },
                     bevy::input_focus::tab_navigation::TabIndex(0),
                 ))
+                // Keep the accessibility role, then handle clicks with their actual button.
+                .remove::<Button>()
+                .observe(member_click)
+                .observe(super::super::actions::key_activate)
                 .observe(activate);
                 if pending {
                     row.insert(InteractionDisabled);
