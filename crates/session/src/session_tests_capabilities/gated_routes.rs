@@ -101,7 +101,10 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (497, &[6240], &[]),
         (512, &[6247, 6248, 6251], &[]),
         (513, &[], &[]),
+        // B22: player status and actor live-state queries use their gated routes.
+        (600, &[6363], &[]),
         (604, &[6369, 6370], &[]),
+        (605, &[6371, 6372], &[]),
         (500, &[6241], &[]),
         (502, &[6242], &[]),
         (150, &[174, 175, 176, 739], &[]),
