@@ -1,4 +1,5 @@
 use crate::combat_input::{CombatCommand, CombatReport, PlayCommand};
+use crate::play::feature_0115_mail::view::form::FeatureForm;
 use crate::play::{Stepper, feature_0043_vip::protocol::send_vip, play_channel};
 use oteryn_client_runtime::vip::{VipCommand, VipResponse, vip};
 use oteryn_client_runtime::{CommandStatus, raw_feature::GatedCommandResult};
@@ -32,11 +33,26 @@ fn g27_rejects_stale_or_unbound_capture() -> TestResult {
     Ok(())
 }
 
-fn exchange(root: &Path, step: &str) -> TestResult<([u8; 16], Vec<u8>, GatedCommandResult)> {
+fn exchange(
+    root: &Path,
+    log: &str,
+    step: &str,
+) -> TestResult<([u8; 16], Vec<u8>, GatedCommandResult)> {
+    use sha2::{Digest, Sha256};
+    let bytes = std::fs::read(root.join(format!("g27-{step}.json")))?;
     let (run, session, request, command_id, status, server_sequence, payload, captured_step) =
         serde_json::from_slice::<(String, [u8; 16], Vec<u8>, u64, u32, u64, Vec<u8>, String)>(
-            &std::fs::read(root.join(format!("g27-{step}.json")))?,
+            &bytes,
         )?;
+    let prefix = format!("SEAM_EVIDENCE G27_CAPTURE run={run} step={step} sha256=");
+    let expected: String = Sha256::digest(&bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let mut digests = log.lines().filter_map(|line| line.strip_prefix(&prefix));
+    if digests.next() != Some(expected.as_str()) || digests.next().is_some() {
+        return Err(format!("{step}: capture does not match the live row evidence").into());
+    }
     require_provenance(&run, &std::env::var("G27_CAPTURE_RUN")?, session)?;
     if captured_step != step {
         return Err(format!("step {step} contains the capture for {captured_step}").into());
@@ -61,24 +77,18 @@ fn exchange(root: &Path, step: &str) -> TestResult<([u8; 16], Vec<u8>, GatedComm
 }
 
 fn check_frame_order(
-    previous: &mut Option<([u8; 16], u64, u64)>,
+    previous: &mut HashMap<[u8; 16], (u64, u64)>,
     session: [u8; 16],
     reply: &GatedCommandResult,
     step: &str,
-) {
-    if let Some((last_session, command, sequence)) = *previous
-        && last_session == session
+) -> TestResult {
+    if let Some(&(command, sequence)) = previous.get(&session)
+        && (reply.command_id <= command || reply.server_sequence <= sequence)
     {
-        assert!(
-            reply.command_id > command,
-            "{step}: command did not advance"
-        );
-        assert!(
-            reply.server_sequence > sequence,
-            "{step}: server sequence did not advance"
-        );
+        return Err(format!("{step}: command or server sequence did not advance").into());
     }
-    *previous = Some((session, reply.command_id, reply.server_sequence));
+    previous.insert(session, (reply.command_id, reply.server_sequence));
+    Ok(())
 }
 
 struct CapturedVip(VecDeque<(VipCommand, VipResponse)>);
@@ -166,11 +176,13 @@ async fn replay() -> TestResult {
         std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("missing live G27 capture directory")?;
     let root = std::fs::canonicalize(root)?;
     let root = root.as_path();
-    exchange(root, "main-a")?;
+    let log = std::fs::read_to_string(root.join("../node.log"))?;
+    exchange(root, &log, "main-a")?;
     claim_replay(root)?;
 
     let mut sessions = HashMap::new();
-    let badge = oteryn_client_runtime::cyclopedia_character::Badge::FledgelingHero.id();
+    let mut social_frames = HashMap::new();
+    let badge = 1; // Fledgeling Hero in the version-one badge registry.
     let mut target_name = None;
     let mut main_a = None;
     let mut main_b = None;
@@ -196,12 +208,12 @@ async fn replay() -> TestResult {
         ("self-accept", vip::Operation::FriendAccept, 10),
         ("accept", vip::Operation::FriendAccept, 1),
         ("accepted-view-invitee", vip::Operation::FriendsQuery, 1),
+        ("vip-exclusion", vip::Operation::Query, 1),
         (
             "accepted-after-relog-invitee",
             vip::Operation::FriendsQuery,
             1,
         ),
-        ("vip-exclusion", vip::Operation::Query, 1),
         ("revoke", vip::Operation::FriendRevoke, 1),
         (
             "revoked-after-relog-invitee",
@@ -209,7 +221,8 @@ async fn replay() -> TestResult {
             1,
         ),
     ] {
-        let (session, bytes, reply) = exchange(root, step)?;
+        let (session, bytes, reply) = exchange(root, &log, step)?;
+        check_frame_order(&mut social_frames, session, &reply, step)?;
         let kind = match operation {
             vip::Operation::FriendAccept => vip::COMMAND_TYPE_VIP_CONSENT,
             vip::Operation::FriendsQuery | vip::Operation::Query => vip::COMMAND_TYPE_VIP_QUERY,
@@ -228,7 +241,11 @@ async fn replay() -> TestResult {
                 assert_eq!(session, pending_a_session);
                 assert_eq!(Some(decoded.number), outgoing_handle);
             }
-            "accept" => assert_eq!(Some(decoded.number), incoming_handle),
+            "accept" => {
+                assert_eq!(session, pending_b_session);
+                assert_eq!(Some(decoded.number), incoming_handle);
+            }
+            "vip-exclusion" => assert_eq!(session, pending_b_session),
             "revoke" => {
                 assert_eq!(session, accepted_b_session);
                 assert_eq!(Some(decoded.number), accepted_handle);
@@ -240,6 +257,11 @@ async fn replay() -> TestResult {
             outbox.vip_initialize(true);
             (link, commands, outbox)
         });
+        let account_form = FeatureForm::all()
+            .iter()
+            .copied()
+            .find(|form| form.title(link) == "Account Friends — Ctrl+Alt+F")
+            .ok_or("Account Friends form missing")?;
         let ui_action = match operation {
             vip::Operation::MainCharacter => 1,
             vip::Operation::FriendInvite => {
@@ -258,8 +280,13 @@ async fn replay() -> TestResult {
         if operation == vip::Operation::FriendsQuery {
             link.account_friends_open();
         } else if operation != vip::Operation::Query {
-            link.account_friends_control(ui_action, [decoded.text, decoded.number.to_string()]);
+            link.feature_form_submit(
+                account_form,
+                ui_action,
+                vec![decoded.text, decoded.number.to_string()],
+            );
         }
+        let account_before = link.vip_panel().account_view;
         let PlayCommand::Vip(command) = commands.try_recv()? else {
             return Err("Social UI did not enqueue a VIP command".into());
         };
@@ -283,8 +310,10 @@ async fn replay() -> TestResult {
         let mut captured = VecDeque::from([(command.clone(), action)]);
         let should_refresh = !operation.is_query() && expected == 1;
         if should_refresh {
-            let (refresh_session, payload, refresh) = exchange(root, &format!("{step}-refresh"))?;
+            let (refresh_session, payload, refresh) =
+                exchange(root, &log, &format!("{step}-refresh"))?;
             assert_eq!(refresh_session, session, "{step}: refresh session");
+            check_frame_order(&mut social_frames, session, &refresh, step)?;
             assert_eq!(
                 refresh.command_id,
                 reply.command_id + 1,
@@ -327,6 +356,35 @@ async fn replay() -> TestResult {
                 social.account_view.as_deref(),
                 Some(expected_view.as_str()),
                 "{step}: Social view was not published"
+            );
+        }
+        if should_refresh || operation == vip::Operation::FriendsQuery {
+            let view: serde_json::Value = serde_json::from_str(&expected_view)?;
+            let form = link.feature_form_view(account_form);
+            assert!(
+                form.open && !form.pending,
+                "{step}: Account Friends form unavailable"
+            );
+            let mut expected_lines = vec![format!(
+                "My main character: {}",
+                view["main_character"].as_str().unwrap_or("not selected")
+            )];
+            for entry in view["account_friends"]
+                .as_array()
+                .ok_or("missing friends")?
+            {
+                expected_lines.push(format!(
+                    "#{} {} — {} — main: {}",
+                    entry["handle"],
+                    entry["name"].as_str().ok_or("missing friend name")?,
+                    entry["state"].as_str().ok_or("missing friend state")?,
+                    entry["main_character"].as_str().unwrap_or("not shared")
+                ));
+            }
+            assert_eq!(
+                form.text.lines().skip(2).collect::<Vec<_>>(),
+                expected_lines,
+                "{step}: Account Friends rendered stale data"
             );
         }
         if should_refresh {
@@ -381,6 +439,7 @@ async fn replay() -> TestResult {
                         "{step}: unusable friend handle"
                     );
                     assert_eq!(entries[0]["state"], "friend");
+                    assert_eq!(entries[0]["name"].as_str(), main_a.as_deref());
                     assert_eq!(entries[0]["main_character"].as_str(), main_a.as_deref());
                 }
                 "revoke" => {
@@ -391,6 +450,12 @@ async fn replay() -> TestResult {
                 }
                 _ => return Err("unexpected Social refresh".into()),
             }
+        }
+        if expected != 1 {
+            assert_eq!(
+                social.account_view, account_before,
+                "{step}: refusal changed roster"
+            );
         }
         assert!(!social.pending, "{step}");
         assert_eq!(social.feedback.is_some(), expected != 1, "{step}");
@@ -506,7 +571,7 @@ async fn replay() -> TestResult {
     }
     let mut cyclopedia_sessions = HashMap::new();
     let mut hidden_owner_session = [0; 16];
-    let mut last_owner_frame = None;
+    let mut last_owner_frame = HashMap::new();
     for (step, intent, hidden) in [
         ("badge-initial", Intent::Badges, false),
         (
@@ -528,7 +593,7 @@ async fn replay() -> TestResult {
         ),
         ("badge-restore-after-relog", Intent::Badges, false),
     ] {
-        let (session, bytes, reply) = exchange(root, step)?;
+        let (session, bytes, reply) = exchange(root, &log, step)?;
         match step {
             "badge-initial" | "badge-set-private" => {
                 assert_eq!(session, pending_a_session, "{step}: owner session")
@@ -552,12 +617,26 @@ async fn replay() -> TestResult {
             }
             _ => return Err("unknown badge replay step".into()),
         }
-        check_frame_order(&mut last_owner_frame, session, &reply, step);
+        check_frame_order(&mut last_owner_frame, session, &reply, step)?;
         let (link, commands, outbox) = cyclopedia_sessions.entry(session).or_insert_with(|| {
             let (link, commands, outbox) = play_channel();
             outbox.cyclopedia_character_initialize(true);
             (link, commands, outbox)
         });
+        let intent = match intent {
+            Intent::SetBadgeVisibility { badge, .. } => {
+                let owner = link.cyclopedia_character_panel();
+                assert!(
+                    owner.badge_visibility_known,
+                    "{step}: missing live badge state"
+                );
+                Intent::SetBadgeVisibility {
+                    badge,
+                    public: owner.server_hidden_badges.contains(&badge),
+                }
+            }
+            intent => intent,
+        };
         deliver_cyclopedia(link, commands, outbox, intent, &bytes, &reply)?;
         assert_eq!(reply.status, CommandStatus::Accepted, "{step}");
         let owner = link.cyclopedia_character_panel();
@@ -579,7 +658,7 @@ async fn replay() -> TestResult {
             "{step}"
         );
     }
-    let mut last_peer_frame = None;
+    let mut last_peer_frame = HashMap::new();
     let mut peer_target = None;
     for (step, public) in [
         ("pending-peer-profile-after-relog", None),
@@ -590,7 +669,7 @@ async fn replay() -> TestResult {
         ("revoked-peer-profile-after-relog", None),
         ("revoked-peer-profile-base", None),
     ] {
-        let (session, bytes, reply) = exchange(root, step)?;
+        let (session, bytes, reply) = exchange(root, &log, step)?;
         let expected_session = match step {
             "revoked-peer-profile" => accepted_b_session,
             "revoked-peer-profile-after-relog" => revoked_b_session,
@@ -601,7 +680,7 @@ async fn replay() -> TestResult {
             _ => pending_b_session,
         };
         assert_eq!(session, expected_session, "{step}: peer session");
-        check_frame_order(&mut last_peer_frame, session, &reply, step);
+        check_frame_order(&mut last_peer_frame, session, &reply, step)?;
         let target = oteryn_client_runtime::cyclopedia_character::profile::decode_request(&bytes)
             .map_err(|error| format!("{step} request: {error:?}"))?
             .ok_or("missing peer target")?;

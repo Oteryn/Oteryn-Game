@@ -296,7 +296,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         {
             Ok(titles) => titles,
-            Err(_) => return CharacterInfoReply::Rejected,
+            Err(error) => return refuse(error),
         };
         bytes.push(u8::try_from(titles.earned.len()).unwrap_or(u8::MAX));
         bytes.extend(titles.earned.into_iter().map(|(title, _)| title.id()));

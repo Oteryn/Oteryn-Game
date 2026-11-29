@@ -8,6 +8,9 @@ use super::*;
 use oteryn_dev_client::DevClientSession;
 use sqlx::Connection;
 
+// The version-one badge registry assigns Fledgeling Hero wire id 1.
+const FLEDGELING_HERO: u8 = 1;
+
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
     let result =
@@ -95,19 +98,26 @@ fn capture(
             .write(true)
             .create_new(true)
             .open(path)?;
-        serde_json::to_writer(
-            file,
-            &(
-                run,
-                client.join_snapshot().game_session_id.as_bytes(),
-                request,
-                reply.command_id,
-                reply.status as u32,
-                reply.server_sequence,
-                &reply.payload,
-                step,
-            ),
-        )?;
+        use sha2::{Digest, Sha256};
+        use std::io::Write;
+        let bytes = serde_json::to_vec(&(
+            run.as_str(),
+            client.join_snapshot().game_session_id.as_bytes(),
+            request,
+            reply.command_id,
+            reply.status as u32,
+            reply.server_sequence,
+            &reply.payload,
+            step,
+        ))?;
+        (&file).write_all(&bytes)?;
+        let digest: String = Sha256::digest(&bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        evidence(&format!(
+            "G27_CAPTURE run={run} step={step} sha256={digest}"
+        ));
     }
     Ok(())
 }
@@ -547,7 +557,7 @@ async fn expect_badges(
         selected: true,
         ..Default::default()
     };
-    let badge = oteryn_protocol_oteryn::cyclopedia_character::Badge::FledgelingHero as u8;
+    let badge = FLEDGELING_HERO;
     if !panel_call(
         client,
         &mut panel,
@@ -596,6 +606,16 @@ async fn peer_profile(
         .await
         .map_err(|error| format!("step={step} {error}"))?;
     capture(peer, step, &command.payload, &reply)?;
+    if reply.status != CommandStatus::Accepted {
+        evidence(&format!(
+            "row=G27.full step={step} session={:?} command_id={} server_sequence={} status={:?} payload={:?}",
+            peer.join_snapshot().game_session_id,
+            reply.command_id,
+            reply.server_sequence,
+            reply.status,
+            reply.payload
+        ));
+    }
     let applied = cyc::apply_result(&mut panel, &reply);
     if applied != (reply.status == CommandStatus::Accepted) {
         return Err(format!("step={step} observed=profile-panel-disagrees-with-reply").into());
@@ -679,23 +699,30 @@ async fn expect_peer_profile_badge(
 }
 
 // The wire view defaults to public when there is no stored preference.
-async fn expect_badge_preference(clients: &SeamClients<'_>, badge: u8, public: bool) -> TestResult {
+async fn expect_badge_preference(
+    clients: &SeamClients<'_>,
+    badge: u8,
+    public: Option<bool>,
+) -> TestResult {
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
-    let stored: Option<bool> = sqlx::query_scalar(
-        "SELECT v.is_public FROM game_account_badge_visibility v
-         JOIN game_character_roots c USING (account_id)
-         WHERE c.character_id = encode($1, 'hex')::uuid AND v.badge = $2",
+    let stored: Vec<(String, i16, bool)> = sqlx::query_as(
+        "SELECT account_id::text, badge, is_public FROM game_account_badge_visibility
+         WHERE account_id IN ($1::text::uuid, $2::text::uuid)
+         ORDER BY account_id, badge LIMIT 2",
     )
-    .bind(clients.characters[0].as_slice())
-    .bind(i16::from(badge))
-    .fetch_optional(&mut database)
+    .bind(&clients.accounts[0])
+    .bind(&clients.accounts[1])
+    .fetch_all(&mut database)
     .await?;
     database.close().await?;
-    if stored != Some(public) {
-        return Err(format!(
-            "step=badge-preference-after-relog observed={stored:?};needed={public}"
-        )
-        .into());
+    let expected: Vec<_> = public
+        .map(|public| (clients.accounts[0].clone(), i16::from(badge), public))
+        .into_iter()
+        .collect();
+    if stored != expected {
+        return Err(
+            format!("step=badge-preference observed={stored:?};needed={expected:?}").into(),
+        );
     }
     Ok(())
 }
@@ -764,11 +791,97 @@ async fn assert_inviter_premium(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
+/// Read the account/world records independently of the Social projection.
+async fn durable_social(
+    clients: &SeamClients<'_>,
+    step: &str,
+    main_selected: bool,
+    expected_relation: Option<bool>,
+) -> TestResult {
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let (world, peer_world): (String, String) = sqlx::query_as(
+        "SELECT a.world_id::text, b.world_id::text
+         FROM game_character_roots a CROSS JOIN game_character_roots b
+         WHERE a.character_id = encode($1, 'hex')::uuid AND a.account_id = $2::text::uuid
+           AND b.character_id = encode($3, 'hex')::uuid AND b.account_id = $4::text::uuid",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(&clients.accounts[0])
+    .bind(clients.characters[1].as_slice())
+    .bind(&clients.accounts[1])
+    .fetch_one(&mut database)
+    .await?;
+    if world != uuid_text(&clients.world)
+        || peer_world != world
+        || clients.accounts[0] == clients.accounts[1]
+    {
+        return Err(format!(
+            "step={step} expected distinct accounts in one world: {world}, {peer_world}"
+        )
+        .into());
+    }
+    for (account, character) in clients.accounts.iter().zip(clients.characters).take(2) {
+        let state: Vec<Option<bool>> = sqlx::query_scalar(
+            "SELECT CASE WHEN main_character IS NULL THEN NULL
+                         ELSE main_character = encode($3, 'hex')::uuid END
+             FROM game_account_social_profiles
+             WHERE account_id = $1::text::uuid AND world_id = $2::text::uuid",
+        )
+        .bind(account)
+        .bind(&world)
+        .bind(character.as_slice())
+        .fetch_all(&mut database)
+        .await?;
+        if (main_selected && state != [Some(true)])
+            || (!main_selected && !matches!(state.as_slice(), [] | [None]))
+        {
+            return Err(format!(
+                "step={step} account={account} unexpected durable main: {state:?}"
+            )
+            .into());
+        }
+    }
+    let relations: Vec<(bool, bool)> = sqlx::query_as(
+        "SELECT accepted, world_id = $3::text::uuid
+             AND left_account = LEAST($1::text::uuid, $2::text::uuid)
+             AND right_account = GREATEST($1::text::uuid, $2::text::uuid)
+             AND requester = $1::text::uuid
+             AND requester_name = (SELECT name FROM game_character_roots
+                                   WHERE character_id = encode($4, 'hex')::uuid)
+             AND target_name = (SELECT name FROM game_character_roots
+                                WHERE character_id = encode($5, 'hex')::uuid)
+         FROM game_account_friends
+         WHERE left_account IN ($1::text::uuid, $2::text::uuid)
+            OR right_account IN ($1::text::uuid, $2::text::uuid)
+         LIMIT 2",
+    )
+    .bind(&clients.accounts[0])
+    .bind(&clients.accounts[1])
+    .bind(&world)
+    .bind(clients.characters[0].as_slice())
+    .bind(clients.characters[1].as_slice())
+    .fetch_all(&mut database)
+    .await?;
+    database.close().await?;
+    match (expected_relation, relations.as_slice()) {
+        (None, []) => {}
+        (Some(expected), [(actual, true)]) if expected == *actual => {}
+        _ => {
+            return Err(format!("step={step} unexpected durable friendship: {relations:?}").into());
+        }
+    }
+    evidence(&format!(
+        "row=G27.full step={step} world={world} durable_main_selected={main_selected} durable_relation={expected_relation:?}"
+    ));
+    Ok(())
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let (name_a, name_b) = (
         character_name(clients, 0).await?,
         character_name(clients, 1).await?,
     );
+    durable_social(clients, "before-main-selection", false, None).await?;
     let mut a = super::client_row_p12c::connect_p12c(clients, 0xd7, 0).await?;
     let mut b = super::client_row_p12c::connect_p12c(clients, 0xd8, 1).await?;
     let baseline = [
@@ -813,18 +926,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if code != 10 {
         return Err(format!("step=free-invite observed=code:{code};needed=10").into());
     }
-    let mut database = sqlx::PgConnection::connect(clients.url).await?;
-    let wrote: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM game_account_friends
-                       WHERE $1::text::uuid IN (left_account, right_account))",
-    )
-    .bind(&clients.accounts[1])
-    .fetch_one(&mut database)
-    .await?;
-    if wrote {
-        return Err("step=free-invite observed=friendship-write".into());
-    }
-    database.close().await?;
+    durable_social(clients, "after-free-refusal", true, None).await?;
     assert_inviter_premium(&mut a).await?;
     let (code, refresh) = friends(
         &mut a,
@@ -849,6 +951,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     expect_friends(&mut b, "incoming", b_main, incoming).await?;
     a = relog(clients, a, 0xd7, 0).await?;
     b = relog(clients, b, 0xd8, 1).await?;
+    durable_social(clients, "pending-after-relog", true, Some(false)).await?;
     let outgoing_handle = expect_friends(&mut a, "outgoing-after-relog", a_main, outgoing)
         .await?
         .ok_or("step=outgoing-after-relog observed=no-handle")?;
@@ -940,7 +1043,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .into());
     }
 
-    let badge = oteryn_protocol_oteryn::cyclopedia_character::Badge::FledgelingHero as u8;
+    let badge = FLEDGELING_HERO;
     expect_peer_profile_badge(
         &mut b,
         clients.characters[0],
@@ -951,6 +1054,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     )
     .await?;
     expect_badges(&mut a, "badge-initial", &[]).await?;
+    expect_badge_preference(clients, badge, None).await?;
     for (public, before, after, step) in [
         (false, &[][..], &[badge][..], "badge-hide"),
         (true, &[badge][..], &[][..], "badge-restore"),
@@ -973,7 +1077,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         expect_badges(&mut a, step, after).await?;
         a = relog(clients, a, 0xd7, 0).await?;
         expect_badges(&mut a, &format!("{step}-after-relog"), after).await?;
-        expect_badge_preference(clients, badge, public).await?;
+        expect_badge_preference(clients, badge, Some(public)).await?;
         expect_peer_profile_badge(
             &mut b,
             clients.characters[0],
@@ -989,6 +1093,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .await?;
     }
     b = relog(clients, b, 0xd8, 1).await?;
+    durable_social(clients, "accepted-after-relog", true, Some(true)).await?;
     expect_friends(&mut a, "accepted-after-relog-inviter", a_main, a_friend).await?;
     let accepted_handle = expect_friends(&mut b, "accepted-after-relog-invitee", b_main, b_friend)
         .await?
@@ -1011,6 +1116,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     expect_peer_profile_refused(&mut b, clients.characters[0], "revoked-peer-profile").await?;
     a = relog(clients, a, 0xd7, 0).await?;
     b = relog(clients, b, 0xd8, 1).await?;
+    durable_social(clients, "revoked-after-relog", true, None).await?;
     expect_friends(&mut a, "revoked-after-relog-inviter", a_main, None).await?;
     expect_friends(&mut b, "revoked-after-relog-invitee", b_main, None).await?;
     expect_peer_profile_refused(
@@ -1034,6 +1140,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err("base profile session selected qualification-only refusal capability".into());
     }
+    let log_path = std::env::var_os("NODE_BOOT_ASSERTED_LOGOUT_LOG")
+        .ok_or("legacy profile refusal requires live server decision evidence")?;
+    let log_offset = std::fs::metadata(&log_path)?.len();
     let reply = peer_profile(
         &mut base,
         clients.characters[0],
@@ -1043,6 +1152,30 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if reply.status != CommandStatus::Rejected || !reply.payload.is_empty() {
         return Err(format!("base profile denial wire mismatch: {reply:?}").into());
     }
+    // The legacy capability deliberately omits the refusal byte. Bind the reason to
+    // the server records appended while this was the only active row session.
+    use std::io::{Read, Seek, SeekFrom};
+    let mut server_log = std::fs::File::open(log_path)?;
+    server_log.seek(SeekFrom::Start(log_offset))?;
+    let mut tail = String::new();
+    server_log.read_to_string(&mut tail)?;
+    let command = format!("command_id={}", reply.command_id);
+    let mut decisions = tail.lines().filter(|line| {
+        line.split_whitespace()
+            .any(|field| field == "event=cyclopedia_profile_refused")
+            && line.split_whitespace().any(|field| field == command)
+    });
+    let decision = decisions
+        .next()
+        .ok_or("legacy profile refusal decision missing")?;
+    if decisions.next().is_some()
+        || !decision
+            .split_whitespace()
+            .any(|field| field == "kind=authorization_denied")
+    {
+        return Err(format!("step=revoked-peer-profile-base observed={decision}").into());
+    }
+    evidence(decision);
     logout(clients, &mut base).await?;
     for (index, items) in baseline.iter().enumerate() {
         if &carried_items(clients, index).await? != items {
