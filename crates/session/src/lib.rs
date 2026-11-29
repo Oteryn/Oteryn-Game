@@ -398,6 +398,8 @@ pub struct Session<S> {
     /// `Some` exactly when capability 6 is selected.
     entities: Option<WorldEntities>,
     appearance: Option<appearance_state::AppearanceState>,
+    capture_appearance_catalogue: bool,
+    captured_appearance_catalogue: Option<GatedDelta>,
     chat_revision: u64,
     map_header: Option<oteryn_protocol_oteryn::world_map::MapViewHeader>,
     inventory_revision: u64,

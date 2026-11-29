@@ -353,6 +353,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(AppearanceWriteError::Fence(
                 crate::durability::character_progression::CharacterProgressionError::Unavailable(_),
             )) => None,
+            Err(AppearanceWriteError::Rejected(
+                crate::domain::appearance::AppearanceRejection::AddonNotAuthorized { addon },
+            )) => Some(wire::ChangeResult::AddonNotAuthorized(addon)),
             Err(_) => Some(wire::ChangeResult::Rejected),
         };
         if matches!(result, Some(wire::ChangeResult::Committed(_))) {

@@ -183,6 +183,39 @@ async fn retry_busy_observed(
     }
 }
 
+/// Send a single planned STEP and require its spatial publication at the exact landing.
+pub(super) async fn route_step(
+    client: &mut DevClientSession,
+    direction: super::StepDirection,
+    expected: super::TilePos,
+) -> TestResult<u32> {
+    let before = client.world_spatial().actor_position;
+    let outcome = client.session_mut().step(direction).await?;
+    if outcome.disposition == super::StepDisposition::Blocked {
+        let occupants = client.world_entities().into_iter().flat_map(|entities| {
+            entities.iter().filter_map(|entry| {
+                (super::tile(entry.position).ok() == Some(expected)).then_some(entry.entity)
+            })
+        });
+        let occupant = route_occupant(client.world_spatial().actor_position == before, occupants)
+            .map_err(|error| {
+            format!("step=planned-route expected={expected:?} reply={outcome:?}: {error}")
+        })?;
+        return Err(format!(
+            "step=planned-route expected={expected:?} occupant={occupant:?} reply={outcome:?}"
+        )
+        .into());
+    }
+    if outcome.status != CommandStatus::Accepted
+        || outcome.disposition != super::StepDisposition::Moved
+        || outcome.world_spatial_delta.is_none()
+        || super::tile(client.world_spatial().actor_position)? != expected
+    {
+        return Err(format!("step=planned-route expected={expected:?} reply={outcome:?}").into());
+    }
+    Ok(outcome.step_wait_ms)
+}
+
 /// A stationary Blocked step can detour only around an identified live occupant.
 pub(super) fn route_occupant(
     stationary: bool,
@@ -489,6 +522,7 @@ pub(in crate::qualification) fn exact_visible_actor<'a>(
 }
 
 #[cfg(test)]
+#[path = "harness_support/tests.rs"]
 mod tests;
 
 /// Correlation for one asserted hit in a live capture. EntityRef includes the incarnation.

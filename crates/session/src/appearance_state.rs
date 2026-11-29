@@ -156,6 +156,15 @@ impl<S: SessionStream> Session<S> {
         )?;
         validate_entities(Some(&state), self.entities.as_ref())?;
         self.appearance = Some(state);
+        if self.capture_appearance_catalogue && matches!(&value, AppearanceUpdate::Catalogue(_)) {
+            self.capture_appearance_catalogue = false;
+            self.captured_appearance_catalogue = Some(crate::GatedDelta {
+                server_sequence: sequence,
+                base_revision: delta.base_revision,
+                new_revision: delta.new_revision,
+                payload: delta.payload.to_vec(),
+            });
+        }
         Ok(SessionEvent::Appearance(AppliedDelta {
             server_sequence: sequence,
             base_revision: delta.base_revision,
@@ -180,6 +189,16 @@ pub struct VisibleAppearance {
 }
 
 impl<S: SessionStream> Session<S> {
+    /// Record the next validated catalogue delta with its original wire payload.
+    pub fn capture_next_appearance_catalogue(&mut self) {
+        self.captured_appearance_catalogue = None;
+        self.capture_appearance_catalogue = true;
+    }
+
+    pub fn take_captured_appearance_catalogue(&mut self) -> Option<crate::GatedDelta> {
+        self.captured_appearance_catalogue.take()
+    }
+
     /// Resolve only the exact visible incarnation and dictionary reference.
     pub fn visible_appearances(&self) -> Vec<VisibleAppearance> {
         self.entities

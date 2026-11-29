@@ -204,6 +204,8 @@ impl<S: SessionStream> Session<S> {
             events,
             entities,
             appearance,
+            capture_appearance_catalogue: false,
+            captured_appearance_catalogue: None,
             chat_revision,
             map_header,
             inventory_revision,

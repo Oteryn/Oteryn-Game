@@ -89,7 +89,7 @@ pub(in crate::play) fn apply(
                     revision = revision
                 )
             }
-            Ok(wire::ChangeResult::Rejected) => {
+            Ok(wire::ChangeResult::Rejected | wire::ChangeResult::AddonNotAuthorized(_)) => {
                 tr!("The server refused the appearance request").into()
             }
             Err(_) => tr!("Invalid appearance reply").into(),

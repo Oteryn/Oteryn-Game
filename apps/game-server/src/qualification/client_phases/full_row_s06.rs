@@ -209,20 +209,49 @@ async fn change(
     Ok((reply.status, result, reply.server_sequence))
 }
 
-fn own_binding<'a>(
+pub(super) fn own_binding<'a>(
     client: &DevClientSession,
     state: &'a appearance::Snapshot,
 ) -> TestResult<&'a appearance::Binding> {
     let entities = client.world_entities().ok_or("own entity set absent")?;
+    let own = entities
+        .iter()
+        .find(|entity| entity.entity.identity == *entities.own_identity())
+        .ok_or("own visible entity absent")?;
     state
         .bindings
         .iter()
-        .find(|binding| binding.entity.identity == *entities.own_identity())
+        .find(|binding| binding.entity == own.entity)
         .ok_or_else(|| "own appearance binding absent".into())
 }
 
 fn unearned_addons(permitted: u8) -> impl Iterator<Item = u8> {
     [1, 2].into_iter().filter(move |bit| permitted & bit == 0)
+}
+
+pub(super) async fn assert_stored_selection(
+    clients: &SeamClients<'_>,
+    index: usize,
+    expected: &appearance::Change,
+    committed: u64,
+) -> TestResult {
+    let character = crate::domain::CharacterId::from_bytes(clients.characters[index])
+        .map_err(|error| format!("invalid appearance character: {error:?}"))?;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let stored =
+        crate::durability::character_appearance::read_selected_appearance(&mut database, character)
+            .await?
+            .ok_or("step=relog missing durable appearance selection")?;
+    if stored.committed_character_revision.get() != committed
+        || stored.content_revision != expected.content_revision
+        || stored.selection.outfit_key != expected.selection.outfit_key
+        || stored.selection.colours != expected.selection.colours
+        || stored.selection.addons != expected.selection.addons
+        || stored.selection.mount_key != expected.selection.mount_key
+    {
+        return Err(format!("step=relog PostgreSQL appearance mismatch: {stored:?}").into());
+    }
+    Ok(())
 }
 
 fn exact_relog_root(committed: u64, catalogue: u64, binding: u64) -> bool {
@@ -235,12 +264,18 @@ async fn outfit_and_refusal(
     state: &mut appearance::Snapshot,
 ) -> TestResult<appearance::Selection> {
     let before = &state.catalogue;
+    // Global Citizen Outfits: free starter outfit, both addons earned separately.
     let option = before
         .outfits
         .iter()
-        .max_by_key(|outfit| outfit.permitted_addons.count_ones())
-        .ok_or("step=outfit-select observed=no-earned-outfit need=starter-outfit-grant")?;
-    let permitted = option.permitted_addons;
+        .find(|outfit| outfit.key == "oteryn:content.outfit.citizen_outfits")
+        .ok_or("step=outfit-select missing starter Citizen outfit")?;
+    if option.permitted_addons != 0 || ![128, 136].contains(&option.look_type) {
+        return Err(
+            format!("step=outfit-select unexpected Citizen entitlement: {option:?}").into(),
+        );
+    }
+    let permitted = 0;
     let selection = appearance::Selection {
         outfit_key: option.key.clone(),
         colours: [1, 2, 3, 4],
@@ -291,7 +326,12 @@ async fn outfit_and_refusal(
             content_revision: request.content_revision.clone(),
         };
         let (status, result, sequence) = change(client, &refusal).await?;
-        if (status, result) != (CommandStatus::Rejected, appearance::ChangeResult::Rejected) {
+        if (status, result)
+            != (
+                CommandStatus::Rejected,
+                appearance::ChangeResult::AddonNotAuthorized(addon),
+            )
+        {
             return Err(format!("step=unearned-refusal addon={addon} status={status:?} result={result:?} sequence={sequence}").into());
         }
         client.service_liveness(Duration::from_millis(500)).await?;
@@ -344,72 +384,40 @@ fn carried(client: &DevClientSession, reference: std::num::NonZeroU32) -> TestRe
         .sum())
 }
 
-fn bear_detour_allowed(disposition: StepDisposition, stationary: bool, has_delta: bool) -> bool {
-    disposition == StepDisposition::Blocked && stationary && !has_delta
+fn inventory_after_consumption(
+    client: &DevClientSession,
+    reference: std::num::NonZeroU32,
+) -> TestResult<(
+    oteryn_protocol_oteryn::item_view::ItemHandle,
+    oteryn_protocol_oteryn::item_view::CharacterInventory,
+)> {
+    let mut expected = client
+        .inventory()
+        .ok_or("missing inventory snapshot")?
+        .clone();
+    let index = expected
+        .entries
+        .iter()
+        .position(|entry| entry.item_definition_ref == reference && entry.count.get() == 1)
+        .ok_or("missing single issued item handle")?;
+    let consumed = expected.entries.remove(index);
+    Ok((consumed.handle, expected))
 }
 
-// Use the wire step directly so a generic rejection cannot disappear in the shared walker.
 async fn walk_bear_route(
     client: &mut DevClientSession,
     world: &BundleWorld,
     path: &[StepDirection],
 ) -> TestResult {
-    let mut path = VecDeque::from(path.to_vec());
-    let mut detours = 0;
-    while let Some(direction) = path.pop_front() {
-        let before = client.world_spatial().actor_position;
-        let from = tile(before)?;
+    for direction in path.iter().copied() {
+        let from = tile(client.world_spatial().actor_position)?;
         let expected =
             destination(world, from, direction).ok_or("bear route has no compiled landing")?;
-        let outcome = client.session_mut().step(direction).await?;
-
-        if bear_detour_allowed(
-            outcome.disposition,
-            client.world_spatial().actor_position == before,
-            outcome.world_spatial_delta.is_some(),
-        ) {
-            let occupant = client.world_entities().and_then(|entities| {
-                entities.iter().find(|entry| {
-                    entry.kind == oteryn_dev_client::EntityKind::Creature
-                        && tile(entry.position).ok() == Some(expected)
-                }).map(|entry| entry.entity)
-            }).ok_or_else(|| format!("BLOCKER-SERVER bear step blocked without a creature at {expected:?}: {outcome:?}"))?;
-            let observed = client
-                .world_entities()
-                .and_then(|entities| entities.get(&occupant))
-                .ok_or("bear route blocker no longer visible")?;
-            let occupied = tile(observed.position)?;
-            if detours < 8
-                && let Some(detour) = route_around_occupant(
-                    from,
-                    expected,
-                    &path,
-                    |at| at != occupied,
-                    |at, direction| destination(world, at, direction),
-                )
-            {
-                detours += 1;
-                evidence(&format!(
-                    "S06_MOVEMENT substep=Detour occupant={occupant:?} position={occupied:?} blocked={expected:?} count={detours} frame={outcome:?}"
-                ));
-                path = detour.into();
-                continue;
-            }
-        }
-        if outcome.status != CommandStatus::Accepted
-            || outcome.disposition != StepDisposition::Moved
-            || outcome.world_spatial_delta.is_none()
-            || tile(client.world_spatial().actor_position)? != expected
-        {
-            return Err(format!(
-                "step=bear-route from={from:?} expected={expected:?} reply={outcome:?}"
-            )
-            .into());
-        }
+        let step_wait_ms = harness_support::route_step(client, direction, expected).await?;
         verdict::Harness::global().progress("walk");
-        if outcome.step_wait_ms != 0 {
+        if step_wait_ms != 0 {
             client
-                .service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms)))
+                .service_liveness(Duration::from_millis(u64::from(step_wait_ms)))
                 .await?;
         }
         client.take_events();
@@ -523,16 +531,8 @@ async fn earn_addon(
         if carried(client, reference)? != 1 {
             return Err(format!("step=addon-acquisition item={item} need=one-fixture-item").into());
         }
-        let handle = client
-            .inventory()
-            .and_then(|inventory| {
-                inventory
-                    .entries
-                    .iter()
-                    .find(|entry| entry.item_definition_ref == reference)
-            })
-            .map(|entry| entry.handle)
-            .ok_or_else(|| format!("step=addon-acquisition item={item} need=inventory-handle"))?;
+        let (handle, expected_inventory) = inventory_after_consumption(client, reference)?;
+        let container_before = client.open_container().cloned();
         let payload = world_object::encode_item_use_intent(&world_object::UseIntent {
             target: world_object::UseTarget::Item(handle),
             use_with: None,
@@ -565,7 +565,11 @@ async fn earn_addon(
                 .iter()
                 .find(|outfit| outfit.key == OUTFIT)
                 .map(|outfit| outfit.permitted_addons);
-            if actual_mask == Some(expected_mask) && carried(client, reference)? == 0 {
+            if let Some(inventory) = client.inventory()
+                && inventory == &expected_inventory
+                && actual_mask == Some(expected_mask)
+                && client.open_container() == container_before.as_ref()
+            {
                 break;
             }
             if tokio::time::Instant::now() >= deadline {
@@ -581,7 +585,8 @@ async fn earn_addon(
     Ok(OUTFIT.into())
 }
 
-// Crystal mounts.lua at 201189f8 defines action 3 as ACTION_NONE.
+// Global transcript: https://tibia.fandom.com/wiki/Slingshot
+// Crystal mounts.lua at 201189f8 supplies the action-3 no-op fallback.
 fn taming_feedback(text: &str) -> Option<(bool, bool, bool)> {
     // (unlocked, bear removed, slingshot consumed)
     match text {
@@ -629,8 +634,10 @@ async fn tame_war_bear(
             )
         })?;
     client.take_events();
+    let (handle, expected_inventory) = inventory_after_consumption(client, reference)?;
+    let container_before = client.open_container().cloned();
     let payload = world_object::encode_item_use_intent(&world_object::UseIntent {
-        target: world_object::UseTarget::ItemByDefinition(reference),
+        target: world_object::UseTarget::Item(handle),
         use_with: Some(target),
         use_with_map_item: None,
         use_with_position: None,
@@ -650,7 +657,7 @@ async fn tame_war_bear(
         return Err(format!("step=taming-attempt expected=armed observed={armed}").into());
     }
     evidence(&format!(
-        "S06_FIXTURE input=taming-draw value=0 command_id={command_id} status=armed"
+        "FIXTURE row=S06.full input=taming-draw value=0 command_id={command_id} status=armed"
     ));
     let reply = client.session_mut().world_context_use(&payload).await?;
     let (disposition, _) = world_object::decode_use_result_with_gate(&reply.payload)
@@ -708,6 +715,8 @@ async fn tame_war_bear(
         if let Some((success, expect_removed, consumed)) = outcome
             && (unlocked, removed, carried(client, reference)?)
                 == (success, expect_removed, funded - u64::from(consumed))
+            && (!consumed || client.inventory() == Some(&expected_inventory))
+            && client.open_container() == container_before.as_ref()
         {
             if success {
                 row.pass(
@@ -728,48 +737,6 @@ async fn tame_war_bear(
     }
 }
 
-async fn logout_funded_fixture(client: &mut DevClientSession) -> TestResult {
-    use oteryn_protocol_oteryn::logout::LogoutResult;
-
-    let session = client.join_snapshot().game_session_id;
-    let position = client.world_spatial().actor_position;
-    let inventory = client
-        .inventory()
-        .ok_or("step=fixture-logout need=inventory-snapshot")?
-        .clone();
-    for attempt in 1..=3 {
-        let outcome = client.session_mut().logout().await?;
-        evidence(&format!(
-            "S06_FIXTURE step=setup-logout attempt={attempt} reply={outcome:?}"
-        ));
-        match (outcome.status, outcome.result) {
-            (CommandStatus::Accepted, Some(LogoutResult::Accepted)) => return Ok(()),
-            (CommandStatus::Rejected, Some(LogoutResult::Busy)) if attempt < 3 => {
-                client.service_liveness(Duration::from_millis(250)).await?;
-                if client.join_snapshot().game_session_id != session
-                    || client.world_spatial().actor_position != position
-                    || client.inventory() != Some(&inventory)
-                {
-                    return Err(format!(
-                        "step=fixture-logout attempt={attempt} Busy changed observed state"
-                    )
-                    .into());
-                }
-                evidence(&format!(
-                    "S06_FIXTURE step=setup-logout substep=Retry after_attempt={attempt} next_attempt={} state=unchanged",
-                    attempt + 1
-                ));
-            }
-            _ => {
-                return Err(
-                    format!("step=fixture-logout attempt={attempt} observed={outcome:?}").into(),
-                );
-            }
-        }
-    }
-    Err("step=fixture-logout attempt bound exhausted".into())
-}
-
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_S06_ACCOUNT").await?;
     let clients = &dedicated.clients(clients);
@@ -787,8 +754,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         character_prep::grant_item(&client, item, count).await?;
     }
     let original = client.join_snapshot().game_session_id;
-    logout_funded_fixture(&mut client).await?;
-    wait_character_released(clients, 0).await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     client = connect_character(clients, 0xb6, 0).await?;
     if client.join_snapshot().game_session_id == original
         || carried(
@@ -866,12 +832,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         client.service_liveness(Duration::from_millis(100)).await?;
         client.take_events();
     }
-    let logout = client.session_mut().logout().await?;
-    if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("step=fresh-admission observed=logout-{logout:?}").into());
-    }
-    wait_character_released(clients, 0).await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     let mut fresh = connect_character(clients, 0xb7, 0).await?;
+    assert_stored_selection(clients, 0, &request, committed).await?;
     let persisted = snapshot(&mut fresh)?;
     let persisted_binding = own_binding(&fresh, &persisted)?;
     let item_index = provisioning::item_index()?;
@@ -921,11 +884,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             persisted_binding.look,
         ).into());
     }
-    let logout = fresh.session_mut().logout().await?;
-    if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err("step=fresh-admission observed=final-logout-refused".into());
-    }
-    wait_character_released(clients, 0).await?;
+    harness_support::asserted_logout(&mut fresh, clients.url).await?;
     row.pass(
         "fresh-admission",
         format!("selected-outfit-addon-mount-and-unlock-persisted root_revision={} selected_revision={selected_revision}", persisted.catalogue.root_revision),
@@ -936,15 +895,6 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn bear_route_never_retries_generic_or_timing_refusals() {
-        assert!(!bear_detour_allowed(StepDisposition::Rejected, true, false));
-        assert!(!bear_detour_allowed(StepDisposition::TooEarly, true, false));
-        assert!(!bear_detour_allowed(StepDisposition::Blocked, false, false));
-        assert!(!bear_detour_allowed(StepDisposition::Blocked, true, true));
-        assert!(bear_detour_allowed(StepDisposition::Blocked, true, false));
-    }
 
     #[test]
     fn refusal_uses_a_real_unearned_addon_bit() {

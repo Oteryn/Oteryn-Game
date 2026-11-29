@@ -244,7 +244,7 @@ fn e2e_s06_outfit_commit_and_unearned_refusal_replay() -> Result<(), String> {
         )?;
         assert_eq!(
             wire::ChangeResult::decode(&refusal.payload),
-            Ok(wire::ChangeResult::Rejected)
+            Ok(wire::ChangeResult::AddonNotAuthorized(addon))
         );
         assert!(refusal.command_id > last_id && refusal.server_sequence > last_sequence);
         last_id = refusal.command_id;
