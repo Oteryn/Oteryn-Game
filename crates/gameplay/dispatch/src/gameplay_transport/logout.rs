@@ -358,12 +358,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             familiar_checkout: Some(&familiar_checkout),
             ..Default::default()
         };
+        let mut wait = LogoutFenceWait::for_budget("logout_release", &familiar_checkout);
         let mut blocking_pass = None;
         let mut waited_for_pass = false;
         let step = loop {
-            let step = self
-                .release_attempt(&admitted, &store, release, &mut hold, &mut progress)
-                .await;
+            let attempt = self.release_attempt(&admitted, &store, release, &mut hold, &mut progress);
+            let step = LogoutFenceWait::attempt(&mut wait, attempt).await;
             let ReleaseAttempt::Retry(stage) = step else {
                 break step;
             };
@@ -396,15 +396,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 continue;
             }
-            if !budget
-                .retries_unavailable(AdmissionRefusal::Unavailable)
-                .await
+            if !LogoutFenceWait::retry(&mut wait, &budget, AdmissionRefusal::Unavailable, true).await
             {
                 break step;
             }
         };
         Ok(match step {
             ReleaseAttempt::Done(GraceExpiryResult::Released) => {
+                LogoutFenceWait::recovered(wait);
                 LogoutReply::Result(LogoutResult::Accepted)
             }
             // The session is not this logout's to end, and its fence is lifted.
