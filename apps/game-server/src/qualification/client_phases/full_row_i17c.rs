@@ -4,6 +4,7 @@ use oteryn_dev_client::{CharacterInventory, DevClientSession, ItemMoveOutcome, S
 use oteryn_protocol_oteryn::container_tree::{
     ContainerViewIntent, ContainerViewOutcome, ContainerViews,
 };
+use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
 use oteryn_protocol_oteryn::item_view::{EquipmentSlot, EquippedItem, ItemHandle};
 use oteryn_protocol_oteryn::logout::LogoutResult;
 use sqlx::Connection;
@@ -293,20 +294,200 @@ pub(super) async fn logout(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
+struct AuditedClient {
+    client: DevClientSession,
+    expected_capacity: InventoryCapacity,
+    observed_capacity: Option<InventoryCapacity>,
+    events: Vec<SessionEvent>,
+}
+
+impl std::ops::Deref for AuditedClient {
+    type Target = DevClientSession;
+
+    fn deref(&self) -> &Self::Target {
+        &self.client
+    }
+}
+
+impl std::ops::DerefMut for AuditedClient {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.client
+    }
+}
+
+impl AuditedClient {
+    fn collect_frames(&mut self) -> TestResult<()> {
+        for event in self.client.take_events() {
+            if let SessionEvent::InventoryCapacity(delta) = &event {
+                require_capacity(self.expected_capacity, delta.value)
+                    .map_err(|error| format!("sequence={}: {error}", delta.server_sequence))?;
+                self.observed_capacity = Some(delta.value);
+            }
+            self.events.push(event);
+        }
+        Ok(())
+    }
+
+    async fn await_capacity(&mut self, stage: &str) -> TestResult<()> {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
+        loop {
+            self.collect_frames()?;
+            if self.observed_capacity == Some(self.expected_capacity) {
+                evidence(&format!(
+                    "I17C_CAPACITY stage={stage} capacity={} free={}",
+                    self.expected_capacity.capacity, self.expected_capacity.free
+                ));
+                return Ok(());
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return Err(format!("I17c missing capacity frame for {stage}").into());
+            }
+            self.client
+                .service_liveness(Duration::from_millis(20))
+                .await?;
+        }
+    }
+}
+
+fn require_capacity(expected: InventoryCapacity, observed: InventoryCapacity) -> TestResult<()> {
+    if observed != expected {
+        return Err(format!("I17c capacity expected={expected:?} observed={observed:?}").into());
+    }
+    Ok(())
+}
+
+async fn expected_capacity(clients: &SeamClients<'_>) -> TestResult<InventoryCapacity> {
+    use crate::content::{ReferenceItemField::Known, native_gameplay::ItemProfilesDocument};
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let mut snapshot = db.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        .execute(&mut *snapshot)
+        .await?;
+    let character = uuid_text(&clients.characters[0]);
+    let world = uuid_text(&clients.world);
+    let (level, vocation): (i64, String) = sqlx::query_as(
+        "SELECT p.level, COALESCE(b.vocation, 'none')
+         FROM game_character_progression_state p
+         LEFT JOIN game_character_build_state b USING (character_id)
+         WHERE p.character_id=$1::uuid",
+    )
+    .bind(&character)
+    .fetch_one(&mut *snapshot)
+    .await?;
+    // Global Formulae profile for Paladins (20 oz/level, 310 oz offset)
+    // with D1199's 200 oz base increase. D1230l establishes the novice curve.
+    let ounces = match (vocation.as_str(), level) {
+        ("paladin", 8..) => 20 * level + 510,
+        ("none", 1..) => 20 * level + 560,
+        _ => {
+            return Err(
+                format!("I17c unexpected capacity profile {vocation} at level {level}").into(),
+            );
+        }
+    };
+    let rows: Vec<(String, String, String, i64)> = sqlx::query_as(
+        "WITH RECURSIVE carried(id) AS (
+            (SELECT item_instance_id FROM game_item_container_slots WHERE character_id=$1::uuid
+             UNION SELECT item_instance_id FROM game_character_equipment_slots WHERE character_id=$1::uuid)
+            UNION
+            SELECT child.item_instance_id FROM carried
+            JOIN LATERAL (
+                SELECT item_instance_id FROM game_item_container_entries
+                 WHERE parent_item_instance_id=carried.id AND world_id=$2::uuid
+                UNION ALL
+                SELECT item_instance_id FROM game_item_nested_entries
+                 WHERE parent_item_instance_id=carried.id AND world_id=$2::uuid
+            ) child ON true
+         )
+         SELECT definition_family, definition_production_key, definition_revision_ref, quantity
+         FROM carried JOIN game_item_instances ON item_instance_id=carried.id
+         WHERE world_id=$2::uuid AND lifecycle=1",
+    ).bind(&character).bind(&world).fetch_all(&mut *snapshot).await?;
+    snapshot.commit().await?;
+    let profiles = native_input()?
+        .item_profiles
+        .as_ref()
+        .ok_or("I17c missing item catalogue")?;
+    let profiles: ItemProfilesDocument = serde_json::from_slice(&profiles.bytes)?;
+    let mut weight = 0_u32;
+    for (family, key, revision, quantity) in rows {
+        let unit = profiles
+            .records
+            .iter()
+            .find_map(|record| {
+                let definition = &record.production_definition;
+                if definition.family == family
+                    && definition.production_key == key
+                    && definition.revision_ref == revision
+                    && let Known(physical) = &record.semantics.physical
+                    && let Known(unit) = physical.weight
+                {
+                    return Some(unit);
+                }
+                None
+            })
+            .ok_or_else(|| format!("I17c missing catalogue weight for {key}@{revision}"))?;
+        let stack_weight = unit
+            .checked_mul(u32::try_from(quantity)?)
+            .ok_or("I17c stack weight overflow")?;
+        weight = weight
+            .checked_add(stack_weight)
+            .ok_or("I17c carried weight overflow")?;
+    }
+    let capacity = u32::try_from(ounces * 100)?;
+    Ok(InventoryCapacity {
+        capacity,
+        free: capacity.saturating_sub(weight),
+    })
+}
+
+async fn audit_admission(
+    client: DevClientSession,
+    clients: &SeamClients<'_>,
+) -> TestResult<AuditedClient> {
+    let mut audited = AuditedClient {
+        client,
+        expected_capacity: expected_capacity(clients).await?,
+        observed_capacity: None,
+        events: Vec::new(),
+    };
+    audited.await_capacity("admission").await?;
+    Ok(audited)
+}
+
+async fn logout_committed(
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+) -> TestResult<()> {
+    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+    logout_once(client.session_mut().logout()).await?;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let state: i16 = sqlx::query_scalar(
+        "SELECT session_state FROM game_durability_reconnect_sessions WHERE game_session_id=$1::uuid",
+    ).bind(session).fetch_one(&mut db).await?;
+    if state != 3 {
+        return Err(
+            format!("I17c logout acknowledged before committed release (state={state})").into(),
+        );
+    }
+    client.session_mut().drain_through_logout().await?;
+    Ok(())
+}
+
 async fn relog(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
-) -> TestResult<DevClientSession> {
+) -> TestResult<AuditedClient> {
     let previous = client.join_snapshot().game_session_id;
-    logout(client).await?;
+    logout_committed(client, clients).await?;
     let fresh = connect_character(clients, TAG, 0).await?;
     if fresh.join_snapshot().game_session_id == previous {
         return Err("I17c relog reused the previous session".into());
     }
-    Ok(fresh)
+    audit_admission(fresh, clients).await
 }
 
-async fn assert_build(client: &mut DevClientSession) -> TestResult<()> {
+async fn assert_build(client: &mut AuditedClient) -> TestResult<()> {
     use oteryn_protocol_oteryn::{actor_spell, cyclopedia_character as general};
     let selected = general_stats::selected(client);
     let baseline = inventory(client)?;
@@ -407,13 +588,14 @@ async fn assert_build(client: &mut DevClientSession) -> TestResult<()> {
     Ok(())
 }
 
-async fn prepared_character(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
+async fn prepared_character(clients: &SeamClients<'_>) -> TestResult<AuditedClient> {
     character_prep::declare_seeded(
         "I17c.full",
         "Paladin build, wooden shield, two-handed Halberd, two-handed bow, blue quiver, ten arrows",
         "the worn quiver requires an eligible vocation and the row verifies equipment moves",
     );
-    let mut client = connect_character(clients, TAG, 0).await?;
+    let client = connect_character(clients, TAG, 0).await?;
+    let mut client = audit_admission(client, clients).await?.client;
     request_fixture_control(
         uuid_text(client.join_snapshot().game_session_id.as_bytes()),
         "--profile",
@@ -657,7 +839,7 @@ enum QuiverFrames<'a> {
 
 // Consume all sequenced inventory and container frames received during this step.
 fn check_step_frames(
-    client: &mut DevClientSession,
+    client: &mut AuditedClient,
     before: &CharacterInventory,
     moves: &[(std::num::NonZeroU32, Destination)],
     quiver: Option<QuiverFrames<'_>>,
@@ -695,7 +877,7 @@ fn check_busy_frames(
 }
 
 fn check_expected_frames(
-    client: &mut DevClientSession,
+    client: &mut AuditedClient,
     expected: &CharacterInventory,
     moves: &[(std::num::NonZeroU32, Destination)],
     quiver: Option<QuiverFrames<'_>>,
@@ -708,7 +890,8 @@ fn check_expected_frames(
     if !client.take_duplicate_outcomes().is_empty() {
         return Err("I17c received a duplicate command outcome".into());
     }
-    let events = client.take_events();
+    client.collect_frames()?;
+    let events = std::mem::take(&mut client.events);
     if let Some((vitals, spatial)) = busy_baseline {
         check_busy_frames(&events, vitals, spatial)?;
     }
@@ -824,7 +1007,7 @@ async fn move_item(
 }
 
 async fn verify_full_quiver_refusal(
-    client: &mut DevClientSession,
+    client: &mut AuditedClient,
     handle: ItemHandle,
     arrow: std::num::NonZeroU32,
     capture: &mut Vec<HotkeyReceipt>,
@@ -878,7 +1061,7 @@ async fn verify_full_quiver_refusal(
 }
 
 async fn move_quiver_filler(
-    client: &mut DevClientSession,
+    client: &mut AuditedClient,
     handle: ItemHandle,
     definition: std::num::NonZeroU32,
     into_quiver: bool,
@@ -1060,6 +1243,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
         ),
     )
     .await?;
+    let after_drop_capacity = expected_capacity(clients).await?;
+    if after_drop_capacity.capacity != client.expected_capacity.capacity
+        || after_drop_capacity.free <= client.expected_capacity.free
+    {
+        return Err("I17c dropped filler did not reduce committed carried weight".into());
+    }
+    client.expected_capacity = after_drop_capacity;
+    client.await_capacity("filler-drop").await?;
     let remaining_fillers = after_drop
         .entries
         .iter()
@@ -1223,7 +1414,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
             format!("I17c reloaded quiver observed={reloaded}; expected={credited}").into(),
         );
     }
-    logout(&mut fresh).await?;
+    logout_committed(&mut fresh, clients).await?;
     check_step_frames(
         &mut fresh,
         &fresh_inventory,
@@ -1439,6 +1630,36 @@ mod tests {
             .err()
             .ok_or("Busy retry accepted movement followed by return")?;
         assert!(error.to_string().contains("sequence=1"));
+        Ok(())
+    }
+
+    #[test]
+    fn capacity_rejects_wrong_total_and_free_independently() -> TestResult {
+        let expected = InventoryCapacity {
+            capacity: 251_000,
+            free: 220_950,
+        };
+        require_capacity(expected, expected)?;
+        assert!(
+            require_capacity(
+                expected,
+                InventoryCapacity {
+                    capacity: 251_001,
+                    ..expected
+                }
+            )
+            .is_err()
+        );
+        assert!(
+            require_capacity(
+                expected,
+                InventoryCapacity {
+                    free: 220_951,
+                    ..expected
+                }
+            )
+            .is_err()
+        );
         Ok(())
     }
 

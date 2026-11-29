@@ -658,6 +658,18 @@ if [[ -z "$NODE_BOOT_LIBTEST" ]]; then
   cargo +1.100.0 test --locked -p oteryn-game-server --lib --no-run "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}"
 fi
 
+# Build the native replay before the watched row stage, including prebuilt-server runs.
+if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_D150_LEGACY" == 0 ]]; then
+  replay_groups="${NODE_BOOT_E2E_ONLY:-}"
+  case ",${replay_groups//[[:space:]]/}," in
+    ,,|*,rows,*)
+      echo 'NODE_BOOT_EVIDENCE client_replay_prebuild=start'
+      cargo +1.100.0 test --locked --manifest-path "$GAME_SOURCE/apps/client/Cargo.toml" --lib --no-run
+      echo 'NODE_BOOT_EVIDENCE client_replay_prebuild=complete'
+      ;;
+  esac
+fi
+
 # Deployment administration: service user, directories, roles, migration.
 if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 ]]; then
   SERVICE_UID="$(id -u)"
