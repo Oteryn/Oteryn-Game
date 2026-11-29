@@ -10,7 +10,9 @@ pub(in crate::play) use hotkeys::native_key;
 pub use item_actions::ItemUseMode;
 #[cfg(test)]
 pub(in crate::play) use item_actions::editor_items;
-pub(in crate::play) use item_actions::{carried_items, item_source, item_target};
+pub(in crate::play) use item_actions::{
+    carried_items, definition_fallback, item_source, item_target, shortcut_cursor, shortcut_rune,
+};
 #[path = "amount.rs"]
 mod amount;
 #[path = "layout.rs"]
@@ -26,6 +28,7 @@ pub(crate) use assignments::BarActionsState;
 pub(in crate::play) use assignments::ItemCooldownRead;
 #[cfg(test)]
 pub(in crate::play) use assignments::activate_shared as activate_extra_shared;
+pub(in crate::play) use assignments::bar_cast_current;
 pub(in crate::play) use assignments::label as action_label;
 #[cfg(test)]
 pub(in crate::play) use assignments::set_action as set_extra;

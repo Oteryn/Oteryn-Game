@@ -199,6 +199,24 @@ async fn retry_busy_observed(
     }
 }
 
+/// Require the command's own spatial receipt to have the planned landing.
+pub(super) fn route_step(
+    outcome: &oteryn_dev_client::StepOutcome,
+    landing: oteryn_dev_client::native_session::ActorPosition,
+) -> TestResult {
+    if outcome.status != CommandStatus::Accepted
+        || outcome.disposition != oteryn_protocol_oteryn::world_spatial::StepDisposition::Moved
+        || !outcome.world_spatial_delta.as_ref().is_some_and(|delta| {
+            delta.server_sequence > outcome.result_server_sequence
+                && delta.value.actor_position == landing
+        })
+        || outcome.world_object_overlay_delta.is_some()
+    {
+        return Err(format!("route step expected landing {landing:?}, got {outcome:?}").into());
+    }
+    Ok(())
+}
+
 /// A stationary Blocked step can detour only around an identified live occupant.
 pub(super) fn route_occupant(
     stationary: bool,

@@ -123,7 +123,9 @@ pub(super) async fn walk_exact<S: oteryn_dev_client::native_session::SessionStre
         return Err("W16 target walk must be exactly one cardinal step".into());
     }
     let mut walk = target_move::WalkState {
-        selected: true,
+        selected: session
+            .selected_capabilities()
+            .contains(&oteryn_protocol_oteryn::target_move::CAPABILITY_TARGET_MOVE_V1),
         ..Default::default()
     };
     let goal = target_move::request(&mut walk, landing).ok_or("W16 walk control unavailable")?;
@@ -183,7 +185,9 @@ pub(super) async fn drive_dialogue<S: oteryn_dev_client::native_session::Session
 ) -> TestResult {
     use oteryn_dev_client::{client_runtime::npc_dialogue, client_ui::npc_dialogue as ui};
     let mut panel = ui::DialoguePanel {
-        selected: true,
+        selected: session
+            .selected_capabilities()
+            .contains(&wire::CAPABILITY_NPC_SERVICE_V1),
         ..Default::default()
     };
     for &step in steps {
@@ -449,7 +453,11 @@ fn capture_proof(server: &[u8], commands: &[u8], character: &[u8]) -> String {
     for bytes in [server, commands, character] {
         digest.update(Sha256::digest(bytes));
     }
-    format!("{:x}", digest.finalize())
+    digest
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 #[test]

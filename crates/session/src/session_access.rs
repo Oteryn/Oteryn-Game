@@ -169,6 +169,18 @@ impl<S: SessionStream> Session<S> {
         self.selected_capabilities.contains(&capability)
     }
 
+    /// The original payload and wire metadata for a domain in the current admission snapshot.
+    ///
+    /// Admission, resume, and activity or house handoff each establish a new baseline. A domain
+    /// absent from that baseline returns `None`. In-session replacements and deltas leave the
+    /// baseline intact.
+    pub fn admission_snapshot(&self, domain_id: u32) -> Option<&GatedSnapshot> {
+        self.admission_snapshots
+            .as_deref()?
+            .iter()
+            .find(|snapshot| snapshot.domain_id == domain_id)
+    }
+
     /// The latest full snapshot of a selected capability's domain, if the server sent it.
     pub fn gated_snapshot(&self, domain_id: u32) -> Option<&GatedSnapshot> {
         self.gated_snapshots
@@ -216,8 +228,6 @@ impl<S: SessionStream> Session<S> {
             None => self.gated_revisions.push((domain_id, delta.new_revision)),
         }
         let delta = GatedDelta {
-            #[cfg(feature = "test-support")]
-            frame: delta.frame,
             server_sequence: delta.server_sequence,
             base_revision: delta.base_revision,
             new_revision: delta.new_revision,
@@ -228,42 +238,6 @@ impl<S: SessionStream> Session<S> {
             self.poison_on_error(recorded)?;
         }
         Ok(delta)
-    }
-
-    /// Replays one NPC conversation from its pre-command revision on this retired
-    /// connection. Original envelopes may have sequence gaps from other domains.
-    #[cfg(feature = "test-support")]
-    pub fn replay_retired_npc_conversation(
-        &mut self,
-        baseline_revision: u64,
-        baseline_sequence: u64,
-        frames: &[Vec<u8>],
-    ) -> Result<Vec<SessionEvent>, SessionError> {
-        let domain = npc_service::STATE_DOMAIN_NPC_CONVERSATION;
-        if !self.unusable || frames.is_empty() {
-            return Err(SessionError::SessionUnusable);
-        }
-        let end_sequence = self.last_server_sequence;
-        self.gated_revisions.retain(|(id, _)| *id != domain);
-        self.gated_revisions.push((domain, baseline_revision));
-        let mut previous = baseline_sequence;
-        let mut events = Vec::with_capacity(frames.len());
-        for frame in frames {
-            let envelope = decode_wire_envelope(frame)?;
-            envelope.validate(Direction::ServerToClient, true)?;
-            self.check_generation(&envelope)?;
-            let sequence = envelope.server_sequence();
-            if envelope.message_type() != MessageType::StateDelta
-                || sequence <= previous
-                || sequence >= end_sequence
-                || decode_state_delta(envelope.payload())?.domain_id != domain
-            {
-                return Err(SessionError::SessionUnusable);
-            }
-            events.push(self.apply_state_delta(sequence, envelope.payload())?);
-            previous = sequence;
-        }
-        Ok(events)
     }
 
     pub fn join_snapshot(&self) -> &JoinSnapshot {
@@ -303,6 +277,11 @@ impl<S: SessionStream> Session<S> {
     /// selected.
     pub fn inventory(&self) -> Option<&CharacterInventory> {
         self.inventory.as_ref()
+    }
+
+    /// Purchase command IDs covered by the currently applied inventory view.
+    pub fn inventory_npc_purchase_command_ids(&self) -> &[u64] {
+        &self.inventory_npc_purchase_ids
     }
 
     /// The open corpse after every delta applied so far (the default means nothing is open);
@@ -345,6 +324,11 @@ impl<S: SessionStream> Session<S> {
     /// Returns (and clears) the duplicate-status results received while reading command results.
     pub fn take_duplicate_outcomes(&mut self) -> Vec<DuplicateOutcome> {
         std::mem::take(&mut self.duplicates)
+    }
+
+    /// The cooldown snapshot and the instant it was decoded.
+    pub fn actor_cooldown_snapshot(&self) -> Option<&ActorCooldownUpdate> {
+        self.actor_cooldown_snapshot.as_ref()
     }
 
     /// Returns (and clears) the pushed deltas applied since the last call, in order.
@@ -436,7 +420,9 @@ impl<S: SessionStream> Session<S> {
                 MessageType::SnapshotBegin => self.replace_snapshot(envelope.payload()).await?,
                 MessageType::StateDelta => {
                     let server_sequence = self.next_sequence(&envelope)?;
-                    let event = self.apply_state_delta(server_sequence, envelope.payload())?;
+                    let event = self
+                        .apply_pushed_delta(server_sequence, envelope.payload())
+                        .await?;
                     self.queue_event(event)?;
                     if stop_at_event && !self.events.is_empty() {
                         return Ok(());

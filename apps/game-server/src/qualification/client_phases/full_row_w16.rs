@@ -116,10 +116,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let start = tile(before)?;
     let expected = destination(world, start, StepDirection::East)
         .ok_or("step=initial-step observed=no-compiled-east-landing")?;
-    let step = population_step(&mut client, world, StepDirection::East).await?;
-    if step.disposition != StepDisposition::Moved || step.world_spatial_delta.is_none() {
-        return Err(format!("step=initial-step observed={step:?}").into());
-    }
+    population_step(&mut client, world, StepDirection::East).await?;
     let after = tile(client.world_spatial().actor_position)?;
     if after != expected || after == start {
         return Err(format!("step=initial-step expected={expected:?} observed={after:?}").into());
@@ -207,7 +204,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             {
                 return Err(format!("W16 authored {name} fixture cells absent or blocked").into());
             }
+            let position = fresh.world_spatial().actor_position;
+            super::client_row_w16::wait_combat_clear(fresh.session_mut(), position).await?;
             harness_support::asserted_logout(&mut fresh, clients.url).await?;
+            super::client_row_w16::check_logout_tail(fresh.session_mut(), position)?;
             drop(fresh);
             fresh = stage_at(clients, 0xb8, suffix, start).await?;
         }
@@ -230,7 +230,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             .into());
         }
     }
+    let position = fresh.world_spatial().actor_position;
+    super::client_row_w16::wait_combat_clear(fresh.session_mut(), position).await?;
     harness_support::asserted_logout(&mut fresh, clients.url).await?;
+    super::client_row_w16::check_logout_tail(fresh.session_mut(), position)?;
     Err("step=summer-boss-encounters observed=no-authored-player-entry need=Maior-Domus,Mimar-Haffar,Phosphorus,Rakesh-Moonfang,The-Moonsnow-Magnolia".into())
 }
 
@@ -245,6 +248,12 @@ async fn population_step(
         destination(world, tile(before)?, direction).ok_or("W16 step has no compiled landing")?;
     let outcome = client.step(direction).await?;
     if outcome.disposition == StepDisposition::Moved {
+        let landing = ActorPosition {
+            x: i32::from(expected.x),
+            y: i32::from(expected.y),
+            floor: -i16::from(expected.floor),
+        };
+        harness_support::route_step(&outcome, landing)?;
         return Ok(outcome);
     }
     evidence(&format!(
