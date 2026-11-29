@@ -748,7 +748,7 @@ class PgObserveTests(unittest.TestCase):
 
 
 class CloudRunSummaryTests(unittest.TestCase):
-    def test_summary_uses_full_row_verdicts_and_limits_filtered_diagnostics(self):
+    def test_summary_preserves_client_verdicts_and_limits_filtered_diagnostics(self):
         result = subprocess.run(
             ['bash', str(HERE / 'cloud_run.sh'), '--summarize',
              str(HERE / 'cloud_run_fixture.log'), 'core'],
@@ -759,6 +759,7 @@ class CloudRunSummaryTests(unittest.TestCase):
             CLOUD_RUN group=core result=NODE_BOOT_FAIL seconds=0
             ROWS-BEGIN
             P16|PASS|
+            P17.client|FAIL|
             P17|FAIL|precondition
             CS.rat|FAIL|expected-loot
             ROWS-END
