@@ -128,11 +128,26 @@ async fn logout(mut client: DevClientSession, clients: &SeamClients<'_>) -> Test
 }
 
 async fn relog_after_use(
+    client: DevClientSession,
+    clients: &SeamClients<'_>,
+    expected: oteryn_dev_client::CharacterInventory,
+    consumed: &[u32],
+) -> TestResult<DevClientSession> {
+    let previous = client.join_snapshot().game_session_id;
+    finish_item_use(client, clients, expected, consumed).await?;
+    let fresh = connect_character(clients, 0xd4, 0).await?;
+    if fresh.join_snapshot().game_session_id == previous {
+        return Err("step=relog observed=reused-session".into());
+    }
+    Ok(fresh)
+}
+
+async fn finish_item_use(
     mut client: DevClientSession,
     clients: &SeamClients<'_>,
     mut expected: oteryn_dev_client::CharacterInventory,
     consumed: &[u32],
-) -> TestResult<DevClientSession> {
+) -> TestResult {
     let index = provisioning::item_index()?;
     for id in consumed {
         let reference = provisioning::item_reference(&index, *id)?;
@@ -140,7 +155,6 @@ async fn relog_after_use(
             .entries
             .retain(|item| item.item_definition_ref != reference);
     }
-    let previous = client.join_snapshot().game_session_id;
     harness_support::asserted_logout(&mut client, clients.url).await?;
     if client.inventory() != Some(&expected) {
         return Err("step=use-custody observed=wrong-inventory-through-logout".into());
@@ -170,11 +184,7 @@ async fn relog_after_use(
             .into());
         }
     }
-    let fresh = connect_character(clients, 0xd4, 0).await?;
-    if fresh.join_snapshot().game_session_id == previous {
-        return Err("step=relog observed=reused-session".into());
-    }
-    Ok(fresh)
+    Ok(())
 }
 
 fn wire_inventory(client: &DevClientSession) -> TestResult<oteryn_dev_client::CharacterInventory> {
@@ -1018,12 +1028,17 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         })
         .await
         .map_err(|_| "step=sparkion observed=missing-feedback-or-first-mount-achievement")??;
-        Ok::<_, Box<dyn std::error::Error>>((client, custody, before_wire, earned))
+        let mount_session = client.join_snapshot().game_session_id;
+        finish_item_use(client, &clients, before_wire, &[SPARKION_TOKEN]).await?;
+        Ok::<_, Box<dyn std::error::Error>>((mount_session, custody, earned))
     })
     .await;
-    let (client, custody, before_wire, earned) = mount_result?;
-    e2e_w19d::save_capture(clients.characters[0], frames)?;
-    let mut client = relog_after_use(client, &clients, before_wire, &[SPARKION_TOKEN]).await?;
+    let (mount_session, custody, earned) = mount_result?;
+    e2e_w19d::save_capture(clients.characters[0], *mount_session.as_bytes(), frames)?;
+    let mut client = connect_character(&clients, 0xd4, 0).await?;
+    if client.join_snapshot().game_session_id == mount_session {
+        return Err("step=mount observed=reused-session-after-logout".into());
+    }
     assert_custody(&clients, custody, &[SPARKION_TOKEN]).await?;
     let mut observed_mounts = appearance_snapshot(&mut client)?.catalogue.mounts;
     observed_mounts.sort();
