@@ -121,6 +121,11 @@ pub use hud_layout::{HudAction, HudDock, HudLayout, HudPane, HudPanel};
 pub(crate) use resource_hud::GROUPS as SKILLS_GROUPS;
 mod session_initialize;
 mod session_loop;
+#[cfg(all(test, bevy_shell))]
+pub(crate) use {
+    session_initialize::initialize as initialize_replay_play, session_loop::exchange_tracker,
+    session_stepper::publish as publish_replay_play,
+};
 mod session_stepper;
 mod stepper;
 mod tick;

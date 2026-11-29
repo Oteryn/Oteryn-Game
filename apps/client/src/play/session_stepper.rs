@@ -11,7 +11,7 @@ use std::future::Future;
 use std::time::Duration;
 
 /// Hands the shell what the session pushed, and the visible entities when they changed.
-pub(super) fn publish<T: Stepper>(
+pub(crate) fn publish<T: Stepper>(
     session: &mut T,
     outbox: &Outbox,
     held: &mut Vec<WorldSpatialEntity>,

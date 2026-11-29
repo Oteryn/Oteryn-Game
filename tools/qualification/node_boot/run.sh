@@ -1148,37 +1148,47 @@ p22a_selected() {
   [[ "$groups" == ,, || "$groups" == *,rows,* ]] || return 1
   local range=${OTERYN_E2E_ROW_BATCH:-0:15}
   [[ "$range" != all ]] || return 0
-  [[ "$range" =~ ^([0-9]{1,7}):([0-9]{1,7})$ ]] || return 1
-  local first=$((10#${BASH_REMATCH[1]})) length=$((10#${BASH_REMATCH[2]}))
-  (( first <= 279 && 279 - first < length ))
+  [[ "$range" =~ ^[+]?([0-9]+):[+]?([0-9]+)$ ]] || return 1
+  local first=${BASH_REMATCH[1]} length=${BASH_REMATCH[2]}
+  first=${first#"${first%%[!0]*}"}
+  length=${length#"${length%%[!0]*}"}
+  first=${first:-0}
+  length=${length:-0}
+  # Only convert numbers small enough to affect this index.
+  (( ${#first} <= 3 && first <= 279 )) || return 1
+  if (( ${#length} > 9 )); then
+    local max_usize=18446744073709551615 LC_ALL=C
+    if [[ $(getconf LONG_BIT) == 32 ]]; then max_usize=4294967295; fi
+    (( ${#length} < ${#max_usize} )) ||
+      { (( ${#length} == ${#max_usize} )) && [[ "$length" < "$max_usize" || "$length" == "$max_usize" ]]; }
+    return
+  fi
+  (( 279 - first < length ))
 }
 
 replay_p22a() {
   local capture=$1 log=$2 replay_log=$3 live_status=$4
-  local test=play::tests::feature_0197_cyclopedia_tracker::e2e_p22a_replays_live_tracker_controls
-  local started=$SECONDS full_capture full_failure
+  local test=bevy_shell::game_ui::cyclopedia_tracker::tests::e2e_p22a_replays_live_tracker_controls
+  local started=$SECONDS full_capture full_failure manifest_digest
   full_capture=$(grep -c '^SEAM_EVIDENCE e2e_capture scenario=P22a\.full status=CAPTURED ' "$log" || true)
   full_failure=$(grep -c '^SEAM_EVIDENCE e2e_all scenario=P22a\.full status=FAIL ' "$log" || true)
   local files=("$capture"/p22a-*.bin)
+  manifest_digest=$(sha256sum "$capture/p22a.sha256" 2>/dev/null) || manifest_digest=
+  manifest_digest=${manifest_digest%% *}
   if [[ "$live_status" == 0 && ${#files[@]} == 7 && -s "$capture/p22a-3-commands.bin" ]] &&
     [[ $(grep -c '^SEAM_EVIDENCE e2e_capture scenario=P22a\.client status=CAPTURED ' "$log") == 1 ]] &&
-    (( full_capture + full_failure == 1 )) &&
+    (( full_capture == 1 && full_failure == 0 )) &&
+    [[ -n "$manifest_digest" ]] &&
+    grep -Eq "^SEAM_EVIDENCE e2e_capture scenario=P22a\.full status=CAPTURED .*;manifest-sha256=${manifest_digest}$" "$log" &&
     [[ $(wc -l <"$capture/p22a.sha256") == 7 ]] &&
-    (cd "$capture" && sha256sum --check --status p22a.sha256) &&
-    E2E_ALL_CAPTURE_DIR="$capture" cargo +1.100.0 test --locked -p oteryn-client --lib "$test" -- --exact --ignored >"$replay_log" 2>&1 &&
+    (cd "$capture" && sha256sum --check --strict --status p22a.sha256) &&
+    E2E_ALL_CAPTURE_DIR="$capture" cargo +1.100.0 test --locked -p oteryn-client --features bevy-shell --lib "$test" -- --exact --ignored >"$replay_log" 2>&1 &&
     grep -Fqx "test $test ... ok" "$replay_log" &&
     grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay_log" &&
-    (cd "$capture" && sha256sum --check --status p22a.sha256); then
+    [[ $(sha256sum "$capture/p22a.sha256") == "$manifest_digest  $capture/p22a.sha256" ]] &&
+    (cd "$capture" && sha256sum --check --strict --status p22a.sha256); then
     printf 'SEAM_EVIDENCE e2e_all scenario=P22a.client status=PASS seconds=%s evidence=capture-replayed\n' "$((SECONDS - started))"
-    if (( full_capture == 1 )); then
-      local manifest_digest
-      manifest_digest=$(sha256sum "$capture/p22a.sha256") || return 1
-      if ! grep -Eq "^SEAM_EVIDENCE e2e_capture scenario=P22a\.full status=CAPTURED .*;manifest-sha256=${manifest_digest%% *}$" "$log"; then
-        printf '%s\n' 'SEAM_EVIDENCE e2e_all scenario=P22a.full status=FAIL seconds=0 evidence=capture-manifest-does-not-match-live-journey'
-        return 1
-      fi
-      printf 'SEAM_EVIDENCE e2e_all scenario=P22a.full status=PASS seconds=%s evidence=capture-replayed\n' "$((SECONDS - started))"
-    fi
+    printf 'SEAM_EVIDENCE e2e_all scenario=P22a.full status=PASS seconds=%s evidence=capture-replayed\n' "$((SECONDS - started))"
     return 0
   fi
   if [[ ! -e "$replay_log" ]]; then
@@ -1224,6 +1234,12 @@ stage() { # name prerequisite... -- function
     "$@"
   ) 2>&1 | tee "$WORK/stage-$name.log"
   local rc=${PIPESTATUS[0]}
+  if [[ "$name" == seam_stages && -z "$p22a_capture" ]] &&
+    grep -Eq '^SEAM_EVIDENCE (e2e_all|e2e_capture) scenario=P22a\.(full|client) ' "$WORK/stage-$name.log"; then
+    printf '%s\n' 'SEAM_EVIDENCE e2e_all scenario=P22a.client status=FAIL seconds=0 evidence=selected-without-capture' |
+      tee -a "$WORK/stage-$name.log"
+    rc=1
+  fi
   if [[ -n "$p22a_capture" ]]; then
     replay_p22a "$p22a_capture" "$WORK/stage-$name.log" "$p22a_capture/replay.log" "$rc" |
       tee -a "$WORK/stage-$name.log"

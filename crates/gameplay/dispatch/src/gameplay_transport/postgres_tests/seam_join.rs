@@ -3,7 +3,7 @@ use super::*;
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 
 #[test]
-fn seam_join_tracker_snapshot_retries_busy_holder_without_progression() -> TestResult {
+fn seam_join_tracker_snapshot_fails_on_first_busy_holder() -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
@@ -33,22 +33,21 @@ fn seam_join_tracker_snapshot_retries_busy_holder_without_progression() -> TestR
                     .cyclopedia_tracker_snapshot(admitted)
                     .await
                     .ok_or("initial empty tracker snapshot")?;
-                let observed = {
-                    let held = h.root.try_issue_semantic_pass()?;
-                    let mut snapshot = std::pin::pin!(owner.cyclopedia_tracker_snapshot(admitted));
-                    std::future::poll_fn(|cx| {
-                        use std::future::Future;
-                        assert!(
-                            snapshot.as_mut().poll(cx).is_pending(),
-                            "busy holder must not become a missing required snapshot"
-                        );
-                        std::task::Poll::Ready(())
-                    })
-                    .await;
-                    held.run(|_, _| Box::pin(async { Ok(()) })).await?;
-                    snapshot.await
-                };
-                assert_eq!(observed, Some(expected));
+                let held = h.root.try_issue_semantic_pass()?;
+                let observed = tokio::time::timeout(
+                    std::time::Duration::from_millis(100),
+                    owner.cyclopedia_tracker_snapshot(admitted),
+                )
+                .await?;
+                assert_eq!(
+                    observed, None,
+                    "initial read must fail while the holder is busy"
+                );
+                held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+                assert_eq!(
+                    owner.cyclopedia_tracker_snapshot(admitted).await,
+                    Some(expected)
+                );
                 drop(owner);
                 drop(seal);
                 h.cleanup().await

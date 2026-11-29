@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn initialize<T: Stepper>(
+pub(crate) fn initialize<T: Stepper>(
     session: &T,
     outbox: &Outbox,
 ) -> Result<(), oteryn_session::SessionError> {

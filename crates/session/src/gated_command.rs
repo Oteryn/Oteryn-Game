@@ -35,6 +35,35 @@ impl<S: SessionStream> Session<S> {
             let handoff = self.house_handoff(payload, &result).await;
             self.poison_on_error(handoff)?;
         }
+        // The play loop publishes this cached domain after exchanges and on idle.
+        // Keep its lists current so replaying the admission snapshot cannot undo
+        // an accepted tracker change or restore the other list on a later delta.
+        use oteryn_protocol_oteryn::cyclopedia_tracker as tracker;
+        if matches!(
+            command_type,
+            tracker::COMMAND_TYPE_BESTIARY_TRACKER | tracker::COMMAND_TYPE_BOSSTIARY_TRACKER
+        ) && matches!(
+            result.status,
+            CommandStatus::Accepted | CommandStatus::DuplicateReplay
+        ) {
+            if let Some(row) = self
+                .gated_snapshots
+                .iter_mut()
+                .find(|row| row.domain_id == tracker::STATE_DOMAIN_CYCLOPEDIA_TRACKER)
+                && let Some(update) = tracker::decode_snapshot(&result.payload)
+                && let Some((mut bestiary, mut bosstiary)) =
+                    tracker::decode_domain_snapshot(&row.payload)
+            {
+                if update.boss {
+                    bosstiary = update;
+                } else {
+                    bestiary = update;
+                }
+                if let Some(payload) = tracker::encode_domain_snapshot(&bestiary, &bosstiary) {
+                    row.payload = payload;
+                }
+            }
+        }
         Ok(result)
     }
 }

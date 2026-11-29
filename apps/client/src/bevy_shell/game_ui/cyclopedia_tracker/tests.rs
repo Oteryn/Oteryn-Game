@@ -33,13 +33,22 @@ fn fixture_app(
     mut app: App,
 ) -> Result<Fixture, Box<dyn std::error::Error>> {
     let (link, commands, outbox) = play_channel();
-    link.use_shared_frontend();
     outbox.bevy_cyclopedia_tracker_initialize();
+    let view = PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
+    install_window(prepare, &mut app, ActivePlay { view, link })?;
+    Ok((app, commands, outbox))
+}
+
+fn install_window(
+    prepare: impl FnOnce(&mut HostOwner),
+    app: &mut App,
+    mut play: ActivePlay,
+) -> TestResult {
+    play.link.use_shared_frontend();
     let mut owner = HostOwner::new(None)?;
     prepare(&mut owner);
-    let mut view = PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
-    view.use_shared_frontend();
-    owner.play = Some(ActivePlay { view, link });
+    play.view.use_shared_frontend();
+    owner.play = Some(play);
     owner.phase = Phase::Playing;
     app.insert_non_send(owner)
         .init_resource::<InputFocus>()
@@ -66,9 +75,9 @@ fn fixture_app(
             )
                 .chain(),
         );
-    install(&mut app);
+    install(app);
     app.update();
-    Ok((app, commands, outbox))
+    Ok(())
 }
 fn toolbar(app: &mut App, id: &'static str) -> TestResult {
     let opened = {
@@ -476,18 +485,14 @@ fn open_tracker_windows_are_saved_in_the_layout_and_reopen_next_session() -> Tes
     Ok(())
 }
 
-#[test]
-fn acquired_bestiary_field_accepts_typed_creature_key_and_tracks_it() -> TestResult {
+fn keyboard_app() -> App {
     use bevy::{
         asset::AssetPlugin,
-        input::{
-            ButtonState, InputPlugin,
-            keyboard::{Key, KeyboardInput},
-        },
-        input_focus::{AcquireFocus, InputDispatchPlugin, tab_navigation::TabNavigationPlugin},
+        input::InputPlugin,
+        input_focus::{InputDispatchPlugin, tab_navigation::TabNavigationPlugin},
         text::{RemSize, TextPlugin},
-        ui_widgets::TextInputPlugin,
-        window::{PrimaryWindow, WindowPlugin},
+        ui_widgets::{ButtonPlugin, TextInputPlugin},
+        window::WindowPlugin,
     };
     let mut app = App::new();
     app.add_plugins((
@@ -499,11 +504,15 @@ fn acquired_bestiary_field_accepts_typed_creature_key_and_tracks_it() -> TestRes
         WindowPlugin::default(),
         TextPlugin,
         TextInputPlugin,
+        ButtonPlugin,
     ))
     .init_resource::<UiScale>()
     .init_resource::<RemSize>()
     .add_systems(PostUpdate, bevy::ui::widget::update_editable_text_styles);
-    let (mut app, mut commands, outbox) = fixture_app(|_| {}, app)?;
+    app
+}
+
+fn install_keyboard_font(app: &mut App) {
     let font = app
         .world_mut()
         .resource_mut::<Assets<Font>>()
@@ -515,9 +524,17 @@ fn acquired_bestiary_field_accepts_typed_creature_key_and_tracks_it() -> TestRes
             .to_vec(),
         ));
     app.world_mut().resource_mut::<Skins>().font = font;
-    toolbar(&mut app, "bestiary_tracker")?;
-    assert_eq!(command(&mut commands)?.kind, 383);
-    reply(&mut app, &outbox, &tracker(false, &[]))?;
+}
+
+fn type_key(app: &mut App, creature: &str) -> TestResult {
+    use bevy::{
+        input::{
+            ButtonState,
+            keyboard::{Key, KeyboardInput},
+        },
+        input_focus::AcquireFocus,
+        window::PrimaryWindow,
+    };
     let world = app.world_mut();
     let field = world
         .query_filtered::<Entity, With<KeyField>>()
@@ -530,8 +547,31 @@ fn acquired_bestiary_field_accepts_typed_creature_key_and_tracks_it() -> TestRes
         window,
     });
     assert_eq!(world.resource::<InputFocus>().get(), Some(field));
-    let creature = "oteryn:creature.wolf";
-    world.write_message(KeyboardInput {
+    for (key_code, logical_key, state) in [
+        (KeyCode::ControlLeft, Key::Control, ButtonState::Pressed),
+        (
+            KeyCode::KeyA,
+            Key::Character("a".into()),
+            ButtonState::Pressed,
+        ),
+        (
+            KeyCode::KeyA,
+            Key::Character("a".into()),
+            ButtonState::Released,
+        ),
+        (KeyCode::ControlLeft, Key::Control, ButtonState::Released),
+    ] {
+        app.world_mut().write_message(KeyboardInput {
+            key_code,
+            logical_key,
+            state,
+            text: None,
+            repeat: false,
+            window,
+        });
+        app.update();
+    }
+    app.world_mut().write_message(KeyboardInput {
         key_code: KeyCode::KeyO,
         logical_key: Key::Character(creature.into()),
         state: ButtonState::Pressed,
@@ -540,6 +580,18 @@ fn acquired_bestiary_field_accepts_typed_creature_key_and_tracks_it() -> TestRes
         window,
     });
     app.update();
+    Ok(())
+}
+
+#[test]
+fn acquired_bestiary_field_accepts_typed_creature_key_and_tracks_it() -> TestResult {
+    let (mut app, mut commands, outbox) = fixture_app(|_| {}, keyboard_app())?;
+    install_keyboard_font(&mut app);
+    toolbar(&mut app, "bestiary_tracker")?;
+    assert_eq!(command(&mut commands)?.kind, 383);
+    reply(&mut app, &outbox, &tracker(false, &[]))?;
+    let creature = "oteryn:creature.wolf";
+    type_key(&mut app, creature)?;
     click(&mut app, false, &Action::Track)?;
     let add = command(&mut commands)?;
     assert_eq!(add.kind, 383);
@@ -653,4 +705,235 @@ fn rejected_tracked_boss_request_preserves_feedback_on_next_frame() {
     assert_eq!(panel.hidden_rarities, before.hidden_rarities);
     assert!(panel.tracker_target.is_none());
     assert!(commands.try_recv().is_err());
+}
+
+fn press_tracker_button(app: &mut App, boss: bool, action: &Action) -> TestResult {
+    use bevy::{
+        input::{
+            ButtonState,
+            keyboard::{Key, KeyboardInput},
+        },
+        input_focus::AcquireFocus,
+        ui_widgets::Button,
+        window::PrimaryWindow,
+    };
+    let world = app.world_mut();
+    let (entity, _) = world
+        .query_filtered::<(Entity, &Control), With<Button>>()
+        .iter(world)
+        .find(|(_, control)| control.boss == boss && control.action == *action)
+        .ok_or("tracker button absent")?;
+    let window = world
+        .query_filtered::<Entity, With<PrimaryWindow>>()
+        .single(world)?;
+    world.trigger(AcquireFocus {
+        focused_entity: entity,
+        window,
+    });
+    assert_eq!(world.resource::<InputFocus>().get(), Some(entity));
+    world.write_message(KeyboardInput {
+        key_code: KeyCode::Enter,
+        logical_key: Key::Enter,
+        state: ButtonState::Pressed,
+        text: None,
+        repeat: false,
+        window,
+    });
+    app.update();
+    app.update();
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a fresh P22a node-boot capture"]
+fn e2e_p22a_replays_live_tracker_controls() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::play::{exchange_tracker, initialize_replay_play, publish_replay_play};
+    use oteryn_protocol_oteryn::cyclopedia_tracker::{TrackerRefusal, decode_refusal};
+    use oteryn_session::qualification_replay::replay_production_path;
+    use oteryn_session::{Admission, CLIENT_SUPPORTED_CAPABILITIES, CharacterId, LogoutResult};
+    use std::time::Duration;
+
+    const RAT: &str = "oteryn:creature.rat";
+    const UNKNOWN: &str = "oteryn:creature.no-such-race-p22a";
+    let directory =
+        std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("missing live capture directory")?;
+    let directory = std::path::Path::new(&directory);
+    let character = std::fs::read(directory.join("p22a-character.bin"))?;
+    let character: [u8; 16] = character
+        .try_into()
+        .map_err(|_| "invalid captured character id")?;
+    let mut capabilities = CLIENT_SUPPORTED_CAPABILITIES.to_vec();
+    capabilities.sort_unstable();
+    capabilities.dedup();
+
+    let expected_sessions: &[&[(bool, Intent, &str, bool)]] = &[
+        &[
+            (false, Intent::Read, "", false),
+            (true, Intent::Read, "", false),
+            (false, Intent::Add, RAT, true),
+            (false, Intent::Read, "", true),
+            (true, Intent::Read, "", true),
+            (false, Intent::Add, UNKNOWN, true),
+            (false, Intent::Read, "", true),
+            (true, Intent::Read, "", true),
+        ],
+        &[
+            (false, Intent::Read, "", true),
+            (true, Intent::Read, "", true),
+            (false, Intent::Remove, RAT, false),
+            (false, Intent::Read, "", false),
+            (true, Intent::Read, "", false),
+        ],
+        &[
+            (false, Intent::Read, "", false),
+            (true, Intent::Read, "", false),
+        ],
+    ];
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    runtime.block_on(async {
+        for (phase, expected) in expected_sessions.iter().enumerate() {
+            let phase = phase + 1;
+            let incoming = std::fs::read(directory.join(format!("p22a-{phase}-server.bin")))?;
+            let outgoing = std::fs::read(directory.join(format!("p22a-{phase}-commands.bin")))?;
+            let admission = Admission {
+                schema_revision: 1,
+                character_id: CharacterId::decode(&character).map_err(|e| format!("{e:?}"))?,
+                // The replay compares all bytes following ClientBootstrap. No credentials are saved.
+                admission_material: b"p22a-wire-replay",
+                client_build_id: "oteryn-dev-client/world-qualification",
+                supported_capabilities: &capabilities,
+                appearance_items: None,
+                deadline: Duration::from_secs(2),
+            };
+            replay_production_path(&incoming, &outgoing, admission, async |session| {
+                let (link, mut commands, outbox) = play_channel();
+                let mut held = Vec::new();
+                publish_replay_play(session, &outbox, &mut held);
+                let mut app = keyboard_app();
+                let position = session.world_spatial().actor_position;
+                let view = PlayView::new(
+                    oteryn_renderer::TileCoord::new(position.x, position.y),
+                    position.floor,
+                    &[],
+                )?;
+                install_window(|_| {}, &mut app, ActivePlay { view, link })?;
+                install_keyboard_font(&mut app);
+                {
+                    let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+                    let play = owner.play.as_mut().ok_or("missing active play")?;
+                    // Present the admission scope before opening any feature.
+                    play.view
+                        .tick(&play.link)
+                        .map_err(|_| "initial scope presentation failed")?;
+                }
+                initialize_replay_play(session, &outbox)?;
+                publish_replay_play(session, &outbox, &mut held);
+                let mut visible_rat = phase == 2;
+                for (index, &(boss, intent, key, rat)) in expected.iter().enumerate() {
+                    if index < 2 {
+                        toolbar(
+                            &mut app,
+                            if boss {
+                                "bosstiary_tracker"
+                            } else {
+                                "bestiary_tracker"
+                            },
+                        )?;
+                    } else {
+                        let action = match intent {
+                            Intent::Read => Action::Refresh,
+                            Intent::Remove => Action::Stop(key.into()),
+                            Intent::Add => {
+                                type_key(&mut app, key)?;
+                                Action::Track
+                            }
+                        };
+                        assert!(!control_disabled(&mut app, boss, &action)?);
+                        press_tracker_button(&mut app, boss, &action)?;
+                    }
+                    assert_window(&mut app, boss, !boss && visible_rat, false, true);
+                    let request = command(&mut commands)?;
+                    assert_eq!(request.kind, if boss { 384 } else { 383 });
+                    assert!(commands.try_recv().is_err());
+
+                    let reply = exchange_tracker(session, &request, &outbox, &mut held).await?;
+                    let refused = key == UNKNOWN;
+                    if refused {
+                        assert_eq!(reply.status, CommandStatus::Rejected);
+                        assert_eq!(
+                            decode_refusal(&reply.payload),
+                            Some(TrackerRefusal::UnknownCreature)
+                        );
+                    } else {
+                        assert_eq!(reply.status, CommandStatus::Accepted);
+                        let expected = TrackerSnapshot {
+                            boss,
+                            entries: (!boss && rat)
+                                .then(|| TrackerEntry {
+                                    creature_key: RAT.into(),
+                                    kill_count: 0,
+                                    thresholds: [10, 100, 250],
+                                    completed: false,
+                                })
+                                .into_iter()
+                                .collect(),
+                        };
+                        assert_eq!(
+                            oteryn_client_runtime::cyclopedia_tracker::decode_snapshot(
+                                &reply.payload
+                            ),
+                            Some(expected)
+                        );
+                    }
+                    app.update();
+                    assert_window(&mut app, false, rat, refused, false);
+                    visible_rat = rat;
+                    if index > 0 {
+                        assert_window(&mut app, true, false, false, false);
+                    }
+                    assert!(commands.try_recv().is_err());
+                }
+                let logout = session.logout().await?;
+                assert_eq!(logout.status, CommandStatus::Accepted);
+                assert_eq!(logout.result, Some(LogoutResult::Accepted));
+                session.drain_through_logout(logout).await?;
+                Ok(())
+            })
+            .await?;
+        }
+        Ok(())
+    })
+}
+
+fn assert_window(app: &mut App, boss: bool, rat: bool, refused: bool, pending: bool) {
+    let texts = window_texts(app, boss);
+    let count = |expected| {
+        texts
+            .iter()
+            .filter(|text| text.as_str() == expected)
+            .count()
+    };
+    assert_eq!(
+        count(if boss {
+            "Bosstiary Tracker"
+        } else {
+            "Bestiary Tracker"
+        }),
+        1
+    );
+    assert_eq!(count("Waiting for the server"), usize::from(pending));
+    assert_eq!(count("No tracked creatures"), usize::from(!rat));
+    assert_eq!(
+        count("The server refused the tracker action"),
+        usize::from(refused)
+    );
+    let rows: Vec<_> = texts
+        .iter()
+        .filter(|text| text.contains(" kills"))
+        .collect();
+    let expected: &[&str] = if rat { &["rat: 0/250 kills"] } else { &[] };
+    assert_eq!(rows, expected);
+    assert_eq!(count("Stop tracking"), usize::from(rat));
 }
