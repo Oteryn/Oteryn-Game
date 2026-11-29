@@ -73,15 +73,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Err(());
         }
         runtime
-            .apply_cyclopedia_respawn(|cell, key| {
-                policies.rapid_respawn_eligible(key)
-                    && u16::try_from(cell.x)
+            .apply_cyclopedia_respawn(
+                |cell| {
+                    u16::try_from(cell.x)
                         .ok()
                         .zip(u16::try_from(cell.y).ok())
                         .zip(i8::try_from(-cell.floor).ok())
                         .and_then(|((x, y), floor)| table.resolve(x, y, floor))
                         .is_some_and(|(area, _)| improved.contains(&area))
-            })
+                },
+                |key| policies.cyclopedia_respawn_eligible(key),
+            )
             .map_err(|_| ())?;
         Ok(())
     }

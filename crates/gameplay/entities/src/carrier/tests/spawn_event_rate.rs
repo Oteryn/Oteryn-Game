@@ -7,6 +7,7 @@ fn rapid_respawn_schedules_eligible_home_spawns_at_additive_rates()
 
     const RAT: &str = "canary:creature/rat";
     const BOSS: &str = "oteryn:creature.morgaroth";
+    const CORRUPTOR: &str = "oteryn:creature.the_corruptor";
     const MUGLEX: &str = "oteryn:creature.muglex_clan_assassin";
     // Tibia news 8881, at Oteryn's August server saves (06:00 Berlin).
     const START: i64 = 1_786_075_200;
@@ -24,23 +25,27 @@ fn rapid_respawn_schedules_eligible_home_spawns_at_additive_rates()
     let spawns: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(
         manifest.with_file_name("world/spawns/spawns-12000-13999.json"),
     )?)?;
-    let home = spawns["records"]
-        .as_array()
-        .ok_or("spawn records")?
-        .iter()
-        .filter_map(|record| record["declaration"]["points"].as_array())
-        .flatten()
-        .find(|point| point["creature"] == MUGLEX)
-        .ok_or("Muglex home spawn")?;
-    let cell = &home["cell"];
-    let muglex_position = (
-        i32::try_from(cell["x"].as_i64().ok_or("spawn x")?)?,
-        i32::try_from(cell["y"].as_i64().ok_or("spawn y")?)?,
-        i16::try_from(cell["floor"].as_i64().ok_or("spawn floor")?)?,
-    );
-    let muglex_delay = home["respawn_ms"].as_u64().ok_or("spawn delay")? * 1_000;
+    let home_spawn = |key: &str| -> Result<_, Box<dyn std::error::Error>> {
+        let home = spawns["records"]
+            .as_array()
+            .ok_or("spawn records")?
+            .iter()
+            .filter_map(|record| record["declaration"]["points"].as_array())
+            .flatten()
+            .find(|point| point["creature"] == key)
+            .ok_or("Dawnport home spawn")?;
+        let cell = &home["cell"];
+        let position = (
+            i32::try_from(cell["x"].as_i64().ok_or("spawn x")?)?,
+            i32::try_from(cell["y"].as_i64().ok_or("spawn y")?)?,
+            i16::try_from(cell["floor"].as_i64().ok_or("spawn floor")?)?,
+        );
+        let delay = home["respawn_ms"].as_u64().ok_or("spawn delay")? * 1_000;
+        Ok((position, delay))
+    };
     let native = callback_native_policy_fixture_at(&manifest).map_err(|err| format!("{err:?}"))?;
     let policies = native.policies();
+    let mut mismatches = Vec::new();
     for (now, key, improved, boosted, factor) in [
         (START - 1, RAT, false, false, 1),
         (START, RAT, false, false, 5),
@@ -49,6 +54,10 @@ fn rapid_respawn_schedules_eligible_home_spawns_at_additive_rates()
         (END - 1, RAT, true, true, 9),
         (END - 1, BOSS, false, false, 1),
         (END, RAT, true, true, 4),
+        (DECEMBER_START - 1, MUGLEX, true, false, 1),
+        (DECEMBER_START, CORRUPTOR, true, false, 1),
+        (DECEMBER_START, "oteryn:creature.despair", true, false, 1),
+        (DECEMBER_START, "oteryn:creature.makeshift_home", true, false, 1),
         (DECEMBER_START, MUGLEX, false, false, 5),
         (DECEMBER_START, MUGLEX, true, false, 7),
         (LEGACY_START, RAT, true, false, 7),
@@ -86,8 +95,8 @@ fn rapid_respawn_schedules_eligible_home_spawns_at_additive_rates()
         )?;
         runtime.install_companion_policies(policies.clone())?;
         let health = runtime.companion_policy(key)?.maximum_health;
-        let (position, delay) = if key == MUGLEX {
-            (muglex_position, muglex_delay)
+        let (position, delay) = if matches!(key, CORRUPTOR | MUGLEX) {
+            home_spawn(key)?
         } else {
             ((DEN.x, DEN.y, DEN.floor), SPAWN_DELAY)
         };
@@ -102,15 +111,18 @@ fn rapid_respawn_schedules_eligible_home_spawns_at_additive_rates()
                 boss: BOSS.into(),
             })?;
         }
-        runtime.apply_cyclopedia_respawn(|_, _| improved)?;
+        runtime.apply_cyclopedia_respawn(
+            |_| improved,
+            |key| policies.cyclopedia_respawn_eligible(key),
+        )?;
         let (point, _, live) = runtime.spawn_point_creatures()[0];
         kill_creature(&mut runtime, live.ok_or("live home spawn")?);
         runtime.drive_spawn_respawns(0, reference_view)?;
-        assert_eq!(
-            runtime.pending_respawn(point).map(|p| p.due_micros),
-            Some(delay / factor),
-            "{now} {key} improved={improved} boosted={boosted}"
-        );
+        let actual = runtime.pending_respawn(point).map(|p| p.due_micros);
+        let expected = delay / factor;
+        if actual != Some(expected) {
+            mismatches.push((now, key, improved, boosted, expected, actual));
+        }
         if blocked_retry {
             place_player(
                 &mut runtime,
@@ -129,6 +141,7 @@ fn rapid_respawn_schedules_eligible_home_spawns_at_additive_rates()
             );
         }
     }
+    assert!(mismatches.is_empty(), "{mismatches:?}");
     Ok(())
 }
 
@@ -181,7 +194,9 @@ fn initial_blocked_and_skipped_respawns_compose_all_rates() {
                 },
             )
             .expect("boost");
-        runtime.apply_cyclopedia_respawn(|_, _| true).expect("area");
+        runtime
+            .apply_cyclopedia_respawn(|_| true, |_| true)
+            .expect("area");
         let dead = den_creature(&runtime).expect("rat");
         kill_creature(&mut runtime, dead);
         if blockable {

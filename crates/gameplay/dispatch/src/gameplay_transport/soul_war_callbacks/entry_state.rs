@@ -88,6 +88,7 @@ mod tests {
         use crate::content::bosses::activity_template::PinnedActivitySourceRoom as Room;
         use crate::content::native_gameplay::test_support::activated_with_loot_tables;
         use crate::foundation::{ChannelContentPin, ChannelId, NodeId, RuntimeScopeRefV1, WorldId};
+        use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
 
         fn id(tag: u8) -> [u8; 16] {
             let mut value = [tag; 16];
@@ -95,6 +96,7 @@ mod tests {
             value[8] = 0x80;
             value
         }
+        let _clock = test_clock::set(Schedule::default(), 0);
         let world = WorldId::decode(&id(81)).map_err(|error| format!("{error:?}"))?;
         let (controller, pin) = activated_with_loot_tables(world, None);
         let active = controller.active().ok_or("actual activation")?;
@@ -182,10 +184,6 @@ mod tests {
                 points.iter().all(|(_, _, actor)| actor.is_none()),
                 "clear leaves empty points, not injected startup monsters"
             );
-            let delay = oteryn_gameplay_foundation::scheduled_events::scale_respawn_delay_micros(
-                10_000_000,
-                oteryn_gameplay_foundation::scheduled_events::current_rates().spawn,
-            );
             let deadlines: Vec<_> = points
                 .iter()
                 .map(|(point, _, _)| {
@@ -196,7 +194,7 @@ mod tests {
                 .collect();
             assert_eq!(
                 deadlines,
-                vec![Some(3_000_000 + delay); count],
+                vec![Some(13_000_000); count],
                 "the source handoff at3s anchors the existing source10s delay"
             );
             assert!(

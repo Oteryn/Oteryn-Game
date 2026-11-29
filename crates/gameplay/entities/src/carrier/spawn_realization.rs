@@ -41,6 +41,8 @@ struct SpawnPointDefinition {
     world_change: Option<(String, u64)>,
     /// Improved area membership assigned by the admitted map owner.
     cyclopedia_improved: bool,
+    /// Whether the point also qualifies for the standalone area boost.
+    cyclopedia_standalone: bool,
     /// D115: 60,000,000 (60 s, in the owner clock's microsecond unit).
     respawn_delay_micros: u64,
     creature_target_identity: String,
@@ -88,6 +90,7 @@ impl SpawnDefinition {
                             enabled: true,
                             world_change: None,
                             cyclopedia_improved: false,
+                            cyclopedia_standalone: false,
                             respawn_delay_micros,
                             creature_target_identity: creature_target_identity.clone(),
                             creature_initial_health,
@@ -173,6 +176,7 @@ impl SpawnDefinition {
                         enabled: true,
                         world_change: None,
                         cyclopedia_improved: false,
+                        cyclopedia_standalone: false,
                         respawn_delay_micros: activation_micros(respawn_ms)?,
                         creature_target_identity: creature,
                         creature_initial_health: activation_health(initial_health)?,
@@ -224,7 +228,7 @@ impl SpawnDefinition {
         let point = self.point(ordinal)?;
         Ok(spawn::PointTiming {
             respawn_delay_micros: point.respawn_delay_micros
-                / if point.cyclopedia_improved { 2 } else { 1 },
+                / if point.cyclopedia_standalone { 2 } else { 1 },
             occupancy_retry_interval_micros: self.occupancy_retry_interval_micros,
             blockable: point.blockable,
         })
@@ -853,7 +857,8 @@ impl ChannelRuntimeV1 {
     /// Reassignment is idempotent; raids, summons and other non-home actors have no point.
     pub fn apply_cyclopedia_respawn(
         &mut self,
-        improved: impl Fn(LocalPosition, &str) -> bool,
+        improved: impl Fn(LocalPosition) -> bool,
+        standalone_eligible: impl Fn(&str) -> bool,
     ) -> Result<(), CarrierError> {
         self.owner_fence()?;
         for source in &mut self.carrier.spawns {
@@ -863,7 +868,9 @@ impl ChannelRuntimeV1 {
                 .iter()
                 .zip(&mut source.definition.points)
             {
-                point.cyclopedia_improved = improved(*cell, &point.creature_target_identity);
+                point.cyclopedia_improved = improved(*cell);
+                point.cyclopedia_standalone = point.cyclopedia_improved
+                    && standalone_eligible(&point.creature_target_identity);
             }
         }
         Ok(())
@@ -1455,7 +1462,7 @@ mod daily_boost_tests {
             1_000_000
         );
         runtime.carrier.spawns[0].definition.points[0].respawn_delay_micros = 60_000_000;
-        runtime.apply_cyclopedia_respawn(|_, _| true)?;
+        runtime.apply_cyclopedia_respawn(|_| true, |_| true)?;
         assert_eq!(
             runtime
                 .spawn_timing(spawn::SpawnPoint {
