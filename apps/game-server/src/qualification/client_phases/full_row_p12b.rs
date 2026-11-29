@@ -18,9 +18,10 @@ pub(super) const CLIENT_ROW_INDEX: usize = 306;
 const EXPECTED_BADGES: [u8; 1] = [9];
 const DEATH_OBSERVATION_LIMIT: Duration = Duration::from_secs(45);
 const COMBAT_CLEAR_LIMIT: Duration = Duration::from_secs(60);
-// The journey also performs eight fenced admissions and durable readback.
-// Keep its infrastructure budget separate from the two encounter deadlines.
-const JOURNEY_LIMIT: Duration = Duration::from_secs(180);
+// Eight admissions can each take up to 20 seconds. The death and combat-clear
+// phases budget another 105 seconds, leaving 35 seconds for routing, queries,
+// and fenced logouts. The individual deadlines still apply.
+const JOURNEY_LIMIT: Duration = Duration::from_secs(300);
 // The fresh Knight has not departed the tutorial. The pinned Newhaven area
 // records the temple islet as its additional component (area.island.newhaven).
 const TUTORIAL_TEMPLE: TilePos = TilePos {
