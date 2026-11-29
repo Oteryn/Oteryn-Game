@@ -395,10 +395,19 @@ pub(super) async fn loot_hunter(
         .map(|entry| entry.entity)
         .collect();
     client.take_events();
-    let attack = client
-        .session_mut()
-        .attack_target(Some(&target.entity))
-        .await?;
+    let observe_hunt = expected_corpse.is_some();
+    let command_id = client.session_mut().next_command_id();
+    if observe_hunt {
+        evidence(&format!("W05c_ATTACK_SEND command_id={command_id} target={:?}", target.entity));
+    }
+    let reply = client.session_mut().attack_target(Some(&target.entity)).await;
+    if observe_hunt {
+        evidence(&format!("W05c_ATTACK_REPLY command_id={command_id} target={:?} reply={reply:?}", target.entity));
+    }
+    let attack = reply?;
+    if attack.command_id != command_id {
+        return Err(format!("hunt attack reply does not match command {command_id}: {attack:?}").into());
+    }
     if attack.status != CommandStatus::Accepted
         || attack.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
     {
@@ -410,6 +419,24 @@ pub(super) async fn loot_hunter(
     let corpse = loop {
         client.service_liveness(Duration::from_millis(100)).await?;
         for event in client.take_events() {
+            if observe_hunt
+                && let oteryn_dev_client::SessionEvent::Presentation(delta) = &event
+            {
+                use oteryn_protocol_oteryn::presentation::{PresentationEventKind, PresentationValueKind};
+                for receipt in &delta.value {
+                    if let PresentationEventKind::ValueText {
+                        kind: PresentationValueKind::DamageDealt, target: victim, ..
+                    } = receipt.kind
+                        && victim == target.entity
+                    {
+                        evidence(&format!(
+                            "W05c_HUNTER_DAMAGE attack_command_id={command_id} server_sequence={} receipt={receipt:?}",
+                            delta.server_sequence
+                        ));
+                        verdict::Harness::global().progress("Hunter damage receipt");
+                    }
+                }
+            }
             if let oteryn_dev_client::SessionEvent::WorldSpatialEntities(delta) = event {
                 if let Some(updated) = delta
                     .value
