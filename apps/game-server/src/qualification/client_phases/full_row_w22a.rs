@@ -599,9 +599,7 @@ pub(super) async fn walk_rat_route(
     world: &BundleWorld,
     path: &[StepDirection],
 ) -> TestResult {
-    let mut remaining = VecDeque::from(path.to_vec());
-    let mut detours = 0;
-    while let Some(direction) = remaining.pop_front() {
+    for &direction in path {
         let before = client.world_spatial().actor_position;
         let from = tile(before)?;
         let expected = destination(world, from, direction).ok_or("rat route step has no landing")?;
@@ -615,33 +613,7 @@ pub(super) async fn walk_rat_route(
                 occupant.iter().map(|entry| entry.entity),
             ).map_err(|error| format!("{error}: from={from:?} to={expected:?} reply={outcome:?}"))?;
             evidence(&format!("W22A_MOVE_BLOCKED creature={occupant_id:?} tile={expected:?} reply={outcome:?}"));
-            if detours >= 4 {
-                return Err("rat route exhausted its four tracked-occupant detours".into());
-            }
-            detours += 1;
-            if let Some(detour) = route_around_occupant(
-                from,
-                from,
-                expected,
-                &remaining,
-                |at| client.world_entities().is_some_and(|entities| entities.iter().all(|entry| tile(entry.position).ok() != Some(at))),
-                |at, step| destination(world, at, step),
-            ) {
-                remaining = detour.into();
-            } else {
-                let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
-                while client.world_entities().is_some_and(|entities| entities.iter().any(|entry| {
-                    entry.kind == EntityKind::Creature && tile(entry.position).ok() == Some(expected)
-                })) {
-                    if tokio::time::Instant::now() >= deadline {
-                        return Err(format!("rat route wait expired creature={occupant_id:?} tile={expected:?}").into());
-                    }
-                    client.service_liveness(Duration::from_millis(100)).await?;
-                }
-                evidence(&format!("W22A_MOVE_TILE_CLEARED creature={occupant_id:?} tile={expected:?} server_sequence={}", client.last_server_sequence()));
-                remaining.push_front(direction);
-            }
-            continue;
+            return Err(format!("rat route blocked by {occupant_id:?} at {expected:?}: {outcome:?}").into());
         }
         if outcome.disposition != StepDisposition::Moved
             || outcome.world_spatial_delta.is_none()
