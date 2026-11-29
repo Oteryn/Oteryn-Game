@@ -87,6 +87,14 @@ async fn party(
     client: &mut DevClientSession,
     intent: Option<PartyIntent>,
 ) -> TestResult<(PartyDisposition, PartyResult)> {
+    let (_, disposition, view) = party_with_receipt(client, intent).await?;
+    Ok((disposition, view))
+}
+
+async fn party_with_receipt(
+    client: &mut DevClientSession,
+    intent: Option<PartyIntent>,
+) -> TestResult<(u64, PartyDisposition, PartyResult)> {
     use oteryn_dev_client::client_runtime::party as runtime;
     let command = match intent {
         Some(intent) => {
@@ -94,7 +102,7 @@ async fn party(
         }
         None => runtime::PartyCommand::query(),
     };
-    let reply = runtime::send(client.session_mut(), &command).await?;
+    let (command_id, reply) = runtime::send_with_receipt(client.session_mut(), &command).await?;
     if reply.status != CommandStatus::Accepted {
         return Err(format!("S02 party command status={:?}", reply.status).into());
     }
@@ -103,7 +111,7 @@ async fn party(
     let view =
         runtime::party::decode_party_result(reply.view.as_deref().ok_or("S02 party view absent")?)
             .map_err(|e| format!("S02 party view: {e:?}"))?;
-    Ok((operation.disposition, view))
+    Ok((command_id, operation.disposition, view))
 }
 
 async fn icons(client: &mut DevClientSession) -> TestResult<Vec<party_skull::PartyIcon>> {
@@ -131,10 +139,15 @@ async fn icon(client: &mut DevClientSession, target: EntityRef) -> TestResult<(u
         .ok_or_else(|| format!("step icon-query missing visible target={target:?}").into())
 }
 
-use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
+use oteryn_protocol_oteryn::inventory_capacity::{
+    CAPABILITY_INVENTORY_CAPACITY_V1, InventoryCapacity,
+};
 
-fn check_pending_events(client: &mut DevClientSession) -> TestResult {
-    inspect_pending_events(client, |_| Err("S02 unexpected capacity publication".into()))
+pub(super) fn check_pending_events(client: &mut DevClientSession) -> TestResult {
+    inspect_pending_events(
+        client,
+        |_| Err("S02 unexpected capacity publication".into()),
+    )
 }
 
 fn inspect_pending_events(
@@ -149,11 +162,11 @@ fn inspect_pending_events(
         if let SessionEvent::InventoryCapacity(delta) = &event {
             capacity(delta.value).map_err(|error| format!("{error}: {delta:?}"))?;
         } else if matches!(
-            event,
-            SessionEvent::Inventory(_)
-                | SessionEvent::ContainerViews(_)
-                | SessionEvent::OpenContainer(_)
-                | SessionEvent::AchievementEarned(_)
+            event.domain_id(),
+            oteryn_protocol_oteryn::item_view::STATE_DOMAIN_CHARACTER_INVENTORY
+                | oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS
+                | oteryn_protocol_oteryn::item_view::STATE_DOMAIN_OPEN_CONTAINER
+                | oteryn_protocol_oteryn::achievement_notices::STATE_DOMAIN_ACCOUNT_ACHIEVEMENT_NOTICES
         ) {
             return Err(format!("S02 unexpected collateral event={event:?}").into());
         }
@@ -162,34 +175,49 @@ fn inspect_pending_events(
 }
 
 /// Consume exactly one capacity publication at a known fixture or admission boundary.
-async fn observe_capacity(
+pub(super) async fn observe_capacity(
     client: &mut DevClientSession,
     player: usize,
     boundary: &str,
 ) -> TestResult<InventoryCapacity> {
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
-    tokio::time::timeout(Duration::from_secs(15), async {
-        let mut observed = None;
-        loop {
-            inspect_pending_events(client, |value| {
-                if observed.replace(value).is_some() {
-                    return Err("S02 duplicate capacity baseline".into());
-                }
-                Ok(())
-            })?;
-            if let Some(value) = observed {
-                return Ok(value);
+    if !client
+        .session_mut()
+        .is_selected(CAPABILITY_INVENTORY_CAPACITY_V1)
+    {
+        return Err(format!(
+            "S02 capacity capability {CAPABILITY_INVENTORY_CAPACITY_V1} not selected player={player} boundary={boundary} session={session}"
+        ).into());
+    }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    let mut observed = None;
+    loop {
+        inspect_pending_events(client, |value| {
+            if observed.replace(value).is_some() {
+                return Err("S02 duplicate capacity baseline".into());
             }
-            client.service_liveness(Duration::from_millis(25)).await?;
+            Ok(())
+        })?;
+        if let Some(value) = observed {
+            return Ok(value);
         }
-    })
-    .await
-    .map_err(|_| {
-        format!("S02 capacity publication absent player={player} boundary={boundary} session={session}")
-    })?
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return Err(format!(
+                "S02 capacity publication absent player={player} boundary={boundary} session={session} server_sequence={}",
+                client.last_server_sequence()
+            ).into());
+        }
+        client
+            .service_liveness(remaining.min(Duration::from_millis(25)))
+            .await?;
+    }
 }
 
-fn require_capacity(actual: InventoryCapacity, expected: InventoryCapacity) -> TestResult {
+pub(super) fn require_capacity(
+    actual: InventoryCapacity,
+    expected: InventoryCapacity,
+) -> TestResult {
     if actual != expected {
         return Err(format!("S02 capacity expected {expected:?}, observed {actual:?}").into());
     }
@@ -204,7 +232,7 @@ async fn pump(a: &mut DevClientSession, b: &mut DevClientSession) -> TestResult 
     Ok(())
 }
 
-async fn service_peer_during<T>(
+pub(super) async fn service_peer_during<T>(
     peer: &mut DevClientSession,
     operation: impl std::future::Future<Output = TestResult<T>>,
 ) -> TestResult<T> {
@@ -236,19 +264,25 @@ fn distance(a: TilePos, b: TilePos) -> u16 {
     }
 }
 
-async fn wait_for_creature_to_clear(
-    client: &mut DevClientSession,
-    landing: TilePos,
-) -> TestResult {
+async fn wait_for_creature_to_clear(client: &mut DevClientSession, landing: TilePos) -> TestResult {
     use oteryn_dev_client::EntityKind;
 
-    let creature = client.world_entities().and_then(|view| {
-        view.iter()
-            .find(|entry| entry.kind == EntityKind::Creature && tile(entry.position).ok() == Some(landing))
-            .map(|entry| entry.entity)
-    }).ok_or_else(|| format!("S02 blocked landing {landing:?} has no visible creature occupant"))?;
+    let creature = client
+        .world_entities()
+        .and_then(|view| {
+            view.iter()
+                .find(|entry| {
+                    entry.kind == EntityKind::Creature && tile(entry.position).ok() == Some(landing)
+                })
+                .map(|entry| entry.entity)
+        })
+        .ok_or_else(|| {
+            format!("S02 blocked landing {landing:?} has no visible creature occupant")
+        })?;
     let budget = Duration::from_secs(5);
-    evidence(&format!("S02_MOVE wait creature={creature:?} landing={landing:?} budget_ms=5000"));
+    evidence(&format!(
+        "S02_MOVE wait creature={creature:?} landing={landing:?} budget_ms=5000"
+    ));
 
     tokio::time::timeout(budget, async {
         loop {
@@ -257,15 +291,26 @@ async fn wait_for_creature_to_clear(
                 return Err("S02 visibility lost while observing blocked landing".into());
             };
             let Some(observed) = view.iter().find(|entry| entry.entity == creature) else {
-                return Err(format!("S02 lost exact blocker {creature:?} before observing movement").into());
+                return Err(format!(
+                    "S02 lost exact blocker {creature:?} before observing movement"
+                )
+                .into());
             };
             let position = tile(observed.position)?;
-            if position != landing && !view.iter().any(|entry| tile(entry.position).ok() == Some(landing)) {
-                evidence(&format!("S02_MOVE clear creature={creature:?} landing={landing:?} now={position:?}"));
+            if position != landing
+                && !view
+                    .iter()
+                    .any(|entry| tile(entry.position).ok() == Some(landing))
+            {
+                evidence(&format!(
+                    "S02_MOVE clear creature={creature:?} landing={landing:?} now={position:?}"
+                ));
                 return Ok(());
             }
         }
-    }).await.map_err(|_| format!("S02 blocker {creature:?} did not clear {landing:?} within {budget:?}"))?
+    })
+    .await
+    .map_err(|_| format!("S02 blocker {creature:?} did not clear {landing:?} within {budget:?}"))?
 }
 
 pub(super) async fn walk_s02(
@@ -280,7 +325,9 @@ pub(super) async fn walk_s02(
         if reply.disposition == StepDisposition::Blocked
             && tile(client.world_spatial().actor_position)? == from
         {
-            evidence(&format!("S02_MOVE blocked direction={direction:?} from={from:?} landing={expected:?} reply={reply:?}"));
+            evidence(&format!(
+                "S02_MOVE blocked direction={direction:?} from={from:?} landing={expected:?} reply={reply:?}"
+            ));
             wait_for_creature_to_clear(client, expected).await?;
             if tile(client.world_spatial().actor_position)? != from {
                 return Err("S02 player moved while waiting for the creature".into());
@@ -328,7 +375,7 @@ async fn place_pair(
             })
     })
     .ok_or("step walk-a: no reachable unprotected pair")?;
-    walk_s02(a, world, &path).await?;
+    service_peer_during(b, walk_s02(a, world, &path)).await?;
     let target = tile(a.world_spatial().actor_position)?;
     let path = route(world, tile(b.world_spatial().actor_position)?, |at| {
         at != target
@@ -339,7 +386,7 @@ async fn place_pair(
                 .is_some_and(|t| !t.protection_zone())
     })
     .ok_or("step walk-b: no reachable adjacent unprotected tile")?;
-    walk_s02(b, world, &path).await?;
+    service_peer_during(a, walk_s02(b, world, &path)).await?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(12);
     while tokio::time::Instant::now() < deadline {
         pump(a, b).await?;
@@ -379,12 +426,16 @@ async fn set_open_attack(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
-async fn logout(client: &mut DevClientSession) -> TestResult {
+pub(super) async fn logout(client: &mut DevClientSession) -> TestResult {
     check_pending_events(client)?;
     let reply = client.session_mut().logout().await?;
     check_pending_events(client)?;
     if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("step logout observed reply={reply:?}").into());
+        return Err(format!(
+            "step logout session={} observed reply={reply:?}",
+            uuid_text(client.join_snapshot().game_session_id.as_bytes())
+        )
+        .into());
     }
     Ok(())
 }
@@ -405,9 +456,11 @@ async fn pvp_status(client: &mut DevClientSession) -> TestResult<party_skull::Pv
         .map_err(|error| format!("S02 PvP status malformed: {error:?}").into())
 }
 
-type InventorySlotContents = (u8, u32, u16, u32, u32);
+pub(super) type InventorySlotContents = (u8, u32, u16, u32, u32);
 
-fn inventory_contents(client: &DevClientSession) -> TestResult<Vec<InventorySlotContents>> {
+pub(super) fn inventory_contents(
+    client: &DevClientSession,
+) -> TestResult<Vec<InventorySlotContents>> {
     use oteryn_protocol_oteryn::item_view::ItemEntry;
 
     let inventory = client.inventory().ok_or("S02 inventory snapshot absent")?;
@@ -421,10 +474,52 @@ fn inventory_contents(client: &DevClientSession) -> TestResult<Vec<InventorySlot
             entry.sub_type,
         )
     };
-    Ok(inventory.main_backpack.iter().map(|entry| item(0, entry))
+    Ok(inventory
+        .main_backpack
+        .iter()
+        .map(|entry| item(0, entry))
         .chain(inventory.entries.iter().map(|entry| item(255, entry)))
-        .chain(inventory.equipment.iter().map(|entry| item(entry.slot as u8, &entry.item)))
+        .chain(
+            inventory
+                .equipment
+                .iter()
+                .map(|entry| item(entry.slot as u8, &entry.item)),
+        )
         .collect())
+}
+
+/// Compare the durable identities, placements, and item contents at every carried depth.
+pub(super) async fn carried_tree(clients: &SeamClients<'_>) -> TestResult<Vec<serde_json::Value>> {
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    Ok(sqlx::query_scalar(
+        "WITH RECURSIVE roots(item_id, location) AS (
+           SELECT item_instance_id, jsonb_build_array(character_id, 'backpack')
+             FROM game_item_container_slots
+            WHERE character_id IN (encode($1,'hex')::uuid, encode($2,'hex')::uuid)
+            UNION ALL
+           SELECT item_instance_id, jsonb_build_array(character_id, slot)
+             FROM game_character_equipment_slots
+            WHERE character_id IN (encode($1,'hex')::uuid, encode($2,'hex')::uuid)
+         ), carried(item_id, location) AS (
+           SELECT item_id, location FROM roots
+            UNION ALL
+           SELECT e.item_id, jsonb_build_array(e.parent_id, e.ordinal)
+             FROM carried c JOIN (
+                SELECT item_instance_id, parent_item_instance_id, placement_ordinal
+                  FROM game_item_container_entries
+                UNION ALL
+                SELECT item_instance_id, parent_item_instance_id, placement_ordinal
+                  FROM game_item_nested_entries
+             ) e(item_id, parent_id, ordinal) ON e.parent_id = c.item_id
+         ) CYCLE item_id SET cycle USING path
+         SELECT jsonb_build_array(c.location, c.cycle, to_jsonb(i))
+           FROM carried c JOIN game_item_instances i ON c.item_id = i.item_instance_id
+          ORDER BY c.item_id, c.location",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(clients.characters[1].as_slice())
+    .fetch_all(&mut db)
+    .await?)
 }
 
 fn require_unpartied(view: &PartyResult) -> TestResult {
@@ -508,15 +603,26 @@ async fn prepare_fighter(
     let session = initial.join_snapshot().game_session_id;
     let before = observe_capacity(&mut initial, index, "before-seed").await?;
     let inventory_before = inventory_contents(&initial)?;
-    let carried = before.capacity.checked_sub(before.free).ok_or("S02 invalid initial capacity")?;
+    let carried = before
+        .capacity
+        .checked_sub(before.free)
+        .ok_or("S02 invalid initial capacity")?;
     // Both supported level-eight Global vocations have 670 oz maximum capacity.
     let capacity = 67_000;
-    if before.capacity == capacity {
-        return Err("S02 level fixture would not change capacity".into());
-    }
+    require_capacity(
+        before,
+        InventoryCapacity {
+            capacity: 60_000,
+            free: 60_000_u32
+                .checked_sub(carried)
+                .ok_or("S02 initial inventory exceeds 600 oz")?,
+        },
+    )?;
     let expected = InventoryCapacity {
         capacity,
-        free: capacity.checked_sub(carried).ok_or("S02 fixture overloads inventory")?,
+        free: capacity
+            .checked_sub(carried)
+            .ok_or("S02 fixture overloads inventory")?,
     };
     request_fixture_control_at(
         "NODE_BOOT_PVP_CONTROL_SOCKET",
@@ -526,7 +632,10 @@ async fn prepare_fighter(
     )
     .await
     .map_err(|error| format!("S02 preparation {profile} refused: {error}"))?;
-    require_capacity(observe_capacity(&mut initial, index, "after-seed").await?, expected)?;
+    require_capacity(
+        observe_capacity(&mut initial, index, "after-seed").await?,
+        expected,
+    )?;
     if inventory_contents(&initial)? != inventory_before {
         return Err("S02 level fixture changed inventory contents".into());
     }
@@ -566,7 +675,10 @@ async fn prepare_fighter(
     evidence(&format!(
         "S02_CHECK step=seeded-level status=PASS player={index} level={level} vitals={vitals:?}"
     ));
-    require_capacity(observe_capacity(&mut fighter, index, "seeded-admission").await?, expected)?;
+    require_capacity(
+        observe_capacity(&mut fighter, index, "seeded-admission").await?,
+        expected,
+    )?;
     Ok((fighter, expected))
 }
 
@@ -598,6 +710,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     require_unpartied(&bv)?;
     let inventory_a = inventory_contents(&a)?;
     let inventory_b = inventory_contents(&b)?;
+    let durable_inventory = carried_tree(clients).await?;
     row.pass(
         "admit-walk-neutral",
         (
@@ -647,20 +760,48 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         }
         pump(&mut a, &mut b).await?;
     }
-    a.session_mut().attack_target(None).await?;
+    let stopped = a.session_mut().attack_target(None).await?;
+    if stopped.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {
+        return Err(format!("step 3 stop attack refused: {stopped:?}").into());
+    }
+    pump(&mut a, &mut b).await?;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let damage: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(sum(damage), 0) FROM game_character_pvp_harm
+          WHERE game_session_id=encode($1,'hex')::uuid
+            AND attacker=encode($2,'hex')::uuid AND victim=encode($3,'hex')::uuid
+            AND unjustified",
+    )
+    .bind(a.join_snapshot().game_session_id.as_bytes().as_slice())
+    .bind(clients.characters[0].as_slice())
+    .bind(clients.characters[1].as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    let after = b
+        .actor_vitals()
+        .ok_or("step 3 final victim vitals absent")?;
+    if i64::from(before.health) - i64::from(after) != damage || damage <= 0 {
+        return Err(format!(
+            "step 3 harm receipt damage={damage} before={} after={}",
+            before.health, after
+        )
+        .into());
+    }
     let observed = icon(&mut b, a_ref).await?;
     if observed.1 != 3 {
         return Err(format!("step 3 expected white skull observed={observed:?}").into());
     }
     row.pass(
         "aggression-white-skull",
-        (attack, before, b.actor_vitals(), observed),
+        (attack, stopped, damage, before.health, after, observed),
     );
 
-    let (refused, refused_view) = party(&mut b, Some(PartyIntent::Accept(handle))).await?;
+    let (command_id, refused, refused_view) =
+        party_with_receipt(&mut b, Some(PartyIntent::Accept(handle))).await?;
     let (_, retained) = party(&mut b, None).await?;
     if refused != PartyDisposition::Rejected
-        || !refused_view.members.is_empty()
+        || refused_view != invitation
+        || retained != invitation
         || !invitation_retained(&retained, handle)
     {
         return Err(format!(
@@ -668,11 +809,57 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
-    row.pass("join-guard-refusal", (refused, retained.invitations.len()));
+    // The current wire disposition is shared by several refusals. Bind the exact
+    // server result to this command and character before treating it as the join guard.
+    let guard: Option<String> = sqlx::query_scalar(
+        "SELECT result->>'disposition' FROM game_world_party_receipts
+          WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric
+            AND character_id=encode($3,'hex')::uuid",
+    )
+    .bind(b.join_snapshot().game_session_id.as_bytes().as_slice())
+    .bind(command_id.to_string())
+    .bind(clients.characters[1].as_slice())
+    .fetch_optional(&mut database)
+    .await?;
+    if guard.as_deref() != Some("AGGRESSION_CONFLICT") {
+        return Err(format!(
+            "step 4 expected AGGRESSION_CONFLICT command={command_id} receipt={guard:?}"
+        )
+        .into());
+    }
+    row.pass(
+        "join-guard-refusal",
+        (command_id, guard, retained.invitations.len()),
+    );
 
     // Observe the served aggression and skull expiry before sending another Accept.
+    let situation: i64 = sqlx::query_scalar(
+        "SELECT situation_id FROM game_character_pvp_aggression
+          WHERE attacker=encode($1,'hex')::uuid AND target=encode($2,'hex')::uuid
+            AND attacker_placement=$3 AND target_placement=$4
+            AND scope_generation=$5::text::numeric",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(clients.characters[1].as_slice())
+    .bind(a_ref.identity.as_slice())
+    .bind(b_ref.identity.as_slice())
+    .bind(clients.scope_generation.to_string())
+    .fetch_one(&mut database)
+    .await?;
+    let expected_situation = if a
+        .session_mut()
+        .is_selected(party_skull::CAPABILITY_PVP_SITUATION_ID_V1)
+    {
+        Some(u64::try_from(situation)?)
+    } else {
+        None
+    };
     let active = pvp_status(&mut a).await?;
-    if active.skull != 3 || active.situations.len() != 1 || active.situations[0].incoming {
+    if active.skull != 3
+        || active.situations.len() != 1
+        || active.situations[0].incoming
+        || active.situations[0].situation_id != expected_situation
+    {
         return Err(
             format!("step 5 expected one outgoing white-skull situation: {active:?}").into(),
         );
@@ -683,6 +870,16 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         pump(&mut a, &mut b).await?;
         let status = pvp_status(&mut a).await?;
         if status.skull == 0 && status.situations.is_empty() {
+            let expired: bool = sqlx::query_scalar(
+                "SELECT until_at <= clock_timestamp() FROM game_character_pvp_aggression
+                  WHERE situation_id=$1",
+            )
+            .bind(situation)
+            .fetch_one(&mut database)
+            .await?;
+            if !expired {
+                return Err("step 5 served aggression ended before its committed expiry".into());
+            }
             break;
         }
         if tokio::time::Instant::now() >= deadline {
@@ -715,10 +912,16 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     logout(&mut b).await?;
     drop((a, b));
     let mut a = connect_character(clients, 0xb2, 0).await?;
-    require_capacity(observe_capacity(&mut a, 0, "gameplay-relog").await?, capacity_a)?;
+    require_capacity(
+        observe_capacity(&mut a, 0, "gameplay-relog").await?,
+        capacity_a,
+    )?;
     let mut b = service_peer_during(&mut a, async {
         let mut peer = connect_character(clients, 0xb3, 1).await?;
-        require_capacity(observe_capacity(&mut peer, 1, "gameplay-relog").await?, capacity_b)?;
+        require_capacity(
+            observe_capacity(&mut peer, 1, "gameplay-relog").await?,
+            capacity_b,
+        )?;
         Ok(peer)
     })
     .await?;
@@ -739,7 +942,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     if ai != (0, 0) || bi != (0, 0) {
         return Err(format!("step 6 expected neutral icons after logout: {ai:?}/{bi:?}").into());
     }
-    if inventory_contents(&a)? != inventory_a || inventory_contents(&b)? != inventory_b {
+    if inventory_contents(&a)? != inventory_a
+        || inventory_contents(&b)? != inventory_b
+        || carried_tree(clients).await? != durable_inventory
+    {
         return Err("S02 inventory changed across the party scenario and relog".into());
     }
     row.pass("fresh-admission-durable", (durable_a, durable_b, ai, bi));
@@ -796,10 +1002,31 @@ mod tests {
 
     #[test]
     fn capacity_baseline_requires_exact_maximum_and_free_weight() {
-        let expected = InventoryCapacity { capacity: 67_000, free: 40_000 };
+        let expected = InventoryCapacity {
+            capacity: 67_000,
+            free: 40_000,
+        };
         assert!(require_capacity(expected, expected).is_ok());
-        assert!(require_capacity(InventoryCapacity { capacity: 67_001, ..expected }, expected).is_err());
-        assert!(require_capacity(InventoryCapacity { free: 39_999, ..expected }, expected).is_err());
+        assert!(
+            require_capacity(
+                InventoryCapacity {
+                    capacity: 67_001,
+                    ..expected
+                },
+                expected
+            )
+            .is_err()
+        );
+        assert!(
+            require_capacity(
+                InventoryCapacity {
+                    free: 39_999,
+                    ..expected
+                },
+                expected
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -809,15 +1036,16 @@ mod tests {
         view.shared_xp_enabled = true;
         assert!(require_unpartied(&view).is_err());
         view.shared_xp_enabled = false;
-        view.members.push(oteryn_protocol_oteryn::party::PartyEntry {
-            handle: 17,
-            name: "Peer".into(),
-            leader: true,
-            list: Vec::new(),
-            expires_at: 0,
-            party_spell_remaining_ms: None,
-            channel: None,
-        });
+        view.members
+            .push(oteryn_protocol_oteryn::party::PartyEntry {
+                handle: 17,
+                name: "Peer".into(),
+                leader: true,
+                list: Vec::new(),
+                expires_at: 0,
+                party_spell_remaining_ms: None,
+                channel: None,
+            });
         assert!(require_unpartied(&view).is_err());
         view.invitations = std::mem::take(&mut view.members);
         assert!(require_unpartied(&view).is_err());

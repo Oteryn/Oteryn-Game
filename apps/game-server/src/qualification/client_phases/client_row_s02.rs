@@ -49,7 +49,15 @@ async fn replay(captures: CaptureDirectory) -> TestResult {
                     "--locked",
                     "-j1",
                 ])
-                .args(["-p", "oteryn-client", "--lib", REPLAY, "--", "--exact"])
+                .args([
+                    "-p",
+                    "oteryn-client",
+                    "--lib",
+                    REPLAY,
+                    "--",
+                    "--exact",
+                    "--ignored",
+                ])
                 .current_dir(env!("CARGO_MANIFEST_DIR"))
                 .env("E2E_ALL_CAPTURE_DIR", &captures.0)
                 .output()?;
@@ -102,13 +110,19 @@ async fn party(
     intent: Option<PartyIntent>,
 ) -> TestResult<runtime::party::PartyResult> {
     let command = match intent {
-        Some(intent) => runtime::PartyCommand::intent(intent)
-            .map_err(|e| format!("party input: {e:?}"))?,
+        Some(intent) => {
+            runtime::PartyCommand::intent(intent).map_err(|e| format!("party input: {e:?}"))?
+        }
         None => runtime::PartyCommand::query(),
     };
-    let reply = client.session_mut().gated_command(
-        runtime::party::CAPABILITY_PARTY_V1, command.kind, &command.payload,
-    ).await?;
+    let reply = client
+        .session_mut()
+        .gated_command(
+            runtime::party::CAPABILITY_PARTY_V1,
+            command.kind,
+            &command.payload,
+        )
+        .await?;
     require_fresh_party_reply(reply.status)?;
     let operation = runtime::party::decode_party_result(&reply.payload)
         .map_err(|e| format!("party operation: {e:?}"))?;
@@ -118,14 +132,20 @@ async fn party(
     Ok(operation)
 }
 
-fn check_icons(
-    icons: &[party_skull::PartyIcon],
-    expected: [(EntityRef, u8); 2],
-) -> TestResult {
-    if icons.len() != expected.len() || !expected.into_iter().all(|(entity, shield)| {
-        icons.contains(&party_skull::PartyIcon { entity, shield, skull: 0 })
-    }) {
-        return Err(format!("S02 icon set mismatch expected={expected:?} skulls=0 actual={icons:?}").into());
+fn check_icons(icons: &[party_skull::PartyIcon], expected: [(EntityRef, u8); 2]) -> TestResult {
+    if icons.len() != expected.len()
+        || !expected.into_iter().all(|(entity, shield)| {
+            icons.contains(&party_skull::PartyIcon {
+                entity,
+                shield,
+                skull: 0,
+            })
+        })
+    {
+        return Err(format!(
+            "S02 icon set mismatch expected={expected:?} skulls=0 actual={icons:?}"
+        )
+        .into());
     }
     Ok(())
 }
@@ -202,9 +222,11 @@ async fn icon(
         )?;
     }
     let receipt = format!(
-        "{view}_session={}\n{view}_command={}\n{view}_sequence={}\n",
+        "{view}_session={}\n{view}_command={}\n{view}_sequence={}\n{view}_status={}\n",
         hex(client.join_snapshot().game_session_id.as_bytes()),
-        reply.command_id, reply.server_sequence,
+        reply.command_id,
+        reply.server_sequence,
+        reply.status as u32,
     );
     Ok((reply.payload, found.shield, found.skull, rows, receipt))
 }
@@ -254,8 +276,22 @@ async fn journey(clients: &SeamClients<'_>, captures: &Path) -> TestResult {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
+    use full_row_s02::{
+        carried_tree, check_pending_events, inventory_contents, logout, observe_capacity,
+        require_capacity, service_peer_during, walk_s02,
+    };
+
     let mut leader = connect_character(clients, 0x49, 0).await?;
-    let mut peer = connect_character(clients, 0x4a, 1).await?;
+    let leader_capacity = observe_capacity(&mut leader, 0, "client-admission").await?;
+    let (mut peer, peer_capacity) = service_peer_during(&mut leader, async {
+        let mut peer = connect_character(clients, 0x4a, 1).await?;
+        let capacity = observe_capacity(&mut peer, 1, "client-admission").await?;
+        Ok((peer, capacity))
+    })
+    .await?;
+    let leader_inventory = inventory_contents(&leader)?;
+    let peer_inventory = inventory_contents(&peer)?;
+    let durable_inventory = carried_tree(clients).await?;
     let other = tile(peer.world_spatial().actor_position)?;
     let path = route(world, tile(leader.world_spatial().actor_position)?, |at| {
         at != other
@@ -263,17 +299,34 @@ async fn journey(clients: &SeamClients<'_>, captures: &Path) -> TestResult {
             && u32::from(at.x.abs_diff(other.x)) + u32::from(at.y.abs_diff(other.y)) == 1
     })
     .ok_or("peer approach route unavailable")?;
-    full_row_s02::walk_s02(&mut leader, world, &path).await?;
+    service_peer_during(&mut peer, walk_s02(&mut leader, world, &path)).await?;
     let (leader_ref, peer_ref) = (own(&leader)?, own(&peer)?);
     wait_for_pair_visibility(&mut leader, &mut peer, leader_ref, peer_ref).await?;
 
     require_unpartied(&party(&mut leader, None).await?)?;
     require_unpartied(&party(&mut peer, None).await?)?;
-    icon(&mut leader, peer_ref, "before", [(leader_ref, 0), (peer_ref, 0)]).await?;
+    icon(
+        &mut leader,
+        peer_ref,
+        "before",
+        [(leader_ref, 0), (peer_ref, 0)],
+    )
+    .await?;
     party(&mut leader, Some(PartyIntent::Invite(peer_ref))).await?;
-    icon(&mut peer, leader_ref, "invitee", [(leader_ref, 1), (peer_ref, 0)]).await?;
-    let (invited_bytes, invited_shield, invited_skull, invited_rows, invited_receipt) =
-        icon(&mut leader, peer_ref, "invited", [(leader_ref, 4), (peer_ref, 2)]).await?;
+    icon(
+        &mut peer,
+        leader_ref,
+        "invitee",
+        [(leader_ref, 1), (peer_ref, 0)],
+    )
+    .await?;
+    let (invited_bytes, invited_shield, invited_skull, invited_rows, invited_receipt) = icon(
+        &mut leader,
+        peer_ref,
+        "invited",
+        [(leader_ref, 4), (peer_ref, 2)],
+    )
+    .await?;
     if (invited_shield, invited_skull) != (2, 0) {
         return Err(format!("inviter icons observed={invited_shield}/{invited_skull}").into());
     }
@@ -289,10 +342,20 @@ async fn journey(clients: &SeamClients<'_>, captures: &Path) -> TestResult {
         .ok_or("peer lacks the invitation")?
         .handle;
     party(&mut peer, Some(PartyIntent::Accept(handle))).await?;
-    let (member_bytes, peer_shield, peer_skull, member_rows, member_receipt) =
-        icon(&mut leader, peer_ref, "member", [(leader_ref, 4), (peer_ref, 3)]).await?;
-    let (leader_bytes, leader_shield, leader_skull, leader_rows, leader_receipt) =
-        icon(&mut peer, leader_ref, "leader", [(leader_ref, 4), (peer_ref, 3)]).await?;
+    let (member_bytes, peer_shield, peer_skull, member_rows, member_receipt) = icon(
+        &mut leader,
+        peer_ref,
+        "member",
+        [(leader_ref, 4), (peer_ref, 3)],
+    )
+    .await?;
+    let (leader_bytes, leader_shield, leader_skull, leader_rows, leader_receipt) = icon(
+        &mut peer,
+        leader_ref,
+        "leader",
+        [(leader_ref, 4), (peer_ref, 3)],
+    )
+    .await?;
     if (peer_shield, peer_skull) != (3, 0) || (leader_shield, leader_skull) != (4, 0) {
         return Err(format!(
             "joined icons observed={peer_shield}/{peer_skull} {leader_shield}/{leader_skull}"
@@ -313,18 +376,23 @@ async fn journey(clients: &SeamClients<'_>, captures: &Path) -> TestResult {
         leader.join_snapshot().game_session_id,
         peer.join_snapshot().game_session_id,
     ];
-    for client in [&mut leader, &mut peer] {
-        let reply = client.session_mut().logout().await?;
-        if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-            return Err(format!(
-                "S02 client logout session={} reply={reply:?}",
-                hex(client.join_snapshot().game_session_id.as_bytes()),
-            ).into());
-        }
-    }
+    logout(&mut leader).await?;
+    logout(&mut peer).await?;
     drop((leader, peer));
     let mut leader = connect_character(clients, 0x4b, 0).await?;
-    let mut peer = connect_character(clients, 0x4c, 1).await?;
+    require_capacity(
+        observe_capacity(&mut leader, 0, "client-relog").await?,
+        leader_capacity,
+    )?;
+    let mut peer = service_peer_during(&mut leader, async {
+        let mut peer = connect_character(clients, 0x4c, 1).await?;
+        require_capacity(
+            observe_capacity(&mut peer, 1, "client-relog").await?,
+            peer_capacity,
+        )?;
+        Ok(peer)
+    })
+    .await?;
     if leader.join_snapshot().game_session_id == previous_sessions[0]
         || peer.join_snapshot().game_session_id == previous_sessions[1]
     {
@@ -334,8 +402,30 @@ async fn journey(clients: &SeamClients<'_>, captures: &Path) -> TestResult {
     require_unpartied(&party(&mut peer, None).await?)?;
     let (leader_ref, peer_ref) = (own(&leader)?, own(&peer)?);
     wait_for_pair_visibility(&mut leader, &mut peer, leader_ref, peer_ref).await?;
-    icon(&mut leader, peer_ref, "relog", [(leader_ref, 0), (peer_ref, 0)]).await?;
-    icon(&mut peer, leader_ref, "relog", [(leader_ref, 0), (peer_ref, 0)]).await?;
+    icon(
+        &mut leader,
+        peer_ref,
+        "relog",
+        [(leader_ref, 0), (peer_ref, 0)],
+    )
+    .await?;
+    icon(
+        &mut peer,
+        leader_ref,
+        "relog",
+        [(leader_ref, 0), (peer_ref, 0)],
+    )
+    .await?;
+    check_pending_events(&mut leader)?;
+    check_pending_events(&mut peer)?;
+    if inventory_contents(&leader)? != leader_inventory
+        || inventory_contents(&peer)? != peer_inventory
+        || carried_tree(clients).await? != durable_inventory
+    {
+        return Err("S02 client inventory changed across the party scenario and relog".into());
+    }
+    logout(&mut leader).await?;
+    logout(&mut peer).await?;
     Ok(())
 }
 
@@ -358,7 +448,6 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         start.elapsed().as_secs_f64()
     ));
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -391,17 +480,55 @@ mod tests {
 
     #[test]
     fn icon_check_rejects_extra_duplicate_and_incorrect_icons() {
-        let leader = EntityRef { identity: [1; 16], generation: 2 };
-        let peer = EntityRef { identity: [2; 16], generation: 3 };
+        let leader = EntityRef {
+            identity: [1; 16],
+            generation: 2,
+        };
+        let peer = EntityRef {
+            identity: [2; 16],
+            generation: 3,
+        };
         let expected = [(leader, 4), (peer, 3)];
         let icons = [
-            party_skull::PartyIcon { entity: leader, shield: 4, skull: 0 },
-            party_skull::PartyIcon { entity: peer, shield: 3, skull: 0 },
+            party_skull::PartyIcon {
+                entity: leader,
+                shield: 4,
+                skull: 0,
+            },
+            party_skull::PartyIcon {
+                entity: peer,
+                shield: 3,
+                skull: 0,
+            },
         ];
         assert!(check_icons(&icons, expected).is_ok());
         assert!(check_icons(&[icons[0], icons[1], icons[1]], expected).is_err());
         assert!(check_icons(&[icons[0], icons[0]], expected).is_err());
-        assert!(check_icons(&[party_skull::PartyIcon { shield: 3, ..icons[0] }, icons[1]], expected).is_err());
-        assert!(check_icons(&[party_skull::PartyIcon { skull: 3, ..icons[0] }, icons[1]], expected).is_err());
+        assert!(
+            check_icons(
+                &[
+                    party_skull::PartyIcon {
+                        shield: 3,
+                        ..icons[0]
+                    },
+                    icons[1]
+                ],
+                expected
+            )
+            .is_err()
+        );
+        assert!(
+            check_icons(
+                &[
+                    party_skull::PartyIcon {
+                        skull: 3,
+                        ..icons[0]
+                    },
+                    icons[1]
+                ],
+                expected
+            )
+            .is_err()
+        );
     }
 }

@@ -1,19 +1,26 @@
 //! S02 replay: the server's party shield/skull icon replies (invited peer, joined member, leader)
-//! applied by the production client reducer `apply`, requested through the production `command`.
+//! applied by the production client reducer `apply`, requested through the input handler.
 //!
 //! Under `E2E_ALL_CAPTURE_DIR`, write raw query replies as `s02-invited.bin` (inviter during
 //! invitation), `s02-member.bin` (inviter after join), and `s02-leader.bin` (peer after join).
 //! In `s02-expected.txt`, keep the role keys `peer_identity`, `peer_generation`,
 //! `leader_identity`, `leader_generation`, and `{invited,member,leader}_{shield,skull}`
-//! as `key=value` lines. Each icon gets one tab-separated row after the blank line.
+//! as `key=value` lines alongside the session, command, sequence and status receipts.
+//! Each icon gets one tab-separated row after the blank line.
 //! `view<TAB>identity<TAB>generation<TAB>shield<TAB>skull<TAB>summary`.
 //! Use view names `invited`, `member`, and `leader`, 32 hex digits for identity, and decimal
 //! numbers for generation, shield, and skull. Within each view, preserve reply order.
 //! Summary is the full English panel line for that icon, including spaces and punctuation,
 //! e.g. `Entity [11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11] / 3 | Shield: Member | Skull: None`.
 //! Use LF in the capture text. The panel joins its summary lines with CRLF.
-//! Without the environment variable, replay a two-icon encoded fixture for each view.
+//! The live replay requires E2E_ALL_CAPTURE_DIR. The file-format unit test uses its own fixture.
 use super::*;
+use crate::combat_input::PlayCommand;
+use crate::play::{
+    Outbox,
+    feature_0134_party_skull::input,
+    mailbox::{SharedMailbox, lock},
+};
 use oteryn_client_runtime::raw_feature::{CommandStatus, GatedCommandResult};
 use std::{collections::BTreeMap, fmt::Write as _, fs, path::Path};
 
@@ -69,7 +76,7 @@ fn fixture() -> Result<Replay, Error> {
     let encode =
         |icons: &[wire::PartyIcon]| wire::encode_party_icons(icons).map_err(|e| format!("{e:?}"));
     let mut expected = format!(
-        "peer_identity={0}\npeer_generation=3\nleader_identity={1}\nleader_generation=5\ninvited_shield=2\ninvited_skull=0\nmember_shield=3\nmember_skull=0\nleader_shield=4\nleader_skull=0\ninvited_session={0}\nmember_session={0}\nleader_session={1}\ninvited_command=2\nmember_command=3\nleader_command=2\ninvited_sequence=4\nmember_sequence=5\nleader_sequence=4\n\n",
+        "peer_identity={0}\npeer_generation=3\nleader_identity={1}\nleader_generation=5\ninvited_shield=2\ninvited_skull=0\nmember_shield=3\nmember_skull=0\nleader_shield=4\nleader_skull=0\ninvited_session={0}\nmember_session={0}\nleader_session={1}\ninvited_command=2\nmember_command=3\nleader_command=2\ninvited_sequence=4\nmember_sequence=5\nleader_sequence=4\ninvited_status=1\nmember_status=1\nleader_status=1\n\n",
         "11".repeat(16),
         "22".repeat(16)
     );
@@ -94,24 +101,6 @@ fn fixture() -> Result<Replay, Error> {
         leader: encode(&[icon(peer, 3, 0), icon(leader, 4, 0)])?,
         expected,
     })
-}
-
-fn result(status: CommandStatus, payload: &[u8]) -> GatedCommandResult {
-    GatedCommandResult {
-        command_id: 1,
-        server_sequence: 1,
-        status,
-        payload: payload.to_vec(),
-    }
-}
-
-fn pending() -> Panel {
-    Panel {
-        selected: true,
-        pending: true,
-        pending_kind: wire::COMMAND_TYPE_PARTY_SKULL_QUERY,
-        ..Panel::default()
-    }
 }
 
 const SHIELDS: [&str; 12] = [
@@ -175,12 +164,11 @@ fn expected_views(rows: &str) -> Result<BTreeMap<&str, ExpectedView<'_>>, Error>
 }
 
 #[test]
+#[ignore = "requires a fresh live S02 capture"]
 fn e2e_s02_replays_party_shields_and_skulls() -> Result<(), Error> {
-    let replay = match std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-        Some(root) => load_capture(Path::new(&root))?,
-        None => fixture()?,
-    };
-    replay_party_shields_and_skulls(&replay)
+    let root =
+        std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("S02 live capture directory absent")?;
+    replay_party_shields_and_skulls(&load_capture(Path::new(&root))?)
 }
 
 #[test]
@@ -196,12 +184,6 @@ fn e2e_s02_replays_two_icons_from_capture_files() -> Result<(), Error> {
 }
 
 fn replay_party_shields_and_skulls(replay: &Replay) -> Result<(), Error> {
-    let panel = pending();
-    let query = command(&panel, Intent::Query)?;
-    assert_eq!(
-        (query.capability, query.kind, query.payload.as_slice()),
-        (134, 155, [].as_slice())
-    );
     let (roles, rows) = replay
         .expected
         .split_once("\n\n")
@@ -230,17 +212,17 @@ fn replay_party_shields_and_skulls(replay: &Replay) -> Result<(), Error> {
     assert_ne!(leader_receipt.0, member.0);
     assert!(invited.1 < member.1 && invited.2 < member.2);
 
-    for (view, bytes, who, shields) in [
-        ("invited", &replay.invited, peer, [1u8, 2]),
-        ("member", &replay.member, peer, [3, 5]),
-        ("leader", &replay.leader, leader, [4, 6]),
+    for (view, bytes, who, expected_shield) in [
+        ("invited", &replay.invited, peer, 2),
+        ("member", &replay.member, peer, 3),
+        ("leader", &replay.leader, leader, 4),
     ] {
         let expected = views
             .get(view)
             .ok_or_else(|| format!("S02 {view} icon rows absent"))?;
         let shield = number(roles, &format!("{view}_shield"))?;
         let skull = number(roles, &format!("{view}_skull"))?;
-        assert!(shields.contains(&shield), "{view} role shield");
+        assert_eq!(shield, expected_shield, "{view} role shield");
         assert!(
             expected.icons.contains(&icon(who, shield, skull)),
             "{view} role icon"
@@ -248,9 +230,29 @@ fn replay_party_shields_and_skulls(replay: &Replay) -> Result<(), Error> {
         let (session, command_id, server_sequence) = receipt(view)?;
         assert_ne!(session, [0; 16]);
         assert!(command_id > 0 && server_sequence > 0);
-        let mut applied = panel.clone();
-        apply(
-            &mut applied,
+        let status = value(roles, &format!("{view}_status"))?.parse::<u32>()?;
+        assert_eq!(
+            status,
+            CommandStatus::Accepted as u32,
+            "{view} receipt status"
+        );
+        let mailbox = SharedMailbox::default();
+        let (commands, mut requests) = tokio::sync::mpsc::unbounded_channel();
+        {
+            let mut shared = lock(&mailbox);
+            shared.properties.party_skull.selected = true;
+            input::submit(&mut shared, &commands, Intent::Query);
+            assert!(shared.properties.party_skull.pending);
+        }
+        let PlayCommand::Feature(query) = requests.try_recv()? else {
+            return Err("S02 input handler sent the wrong command variant".into());
+        };
+        assert_eq!(
+            (query.capability, query.kind, query.payload.as_slice()),
+            (134, 155, [].as_slice())
+        );
+        let outbox = Outbox(mailbox.clone());
+        outbox.properties_result(
             &query,
             &GatedCommandResult {
                 command_id,
@@ -259,43 +261,62 @@ fn replay_party_shields_and_skulls(replay: &Replay) -> Result<(), Error> {
                 payload: bytes.to_vec(),
             },
         );
-        assert!(!applied.pending);
-        assert_eq!(applied.feedback, "Party icons updated");
-        assert_eq!(applied.icons, expected.icons, "{view} icons");
+        let shared = lock(&mailbox);
+        let panel = &shared.properties.party_skull;
+        assert!(!panel.pending);
+        assert_eq!(panel.feedback, "Party icons updated");
+        assert_eq!(panel.icons, expected.icons, "{view} icons");
         assert_eq!(
-            applied.summary,
+            panel.summary,
             expected.summaries.join("\r\n"),
             "{view} summary"
         );
     }
 
-    // A refused reply and an undecodable reply leave the shown icons untouched.
-    let mut shown = panel.clone();
+    Ok(())
+}
+
+#[test]
+fn refused_and_malformed_icon_replies_preserve_the_panel() -> Result<(), Error> {
+    let replay = fixture()?;
+    let mut panel = Panel {
+        selected: true,
+        ..Panel::default()
+    };
+    let query = command(&panel, Intent::Query)?;
+    let result = |status, payload: &[u8]| GatedCommandResult {
+        command_id: 1,
+        server_sequence: 1,
+        status,
+        payload: payload.to_vec(),
+    };
+    assert!(oteryn_client_ui::party_skull::request(
+        &mut panel, query.kind
+    ));
     apply(
-        &mut shown,
+        &mut panel,
         &query,
         &result(CommandStatus::Accepted, &replay.member),
     );
-    let before = (shown.icons.clone(), shown.summary.clone());
-    shown.pending = true;
-    shown.pending_kind = wire::COMMAND_TYPE_PARTY_SKULL_QUERY;
-    apply(
-        &mut shown,
-        &query,
-        &result(CommandStatus::Rejected, &replay.invited),
-    );
-    assert_eq!(shown.feedback, "The server refused the request");
-    assert_eq!((shown.icons.clone(), shown.summary.clone()), before);
-    shown.pending = true;
-    apply(
-        &mut shown,
-        &query,
-        &result(
+    let before = (panel.icons.clone(), panel.summary.clone());
+    for (status, payload, feedback) in [
+        (
+            CommandStatus::Rejected,
+            replay.invited.as_slice(),
+            "The server refused the request",
+        ),
+        (
             CommandStatus::Accepted,
             &replay.invited[..replay.invited.len() - 1],
+            "Invalid party icons reply",
         ),
-    );
-    assert_eq!(shown.feedback, "Invalid party icons reply");
-    assert_eq!((shown.icons, shown.summary), before);
+    ] {
+        assert!(oteryn_client_ui::party_skull::request(
+            &mut panel, query.kind
+        ));
+        apply(&mut panel, &query, &result(status, payload));
+        assert_eq!(panel.feedback, feedback);
+        assert_eq!((&panel.icons, &panel.summary), (&before.0, &before.1));
+    }
     Ok(())
 }

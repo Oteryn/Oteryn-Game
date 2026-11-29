@@ -1325,7 +1325,8 @@ pub(super) async fn read_derived_transfer_capacity_centi_oz(
     derived_transfer_capacity(tx, character, weights, true).await
 }
 
-/// Identical derivation in a read-only snapshot, without locking durable writers' rows.
+/// Read-only capacity projection. It also covers the D88 initial level before progression
+/// initialization. Transfer admission still requires stored progression.
 pub(super) async fn observe_transfer_capacity_centi_oz(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     character: CharacterId,
@@ -1344,34 +1345,54 @@ async fn derived_transfer_capacity(
     // taking progression/build locks, retaining the native per-Character serialization order.
     let sql = "SELECT uuid_send(account_id) FROM game_character_roots \
          WHERE character_id=encode($1,'hex')::uuid AND lifecycle=1 FOR UPDATE";
-    let sql = if lock { sql } else { sql.trim_end_matches(" FOR UPDATE") };
+    let sql = if lock {
+        sql
+    } else {
+        sql.trim_end_matches(" FOR UPDATE")
+    };
     let account: Option<Vec<u8>> = sqlx::query_scalar(sql)
-    .bind(character.as_bytes().as_slice())
-    .fetch_optional(&mut **tx)
-    .await?;
+        .bind(character.as_bytes().as_slice())
+        .fetch_optional(&mut **tx)
+        .await?;
     let account: [u8; 16] = account
         .and_then(|bytes| bytes.try_into().ok())
         .ok_or(DurabilityError::InvalidStoredState)?;
-    let sql = "SELECT level FROM game_character_progression_state \
-         WHERE character_id=encode($1,'hex')::uuid FOR UPDATE";
-    let sql = if lock { sql } else { sql.trim_end_matches(" FOR UPDATE") };
-    let level: Option<i64> = sqlx::query_scalar(sql)
-    .bind(character.as_bytes().as_slice())
-    .fetch_optional(&mut **tx)
-    .await?;
-    // Bootstrap-only roots are permitted by 0009 but have no admitted capacity level. Missing
-    // progression must not become level one merely to make a pickup pass.
+    let level: Option<i64> = if lock {
+        // Bootstrap-only roots have no admitted capacity for a transfer.
+        sqlx::query_scalar(
+            "SELECT level FROM game_character_progression_state \
+            WHERE character_id=encode($1,'hex')::uuid FOR UPDATE",
+        )
+        .bind(character.as_bytes().as_slice())
+        .fetch_optional(&mut **tx)
+        .await?
+    } else {
+        // D88 permits revision-one roots before progression initialization. The HUD can
+        // show their initial level. A missing row at a later revision remains invalid.
+        sqlx::query_scalar("SELECT CASE WHEN p.character_id IS NULL AND r.character_revision=1 \
+            THEN $2::bigint ELSE p.level END \
+            FROM game_character_roots r LEFT JOIN game_character_progression_state p USING (character_id) \
+            WHERE r.character_id=encode($1,'hex')::uuid")
+            .bind(character.as_bytes().as_slice())
+            .bind(i64::from(super::character_progression::INITIAL_CHARACTER_LEVEL))
+            .fetch_one(&mut **tx)
+            .await?
+    };
     let level = level
         .and_then(|value| u32::try_from(value).ok())
         .filter(|value| *value > 0)
         .ok_or(DurabilityError::InvalidStoredState)?;
     let sql = "SELECT vocation FROM game_character_build_state \
          WHERE character_id=encode($1,'hex')::uuid FOR UPDATE";
-    let sql = if lock { sql } else { sql.trim_end_matches(" FOR UPDATE") };
+    let sql = if lock {
+        sql
+    } else {
+        sql.trim_end_matches(" FOR UPDATE")
+    };
     let vocation: Option<String> = sqlx::query_scalar(sql)
-    .bind(character.as_bytes().as_slice())
-    .fetch_optional(&mut **tx)
-    .await?;
+        .bind(character.as_bytes().as_slice())
+        .fetch_optional(&mut **tx)
+        .await?;
     // Native DurableBuildState::default is exactly `none`; this is not a capacity default.
     let vocation = vocation
         .as_deref()
@@ -2290,6 +2311,98 @@ fn intent_binding(request: &ItemTransferRequest, character_id: CharacterId) -> R
 mod tests {
     use super::*;
     use crate::foundation::CommandId;
+
+    #[test]
+    fn bootstrap_capacity_is_observable_but_cannot_admit_a_transfer()
+    -> std::result::Result<(), Box<dyn std::error::Error>> {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(check_bootstrap_capacity())
+    }
+
+    async fn check_bootstrap_capacity() -> std::result::Result<(), Box<dyn std::error::Error>> {
+        use sqlx::{Connection, Executor, PgConnection};
+
+        let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+            return Ok(());
+        };
+        struct NoItems;
+
+        impl ItemWeightLookup for NoItems {
+            fn generation_digest(&self) -> [u8; 32] {
+                [0; 32]
+            }
+
+            fn weight_of(
+                &self,
+                _: &TypedDefinitionRef,
+            ) -> std::result::Result<u32, ItemWeightRefused> {
+                Err(ItemWeightRefused::Unknown)
+            }
+        }
+
+        let character = CharacterId::from_bytes(id(1)).map_err(|error| format!("{error:?}"))?;
+        let mut connection = PgConnection::connect(&admin).await?;
+        connection
+            .execute(
+                "CREATE TEMP TABLE game_character_roots (
+                character_id uuid PRIMARY KEY, account_id uuid, lifecycle smallint,
+                character_revision numeric
+             );
+             CREATE TEMP TABLE game_character_progression_state (character_id uuid, level bigint);
+             CREATE TEMP TABLE game_character_build_state (character_id uuid, vocation text)",
+            )
+            .await?;
+        let mut tx = connection.begin().await?;
+        sqlx::query(
+            "INSERT INTO game_character_roots VALUES (
+                encode($1,'hex')::uuid, encode($2,'hex')::uuid, 1, 1
+             )",
+        )
+        .bind(character.as_bytes().as_slice())
+        .bind(id(2).as_slice())
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "INSERT INTO game_character_build_state VALUES (encode($1,'hex')::uuid, 'knight')",
+        )
+        .bind(character.as_bytes().as_slice())
+        .execute(&mut *tx)
+        .await?;
+
+        assert_eq!(
+            observe_transfer_capacity_centi_oz(&mut tx, character, &NoItems).await?,
+            60_000
+        );
+        assert!(matches!(
+            read_derived_transfer_capacity_centi_oz(&mut tx, character, &NoItems).await,
+            Err(DurabilityError::InvalidStoredState)
+        ));
+        sqlx::query("UPDATE game_character_roots SET character_revision=2")
+            .execute(&mut *tx)
+            .await?;
+        assert!(matches!(
+            observe_transfer_capacity_centi_oz(&mut tx, character, &NoItems).await,
+            Err(DurabilityError::InvalidStoredState)
+        ));
+        sqlx::query(
+            "INSERT INTO game_character_progression_state VALUES (encode($1,'hex')::uuid, 8)",
+        )
+        .bind(character.as_bytes().as_slice())
+        .execute(&mut *tx)
+        .await?;
+        assert_eq!(
+            observe_transfer_capacity_centi_oz(&mut tx, character, &NoItems).await?,
+            67_000
+        );
+        assert_eq!(
+            read_derived_transfer_capacity_centi_oz(&mut tx, character, &NoItems).await?,
+            67_000
+        );
+        eprintln!("PG_EXECUTED bootstrap advisory and transfer capacity");
+        Ok(())
+    }
 
     fn id(seed: u8) -> [u8; 16] {
         [
