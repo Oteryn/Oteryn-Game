@@ -3902,10 +3902,6 @@ impl HuntCorpseEvidence {
     }
 }
 
-async fn hunt_one(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
-    acquisition_step("hunt", hunt_one_inner(client, world, None)).await
-}
-
 async fn wait_for_hunt_target<T>(
     deadline: tokio::time::Instant,
     mut observe: impl AsyncFnMut(Duration) -> TestResult<Option<T>>,
@@ -3927,6 +3923,7 @@ async fn hunt_one_inner(
     client: &mut DevClientSession,
     world: &BundleWorld,
     acquisition_deadline: Option<tokio::time::Instant>,
+    strict_route: bool,
 ) -> TestResult {
     let bytes = fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let meta = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
@@ -3971,7 +3968,7 @@ async fn hunt_one_inner(
             }
             // Finish each STEP and its frames before checking the budget. Cancelling
             // a command mid-reply would leave cleanup using a desynchronised session.
-            walk(client, world, std::slice::from_ref(direction)).await?;
+            acquisition_walk(client, world, std::slice::from_ref(direction), strict_route).await?;
         }
         Ok(())
     })
@@ -4550,9 +4547,26 @@ pub(super) async fn acquire(
 ) -> TestResult<std::num::NonZeroU32> {
     acquisition_step(
         "item",
-        acquire_inner(client, world, definitions, key, count),
+        acquire_inner(client, world, definitions, key, count, false),
     )
     .await
+}
+
+async fn acquisition_walk(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    path: &[StepDirection],
+    strict_route: bool,
+) -> TestResult {
+    if !strict_route {
+        return walk(client, world, path).await;
+    }
+    for &direction in path {
+        let from = tile(client.world_spatial().actor_position)?;
+        let landing = destination(world, from, direction).ok_or("P21 route landing missing")?;
+        super::harness_support::route_step(client, direction, landing).await?;
+    }
+    Ok(())
 }
 
 async fn acquire_inner(
@@ -4561,6 +4575,7 @@ async fn acquire_inner(
     definitions: &crate::content::item_ref::ItemDefinitionIndex,
     key: &str,
     count: u32,
+    strict_route: bool,
 ) -> TestResult<std::num::NonZeroU32> {
     let basis = spatial_basis::current(client)?;
     use native::npc_service as npc;
@@ -4625,12 +4640,13 @@ async fn acquire_inner(
         evidence(&format!(
             "acquisition step=vendor-attempt item={key} vendor={name} elapsed_ms=0"
         ));
-        earn_gold(
+        earn_gold_inner(
             client,
             world,
             planned_price
                 .checked_mul(u64::from(count).saturating_sub(units(client, reference)))
                 .ok_or("vendor price overflow")?,
+            strict_route,
         )
         .await?;
         // Hunting may move the player; resolve the actual route again.
@@ -4641,7 +4657,7 @@ async fn acquire_inner(
                 .any(|p| p.floor == at.floor && p.x.abs_diff(at.x).max(p.y.abs_diff(at.y)) <= 3)
         })
         .ok_or("vendor route unavailable after gold hunt")?;
-        acquisition_step("vendor-walk", walk(client, world, &path)).await?;
+        acquisition_step("vendor-walk", acquisition_walk(client, world, &path, strict_route)).await?;
         let vendor_name = name.replace('_', " ");
         let vendor_actor = client
             .world_entities()
@@ -4673,7 +4689,7 @@ async fn acquire_inner(
                     && at.x.abs_diff(vendor_at.x).max(at.y.abs_diff(vendor_at.y)) <= 2
             })
             .ok_or_else(|| format!("vendor {name} wandered to unreachable {vendor_at:?}"))?;
-            acquisition_step("vendor-walk", walk(client, world, &path)).await?;
+            acquisition_step("vendor-walk", acquisition_walk(client, world, &path, strict_route)).await?;
         }
         let actor = vendor_actor.entity;
         for text in ["hi", "trade"] {
@@ -4752,7 +4768,10 @@ async fn acquire_inner(
     }
     // Try the starter's actual loot route once before declaring an unmet item
     // prerequisite. This is bounded acquisition, not an assertion of global absence.
-    let hunt = hunt_one(client, world).await;
+    let hunt = acquisition_step("hunt", hunt_one_inner(client, world, None, strict_route)).await;
+    if strict_route && hunt.is_err() {
+        return hunt.map(|()| reference);
+    }
     if units(client, reference) >= u64::from(count) {
         return Ok(reference);
     }
@@ -4946,11 +4965,11 @@ async fn imbuement_journey(
         ("oteryn:item.tibia.i11444", 20),
         ("oteryn:item.tibia.i10311", 25),
     ];
-    let target = acquire(client, world, &definitions, "oteryn:item.tibia.i3264", 1).await?;
+    let target = acquisition_step("item", acquire_inner(client, world, &definitions, "oteryn:item.tibia.i3264", 1, true)).await?;
     for &(key, count) in BASIC_MATERIALS {
-        acquire(client, world, &definitions, key, count).await?;
+        acquisition_step("item", acquire_inner(client, world, &definitions, key, count, true)).await?;
     }
-    earn_gold(client, world, BASIC_GOLD + 15_000).await?;
+    acquisition_step("gold", earn_gold_inner(client, world, BASIC_GOLD + 15_000, true)).await?;
     row.pass("seeded-prerequisites");
     super::client_row_p21::require_shrine_picker(client, clients).await?;
     let baseline = strike_effect(client).await?;
@@ -4993,7 +5012,7 @@ async fn imbuement_journey(
     row.pass("worn-effect");
     // Combat is a real eligible interval for Strike; no clock override. Removing
     // equipment checkpoints the elapsed duration before querying the carried item.
-    hunt_one(client, world).await?;
+    acquisition_step("hunt", hunt_one_inner(client, world, None, true)).await?;
     equipment_move(client, target, false).await?;
     let duration = imbue_window(client, target).await?.applied;
     if duration.len() != 1
@@ -5048,14 +5067,18 @@ async fn imbuement_journey(
     }
     verify_gold_payment(clear_gold_before, player_gold(client).await?, 15_000)?;
     row.pass("empty-clear-refusal");
+    fresh_player(client, clients, 1).await?;
+    if !imbue_window(client, target).await?.applied.is_empty() {
+        return Err("P21 paid clear did not persist across relog".into());
+    }
     // Inscribe an actual blank, then consume the newly produced scroll on the
     // cleared item. Filled scroll custody is observed, never supplied by a fixture.
-    let blank = acquire(client, world, &definitions, "oteryn:item.tibia.i51442", 1).await?;
-    let etcher = acquire(client, world, &definitions, "oteryn:item.tibia.i51443", 1).await?;
+    let blank = acquisition_step("item", acquire_inner(client, world, &definitions, "oteryn:item.tibia.i51442", 1, true)).await?;
+    let etcher = acquisition_step("item", acquire_inner(client, world, &definitions, "oteryn:item.tibia.i51443", 1, true)).await?;
     for &(key, count) in INTRICATE_MATERIALS {
-        acquire(client, world, &definitions, key, count).await?;
+        acquisition_step("item", acquire_inner(client, world, &definitions, key, count, true)).await?;
     }
-    earn_gold(client, world, INTRICATE_GOLD).await?;
+    acquisition_step("gold", earn_gold_inner(client, world, INTRICATE_GOLD, true)).await?;
     super::client_row_p21::require_shrine_picker(client, clients).await?;
     let window = imbue_window(client, blank).await?;
     let index = window
@@ -5759,13 +5782,14 @@ pub(super) async fn earn_gold(
     world: &BundleWorld,
     required: u64,
 ) -> TestResult {
-    acquisition_step("gold", earn_gold_inner(client, world, required)).await
+    acquisition_step("gold", earn_gold_inner(client, world, required, false)).await
 }
 
 async fn earn_gold_inner(
     client: &mut DevClientSession,
     world: &BundleWorld,
     required: u64,
+    strict_route: bool,
 ) -> TestResult {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(150);
     loop {
@@ -5776,7 +5800,7 @@ async fn earn_gold_inner(
         if tokio::time::Instant::now() >= deadline {
             return Err(format!("player-money-acquisition-blocked:required-gold={required};served-bank-plus-carried={served};ordinary-hunt-budget=150s").into());
         }
-        let hunt = acquisition_step("hunt", hunt_one_inner(client, world, Some(deadline))).await;
+        let hunt = acquisition_step("hunt", hunt_one_inner(client, world, Some(deadline), strict_route)).await;
         hunt.map_err(|e|format!("player-money-acquisition-blocked:required-gold={required};served-bank-plus-carried={served};ordinary-hunt={e}"))?;
     }
 }

@@ -422,7 +422,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         .await
     {
         Ok(Ok(expected)) => evidence(&format!(
-            "e2e_all scenario=P21.client status=CAPTURED evidence={expected}"
+            "e2e_capture scenario=P21.client status=CAPTURED evidence={expected}"
         )),
         Ok(Err(error)) => evidence(&format!(
             "e2e_all scenario=P21.client status=FAIL evidence={error}"
