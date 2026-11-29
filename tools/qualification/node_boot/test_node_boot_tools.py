@@ -777,6 +777,18 @@ class CloudRunSummaryTests(unittest.TestCase):
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertIn(f'STAGE_STATUS={status}', result.stdout)
 
+    def test_g25_batch_requires_its_companion_capture(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / 'node.log'
+            log.write_text('SEAM_EVIDENCE e2e_all scenario=G25.full status=PASS\n')
+            result = subprocess.run(
+                [sys.executable, str(HERE / 'client_replay.py'), str(log)],
+                env={**os.environ, 'OTERYN_E2E_ROW_BATCH': '257:1', 'NODE_BOOT_E2E_ONLY': 'rows'},
+                capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertIn('missing-verdict scenario=G25.client', result.stdout)
+
     def test_client_replay_verdicts(self):
         cases = [
             (False, 0, 1, 'PASS', 'FAIL cause=capture-missing', False),

@@ -52,8 +52,9 @@ pub(super) async fn execute(tx: &mut PgConnection, id: Identity, r: Request) -> 
             .amount
             .checked_mul(r.price)
             .filter(|v| *v <= 999_999_999_999)
-            .ok_or_else(invalid)? as i64;
-        let fee = (total / 50).clamp(20, 1_000_000);
+            .ok_or_else(invalid)?;
+        let fee = oteryn_protocol_oteryn::coin_market::opening_fee(total) as i64;
+        let total = total as i64;
         let side = if r.action == 4 { 1_i16 } else { 2_i16 };
         let count:i64=sqlx::query_scalar("SELECT count(*) FROM (SELECT 1 FROM game_coin_market_offers WHERE account_id=$1::uuid AND world_id=$2::uuid AND state IN(0,1,2) UNION ALL SELECT 1 FROM game_market_offers WHERE account_id=$1::uuid AND world_id=$2::uuid AND state IN(1,5) LIMIT 100) counted").bind(&account).bind(&id.world).fetch_one(&mut *tx).await?;
         if count >= 100 {

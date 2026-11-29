@@ -22,6 +22,8 @@ LEGACY_REPORTERS = {
     "full_e2ef20::run_packet": "E02.full",
     "client_row_c07::run_client_packet": "C07.client",
 }
+# These client captures are emitted by the same journey as their full row.
+COMPANION_ROWS = {"G25.full": "G25.client"}
 SERVER_ROW = re.compile(
     r"^SEAM_EVIDENCE (e2e_all|e2e_capture) scenario=([A-Za-z0-9]+\.(?:full|client)) "
     r"status=(PASS|FAIL|SKIPPED|MISSING-SERVER|MISSING-CLIENT|CAPTURED)(?:\s|$)"
@@ -56,7 +58,9 @@ def selected_rows(batch):
     }
     if len(rows) != len(re.findall(r"e2e_row_selected\(\d+\)", source)):
         raise RuntimeError("unmapped row selector")
-    return {scenario for index, scenario in rows.items() if index in selected}, set(rows.values())
+    chosen = {scenario for index, scenario in rows.items() if index in selected}
+    chosen |= {companion for row, companion in COMPANION_ROWS.items() if row in chosen}
+    return chosen, set(rows.values()) | set(COMPANION_ROWS.values())
 
 
 def read_verdicts(log):

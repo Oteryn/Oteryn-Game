@@ -2,6 +2,12 @@
 use crate::world_interaction::WorldInteractionWireError as Error;
 pub const CAPABILITY: u32 = 63;
 pub const COMMAND: u32 = 6128;
+
+/// Gold charged for opening a coin offer, using the gross offer value.
+pub fn opening_fee(total: u64) -> u64 {
+    (total / 50).clamp(20, 250_000)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Request {
     pub action: u8,

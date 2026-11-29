@@ -1,6 +1,6 @@
 # Game coin gifts v1 (T132)
 
-Owner decision B, 2026-11-09. Platform alone owns the single coin class,
+Owner decision B, 2026-11-09. Platform alone owns the coin balances,
 transfer policy, idempotency and receipts under [PLATFORM_COIN_WIRE_V1.md](PLATFORM_COIN_WIRE_V1.md).
 The copied coin-wire-v1 fixtures and their provenance also govern transfers.
 Game sends exactly POST `/internal/v1/coins/transfers`; no Game wallet exists.
@@ -8,11 +8,12 @@ Game sends exactly POST `/internal/v1/coins/transfers`; no Game wallet exists.
 Reference: `docs/reference/tibia-manual/store.md:15–19` and `store.md:38–43`: use the recipient's
 full character name, in any World, never the sender's own account. Gifts use
 positive multiples of 25 coins, complete immediately at Platform,
-and cannot be recalled. Every available coin can fund gifts, including legacy
-non-transferable amounts. The unchanged wire reports the whole available balance
-in `transferable` / `transferable_after`, with `non_transferable` /
-`non_transferable_after` always `"0"`; history `coin_class` is always `transferable`.
-Game accepts legacy non-zero fields and uses the sum for gift availability.
+and cannot be recalled. Only the account-wide transferable balance can fund
+gifts. A temporarily non-transferable balance is reported separately and cannot
+satisfy a quote. The currently pinned single-class Platform reports available
+coins in `transferable` / `transferable_after` and zero in
+`non_transferable` / `non_transferable_after`. Game preserves these fields
+and returns `insufficient_transferable` when the transferable balance is too low.
 
 Game resolves the exact normalized full name against current live character
 roots, without World restriction or prefix matching. Owner decision B 2026-11-09,

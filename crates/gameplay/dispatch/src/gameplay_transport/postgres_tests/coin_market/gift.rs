@@ -67,29 +67,29 @@ pub(super) async fn exercise(
         amount: 25,
         ..Default::default()
     };
-    let whole_balance = call(
+    let transferable_balance = call(
         owner,
         admitted,
         Gift {
-            amount: 300,
+            amount: 100,
             ..review.clone()
         },
     )
     .await?;
     assert_eq!(
-        whole_balance["result"], "ok",
-        "legacy balance must all be giftable"
+        transferable_balance["result"], "ok",
+        "account-wide transferable coins must be giftable"
     );
     let too_large = call(
         owner,
         admitted,
         Gift {
-            amount: 325,
+            amount: 125,
             ..review.clone()
         },
     )
     .await?;
-    assert_eq!(too_large["result"], "insufficient_transferable");
+    assert_eq!(too_large, serde_json::json!({"result":"insufficient_transferable"}));
     let quote = call(owner, admitted, review.clone()).await?;
     assert_eq!(quote["result"], "ok");
     assert_eq!(quote["non_transferable"], "200");

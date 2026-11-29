@@ -108,7 +108,7 @@ fn review_text(panel: &CoinPanel, request: &wire::Request) -> Option<String> {
     };
     let total = request.amount.checked_mul(price)?;
     let fee = if matches!(request.action, 3 | 4) {
-        (total / 50).clamp(20, 1_000_000)
+        wire::opening_fee(total)
     } else {
         0
     };

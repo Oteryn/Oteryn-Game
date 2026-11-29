@@ -1617,6 +1617,9 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
       "NODE_BOOT_PVP_SECOND_ACCOUNT_ID=${PVP_ACCOUNT_IDS[1]}")
   fi
   # Row selection, fail-fast and the no-progress watchdog belong to the seam harness.
+  if [[ -n "${WORK:-}" && -f "$WORK/coin-probe.json" ]]; then
+    test_env+=("OTERYN_COIN_SOURCE_CONFIG=$WORK/coin-probe.json")
+  fi
   local knob
   for knob in NODE_BOOT_E2E_ONLY NODE_BOOT_NO_FAILFAST NODE_BOOT_NO_PROGRESS_S; do
     [[ -z "${!knob+x}" ]] || test_env+=("$knob=${!knob}")

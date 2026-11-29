@@ -1,25 +1,69 @@
 //! G25's real coin commands against the running Game and Platform owners.
 use super::*;
+use crate::native_admission_source::coins::{Balance, CoinClient, History, Reply, Request};
 use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::{coin_market as market, coin_transfer as gift};
-use serde_json::{Value, json};
+use serde_json::Value;
 use sqlx::Connection;
 
 const AMOUNT: u64 = 25;
 const PRICE: u64 = 100;
-const GOLD: i64 = 10_000;
+const GOLD: i64 = 16_000_000;
+// Exact boundary witnesses at 2%, with a 20 gp floor and 250,000 gp cap.
+const BUY_CASES: [(u64, u64); 4] = [(PRICE, 50), (20, 20), (42, 21), (600_000, 250_000)];
+
+struct BuyOffer {
+    operation: [u8; 16],
+    id: String,
+    price: u64,
+    fee: u64,
+    placement_start: String,
+    placement_end: String,
+    detail: Value,
+}
+
+struct BuyerJourney {
+    depot: TilePos,
+    offers: Vec<BuyOffer>,
+    listing: Value,
+    wallet_frame: Vec<u8>,
+    gift_frame: Vec<u8>,
+}
 
 pub(super) async fn run(
     clients: &SeamClients<'_>,
     world: &BundleWorld,
 ) -> TestResult<&'static str> {
-    let mut database = sqlx::PgConnection::connect(clients.url).await?;
-    let recipient: String = sqlx::query_scalar(
-        "SELECT name FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
+    if clients.accounts[0] == clients.accounts[1] {
+        return Err("G25 public observer must be a different account from the buyer".into());
+    }
+    // Preserve the buyer journey's original deadline and bound the new observer independently.
+    let buyer = verdict::indexed_timeout(Duration::from_secs(120), run_buyer(clients, world))
+        .await
+        .map_err(|_| "step=coin-market-buyer observed=deadline")??;
+    let listing_frame =
+        verdict::indexed_timeout(Duration::from_secs(30), observe_public(clients, &buyer))
+            .await
+            .map_err(|_| "step=public-coin-listing observed=deadline")??;
+    let captures = std::path::PathBuf::from(required("E2E_ALL_CAPTURE_DIR")?);
+    for (name, frame) in [
+        ("g25-wallet.bin", buyer.wallet_frame),
+        ("g25-listing.bin", listing_frame),
+        ("g25-gift.bin", buyer.gift_frame),
+    ] {
+        std::fs::write(captures.join(name), frame)?;
+    }
+    std::fs::write(
+        captures.join("g25-offer-id.txt"),
+        &buyer.offers.first().ok_or("G25 primary offer missing")?.id,
+    )?;
+    Ok(
+        "platform-wallet;public-observer;exact-fees-and-escrow;gift-quote-durable;wallet-and-ledger-unchanged",
     )
-    .bind(clients.characters[0].as_slice())
-    .fetch_one(&mut database)
-    .await?;
+}
+
+async fn observe_public(clients: &SeamClients<'_>, buyer: &BuyerJourney) -> TestResult<Vec<u8>> {
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let owner: String = sqlx::query_scalar(
         "SELECT name FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid
          AND account_id=$2::text::uuid AND world_id=encode($3,'hex')::uuid",
@@ -30,11 +74,67 @@ pub(super) async fn run(
     .fetch_one(&mut database)
     .await?;
 
+    place_market_observer(&mut database, clients, buyer.depot).await?;
+    let mut observer = connect_character(clients, 0xd7, 0).await?;
+    if tile(observer.world_spatial().actor_position)? != buyer.depot {
+        return Err("step=public-coin-listing observed=observer-not-at-registered-depot".into());
+    }
+    let (listed, listing_frame) = market_call(&mut observer, market::Request::default()).await?;
+    require_ok("public-coin-listing", &listed)?;
+    let rows = listed["offers"]
+        .as_array()
+        .ok_or("coin listing missing offers")?;
+    for offer in &buyer.offers {
+        let mut matching = rows.iter().filter(|row| row["offer"] == offer.id);
+        let row = matching
+            .next()
+            .ok_or("step=public-coin-listing observed=offer-missing")?;
+        if matching.next().is_some()
+            || row["side"] != "buy"
+            || row["name"] != owner
+            || row["amount"] != AMOUNT
+            || row["remaining"] != AMOUNT
+            || row["price"] != offer.price
+            || row["state"] != 1
+        {
+            return Err("step=public-coin-listing observed=missing-exact-open-buy-offer".into());
+        }
+        require_market_custody(
+            &mut database,
+            clients,
+            &offer.id,
+            row,
+            (&offer.placement_start, &offer.placement_end),
+            i64::try_from(AMOUNT * offer.price)?,
+            i64::try_from(offer.fee)?,
+        )
+        .await?;
+    }
+    logout(&mut observer).await?;
+    drop(observer);
+    wait_character_released(clients, 0).await?;
+    if listed != buyer.listing {
+        return Err("step=public-coin-listing observed=buyer-and-observer-listings-differ".into());
+    }
+    evidence(
+        "G25_CHECK step=market-public-listing status=PASS observer=second-account fees=50,20,21,250000",
+    );
+    Ok(listing_frame)
+}
+
+async fn run_buyer(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<BuyerJourney> {
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let recipient: String = sqlx::query_scalar(
+        "SELECT name FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(clients.characters[0].as_slice())
+    .fetch_one(&mut database)
+    .await?;
     wait_character_released(clients, 1).await?;
     let initial_gold = seed_bank_gold(&mut database, clients).await?;
     let mut client = connect_world(clients, 0xd5).await?;
     walk_to_depot(&mut client, world).await?;
-    let balance = market_call(
+    let (balance, balance_frame) = market_call(
         &mut client,
         market::Request {
             action: 9,
@@ -49,94 +149,51 @@ pub(super) async fn run(
     }
     evidence("G25_CHECK step=platform-wallet-balance status=PASS");
 
-    let operation = crate::node::operator_files::uuid_v7()?;
-    let offer = uuid_text(&operation);
-    let placement_start = database_time(&mut database).await?;
-    let created = market_call(
-        &mut client,
-        market::Request {
-            action: 4,
-            operation,
-            amount: AMOUNT,
-            price: PRICE,
-            ..Default::default()
-        },
-    )
-    .await?;
-    let placement_end = database_time(&mut database).await?;
-    require_ok("place-buy-offer", &created)?;
-    if created["operation"] != offer
-        || created["kind"] != "buy"
-        || created["amount"] != AMOUNT
-        || created["price"] != PRICE
-        || created["pending"] != false
-    {
-        return Err("step=place-buy-offer observed=missing-committed-buy-operation".into());
+    let mut offers = Vec::with_capacity(BUY_CASES.len());
+    let mut expected_gold = initial_gold;
+    for (price, fee) in BUY_CASES {
+        let offer = place_buy(&mut client, &mut database, price, fee).await?;
+        expected_gold = expected_gold
+            .checked_sub(AMOUNT * price + fee)
+            .ok_or("G25 fixture requires enough gold for all offers")?;
+        if expected_gold != full_row_e06::bank_balance(clients, 1).await? {
+            return Err("step=read-bank-gold observed=incorrect-buy-escrow-or-fee".into());
+        }
+        offers.push(offer);
     }
     verdict::Harness::global().progress("coin-market-buy-committed");
 
     let original_session = client.join_snapshot().game_session_id;
+    let depot = tile(client.world_spatial().actor_position)?;
     logout(&mut client).await?;
     drop(client);
+    wait_character_released(clients, 1).await?;
     let mut client = connect_world(clients, 0xd6).await?;
     if client.join_snapshot().game_session_id == original_session {
         return Err("step=fresh-session observed=reused-session".into());
     }
     walk_to_depot(&mut client, world).await?;
-    let listed = market_call(&mut client, market::Request::default()).await?;
-    require_ok("public-coin-listing", &listed)?;
-    let rows = listed["offers"]
-        .as_array()
-        .ok_or("coin listing missing offers")?;
-    let mut matching = rows.iter().filter(|row| row["offer"] == offer);
-    let row = matching
-        .next()
-        .ok_or("step=public-coin-listing observed=offer-missing")?;
-    if matching.next().is_some()
-        || row["side"] != "buy"
-        || row["name"] != owner
-        || row["amount"] != AMOUNT
-        || row["remaining"] != AMOUNT
-        || row["price"] != PRICE
-        || row["state"] != 1
-    {
-        return Err("step=public-coin-listing observed=missing-exact-open-buy-offer".into());
+    let (owner_listing, _) = market_call(&mut client, market::Request::default()).await?;
+    require_ok("coin-market-relog", &owner_listing)?;
+    for offer in &offers {
+        let (detail, _) = market_call(
+            &mut client,
+            market::Request {
+                action: 8,
+                offer: offer.operation,
+                ..Default::default()
+            },
+        )
+        .await?;
+        if detail != offer.detail {
+            return Err("step=coin-operation-detail observed=changed-after-fresh-admission".into());
+        }
     }
-    let detail = market_call(
-        &mut client,
-        market::Request {
-            action: 8,
-            offer: operation,
-            ..Default::default()
-        },
-    )
-    .await?;
-    if detail != created {
-        return Err("step=coin-operation-detail observed=changed-after-fresh-admission".into());
+    if expected_gold != full_row_e06::bank_balance(clients, 1).await? {
+        return Err("step=read-bank-gold observed=changed-after-fresh-admission".into());
     }
-    let total = AMOUNT * PRICE;
-    let fee = (total / 50).clamp(20, 1_000_000);
-    if initial_gold.checked_sub(total + fee) != Some(full_row_e06::bank_balance(clients, 1).await?)
-    {
-        return Err("step=read-bank-gold observed=incorrect-buy-escrow-or-fee".into());
-    }
-    require_market_custody(
-        &mut database,
-        clients,
-        &offer,
-        row,
-        (&placement_start, &placement_end),
-        i64::try_from(total)?,
-        i64::try_from(fee)?,
-    )
-    .await?;
-    evidence(
-        "G25_CHECK step=market-relog status=PASS evidence=exact-open-buy-offer-and-gold-debit",
-    );
     verdict::Harness::global().progress("market-relog");
 
-    let transfer_operation = crate::node::operator_files::uuid_v7()?;
-    let detail_before = gift_detail(&mut client, transfer_operation).await?;
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     let (connection_generation, lease_generation): (String, String) = sqlx::query_as(
         "SELECT current_generation::text, character_lease_generation::text
@@ -159,10 +216,8 @@ pub(super) async fn run(
     let payload =
         gift::encode(&request).map_err(|error| format!("encode gift review: {error:?}"))?;
     verdict::Harness::global().progress("gift-review");
-    let review_start = database_time(&mut database).await?;
-    let reviewed = call(&mut client, gift::CAPABILITY, gift::COMMAND, &payload).await?;
-    let review_end = database_time(&mut database).await?;
-    let detail_after = gift_detail(&mut client, transfer_operation).await?;
+    let (reviewed, gift_frame, review_start, review_end) =
+        observe_gift_review(&mut database, clients, &mut client, &payload).await?;
     logout(&mut client).await?;
     drop(client);
     wait_character_released(clients, 1).await?;
@@ -176,9 +231,6 @@ pub(super) async fn run(
     }
     require_ok("gift-review", &reviewed)?;
     require_coin_classes("gift-review", &reviewed)?;
-    if detail_before != json!({"result":"not_found"}) || detail_after != detail_before {
-        return Err("step=gift-transfer-detail observed=operation-changed-or-present".into());
-    }
     let quote = reviewed["quote"].as_str().ok_or("gift quote id")?;
     let expected_amount = AMOUNT.to_string();
     if reviewed["recipient"] != recipient
@@ -216,7 +268,204 @@ pub(super) async fn run(
     if !matches {
         return Err("step=gift-quote-readback observed=missing-exact-durable-quote".into());
     }
-    Ok("platform-wallet;fresh-session-open-buy-offer;gift-quote-durable")
+    Ok(BuyerJourney {
+        depot,
+        offers,
+        listing: owner_listing,
+        wallet_frame: balance_frame,
+        gift_frame,
+    })
+}
+
+async fn place_buy(
+    client: &mut DevClientSession,
+    database: &mut sqlx::PgConnection,
+    price: u64,
+    fee: u64,
+) -> TestResult<BuyOffer> {
+    let operation = crate::node::operator_files::uuid_v7()?;
+    let id = uuid_text(&operation);
+    let placement_start = database_time(database).await?;
+    let (detail, _) = market_call(
+        client,
+        market::Request {
+            action: 4,
+            operation,
+            amount: AMOUNT,
+            price,
+            ..Default::default()
+        },
+    )
+    .await?;
+    let placement_end = database_time(database).await?;
+    require_ok("place-buy-offer", &detail)?;
+    if detail["operation"] != id
+        || detail["kind"] != "buy"
+        || detail["amount"] != AMOUNT
+        || detail["price"] != price
+        || detail["pending"] != false
+    {
+        return Err("step=place-buy-offer observed=missing-committed-buy-operation".into());
+    }
+    Ok(BuyOffer {
+        operation,
+        id,
+        price,
+        fee,
+        placement_start,
+        placement_end,
+        detail,
+    })
+}
+
+async fn place_market_observer(
+    database: &mut sqlx::PgConnection,
+    clients: &SeamClients<'_>,
+    depot: TilePos,
+) -> TestResult {
+    wait_character_released(clients, 0).await?;
+    // Reuse the persisted map binding of the depot tile reached by the seller.
+    // Both actors are offline, so this fixture cannot relocate a live session.
+    let rows = sqlx::query(
+        "INSERT INTO game_character_last_positions AS old (
+            character_id, world_id, tile_x, tile_y, tile_floor, coordinate_frame_digest,
+            map_revision_digest, server_artifact_digest, character_lease_generation, write_sequence
+         )
+         SELECT encode($1,'hex')::uuid, world_id, tile_x, tile_y, tile_floor, coordinate_frame_digest,
+            map_revision_digest, server_artifact_digest, 1, 1
+         FROM game_character_last_positions
+         WHERE character_id=encode($2,'hex')::uuid AND world_id=encode($3,'hex')::uuid
+           AND tile_x=$4 AND tile_y=$5 AND tile_floor=$6
+         ON CONFLICT (character_id) DO UPDATE SET
+           tile_x=EXCLUDED.tile_x, tile_y=EXCLUDED.tile_y, tile_floor=EXCLUDED.tile_floor,
+           coordinate_frame_digest=EXCLUDED.coordinate_frame_digest,
+           map_revision_digest=EXCLUDED.map_revision_digest,
+           server_artifact_digest=EXCLUDED.server_artifact_digest,
+           write_sequence=old.write_sequence+1
+         WHERE old.world_id=EXCLUDED.world_id",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(clients.characters[1].as_slice())
+    .bind(clients.world.as_slice())
+    .bind(i32::from(depot.x))
+    .bind(i32::from(depot.y))
+    .bind(-i16::from(depot.floor))
+    .execute(database)
+    .await?;
+    if rows.rows_affected() != 1 {
+        return Err("G25 observer fixture needs the seller's exact saved depot tile".into());
+    }
+    evidence(&format!(
+        "FIXTURE row=G25 purpose=public-observer-depot tile={depot:?}"
+    ));
+    Ok(())
+}
+
+#[derive(PartialEq, Eq)]
+struct GiftState {
+    wallets: Vec<(Balance, History)>,
+    gold: Value,
+    ledger: Value,
+}
+
+async fn observe_gift_review(
+    database: &mut sqlx::PgConnection,
+    clients: &SeamClients<'_>,
+    client: &mut DevClientSession,
+    payload: &[u8],
+) -> TestResult<(Value, Vec<u8>, String, String)> {
+    let mut wallet = CoinClient::configured()?.ok_or("G25 wallet source must be configured")?;
+    let mut gate = database.begin().await?;
+    // The production coin owner uses this lock before executing any coin work.
+    // Keep it until the command has been sent and the first snapshot is read.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:coin-book:' || $1,0))")
+        .bind(uuid_text(&clients.world))
+        .execute(&mut *gate)
+        .await?;
+    let mut before = None;
+    let first = &mut before;
+    let wallet_owner = &mut wallet;
+    let (reply, frame) = client
+        .session_mut()
+        .gated_command_with_frame(gift::CAPABILITY, gift::COMMAND, payload, async move || {
+            let snapshot = async {
+                let state = gift_state(&mut gate, clients, wallet_owner).await?;
+                let started = database_time(&mut gate).await?;
+                gate.commit().await?;
+                Ok::<_, Box<dyn std::error::Error>>((state, started))
+            }
+            .await;
+            *first = Some(snapshot.map_err(|error| std::io::Error::other(error.to_string()))?);
+            Ok(())
+        })
+        .await?;
+    let review_end = database_time(database).await?;
+    let after = gift_state(database, clients, &mut wallet).await?;
+    let (before, review_start) = before.ok_or("gift review did not run the post-send probe")?;
+    if before != after {
+        return Err(
+            "step=gift-review-readback observed=changed-wallet-gold-or-operation-ledger".into(),
+        );
+    }
+    evidence(
+        "G25_CHECK step=gift-review-state status=PASS before=post-send-pre-execution after=post-reply",
+    );
+    Ok((
+        decode_reply(gift::COMMAND, &reply)?,
+        frame,
+        review_start,
+        review_end,
+    ))
+}
+
+async fn gift_state(
+    database: &mut sqlx::PgConnection,
+    clients: &SeamClients<'_>,
+    wallet: &mut CoinClient,
+) -> TestResult<GiftState> {
+    let mut wallets = Vec::with_capacity(2);
+    for account in [&clients.accounts[0], &clients.accounts[1]] {
+        let Reply::Balance(balance) = wallet.execute(&Request::Balance(account.clone())).await?
+        else {
+            return Err("G25 expected an exact Platform wallet balance".into());
+        };
+        let Reply::History(history) = wallet
+            .execute(&Request::History {
+                account: account.clone(),
+                cursor: String::new(),
+            })
+            .await?
+        else {
+            return Err("G25 expected the Platform wallet ledger".into());
+        };
+        // The owner emits a cursor for every nonempty page, including the final page.
+        if history.entries.len() == 25 {
+            return Err("G25 fresh fixture requires the complete wallet ledger in one page".into());
+        }
+        wallets.push((balance, history));
+    }
+    let (gold, ledger): (Value, Value) = sqlx::query_as(
+        "SELECT
+           (SELECT coalesce(jsonb_agg(b ORDER BY account_id),'[]')
+              FROM game_account_bank_balances b
+             WHERE world_id=encode($3,'hex')::uuid AND account_id IN ($1::text::uuid,$2::text::uuid)),
+           (SELECT coalesce(jsonb_agg(o ORDER BY operation_id),'[]')
+              FROM game_coin_operations o
+             WHERE world_id=encode($3,'hex')::uuid
+               AND (account_id IN ($1::text::uuid,$2::text::uuid)
+                 OR seller IN ($1::text::uuid,$2::text::uuid)
+                 OR buyer IN ($1::text::uuid,$2::text::uuid)))",
+    )
+    .bind(&clients.accounts[0])
+    .bind(&clients.accounts[1])
+    .bind(clients.world.as_slice())
+    .fetch_one(database)
+    .await?;
+    Ok(GiftState {
+        wallets,
+        gold,
+        ledger,
+    })
 }
 
 async fn require_market_custody(
@@ -261,8 +510,7 @@ async fn require_market_custody(
     .bind(clients.world.as_slice())
     .fetch_all(database)
     .await?;
-    if gold_events != [(true, -escrow, escrow, 0), (true, -fee, 0, fee)]
-    {
+    if gold_events != [(true, -escrow, escrow, 0), (true, -fee, 0, fee)] {
         return Err("step=market-fee-allocation observed=wrong-escrow-or-burn-events".into());
     }
     Ok(())
@@ -283,16 +531,6 @@ fn require_coin_classes(step: &str, reply: &Value) -> TestResult {
         .into());
     }
     Ok(())
-}
-
-async fn gift_detail(client: &mut DevClientSession, operation: [u8; 16]) -> TestResult<Value> {
-    let payload = gift::encode(&gift::Request {
-        action: 3,
-        operation,
-        ..Default::default()
-    })
-    .map_err(|error| format!("encode gift operation detail: {error:?}"))?;
-    call(client, gift::CAPABILITY, gift::COMMAND, &payload).await
 }
 
 async fn walk_to_depot(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
@@ -319,22 +557,25 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
-async fn market_call(client: &mut DevClientSession, request: market::Request) -> TestResult<Value> {
+async fn market_call(
+    client: &mut DevClientSession,
+    request: market::Request,
+) -> TestResult<(Value, Vec<u8>)> {
     let payload =
         market::encode(&request).map_err(|error| format!("encode coin market: {error:?}"))?;
-    call(client, market::CAPABILITY, market::COMMAND, &payload).await
+    let (reply, frame) = client
+        .session_mut()
+        .gated_command_with_frame(market::CAPABILITY, market::COMMAND, &payload, async || {
+            Ok(())
+        })
+        .await?;
+    Ok((decode_reply(market::COMMAND, &reply)?, frame))
 }
 
-async fn call(
-    client: &mut DevClientSession,
-    capability: u32,
+fn decode_reply(
     command: u32,
-    payload: &[u8],
+    reply: &oteryn_dev_client::native_session::GatedCommandResult,
 ) -> TestResult<Value> {
-    let reply = client
-        .session_mut()
-        .gated_command(capability, command, payload)
-        .await?;
     if reply.status != CommandStatus::Accepted {
         return Err(format!("step=command-{command} observed={:?}", reply.status).into());
     }
@@ -354,10 +595,11 @@ async fn seed_bank_gold(
     database: &mut sqlx::PgConnection,
     clients: &SeamClients<'_>,
 ) -> TestResult<u64> {
-    let balance = full_row_e06::bank_balance(clients, 1).await?;
-    if balance > 0 {
-        return Ok(balance);
+    let balance = i64::try_from(full_row_e06::bank_balance(clients, 1).await?)?;
+    if balance >= GOLD {
+        return Ok(u64::try_from(balance)?);
     }
+    let amount = GOLD - balance;
     let mut tx = database.begin().await?;
     // Only the starting Game bank gold is a fixture. The buy order and all later entries
     // come from the real market owner.
@@ -378,27 +620,32 @@ async fn seed_bank_gold(
          ), entry AS (
            INSERT INTO game_account_bank_entries(entry_id,transaction_id,account_id,world_id,kind,amount,
                                                 balance_before,balance_after,acting_character_id,previous_entry_id)
-           SELECT uuidv7(),transaction_id,d.account_id,d.world_id,1,amount,0,amount,
+           SELECT uuidv7(),transaction_id,d.account_id,d.world_id,1,amount,$6,$6+amount,
                   acting_character_id,b.last_entry_id
            FROM deposit d LEFT JOIN game_account_bank_balances b USING (account_id,world_id)
+           WHERE coalesce(b.balance,0)=$6
            RETURNING entry_id,account_id,world_id,balance_after
          )
          INSERT INTO game_account_bank_balances(account_id,world_id,balance,last_entry_id)
          SELECT account_id,world_id,balance_after,entry_id FROM entry
          ON CONFLICT (account_id,world_id) DO UPDATE
          SET balance=EXCLUDED.balance,last_entry_id=EXCLUDED.last_entry_id
-         WHERE game_account_bank_balances.balance=0",
+         WHERE game_account_bank_balances.balance=$6",
     )
     .bind(clients.characters[1].as_slice())
     .bind(&clients.accounts[1])
     .bind(clients.world.as_slice())
     .bind(clients.channel.as_slice())
-    .bind(GOLD)
+    .bind(amount)
+    .bind(balance)
     .execute(&mut *tx)
     .await?;
     if result.rows_affected() != 1 {
         return Err("step=gold-fixture observed=bank-balance-changed".into());
     }
     tx.commit().await?;
+    evidence(&format!(
+        "FIXTURE row=G25 purpose=starting-bank-gold amount={amount}"
+    ));
     Ok(u64::try_from(GOLD)?)
 }
