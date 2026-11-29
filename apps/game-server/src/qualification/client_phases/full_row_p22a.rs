@@ -294,7 +294,11 @@ fn write_capture(
         .open(directory.join(name))?;
     file.write_all(bytes)?;
     file.sync_all()?;
-    writeln!(manifest, "{:x}  {name}", Sha256::digest(bytes))?;
+    let digest: String = Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    writeln!(manifest, "{digest}  {name}")?;
     Ok(())
 }
 
