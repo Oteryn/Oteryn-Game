@@ -65,6 +65,15 @@ impl FrameReader {
             ..Self::default()
         }
     }
+
+    /// Read progress retained when `next` fails. The byte count includes the length prefix.
+    pub(super) fn partial_frame(&self) -> (usize, Option<&[u8]>) {
+        (
+            self.prefix_filled + self.body_filled,
+            self.body.as_deref().map(|body| &body[..self.body_filled]),
+        )
+    }
+
     pub(super) async fn next<R: AsyncRead + Unpin>(
         &mut self,
         reader: &mut R,
