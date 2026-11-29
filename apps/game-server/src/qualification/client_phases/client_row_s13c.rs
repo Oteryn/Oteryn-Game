@@ -163,33 +163,15 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<Observed> {
             party(client, Some(parties::PartyIntent::Leave)).await?;
         }
     }
-    let ranking = oteryn_dev_client::client_runtime::highscores::command(
-        oteryn_dev_client::client_runtime::highscores::wire::HighscoresQuery {
-            world: None,
-            details: false,
-            category: 1,
-            vocation: 0,
-            page: 1,
-            snapshot_id: 0,
-        },
-    )
-    .map_err(|e| format!("ranking input: {e:?}"))?;
-    let reply = caster
-        .session_mut()
-        .gated_command(ranking.capability, ranking.command_type, &ranking.payload)
-        .await?;
-    let page = oteryn_dev_client::client_runtime::highscores::wire::decode_highscores_result(
-        &reply.payload,
-    )
-    .map_err(|e| format!("ranking result: {e:?}"))?;
-    let own = page.own_row.ok_or("step=vocation no own ranking row")?;
-    let (words, slot) = match oteryn_gameplay_progression::wheel::base_vocation(&own.vocation) {
-        Some("knight") => ("utito mas sio", 0),
-        Some("paladin") => ("utamo mas sio", 1),
-        Some("sorcerer") => ("utori mas sio", 2),
-        Some("druid") => ("utura mas sio", 3),
-        Some("monk") => ("utevo mas sio", 4),
-        _ => return Err(format!("step=vocation {} has no party spell", own.vocation).into()),
+    use crate::spell::Vocation;
+    let vocation = full_e2ef5::current_vocation(&mut caster).await?;
+    let (words, slot) = match vocation {
+        Vocation::Knight | Vocation::EliteKnight => ("utito mas sio", 0),
+        Vocation::Paladin | Vocation::RoyalPaladin => ("utamo mas sio", 1),
+        Vocation::Sorcerer | Vocation::MasterSorcerer => ("utori mas sio", 2),
+        Vocation::Druid | Vocation::ElderDruid => ("utura mas sio", 3),
+        Vocation::Monk | Vocation::ExaltedMonk => ("utevo mas sio", 4),
+        _ => return Err(format!("step=vocation {vocation:?} has no party spell").into()),
     };
     let index = spell_index(words)?;
 
