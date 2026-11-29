@@ -64,6 +64,7 @@ struct CallbackFence {
     key: u64,
     revision: u64,
     character: CurrentCharacterGameplayFence,
+    lease: Option<crate::foundation::CharacterLease>,
 }
 
 impl CallbackFence {
@@ -89,12 +90,11 @@ impl CallbackFence {
                 self.session,
                 f.connection_generation.get(),
             )
-            && runtime
-                .bound_attacker_lease(self.actor, self.session)
-                .is_ok_and(|lease| {
-                    lease.character_id().as_bytes() == f.character_id.as_bytes()
-                        && lease.generation() == f.character_lease_generation
-                })
+            && self.lease_current(runtime)
+    }
+
+    fn lease_current(&self, runtime: &ChannelRuntimeV1) -> bool {
+        runtime.unfenced_player_lease(self.actor, self.session) == Ok(self.lease)
     }
 }
 
@@ -341,7 +341,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 && record.expected == expected
                 && record.callback == callback.key
         };
+        let Ok(lease) = runtime.unfenced_player_lease(actor, session) else {
+            return UseDisposition::Rejected;
+        };
+        if let (Some(lease), Some(fence)) = (lease, fence)
+            && (lease.character_id().as_bytes() != fence.character_id.as_bytes()
+                || lease.generation() != fence.character_lease_generation)
+        {
+            return UseDisposition::StaleState;
+        }
         let turn = |character| CallbackFence {
+            lease,
             actor,
             session,
             position: expected,
@@ -1788,12 +1798,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     session,
                     fence.connection_generation.get(),
                 )
-                || !runtime
-                    .bound_attacker_lease(actor, session)
-                    .is_ok_and(|lease| {
-                        lease.character_id().as_bytes() == fence.character_id.as_bytes()
-                            && lease.generation() == fence.character_lease_generation
-                    })
+                || !turn(fence).lease_current(runtime)
                 || runtime.binding().runtime_scope() != fence.runtime_scope
                 || runtime.binding().scope_generation() != fence.scope_ownership_generation
             {

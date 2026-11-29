@@ -46,6 +46,16 @@ impl ChannelRuntimeV1 {
         self.carrier
             .bound_attacker_lease(&self.continuity, actor.0, game_session_id)
     }
+    /// Non-combat callbacks can use a durable gameplay fence before a combat lease
+    /// is installed. A superseded session or pending write fence is always an error.
+    pub fn unfenced_player_lease(
+        &self,
+        actor: ExactActorRef,
+        game_session_id: GameSessionId,
+    ) -> Result<Option<CharacterLease>, CarrierError> {
+        self.carrier
+            .unfenced_player_lease(&self.continuity, actor.0, game_session_id)
+    }
     /// Read the lease of a physically present player, including reconnect grace.
     /// This is roster evidence. Damage writes still require an unfenced attacker.
     pub fn present_player_lease(
@@ -535,8 +545,16 @@ impl ChannelActorCarrier {
         attacker: ActorRef,
         game_session_id: GameSessionId,
     ) -> Result<CharacterLease, CarrierError> {
-        // The three checks, in order: the slot holds the command's session; it is not fenced;
-        // its lease is bound.
+        self.unfenced_player_lease(continuity, attacker, game_session_id)?
+            .ok_or(CarrierError::SupersededAttackerSession)
+    }
+
+    fn unfenced_player_lease(
+        &self,
+        continuity: &NamespaceContinuityGuard,
+        attacker: ActorRef,
+        game_session_id: GameSessionId,
+    ) -> Result<Option<CharacterLease>, CarrierError> {
         let index =
             self.player_slot_index(continuity, attacker, game_session_id)
                 .map_err(|error| match error {
@@ -550,9 +568,7 @@ impl ChannelActorCarrier {
         if authority.fence.is_some() {
             return Err(CarrierError::SupersededAttackerSession);
         }
-        authority
-            .lease
-            .ok_or(CarrierError::SupersededAttackerSession)
+        Ok(authority.lease)
     }
     fn attacker_authority(&self, index: usize, generation: u64) -> Option<PlayerAttackerAuthority> {
         self.attackers
