@@ -10,7 +10,9 @@ use wire::{ChatChannelList, PrivateChannelIntent};
 
 fn capture(name: &str, bytes: &[u8]) -> TestResult {
     use std::io::Write as _;
-    let root = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("capture directory required")?;
+    let root = std::env::var_os("S04B_CAPTURE_DIR")
+        .or_else(|| std::env::var_os("E2E_ALL_CAPTURE_DIR"))
+        .ok_or("capture directory required")?;
     std::fs::File::create_new(Path::new(&root).join(name))?.write_all(bytes)?;
     Ok(())
 }

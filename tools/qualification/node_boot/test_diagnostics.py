@@ -458,14 +458,24 @@ class KnownFailRowsTests(unittest.TestCase):
                 function("node_boot_row_selection"),
                 function("w19a_rows"),
                 function("stage"),
-                "stage seam_stages -- printf '%s\\n' \"$4\"",
+                'cargo() { printf "test result: ok. 1 passed; 0 failed; 0 ignored;\\n"; }',
+                'mock_seam() {',
+                '  if [[ "$1" == *"S04b.client status=CAPTURED"* ]]; then',
+                '    for file in invited-list.bin line.bin expected.txt; do',
+                '      echo captured > "${S04B_CAPTURE_DIR:?}/s04b-$file"',
+                '    done',
+                '  fi',
+                '  printf "%s\\n" "$1"',
+                '}',
+                'stage seam_stages -- mock_seam "$4"',
                 'echo "verdict=${STATUS[seam_stages]}"',
             )
         )
         full = "e2e_all scenario=W19a.full status=PASS"
         client = "e2e_all scenario=W19a.client status=CAPTURED"
         world_chat = "e2e_all scenario=S04c.full status=PASS"
-        all_rows = "\n".join((full, client, world_chat))
+        s04b = "SEAM_EVIDENCE e2e_all scenario=S04b.client status=CAPTURED evidence=fixture"
+        all_rows = "\n".join((full, client, world_chat, s04b))
         cases = (
             ("12:1", full, "PASS"),
             ("12:1", client, "FAIL(rows)"),
@@ -485,6 +495,10 @@ class KnownFailRowsTests(unittest.TestCase):
             ("42:1", "e2e_all scenario=S04c.full status=FAIL", "FAIL(rows)"),
             ("42:1", world_chat, "PASS"),
             ("13:1", "", "PASS"),
+            ("182:2", s04b, "PASS"),
+            ("+0183:+01", s04b, "PASS"),
+            ("182:2", "", "FAIL(rows)"),
+            ("182:2", s04b + "\n" + s04b, "FAIL(rows)"),
         )
         with tempfile.TemporaryDirectory() as work:
             for batch, log, verdict in cases:

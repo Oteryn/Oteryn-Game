@@ -233,7 +233,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let mut a = prepare_sender(&owner_clients, 0xe1, "q_s04b").await?;
     let mut b =
         full_e2ef4::keep_alive(&mut a, prepare_sender(&peer_clients, 0xe2, "q_s04b_peer")).await?;
-    let result: TestResult = async {
+    let result: TestResult<String> = async {
         let a_name = own_name(&a)?;
         let b_name = own_name(&b)?;
         if a_name == b_name {
@@ -286,18 +286,6 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             return Err("private-b-to-a:accepted-but-recipient-line-missing".into());
         }
         row.pass("private-b-to-a");
-
-        expect_disposition(
-            &mut a,
-            ChatIntent::Private {
-                recipient_name: "E2ef19 Nobody".into(),
-                text: "not delivered".into(),
-            },
-            ChatDisposition::NotOnline,
-            "offline-refusal",
-        )
-        .await?;
-        row.pass("offline-refusal");
 
         character_prep::grant_premium(&a).await?;
         evidence("S04B_FIXTURE account=q_s04b premium=granted role=channel_owner");
@@ -448,7 +436,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         accepted(
             &mut a,
             ChatIntent::Private {
-                recipient_name: b_name,
+                recipient_name: b_name.clone(),
                 text: "e2ef19-relog-pm".into(),
             },
             "relog-private-message",
@@ -459,10 +447,26 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             return Err("relog-private-message:accepted-but-line-missing".into());
         }
         row.pass("relog-private-message");
+        Ok(b_name)
+    }
+    .await;
+    let b_logout = logout(&mut b).await;
+    let result = async {
+        let recipient_name = result?;
+        b_logout?;
+        expect_disposition(
+            &mut a,
+            ChatIntent::Private {
+                recipient_name,
+                text: "not delivered".into(),
+            },
+            ChatDisposition::NotOnline,
+            "offline-refusal",
+        )
+        .await?;
+        row.pass("offline-refusal");
         Ok(())
     }
     .await;
-    let a_logout = logout(&mut a).await;
-    let b_logout = logout(&mut b).await;
-    result.and(a_logout).and(b_logout)
+    result.and(logout(&mut a).await)
 }

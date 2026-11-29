@@ -1157,7 +1157,7 @@ stage_rows() { grep -oE "e2e_all scenario=[^ ]+ status=$2( |$)" "$1" | sed -E 's
 known_rows() { [[ -f $1 ]] && grep -vE '^[[:space:]]*(#|$)' "$1" | awk '{print $1}' || true; }
 
 # Give the journey runner the same parsed range used by the fixture and verifier.
-node_boot_row_selection() { # batch|w19a|required
+node_boot_row_selection() { # batch|w19a|required|s04b
   python3 - "$1" "${OTERYN_E2E_ROW_BATCH-0:15}" "${NODE_BOOT_E2E_ONLY:-}" <<'PY_ROW_SELECTION'
 import os
 import re
@@ -1195,6 +1195,8 @@ else:
     if not groups or "rows" in (group.strip() for group in groups.split(",")):
         # Indices passed to e2e_row_selected in the Rust journeys.
         rows = [(12, "W19a.full"), (216, "W19a.client")]
+        if mode == "s04b":
+            rows = [(183, "S04b.client")]
         if mode == "required":
             rows.append((42, "S04c.full"))
         for index, row in rows:
@@ -1230,9 +1232,38 @@ stage() { # name prerequisite... -- function
   if [[ "$name" == seam_stages && ${STATUS[pvp_world_ready]:-} == PASS ]]; then
     start_runtime_diagnostics "${name}_pvp" "$WORK/pvp-node.log"
   fi
+  local s04b_capture="" stage_log="$WORK/stage-$name.log"
+  if [[ "$name" == seam_stages && "$NODE_BOOT_WORLD" == 1 &&
+        "${NODE_BOOT_D150_LEGACY:-0}" == 0 && -n "$(node_boot_row_selection s04b)" ]]; then
+    s04b_capture="$(mktemp -d "$WORK/s04b-capture.XXXXXX")"
+  fi
   set +e
-  ( set -Eeuo pipefail; source "$VARS"; "$@" ) 2>&1 | tee "$WORK/stage-$name.log"
+  (
+    set -Eeuo pipefail
+    source "$VARS"
+    if [[ -n "$s04b_capture" ]]; then
+      export S04B_CAPTURE_DIR="$s04b_capture"
+    fi
+    "$@"
+  ) 2>&1 | tee "$stage_log"
   local rc=${PIPESTATUS[0]}
+  if [[ -n "$s04b_capture" && "$rc" == 0 ]]; then
+    local replay_log="$WORK/s04b-replay.log"
+    if [[ -s "$s04b_capture/s04b-invited-list.bin" &&
+          -s "$s04b_capture/s04b-line.bin" &&
+          -s "$s04b_capture/s04b-expected.txt" ]] &&
+        [[ "$(grep -ac '^SEAM_EVIDENCE e2e_all scenario=S04b.client status=CAPTURED ' "$stage_log")" == 1 ]] &&
+        E2E_ALL_CAPTURE_DIR="$s04b_capture" cargo +1.100.0 test --offline --locked -p oteryn-session --lib \
+          tests::e2e_s04b::e2e_s04b_private_channel_invitation_and_line_replay -- --exact >"$replay_log" 2>&1 &&
+        grep -q '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay_log"; then
+      echo "SEAM_EVIDENCE e2e_all scenario=S04b.client status=PASS evidence=named-replay capture=$s04b_capture replay_log=$replay_log" | tee -a "$stage_log"
+    else
+      echo 'SEAM_EVIDENCE e2e_all scenario=S04b.client status=FAIL evidence=missing-capture-or-replay-failure' | tee -a "$stage_log"
+    fi
+    if [[ -f "$replay_log" ]]; then
+      cat "$replay_log"
+    fi
+  fi
   stop_runtime_diagnostics
   pg_observability_dump "$name" "$rc"
   set -e
