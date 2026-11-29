@@ -5,6 +5,26 @@ use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::client_runtime::character_info_panel as info;
 
+pub(super) async fn connect_p12c(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    index: usize,
+) -> TestResult<DevClientSession> {
+    let extensions = [
+        oteryn_protocol_oteryn::character_info::CAPABILITY_CHARACTER_INFO_REFUSAL_V1,
+        oteryn_protocol_oteryn::vip::CAPABILITY_VIP_UNAVAILABLE_DETAIL_V1,
+    ];
+    let mut supported = oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES.to_vec();
+    supported.extend(extensions);
+    let client = connect_character_with_capabilities(clients, tag, index, &supported).await?;
+    for capability in extensions {
+        if !client.selected_capabilities().contains(&capability) {
+            return Err(format!("P12c admission did not select capability {capability}").into());
+        }
+    }
+    Ok(client)
+}
+
 fn capture(name: &str, bytes: &[u8]) {
     let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
         return;
@@ -46,7 +66,7 @@ fn summary(bytes: &[u8]) -> TestResult<String> {
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
-    let mut client = connect_character(clients, 0x31, 0).await?;
+    let mut client = connect_p12c(clients, 0x31, 0).await?;
     let mut summaries = Vec::new();
     for (name, offset, limit) in [("query", 0, 50), ("paged", 1, 1)] {
         let page = info::PageRequest::new(offset, limit).ok_or("page")?;

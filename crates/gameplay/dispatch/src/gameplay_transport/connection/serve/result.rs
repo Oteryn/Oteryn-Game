@@ -293,6 +293,18 @@ pub(super) fn encode(
         Dispatch::CharacterInfo(
             crate::gameplay_transport::character_info::CharacterInfoReply::Payload(payload),
         ) => (CommandStatus::Accepted, std::mem::take(payload)),
+        Dispatch::CharacterInfo(
+            crate::gameplay_transport::character_info::CharacterInfoReply::Refused(refusal),
+        ) => (
+            CommandStatus::Rejected,
+            if session.selected_capabilities.contains(
+                oteryn_protocol_oteryn::character_info::CAPABILITY_CHARACTER_INFO_REFUSAL_V1,
+            ) {
+                vec![*refusal as u8]
+            } else {
+                Vec::new()
+            },
+        ),
         Dispatch::Timed(payload, _) => (
             if crate::gameplay_transport::timed_item_wire::accepted(payload) {
                 CommandStatus::Accepted

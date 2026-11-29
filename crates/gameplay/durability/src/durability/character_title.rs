@@ -11,7 +11,7 @@ use super::item_transfer::CurrentCharacterItemFence;
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use crate::content::native_gameplay::NativeCosmeticsView;
 use crate::domain::CharacterId;
-use oteryn_protocol_oteryn::character_info::PageRequest;
+use oteryn_protocol_oteryn::character_info::{HISTORY_WINDOW_MS, PVP_KILL_HISTORY_WINDOW_MS, PageRequest};
 use oteryn_protocol_oteryn::character_info::{
     CharacterTitle, TRACKED_CREATURES, TitleFacts, TitleLifetime, newly_eligible,
     qualified_selection, qualify, valid_at,
@@ -28,6 +28,24 @@ mod cosmetics;
 mod enhancements;
 #[path = "character_title/exploration.rs"]
 mod exploration;
+
+#[derive(Debug)]
+pub enum CharacterInfoReadError {
+    AuthorizationDenied,
+    Authority(CharacterAuthorityError),
+}
+
+impl From<CharacterAuthorityError> for CharacterInfoReadError {
+    fn from(error: CharacterAuthorityError) -> Self {
+        Self::Authority(error)
+    }
+}
+
+impl From<super::DurabilityError> for CharacterInfoReadError {
+    fn from(error: super::DurabilityError) -> Self {
+        CharacterAuthorityError::from(error).into()
+    }
+}
 
 struct Sources {
     charm: Option<&'static charm::Source>,
@@ -298,7 +316,7 @@ impl DurabilityRoot {
         target: CharacterId,
         page: PageRequest,
         now_unix_ms: i64,
-    ) -> Result<Vec<u8>, CharacterAuthorityError> {
+    ) -> Result<Vec<u8>, CharacterInfoReadError> {
         let catalogue = info_catalogue()?;
         let recovery = authority.record_for(self)?;
         self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
@@ -306,12 +324,12 @@ impl DurabilityRoot {
             assert_recovery_fence(&mut tx, &recovery).await?;
             let allowed: bool = sqlx::query_scalar("SELECT $1=$2 OR EXISTS(SELECT 1 FROM game_vip_consents c JOIN game_character_roots v ON v.account_id=c.account_id AND v.world_id=c.world_id WHERE v.character_id=encode($1,'hex')::uuid AND c.character_id=encode($2,'hex')::uuid AND c.consent=2)")
                 .bind(viewer.as_bytes().as_slice()).bind(target.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
-            if !allowed { return Ok(Err(CharacterAuthorityError::Rejected)); }
+            if !allowed { return Ok(Err(CharacterInfoReadError::AuthorizationDenied)); }
             let row = read_info_summary(&mut tx, target, catalogue).await?;
             let deaths = sqlx::query("SELECT committed_at FROM game_character_death_receipts WHERE character_id=encode($1,'hex')::uuid AND committed_at BETWEEN $2 AND $3 ORDER BY committed_at DESC OFFSET $4 LIMIT $5")
-                .bind(target.as_bytes().as_slice()).bind(now_unix_ms.saturating_sub(oteryn_protocol_oteryn::character_info::HISTORY_WINDOW_MS)).bind(now_unix_ms).bind(i64::from(page.offset)).bind(i64::from(page.limit)).fetch_all(&mut *tx).await?;
+                .bind(target.as_bytes().as_slice()).bind(now_unix_ms.saturating_sub(HISTORY_WINDOW_MS)).bind(now_unix_ms).bind(i64::from(page.offset)).bind(i64::from(page.limit)).fetch_all(&mut *tx).await?;
             let kills = sqlx::query("SELECT floor(extract(epoch FROM committed_at)*1000)::bigint AS committed_at FROM game_character_unjustified_points WHERE character_id=encode($1,'hex')::uuid AND committed_at BETWEEN to_timestamp($2::double precision/1000) AND to_timestamp($3::double precision/1000) ORDER BY committed_at DESC OFFSET $4 LIMIT $5")
-                .bind(target.as_bytes().as_slice()).bind(now_unix_ms.saturating_sub(oteryn_protocol_oteryn::character_info::HISTORY_WINDOW_MS)).bind(now_unix_ms).bind(i64::from(page.offset)).bind(i64::from(page.limit)).fetch_all(&mut *tx).await?;
+                .bind(target.as_bytes().as_slice()).bind(now_unix_ms.saturating_sub(PVP_KILL_HISTORY_WINDOW_MS)).bind(now_unix_ms).bind(i64::from(page.offset)).bind(i64::from(page.limit)).fetch_all(&mut *tx).await?;
             use oteryn_protocol_oteryn::character_info::{CharacterInfoPage, CharacterSummary, HistoryEntry, ItemSummary};
             let count = |field: &str| -> Result<u32, sqlx::Error> {
                 u32::try_from(row.try_get::<i64, _>(field)?)
@@ -340,7 +358,7 @@ impl DurabilityRoot {
                 earned_titles: Vec::new(), selected_title: None, next_offset: None,
             };
             if projection.bounded(page, now_unix_ms).is_none() {
-                return Ok(Err(CharacterAuthorityError::Rejected));
+                return Ok(Err(CharacterAuthorityError::Rejected.into()));
             }
             let mut bytes = vec![0];
             bytes.extend_from_slice(&row.try_get::<i64,_>("level")?.to_le_bytes());

@@ -30,7 +30,13 @@ Result code 1 OK, 2 UNKNOWN_NAME, 3 ALREADY_LISTED, 4 LIST_FULL, 5 GROUP_LIMIT,
 6 NAME_TAKEN, 7 NOT_FOUND, 8 EXHAUSTED (wait 1–3), 9 VIP_UNAVAILABLE, 10 REJECTED.
 Malformed requests return code 10; transient or ambiguous database failure closes
 before command sequencing, permitting retry against the immutable durable receipt.
-Writes carry no view. Semantic identity is the canonical decoded request, never its
+With capability 671 (`VIP_UNAVAILABLE_DETAIL_V1`, requires 43) selected, code
+9 carries `{"reason":"holder_unavailable"}` in `view_json` when the attempt
+could not acquire a durable holder. With no 671 selection, a holder refusal
+omits the view. A retained presence-relay refusal uses code 9 without the
+holder detail. Writes otherwise carry no view. The S7 P12c qualification client
+negotiates 671.
+Semantic identity is the canonical decoded request, never its
 serialized protobuf bytes; field reordering does not change command equality.
 
 Query view fields: `next_entry` (0 at end, otherwise the next request cursor),

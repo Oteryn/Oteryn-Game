@@ -1,0 +1,18 @@
+[
+  {
+    "mechanic": "0670-character-info-refusal",
+    "kind": "handlers",
+    "id": "0670-character-info-refusal-qualification-only",
+    "status": "unsupported",
+    "commands": [],
+    "direction": "server_to_client",
+    "reason": "The S7 P12c qualification client negotiates this result extension. The gameplay UI uses the base capability.",
+    "not_applicable": {
+      "state": "The result carries a refusal detail only.",
+      "protocol": "The P12c qualification session owns the opt-in.",
+      "view": "The gameplay UI uses the base result.",
+      "input": "The extension owns no commands.",
+      "settings": "The P12c qualification session selects the extension."
+    }
+  }
+]
