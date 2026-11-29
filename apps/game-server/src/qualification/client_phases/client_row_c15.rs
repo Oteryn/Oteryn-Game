@@ -276,6 +276,13 @@ pub(super) async fn hunt(
             {
                 return Err(format!("C15 clear target refused: {cleared:?}").into());
             }
+            if !client
+                .session_mut()
+                .combat_state()
+                .is_some_and(|state| state.in_fight)
+            {
+                return Err("C15 kill did not publish an active combat lock".into());
+            }
             // A respawn can attack the hunter while the combat countdown runs.
             // Walk into protection before waiting for the expiry publication.
             let mut landing = tile(client.world_spatial().actor_position)?;

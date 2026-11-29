@@ -81,13 +81,6 @@ pub(super) fn check_hunt_events(client: &mut DevClientSession) -> TestResult {
 }
 
 pub(super) async fn wait_for_combat_expiry(client: &mut DevClientSession) -> TestResult {
-    if !client
-        .session_mut()
-        .combat_state()
-        .is_some_and(|state| state.in_fight)
-    {
-        return Err("C15 kill did not publish an active combat lock".into());
-    }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(920);
     verdict::Harness::global().bounded_wait(deadline, "combat-lock-expiry");
     loop {
