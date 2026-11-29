@@ -62,19 +62,16 @@ async fn next_damage(
         }
         if let Some((sequence, vitals)) = observed {
             let health_loss = above - vitals.health;
-            if attributed_damage > health_loss {
-                return Err(format!(
-                    "C08 attributed damage {attributed_damage} exceeded health loss {above}->{}",
-                    vitals.health
-                )
-                .into());
-            }
+            // The analyser and vitals are separate server publications. A partial
+            // drain can contain one before its matching publication arrives.
             if (if periodic { poison_amounts.len() >= 2 } else { attributed_damage > 0 }) && attributed_damage == health_loss {
                 return Ok((sequence, vitals, poison_amounts));
             }
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err(format!("no attributed C08 damage below health {above}").into());
+            return Err(format!(
+                "C08 damage did not reconcile within the observation: starting_health={above} vitals={observed:?} attributed_damage={attributed_damage} poison={poison_amounts:?}"
+            ).into());
         }
     }
 }
@@ -285,12 +282,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Replay> {
 async fn qualify(clients: &SeamClients<'_>) -> TestResult<String> {
     let directory = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("C08 capture directory absent")?;
     let (result, frames) = capture_inbound(journey(clients)).await;
-    let replay = result?;
-    audit_c08_frames(&frames).await?;
     let path = Path::new(&directory).join("c08-inbound.bin");
     let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&path)?;
     std::io::Write::write_all(&mut file, &frames)?;
     drop(file);
+    let replay = result?;
+    audit_c08_frames(&frames).await?;
     let dedicated = replay.account.clients(clients);
     let checkpoints = replay.checkpoints.iter().map(|(sequence, vitals)| {
         Ok((*sequence, oteryn_protocol_oteryn::actor_spell::encode_actor_vitals(vitals).map_err(|error| format!("encode C08 vitals: {error:?}"))?))
