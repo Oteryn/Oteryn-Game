@@ -55,6 +55,7 @@ class C17aReplayTests(unittest.TestCase):
     def test_live_capture_is_required_and_replayed_once(self):
         capture = 'SEAM_EVIDENCE e2e_capture scenario=C17a.client status=CAPTURED'
         marker = 'SEAM_EVIDENCE C17A_CAPTURE session=fixture haste_sequence=19 strong_sequence=26'
+        failure = 'SEAM_EVIDENCE e2e_all scenario=C17a.client status=FAIL evidence=cleanup'
         gate = section('  if [[ -n "$c17a_capture" ]]; then\n    local replay', '}')
         filenames = ("c17a-haste.bin", "c17a-strong-haste.bin", "c17a-expired.bin")
         digests = [f'SEAM_EVIDENCE C17A_CAPTURE_SHA {hashlib.sha256(name.encode()).hexdigest()}  {name}'
@@ -62,7 +63,8 @@ class C17aReplayTests(unittest.TestCase):
         stage_rows = section('stage_rows()', '# Row ids listed')
         script = """set -euo pipefail
 cargo() {
-    [[ "$E2E_ALL_CAPTURE_DIR" == "$PWD" ]]
+    [[ "$E2E_ALL_CAPTURE_DIR" == "$PWD" ]] || return 1
+    [[ "$*" == '+1.100.0 test --locked -p oteryn-client-ui --lib condition_status::e2e_c17a::replay_haste_and_strong_haste_condition_payloads -- --ignored --exact --nocapture' ]] || return 1
     echo REPLAY_INVOKED
     printf '%s\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'
 }
@@ -75,6 +77,7 @@ replay_gate() {
             ([capture.replace('e2e_capture', 'e2e_all'), marker], False),
             ([capture], False),
             ([capture, capture, marker], False),
+            ([capture, marker, failure], False),
         ):
             with self.subTest(lines=lines), tempfile.TemporaryDirectory() as directory:
                 for filename in filenames:
@@ -83,8 +86,9 @@ replay_gate() {
                 result = bash(stage_rows + script, cwd=directory)
                 self.assertEqual(result.returncode, 0 if passes else 1, result.stdout + result.stderr)
                 self.assertEqual(result.stdout.count('REPLAY_INVOKED'), int(passes))
-                self.assertIn('evidence=live_capture_replay' if passes else 'evidence=missing_live_capture',
-                              result.stdout)
+                self.assertEqual('evidence=live_capture_replay' in result.stdout, passes)
+                if not passes and failure not in lines:
+                    self.assertIn('evidence=missing_live_capture', result.stdout)
 
 
 class KnobTests(unittest.TestCase):

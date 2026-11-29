@@ -89,7 +89,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         initial_capacity_sequence,
     )
     .await?;
-    assert_inventory_frames(&mut client, &mut capacity)?;
+    assert_session_frames(&mut client, &mut capacity, &[])?;
     let world = full_e2ef7::qualification_world(clients)?;
     let start = TilePos {
         x: 32369,
@@ -139,6 +139,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     )
     .await?;
     let (_, _, free_ready) = cast_and_query(&mut client, "utani hur", 390, 30_000, 26).await?;
+    assert_session_frames(&mut client, &mut capacity, &[390])?;
     check_step(&mut client, inward, start, 155, pace[1]).await?;
     character_prep::declare_seeded(
         "C17a.client",
@@ -194,11 +195,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .await?;
     if paid.status != CommandStatus::Accepted
         || paid.disposition != SpellCastDisposition::Cast
-        || paid
-            .actor_vitals_delta
-            .as_ref()
-            .map(|delta| delta.value.mana)
-            != Some(330)
+        || paid.actor_vitals_delta.as_ref().is_none_or(|delta| {
+            delta.value.mana != 330
+                || delta.value.health != 245
+                || paid.result_server_sequence.checked_add(1) != Some(delta.server_sequence)
+        })
     {
         return Err(format!("C17a shared-cooldown setup cast failed: {paid:?}").into());
     }
@@ -223,12 +224,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     let (_, strong_payload, _) =
         cast_and_query(&mut client, "utani gran hur", 230, 22_000, 62).await?;
+    assert_session_frames(&mut client, &mut capacity, &[230])?;
     let strong_sequence = client.last_server_sequence();
     check_step(&mut client, outward, neighbor, 191, pace[2]).await?;
     let cast_session = client.join_snapshot().game_session_id;
     let strong_position = client.world_spatial().actor_position;
     harness_support::asserted_logout(&mut client, clients.url).await?;
-    assert_inventory_frames(&mut client, &mut capacity)?;
+    assert_session_frames(&mut client, &mut capacity, &[])?;
     let remaining_at_logout =
         durable_state(&mut database, &clients.characters[0], strong_position, true)
             .await?
@@ -307,8 +309,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     };
     check_step(&mut client, outward, neighbor, 129, pace[0]).await?;
     let expiry_position = client.world_spatial().actor_position;
+    let expiry_session = client.join_snapshot().game_session_id;
     harness_support::asserted_logout(&mut client, clients.url).await?;
-    assert_inventory_frames(&mut client, &mut capacity)?;
+    assert_session_frames(&mut client, &mut capacity, &[])?;
     durable_state(
         &mut database,
         &clients.characters[0],
@@ -316,6 +319,38 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         false,
     )
     .await?;
+    drop(client);
+    let mut client = connect_character(clients, 0xca, 0).await?;
+    if client.join_snapshot().game_session_id == expiry_session {
+        return Err("C17a post-expiry admission reused its session".into());
+    }
+    let sequence = client
+        .last_server_sequence()
+        .checked_add(1)
+        .ok_or("capacity sequence overflow")?;
+    let (mut capacity, custody) =
+        capacity_baseline(&mut database, &client, &clients.characters[0], sequence).await?;
+    let (status, _, now) = query_conditions(&mut client).await?;
+    assert_condition_at(&status, now, expiry)?;
+    require_mana(&client, 230)?;
+    let premium = require_premium_state(
+        &mut client,
+        "after_expiry_relog",
+        PremiumState::Active,
+        false,
+    )
+    .await?;
+    if now < expiry
+        || custody != initial_custody
+        || client.world_spatial().actor_position != expiry_position
+        || client.actor_vitals().map(|vitals| vitals.health) != Some(245)
+        || premium.authority_revision != granted.authority_revision
+        || premium.expires_at_us != Some(expected_expiry)
+    {
+        return Err("C17a post-expiry admission differs from committed state".into());
+    }
+    harness_support::asserted_logout(&mut client, clients.url).await?;
+    assert_session_frames(&mut client, &mut capacity, &[])?;
 
     let path = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("C17a capture directory missing")?;
     {
@@ -423,9 +458,39 @@ async fn capacity_baseline(
         .map(|&(_, count, weight)| (count as u64) * weight)
         .sum();
     let item_index = provisioning::item_index()?;
-    let loadout = starter_inventory::newhaven_loadout("sorcerer", |id| {
-        provisioning::item_reference(&item_index, id)
-    })?;
+    let item_ref = |id| provisioning::item_reference(&item_index, id);
+    // Newhaven kit reference: CrystalServer data-global/lib/others/newhaven.lua.
+    let loadout = starter_inventory::StarterLoadout {
+        backpack: item_ref(2854)?,
+        entries: [
+            (266, 2),
+            (268, 10),
+            (3003, 1),
+            (3031, 50),
+            (3457, 1),
+            (3578, 1),
+            (21351, 1),
+        ]
+        .into_iter()
+        .map(|(id, count)| Ok((item_ref(id)?, count)))
+        .collect::<TestResult<Vec<_>>>()?,
+        equipment: [
+            (3355, 1),
+            (3561, 2),
+            (3559, 3),
+            (3552, 4),
+            (21348, 5),
+            (21400, 6),
+            (34017, 10),
+        ]
+        .into_iter()
+        .map(|(id, slot)| {
+            let slot =
+                oteryn_protocol_oteryn::item_view::wire_slot(slot).ok_or("invalid kit slot")?;
+            Ok((slot, item_ref(id)?, 1))
+        })
+        .collect::<TestResult<Vec<_>>>()?,
+    };
     starter_inventory::check_starter(
         client.inventory().ok_or("C17a inventory snapshot absent")?,
         &loadout,
@@ -448,11 +513,13 @@ async fn capacity_baseline(
     ))
 }
 
-fn assert_inventory_frames(
+fn assert_session_frames(
     client: &mut oteryn_dev_client::DevClientSession,
     capacity: &mut harness_support::CapacityAssertions,
+    expected_mana: &[u32],
 ) -> TestResult {
     use oteryn_dev_client::SessionEvent;
+    let mut expected_mana = expected_mana.iter().copied();
     for event in client.take_events() {
         match event {
             SessionEvent::Inventory(_)
@@ -469,8 +536,20 @@ fn assert_inventory_frames(
                 ));
                 capacity.observe_capacity(delta.value, delta.server_sequence, &mut None)?;
             }
+            SessionEvent::ActorVitals(delta) => {
+                if expected_mana.next() != Some(delta.value.mana)
+                    || delta.value.health != 245
+                    || delta.value.max_health != 245
+                    || delta.value.max_mana != 450
+                {
+                    return Err(format!("C17a unexpected vitals frame: {delta:?}").into());
+                }
+            }
             _ => {}
         }
+    }
+    if expected_mana.next().is_some() {
+        return Err("C17a is missing an expected spell debit frame".into());
     }
     capacity.require_admission_frame()
 }
@@ -506,7 +585,8 @@ async fn durable_state(
             let elapsed = haste["elapsed_before_start"]
                 .as_u64()
                 .ok_or("C17a missing durable elapsed time")?;
-            // Global TibiaWiki Strong Haste: 70% of modifiable base speed for 22 s.
+            // TibiaWiki Brazil lists Strong Haste at 22 seconds.
+            // https://www.tibiawiki.com.br/wiki/Strong_Haste
             if remaining == 0
                 || remaining.checked_add(elapsed) != Some(22_000_000)
                 || haste["speed_delta"].as_i64() != Some(62)
@@ -535,13 +615,25 @@ async fn check_step(
     expected_speed: u32,
     expected_ms: u32,
 ) -> TestResult {
+    let offset = std::fs::metadata(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?.len();
     let frame = harness_support::route_step(client, direction, destination).await?;
+    let owner = owner_receipt(client, "MOVEMENT_STEP_OWNER", "", offset)?;
     evidence(&format!(
         "C17A_STEP direction={direction:?} destination={destination:?} speed_reference={expected_speed} expected_step_wait_ms={expected_ms} frame={frame:?}"
     ));
-    if frame.step_wait_ms != expected_ms {
+    if frame.status != CommandStatus::Accepted
+        || frame.step_wait_ms != expected_ms
+        || frame.world_spatial_delta.as_ref().is_none_or(|delta| {
+            frame.result_server_sequence.checked_add(1) != Some(delta.server_sequence)
+        })
+        || owner_number::<u32>(&owner, "speed")? != expected_speed
+        || owner_number::<u64>(&owner, "duration_us")? != u64::from(expected_ms) * 1_000
+        || owner_number::<i32>(&owner, "x")? != i32::from(destination.x)
+        || owner_number::<i32>(&owner, "y")? != i32::from(destination.y)
+        || owner_number::<i16>(&owner, "floor")? != i16::from(destination.floor)
+    {
         return Err(format!(
-            "C17a movement mismatch speed_reference={expected_speed} expected_ms={expected_ms} frame={frame:?}"
+            "C17a movement mismatch speed_reference={expected_speed} expected_ms={expected_ms} frame={frame:?} owner={owner:?}"
         ).into());
     }
     Ok(())
@@ -618,8 +710,8 @@ async fn require_premium_state(
         .await?;
     if reply.status != CommandStatus::Accepted {
         return Err(format!(
-            "C17a Premium query refused phase={phase}: {:?}",
-            reply.status
+            "C17a Premium query refused phase={phase} command_id={} server_sequence={} status={:?} payload={:?}",
+            reply.command_id, reply.server_sequence, reply.status, reply.payload
         )
         .into());
     }
@@ -830,7 +922,10 @@ async fn query_conditions(
         )
         .await?;
     if reply.status != CommandStatus::Accepted {
-        return Err("C17a condition query refused".into());
+        return Err(format!(
+            "C17a condition query refused: command_id={} server_sequence={} status={:?} payload={:?}",
+            reply.command_id, reply.server_sequence, reply.status, reply.payload
+        ).into());
     }
     let status = ConditionStatus::decode(&reply.payload).ok_or("C17a malformed condition reply")?;
     let receipt = owner_receipt(client, "CONDITION_QUERY_OWNER", "", offset)?;

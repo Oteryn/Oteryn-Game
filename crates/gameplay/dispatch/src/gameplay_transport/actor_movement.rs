@@ -525,9 +525,26 @@ fn step_in_channel_inner(
             equipment_delta,
             false,
         );
-        return bundle_step(
+        let result = bundle_step(
             runtime, cells, actor, session, direction, blocking, speed, expected,
         );
+        #[cfg(feature = "qualification-cast-evidence")]
+        if let (Ok((snapshot, duration)), Some(speed)) = (&result, speed) {
+            let session: String = session
+                .as_bytes()
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect();
+            let position = snapshot.position();
+            eprintln!(
+                "SEAM_EVIDENCE MOVEMENT_STEP_OWNER session={session} server_us={now_us} speed={speed} duration_us={} x={} y={} floor={}",
+                duration.as_micros(),
+                position.x,
+                position.y,
+                position.floor
+            );
+        }
+        return result;
     }
     let source_step = if let Some(proof) = prepared_source_step {
         if proof.expected() != expected || proof.validate_current(runtime).is_err() {

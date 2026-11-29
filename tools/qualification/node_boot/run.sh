@@ -1665,7 +1665,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   staged_manifest="${staged_manifest#OTERYN_NATIVE_GAMEPLAY_MANIFEST=}"
   local c17a_capture='' c17a_log='' c17a_started=$SECONDS
   if [[ "$NODE_BOOT_WORLD" == 1 && "$(node_boot_row_selection c17a)" == C17a.client ]]; then
-    c17a_capture="$(row_capture_directory '')"
+    c17a_capture="$(row_capture_directory "${NODE_BOOT_C17A_CAPTURE_DIR:-}")" || return 1
   fi
   if [[ -n "$c17a_capture" ]]; then
     test_env+=("E2E_ALL_CAPTURE_DIR=$c17a_capture")
@@ -1697,14 +1697,15 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
       WP5_S3B_FRESH_KEY_ID="$FRESH_KEY_ID" WP5_S3B_FRESH_KEY_SEED="$FRESH_SEED_HEX" \
       WP5_S3B_RECOVERY_KEY_ID="$RECOVERY_KEY_ID" WP5_S3B_RECOVERY_KEY_SEED="$RECOVERY_SEED_HEX" \
       "${test_command[@]}" | if [[ -n "$c17a_log" ]]; then tee "$c17a_log"; else cat; fi
-  )
+  ) || return
   if [[ -n "$c17a_capture" ]]; then
     local replay
+    if grep -q '^SEAM_EVIDENCE e2e_all scenario=C17a.client status=FAIL\b' "$c17a_log"; then
+      return 1
+    fi
     if [[ "$(grep -xcF 'SEAM_EVIDENCE e2e_capture scenario=C17a.client status=CAPTURED' "$c17a_log")" != 1 ]] ||
       [[ "$(grep -c '^SEAM_EVIDENCE C17A_CAPTURE session=.* haste_sequence=[0-9]* strong_sequence=[0-9]*$' "$c17a_log")" != 1 ]]; then
-      if ! grep -q 'e2e_all scenario=C17a.client status=FAIL' "$c17a_log"; then
-        echo 'SEAM_EVIDENCE e2e_all scenario=C17a.client status=FAIL seconds=0 evidence=missing_live_capture'
-      fi
+      echo 'SEAM_EVIDENCE e2e_all scenario=C17a.client status=FAIL seconds=0 evidence=missing_live_capture'
       return 1
     fi
     local capture_hashes
