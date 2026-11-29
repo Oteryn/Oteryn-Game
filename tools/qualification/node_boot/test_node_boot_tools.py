@@ -715,7 +715,7 @@ class ClientReplayTests(unittest.TestCase):
                 result = bash(
                     'source "$REPLAY_HELPER"; node_boot_client_replays node.log',
                     {"REPLAY_HELPER": str(HERE / "client_replay.sh"), "CARGO": str(cargo),
-                     "E2E_ALL_CAPTURE_DIR": str(work), "OTERYN_E2E_ROW_BATCH": "23:1"},
+                     "E2E_ALL_CAPTURE_DIR": str(work), "OTERYN_E2E_ROW_BATCH": "+000000000023:+000000000001"},
                     cwd=work,
                 )
                 if recorded_session == "new":
@@ -726,6 +726,29 @@ class ClientReplayTests(unittest.TestCase):
                     self.assertEqual(result.returncode, 1, result.stderr)
                     self.assertIn("status=FAIL", result.stdout)
                     self.assertFalse((work / "invoked").exists())
+
+    def test_w05a_replay_selection_matches_unsigned_row_batch_forms(self):
+        for batch, expected in (
+            ("+23:+1", 1),
+            ("000000000023:000000000001", 1),
+            ("23:18446744073709551615", 1),
+            ("23:18446744073709551616", 0),
+            ("+191:1", 1),
+            ("23:169", 1),
+            ("all", 1),
+            ("22:1", 0),
+            ("23:0", 0),
+            ("", 0),
+            ("18446744073709551615:1", 0),
+        ):
+            with self.subTest(batch=batch):
+                result = bash(
+                    'source "$REPLAY_HELPER"; selected_client_replays',
+                    {"REPLAY_HELPER": str(HERE / "client_replay.sh"),
+                     "OTERYN_E2E_ROW_BATCH": batch},
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.count("W05a.client "), expected)
 
     def test_scoped_replay_requires_a_unique_live_capture_and_one_passing_test(self):
         capture = 'SEAM_EVIDENCE e2e_capture scenario=W04.client status=CAPTURED evidence=fresh'

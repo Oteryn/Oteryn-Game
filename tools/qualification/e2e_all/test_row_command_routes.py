@@ -48,32 +48,32 @@ class RowCommandRoutes(unittest.TestCase):
                 self.assertIn("last_server_sequence()", source)
 
     def test_countdown_negative_probe_is_local_and_cannot_abort_observation(self):
-        for name in ("client_row_w05a", "full_row_w05a"):
-            with self.subTest(row=name):
-                source = (PHASES / f"{name}.rs").read_text()
-                probe = (
-                    r"\.gated_command\((?:wire::)?CAPABILITY_SERVER_SAVE_COUNTDOWN_V1, 1, &\[\]\)"
-                    r"\s*\.await"
-                )
-                self.assertRegex(source, r"let refusal =[^;]+" + probe + r";")
-                self.assertNotRegex(
-                    source,
-                    r"gated_command\([^)]*CAPABILITY_SERVER_SAVE_COUNTDOWN_V1[^)]*\)\s*\.await\?",
-                )
-                self.assertRegex(source, r"matches!\(refusal, Err\([^)]*SessionError::CapabilityNotSelected")
-                self.assertIn("client.next_command_id() != next_command", source)
-                self.assertIn("client.last_server_sequence() != sequence", source)
-                self.assertIn("client.world_spatial().actor_position != position", source)
-                self.assertIn("!= countdown_before", source)
-
-        capture = (PHASES / "client_row_w05a.rs").read_text()
-        self.assertIn("service_liveness(Duration::from_secs(7))", capture)
         full = (PHASES / "full_row_w05a.rs").read_text()
+        probe = (
+            r"\.gated_command\((?:wire::)?CAPABILITY_SERVER_SAVE_COUNTDOWN_V1, 1, &\[\]\)"
+            r"\s*\.await"
+        )
+        self.assertRegex(full, r"let refusal =[^;]+" + probe + r";")
+        self.assertNotRegex(
+            full,
+            r"gated_command\([^)]*CAPABILITY_SERVER_SAVE_COUNTDOWN_V1[^)]*\)\s*\.await\?",
+        )
+        self.assertRegex(full, r"matches!\(refusal, Err\([^)]*SessionError::CapabilityNotSelected")
+        self.assertIn("client.next_command_id() != next_command", full)
+        self.assertIn("client.last_server_sequence() != sequence", full)
+        self.assertIn("client.world_spatial().actor_position != position", full)
+        self.assertIn("!= countdown_before", full)
+
         self.assertIn("first_notice_deadline.saturating_duration_since", full)
         self.assertIn("service_liveness(remaining.min(Duration::from_millis(250)))", full)
         self.assertIn("service_liveness(remaining.min(Duration::from_secs(1)))", full)
         self.assertIn('Ok(Ok(Outcome::ResetNotScheduled)) => "FAIL"', full)
         self.assertIn("!proves_reset(initial_epoch, prior.ending_epoch, admitted_epoch)", full)
+        world = (PHASES / "world.rs").read_text()
+        for row in ("W05a.full", "W05a.client"):
+            self.assertIn(f'full_row_w05a::run_packet(clients, "{row}").await', world)
+        self.assertEqual(full.count("status=CAPTURED"), 1)
+        self.assertRegex(full, r'Outcome::ResetObserved\(capture\)\)\) => \{\s+evidence')
 
     def test_p11_capture_does_not_present_local_refusal_as_a_wire_status(self):
         capture = (PHASES / "client_row_p11.rs").read_text()

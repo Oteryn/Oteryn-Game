@@ -41,13 +41,29 @@ replay_client() {
 
 selected_client_replays() {
   local start length index row package case_name
-  local batch=${OTERYN_E2E_ROW_BATCH:-0:15}
+  local LC_ALL=C
+  local batch=${OTERYN_E2E_ROW_BATCH-0:15}
   if [[ $batch == all ]]; then
     start=0
     length=197
-  elif [[ $batch =~ ^([0-9]{1,7}):([0-9]{1,7})$ ]]; then
-    start=$((10#${BASH_REMATCH[1]}))
-    length=$((10#${BASH_REMATCH[2]}))
+  elif [[ $batch =~ ^[+]?0*([0-9]+):[+]?0*([0-9]+)$ ]]; then
+    start=${BASH_REMATCH[1]}
+    length=${BASH_REMATCH[2]}
+    # Every registered index is below 197. Decide membership without converting
+    # a potentially large unsigned Rust usize to signed Bash arithmetic.
+    if (( ${#start} > 3 )); then
+      return 0
+    fi
+    # Node boot runs the 64-bit Game binary. Reject lengths outside Rust usize.
+    if (( ${#length} > 20 )) ||
+      { (( ${#length} == 20 )) && [[ $length > 18446744073709551615 ]]; }; then
+      return 0
+    fi
+    if (( ${#length} > 3 )); then
+      length=197
+    fi
+    start=$((10#$start))
+    length=$((10#$length))
   else
     return 0
   fi

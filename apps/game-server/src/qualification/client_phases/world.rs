@@ -1257,9 +1257,10 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
-            if e2e_row_selected(23) {
+            let w05a_full_selected = e2e_row_selected(23);
+            if w05a_full_selected {
                 verdict::indexed("W05a.full", async {
-                    full_row_w05a::run_packet(clients).await;
+                    full_row_w05a::run_packet(clients, "W05a.full").await;
                     release_row_characters(clients).await
                 })
                 .await;
@@ -2442,9 +2443,9 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
-            if e2e_row_selected(191) && !e2e_row_selected(23) {
+            if e2e_row_selected(191) && !w05a_full_selected {
                 verdict::indexed("W05a.client", async {
-                    client_row_w05a::run_packet(clients).await;
+                    full_row_w05a::run_packet(clients, "W05a.client").await;
                     release_row_characters(clients).await
                 })
                 .await;

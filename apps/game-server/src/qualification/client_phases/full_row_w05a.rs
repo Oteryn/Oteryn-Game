@@ -21,18 +21,26 @@
 use super::*;
 use oteryn_dev_client::{AppliedDelta, DevClientError, DevClientSession, SessionEvent};
 use oteryn_protocol_oteryn::server_save_countdown::{
-    CAPABILITY_SERVER_SAVE_COUNTDOWN_V1,
-    SERVER_SAVE_COUNTDOWN_SNAPSHOT, STATE_DOMAIN_SERVER_SAVE_COUNTDOWN, ServerSaveCountdown,
+    CAPABILITY_SERVER_SAVE_COUNTDOWN_V1, SERVER_SAVE_COUNTDOWN_SNAPSHOT,
+    STATE_DOMAIN_SERVER_SAVE_COUNTDOWN, ServerSaveCountdown,
 };
 use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+pub(super) async fn run_packet(clients: &SeamClients<'_>, scenario: &str) {
     let started = std::time::Instant::now();
     let result =
         verdict::indexed_timeout(Duration::from_secs(420), verdict::observe(journey(clients)))
             .await;
     let status = match result {
-        Ok(Ok(Outcome::ResetObserved)) => "PASS",
+        Ok(Ok(Outcome::ResetObserved(capture))) => {
+            evidence(&format!(
+                "e2e_all scenario=W05a.client status=CAPTURED evidence={capture}"
+            ));
+            if scenario == "W05a.client" {
+                return;
+            }
+            "PASS"
+        }
         Ok(Ok(Outcome::ResetNotScheduled)) => "FAIL",
         Ok(Err(error)) => {
             evidence(&format!("W05a_GAP step-failed observed={error}"));
@@ -44,13 +52,13 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         }
     };
     evidence(&format!(
-        "e2e_all scenario=W05a.full status={status} seconds={:.3}",
+        "e2e_all scenario={scenario} status={status} seconds={:.3}",
         started.elapsed().as_secs_f64()
     ));
 }
 
 enum Outcome {
-    ResetObserved,
+    ResetObserved(String),
     ResetNotScheduled,
 }
 
@@ -82,7 +90,10 @@ fn follows(previous: Option<ServerSaveCountdown>, notice: ServerSaveCountdown) -
         None => notice.minutes_remaining == 5,
         Some(before) => {
             notice.ending_epoch == before.ending_epoch
-                && matches!((before.minutes_remaining, notice.minutes_remaining), (5, 3) | (3, 1))
+                && matches!(
+                    (before.minutes_remaining, notice.minutes_remaining),
+                    (5, 3) | (3, 1)
+                )
         }
     }
 }
@@ -203,9 +214,18 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Outcome> {
         {
             return Err(format!("step=countdown observed=invalid-delta-{delta:?}").into());
         }
-        let frame = client.session_mut().take_server_save_frame().ok_or("countdown frame missing")?;
-        let observed = super::client_row_w05a::write_capture(&client, &snapshot.payload, &frame, sequence, next_command)?;
-        evidence(&format!("e2e_all scenario=W05a.client status=CAPTURED evidence={observed}"));
+        let frame = client
+            .session_mut()
+            .take_server_save_frame()
+            .ok_or("countdown frame missing")?;
+        let capture = super::client_row_w05a::write_capture(
+            &client,
+            &snapshot.payload,
+            &frame,
+            sequence,
+            delta.server_sequence,
+            next_command,
+        )?;
         let initial_epoch = super::full_row_w13::query(&mut client, 4)
             .await?
             .reset_epoch;
@@ -221,8 +241,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Outcome> {
         // and more than one minute fewer at least. Require a close in that window
         // and corroborate the reset with the epoch after fresh admission.
         let minutes = u64::from(delta.value.minutes_remaining);
-        let earliest =
-            Duration::from_secs((minutes - 1) * 60);
+        let earliest = Duration::from_secs((minutes - 1) * 60);
         let latest = Duration::from_secs(minutes * 60);
         verdict::Harness::global().bounded_wait(noticed + latest, "reset-countdown");
         let mut revision = delta.new_revision;
@@ -295,7 +314,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Outcome> {
             return Err(format!("step=post-reset-logout observed={cleanup:?}").into());
         }
 
-        return Ok(Outcome::ResetObserved);
+        return Ok(Outcome::ResetObserved(capture));
     }
 
     relog_and_check(&mut client, clients, saved).await?;
@@ -321,7 +340,9 @@ async fn check_durable_position(clients: &SeamClients<'_>, saved: ActorPosition)
     // The node-boot world bundle stores Global z, the same floor as the wire.
     let expected = (saved.x, saved.y, saved.floor);
     if stored != expected {
-        return Err(format!("W05a durable position expected={expected:?} observed={stored:?}").into());
+        return Err(
+            format!("W05a durable position expected={expected:?} observed={stored:?}").into(),
+        );
     }
     Ok(())
 }
