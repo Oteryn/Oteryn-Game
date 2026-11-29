@@ -65,15 +65,19 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     }) = &decoded
         && admitted.continuity.selected_capabilities.contains(CAPABILITY_ITEM_USE_V1)
         && let Some(view) = item_view.as_mut()
-        && let Some(key @ ItemKey::Entity(_)) = view.resolve(*handle)
+        && let Some(key) = view.resolve(*handle)
+        && (matches!(key, ItemKey::Entity(_))
+            || matches!(key, ItemKey::Instance(_)) && view.table().is_map_entry(&key))
     {
-        let Some(observation) = authority.observe_item_target(actor, key).await else {
+        if let Some(observation) = authority.observe_item_target(actor, key).await {
+            let opened = view.open(key, observation);
+            admitted.continuity.item_view = view.continuity();
+            let (decision, delta) = opened.ok()?;
+            return Some(Dispatch::UseItem(decision, delta));
+        }
+        if matches!(key, ItemKey::Entity(_)) {
             return Some(Dispatch::UseItem(OpenDecision::StaleState, None));
-        };
-        let opened = view.open(key, observation);
-        admitted.continuity.item_view = view.continuity();
-        let (decision, delta) = opened.ok()?;
-        return Some(Dispatch::UseItem(decision, delta));
+        }
     }
     if admitted
         .continuity

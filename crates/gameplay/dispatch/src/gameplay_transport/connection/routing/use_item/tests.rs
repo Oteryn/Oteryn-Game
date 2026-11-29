@@ -12,7 +12,9 @@ use crate::gameplay_transport::item_view::{
 };
 use crate::gameplay_transport::world_map::{MapUpdate, MapViewError, SessionMapView};
 use crate::gameplay_transport::world_spatial::{ActorPosition, WorldSpatialObservation};
-use oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1;
+use oteryn_protocol_oteryn::item_view::{
+    CAPABILITY_ITEM_VIEW_MOVE_V1, STATE_DOMAIN_OPEN_CONTAINER,
+};
 use oteryn_protocol_oteryn::refusal_detail::{
     CAPABILITY_REFUSAL_DETAIL_V1, RefusalDetail, split_refusal_detail,
 };
@@ -79,13 +81,15 @@ impl FreshAdmissionAuthority for Authority {
         _: ExactActorRef,
         target: ItemKey,
     ) -> Option<ItemTargetObservation> {
-        (target == ItemKey::Entity(id(4))).then_some(ItemTargetObservation {
-            actor: POSITION,
-            target: UseItemTarget::Corpse {
-                position: POSITION,
-                contents: Vec::new(),
+        (target == ItemKey::Entity(id(4)) || target == ItemKey::Instance(id(4))).then_some(
+            ItemTargetObservation {
+                actor: POSITION,
+                target: UseItemTarget::Corpse {
+                    position: POSITION,
+                    contents: Vec::new(),
+                },
             },
-        })
+        )
     }
 
     async fn observe_world_map(
@@ -188,6 +192,15 @@ fn id(tag: u8) -> [u8; 16] {
 
 #[test]
 fn fresh_corpse_use_does_not_enter_carried_receipt_probe() -> Result<(), Box<dyn Error>> {
+    probe_corpse_use(false)
+}
+
+#[test]
+fn fresh_native_corpse_use_does_not_enter_carried_receipt_probe() -> Result<(), Box<dyn Error>> {
+    probe_corpse_use(true)
+}
+
+fn probe_corpse_use(native: bool) -> Result<(), Box<dyn Error>> {
     let authority = Authority {
         failure: Failure::CubeReceiptUnavailable,
         hits: Cell::new(0),
@@ -195,15 +208,22 @@ fn fresh_corpse_use_does_not_enter_carried_receipt_probe() -> Result<(), Box<dyn
     let world_id = WorldId::decode(&id(1))?;
     let channel_id = ChannelId::decode(&id(2))?;
     let actor = ExactActorRef::transport_fixture(world_id, channel_id);
-    let capabilities = [
+    let mut capabilities = vec![
         CAPABILITY_ITEM_VIEW_MOVE_V1,
         CAPABILITY_WORLD_SPATIAL_ENTITIES,
         CAPABILITY_ITEM_USE_V1,
         CAPABILITY_RUNE_USE_V1,
     ];
+    if native {
+        capabilities.extend([
+            CAPABILITY_WORLD_INTERACTION_V1,
+            CAPABILITY_WORLD_MAP_VIEW_V1,
+        ]);
+    }
     let selected = SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &capabilities)
         .ok_or("capability selection")?;
     assert!(selected.contains(CAPABILITY_RUNE_USE_V1));
+    assert_eq!(selected.contains(CAPABILITY_WORLD_MAP_VIEW_V1), native);
     let mut admitted = AdmittedSession {
         game_session_id: GameSessionId::decode(&id(3))?,
         world_id,
@@ -218,24 +238,33 @@ fn fresh_corpse_use_does_not_enter_carried_receipt_probe() -> Result<(), Box<dyn
         item_fence: None,
     };
     let mut view = SessionItemView::resume(Default::default());
-    view.attach_spatial_handles(&mut [WorldSpatialEntity {
-        motion: None,
-        display_name: None,
-        kind: EntityKind::Corpse,
-        entity: EntityRef {
-            identity: id(4),
-            generation: 0,
-        },
-        position: POSITION,
-        detail: EntityDetail::Object {
-            item_definition_ref: 4240,
-            quantity: 1,
-            item_handle: None,
-        },
-    }])
-    .map_err(|error| format!("{error:?}"))?;
-    let handle = NonZeroU64::MIN;
-    assert_eq!(view.resolve(handle), Some(ItemKey::Entity(id(4))));
+    let (handle, key) = if native {
+        let key = ItemKey::Instance(id(4));
+        let handle = view
+            .map_view(&[key], |table| Ok(table.handle(&key)))
+            .map_err(|error| format!("{error:?}"))?
+            .ok_or("native corpse handle")?;
+        (handle, key)
+    } else {
+        view.attach_spatial_handles(&mut [WorldSpatialEntity {
+            motion: None,
+            display_name: None,
+            kind: EntityKind::Corpse,
+            entity: EntityRef {
+                identity: id(4),
+                generation: 0,
+            },
+            position: POSITION,
+            detail: EntityDetail::Object {
+                item_definition_ref: 4240,
+                quantity: 1,
+                item_handle: None,
+            },
+        }])
+        .map_err(|error| format!("{error:?}"))?;
+        (NonZeroU64::MIN, ItemKey::Entity(id(4)))
+    };
+    assert_eq!(view.resolve(handle), Some(key));
     let payload = encode_item_use_intent(&UseIntent {
         target: UseTarget::Item(handle),
         use_with: None,
@@ -267,7 +296,7 @@ fn fresh_corpse_use_does_not_enter_carried_receipt_probe() -> Result<(), Box<dyn
     );
     assert!(matches!(
         dispatch,
-        Some(Dispatch::UseItem(OpenDecision::Open, Some(_)))
+        Some(Dispatch::UseItem(OpenDecision::Open, Some(delta))) if delta.domain_id == STATE_DOMAIN_OPEN_CONTAINER
     ));
     Ok(())
 }

@@ -7,7 +7,6 @@
 //! The index is read from the active generation rather than carried on `ChannelContentPin`:
 //! `foundation` is also compiled into the durability integration tests without `content`.
 
-use super::ComposedFreshAdmission;
 use super::capabilities::{
     ITEM_VIEW_OFFERED_CAPABILITIES, OfferedCapability, PRODUCTION_OFFERED_CAPABILITIES,
 };
@@ -17,6 +16,7 @@ use super::item_view::{
     inventory_from_backpack,
 };
 use super::world_spatial::{ActorPosition, ChannelEntity, VisibleKind};
+use super::{AdmissionRetryBudget, ComposedFreshAdmission};
 use super::{FreshAdmissionStore, GameSessionId, GameSessionState};
 use crate::combat_pickup::GroundPickupError;
 use crate::content::ActiveGeneration;
@@ -168,18 +168,13 @@ pub(super) fn visible_corpses(
         .collect()
 }
 
-/// MAP-ITEM-REF-1 Part B: `USE` on a domain-1 object (ITEM-MOVE-WIRE-0 §4.3). Only a bound corpse
-/// is an item target; an unbound or vanished one is `Gone`, so no corpse Item id is ever made up.
-/// Its contents are the durable corpse entries, each named by the pinned index; any it does not
-/// name, or a failed read, is `None` (`STALE`).
+/// Open a bound corpse from its domain-1 entity or native-map item key.
+/// A map instance without a corpse binding belongs to the ordinary item routes.
 pub(super) async fn observe_item_target(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
     target: ItemKey,
 ) -> Option<ItemTargetObservation> {
-    let ItemKey::Entity(identity) = target else {
-        return None;
-    };
     let (position, corpse, index) = {
         let mut runtime = admission.runtime.lock().await;
         let index = pinned_index(&runtime, admission.active_generation)?;
@@ -188,29 +183,45 @@ pub(super) async fn observe_item_target(
             .read(actor)
             .ok()?
             .position();
-        (position, runtime.bound_corpse(identity), index)
+        let corpse = match target {
+            ItemKey::Entity(identity) => runtime.bound_corpse(identity),
+            ItemKey::Instance(instance) => Some(
+                runtime
+                    .visible_corpses()
+                    .into_iter()
+                    .find(|corpse| corpse.item.item_instance_id == instance)?,
+            ),
+            _ => return None,
+        };
+        (position, corpse, index)
     };
     let actor_position = ActorPosition {
         x: position.x,
         y: position.y,
         floor: position.floor,
     };
-    let Some(corpse) = corpse else {
-        return Some(ItemTargetObservation {
-            actor: actor_position,
-            target: UseItemTarget::Gone,
-        });
+    let gone = ItemTargetObservation {
+        actor: actor_position,
+        target: UseItemTarget::Gone,
     };
-    let Some(entries) = admission
-        .root
-        .read_corpse_contents(admission.character, corpse.item.item_instance_id)
-        .await
-        .ok()?
-    else {
-        return Some(ItemTargetObservation {
-            actor: actor_position,
-            target: UseItemTarget::Gone,
-        });
+    let Some(corpse) = corpse else {
+        return Some(gone);
+    };
+    let budget = AdmissionRetryBudget::for_command(admission.root);
+    let entries = budget
+        .retry_durability("corpse_open_contents", || async {
+            match admission
+                .root
+                .read_corpse_contents(admission.character, corpse.item.item_instance_id)
+                .await
+            {
+                Err(ItemTransferError::Unavailable(error)) => Err(error),
+                outcome => Ok(outcome),
+            }
+        })
+        .await;
+    let Ok(Ok(Some(entries))) = entries else {
+        return Some(gone);
     };
     let contents = entries
         .iter()
@@ -223,7 +234,10 @@ pub(super) async fn observe_item_target(
                 sub_type: 0,
             })
         })
-        .collect::<Option<Vec<_>>>()?;
+        .collect::<Option<Vec<_>>>();
+    let Some(contents) = contents else {
+        return Some(gone);
+    };
     Some(ItemTargetObservation {
         actor: actor_position,
         target: UseItemTarget::Corpse {

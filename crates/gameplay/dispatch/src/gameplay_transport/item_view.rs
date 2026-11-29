@@ -357,6 +357,13 @@ impl ItemHandleTable {
         Some(self.slots[slot as usize].handle)
     }
 
+    /// Whether the native map currently projects this key to the session.
+    pub(super) fn is_map_entry(&self, key: &ItemKey) -> bool {
+        self.by_key
+            .get(key)
+            .is_some_and(|slot| self.slots[*slot as usize].views & (1 << View::Map as usize) != 0)
+    }
+
     /// The keys of `view` in key order.
     fn keys_of(&self, view: View) -> Vec<ItemKey> {
         let mut keys: Vec<ItemKey> = self.views[view as usize]

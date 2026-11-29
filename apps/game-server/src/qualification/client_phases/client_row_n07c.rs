@@ -509,6 +509,7 @@ async fn fight(
         .ok_or("Rat settlement has no native map")?;
     let handle = new_corpse(&map, target_state.last_position)
         .ok_or("Rat settlement has no new corpse at the target's last position")?;
+    evidence(&format!("N07C_CORPSE_USE handle={handle}"));
     let used = client.use_item(handle).await?;
     if used.status != CommandStatus::Accepted
         || used.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
