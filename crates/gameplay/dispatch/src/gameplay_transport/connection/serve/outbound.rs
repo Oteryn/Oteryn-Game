@@ -84,6 +84,18 @@ where
         return Err(ServeEnd::Disconnected);
     }
     session.admitted.continuity.next_command_id = session.commands.next_command_id();
+    #[cfg(feature = "qualification-cast-evidence")]
+    if let Dispatch::Step(step, _) = &dispatch
+        && let Ok(now) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+    {
+        let session = u128::from_be_bytes(*session.admitted.game_session_id.as_bytes());
+        eprintln!(
+            "SEAM_EVIDENCE qualified_step session={session:032x} command={} disposition={:?} server_ts_ms={}",
+            command.command_id,
+            step.disposition,
+            now.as_millis(),
+        );
+    }
     if matches!(dispatch, Dispatch::Depot(_))
         && let Some(view) = &session.item_view
     {

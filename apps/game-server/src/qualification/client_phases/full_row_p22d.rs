@@ -217,74 +217,158 @@ fn check_death_precedes_refresh(leave: u64, corpse: u64, tracker: u64) -> TestRe
     )
 }
 
+fn step_server_timestamp(
+    log: &std::path::Path,
+    start: u64,
+    session: u128,
+    command: u64,
+    disposition: StepDisposition,
+) -> TestResult<u64> {
+    use std::io::{BufRead, Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(log)?;
+    file.seek(SeekFrom::Start(start))?;
+    let marker = format!(
+        "SEAM_EVIDENCE qualified_step session={session:032x} command={command} disposition={disposition:?} server_ts_ms="
+    );
+    let mut receipt = None;
+    for line in std::io::BufReader::new(file.take(512 * 1024)).lines() {
+        let line = line?;
+        if let Some(stamp) = line.strip_prefix(&marker) {
+            expect(
+                receipt.replace(stamp.parse::<u64>()?).is_none(),
+                "duplicate-step-receipt",
+                command,
+            )?;
+        }
+    }
+    receipt.ok_or_else(|| format!("missing server step receipt for command {command}").into())
+}
+
 async fn walk_path(
     client: &mut DevClientSession,
     world: &BundleWorld,
     path: Vec<StepDirection>,
 ) -> TestResult {
-    let center = tile(client.world_spatial().actor_position)?;
-    let mut path = VecDeque::from(path);
-    let mut detours = std::collections::BTreeSet::new();
-    while let Some(direction) = path.pop_front() {
+    const MAX_OCCUPIED_RESENDS: u8 = 2;
+    const OCCUPIED_WAIT: Duration = Duration::from_secs(8);
+    let log = std::path::PathBuf::from(required("NODE_BOOT_CAST_EVIDENCE_LOG")?);
+    let session = u128::from_be_bytes(*client.join_snapshot().game_session_id.as_bytes());
+    let mut resends_left = MAX_OCCUPIED_RESENDS;
+    for direction in path {
         let before = tile(client.world_spatial().actor_position)?;
         let expected =
             destination(world, before, direction).ok_or("step=route;observed=no-landing")?;
-        let outcome = client.step(direction).await?;
-        if outcome.disposition == StepDisposition::Blocked {
+        let mut retry = None;
+        loop {
+            let offset = std::fs::metadata(&log)?.len();
+            let outcome = client.step(direction).await?;
+            if let Some((blocker, blocked_command, blocked_ts)) = retry.take() {
+                let server_ts = step_server_timestamp(
+                    &log,
+                    offset,
+                    session,
+                    outcome.command_id,
+                    outcome.disposition,
+                )?;
+                evidence(&format!(
+                    "p22d Retry substep=resend entity={blocker:?} blocked_command={blocked_command} blocked_server_ts_ms={blocked_ts} command={} tile={expected:?} disposition={:?} server_ts_ms={server_ts}",
+                    outcome.command_id, outcome.disposition
+                ));
+            }
+            if outcome.disposition != StepDisposition::Blocked {
+                expect(
+                    outcome.status == CommandStatus::Accepted
+                        && outcome.disposition == StepDisposition::Moved
+                        && outcome.world_spatial_delta.is_some()
+                        && tile(client.world_spatial().actor_position)? == expected,
+                    "walk",
+                    (expected, &outcome),
+                )?;
+                verdict::Harness::global().progress("p22d-verified-step");
+                client
+                    .service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms)))
+                    .await?;
+                reject_tracker_pushes(client, "tracker-during-walk")?;
+                break;
+            }
+
+            expect(
+                outcome.status == CommandStatus::Accepted
+                    && outcome.world_spatial_delta.is_none()
+                    && outcome.world_object_overlay_delta.is_none()
+                    && tile(client.world_spatial().actor_position)? == before,
+                "walk-blocked-without-motion",
+                &outcome,
+            )?;
+            let blocker = {
+                let view = client.world_entities().ok_or("missing blocker view")?;
+                let mut occupants = view.iter().filter(|entity| {
+                    entity.kind == EntityKind::Creature
+                        && tile(entity.position).ok() == Some(expected)
+                });
+                let blocker = occupants
+                    .next()
+                    .ok_or("blocked without a visible creature")?
+                    .entity;
+                expect(
+                    occupants.next().is_none(),
+                    "ambiguous-step-blocker",
+                    expected,
+                )?;
+                blocker
+            };
+            let blocked_ts = step_server_timestamp(
+                &log,
+                offset,
+                session,
+                outcome.command_id,
+                outcome.disposition,
+            )?;
+            expect(
+                resends_left > 0,
+                "walk-resend-limit",
+                (blocker, expected, blocked_ts),
+            )?;
+            resends_left -= 1;
+            evidence(&format!(
+                "p22d Retry substep=wait entity={blocker:?} command={} tile={expected:?} server_ts_ms={blocked_ts}",
+                outcome.command_id
+            ));
+            let deadline = tokio::time::Instant::now() + OCCUPIED_WAIT;
+            loop {
+                let view = client.world_entities().ok_or("missing blocker view")?;
+                let departed = view.get(&blocker).is_none_or(|entity| {
+                    tile(entity.position)
+                        .ok()
+                        .is_some_and(|position| position != expected)
+                });
+                let clear = !view.iter().any(|entity| {
+                    matches!(
+                        entity.kind,
+                        EntityKind::Creature | EntityKind::Player | EntityKind::Npc
+                    ) && tile(entity.position).ok() == Some(expected)
+                });
+                if departed && clear {
+                    break;
+                }
+                let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+                expect(
+                    !remaining.is_zero(),
+                    "walk-occupied-timeout",
+                    (blocker, expected, blocked_ts),
+                )?;
+                client
+                    .service_liveness(remaining.min(Duration::from_millis(250)))
+                    .await?;
+                reject_tracker_pushes(client, "tracker-during-occupied-wait")?;
+            }
             expect(
                 tile(client.world_spatial().actor_position)? == before,
-                "walk-blocked-position",
-                outcome.command_id,
+                "walk-retry-origin",
+                before,
             )?;
-            let blocker = client.world_entities().and_then(|entities| entities.iter().find(|entity| {
-                entity.kind == EntityKind::Creature && tile(entity.position).ok() == Some(expected)
-            })).map(|entity| entity.entity)
-                .ok_or_else(|| format!("step=walk;observed=blocked-without-occupant;tile={expected:?};frame={outcome:?}"))?;
-            evidence(&format!(
-                "p22d blocked={expected:?} entity={blocker:?} frame={outcome:?}"
-            ));
-            client.service_liveness(Duration::from_millis(100)).await?;
-            let occupied = client
-                .world_entities()
-                .and_then(|entities| entities.get(&blocker))
-                .map(|entity| tile(entity.position))
-                .transpose()?;
-            if occupied == Some(expected)
-                && detours.len() < 8
-                && detours.insert(expected)
-                && let Some(detour) = route_around_occupant(
-                    before,
-                    center,
-                    expected,
-                    &path,
-                    |at| !detours.contains(&at),
-                    |at, step| destination(world, at, step),
-                )
-            {
-                evidence(&format!(
-                    "p22d detour entity={blocker:?} tile={expected:?} steps={}",
-                    detour.len()
-                ));
-                path = detour.into();
-                continue;
-            }
-            return Err(format!(
-                "step=walk;observed=no-detour-around-{blocker:?};tile={expected:?}"
-            )
-            .into());
+            retry = Some((blocker, outcome.command_id, blocked_ts));
         }
-        expect(
-            outcome.disposition == StepDisposition::Moved
-                && outcome.world_spatial_delta.is_some()
-                && tile(client.world_spatial().actor_position)? == expected,
-            "walk",
-            (expected, &outcome),
-        )?;
-        verdict::Harness::global().progress("p22d-verified-step");
-        client
-            .service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms)))
-            .await?;
-        reject_tracker_pushes(client, "tracker-during-walk")?;
     }
     Ok(())
 }
