@@ -21,7 +21,7 @@ use oteryn_protocol_oteryn::{
     attack::AttackIntentDisposition,
     item_view::{self as items, EquipmentSlot},
     npc_service as npc,
-    presentation::{PresentationColor, PresentationEventKind},
+    presentation::{PresentationColor, PresentationEventKind, PresentationValueKind},
 };
 use std::{collections::BTreeSet, num::NonZeroU32};
 
@@ -156,7 +156,7 @@ async fn wait_count(
     loop {
         for event in client.take_events() {
             if let SessionEvent::Inventory(delta) = event
-                && count(client, key)? == wanted
+                && inventory_count(&delta.value, key) == wanted
             {
                 return Ok(delta.server_sequence);
             }
@@ -758,19 +758,32 @@ fn bow_miss_then_hit_spends_one_arrow_per_attempt() {
 }
 
 async fn bow_shot(client: &mut DevClientSession, arrows: NonZeroU32) -> TestResult<(u64, u64)> {
+    // Global Rat: 20 HP, so the wire's whole health percentage is exact.
+    const RAT_HP: u64 = 20;
     let attacker = own(client)?;
     let victim = target(client)?;
-    let before_health = target_health(client, victim).ok_or("bow-target-health-absent")?;
+    let before_health = u64::from(target_health(client, victim).ok_or("bow-target-health-absent")?);
+    if before_health != 100 {
+        return Err(
+            format!("bow-target-not-at-full-health:target={victim:?}:hp={before_health}").into(),
+        );
+    }
     let before = count(client, arrows)?;
     client.take_events();
     let reply = client.session_mut().attack_target(Some(&victim)).await?;
-    if reply.disposition != AttackIntentDisposition::Ok {
+    if reply.status != CommandStatus::Accepted || reply.disposition != AttackIntentDisposition::Ok {
         return Err(format!("bow-attack-reply={reply:?}").into());
     }
+    let session = client.join_snapshot().game_session_id;
+    evidence(&format!(
+        "C02_BOW_FRAME kind=ATTACK_ACCEPTED session={session:?} sequence={} attacker={attacker:?} target={victim:?}",
+        reply.result_server_sequence,
+    ));
     let deadline = tokio::time::Instant::now() + Duration::from_secs(12);
-    let mut inventory_sequence = 0;
+    let mut debit_sequence = reply.result_server_sequence;
     let mut remaining = before;
     let mut damage_sequence = 0;
+    let mut health = RAT_HP;
     loop {
         client.service_liveness(Duration::from_millis(25)).await?;
         for event in client.take_events() {
@@ -778,30 +791,72 @@ async fn bow_shot(client: &mut DevClientSession, arrows: NonZeroU32) -> TestResu
                 SessionEvent::Inventory(delta) => {
                     let observed = inventory_count(&delta.value, arrows);
                     if observed != remaining {
-                        if !bow_debit(&mut remaining, observed) {
-                            return Err(format!("bow-invalid-arrow-debit:remaining={remaining}:observed={observed}").into());
+                        if delta.server_sequence <= debit_sequence
+                            || !bow_debit(&mut remaining, observed)
+                        {
+                            return Err(format!("bow-invalid-arrow-debit:remaining={remaining}:observed={observed}:sequence={}", delta.server_sequence).into());
                         }
-                        inventory_sequence = delta.server_sequence;
+                        debit_sequence = delta.server_sequence;
+                        evidence(&format!(
+                            "C02_BOW_FRAME kind=ARROW_DEBIT sequence={debit_sequence} remaining={remaining}"
+                        ));
                     }
                 }
-                SessionEvent::Presentation(delta)
-                    if delta.value.iter().any(|event| matches!(event.kind,
-                        PresentationEventKind::ValueText { attacker: Some(a), target: t, primary, .. }
-                            if a == attacker && t == victim && primary.value > 0)) =>
-                {
-                    damage_sequence = delta.server_sequence;
+                SessionEvent::Presentation(delta) => {
+                    for presentation in delta.value {
+                        let PresentationEventKind::ValueText {
+                            kind,
+                            attacker: source,
+                            target,
+                            primary,
+                            secondary,
+                            ..
+                        } = presentation.kind
+                        else {
+                            continue;
+                        };
+                        if target != victim {
+                            continue;
+                        }
+                        if kind != PresentationValueKind::DamageDealt
+                            || source != Some(attacker)
+                            || secondary.is_some()
+                            || debit_sequence <= damage_sequence
+                            || debit_sequence <= reply.result_server_sequence
+                            || delta.server_sequence <= debit_sequence
+                        {
+                            return Err(format!("bow-invalid-damage-order-or-attribution:source={source:?}:target={target:?}:debit={debit_sequence}:damage={}", delta.server_sequence).into());
+                        }
+                        let amount = primary.value;
+                        if amount == 0 {
+                            return Err("bow-invalid-damage-amount".into());
+                        }
+                        health = health
+                            .checked_sub(amount)
+                            .ok_or("bow-damage-exceeds-remaining-hp")?;
+                        damage_sequence = delta.server_sequence;
+                        evidence(&format!(
+                            "C02_BOW_FRAME kind=WORLD_PRESENTATION sequence={damage_sequence} attacker={attacker:?} target={victim:?} damage={amount} expected_hp={health}"
+                        ));
+                    }
+                }
+                SessionEvent::WorldSpatialEntities(delta) => {
+                    if delta.value.leave.contains(&victim) {
+                        let kill_sequence = delta.server_sequence;
+                        if health != 0 || damage_sequence == 0 || damage_sequence >= kill_sequence {
+                            return Err(format!("bow-invalid-kill-order:target={victim:?}:remaining-hp={health}:damage={damage_sequence}:kill={kill_sequence}").into());
+                        }
+                        evidence(&format!(
+                            "C02_BOW_FRAME kind=KILL sequence={kill_sequence} target={victim:?}"
+                        ));
+                        return Ok((damage_sequence, kill_sequence));
+                    }
                 }
                 _ => {}
             }
         }
-        if inventory_sequence != 0
-            && damage_sequence != 0
-            && target_health(client, victim).is_none_or(|health| health < before_health)
-        {
-            return Ok((inventory_sequence, damage_sequence));
-        }
         if tokio::time::Instant::now() >= deadline {
-            return Err(format!("bow-shot-timeout:reply={reply:?}:before={before}:after={}:inventory-sequence={inventory_sequence}:damage-sequence={damage_sequence}", count(client,arrows)?).into());
+            return Err(format!("bow-shot-timeout:reply={reply:?}:before={before}:after={remaining}:inventory-sequence={debit_sequence}:damage-sequence={damage_sequence}:remaining-hp={health}").into());
         }
     }
 }
@@ -925,13 +980,24 @@ pub(super) async fn prepare_ranged_character<'a>(
     let mut approach = purchase_approach(world, npcs, origin, id)?;
     let fixture_tile = fixture_route_start(world, origin, &mut approach.path)?;
     let old_session = client.join_snapshot().game_session_id;
+    let platinum_ref = reference(3035)?;
+    if count(&client, platinum_ref)? != 0 {
+        return Err("C02 starting character already has platinum".into());
+    }
     request_fixture_control(
         uuid_text(old_session.as_bytes()),
         "--profile",
         profile.to_owned(),
     )
     .await?;
+    evidence(&format!("FIXTURE row={row} profile={profile}"));
+    client.take_events();
     character_prep::grant_item(&client, 3035, platinum).await?;
+    evidence(&format!("FIXTURE row={row} item=3035 quantity={platinum}"));
+    let sequence = wait_count(&mut client, platinum_ref, u64::from(platinum)).await?;
+    evidence(&format!(
+        "C02_FIXTURE_OBSERVED row={row} item=3035 server_sequence={sequence}"
+    ));
     logout(&mut client).await?;
     drop(client);
     if fixture_tile != origin {
@@ -939,7 +1005,7 @@ pub(super) async fn prepare_ranged_character<'a>(
         purchase_placement_evidence(row, "initial-purchase", origin, fixture_tile, &approach);
     }
     let mut fresh = connect_character(clients, tag, 0).await?;
-    let stats = general_stats(&mut fresh).await?;
+    let (stats, _) = general_stats(&mut fresh).await?;
     let vitals = fresh.actor_vitals().ok_or("seeded ranged vitals absent")?;
     let experience = crate::qualification_spell_character::source_experience(8)?;
     if fresh.join_snapshot().game_session_id == old_session
@@ -1084,6 +1150,21 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let bow_xp_before = experience(&mut client).await?;
     let damage = bow_shot(&mut client, arrow).await?;
     stop(&mut client).await?;
+    let (kill_xp, xp_sequence) = experience_frame(&mut client).await?;
+    // Global Rat grants 5 XP. This character is level 8 and has no XP boost.
+    const RAT_XP: u64 = 5;
+    if kill_xp.checked_sub(bow_xp_before) != Some(RAT_XP)
+        || !(0 < damage.0 && damage.0 < damage.1 && damage.1 < xp_sequence)
+    {
+        return Err(format!(
+            "bow-invalid-xp-frame:xp={bow_xp_before}->{kill_xp}:damage={}:kill={}:xp={xp_sequence}",
+            damage.0, damage.1
+        )
+        .into());
+    }
+    evidence(&format!(
+        "C02_BOW_FRAME kind=XP sequence={xp_sequence} xp={bow_xp_before}->{kill_xp}"
+    ));
     while count(&client, arrow)? > 0 {
         approach_rat(&mut client, world, &metadata.spawns, 1).await?;
         consume_one_arrow(&mut client, arrow).await?;
@@ -1221,7 +1302,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     logout(&mut fresh).await
 }
 
-async fn general_stats(client: &mut DevClientSession) -> TestResult<Vec<u8>> {
+async fn general_stats(client: &mut DevClientSession) -> TestResult<(Vec<u8>, u64)> {
     use oteryn_protocol_oteryn::cyclopedia_character as wire;
     let tab = wire::CharacterTab::GeneralStats as u8;
     let reply = client
@@ -1235,7 +1316,7 @@ async fn general_stats(client: &mut DevClientSession) -> TestResult<Vec<u8>> {
     if reply.status != CommandStatus::Accepted || reply.payload.first() != Some(&tab) {
         return Err(format!("GeneralStats refused: {reply:?}").into());
     }
-    Ok(reply.payload)
+    Ok((reply.payload, reply.server_sequence))
 }
 
 async fn require_eligible_druid(client: &mut DevClientSession) -> TestResult {
@@ -1246,7 +1327,7 @@ async fn require_eligible_druid(client: &mut DevClientSession) -> TestResult {
     {
         return Err("need=served-vocation-for-separate-level-6-druid".into());
     }
-    let stats = general_stats(client).await?;
+    let (stats, _) = general_stats(client).await?;
     let vocation = stats.last().copied();
     let level = u32::from_le_bytes(
         stats
@@ -1268,13 +1349,18 @@ async fn require_eligible_druid(client: &mut DevClientSession) -> TestResult {
 }
 
 async fn experience(client: &mut DevClientSession) -> TestResult<u64> {
-    let payload = general_stats(client).await?;
-    Ok(u64::from_le_bytes(
+    Ok(experience_frame(client).await?.0)
+}
+
+async fn experience_frame(client: &mut DevClientSession) -> TestResult<(u64, u64)> {
+    let (payload, sequence) = general_stats(client).await?;
+    let xp = u64::from_le_bytes(
         payload
             .get(1..9)
             .ok_or("GeneralStats XP missing")?
             .try_into()?,
-    ))
+    );
+    Ok((xp, sequence))
 }
 
 async fn finish_kill(client: &mut DevClientSession, before: u64, weapon: &str) -> TestResult<u64> {
