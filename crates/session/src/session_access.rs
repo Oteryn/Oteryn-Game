@@ -310,6 +310,47 @@ impl<S: SessionStream> Session<S> {
         self.service_idle(duration, false).await
     }
 
+    /// Start recording one command exchange, including its outgoing command envelope.
+    pub fn begin_sequenced_capture(&mut self) {
+        self.sequenced_capture = Some(Vec::new());
+    }
+
+    /// Finish the command capture and return the original envelopes in wire order.
+    pub fn finish_sequenced_capture(&mut self) -> Vec<Vec<u8>> {
+        self.sequenced_capture.take().unwrap_or_default()
+    }
+
+    /// Require the peer's clean TLS shutdown with no application bytes after Accepted logout.
+    pub async fn drain_through_logout(
+        &mut self,
+        outcome: LogoutOutcome,
+    ) -> Result<(), SessionError> {
+        if !self.unusable
+            || outcome.status != CommandStatus::Accepted
+            || outcome.result != Some(LogoutResult::Accepted)
+            || outcome.result_server_sequence != self.last_server_sequence
+            || outcome.command_id.checked_add(1) != Some(self.next_command_id)
+        {
+            return Err(SessionError::InconsistentCommandResult {
+                command_id: outcome.command_id,
+                status: outcome.status,
+            });
+        }
+        let mut byte = [0];
+        let read = bounded(self.deadline, "logout TLS close", async {
+            self.stream.read(&mut byte).await
+        })
+        .await?;
+        if read != 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "application data after logout",
+            )
+            .into());
+        }
+        Ok(())
+    }
+
     /// Keeps an idle session alive and applies state without retaining event notifications.
     /// Use this when the caller observes the updated domain stores directly.
     pub async fn service_liveness_discarding_events(

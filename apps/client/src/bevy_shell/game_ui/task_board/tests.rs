@@ -280,12 +280,14 @@ fn taskboard_open_bounty_when_no_offers() -> Result<(), &'static str> {
     Ok(())
 }
 
-type ExtraFixture = (
+pub(super) type ExtraFixture = (
     App,
     tokio::sync::mpsc::UnboundedReceiver<crate::combat_input::PlayCommand>,
     crate::play::Outbox,
 );
-fn extra_fixture(mut value: TaskBoardPanel) -> Result<ExtraFixture, Box<dyn std::error::Error>> {
+pub(super) fn extra_fixture(
+    mut value: TaskBoardPanel,
+) -> Result<ExtraFixture, Box<dyn std::error::Error>> {
     value.open = true;
     let (link, commands, outbox) = crate::play::play_channel();
     link.use_shared_frontend();
@@ -307,7 +309,7 @@ fn extra_fixture(mut value: TaskBoardPanel) -> Result<ExtraFixture, Box<dyn std:
     app.update();
     Ok((app, commands, outbox))
 }
-fn extra_click(
+pub(super) fn extra_click(
     app: &mut App,
     test: impl Fn(&Kind) -> bool,
 ) -> Result<(), Box<dyn std::error::Error>> {

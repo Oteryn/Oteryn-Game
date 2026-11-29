@@ -2,7 +2,7 @@
 
 use super::*;
 use oteryn_dev_client::{DevClientSession, client_runtime::task_board};
-use oteryn_protocol_oteryn::{logout::LogoutResult, task_board as wire};
+use oteryn_protocol_oteryn::task_board as wire;
 
 const ROW: &str = "P23c";
 
@@ -46,7 +46,7 @@ async fn command(
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
-    use super::client_row_p23c::{connect_seeded, exchange};
+    use super::client_row_p23c::{asserted_board_logout, check_collateral, connect_seeded, durable_board, exchange};
     let character = character_prep::dedicated_named_character(
         clients,
         "NODE_BOOT_P23C_ACCOUNT",
@@ -55,6 +55,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     .await?;
     let clients = &character.clients(clients);
     let mut client = connect_seeded(clients, 0xc3, "P23c.full").await?;
+    let _admission_publications = client.take_events();
     let (initial, _) = exchange(&mut client, 4, 0).await?;
     if initial.refusal != 0 || initial.weekly.started || initial.bounty.active.is_some() {
         return Err(format!("step=modern-query observed={initial:?}").into());
@@ -89,20 +90,23 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let world = full_e2ef7::qualification_world(clients)?;
     prepare_hunt_ground(&mut client, world).await?;
     prepare_hunt_modes(&mut client).await?;
+    let mut previous_weekly = weekly.weekly.clone();
     for current in 1..=task.required {
         credit_one_kill(&mut client, clients, &task.race).await?;
         let (progress, _) = exchange(&mut client, 4, 0).await?;
         let expected_pending = if current == task.required { 25 } else { 0 };
+        previous_weekly.pending_points = expected_pending;
+        previous_weekly.pending_soulseals = u64::from(current == task.required);
+        for entry in &mut previous_weekly.kills {
+            if entry.race == task.race || entry.race.is_empty() {
+                entry.current = current;
+            }
+        }
         if progress.refusal != 0
             || progress.points != initial.points
-            || progress.weekly.pending_points != expected_pending
-            || !progress.weekly.kills.iter().any(|observed| {
-                observed.race == task.race
-                    && observed.required == task.required
-                    && observed.current == current
-            })
+            || progress.weekly != previous_weekly
         {
-            return Err(format!("step=weekly-credit expected={current} pending={expected_pending} observed={progress:?}").into());
+            return Err(format!("step=weekly-credit expected={previous_weekly:?} observed={progress:?}").into());
         }
     }
 
@@ -154,9 +158,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         completed = progress;
     }
     let (claimed, _) = exchange(&mut client, 9, 0).await?;
+    // TibiaWiki Task Board, Beginner task reward and rarity multipliers.
+    let reward = [3_u64, 6, 12, 24].get(usize::from(offer.grade))
+        .copied().ok_or("unknown bounty grade")?;
+    if u64::from(offer.points) != reward {
+        return Err(format!("step=bounty-offer expected-points={reward} observed={offer:?}").into());
+    }
     let expected_points = initial
         .bounty_points
-        .checked_add(u64::from(offer.points))
+        .checked_add(reward)
         .ok_or("bounty balance overflow")?;
     if claimed.refusal != 0
         || claimed.bounty.state != 1
@@ -166,12 +176,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         || claimed.points != initial.points
         || claimed.weekly != completed.weekly
         || claimed.soulseals != completed.soulseals
-        || claimed.bounty.rerolls
-            != completed
-                .bounty
-                .rerolls
-                .saturating_add(1)
-                .min(oteryn_gameplay_quests::quest::task_board::full::MAX_REROLL_TOKENS)
+        || completed.bounty.rerolls != 0
+        || claimed.bounty.rerolls != 1
     {
         return Err(format!(
             "step=bounty-claim expected-bounty-points={expected_points} observed={claimed:?}"
@@ -190,29 +196,35 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let session = client.join_snapshot().game_session_id;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
     verdict::Harness::global().bounded_wait(deadline, "task-board-combat-lock");
-    while tokio::time::Instant::now() < deadline {
-        client.service_liveness(Duration::from_millis(250)).await?;
-        client.take_events();
+    while !client.session_mut().combat_state().is_some_and(|state| !state.in_fight) {
+        if tokio::time::Instant::now() >= deadline {
+            return Err("step=task-board-combat-lock did not observe lock release".into());
+        }
+        client.service_liveness(Duration::from_millis(100)).await?;
+        check_collateral(&mut client)?;
     }
-    logout(&mut client).await?;
+    let committed = durable_board(clients).await?;
+    committed.assert_visible(&claimed)?;
+    asserted_board_logout(&mut client, clients.url).await?;
     let mut relog = connect_character(clients, 0xc4, 0).await?;
+    let _admission_publications = relog.take_events();
     let (persisted, _) = exchange(&mut relog, 4, 0).await?;
-    logout(&mut relog).await?;
+    let persisted_board = durable_board(clients).await?;
+    persisted_board.assert_visible(&persisted)?;
+    asserted_board_logout(&mut relog, clients.url).await?;
     if relog.join_snapshot().game_session_id == session {
         return Err("step=task-board-relog reused the previous game session".into());
     }
-    if persisted.refusal != 0
-        || persisted.bounty != claimed.bounty
-        || persisted.bounty_points != claimed.bounty_points
-    {
-        return Err(
-            format!("step=bounty-relog observed={persisted:?} expected={claimed:?}").into(),
-        );
+    if persisted.period == claimed.period && (persisted != claimed || persisted_board != committed) {
+        return Err(format!("step=bounty-relog observed={persisted:?} expected={claimed:?}").into());
     }
     evidence(&format!(
         "P23C_CHECK step=bounty-relog bounty-points={}",
         persisted.bounty_points
     ));
+    if persisted.bounty != claimed.bounty || persisted_board.tokens != committed.tokens {
+        return Err("step=weekly-settlement changed bounty state".into());
+    }
     verify_settlement(&claimed, &persisted)
 }
 
@@ -282,7 +294,21 @@ async fn prepare_hunt_ground(client: &mut DevClientSession, world: &BundleWorld)
             })
     })
     .ok_or("step=hunt-ground no open adjacent fixture cell")?;
-    walk(client, world, &path).await
+    for direction in path {
+        let from = tile(client.world_spatial().actor_position)?;
+        let expected = destination(world, from, direction).ok_or("invalid planned hunt step")?;
+        let outcome = client.session_mut().step(direction).await?;
+        let actual = tile(client.world_spatial().actor_position)?;
+        if outcome.status != CommandStatus::Accepted || outcome.disposition != StepDisposition::Moved
+            || outcome.world_spatial_delta.is_none() || actual != expected {
+            let occupants: Vec<_> = client.world_entities().into_iter().flat_map(|entities| entities.iter())
+                .filter(|entity| tile(entity.position).ok() == Some(expected))
+                .map(|entity| entity.entity).collect();
+            return Err(format!("hunt route {from:?} -> {expected:?}, observed={actual:?} occupants={occupants:?} result={outcome:?}").into());
+        }
+        super::client_row_p23c::check_collateral(client)?;
+    }
+    Ok(())
 }
 
 async fn prepare_hunt_modes(client: &mut DevClientSession) -> TestResult {
@@ -318,28 +344,45 @@ async fn credit_one_kill(
     clients: &SeamClients<'_>,
     creature: &str,
 ) -> TestResult {
+    super::client_row_p23c::check_collateral(client)?;
+    let before_spawn = client.last_server_sequence();
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     let response = request_spawn(session, creature.to_owned())
         .await
         .map_err(|error| format!("step=fixture-hunt-input creature={creature} observed={error}"))?;
     let target = parse_spawned_entity(&response)?;
     evidence(&format!(
-        "P23C_FIXTURE creature={creature} response={response}"
+        "FIXTURE_PLACEMENT row=P23c.full creature={creature} response={response}"
     ));
     let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
     tokio::time::timeout(Duration::from_secs(5), async {
-        while !client.world_entities().is_some_and(|entities| {
-            entities
-                .get(&target)
-                .is_some_and(|entry| entry.kind == oteryn_dev_client::EntityKind::Creature)
-        }) {
+        loop {
+            let mut entries = 0;
+            for event in client.take_events() {
+                match event {
+                    oteryn_dev_client::SessionEvent::WorldSpatialEntities(delta) => {
+                        if delta.server_sequence <= before_spawn {
+                            return Err("nonfresh spatial publication after spawn".into());
+                        }
+                        entries += delta.value.enter.iter().filter(|entity|
+                            entity.entity == target && entity.kind == oteryn_dev_client::EntityKind::Creature
+                        ).count();
+                    }
+                    other => super::client_row_p23c::check_collateral_event(other)?,
+                }
+            }
+            if entries != 0 {
+                if entries != 1 || client.world_entities().and_then(|entities| entities.get(&target)).is_none() {
+                    return Err(format!("step=hunt-target duplicate or stale publication for {target:?}").into());
+                }
+                return TestResult::Ok(());
+            }
             client.service_liveness(Duration::from_millis(100)).await?;
         }
-        TestResult::Ok(())
     })
     .await
-    .map_err(|_| "step=hunt-target exact fixture creature not visible")??;
-    client.take_events();
+    .map_err(|_| format!("step=hunt-target publication missing for {target:?} creature={creature}"))??;
+    super::client_row_p23c::check_collateral(client)?;
     let previous_sequence = client.last_server_sequence();
     let attack = client.session_mut().attack_target(Some(&target)).await?;
     if attack.status != CommandStatus::Accepted
@@ -349,11 +392,21 @@ async fn credit_one_kill(
     }
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            if client.take_events().iter().any(|event| {
-                matches!(event, oteryn_dev_client::SessionEvent::ActorCombatState(delta)
-                    if delta.server_sequence > previous_sequence && delta.value.target == Some(target))
-            }) {
-                return TestResult::Ok(());
+            let mut target_publications = 0;
+            for event in client.take_events() {
+                match event {
+                    oteryn_dev_client::SessionEvent::ActorCombatState(delta)
+                        if delta.server_sequence > previous_sequence && delta.value.target == Some(target) =>
+                    {
+                        target_publications += 1;
+                    }
+                    other => super::client_row_p23c::check_collateral_event(other)?,
+                }
+            }
+            match target_publications {
+                0 => {}
+                1 => return TestResult::Ok(()),
+                _ => return Err(format!("step=hunt-target-delta duplicate target {target:?}").into()),
             }
             client.service_liveness(Duration::from_millis(100)).await?;
         }
@@ -374,7 +427,7 @@ async fn credit_one_kill(
     .map_err(|error| {
         format!("step=hunt-death creature={creature} target={target:?} observed={error}")
     })?;
-    if death.shared || !death.awards.contains_key(&clients.characters[0]) {
+    if death.shared || death.awards.len() != 1 || !death.awards.contains_key(&clients.characters[0]) {
         return Err(format!("step=hunt-death target={target:?} missing solo kill award").into());
     }
     evidence(&format!(
@@ -415,14 +468,6 @@ fn verify_settlement(before: &wire::full::Reply, after: &wire::full::Reply) -> T
             "step=weekly-settlement expected-points={expected} observed={after:?}"
         )
         .into());
-    }
-    Ok(())
-}
-
-async fn logout(client: &mut DevClientSession) -> TestResult {
-    let reply = client.session_mut().logout().await?;
-    if reply.result != Some(LogoutResult::Accepted) {
-        return Err(format!("step=task-board-logout observed={reply:?}").into());
     }
     Ok(())
 }

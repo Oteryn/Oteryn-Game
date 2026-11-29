@@ -106,13 +106,21 @@ selected_p23c_replay() {
 
 replay_p23c_capture() {
   local log=$1 capture_dir=$2 replay_log=$3
-  local test=task_board::e2e_p23c::e2e_p23c_replays_hunting_task_query_and_select
+  local test=bevy_shell::game_ui::task_board::e2e_p23c::e2e_p23c_replays_hunting_task_query_and_select
   local started=$SECONDS
   if grep -q '^SEAM_EVIDENCE e2e_all scenario=P23c\.client status=FAIL ' "$log"; then
     return 1
   fi
-  if [[ $(grep -Fxc "SEAM_EVIDENCE e2e_capture scenario=P23c.client status=CAPTURED run=${capture_dir##*/}" "$log") == 1 ]] &&
-    OTERYN_P23C_CAPTURE_DIR="$capture_dir" cargo +1.100.0 test --locked -p oteryn-client-ui --lib "$test" -- --exact --nocapture >"$replay_log" 2>&1 &&
+  local marker="SEAM_EVIDENCE e2e_capture scenario=P23c.client status=CAPTURED run=${capture_dir##*/}"
+  local digest
+  digest=$(awk -v marker="$marker" 'index($0, marker " sha256=") == 1 {
+    print substr($0, length(marker) + 9)
+  }' "$log")
+  if [[ "$digest" =~ ^[a-f0-9]{64}$ ]] &&
+    OTERYN_P23C_CAPTURE_DIR="$capture_dir" OTERYN_P23C_CAPTURE_SHA256="$digest" \
+    cargo +1.100.0 test --locked -p oteryn-client --features bevy-shell --lib "$test" -- --exact --ignored --nocapture >"$replay_log" 2>&1 &&
+    grep -Fqx "test $test ... ok" "$replay_log" &&
+    grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored; 0 measured;' "$replay_log" &&
     grep -Fqx "P23C_REPLAY verified run=${capture_dir##*/}" "$replay_log"; then
     printf 'SEAM_EVIDENCE e2e_all scenario=P23c.client status=PASS seconds=%s evidence=live-capture-replayed\n' "$((SECONDS - started))" >>"$log"
     return 0

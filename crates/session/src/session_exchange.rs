@@ -201,6 +201,9 @@ impl<S: SessionStream> Session<S> {
             command_type,
             payload,
         })?;
+        if let Some(capture) = &mut self.sequenced_capture {
+            capture.push(frame.clone());
+        }
         bounded(
             self.deadline,
             "ClientCommand write",

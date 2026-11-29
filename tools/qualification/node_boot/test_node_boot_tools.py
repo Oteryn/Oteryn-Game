@@ -680,6 +680,34 @@ class CloudRunSummaryTests(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 0 if selected else 1)
 
+    def test_p23c_replay_requires_a_unique_live_digest_and_one_test(self):
+        cloud = (HERE / "cloud_run.sh").read_text()
+        helper = cloud[cloud.index("replay_p23c_capture()"):cloud.index('if [[ ${1:-} == --summarize ]]')]
+        command = helper + textwrap.dedent(r"""
+            cargo() {
+                test "$OTERYN_P23C_CAPTURE_SHA256" = "$EXPECTED_DIGEST" || return 9
+                local test_name=bevy_shell::game_ui::task_board::e2e_p23c::e2e_p23c_replays_hunting_task_query_and_select
+                printf 'test %s ... ok\n' "$test_name"
+                printf 'test result: ok. %s passed; 0 failed; 0 ignored; 0 measured;\n' "$passed"
+                printf 'P23C_REPLAY verified run=%s\n' "${OTERYN_P23C_CAPTURE_DIR##*/}"
+            }
+            passed=$2
+            replay_p23c_capture "$1/rows.log" "$1/capture" "$1/replay.log"
+            """)
+        digest = "a" * 64
+        marker = f"SEAM_EVIDENCE e2e_capture scenario=P23c.client status=CAPTURED run=capture sha256={digest}\n"
+        for recorded, passed, valid in [(marker, 1, True), (marker, 0, False),
+                                        (marker, 2, False), (marker * 2, 1, False),
+                                        ("", 1, False)]:
+            with self.subTest(recorded=recorded, passed=passed), tempfile.TemporaryDirectory() as temp:
+                log = Path(temp, "rows.log")
+                log.write_text(recorded)
+                result = subprocess.run(["bash", "-c", command, "test", temp, str(passed)],
+                                        env={**os.environ, "EXPECTED_DIGEST": digest},
+                                        capture_output=True)
+                self.assertEqual(result.returncode, 0 if valid else 1)
+                self.assertIn(f"scenario=P23c.client status={'PASS' if valid else 'FAIL'}", log.read_text())
+
     def test_cloud_uses_first_eligible_work_parent(self):
         cloud = (HERE / "cloud_run.sh").read_text()
         helper = cloud[cloud.index("select_work_parent()"):cloud.index("summarize()")]

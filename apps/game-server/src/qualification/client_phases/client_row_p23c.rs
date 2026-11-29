@@ -3,6 +3,8 @@ use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::{logout::LogoutResult, task_board as wire};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use sqlx::Connection;
 
 pub(super) async fn exchange(
     client: &mut DevClientSession,
@@ -24,10 +26,14 @@ pub(super) async fn exchange(
         )
         .await?;
     if result.status != CommandStatus::Accepted {
-        return Err(format!("Task Board action={action} result={:?}", result.status).into());
+        return Err(format!("Task Board action={action} command_id={} server_sequence={} result={:?}", result.command_id, result.server_sequence, result.status).into());
     }
     let reply = wire::full::decode_reply(&result.payload)
         .map_err(|error| format!("Task Board action={action} reply={error:?}"))?;
+    if reply.refusal != 0 {
+        evidence(&format!("REFUSAL action={action} code={} command_id={} server_sequence={}",
+            reply.refusal, result.command_id, result.server_sequence));
+    }
     let capture = json!({
         "request": request,
         "capability": wire::CAPABILITY_TASK_BOARD_V1,
@@ -38,6 +44,123 @@ pub(super) async fn exchange(
         "payload": result.payload,
     });
     Ok((reply, capture))
+}
+
+async fn capture_exchange(
+    client: &mut DevClientSession,
+    action: u8,
+) -> TestResult<(wire::full::Reply, Value)> {
+    let previous = client.last_server_sequence();
+    client.session_mut().begin_sequenced_capture();
+    let result = exchange(client, action, 0).await;
+    let frames = client.session_mut().finish_sequenced_capture();
+    let (reply, mut command) = result?;
+    command["before"] = json!(previous);
+    command["frames"] = json!(frames);
+    command["session"] = json!(uuid_text(client.join_snapshot().game_session_id.as_bytes()));
+    Ok((reply, command))
+}
+
+pub(super) fn check_collateral_event(event: oteryn_dev_client::SessionEvent) -> TestResult {
+    use oteryn_dev_client::SessionEvent;
+    if matches!(event, SessionEvent::Inventory(_) | SessionEvent::ContainerViews(_)
+        | SessionEvent::OpenContainer(_) | SessionEvent::InventoryCapacity(_)) {
+        return Err(format!("unexpected Task Board item or capacity publication: {event:?}").into());
+    }
+    Ok(())
+}
+
+pub(super) fn check_collateral(client: &mut DevClientSession) -> TestResult {
+    for event in client.take_events() {
+        check_collateral_event(event)?;
+    }
+    let duplicate = client.session_mut().take_duplicate_outcomes();
+    if !duplicate.is_empty() {
+        return Err(format!("unexpected Task Board duplicate outcomes: {duplicate:?}").into());
+    }
+    Ok(())
+}
+
+pub(super) async fn asserted_board_logout(client: &mut DevClientSession, url: &str) -> TestResult {
+    let mut connection = sqlx::PgConnection::connect(url).await?;
+    let session = client.join_snapshot().game_session_id;
+    let result = client.session_mut().logout().await?;
+    if result.status != CommandStatus::Accepted || result.result != Some(LogoutResult::Accepted) {
+        return Err(format!("step=asserted-logout observed={result:?}").into());
+    }
+    let released: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions
+         WHERE game_session_id=encode($1,'hex')::uuid AND session_state=3
+           AND current_transport_ref IS NULL)",
+    ).bind(session.as_bytes().as_slice()).fetch_one(&mut connection).await?;
+    if !released {
+        return Err(format!("release absent at logout acknowledgement: {session:?} {result:?}").into());
+    }
+    check_collateral(client)?;
+    let command = result.command_id;
+    let sequence = result.result_server_sequence;
+    client.session_mut().drain_through_logout(result).await?;
+    evidence(&format!("ASSERTED_LOGOUT session={session:?} command_id={command} server_sequence={sequence} tls=close_notify"));
+    Ok(())
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct DurableBoard {
+    pub body: Value,
+    pub tracks: Vec<(String, i64)>,
+    pub tokens: i64,
+}
+
+impl DurableBoard {
+    pub(super) fn assert_visible(&self, view: &wire::full::Reply) -> TestResult {
+        let track = |name: &str| self.tracks.iter().find(|(key, _)| key == name)
+            .map_or(0, |(_, value)| *value);
+        let balances = (
+            track("oteryn:taskboard/weekly/points"),
+            track("oteryn:taskboard/bounty/points"),
+            track("oteryn:taskboard/weekly/soulseals"),
+            self.tokens,
+        );
+        if balances != (i64::try_from(view.points)?, i64::try_from(view.bounty_points)?,
+            i64::try_from(view.soulseals)?, i64::try_from(view.bounty.rerolls)?) {
+            return Err(format!("Task Board durable balances {balances:?} disagree with {view:?}").into());
+        }
+        let active = &self.body["bounty"]["active"];
+        if let Some(task) = &view.bounty.active {
+            if active["race"] != json!(task.race)
+                || active["required"] != json!(task.required)
+                || active["current"] != json!(view.bounty.current)
+                || active["experience"] != json!(task.experience)
+                || active["points"] != json!(task.points)
+                || active["grade"] != json!(task.grade)
+                || active["slot"] != json!(view.bounty.selected.checked_sub(1).ok_or("missing active slot")?)
+            {
+                return Err(format!("Task Board durable active bounty {active} disagrees with {task:?}").into());
+            }
+        } else if !active.is_null() {
+            return Err(format!("unexpected durable active bounty {active}").into());
+        }
+        Ok(())
+    }
+}
+
+pub(super) async fn durable_board(clients: &SeamClients<'_>) -> TestResult<DurableBoard> {
+    let mut connection = sqlx::PgConnection::connect(clients.url).await?;
+    let character = clients.characters[0].as_slice();
+    let board = sqlx::query_scalar(
+        "SELECT body FROM game_character_task_boards
+         WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid",
+    ).bind(character).bind(clients.world.as_slice()).fetch_one(&mut connection).await?;
+    let tracks = sqlx::query_as(
+        "SELECT track_key,value FROM game_character_quest_tracks
+         WHERE character_id=encode($1,'hex')::uuid AND track_key LIKE 'oteryn:taskboard/%'
+         ORDER BY track_key",
+    ).bind(character).fetch_all(&mut connection).await?;
+    let tokens: Option<i64> = sqlx::query_scalar(
+        "SELECT balance FROM game_character_bounty_reroll_tokens
+         WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid",
+    ).bind(character).bind(clients.world.as_slice()).fetch_optional(&mut connection).await?;
+    Ok(DurableBoard { body: board, tracks, tokens: tokens.unwrap_or_default() })
 }
 
 pub(super) async fn connect_seeded(
@@ -56,10 +179,10 @@ pub(super) async fn connect_seeded(
         "p23c-knight".into(),
     )
     .await?;
-    let result = client.session_mut().logout().await?;
-    if result.result != Some(LogoutResult::Accepted) {
-        return Err(format!("step=preparation-logout observed={result:?}").into());
-    }
+    evidence(&format!("FIXTURE row={row} profile=p23c-knight level=8"));
+    // Inspect the precondition session separately from the board's item baseline.
+    let _initial_publications = client.take_events();
+    asserted_board_logout(&mut client, clients.url).await?;
     drop(client);
     let mut client = connect_character(clients, tag, 0).await?;
     let vocation_selected = general_stats::selected(&client);
@@ -205,10 +328,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     .await?;
     let clients = &character.clients(clients);
     let mut client = connect_seeded(clients, 0x45, "P23c.client").await?;
-    let session = format!("{:?}", client.join_snapshot().game_session_id);
+    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     let eligible = beginner_creatures()?;
-    let (initial, query) = exchange(&mut client, 4, 0).await?;
-    let (weekly, start) = exchange(&mut client, 5, 0).await?;
+    let _admission_publications = client.take_events();
+    let (initial, query) = capture_exchange(&mut client, 4).await?;
+    let (weekly, start) = capture_exchange(&mut client, 5).await?;
     if initial.weekly.started
         || weekly.bounty.state != 0
         || !weekly.bounty.offers.is_empty()
@@ -221,14 +345,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err(format!("step=weekly-start observed={weekly:?}").into());
     }
-    let (opened, open) = exchange(&mut client, 7, 0).await?;
+    let (opened, open) = capture_exchange(&mut client, 7).await?;
     let offer = opened.bounty.offers.first().ok_or_else(|| {
         format!(
             "step=bounty-open refusal={} state={} offers=0",
             opened.refusal, opened.bounty.state
         )
     })?;
-    let (selected, select) = exchange(&mut client, 8, 0).await?;
+    let (selected, select) = capture_exchange(&mut client, 8).await?;
     if initial.refusal != 0
         || initial.bounty.active.is_some()
         || opened.refusal != 0
@@ -246,33 +370,34 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err("step=bounty-select did not activate exactly the first live offer".into());
     }
-    let logout = client.session_mut().logout().await?;
-    if logout.result != Some(LogoutResult::Accepted) {
-        return Err(format!("step=client-logout observed={logout:?}").into());
-    }
+    let committed = durable_board(clients).await?;
+    committed.assert_visible(&selected)?;
+    asserted_board_logout(&mut client, clients.url).await?;
     let mut relog = connect_character(clients, 0x46, 0).await?;
+    let _admission_publications = relog.take_events();
     let (persisted, _) = exchange(&mut relog, 4, 0).await?;
-    let relog_session = format!("{:?}", relog.join_snapshot().game_session_id);
-    if session == relog_session || persisted != selected {
+    let relog_session = uuid_text(relog.join_snapshot().game_session_id.as_bytes());
+    let durable_relog = durable_board(clients).await?;
+    durable_relog.assert_visible(&persisted)?;
+    if session == relog_session || persisted != selected || durable_relog != committed {
         return Err(format!("step=client-relog observed={persisted:?}").into());
     }
-    let logout = relog.session_mut().logout().await?;
-    if logout.result != Some(LogoutResult::Accepted) {
-        return Err(format!("step=client-relog-logout observed={logout:?}").into());
-    }
+    asserted_board_logout(&mut relog, clients.url).await?;
     let file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(directory.join("p23c.json"))?;
-    serde_json::to_writer(
-        file,
-        &json!({
-            "run": run,
-            "session": session,
-            "commands": [query, start, open, select],
-        }),
-    )?;
-    Ok(run.to_owned())
+    use std::io::Write;
+    let body = serde_json::to_vec(&json!({
+        "run": run,
+        "session": session,
+        "commands": [query, start, open, select],
+    }))?;
+    (&file).write_all(&body)?;
+    file.sync_all()?;
+    let digest: String = Sha256::digest(&body).iter().map(|byte| format!("{byte:02x}")).collect();
+    Ok(format!("{run} sha256={digest}"))
+
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {

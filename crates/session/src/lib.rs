@@ -390,6 +390,7 @@ pub struct Session<S> {
     last_refusal_detail: Option<item_movement::RefusalDetail>,
     first_command_id: u64,
     duplicates: Vec<DuplicateOutcome>,
+    sequenced_capture: Option<Vec<Vec<u8>>>,
     last_probe_id: u64,
     selected_capabilities: Vec<u32>,
     gated_snapshots: Vec<GatedSnapshot>,

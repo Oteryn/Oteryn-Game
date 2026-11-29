@@ -1,4 +1,6 @@
 //! Task Board presentation over the retained session owner.
+#[cfg(test)]
+mod e2e_p23c;
 mod extras;
 #[cfg(test)]
 mod tests;
