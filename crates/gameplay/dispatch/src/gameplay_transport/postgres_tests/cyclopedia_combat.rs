@@ -27,7 +27,7 @@ enum ElementalMeleeCase {
     ProficiencyAttackPoints,
     PlainProficiencyAttackPoints,
     ConvertedCritical,
-    AlphaCutoff,
+    AlphaCutoff { above: bool },
     AlphaPrey,
     ResistedSecondaryTraining,
     SplitLethalAttribution,
@@ -111,7 +111,12 @@ fn crystal_equipment_melee_plain_proficiency_adds_attack_points_before_roll_post
 
 #[test]
 fn crystal_equipment_alpha_proficiency_truncates_health_cutoff_postgres() -> TestResult {
-    super::item_look_fixtures::large_stack(|| scenario(false, Some(ElementalMeleeCase::AlphaCutoff)))
+    super::item_look_fixtures::large_stack(|| {
+        for above in [false, true] {
+            scenario(false, Some(ElementalMeleeCase::AlphaCutoff { above }))?;
+        }
+        Ok(())
+    })
 }
 
 #[test]
@@ -132,7 +137,7 @@ fn crystal_equipment_split_lethal_reports_primary_first_postgres() -> TestResult
 fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>) -> TestResult {
     use super::cyclopedia_fixtures::support::exchange;
     use ElementalMeleeCase as Case;
-    let alpha = matches!(elemental_melee, Some(Case::AlphaProficiency | Case::AlphaCutoff | Case::AlphaPrey));
+    let alpha = matches!(elemental_melee, Some(Case::AlphaProficiency | Case::AlphaCutoff { .. } | Case::AlphaPrey));
     run(async |admin| {
         reset();
         let h = Harness::create_with_admission_seed(
@@ -200,7 +205,7 @@ fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>
             Some(ElementalMeleeCase::ImmuneTraining) => "oteryn:creature.percht_minion",
             Some(ElementalMeleeCase::SecondaryImmuneTraining | ElementalMeleeCase::SplitCritical
                 | ElementalMeleeCase::AlphaProficiency) => "oteryn:creature.elf_overseer",
-            Some(Case::AlphaCutoff | Case::AlphaPrey | Case::PlainProficiencyAttackPoints | Case::ConvertedCritical) => "oteryn:creature.lizard_chosen",
+            Some(Case::AlphaCutoff { .. } | Case::AlphaPrey | Case::PlainProficiencyAttackPoints | Case::ConvertedCritical) => "oteryn:creature.lizard_chosen",
             Some(Case::ResistedSecondaryTraining) => "oteryn:creature.mounted_thorn_knight",
             Some(Case::SplitLethalAttribution) => "oteryn:creature.rat",
             Some(ElementalMeleeCase::DamageHealing) => "oteryn:creature.mounted_thorn_knight",
@@ -377,7 +382,7 @@ fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>
                 | ElementalMeleeCase::SplitCritical | ElementalMeleeCase::AlphaProficiency => {
                     i64::try_from(maximum_health)?
                 }
-                Case::AlphaCutoff => i64::try_from(maximum_health * 95 / 100)?,
+                Case::AlphaCutoff { above } => i64::try_from(maximum_health * 95 / 100 + u64::from(above))?,
                 Case::SplitLethalAttribution => 10,
                 _ => i64::try_from(maximum_health)?,
             };
@@ -387,7 +392,7 @@ fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>
                     DurableProficiencyState, StoredProficiencyTrack,
                 };
                 let (key, definition, level, perk) = match case {
-                    Case::AlphaProficiency | Case::AlphaCutoff | Case::AlphaPrey => ("oteryn:item.tibia.i52338", "oteryn:proficiency.tibia.p457", 3, 0),
+                    Case::AlphaProficiency | Case::AlphaCutoff { .. } | Case::AlphaPrey => ("oteryn:item.tibia.i52338", "oteryn:proficiency.tibia.p457", 3, 0),
                     Case::PlainProficiencyAttackPoints => ("oteryn:item.tibia.i52338", "oteryn:proficiency.tibia.p457", 4, 1),
                     _ => ("oteryn:item.tibia.i47368", "oteryn:proficiency.tibia.p42", 5, 0),
                 };
@@ -897,9 +902,14 @@ fn expected_creature_damage(
                 (total(primary, secondary)?, total(critical(old_primary)?, critical(old_secondary)?)?)
             }
             Case::PlainProficiencyAttackPoints => (settle(critical(draw(attack + 1)?)?)?, settle(critical(raw + 1)?)?),
-            Case::AlphaCutoff => {
+            Case::AlphaCutoff { above } => {
                 let landed = settle(critical(raw)?)?;
-                (landed + landed / 10, landed)
+                let boosted = landed + landed / 10;
+                if above {
+                    (boosted, landed)
+                } else {
+                    (landed, boosted)
+                }
             }
             Case::AlphaPrey => {
                 let landed = settle(critical(raw)?)?;
@@ -962,7 +972,7 @@ async fn seed(h: &Harness, hand_defence_only: bool, elemental: Option<ElementalM
         use ElementalMeleeCase as Case;
         let weapon = match case {
             ElementalMeleeCase::SecondaryImmuneTraining | ElementalMeleeCase::SplitCritical => "oteryn:item.tibia.i49523",
-            Case::AlphaProficiency | Case::AlphaCutoff | Case::AlphaPrey | Case::PlainProficiencyAttackPoints | Case::ConvertedCritical => "oteryn:item.tibia.i52338",
+            Case::AlphaProficiency | Case::AlphaCutoff { .. } | Case::AlphaPrey | Case::PlainProficiencyAttackPoints | Case::ConvertedCritical => "oteryn:item.tibia.i52338",
             Case::SplitLethalAttribution => "oteryn:item.tibia.i49523",
             // The Flail's physical attack floor guarantees a nonzero roll through the same
             // healing path and leaves a physical component to settle after the source heal.
