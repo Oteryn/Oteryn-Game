@@ -431,7 +431,7 @@ fn exact_cast_receipt(
     marker: &str,
     spell: &crate::spell::SpellDefinition,
     damage: u64,
-) -> TestResult<u64> {
+) -> TestResult<(u64, u32, u32)> {
     use std::io::{BufRead, Read, Seek, SeekFrom};
     let mut file = std::fs::File::open(path)?;
     file.seek(SeekFrom::Start(start))?;
@@ -444,10 +444,17 @@ fn exact_cast_receipt(
         let (prefix, deadlines) = fields
             .split_once(" deadlines=")
             .ok_or("missing exact cooldown deadlines")?;
-        let (server_ts, applied) = prefix
+        let (damage_fields, mana) = prefix
+            .split_once(" mana=")
+            .ok_or("missing exact mana receipt")?;
+        let (server_ts, applied) = damage_fields
             .strip_prefix("server_ts_us=")
             .and_then(|fields| fields.split_once(" damage="))
             .ok_or("missing exact cast timestamp or damage")?;
+        let (mana_before, mana_after) =
+            mana.split_once(':').ok_or("malformed exact mana receipt")?;
+        let mana_before = mana_before.parse::<u32>()?;
+        let mana_after = mana_after.parse::<u32>()?;
         let server_ts = server_ts.parse::<u64>()?;
         let expiry = server_ts
             .checked_add(2_000_000)
@@ -460,6 +467,7 @@ fn exact_cast_receipt(
         let entries = deadlines.split(',').collect::<Vec<_>>();
         expect(
             applied.parse::<u64>()? == damage
+                && mana_before.checked_sub(20) == Some(mana_after)
                 && entries
                     .iter()
                     .filter(|&&entry| entry == individual.as_str())
@@ -470,11 +478,13 @@ fn exact_cast_receipt(
                     .filter(|&&entry| entry == group.as_str())
                     .count()
                     == 1,
-            "cast-damage-and-cooldown-receipt",
+            "cast-damage-debit-and-cooldown-receipt",
             (damage, expiry, fields),
         )?;
         expect(
-            receipt.replace(server_ts).is_none(),
+            receipt
+                .replace((server_ts, mana_before, mana_after))
+                .is_none(),
             "duplicate-cast-receipt",
             marker,
         )?;
@@ -578,13 +588,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         .spoken("exori vis")
         .ok_or("Energy Strike missing")?
         .spell;
-    let mana = client
-        .actor_vitals()
-        .ok_or("step=energy-strike;observed=no-vitals")?
-        .mana;
-    let expected_mana = mana
-        .checked_sub(20)
-        .ok_or("step=energy-strike;observed=missing-mana")?;
     reject_tracker_pushes(&mut client, "tracker-after-target-selection")?;
     use oteryn_protocol_oteryn::world_spatial_entities::EntityDetail;
     let observed_target = client
@@ -615,12 +618,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     expect(
         cast.status == CommandStatus::Accepted
             && cast.disposition == oteryn_protocol_oteryn::actor_spell::SpellCastDisposition::Cast
-            && cast
-                .actor_vitals_delta
-                .as_ref()
-                .is_some_and(|delta| delta.value.mana == expected_mana),
+            && cast.actor_vitals_delta.is_some(),
         "energy-strike",
-        (expected_mana, &cast),
+        &cast,
     )?;
 
     let deadline = tokio::time::Instant::now() + Duration::from_secs(90);
@@ -748,10 +748,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         bytes_hex(&target.entity.identity),
         target.entity.generation
     );
-    let server_ts =
+    let (server_ts, mana_before, mana_after) =
         exact_cast_receipt(&cast_log, cast_start, &marker, definition, expected_damage)?;
     evidence(&format!(
-        "p22d cast command={} sequence={} target={:?} damage={expected_damage} mana={mana}->{expected_mana} server_ts_us={server_ts} cooldown_us=2000000",
+        "p22d cast command={} sequence={} target={:?} damage={expected_damage} mana={mana_before}->{mana_after} server_ts_us={server_ts} cooldown_us=2000000",
         cast.command_id, cast.result_server_sequence, target.entity
     ));
     let (after_sequence, after_payload) = refresh.ok_or("confirmed-kill-without-domain-98-push")?;

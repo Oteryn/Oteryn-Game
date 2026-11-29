@@ -1011,6 +1011,8 @@ impl PreparedNativeCombatCast {
                 .map(|byte| format!("{byte:02x}"))
                 .collect::<String>();
             let deadlines = installed.source_cooldown_deadlines();
+            let mana_before = self.before.vitals().mana;
+            let mana_after = installed.vitals().mana;
             for effect in &result.effects {
                 if let Some(damage) = effect
                     .health
@@ -1023,7 +1025,7 @@ impl PreparedNativeCombatCast {
                         .map(|byte| format!("{byte:02x}"))
                         .collect::<String>();
                     eprintln!(
-                        "SEAM_EVIDENCE qualified_cast session={session} command={} target={target} generation={} server_ts_us={} damage={damage} deadlines={}",
+                        "SEAM_EVIDENCE qualified_cast session={session} command={} target={target} generation={} server_ts_us={} damage={damage} mana={mana_before}:{mana_after} deadlines={}",
                         command.command_id().get(),
                         effect.target.actor_local_generation(),
                         now.get(),
