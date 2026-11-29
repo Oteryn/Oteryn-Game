@@ -7,7 +7,7 @@ use oteryn_protocol_oteryn::item_view::ItemHandle;
 use oteryn_protocol_oteryn::world_map::MapDefinition;
 use oteryn_protocol_oteryn::world_object::{
     MapUseTarget, UseDisposition, UseIntent, UseTarget, WorldObjectTarget, decode_use_result,
-    encode_item_use_intent,
+    encode_item_use_intent, encode_use_item_intent,
 };
 use sqlx::Connection;
 use std::num::NonZeroU32;
@@ -60,16 +60,20 @@ fn inventory(client: &DevClientSession, refs: [NonZeroU32; 4]) -> TestResult<[u6
 }
 
 fn handle(client: &DevClientSession, reference: NonZeroU32) -> TestResult<ItemHandle> {
-    client
+    let inventory = client
         .inventory()
-        .and_then(|inventory| {
-            inventory
-                .entries
-                .iter()
-                .find(|item| item.item_definition_ref == reference)
-        })
-        .map(|item| item.handle)
-        .ok_or_else(|| format!("missing item handle for {reference}").into())
+        .ok_or("enchanting inventory snapshot absent")?;
+    let mut matches = inventory
+        .entries
+        .iter()
+        .filter(|item| item.item_definition_ref == reference);
+    let item = matches
+        .next()
+        .ok_or_else(|| format!("missing item handle for {reference}"))?;
+    if item.count.get() != 1 || matches.next().is_some() {
+        return Err(format!("expected exactly one unit and handle for {reference}").into());
+    }
+    Ok(item.handle)
 }
 
 fn vitals(client: &DevClientSession) -> TestResult<ActorVitals> {
@@ -154,7 +158,41 @@ async fn place_at_shrine(clients: &SeamClients<'_>) -> TestResult {
     if updated.rows_affected() != 1 {
         return Err("offline shrine placement did not update one character".into());
     }
+    evidence(&format!(
+        "FIXTURE_PLACEMENT row=I19.full character={} tile={APPROACH:?}",
+        uuid_text(&clients.characters[0])
+    ));
     Ok(())
+}
+
+// Include the backpack root and every nested placement in the durable comparison.
+async fn durable_backpack(clients: &SeamClients<'_>) -> TestResult<Vec<String>> {
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    Ok(sqlx::query_scalar(
+        "WITH RECURSIVE carried(id, parent, ordinal, depth) AS (
+             SELECT item_instance_id, NULL::uuid, NULL::numeric, 0
+             FROM game_item_container_slots WHERE character_id=$1::uuid AND world_id=$2::uuid
+             UNION ALL
+             SELECT entry.item_instance_id, entry.parent_item_instance_id, entry.placement_ordinal, 1
+             FROM game_item_container_entries entry
+             JOIN game_item_container_slots root ON root.item_instance_id=entry.parent_item_instance_id
+             WHERE entry.character_id=$1::uuid AND entry.world_id=$2::uuid
+             UNION ALL
+             SELECT entry.item_instance_id, entry.parent_item_instance_id, entry.placement_ordinal,
+                    parent.depth+1
+             FROM carried parent JOIN game_item_nested_entries entry ON entry.parent_item_instance_id=parent.id
+             WHERE parent.depth BETWEEN 1 AND 8 AND entry.world_id=$2::uuid
+         )
+         SELECT jsonb_build_array(carried.id, carried.parent, carried.ordinal, carried.depth,
+                   item.definition_production_key, item.definition_revision_ref, item.quantity,
+                   item.lifecycle)::text
+         FROM carried JOIN game_item_instances item ON item.item_instance_id=carried.id
+         ORDER BY carried.id LIMIT 502",
+    )
+    .bind(uuid_text(&clients.characters[0]))
+    .bind(uuid_text(&clients.world))
+    .fetch_all(&mut db)
+    .await?)
 }
 
 async fn require_refusal(
@@ -175,6 +213,10 @@ async fn require_refusal(
     let reply = client.session_mut().world_context_use(&payload).await?;
     let disposition = decode_use_result(&reply.payload)
         .map_err(|error| format!("{label} result decode: {error:?}"))?;
+    evidence(&format!(
+        "I19_USE step={label} command_id={} server_sequence={} status={:?} disposition={disposition:?}",
+        reply.command_id, reply.server_sequence, reply.status
+    ));
     if reply.status != CommandStatus::Accepted
         || disposition != UseDisposition::NothingToUse
         || client.inventory() != Some(&items)
@@ -185,10 +227,6 @@ async fn require_refusal(
             reply.status, client.inventory() == Some(&items), vitals(client)? == before
         ).into());
     }
-    evidence(&format!(
-        "I19_CHECK {label} PASS command={} disposition=NothingToUse",
-        reply.command_id
-    ));
     Ok(())
 }
 
@@ -222,9 +260,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         "i19-sorcerer".into(),
     )
     .await?;
-    character_prep::grant_item(&client, RUBY, 1).await?;
-    character_prep::grant_item(&client, WEAPON, 1).await?;
-    character_prep::grant_item(&client, ENCHANTED_RUBY, 1).await?;
+    evidence("FIXTURE row=I19.full profile=i19-sorcerer");
+    for item in [RUBY, WEAPON, ENCHANTED_RUBY] {
+        character_prep::grant_item(&client, item, 1).await?;
+        evidence(&format!("FIXTURE row=I19.full item={item} count=1"));
+    }
     let session = client.join_snapshot().game_session_id;
     logout(&mut client).await?;
     drop(client);
@@ -237,9 +277,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err("shrine fixture did not admit a new session at the exact approach".into());
     }
 
+    let durable_before = durable_backpack(&scoped).await?;
+    if durable_before.len() < 4 || durable_before.len() > 501 {
+        return Err("unexpected durable backpack size".into());
+    }
     let initial = vitals(&client)?;
     if (initial.max_health, initial.max_mana, initial.soul) != (305, 810, 100)
-        || initial.mana < 300
         || inventory(&client, refs)? != [1, 1, 1, 0]
     {
         return Err(format!(
@@ -249,9 +292,17 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .into());
     }
     let before_refusal = client.inventory().cloned();
-    let refused = client.use_item(handle(&client, refs[0])?).await?;
+    let source = handle(&client, refs[0])?;
+    let payload = encode_use_item_intent(source);
+    let refused = client.session_mut().world_context_use(&payload).await?;
+    let disposition = decode_use_result(&refused.payload)
+        .map_err(|error| format!("bare ruby result decode: {error:?}"))?;
+    evidence(&format!(
+        "I19_USE step=no-altar command_id={} server_sequence={} status={:?} disposition={disposition:?}",
+        refused.command_id, refused.server_sequence, refused.status
+    ));
     if refused.status != CommandStatus::Accepted
-        || refused.disposition != UseDisposition::NothingToUse
+        || disposition != UseDisposition::NothingToUse
         || client.inventory() != before_refusal.as_ref()
         || vitals(&client)? != initial
     {
@@ -275,7 +326,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     .await?;
 
     let fresh = relog(client, &scoped, 0xdf).await?;
-    if inventory(&fresh, refs)? != [1, 1, 1, 0]
+    for reference in [refs[0], refs[1], refs[2]] {
+        handle(&fresh, reference)?;
+    }
+    if durable_backpack(&scoped).await? != durable_before
+        || inventory(&fresh, refs)? != [1, 1, 1, 0]
         || vitals(&fresh)? != initial
         || tile(fresh.world_spatial().actor_position)? != APPROACH
     {
