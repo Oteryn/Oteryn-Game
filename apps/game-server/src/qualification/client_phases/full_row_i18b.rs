@@ -799,7 +799,8 @@ async fn durable_items(
 ) -> TestResult<Vec<DurableItem>> {
     let mut position = at.x.to_be_bytes().to_vec();
     position.extend_from_slice(&at.y.to_be_bytes());
-    position.extend_from_slice(&at.floor.to_be_bytes());
+    // The client sends non-negative Global floors. PostgreSQL stores native map floors.
+    position.extend_from_slice(&(-at.floor).to_be_bytes());
     Ok(sqlx::query_as(
         "WITH RECURSIVE carried(item_instance_id, location) AS (
              SELECT item_instance_id, 'backpack'::text FROM game_item_container_slots
@@ -1160,6 +1161,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     ));
     let (field, _) = browse_open(&mut client, at).await?;
     let persisted = rope_on_tile(&field, at, rope, 1)?.ok_or("ground rope lost after relog")?;
+    if (persisted.appearance_id, persisted.sub_type) != (entry.appearance_id, entry.sub_type) {
+        return Err(format!(
+            "durable ground rope appearance or subtype changed: {entry:?} -> {persisted:?}"
+        )
+        .into());
+    }
     pick_up_rope(&mut client, &field, at, rope, persisted).await?;
 
     asserted_logout(&mut client, clients.url).await?;
@@ -1195,6 +1202,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         || quantity(&client, rope)? != 1
     {
         return Err("step=fresh-admission observed=unexpected-session-or-rope-count".into());
+    }
+    let restored = carried_rope(&client, rope)?;
+    if (restored.appearance_id, restored.sub_type) != (entry.appearance_id, entry.sub_type) {
+        return Err(format!(
+            "durable carried rope appearance or subtype changed: {entry:?} -> {restored:?}"
+        )
+        .into());
     }
     evidence(&format!(
         "I18B_DURABLE_CUSTODY phase=restored rope={durable_rope} location=original_backpack"
