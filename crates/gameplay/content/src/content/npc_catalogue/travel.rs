@@ -838,6 +838,42 @@ mod tests {
     }
 
     #[test]
+    fn yalahar_free_city_passages_keep_their_sea_route_requirements()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let catalogue = crate::content::NpcDataCatalogue::load(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content"),
+            std::ffi::OsStr::new("world"),
+            crate::content::npc_catalogue_preproduction_limits(),
+        )?;
+        let model = catalogue.service_model_for_project()?;
+        for (npc, route, town) in [
+            ("karith", "ab_dendriel", "ab_dendriel"),
+            ("karith", "carlin", "carlin"),
+            ("karith", "thais", "thais"),
+            ("karith", "venore", "venore"),
+        ] {
+            let key = format!("oteryn:npc.{npc}");
+            let (_, entry) = model
+                .npcs()
+                .iter()
+                .find(|(reference, _)| reference.key == key)
+                .ok_or("NPC in production model")?;
+            let passage = super::resolve(&model, &key, &entry.services)
+                .into_iter()
+                .find(|passage| passage.route.key == route)
+                .ok_or("route in production model")?;
+            assert!(!passage.route.premium, "{npc}/{route}");
+            assert!(!passage.held, "{npc}/{route}");
+            assert_eq!(
+                passage.yalahar_town_gate.as_deref(),
+                Some(town),
+                "{npc}/{route}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn regional_captain_routes_resolve_to_donor_fares_and_premium()
     -> Result<(), Box<dyn std::error::Error>> {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
