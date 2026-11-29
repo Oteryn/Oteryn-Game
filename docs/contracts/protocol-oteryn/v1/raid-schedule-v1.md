@@ -7,7 +7,9 @@ advance or cancel a raid. Commands 172 and 173 remain reserved and unrouted.
 ## Query
 
 Empty payload. Asks for the current channel's raid schedule as seen by the
-admitted session.
+admitted session. A malformed query returns `Rejected` with the existing
+`NotPossible` refusal detail when capability 66 was selected. The rejection
+payload is empty for other sessions.
 
 ## Query result
 

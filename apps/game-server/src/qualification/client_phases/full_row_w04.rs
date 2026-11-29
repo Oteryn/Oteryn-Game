@@ -4,7 +4,7 @@
 //! 1. Admit an ordinary node-boot character and send RAID_SCHEDULE_QUERY; expect
 //!    an accepted, well-formed empty or current durable schedule projection.
 //! 2. Send a malformed RAID_SCHEDULE_QUERY payload; expect a rejected command,
-//!    no payload, and then a successful query proving the refusal changed no state.
+//!    the negotiated refusal detail, and then a successful query proving the refusal changed no state.
 //! 3. Remain admitted and repeatedly send RAID_SCHEDULE_QUERY while the server's
 //!    schedule runner evaluates the catalogue; expect a transition to the
 //!    `raid:badger` running state and a raid warning/advance ServerMessage delta
@@ -15,6 +15,7 @@
 //!    committed steps, and persistent active creature count retained.
 //! 6. Log out, obtain a fresh admission for the same character, query again, and
 //!    expect exactly the completed durable projection observed before logout.
+use super::client_row_w04::matches_malformed_query_refusal;
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::raid_schedule::{
@@ -139,9 +140,11 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     row.pass("initial-query", &format!("state={initial:?}"));
 
     let refused = exchange(&mut client, &[0]).await?;
-    if refused.status != CommandStatus::Rejected || !refused.payload.is_empty() {
+    if refused.status != CommandStatus::Rejected
+        || !matches_malformed_query_refusal(client.selected_capabilities(), &refused.payload)
+    {
         return Err(format!(
-            "step=malformed-refusal observed={refused:?} server-needed=empty-rejection"
+            "step=malformed-refusal observed={refused:?} server-needed=malformed-query-refusal"
         )
         .into());
     }

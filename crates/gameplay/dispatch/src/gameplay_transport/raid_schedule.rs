@@ -1,19 +1,9 @@
 use super::ComposedFreshAdmission;
-use super::connection::{FreshAdmissionAuthority, UseCommand};
-use oteryn_protocol_oteryn::raid_schedule::{
-    decode_raid_schedule_query, encode_raid_schedule_state,
-};
+use super::connection::UseCommand;
+use oteryn_protocol_oteryn::raid_schedule::encode_raid_schedule_state;
+
 pub(super) type Reply = Option<Result<Vec<u8>, ()>>;
-pub(super) async fn dispatch(
-    authority: &impl FreshAdmissionAuthority,
-    command: UseCommand,
-    payload: &[u8],
-) -> Reply {
-    if decode_raid_schedule_query(payload).is_err() {
-        return Some(Err(()));
-    }
-    authority.raid_schedule(command).await
-}
+
 pub(super) async fn query(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     command: UseCommand,

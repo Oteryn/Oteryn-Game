@@ -61,10 +61,7 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         request: RaidSchedulerCheck,
     ) -> Result<RaidSchedulerOutcome, DurabilityError> {
-        if request.now_ms < 0
-            || request.reset_epoch == 0
-            || request.candidates.len() > MAX_CANDIDATES
-        {
+        if request.now_ms < 0 || request.candidates.len() > MAX_CANDIDATES {
             return Err(DurabilityError::InvalidStoredState);
         }
         let mut keys = BTreeSet::new();
@@ -161,7 +158,7 @@ impl DurabilityRoot {
                     .map_err(|_| DurabilityError::InvalidStoredState)? {
                     Some(before) => before,
                     None => {
-                        let initial = RaidSchedule::initial(request.reset_epoch, request.now_ms)
+                        let initial = RaidSchedule::initial_at_world_epoch(request.reset_epoch, request.now_ms)
                             .map_err(|_| DurabilityError::InvalidStoredState)?;
                         storage::insert_schedule(&mut tx, request.world, &candidate.key, &initial).await
                             .map_err(|_| DurabilityError::Unavailable)?;

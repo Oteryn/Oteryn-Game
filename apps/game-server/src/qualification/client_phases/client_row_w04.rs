@@ -2,6 +2,16 @@
 //! query. The consumer is `apply` in `apps/client/src/features/0149-raid-schedule/protocol.rs`.
 use super::*;
 use oteryn_dev_client::client_runtime::raid_schedule as wire;
+use oteryn_protocol_oteryn::refusal_detail::{
+    CAPABILITY_REFUSAL_DETAIL_V1, RefusalDetail, split_refusal_detail,
+};
+
+pub(super) fn matches_malformed_query_refusal(capabilities: &[u32], payload: &[u8]) -> bool {
+    let detail = capabilities
+        .contains(&CAPABILITY_REFUSAL_DETAIL_V1)
+        .then_some(RefusalDetail::NotPossible);
+    split_refusal_detail(payload) == Ok((&[][..], detail))
+}
 
 fn capture(name: &str, bytes: &[u8]) {
     let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
@@ -41,7 +51,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             &[0],
         )
         .await?;
-    if refused.status != CommandStatus::Rejected || !refused.payload.is_empty() {
+    if refused.status != CommandStatus::Rejected
+        || !matches_malformed_query_refusal(client.selected_capabilities(), &refused.payload)
+    {
         return Err(format!("malformed query was not refused: {refused:?}").into());
     }
     capture("w04-state.bin", &reply.payload);

@@ -676,7 +676,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     /// Polled beside the existing world respawn owner for the node's lifetime.
     pub(super) async fn run_raid_effects(&self, shutdown: &CancellationToken) -> RespawnExit {
-        let Some(seed) = self.raid_bundle_digest().filter(|_| self.reset_epoch > 0) else {
+        let Some(seed) = self.raid_bundle_digest() else {
             shutdown.cancelled().await;
             return RespawnExit::Shutdown;
         };
