@@ -6,7 +6,13 @@ use oteryn_session::{Admission, Session, read_frame};
 use std::time::Duration;
 use tokio::io::AsyncWriteExt;
 
-fn submit(link: &PlayLink, kind: u32, payload: &[u8], caps: &[u32]) -> Result<(), Error> {
+fn submit(
+    link: &PlayLink,
+    kind: u32,
+    payload: &[u8],
+    caps: &[u32],
+    corpse_position: Option<oteryn_session::ActorPosition>,
+) -> Result<(), Error> {
     use wire::{actor_spell, attack, cyclopedia_character, item_view, world_object, world_spatial};
     let command = match kind {
         world_spatial::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => {
@@ -93,16 +99,21 @@ fn submit(link: &PlayLink, kind: u32, payload: &[u8], caps: &[u32]) -> Result<()
             return Ok(());
         }
         world_object::COMMAND_TYPE_USE_INTENT => {
-            use oteryn_client_runtime::world_interaction::{Action, Command, Target};
+            use oteryn_client_runtime::world_interaction::{Action, Command, Selection, Target};
             let intent = world_object::decode_use_intent_target(caps, payload)
                 .map_err(|error| format!("N07c captured command {kind}: {error:?}"))?;
             let world_object::UseTarget::Item(handle) = intent.target else {
                 return Err("N07c expected corpse USE".into());
             };
+            // The ground selection belongs to the original live gesture. The
+            // shipped handler checks it against the current Session map.
             PlayCommand::WorldContext(Command {
                 target: Target::Item(handle),
                 action: Action::Open,
-                selection: None,
+                selection: Some(Selection {
+                    position: corpse_position.ok_or("N07c corpse selection missing")?,
+                    binding: None,
+                }),
             })
         }
         cyclopedia_character::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB => {
@@ -127,6 +138,7 @@ async fn replay_production_path(
     mut frames: &[u8],
     character: wire::CharacterId,
     expected_session: &str,
+    corpse_position: Option<oteryn_session::ActorPosition>,
     on_logout: impl FnOnce(&PlayLink) -> Result<(), Error>,
 ) -> Result<(), Error> {
     let (client, mut peer) = tokio::io::duplex(4 * 1024 * 1024);
@@ -173,7 +185,9 @@ async fn replay_production_path(
             return Err("N07c production reader did not send admission".into());
         }
         let mut on_logout = Some(on_logout);
+        let mut record_index = 0;
         while !frames.is_empty() {
+            record_index += 1;
             let length = frame_length(frames)?;
             let incoming = frames[0];
             let packet = frames
@@ -190,6 +204,10 @@ async fn replay_production_path(
             let envelope = wire::decode_wire_envelope(&packet[4..])?;
             if envelope.message_type() == wire::MessageType::ClientCommand {
                 let command = envelope.client_command(accepted.connection_generation)?;
+                eprintln!(
+                    "N07C_REPLAY_COMMAND id={} kind={} record={record_index}",
+                    command.command_id, command.command_type
+                );
                 if command.command_type == wire::logout::COMMAND_TYPE_LOGOUT_INTENT {
                     // Allow the idle production loop to publish everything received before logout.
                     tokio::time::sleep(Duration::from_millis(180)).await;
@@ -204,10 +222,25 @@ async fn replay_production_path(
                         command.command_type,
                         command.payload,
                         &accepted.selected_capabilities,
+                        corpse_position,
                     )?;
                 }
             }
-            let actual = read_frame(&mut peer).await?;
+            let actual = read_frame(&mut peer).await.map_err(|error| {
+                let events: Vec<_> = std::iter::from_fn(|| link.poll())
+                    .filter(|event| {
+                        matches!(
+                            event,
+                            crate::play::PlayEvent::Ended(_)
+                                | crate::play::PlayEvent::LogoutRefused(_)
+                        )
+                    })
+                    .collect();
+                format!(
+                    "N07c replay record {record_index} {:?}: {error}; client events {events:?}",
+                    envelope.message_type()
+                )
+            })?;
             if actual != packet[4..] {
                 let classify = |body: &[u8]| {
                     let frame = wire::decode_wire_envelope(body).ok()?;
@@ -312,11 +345,28 @@ pub(super) async fn replay(
     let [combat, relog] = epochs.as_slice() else {
         return Err("N07c capture must contain combat and fresh relog epochs".into());
     };
-    replay_production_path(combat, character, value(expected, "session")?, check).await?;
+    let coordinates: Vec<_> = value(expected, "corpse_position")?.split(',').collect();
+    let [x, y, floor] = coordinates.as_slice() else {
+        return Err("N07c captured corpse coordinates malformed".into());
+    };
+    let corpse_position = oteryn_session::ActorPosition {
+        x: x.parse()?,
+        y: y.parse()?,
+        floor: floor.parse()?,
+    };
+    replay_production_path(
+        combat,
+        character,
+        value(expected, "session")?,
+        Some(corpse_position),
+        check,
+    )
+    .await?;
     replay_production_path(
         relog,
         character,
         value(expected, "recovery_session")?,
+        None,
         |link| {
             if link.analyser_panel().kills != 0 {
                 return Err("N07c fresh session retained the previous kill".into());

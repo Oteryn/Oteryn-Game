@@ -391,7 +391,7 @@ async fn fight(
     exact: EntityRef,
     aggressors: &mut Vec<EntityRef>,
     inventory_before: &CharacterInventory,
-) -> TestResult<(Vec<AnalyserFact>, Vec<String>, OpenContainer)> {
+) -> TestResult<(Vec<AnalyserFact>, Vec<String>, OpenContainer, ActorPosition)> {
     let target = client
         .world_entities()
         .and_then(|view| view.get(&exact))
@@ -740,7 +740,7 @@ async fn fight(
         "N07C_RAT_CORPSE target={:?} handle={handle} gold={actual_gold} cheese={actual_cheese}",
         target.entity
     ));
-    Ok((facts, events, corpse))
+    Ok((facts, events, corpse, target_state.last_position))
 }
 
 fn check_committed_player_hp(
@@ -1456,7 +1456,7 @@ async fn connect_replay_world(clients: &SeamClients<'_>, tag: u8) -> TestResult<
     let capabilities: Vec<_> = oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES
         .iter()
         .copied()
-        .filter(|cap| !matches!(cap, 99 | 182 | 382 | 450 | 451 | 500))
+        .filter(|cap| !matches!(cap, 99 | 182 | 382 | 450 | 451 | 474 | 500))
         .collect();
     connect_character_with_capabilities(clients, tag, 1, &capabilities).await
 }
@@ -1533,7 +1533,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .inventory()
         .cloned()
         .ok_or("Rat fight inventory missing")?;
-    let (facts, events, corpse) = fight(
+    let (facts, events, corpse, corpse_position) = fight(
         &mut client,
         attribution_selected,
         exact,
@@ -1722,6 +1722,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         "approach_sequence={}\napproach_position={},{},{}\napproach_capabilities={approach_capabilities}\napproach_payload={}\nrecovery_session={recovery_session}\nrecovery_health={recovered_health}\nrecovery_payload={}\n",
         approach_frame.server_sequence, approach.x, approach.y, approach.floor,
         hex(&approach_frame.payload), hex(&recovery.payload),
+    ));
+    expected.push_str(&format!(
+        "corpse_position={},{},{}\n",
+        corpse_position.x, corpse_position.y, corpse_position.floor
     ));
     for (index, event) in events.iter().enumerate() {
         expected.push_str(&format!("event_{index}={event}\n"));
