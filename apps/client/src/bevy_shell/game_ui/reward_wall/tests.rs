@@ -561,9 +561,8 @@ fn p09_live_reward_wall_replay() -> TestResult {
     let replay = runtime.spawn(async move {
         let result = async {
             let bootstrap = oteryn_session::read_frame(&mut peer).await?;
-            let decoded = oteryn_session::test_support::wire::decode_wire_envelope(&bootstrap)?
-                .client_bootstrap()?;
-            if decoded.supported_capabilities != peer_caps {
+            let envelope = oteryn_session::test_support::wire::decode_wire_envelope(&bootstrap)?;
+            if envelope.client_bootstrap()?.supported_capabilities != peer_caps {
                 return Err("P09 replay changed the offered capabilities".into());
             }
             for (outgoing, bytes) in capture.transcript {
@@ -673,7 +672,7 @@ fn p09_live_reward_wall_replay() -> TestResult {
     await_p09_panel(&mut app, "shrine opening and catalogue", |panel| {
         !panel.pending && panel.wall == Some(expected) && panel.details.is_some()
     })?;
-    require_p09_collect_enabled(&mut app)?;
+    require_p09_collect_enabled(&mut app, true)?;
     require_p09_reward_cards(&mut app)?;
 
     p09_step(&mut app, capture.departure, capture.outside)?;
@@ -684,6 +683,23 @@ fn p09_live_reward_wall_replay() -> TestResult {
     })?;
     assert!(texts(&mut app).lines().any(|line| line == refusal_text));
 
+    click(&mut app, Kind::Refresh)?;
+    let closed = daily_reward::DailyRewardWall {
+        claim_enabled: false,
+        ..expected
+    };
+    await_p09_panel(&mut app, "fresh wall outside shrine reach", |panel| {
+        !panel.pending
+            && panel.feedback.is_none()
+            && panel.wall == Some(closed)
+            && panel.details.is_some()
+    })?;
+    require_p09_collect_enabled(&mut app, false)?;
+    click(&mut app, Kind::Collect)?;
+    if p09_panel(&app).is_none_or(|panel| panel.pending) {
+        return Err("disabled Collect queued a claim outside shrine reach".into());
+    }
+
     p09_step(&mut app, capture.return_step, capture.shrine_position)?;
     click(&mut app, Kind::Refresh)?;
     await_p09_panel(&mut app, "fresh shrine query and catalogue", |panel| {
@@ -693,7 +709,7 @@ fn p09_live_reward_wall_replay() -> TestResult {
             && panel.details_attempted
             && panel.details.is_some()
     })?;
-    require_p09_collect_enabled(&mut app)?;
+    require_p09_collect_enabled(&mut app, true)?;
     require_p09_reward_cards(&mut app)?;
     let owner = app.world().non_send::<HostOwner>();
     let link = &owner.play.as_ref().ok_or("play")?.link;
@@ -817,7 +833,7 @@ fn p09_reward_cards_reject_missing_catalogue() -> TestResult {
     Ok(())
 }
 
-fn require_p09_collect_enabled(app: &mut App) -> TestResult {
+fn require_p09_collect_enabled(app: &mut App, expected: bool) -> TestResult {
     use bevy::ui::InteractionDisabled;
     let mut controls = app
         .world_mut()
@@ -825,8 +841,12 @@ fn require_p09_collect_enabled(app: &mut App) -> TestResult {
     let mut collect = controls
         .iter(app.world())
         .filter(|(control, _)| control.kind == Kind::Collect);
-    if !matches!(collect.next(), Some((_, None))) || collect.next().is_some() {
-        return Err("playable shrine query must enable exactly one Collect control".into());
+    if !collect
+        .next()
+        .is_some_and(|(_, disabled)| disabled.is_none() == expected)
+        || collect.next().is_some()
+    {
+        return Err(format!("expected one Collect control with enabled={expected}").into());
     }
     Ok(())
 }

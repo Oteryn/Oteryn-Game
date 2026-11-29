@@ -275,13 +275,23 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
-    let world = load_world(
+    let generation = load_world_generation(
         bytes,
         &pin,
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
+    let world = &generation.bundle;
     let mut client = connect_world(clients, 0xc9).await?;
+    let initial_durable = super::client_row_p09::reward_state(clients).await?;
+    let mut capacity = harness_support::capacity_baseline(
+        clients,
+        &client,
+        &generation.native,
+        1,
+        &initial_durable.6,
+    )
+    .await?;
     let initial = wall(&mut client).await?;
     let initial_epoch = daily_details(&mut client).await?.epoch;
     if initial.claimed || initial.claim_enabled {
@@ -340,7 +350,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err(format!("step-3 shrine USE observed={opened:?}").into());
     }
     let ready = wall(&mut client).await?;
-    if !ready.claim_enabled || ready.claimed {
+    if ready
+        != (Wall {
+            claim_enabled: true,
+            ..initial
+        })
+    {
         return Err(format!("step-3 opened wall observed={ready:?}").into());
     }
     let before_cards = prey_state(&mut client).await?.wildcard_balance;
@@ -459,8 +474,28 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     let prior_session = client.join_snapshot().game_session_id;
     harness_support::asserted_logout(&mut client, clients.url).await?;
-    super::client_row_p09::require_unchanged_inventory(&mut client, &inventory, None)?;
+    super::client_row_p09::require_unchanged_inventory(
+        &mut client,
+        &inventory,
+        Some(&mut capacity),
+    )?;
+    capacity.require_admission_capacity()?;
     client = connect_world(clients, 0xca).await?;
+    let mut capacity = harness_support::capacity_baseline(
+        clients,
+        &client,
+        &generation.native,
+        1,
+        &after_rewards.6,
+    )
+    .await?;
+    let relog_inventory = client
+        .inventory()
+        .ok_or("P09 full relog custody missing")?
+        .clone();
+    if relog_inventory != inventory {
+        return Err("P09 fresh admission changed the client inventory".into());
+    }
     if client.join_snapshot().game_session_id == prior_session
         || wall(&mut client).await? != claimed
         || prey_state(&mut client).await?.wildcard_balance != after_cards
@@ -539,6 +574,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         }
     }
     harness_support::asserted_logout(&mut client, clients.url).await?;
+    super::client_row_p09::require_unchanged_inventory(
+        &mut client,
+        &relog_inventory,
+        Some(&mut capacity),
+    )?;
+    capacity.require_admission_capacity()?;
     if boost_proven && joker_spent && monthly_grant {
         return Ok(());
     }

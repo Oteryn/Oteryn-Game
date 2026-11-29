@@ -36,7 +36,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let start = tile(client.world_spatial().actor_position)?;
     let shrine = full_row_p09::shrine_tile(world, start)?;
     let path = route(world, start, |at| {
-        at.floor == shrine.floor && at.x.abs_diff(shrine.x).max(at.y.abs_diff(shrine.y)) <= 1
+        require_shrine_reach(at, shrine).is_ok() && shrine_exit(world, at, shrine).is_some()
     })
     .ok_or("no route to the daily shrine")?;
     let route_steps: Vec<_> = path.iter().map(|direction| *direction as u8).collect();
@@ -87,29 +87,32 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         ));
     }
     let refreshed_details = daily_command(&mut client, wire::details::COMMAND_TYPE).await?;
-    let (out, back, outside) = [
-        (StepDirection::North, StepDirection::South),
-        (StepDirection::East, StepDirection::West),
-        (StepDirection::South, StepDirection::North),
-        (StepDirection::West, StepDirection::East),
-    ]
-    .into_iter()
-    .find_map(|(out, back)| {
-        let outside = destination(world, refusal_position, out)?;
-        (outside.floor == shrine.floor
-            && outside
-                .x
-                .abs_diff(shrine.x)
-                .max(outside.y.abs_diff(shrine.y))
-                == 2
-            && destination(world, outside, back) == Some(refusal_position))
-        .then_some((out, back, outside))
-    })
-    .ok_or("no exact single-step route out of shrine reach and back")?;
+    let (out, back, outside) = shrine_exit(world, refusal_position, shrine)
+        .ok_or("no exact single-step route out of shrine reach and back")?;
     harness_support::route_step(&mut client, world, out).await?;
     let outside_claim = daily_command(&mut client, wire::COMMAND_TYPE_DAILY_REWARD_CLAIM).await?;
     require_refusal(&outside_claim)?;
     unchanged_rewards(&before, &reward_state(clients).await?)?;
+    let (outside_use, outside_wall) =
+        send_frame(client.session_mut(), &DailyRewardCommand::Query).await?;
+    let outside_use = outside_use.ok_or("outside query omitted shrine use")?;
+    use oteryn_protocol_oteryn::world_object::UseDisposition;
+    if outside_use.status != CommandStatus::Accepted
+        || outside_use.disposition != UseDisposition::TooFar
+    {
+        return Err(format!("expected a typed TooFar shrine use, got {outside_use:?}").into());
+    }
+    evidence(&format!(
+        "P09_SHRINE command_id={} server_sequence={} disposition={:?}",
+        outside_use.command_id, outside_use.result_server_sequence, outside_use.disposition
+    ));
+    require_fresh_unopened_wall(outside_wall.status, &outside_wall.payload)?;
+    let outside_details = daily_command(&mut client, wire::details::COMMAND_TYPE).await?;
+    if outside_details.status != CommandStatus::Accepted
+        || outside_details.payload != details.payload
+    {
+        return Err("outside shrine refresh changed the reward catalogue".into());
+    }
     harness_support::route_step(&mut client, world, back).await?;
     let (shrine_use, refresh) =
         send_frame(client.session_mut(), &DailyRewardCommand::Query).await?;
@@ -319,6 +322,31 @@ fn p09_rejects_refused_shrine_even_if_wall_stays_enabled() {
     frame.disposition = UseDisposition::TooFar;
     assert!(require_shrine_commit(Some(&frame)).is_err());
     assert!(require_shrine_commit(None).is_err());
+}
+
+fn shrine_exit(
+    world: &BundleWorld,
+    actor: TilePos,
+    shrine: TilePos,
+) -> Option<(StepDirection, StepDirection, TilePos)> {
+    [
+        (StepDirection::North, StepDirection::South),
+        (StepDirection::East, StepDirection::West),
+        (StepDirection::South, StepDirection::North),
+        (StepDirection::West, StepDirection::East),
+    ]
+    .into_iter()
+    .find_map(|(out, back)| {
+        let outside = destination(world, actor, out)?;
+        (outside.floor == shrine.floor
+            && outside
+                .x
+                .abs_diff(shrine.x)
+                .max(outside.y.abs_diff(shrine.y))
+                == 2
+            && destination(world, outside, back) == Some(actor))
+        .then_some((out, back, outside))
+    })
 }
 
 fn require_shrine_reach(actor: TilePos, shrine: TilePos) -> TestResult {
