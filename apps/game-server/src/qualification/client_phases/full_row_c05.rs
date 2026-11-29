@@ -245,11 +245,18 @@ pub(super) async fn connect_target(
 }
 
 fn verify_initial_capacity(log: &str, session: &str, sequence: u64) -> TestResult {
-    let marker =
-        format!("event=qualification_capacity_initial session={session} sequence={sequence}");
+    let session = format!("session={session}");
+    let sequence = format!("sequence={sequence}");
     if log
         .lines()
-        .filter(|line| line.ends_with(&marker) || line.contains(&format!("{marker} ")))
+        .filter(|line| {
+            let fields = line.split_ascii_whitespace();
+            fields
+                .clone()
+                .any(|word| word == "event=qualification_capacity_initial")
+                && fields.clone().any(|word| word == session)
+                && fields.clone().any(|word| word == sequence)
+        })
         .count()
         != 1
     {
@@ -749,7 +756,7 @@ mod tests {
 
     #[test]
     fn later_capacity_refresh_cannot_mask_initial_miss() {
-        let log = "event=qualification_capacity_initial session=target sequence=8";
+        let log = "event=qualification_capacity_initial trace=diagnostic session=target sequence=8";
         assert!(verify_initial_capacity("", "target", 8).is_err());
         assert!(verify_initial_capacity(log, "target", 9).is_err());
         assert!(verify_initial_capacity(log, "other", 8).is_err());
