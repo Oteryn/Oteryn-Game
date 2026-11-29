@@ -147,12 +147,14 @@ pub(super) fn check_pending_events(client: &mut DevClientSession) -> TestResult 
     inspect_pending_events(
         client,
         |_| Err("S02 unexpected capacity publication".into()),
+        |_, _| {},
     )
 }
 
 fn inspect_pending_events(
     client: &mut DevClientSession,
     mut capacity: impl FnMut(InventoryCapacity) -> TestResult,
+    mut health: impl FnMut(u64, u32),
 ) -> TestResult {
     let duplicates = client.session_mut().take_duplicate_outcomes();
     if !duplicates.is_empty() {
@@ -161,6 +163,8 @@ fn inspect_pending_events(
     for event in client.take_events() {
         if let SessionEvent::InventoryCapacity(delta) = &event {
             capacity(delta.value).map_err(|error| format!("{error}: {delta:?}"))?;
+        } else if let SessionEvent::ActorVitals(delta) = &event {
+            health(delta.server_sequence, delta.value.health);
         } else if matches!(
             event.domain_id(),
             oteryn_protocol_oteryn::item_view::STATE_DOMAIN_CHARACTER_INVENTORY
@@ -192,12 +196,16 @@ pub(super) async fn observe_capacity(
     let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
     let mut observed = None;
     loop {
-        inspect_pending_events(client, |value| {
-            if observed.replace(value).is_some() {
-                return Err("S02 duplicate capacity baseline".into());
-            }
-            Ok(())
-        })?;
+        inspect_pending_events(
+            client,
+            |value| {
+                if observed.replace(value).is_some() {
+                    return Err("S02 duplicate capacity baseline".into());
+                }
+                Ok(())
+            },
+            |_, _| {},
+        )?;
         if let Some(value) = observed {
             evidence(&format!(
                 "S02_CAPACITY player={player} boundary={boundary} session={session} capacity={} free={} server_sequence={}",
@@ -845,67 +853,122 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         pump(&mut a, &mut b).await?;
     }
     set_open_attack(&mut a).await?;
-    let before = *b.actor_vitals().ok_or("step 3 victim vitals absent")?;
+    // Keep victim wire sequences separate from the attacker's command result sequence.
+    check_pending_events(&mut b)?;
+    let before = b
+        .actor_vitals()
+        .ok_or("step 3 victim vitals absent")?
+        .health;
+    let mut victim_sequence = b.last_server_sequence();
+    let mut victim_health = before;
+    let mut observed_hits = Vec::new();
+    let mut observe_victim = |client: &mut DevClientSession| {
+        inspect_pending_events(
+            client,
+            |_| Err("S02 unexpected capacity publication during combat".into()),
+            |sequence, health| {
+                if health != victim_health {
+                    observed_hits.push((sequence, i64::from(victim_health) - i64::from(health)));
+                    victim_health = health;
+                }
+            },
+        )?;
+        Ok::<_, Box<dyn std::error::Error>>(observed_hits.len())
+    };
     let attack = a.session_mut().attack_target(Some(&b_ref)).await?;
-    if attack.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {
-        return Err(format!(
-            "step=aggression-white-skull observed={attack:?} need=level-eight-combat-eligible-open-pvp-players"
-        )
-        .into());
+    if attack.status != CommandStatus::Accepted
+        || attack.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
+    {
+        return Err(format!("step 3 exact victim attack refused: {attack:?}").into());
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(45);
-    while b.actor_vitals().is_none_or(|v| v.health >= before.health) {
+    while observe_victim(&mut b)? == 0 {
         if tokio::time::Instant::now() >= deadline {
-            return Err(
-                format!("step 3 accepted attack missing health delta before={before:?}").into(),
-            );
+            return Err("step 3 accepted attack missing victim HP loss".into());
         }
-        pump(&mut a, &mut b).await?;
+        a.service_liveness(Duration::from_millis(25)).await?;
+        b.service_liveness(Duration::from_millis(25)).await?;
+        check_pending_events(&mut a)?;
     }
     let stopped = a.session_mut().attack_target(None).await?;
-    if stopped.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {
+    if stopped.status != CommandStatus::Accepted
+        || stopped.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
+    {
         return Err(format!("step 3 stop attack refused: {stopped:?}").into());
     }
-    pump(&mut a, &mut b).await?;
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
-    let damage: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(sum(damage), 0) FROM game_character_pvp_harm
-          WHERE game_session_id=encode($1,'hex')::uuid
-            AND attacker=encode($2,'hex')::uuid AND victim=encode($3,'hex')::uuid
-            AND unjustified",
+    // Each durable harm row is the committed player batch's HP loss, keyed by
+    // the originating attack intent and exact characters. Swing ordinals can
+    // have gaps when the server rolls no damage.
+    let receipts: Vec<(i32, i32, bool, String)> = sqlx::query_as(
+        "SELECT ordinal, damage, unjustified, created_at::text FROM game_character_pvp_harm
+          WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric
+            AND attacker=encode($3,'hex')::uuid AND victim=encode($4,'hex')::uuid
+          ORDER BY ordinal",
     )
     .bind(a.join_snapshot().game_session_id.as_bytes().as_slice())
+    .bind(attack.command_id.to_string())
     .bind(clients.characters[0].as_slice())
     .bind(clients.characters[1].as_slice())
-    .fetch_one(&mut database)
+    .fetch_all(&mut database)
     .await?;
-    // The attacker has acknowledged stopping, but the last committed hit may
-    // still be queued on the separate victim connection.
-    let after = loop {
-        let health = b
-            .actor_vitals()
-            .ok_or("step 3 final victim vitals absent")?
-            .health;
-        let observed = i64::from(before.health) - i64::from(health);
-        if damage > 0 && observed == damage {
-            break health;
-        }
-        if damage <= 0 || observed > damage || tokio::time::Instant::now() >= deadline {
+    if receipts.iter().any(|(_, _, unjustified, _)| !unjustified) {
+        return Err(format!("step 3 attack was not unjustified: {receipts:?}").into());
+    }
+    let hits: Vec<_> = receipts
+        .iter()
+        .filter(|(_, damage, _, _)| *damage > 0)
+        .collect();
+    if hits.is_empty() {
+        return Err(format!("step 3 missing committed HP loss for attack {attack:?}").into());
+    }
+    while observe_victim(&mut b)? < hits.len() {
+        if tokio::time::Instant::now() >= deadline {
             return Err(format!(
-                "step 3 harm receipt damage={damage} before={} after={health}",
-                before.health,
+                "step 3 victim HP events did not reach committed count: {receipts:?}"
             )
             .into());
         }
-        pump(&mut a, &mut b).await?;
-    };
+        a.service_liveness(Duration::from_millis(25)).await?;
+        b.service_liveness(Duration::from_millis(25)).await?;
+        check_pending_events(&mut a)?;
+    }
     let observed = icon(&mut b, a_ref).await?;
+    if observe_victim(&mut b)? != hits.len() {
+        return Err(format!(
+            "step 3 extra victim HP events for attack {attack:?}: {observed_hits:?}"
+        )
+        .into());
+    }
+    let victim = uuid_text(clients.characters[1].as_slice().try_into()?);
+    let attacker = uuid_text(clients.characters[0].as_slice().try_into()?);
+    for ((sequence, observed_loss), (ordinal, damage, _, created_at)) in
+        observed_hits.iter().zip(hits)
+    {
+        if *sequence <= victim_sequence || *observed_loss != i64::from(*damage) {
+            return Err(format!(
+                "step 3 hit mismatch attack={attack:?} victim={victim} swing={ordinal} victim_sequence={sequence} committed_loss={damage} observed_loss={observed_loss}",
+            ).into());
+        }
+        victim_sequence = *sequence;
+        evidence(&format!(
+            "S02_DAMAGE attacker={attacker} victim={victim} victim_entity={b_ref:?} command_id={} command_server_sequence={} hit_sequence={ordinal} victim_server_sequence={sequence} committed_at={created_at:?} committed_loss={damage} observed_loss={observed_loss}",
+            attack.command_id, attack.result_server_sequence,
+        ));
+    }
     if observed.1 != 3 {
         return Err(format!("step 3 expected white skull observed={observed:?}").into());
     }
     row.pass(
         "aggression-white-skull",
-        (attack, stopped, damage, before.health, after, observed),
+        (
+            attack,
+            stopped,
+            observed_hits,
+            before,
+            victim_health,
+            observed,
+        ),
     );
 
     let (command_id, refused, refused_view) =
