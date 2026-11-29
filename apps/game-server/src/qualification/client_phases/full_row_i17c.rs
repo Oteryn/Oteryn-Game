@@ -1295,7 +1295,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
     let cell = [
         spot.x.to_be_bytes().as_slice(),
         spot.y.to_be_bytes().as_slice(),
-        spot.floor.to_be_bytes().as_slice(),
+        oteryn_protocol_oteryn::world_spatial::native_floor(spot.floor)
+            .to_be_bytes()
+            .as_slice(),
     ]
     .concat();
     let actual_cell: Option<Vec<u8>> = sqlx::query_scalar(

@@ -619,6 +619,11 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
+    // Capacity has its own read bound and uses the last published visibility
+    // header. Give it a turn even when the appearance projection is deferred.
+    *step = "inventory_capacity";
+    inventory_capacity::refresh(stream, authority, session).await?;
+    *step = "sounds";
     sounds(stream, authority, session).await?;
     *step = "inventory_pending";
     let item_deadline_epoch = authority.item_deadline_epoch();
@@ -727,7 +732,6 @@ where
             session.admitted.continuity.spatial_revision = session.revision;
             *step = "party_skull";
             party_skull::refresh(stream, authority, session).await?;
-            inventory_capacity::refresh(stream, authority, session).await?;
             guild_emblem::refresh(stream, authority, session).await?;
             // MAP-WIRE-2: tiles in view changed by others (an item dropped, a door opened).
             *step = "world_map";
