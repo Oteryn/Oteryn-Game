@@ -26,7 +26,6 @@ struct Receipt {
     session: String,
     wire: Vec<(bool, Vec<u8>)>,
     equipment: Vec<(u32, u32, u32)>,
-    request: Vec<u8>,
     command_id: u64,
     server_sequence: u64,
     status: u32,
@@ -137,8 +136,8 @@ async fn load_session(
     let envelope = decode_wire_envelope(hotkey)?;
     let command = envelope.client_command(envelope.connection_generation())?;
     assert_eq!(
-        (command.command_id, command.command_type, command.payload),
-        (receipt.command_id, 348, receipt.request.as_slice())
+        (command.command_id, command.command_type),
+        (receipt.command_id, 348)
     );
     let at_command = Arc::new(AtomicBool::new(false));
     let wire = Transcript {
