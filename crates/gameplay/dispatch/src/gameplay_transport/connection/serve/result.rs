@@ -178,6 +178,15 @@ pub(super) fn encode(
                 OpenDecision::StaleState => UseDisposition::StaleState,
                 OpenDecision::NothingToUse => UseDisposition::NothingToUse,
             };
+            if matches!(decision, OpenDecision::StaleState) {
+                operator_event(&format!(
+                    "event=item_use_stale source={}:{} command_id={} server_sequence={} disposition=StaleState",
+                    file!(),
+                    line!(),
+                    command.command_id,
+                    session.sequence,
+                ));
+            }
             (
                 CommandStatus::Accepted,
                 detailed(

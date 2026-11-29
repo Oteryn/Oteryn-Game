@@ -1117,9 +1117,21 @@ mod journey {
         if tile(observer.world_spatial().actor_position)? != observer_tile {
             return Err("C20b observer did not enter its assigned observation tile".into());
         }
-        // Service post-admission publications before resolving any handle. Session applies
-        // map replacements and tile deltas to this same projection.
-        observer.service_liveness(Duration::from_millis(50)).await?;
+        // The idle reader applies complete frames and retains their events, including
+        // map replacements. Require a quiet interval before resolving the target.
+        let drain_started_sequence = observer.last_server_sequence();
+        let drain_deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        let boundary = loop {
+            let before = observer.last_server_sequence();
+            observer.service_liveness(Duration::from_millis(100)).await?;
+            let applied = observer.last_server_sequence();
+            if applied == before {
+                break applied;
+            }
+            if tokio::time::Instant::now() >= drain_deadline {
+                return Err(format!("C20b pre-USE frame drain did not settle through sequence {applied}").into());
+            }
+        };
         let map_revision = observer.session_mut()
             .gated_snapshot(oteryn_protocol_oteryn::world_map::STATE_DOMAIN_WORLD_MAP_VIEW)
             .ok_or("C20b observer map revision missing")?.revision;
@@ -1143,11 +1155,14 @@ mod journey {
         {
             return Err(format!("C20b corpse {corpse} is out of reach: actor={actor:?} corpse={position:?}").into());
         }
-        let boundary = observer.last_server_sequence();
+        let command_id = observer.next_command_id();
         evidence(&format!(
-            "C20b corpse target id={corpse} position={position:?} handle={handle} map_revision={map_revision} through_sequence={boundary}"
+            "C20b corpse target id={corpse} position={position:?} handle={handle} map_revision={map_revision} command_id={command_id} drain_started_sequence={drain_started_sequence} applied_sequence={boundary}"
         ));
         let used = observer.use_item(handle).await?;
+        evidence(&format!(
+            "C20b corpse USE id={corpse} applied_sequence={boundary} reply={used:?}"
+        ));
         if used.status != oteryn_protocol_oteryn::CommandStatus::Accepted
             || used.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
         {
