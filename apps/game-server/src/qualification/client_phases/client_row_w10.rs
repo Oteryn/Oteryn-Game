@@ -18,8 +18,10 @@ async fn probe(
     request: &[u8],
     status: CommandStatus,
     expected: &[u8],
-) -> TestResult {
+) -> TestResult<u64> {
     let session = client.join_snapshot().game_session_id;
+    let baseline = client.inventory().cloned();
+    let start_sequence = client.last_server_sequence();
     let (reply, frame) = client
         .session_mut()
         .gated_command_with_frame(
@@ -38,6 +40,25 @@ async fn probe(
         return Err(
             format!("Hazard {name} expected {status:?}/{expected:?}, got {reply:?}").into(),
         );
+    }
+    if client.inventory() != baseline.as_ref()
+        || !client.session_mut().take_duplicate_outcomes().is_empty()
+    {
+        return Err(format!("W10 {name} changed inventory or received duplicate outcomes").into());
+    }
+    for event in client.take_events() {
+        use oteryn_dev_client::SessionEvent;
+        let collateral = match &event {
+            SessionEvent::Inventory(delta) => Some(delta.server_sequence),
+            SessionEvent::ContainerViews(delta) => Some(delta.server_sequence),
+            SessionEvent::OpenContainer(delta) => Some(delta.server_sequence),
+            _ => None,
+        };
+        if collateral.is_some_and(|sequence| sequence > start_sequence) {
+            return Err(
+                format!("W10 {name} received an unrelated item publication {event:?}").into(),
+            );
+        }
     }
     capture(root, &format!("w10-{name}-request.bin"), request)?;
     capture(root, &format!("w10-{name}-frame.bin"), &frame)?;
@@ -61,7 +82,7 @@ async fn probe(
         "request_sha256": digest(request),
     });
     evidence(&format!("w10_frame key={name} provenance={binding}"));
-    Ok(())
+    Ok(reply.command_id)
 }
 
 async fn assert_durable(clients: &SeamClients<'_>, expected: (i16, i16, i64)) -> TestResult {
@@ -158,7 +179,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     )
     .await?;
     assert_durable(clients, (2, 1, 0)).await?;
-    probe(
+    let select_id = probe(
         &mut client,
         root,
         "select",
@@ -167,6 +188,18 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         &[2, 2],
     )
     .await?;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let exact_receipt: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_character_hazard_receipts WHERE character_id=encode($1,'hex')::uuid
+         AND command_session_id=encode($2,'hex')::uuid AND command_id=$3::text::numeric)",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(instance_session.as_bytes().as_slice())
+    .bind(select_id.to_string())
+    .fetch_one(&mut db).await?;
+    if !exact_receipt {
+        return Err("W10 durable selection receipt belongs to another command or session".into());
+    }
     assert_durable(clients, (2, 2, 1)).await?;
     probe(
         &mut client,

@@ -1040,8 +1040,6 @@ async fn logout_attempts(
 #[cfg(test)]
 mod logout_attempt_tests {
     use super::*;
-    #[path = "harness_support.rs"]
-    mod harness_support;
 
     #[test]
     fn required_mechanic_reply_rejects_nonaccepted_status() {
