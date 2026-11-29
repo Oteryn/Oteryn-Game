@@ -18,7 +18,7 @@ mod presentation;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
-pub(crate) use tests::assert_refining_backpack;
+pub(crate) use tests::{assert_refining_backpack, click_refining_backpack};
 mod tooltips;
 mod view;
 mod world_drag;

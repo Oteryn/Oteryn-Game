@@ -215,6 +215,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             0,
         )
         .map_err(|_| UseDisposition::Rejected)?;
+        #[cfg(feature = "qualification-cast-evidence")]
+        super::operator_event(&format!(
+            "event=pick_refine_draw command_id={} decision={draw}",
+            command.command_id,
+        ));
         let percentile = u8::try_from(crate::spell::uniform_draw(draw, 1, 100))
             .map_err(|_| UseDisposition::Rejected)?;
         let key = refined_item(

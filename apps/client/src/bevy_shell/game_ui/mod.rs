@@ -31,11 +31,11 @@ mod imbuing;
 mod install;
 pub(super) use install::install;
 mod inventory;
-#[cfg(test)]
-pub(crate) use inventory::assert_refining_backpack;
 pub(super) use inventory::ItemPointerCapture;
 #[cfg(test)]
 pub(super) use inventory::initialize_item_pointer_test_state;
+#[cfg(test)]
+pub(crate) use inventory::{assert_refining_backpack, click_refining_backpack};
 pub(super) mod item_details;
 mod journal;
 pub(super) mod layout;

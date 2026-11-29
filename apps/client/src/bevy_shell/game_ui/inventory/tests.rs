@@ -936,29 +936,66 @@ fn left_smart_inventory_click_looks_at_a_blocking_item() -> TestResult {
 }
 
 fn refining_backpack_app(link: PlayLink) -> Result<App, Box<dyn std::error::Error>> {
-    use super::super::GameRegions;
+    use super::super::{GameRegions, viewport::WorldViewport};
+    use bevy::window::PrimaryWindow;
+    let mut owner = host(link)?;
+    owner
+        .play
+        .as_mut()
+        .ok_or("missing native Play owner")?
+        .view
+        .prime_icon_assets(std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."));
     let mut app = App::new();
     let region = app.world_mut().spawn(Node::default()).id();
-    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
-        .init_asset::<Font>()
-        .init_asset::<Image>()
-        .insert_non_send(host(link)?)
-        .init_resource::<InventoryUi>()
-        .insert_resource(GameRegions {
-            vitals: region,
-            minimap: region,
-            equipment: region,
-            containers: region,
-            battle: region,
-            skills: region,
-            vip: region,
-            analyzers: region,
-            chat: region,
-            bars: region,
-            world: region,
-        })
-        .add_systems(Startup, crate::bevy_shell::ui::setup)
-        .add_systems(Update, view::project);
+    app.world_mut().spawn((
+        Window {
+            focused: true,
+            ..default()
+        },
+        PrimaryWindow,
+    ));
+    app.add_plugins((
+        MinimalPlugins,
+        AssetPlugin::default(),
+        bevy::ui_widgets::ButtonPlugin,
+    ))
+    .init_asset::<Font>()
+    .init_asset::<Image>()
+    .init_asset::<Mesh>()
+    .init_asset::<ColorMaterial>()
+    .init_resource::<crate::bevy_shell::scene::SceneCache>()
+    .insert_non_send(owner)
+    .init_resource::<InventoryUi>()
+    .insert_resource(UiScale(1.))
+    .insert_resource(WorldViewport {
+        origin: UVec2::ZERO,
+        size: UVec2::new(1024, 720),
+    })
+    .insert_resource(GameRegions {
+        vitals: region,
+        minimap: region,
+        equipment: region,
+        containers: region,
+        battle: region,
+        skills: region,
+        vip: region,
+        analyzers: region,
+        chat: region,
+        bars: region,
+        world: region,
+    })
+    .add_systems(Startup, crate::bevy_shell::ui::setup)
+    .add_systems(
+        Update,
+        (
+            view::project,
+            super::super::projection::prepare_item_appearances,
+            crate::bevy_shell::scene::project,
+            super::super::projection::item_appearances,
+        )
+            .chain(),
+    );
+    crate::bevy_shell::hints::install(&mut app);
     app.update();
     Ok(app)
 }
@@ -987,18 +1024,210 @@ fn require_refining_cells(
     Ok(())
 }
 
+pub(crate) fn click_refining_backpack(
+    link: &PlayLink,
+    pick: ItemEntry,
+    stone: oteryn_session::ItemHandle,
+) -> Result<App, Box<dyn std::error::Error>> {
+    use bevy::picking::pointer::PointerButton;
+    use oteryn_client_ui::world_interaction::menu::Action;
+
+    let mut app = refining_backpack_app(link.bevy_item_details_link())?;
+    click_refining_slot(app.world_mut(), pick.handle, PointerButton::Secondary)?;
+    app.update();
+    let world = app.world_mut();
+    let menu = world
+        .query::<(Entity, &Control)>()
+        .iter(world)
+        .filter_map(|(entity, control)| match control {
+            Control::Context(slot, Action::UseWith) if slot.item == Some(pick) => Some(entity),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let [menu_entry] = menu.as_slice() else {
+        return Err("expected one native Use with menu entry for the pick".into());
+    };
+    let label = world
+        .query::<(Entity, &Text)>()
+        .iter(world)
+        .any(|(entity, text)| {
+            text.0 == "Use with ..."
+                && world
+                    .get::<ChildOf>(entity)
+                    .is_some_and(|parent| parent.parent() == *menu_entry)
+        });
+    if !label {
+        return Err("missing native Use with menu label".into());
+    }
+    click_refining_entity(world, *menu_entry, PointerButton::Primary);
+    if !link.use_with_armed() {
+        return Err("native Use with menu did not arm targeting".into());
+    }
+    app.update();
+    require_refining_cursor(app.world_mut(), bevy::window::SystemCursorIcon::Crosshair)?;
+    click_refining_slot(app.world_mut(), stone, PointerButton::Primary)?;
+    if link.use_with_armed() {
+        return Err("native stone click did not complete targeting".into());
+    }
+    Ok(app)
+}
+
+fn click_refining_slot(
+    world: &mut World,
+    handle: oteryn_session::ItemHandle,
+    button: bevy::picking::pointer::PointerButton,
+) -> TestResult {
+    let entity = world
+        .query::<(Entity, &Slot)>()
+        .iter(world)
+        .find_map(|(entity, slot)| {
+            (slot.location == Location::Inventory
+                && slot.item.is_some_and(|item| item.handle == handle))
+            .then_some(entity)
+        })
+        .ok_or("missing native backpack click target")?;
+    click_refining_entity(world, entity, button);
+    Ok(())
+}
+
+fn click_refining_entity(
+    world: &mut World,
+    entity: Entity,
+    button: bevy::picking::pointer::PointerButton,
+) {
+    use bevy::picking::{
+        backend::HitData,
+        events::{PointerPress, PointerRelease},
+    };
+    let hit = || HitData::new(Entity::PLACEHOLDER, 0., None, None);
+    world.commands().trigger(PointerPress {
+        entity,
+        button,
+        pointer: pointer(),
+        hit: hit(),
+        count: 1,
+    });
+    world.flush();
+    world.commands().trigger(PointerClick {
+        entity,
+        button,
+        pointer: pointer(),
+        hit: hit(),
+        duration: std::time::Duration::ZERO,
+        count: 1,
+    });
+    world.flush();
+    world.commands().trigger(PointerRelease {
+        entity,
+        button,
+        pointer: pointer(),
+        hit: hit(),
+    });
+    world.flush();
+}
+
+fn require_refining_cursor(
+    world: &mut World,
+    expected: bevy::window::SystemCursorIcon,
+) -> TestResult {
+    use bevy::window::{CursorIcon, PrimaryWindow};
+    let cursor = world
+        .query_filtered::<&CursorIcon, With<PrimaryWindow>>()
+        .single(world)?;
+    if cursor.as_system() != Some(&expected) {
+        return Err(format!("expected native refining cursor {expected:?}, got {cursor:?}").into());
+    }
+    Ok(())
+}
+
 pub(crate) fn assert_refining_backpack(
-    link: PlayLink,
+    app: &mut App,
     pick: ItemEntry,
     stone: oteryn_session::ItemHandle,
     reward: ItemEntry,
+    free_capacity: u32,
 ) -> TestResult {
-    require_refining_cells(
-        refining_backpack_app(link)?.world_mut(),
-        pick,
-        stone,
-        reward,
-    )
+    app.update();
+    let world = app.world_mut();
+    require_refining_cursor(world, bevy::window::SystemCursorIcon::Default)?;
+    let values = world
+        .query::<(&Text, &ChildOf)>()
+        .iter(world)
+        .filter(|(_, parent)| {
+            world
+                .get::<Name>(parent.parent())
+                .is_some_and(|name| name.as_str() == "Cap")
+        })
+        .map(|(text, _)| text.0.as_str())
+        .collect::<Vec<_>>();
+    let expected = (free_capacity / 100).to_string();
+    if values.len() != 2 || !values.contains(&"Cap") || !values.contains(&expected.as_str()) {
+        return Err(format!("unexpected native refining capacity labels {values:?}").into());
+    }
+    let completion = world
+        .query::<&Text>()
+        .iter(world)
+        .filter(|text| text.0 == "Use with: completed")
+        .count();
+    if completion != 1 {
+        return Err("native refining completion label missing or duplicated".into());
+    }
+    require_refining_cells(world, pick, stone, reward)?;
+    require_refining_appearance(world, pick)?;
+    require_refining_appearance(world, reward)
+}
+
+fn require_refining_appearance(world: &mut World, expected: ItemEntry) -> TestResult {
+    use super::super::ItemIcon;
+    let atlas = world
+        .resource::<crate::bevy_shell::scene::SceneCache>()
+        .atlas_image()
+        .ok_or("missing native item atlas")?
+        .clone();
+    let owner = world.non_send::<HostOwner>();
+    let scene = owner
+        .play
+        .as_ref()
+        .ok_or("missing native Play owner")?
+        .view
+        .scene();
+    let draws = scene
+        .item_icon(&expected)
+        .ok_or("missing pinned refining sprite")?;
+    let rectangles = draws
+        .iter()
+        .map(|draw| {
+            let [u0, v0, u1, v1] = scene.atlas().uv_rect(draw.cell)?;
+            let w = scene.atlas().width() as f32;
+            let h = scene.atlas().height() as f32;
+            Ok(Rect::new(u0 * w, v0 * h, u1 * w, v1 * h))
+        })
+        .collect::<Result<Vec<_>, oteryn_renderer::BatchError>>()?;
+    let mut query = world.query::<(Entity, &ItemIcon, &ImageNode)>();
+    let (entity, _, root) = query
+        .iter(world)
+        .find(|(_, icon, _)| icon.0 == expected)
+        .ok_or("missing native refining image")?;
+    let mut actual = Vec::new();
+    for image in std::iter::once(root).chain(
+        world
+            .get::<Children>(entity)
+            .into_iter()
+            .flat_map(|children| children.iter())
+            .filter_map(|child| world.get::<ImageNode>(child)),
+    ) {
+        if image.image == atlas && image.color == Color::WHITE {
+            actual.push(image.rect.ok_or("refining sprite has no atlas rectangle")?);
+        }
+    }
+    if actual.is_empty() || actual != rectangles {
+        return Err(format!(
+            "wrong native refining sprite for appearance {}",
+            expected.appearance_id
+        )
+        .into());
+    }
+    Ok(())
 }
 
 #[test]
@@ -1006,17 +1235,26 @@ fn refining_grid_assertion_rejects_a_missing_reward_cell() -> TestResult {
     use super::super::ItemIcon;
     let (link, _, outbox) = play_channel();
     let pick = entry(2, 1)?;
-    let reward = entry(4, 1)?;
+    let reward = ItemEntry {
+        appearance_id: 3031,
+        ..entry(4, 1)?
+    };
     let stone = 3.try_into()?;
     inventory(&outbox, vec![pick, reward]);
     let mut app = refining_backpack_app(link)?;
     let world = app.world_mut();
     require_refining_cells(world, pick, stone, reward)?;
-    let reward_cell = world
-        .query::<(&ItemIcon, &ChildOf)>()
+    require_refining_appearance(world, reward)?;
+    let (icon, reward_cell) = world
+        .query::<(Entity, &ItemIcon, &ChildOf)>()
         .iter(world)
-        .find_map(|(item, parent)| (item.0 == reward).then_some(parent.parent()))
+        .find_map(|(entity, item, parent)| (item.0 == reward).then_some((entity, parent.parent())))
         .ok_or("reward cell")?;
+    world
+        .get_mut::<ImageNode>(icon)
+        .ok_or("reward image")?
+        .color = Color::NONE;
+    assert!(require_refining_appearance(world, reward).is_err());
     world.despawn(reward_cell);
     assert!(require_refining_cells(world, pick, stone, reward).is_err());
     Ok(())

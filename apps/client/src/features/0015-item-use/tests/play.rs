@@ -458,13 +458,9 @@ fn pick_refining_replays_real_inventory_payload()
                             repeat: false,
                         }
                     ]));
-                    assert!(link.inventory_select(pick));
-                    assert!(
-                        link.inventory_use_with(),
-                        "normal Session startup did not enable native Use With"
-                    );
-                    assert!(link.inventory_select(stone));
-                    assert!(link.inventory_use_with());
+                    let mut backpack =
+                        crate::bevy_shell::click_refining_backpack(&link, original, stone)
+                            .map_err(|error| error.to_string())?;
                     let crate::combat_input::PlayCommand::WorldContext(command) =
                         commands.try_recv()?
                     else {
@@ -518,8 +514,14 @@ fn pick_refining_replays_real_inventory_payload()
                             reward, reward_row.count, reward_row.handle, reward_row.sub_type
                         )
                     );
-                    crate::bevy_shell::assert_refining_backpack(link, original, stone, *reward_row)
-                        .map_err(|error| error.to_string())?;
+                    crate::bevy_shell::assert_refining_backpack(
+                        &mut backpack,
+                        original,
+                        stone,
+                        *reward_row,
+                        final_free,
+                    )
+                    .map_err(|error| error.to_string())?;
                     let logout = session.logout().await?;
                     session.drain_through_logout(logout).await?;
                     Ok(())

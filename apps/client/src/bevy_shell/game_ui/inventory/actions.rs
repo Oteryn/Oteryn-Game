@@ -77,6 +77,15 @@ pub(super) fn click(
     if slot.current_item(&owner).is_none() {
         return;
     }
+    if event.button == PointerButton::Primary
+        && slot.location == Location::Inventory
+        && let Some(play) = &owner.play
+        && play.link.use_with_armed()
+    {
+        select_slot(*slot, &owner, &mut ui);
+        play.link.inventory_use_with();
+        return;
+    }
     let direct = matches!(
         (owner.settings.preferences.controls.scheme, event.button),
         (crate::play::MouseScheme::Classic, PointerButton::Secondary)

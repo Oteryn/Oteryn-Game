@@ -47,7 +47,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let identity = character_prep::dedicated_character(clients, "NODE_BOOT_Q_I12_ACCOUNT").await?;
     let clients = &identity.clients(clients);
     let character = uuid_text(&clients.characters[0]);
-    require_petrologist_progress(petrologist_progress(&mut db, &character).await?, None)?;
+    check_petrologist(&mut db, &character, None).await?;
     evidence("I12_STEP phase=fixture_admission");
     let mut fixture = connect_character(clients, 0xc2, 0).await?;
     for id in [PICK, SHINY_STONE] {
@@ -202,7 +202,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if trace == "unavailable" {
         return Err("I12 requires the connection trace for inventory publication".into());
     }
-    require_direct_publication(&trace, command)?;
+    let original_draw = require_direct_publication(&trace, command, reply.server_sequence)?;
     let (wire, sent, reads) = capture.inspect(|incoming, outgoing, reads| {
         (incoming.to_vec(), outgoing.to_vec(), reads.to_vec())
     })?;
@@ -219,7 +219,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     )
     .await?;
 
-    require_petrologist_progress(petrologist_progress(&mut db, &character).await?, Some(1))?;
+    check_petrologist(&mut db, &character, Some(1)).await?;
     let rejoin_capture = WireCapture::default();
     let mut rejoined =
         connect_character_with_capture(clients, 0xc4, 0, Some(rejoin_capture.clone())).await?;
@@ -231,7 +231,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("fresh admission inventory differs from committed refining state".into());
     }
-    require_petrologist_progress(petrologist_progress(&mut db, &character).await?, Some(1))?;
+    check_petrologist(&mut db, &character, Some(1)).await?;
     evidence(&format!(
         "I12_PETROLOGIST character={character} progress=1 phase=fresh_relog"
     ));
@@ -244,6 +244,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         &durable_before,
         &durable_after,
         reward_id,
+        original_draw,
         &Sha256::digest(&payload),
     )
     .await?;
@@ -258,7 +259,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         relog_sequence + 1,
     )?;
     check_frames(&rejoin_wire, relog_sequence, None, &mut rejoin_capacity).await?;
-    require_petrologist_progress(petrologist_progress(&mut db, &character).await?, Some(1))?;
+    check_petrologist(&mut db, &character, Some(1)).await?;
     if carried(&mut db, &character).await? != durable_after {
         return Err("refining inventory changed during the final logout".into());
     }
@@ -326,24 +327,65 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     Ok(())
 }
 
-fn require_direct_publication(trace: &str, command: u64) -> TestResult {
+fn require_direct_publication(trace: &str, command: u64, sequence: u64) -> TestResult<u64> {
     use std::io::BufRead as _;
     let path = required("NODE_BOOT_ASSERTED_LOGOUT_LOG")?;
     let log = std::io::BufReader::new(std::fs::File::open(path)?);
+    check_use_evidence(log.lines(), trace, command, sequence)
+}
+
+fn check_use_evidence(
+    lines: impl IntoIterator<Item = std::io::Result<String>>,
+    trace: &str,
+    command: u64,
+    sequence: u64,
+) -> TestResult<u64> {
     let trace = format!("trace={trace}");
     let command = format!("command_id={command}");
-    for line in log.lines() {
+    let expected = [
+        format!("result_sequence={sequence}"),
+        format!("inventory_sequence={}", sequence + 1),
+        format!("server_sequence={}", sequence + 2),
+    ];
+    let mut published = false;
+    let mut draw = None;
+    for line in lines {
         let line = line?;
-        let mut fields = line.split_ascii_whitespace();
-        if fields.any(|field| field == "event=use_inventory_publication_deferred")
-            && line.split_ascii_whitespace().any(|field| field == trace)
-            && line.split_ascii_whitespace().any(|field| field == command)
-        {
+        let fields: Vec<_> = line.split_ascii_whitespace().collect();
+        if !fields.contains(&trace.as_str()) || !fields.contains(&command.as_str()) {
+            continue;
+        }
+        if fields.contains(&"event=use_inventory_publication_deferred") {
             evidence(&line);
             return Err("I12 committed USE deferred its first inventory publication".into());
         }
+        if fields.contains(&"event=pick_refine_draw") {
+            let decision = fields
+                .iter()
+                .find_map(|field| field.strip_prefix("decision="))
+                .ok_or("missing original refining decision")?
+                .parse()?;
+            if draw.replace(decision).is_some() {
+                return Err("duplicate original refining decision".into());
+            }
+        }
+        if fields.contains(&"event=use_inventory_published") {
+            if published
+                || draw.is_none()
+                || !expected
+                    .iter()
+                    .all(|field| fields.contains(&field.as_str()))
+            {
+                return Err("invalid direct refining publication evidence".into());
+            }
+            evidence(&line);
+            published = true;
+        }
     }
-    Ok(())
+    if !published {
+        return Err("missing direct refining publication evidence".into());
+    }
+    draw.ok_or("missing original refining decision".into())
 }
 
 fn check_inventory(
@@ -560,22 +602,36 @@ async fn carried(db: &mut sqlx::PgConnection, character: &str) -> TestResult<Car
     ).bind(character).fetch_all(db).await?)
 }
 
-async fn petrologist_progress(
+async fn check_petrologist(
     db: &mut sqlx::PgConnection,
     character: &str,
-) -> TestResult<Option<i64>> {
-    Ok(sqlx::query_scalar(
-        "SELECT progress FROM game_character_achievement_progress
-         WHERE character_id=$1::uuid AND achievement_key='oteryn:achievement/petrologist'",
+    expected: Option<i64>,
+) -> TestResult {
+    let (progress, awarded, grant_requested) = sqlx::query_as(
+        "SELECT
+           (SELECT progress FROM game_character_achievement_progress p
+            WHERE p.character_id = c.character_id AND p.achievement_key = $2),
+           EXISTS (SELECT FROM game_account_achievements a
+                   WHERE a.account_id = c.account_id AND a.achievement_key = $2),
+           EXISTS (SELECT FROM game_account_achievement_grant_requests g
+                   WHERE g.account_id = c.account_id AND g.achievement_key = $2)
+         FROM game_character_roots c WHERE c.character_id = $1::uuid",
     )
     .bind(character)
-    .fetch_optional(db)
-    .await?)
+    .bind("oteryn:achievement/petrologist")
+    .fetch_one(db)
+    .await?;
+    require_petrologist_progress(progress, expected, awarded, grant_requested)
 }
 
-fn require_petrologist_progress(actual: Option<i64>, expected: Option<i64>) -> TestResult {
-    if actual != expected {
-        return Err(format!("Petrologist progress {actual:?}, expected {expected:?}").into());
+fn require_petrologist_progress(
+    actual: Option<i64>,
+    expected: Option<i64>,
+    awarded: bool,
+    grant_requested: bool,
+) -> TestResult {
+    if actual != expected || awarded || grant_requested {
+        return Err(format!("Petrologist progress {actual:?}, expected {expected:?}, awarded={awarded}, grant_requested={grant_requested}").into());
     }
     Ok(())
 }
@@ -599,6 +655,17 @@ fn require_draw_reward(percentile: i16, reward: u32) -> TestResult {
     Ok(())
 }
 
+fn require_original_draw(draw: u64, stored: i16, reward: u32) -> TestResult {
+    let percentile = (draw % 100 + 1) as i16;
+    if stored != percentile {
+        return Err(format!(
+            "refining draw was overwritten: original={percentile} stored={stored}"
+        )
+        .into());
+    }
+    require_draw_reward(percentile, reward)
+}
+
 #[allow(clippy::too_many_arguments)] // The receipt binds the exact live command and both inventory observations.
 async fn check_durable(
     db: &mut sqlx::PgConnection,
@@ -608,6 +675,7 @@ async fn check_durable(
     before: &Carried,
     after: &Carried,
     reward: u32,
+    original_draw: u64,
     binding: &[u8],
 ) -> TestResult {
     let receipts: Vec<(String, String, String, Vec<u8>, i16)> = sqlx::query_as(
@@ -621,7 +689,7 @@ async fn check_durable(
     if actual_binding != binding {
         return Err("PostgreSQL refining receipt does not bind the captured USE payload".into());
     }
-    require_draw_reward(*percentile, reward)?;
+    require_original_draw(original_draw, *percentile, reward)?;
     evidence(&format!(
         "I12_REFINING_RECEIPT session={session} command_id={command} percentile={percentile} reward={reward}"
     ));
@@ -720,10 +788,10 @@ fn refining_draw_checks_all_cutoffs_and_rejects_another_valid_reward() -> TestRe
 
 #[test]
 fn refining_progress_rejects_omitted_increment() -> TestResult {
-    require_petrologist_progress(None, None)?;
-    require_petrologist_progress(Some(1), Some(1))?;
+    require_petrologist_progress(None, None, false, false)?;
+    require_petrologist_progress(Some(1), Some(1), false, false)?;
     for wrong in [None, Some(0), Some(2)] {
-        assert!(require_petrologist_progress(wrong, Some(1)).is_err());
+        assert!(require_petrologist_progress(wrong, Some(1), false, false).is_err());
     }
     Ok(())
 }
@@ -800,5 +868,39 @@ async fn refining_rejects_capacity_after_an_intervening_frame() -> TestResult {
             );
         }
     }
+    Ok(())
+}
+
+#[test]
+fn refining_rejects_premature_award_with_correct_progress() -> TestResult {
+    assert!(require_petrologist_progress(Some(1), Some(1), true, false).is_err());
+    assert!(require_petrologist_progress(Some(1), Some(1), false, true).is_err());
+    Ok(())
+}
+
+#[test]
+fn refining_rejects_an_overwritten_draw_in_the_same_reward_bucket() -> TestResult {
+    require_original_draw(36, 37, 3035)?;
+    assert!(require_original_draw(36, 38, 3035).is_err());
+    assert!(require_original_draw(0, 37, 3035).is_err());
+    Ok(())
+}
+
+#[test]
+fn refining_requires_positive_direct_publication_evidence() -> TestResult {
+    let draw = "trace=live event=pick_refine_draw command_id=1 decision=36";
+    let direct = "trace=live event=use_inventory_published command_id=1 result_sequence=3 inventory_sequence=4 server_sequence=5";
+    let later = "trace=live event=visibility_refresh command_id=1 result_sequence=3 inventory_sequence=4 server_sequence=5";
+    let check = |lines: &[&str]| {
+        check_use_evidence(
+            lines.iter().map(|line| Ok((*line).to_owned())),
+            "live",
+            1,
+            3,
+        )
+    };
+    assert_eq!(check(&[draw, direct])?, 36);
+    assert!(check(&[draw, later]).is_err());
+    assert!(check(&[draw, direct, direct]).is_err());
     Ok(())
 }
