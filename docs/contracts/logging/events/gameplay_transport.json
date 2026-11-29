@@ -238,6 +238,21 @@
       "note": "PR3106: post-commit admission continuation awaiting spell repair; phase is spell_facts or automatic_spells. No player identifiers, payloads or raw errors."
     },
     {
+      "event": "holder_checkout_retry",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "command_id",
+        "stage",
+        "attempt",
+        "waited_ms",
+        "bound_ms",
+        "owner"
+      ],
+      "codes": [],
+      "note": "A wire logout checkout failed and the existing budget permits another attempt."
+    },
+    {
       "event": "hotkey_equip_rejected",
       "level": "info",
       "span": false,
@@ -301,18 +316,52 @@
       "level": "info",
       "span": false,
       "fields": [
+        "phase",
         "stage"
       ],
       "codes": [],
       "note": "NBFIX: closed logout refusal stage; no account, session or authentication material."
     },
     {
+      "event": "logout_fence_exhausted",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session_gen",
+        "command_id",
+        "stage",
+        "waited_ms",
+        "attempts",
+        "bound_ms",
+        "dominant_owner"
+      ],
+      "codes": [],
+      "note": "A wire logout stage could not retry within its remaining holder budget."
+    },
+    {
+      "event": "logout_fence_recovered",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session_gen",
+        "command_id",
+        "stage",
+        "waited_ms",
+        "attempts",
+        "bound_ms",
+        "dominant_owner"
+      ],
+      "codes": [],
+      "note": "A wire logout stage succeeded after a bounded holder retry."
+    },
+    {
       "event": "logout_unknown",
       "level": "info",
       "span": false,
       "fields": [
-        "stage",
-        "kind"
+        "kind",
+        "phase",
+        "stage"
       ],
       "codes": [],
       "note": "NBEOF-2: closed-schema logout stage and unknown/authority failure kind before transport closure."
@@ -550,6 +599,23 @@
       ],
       "codes": [],
       "note": "A bounded structured replacement for legacy transport operator diagnostics."
+    },
+    {
+      "event": "vip_premium_gate_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session",
+        "game_session_id",
+        "premium_class",
+        "command_id",
+        "operation",
+        "premium_state",
+        "snapshot_age_ms",
+        "pull_error"
+      ],
+      "codes": [],
+      "note": "Fresh VIP invite refused by the Premium gate. Session is the connection trace. Snapshot age is zero when evidence or trusted time is unavailable. Pull errors are bounded kinds."
     },
     {
       "event": "visibility_refresh_refused",

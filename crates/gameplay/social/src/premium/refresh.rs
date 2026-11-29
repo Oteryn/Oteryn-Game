@@ -11,13 +11,13 @@
 //! succeeds the account reads as not current. [`PremiumRefresher::release`] cancels the
 //! schedule and drops the in-memory view.
 
-use super::client::{PremiumSnapshotClient, fresh_nonce};
-use super::{IngestOutcome, PremiumConsumer, PullTicket};
+use super::client::{PULL_TIMEOUT, PremiumSnapshotClient, PullFailure, fresh_nonce};
+use super::{IngestOutcome, PremiumConsumer, PullTicket, TrustedNow};
 use crate::durability::DurabilityRoot;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tokio::sync::Notify;
+use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 
 /// The floor between a successful pull and the next scheduled one (§10.2), so an authenticated
@@ -29,6 +29,10 @@ pub const REFRESH_LEAD: Duration = Duration::from_secs(5 * 60);
 pub const RETRY_BASE: Duration = Duration::from_secs(1);
 /// The backoff cap, which also bounds an honoured `Retry-After`.
 pub const RETRY_CAP: Duration = Duration::from_secs(60);
+/// Give one pull a second of headroom for scheduling and fencing.
+const DEMAND_TIMEOUT: Duration = PULL_TIMEOUT.saturating_add(Duration::from_secs(1));
+/// A recent snapshot already answers the gate. Suppress repeated pulls from denied invites.
+const DEMAND_REFRESH_FLOOR: Duration = Duration::from_secs(30);
 
 /// The delay after a successful pull: until [`REFRESH_LEAD`] before `refresh_after`, at least
 /// [`MIN_REFRESH_INTERVAL`].
@@ -60,11 +64,13 @@ enum Next {
     /// The pull succeeded or ended in a durable denial: refresh on schedule.
     Refresh,
     /// The pull failed: retry with backoff.
-    Retry(Option<Duration>),
+    Retry(&'static str, Option<Duration>),
 }
 
 struct Schedule {
     wake: Arc<Notify>,
+    requested: watch::Sender<Option<PullTicket>>,
+    completed: watch::Receiver<Option<(PullTicket, Next)>>,
     task: JoinHandle<()>,
 }
 
@@ -136,13 +142,67 @@ impl PremiumRefresher {
             .consumer
             .profile_b_register_wake(account_id, &wake);
         let task_wake = wake.clone();
+        let (requested, demands) = watch::channel(None);
+        let (results, completed) = watch::channel(None);
         let inner = self.inner.clone();
         let task = oteryn_task_supervisor::spawn_supervised_with_heartbeat(
             "premium_refresh",
             None,
-            move |heartbeat| run(inner, account_id, task_wake, heartbeat),
+            move |heartbeat| run(inner, account_id, task_wake, demands, results, heartbeat),
         );
-        schedules.insert(account_id, Schedule { wake, task });
+        schedules.insert(
+            account_id,
+            Schedule {
+                wake,
+                requested,
+                completed,
+                task,
+            },
+        );
+    }
+
+    /// Ask the existing account task for evidence from a pull started after this request.
+    /// The caller holds no transaction while waiting. Skip backoff and recently issued evidence.
+    pub async fn refresh_on_demand(
+        &self,
+        account: [u8; 16],
+        now: Option<TrustedNow>,
+    ) -> Result<(), &'static str> {
+        if self.inner.client.is_none() {
+            return Err("not_configured");
+        }
+        let (after, mut completed) = {
+            let schedules = self.schedules();
+            let schedule = schedules.get(&account).ok_or("not_admitted")?;
+            let consumer = self.consumer();
+            let latest = *schedule.completed.borrow();
+            match latest {
+                Some((_, Next::Retry(..))) => return Err("backoff"),
+                Some((_, Next::Refresh))
+                    if consumer
+                        .snapshot_diagnostics(account, now)
+                        .1
+                        .is_some_and(|age| Duration::from_millis(age) < DEMAND_REFRESH_FLOOR) =>
+                {
+                    return Err("fresh_floor");
+                }
+                _ => {}
+            }
+            let after = consumer.ticket();
+            schedule.requested.send_replace(Some(after));
+            (after, schedule.completed.clone())
+        };
+        let observation = *tokio::time::timeout(
+            DEMAND_TIMEOUT,
+            completed.wait_for(|result| result.is_some_and(|(ticket, _)| ticket > after)),
+        )
+        .await
+        .map_err(|_| "refresh_timeout")?
+        .map_err(|_| "schedule_closed")?;
+        match observation.ok_or("schedule_closed")?.1 {
+            Next::Refresh => Ok(()),
+            Next::Retry(failure, _) => Err(failure),
+        }
     }
 
     /// The account has no session left on this node: cancel its schedule and drop its view.
@@ -166,6 +226,8 @@ async fn run(
     inner: Arc<Inner>,
     account_id: [u8; 16],
     wake: Arc<Notify>,
+    mut demands: watch::Receiver<Option<PullTicket>>,
+    results: watch::Sender<Option<(PullTicket, Next)>>,
     heartbeat: oteryn_task_supervisor::Heartbeat,
 ) {
     let Some(client) = &inner.client else { return };
@@ -176,21 +238,33 @@ async fn run(
     loop {
         heartbeat.beat();
         let ticket = inner.consumer.ticket();
-        let delay = match pull(&inner, client, account_id, ticket).await {
+        let next = pull(&inner, client, account_id, ticket).await;
+        results.send_replace(Some((ticket, next)));
+        let delay = match next {
             Next::Refresh => {
                 attempt = 0;
                 let refresh_after = inner.consumer.refresh_after_us(account_id);
                 refresh_after.map_or(MIN_REFRESH_INTERVAL, |at| after_success(at, now_us()))
             }
-            Next::Retry(retry_after) => {
+            Next::Retry(_, retry_after) => {
                 let delay = after_failure(attempt, retry_after, jitter());
                 attempt = attempt.saturating_add(1);
                 delay
             }
         };
-        // Sleep until the next pull is due, or a reconnect wakes it.
+        // Reconnects and hints keep their existing wake path. Pace command wakes on a
+        // successful schedule.
         let _idle = heartbeat.expected_idle();
-        let _ = tokio::time::timeout(delay, wake.notified()).await;
+        let wait = async {
+            tokio::select! {
+                _ = wake.notified() => {}
+                _ = async {
+                    let _ = demands.wait_for(|requested| requested.is_some_and(|at| at > ticket)).await;
+                    tokio::time::sleep(RETRY_BASE).await;
+                }, if next == Next::Refresh => {}
+            }
+        };
+        let _ = tokio::time::timeout(delay, wait).await;
     }
 }
 
@@ -203,27 +277,72 @@ async fn pull(
     let consumer = &inner.consumer;
     let Some(nonce) = fresh_nonce() else {
         consumer.pull_failed(account_id, ticket);
-        return Next::Retry(None);
+        return retry("nonce", None);
     };
     let body = match client.pull(account_id, &nonce).await {
         Ok(body) => body,
         Err(failure) => {
             consumer.pull_failed(account_id, ticket);
-            return Next::Retry(failure.retry_after());
+            let kind = match failure {
+                PullFailure::Transport => "transport",
+                PullFailure::Timeout => "timeout",
+                PullFailure::Status { status: 400, .. } => "http_400",
+                PullFailure::Status { status: 401, .. } => "http_401",
+                PullFailure::Status { status: 403, .. } => "http_403",
+                PullFailure::Status { status: 404, .. } => "http_404",
+                PullFailure::Status { status: 429, .. } => "http_429",
+                PullFailure::Status { status: 503, .. } => "http_503",
+                PullFailure::Status { .. } => "http_status",
+                PullFailure::ContentType => "content_type",
+                PullFailure::Oversize => "oversize",
+            };
+            return retry(kind, failure.retry_after());
         }
     };
-    match consumer
-        .ingest_pull(&inner.root, account_id, ticket, &nonce, &body)
-        .await
+    let mut trace = [0; 16];
+    let trace_id = rustls::crypto::aws_lc_rs::default_provider()
+        .secure_random
+        .fill(&mut trace)
+        .ok()
+        .map(|()| trace);
+    match crate::durability::with_premium_holder_trace(
+        account_id,
+        trace_id,
+        consumer.ingest_pull(&inner.root, account_id, ticket, &nonce, &body),
+    )
+    .await
     {
         IngestOutcome::Accepted
         | IngestOutcome::Replayed
         | IngestOutcome::Conflict
         | IngestOutcome::Rejected(super::snapshot::SnapshotRejection::Unsupported) => Next::Refresh,
-        IngestOutcome::Stale
-        | IngestOutcome::Rejected(super::snapshot::SnapshotRejection::Malformed)
-        | IngestOutcome::FenceUnavailable => Next::Retry(None),
+        IngestOutcome::Stale => retry("stale_response", None),
+        IngestOutcome::Rejected(super::snapshot::SnapshotRejection::Malformed) => {
+            retry("malformed", None)
+        }
+        IngestOutcome::FenceUnavailable => {
+            use super::snapshot::canonical_uuid;
+            use oteryn_error_codes::FieldValue;
+            let mut line = pull_failure_line("fence_unavailable")
+                .field("account_id", FieldValue::Owned(canonical_uuid(account_id)));
+            if let Some(trace_id) = trace_id {
+                line = line.field("trace_id", FieldValue::Owned(canonical_uuid(trace_id)));
+            }
+            oteryn_error_codes::emit("oteryn-game-server", &line);
+            Next::Retry("fence_unavailable", None)
+        }
     }
+}
+
+fn retry(kind: &'static str, retry_after: Option<Duration>) -> Next {
+    oteryn_error_codes::emit("oteryn-game-server", &pull_failure_line(kind));
+    Next::Retry(kind, retry_after)
+}
+
+fn pull_failure_line(kind: &'static str) -> oteryn_error_codes::Line<'static> {
+    use oteryn_error_codes::{FieldValue, Level, Line};
+    Line::new(Level::Warn, "social", "premium_snapshot_pull_failed")
+        .field("pull_error", FieldValue::Token(kind))
 }
 
 fn now_us() -> i64 {

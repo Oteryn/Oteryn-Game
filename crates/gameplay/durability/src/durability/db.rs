@@ -65,12 +65,36 @@ tokio::task_local! {
     /// The connection trace of the task issuing semantic passes, when a connection set one
     /// (LOGDBG-C). Diagnostics only: nothing decides on it.
     static HOLDER_TRACE: [u8; 16];
+    static PREMIUM_HOLDER_TRACE: ([u8; 16], Option<[u8; 16]>);
+    // The outer option records a refusal even if no owner was available.
+    static REFUSED_CHECKOUT_OWNER: std::cell::Cell<Option<Option<Site>>>;
+}
+
+/// Attach Premium fence identifiers to holder-wait diagnostics.
+pub async fn with_premium_holder_trace<F: Future>(
+    account_id: [u8; 16],
+    trace_id: Option<[u8; 16]>,
+    future: F,
+) -> F::Output {
+    PREMIUM_HOLDER_TRACE
+        .scope((account_id, trace_id), future)
+        .await
 }
 
 /// Runs `future` with `trace` as the connection trace of the semantic passes it issues, and of
 /// the root tasks it spawns (LOGDBG-C).
 pub async fn with_holder_trace<F: Future>(trace: [u8; 16], future: F) -> F::Output {
     HOLDER_TRACE.scope(trace, future).await
+}
+
+/// Capture the owner observed at a refused checkout in this attempt, for diagnostics.
+pub async fn observe_refused_checkout<F: Future>(future: F) -> (F::Output, Option<Option<Site>>) {
+    REFUSED_CHECKOUT_OWNER
+        .scope(std::cell::Cell::new(None), async {
+            let result = future.await;
+            (result, REFUSED_CHECKOUT_OWNER.with(std::cell::Cell::get))
+        })
+        .await
 }
 
 fn holder_trace() -> Option<[u8; 16]> {
@@ -122,6 +146,7 @@ const HOLDER_WAIT_STALE: Duration = ROOT_RECOVERY_WINDOW;
 /// One call site's refused checkouts since its last successful one (LOGDBG-C).
 struct PendingWait {
     waiter: Site,
+    premium_trace: Option<([u8; 16], Option<[u8; 16]>)>,
     first: Instant,
     last: Instant,
     attempts: u64,
@@ -137,12 +162,16 @@ fn note_wait_refused(
     owner: Option<Site>,
     now: Instant,
 ) {
+    let premium_trace = PREMIUM_HOLDER_TRACE.try_with(|context| *context).ok();
+    let account = premium_trace.map(|(account, _)| account);
+    waits.retain(|wait| now.duration_since(wait.last) <= HOLDER_WAIT_STALE);
     let index = waits
         .iter()
-        .position(|wait| std::ptr::eq(wait.waiter, waiter))
+        .position(|wait| wait.matches(waiter, account))
         .unwrap_or_else(|| {
             waits.push(PendingWait {
                 waiter,
+                premium_trace,
                 first: now,
                 last: now,
                 attempts: 0,
@@ -151,11 +180,7 @@ fn note_wait_refused(
             waits.len() - 1
         });
     if let Some(wait) = waits.get_mut(index) {
-        if now.duration_since(wait.last) > HOLDER_WAIT_STALE {
-            wait.first = now;
-            wait.attempts = 0;
-            wait.owners.clear();
-        }
+        wait.premium_trace = premium_trace;
         wait.last = now;
         wait.attempts += 1;
         tally(&mut wait.owners, owner);
@@ -164,17 +189,26 @@ fn note_wait_refused(
 
 /// Ends `waiter`'s wait at its checkout `now`; the wait when it is worth reporting.
 fn finish_wait(waits: &mut Vec<PendingWait>, waiter: Site, now: Instant) -> Option<PendingWait> {
+    let account = PREMIUM_HOLDER_TRACE.try_with(|(account, _)| *account).ok();
     let index = waits
         .iter()
-        .position(|wait| std::ptr::eq(wait.waiter, waiter))?;
+        .position(|wait| wait.matches(waiter, account))?;
     let wait = waits.swap_remove(index);
     (now.duration_since(wait.last) <= HOLDER_WAIT_STALE
         && now.duration_since(wait.first) >= HOLDER_WAIT_REPORT)
         .then_some(wait)
 }
 
+impl PendingWait {
+    fn matches(&self, waiter: Site, account: Option<[u8; 16]>) -> bool {
+        std::ptr::eq(self.waiter, waiter)
+            && self.premium_trace.map(|(account, _)| account) == account
+    }
+}
+
 fn holder_wait_line(wait: &PendingWait, waited: Duration) -> oteryn_error_codes::Line<'static> {
-    oteryn_error_codes::Line::new(oteryn_error_codes::Level::Warn, "durability", "holder_wait")
+    use oteryn_error_codes::{FieldValue, Level, Line};
+    let mut line = Line::new(Level::Warn, "durability", "holder_wait")
         .field(
             "waiter",
             oteryn_error_codes::FieldValue::Owned(wait.waiter.to_string()),
@@ -187,7 +221,14 @@ fn holder_wait_line(wait: &PendingWait, waited: Duration) -> oteryn_error_codes:
         .field(
             "dominant_owner",
             oteryn_error_codes::FieldValue::Owned(site_text(dominant(&wait.owners).flatten())),
-        )
+        );
+    if let Some((account_id, trace_id)) = wait.premium_trace {
+        line = line.field("account_id", FieldValue::Owned(format_trace(account_id)));
+        if let Some(trace_id) = trace_id {
+            line = line.field("trace_id", FieldValue::Owned(format_trace(trace_id)));
+        }
+    }
+    line
 }
 
 fn pass_slow_line(
@@ -230,6 +271,7 @@ fn record_refused_checkout(slot: &StdMutex<HolderOwner>, waiter: Site) {
         .lock()
         .ok()
         .and_then(|owner| owner.map(|(site, ..)| site));
+    let _ = REFUSED_CHECKOUT_OWNER.try_with(|observed| observed.set(Some(owner)));
     record_holder_use(Some(waiter), None, Some(owner));
     if let Ok(mut waits) = HOLDER_WAITS.lock() {
         note_wait_refused(&mut waits, waiter, owner, Instant::now());

@@ -277,6 +277,9 @@ include!("full_row_g23_mount.rs");
 include!("full_row_g24_mount.rs");
 include!("full_row_g25_mount.rs");
 include!("full_row_g26_mount.rs");
+#[allow(dead_code)]
+#[path = "harness_support.rs"]
+mod harness_support;
 include!("full_row_g27_mount.rs");
 include!("full_row_g28_mount.rs");
 include!("full_row_g29_mount.rs");
@@ -1094,7 +1097,16 @@ pub(super) async fn journeys(
         )
         .into());
     }
-    let (result, logout, attempts, busy_timed_out) = logout_retrying_busy(&mut client).await?;
+    let (result, logout, attempts, busy_timed_out) = if groups.runs("rows") && e2e_row_selected(259)
+    {
+        let outcome = client.session_mut().logout().await?;
+        evidence(&format!(
+            "row=G27.full prerequisite=first-town-entry-logout attempt=1 reply={outcome:?}"
+        ));
+        (outcome.result, format!("{outcome:?}"), 1, false)
+    } else {
+        logout_retrying_busy(&mut client).await?
+    };
     if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("first town entry logout refused: {logout}; attempts={attempts}; busy_timed_out={busy_timed_out}").into());
     }
@@ -3511,6 +3523,21 @@ pub(super) async fn connect_character(
     tag: u8,
     index: usize,
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
+    connect_character_with_capabilities(
+        clients,
+        tag,
+        index,
+        oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES,
+    )
+    .await
+}
+
+async fn connect_character_with_capabilities(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    index: usize,
+    supported_capabilities: &[u32],
+) -> TestResult<oteryn_dev_client::DevClientSession> {
     wait_character_released(clients, index).await?;
     let token = if requires_platform_grant(&clients.accounts[index]) {
         platform_row_grant(clients, index).await?
@@ -3531,16 +3558,19 @@ pub(super) async fn connect_character(
         };
         sign_grant(&grant, now_seconds()?)
     };
-    let client = oteryn_dev_client::connect_session(oteryn_dev_client::JoinRequest {
-        address: clients.address,
-        server_name: "localhost",
-        root_certificate: clients.certificate,
-        schema_revision: 1,
-        character_id: crate::foundation::CharacterId::decode(&clients.characters[index])?,
-        admission_material: token.as_bytes(),
-        client_build_id: "oteryn-dev-client/world-qualification",
-        deadline: Duration::from_secs(20),
-    })
+    let client = oteryn_dev_client::connect_session_with_capabilities(
+        oteryn_dev_client::JoinRequest {
+            address: clients.address,
+            server_name: "localhost",
+            root_certificate: clients.certificate,
+            schema_revision: 1,
+            character_id: crate::foundation::CharacterId::decode(&clients.characters[index])?,
+            admission_material: token.as_bytes(),
+            client_build_id: "oteryn-dev-client/world-qualification",
+            deadline: Duration::from_secs(20),
+        },
+        supported_capabilities,
+    )
     .await?;
     verdict::Harness::global().progress("admission");
     Ok(client)

@@ -342,19 +342,90 @@ fn committed_step_receipt_survives_the_session_exchange() -> Result<(), BoxError
         let peer = tokio::spawn(async move {
             join_peer(&mut server, &[13], &[13], &[]).await?;
             read_frame(&mut server).await?;
-            let payload = world_spatial::encode_step_result_paced(world_spatial::StepResult {
-                disposition: StepDisposition::Moved, step_wait_ms: 350,
-            }, true).map_err(|error| format!("{error:?}"))?;
-            write_frame(&mut server, &encode_command_result(1,41,7,CommandStatus::Accepted,&payload)?).await?;
-            write_frame(&mut server, &encode_state_delta(1,42,STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,5,6,DELTA_TYPE_WORLD_SPATIAL_V1,&spatial(1))?).await?;
-            Ok::<(),BoxError>(())
+            let payload = world_spatial::encode_step_result_paced(
+                world_spatial::StepResult {
+                    disposition: StepDisposition::Moved,
+                    step_wait_ms: 350,
+                },
+                true,
+            )
+            .map_err(|error| format!("{error:?}"))?;
+            write_frame(
+                &mut server,
+                &encode_command_result(1, 41, 7, CommandStatus::Accepted, &payload)?,
+            )
+            .await?;
+            write_frame(
+                &mut server,
+                &encode_state_delta(
+                    1,
+                    42,
+                    STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+                    5,
+                    6,
+                    DELTA_TYPE_WORLD_SPATIAL_V1,
+                    &spatial(1),
+                )?,
+            )
+            .await?;
+            Ok::<(), BoxError>(())
         });
-        let mut session = Session::admit(client,admission()?).await?;
+        let mut session = Session::admit(client, admission()?).await?;
         let outcome = session.step(StepDirection::East).await?;
         peer.await??;
-        assert_eq!(outcome.disposition,StepDisposition::Moved);
-        assert_eq!(outcome.step_wait_ms,350);
+        assert_eq!(outcome.disposition, StepDisposition::Moved);
+        assert_eq!(outcome.step_wait_ms, 350);
         assert!(outcome.world_spatial_delta.is_some());
+        Ok(())
+    })?
+}
+
+#[test]
+fn gated_pair_writes_both_commands_before_reading_either_reply() -> Result<(), BoxError> {
+    block_on(async {
+        let (client, mut server) = tokio::io::duplex(64 * 1024);
+        let peer = tokio::spawn(async move {
+            join_peer(
+                &mut server,
+                &[GATED_CAPABILITY],
+                &[GATED_CAPABILITY],
+                &[(GATED_DOMAIN, 3)],
+            )
+            .await?;
+            for (id, expected) in [(7, b"first".as_slice()), (8, b"second".as_slice())] {
+                let frame = read_frame(&mut server).await?;
+                let command = decode_wire_envelope(&frame)?.client_command(1)?;
+                assert_eq!(
+                    (command.command_id, command.command_type, command.payload),
+                    (id, GATED_COMMAND, expected)
+                );
+            }
+            for (sequence, id) in [(41, 7), (42, 8)] {
+                write_frame(
+                    &mut server,
+                    &encode_command_result(1, sequence, id, CommandStatus::Accepted, b"ok")?,
+                )
+                .await?;
+            }
+            Ok::<(), BoxError>(())
+        });
+        let mut session = Session::admit(client, admission_with(&[GATED_CAPABILITY])?).await?;
+        let mut observations = Vec::new();
+        let [first, second] = session
+            .gated_command_pair(
+                [
+                    (GATED_CAPABILITY, GATED_COMMAND, b"first"),
+                    (GATED_CAPABILITY, GATED_COMMAND, b"second"),
+                ],
+                |index, replied, id| observations.push((index, replied, id)),
+            )
+            .await?;
+        assert_eq!((first.command_id, second.command_id), (7, 8));
+        assert_eq!(
+            observations,
+            [(0, false, 7), (1, false, 8), (0, true, 7), (1, true, 8)]
+        );
+        peer.await??;
         Ok(())
     })?
 }

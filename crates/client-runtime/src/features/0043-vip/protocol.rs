@@ -42,3 +42,46 @@ pub async fn send<S: SessionStream>(
         result: decoded,
     })
 }
+
+/// A successful management action is followed by a fresh first page.
+pub fn refresh_after(command: &VipCommand, response: &VipResponse) -> Option<VipCommand> {
+    if command.kind == vip::COMMAND_TYPE_VIP_QUERY || response.result.code != 1 {
+        return None;
+    }
+    let operation = vip::decode_request(command.kind, &command.payload)
+        .ok()?
+        .operation;
+    if operation == vip::Operation::FriendsQuery {
+        return None;
+    }
+    VipCommand::new(&vip::Request {
+        operation: if operation.is_account() {
+            vip::Operation::FriendsQuery
+        } else {
+            vip::Operation::Query
+        },
+        number: 0,
+        text: String::new(),
+        icon: 0,
+        notify: false,
+        groups: vec![],
+    })
+}
+
+type VipExchangeFuture<'a, E> =
+    std::pin::Pin<Box<dyn std::future::Future<Output = Result<VipResponse, E>> + Send + 'a>>;
+
+/// Execute the Social action and its client-triggered refresh through the same exchange.
+pub async fn send_with_refresh<S: Send, E>(
+    session: &mut S,
+    command: &VipCommand,
+    mut exchange: impl for<'a> FnMut(&'a mut S, &'a VipCommand) -> VipExchangeFuture<'a, E> + Send,
+) -> Result<(VipCommand, VipResponse), E> {
+    let response = exchange(session, command).await?;
+    if let Some(refresh) = refresh_after(command, &response) {
+        let response = exchange(session, &refresh).await?;
+        Ok((refresh, response))
+    } else {
+        Ok((command.clone(), response))
+    }
+}

@@ -1,6 +1,9 @@
 //! LOGOUT-WIRE-1 (ARCH-KILL-REWARD-LOGOUT-1 §1.6): the `LOGOUT_INTENT` handler, its terminal
 //! release, and the reconciliation of a logout whose commit was not acknowledged.
 
+use std::time::Duration;
+
+use oteryn_error_codes::{FieldValue, Level, Line};
 use oteryn_protocol_oteryn::logout::{LogoutResult, MAX_LOGOUT_RETRY_AFTER_MS};
 
 use super::connection::{AdmittedSession, ControllerBinding, GraceExpiryResult};
@@ -10,6 +13,18 @@ use super::{
 };
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::{ExactActorRef, GameSessionId, GameSessionState};
+tokio::task_local! {
+    static LOGOUT_COMMAND: (u64, u64);
+}
+
+pub(super) fn with_logout_command<F: std::future::Future>(
+    session_gen: u64,
+    command_id: u64,
+    future: F,
+) -> impl std::future::Future<Output = F::Output> {
+    LOGOUT_COMMAND.scope((session_gen, command_id), future)
+}
+
 /// What the connection does after one logout command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LogoutReply {
@@ -22,6 +37,98 @@ pub enum LogoutReply {
     /// closes. The control-loss lifecycle reconciles from the durable row, keeping any release
     /// fence until the outcome is known (`ControlLossResult::Terminal`).
     Unknown,
+}
+
+/// A release checkpoint that could not settle before the lease transaction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ReleaseRetryStage {
+    Drome,
+    Death,
+    TimedItems,
+    ItemEffects,
+    Fence,
+    WheelGift,
+    Monk,
+    SpellTraining,
+    Gourmet,
+    Conditions,
+    KillRewards,
+    Familiar,
+    OfflineTraining,
+}
+
+impl ReleaseRetryStage {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Drome => "drome_sync",
+            Self::Death => "death_save",
+            Self::TimedItems => "timed_items",
+            Self::ItemEffects => "item_effects",
+            Self::Fence => "fence_wait",
+            Self::WheelGift => "wheel_gift",
+            Self::Monk => "monk_save",
+            Self::SpellTraining => "training_save",
+            Self::Gourmet => "gourmet_checkpoint",
+            Self::Conditions => "condition_save",
+            Self::KillRewards => "kill_rewards",
+            Self::Familiar => "familiar_save",
+            Self::OfflineTraining => "offline_training",
+        }
+    }
+}
+
+/// Retained across release attempts so a checkpoint retry uses the same fence and budget.
+#[derive(Default)]
+pub(super) struct ReleaseProgress<'r> {
+    pub(super) settled_death: Option<super::actor_spell::PlayerDeath>,
+    pub(super) kills: Option<super::KillReleaseMark>,
+    logout_root: Option<&'r crate::durability::DurabilityRoot>,
+    retry: Option<AdmissionRetryBudget<'r>>,
+}
+
+impl ReleaseProgress<'_> {
+    pub(super) async fn retry(&mut self, stage: ReleaseRetryStage) -> bool {
+        #[cfg(test)]
+        let _ = LOGOUT_RELEASE_PROBE.try_with(|probe| {
+            probe
+                .retry_count
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            if probe.first_retry.set(stage).is_ok() {
+                probe.retry_observed.notify_one();
+            }
+        });
+        #[cfg(not(test))]
+        let _ = stage;
+
+        let Some(root) = self.logout_root else {
+            return false;
+        };
+        // Start on the first deferral. A checkpoint already in flight settles its
+        // outcome normally, and a retry may only start inside the command window.
+        let retry = self
+            .retry
+            .get_or_insert_with(|| AdmissionRetryBudget::for_command(root));
+        retry
+            .retries_unavailable(AdmissionRefusal::Unavailable)
+            .await
+            && retry.check_deadline().is_ok()
+    }
+}
+
+#[cfg(test)]
+#[derive(Default)]
+pub(super) struct LogoutReleaseProbe {
+    pub(super) before_conditions: tokio::sync::Notify,
+    pub(super) resume_conditions: tokio::sync::Notify,
+    pub(super) retry_observed: tokio::sync::Notify,
+    pub(super) logout_finished: tokio::sync::Notify,
+    pub(super) first_retry: std::sync::OnceLock<ReleaseRetryStage>,
+    pub(super) retry_count: std::sync::atomic::AtomicUsize,
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static LOGOUT_RELEASE_PROBE: std::sync::Arc<LogoutReleaseProbe>;
 }
 
 pub(super) struct LogoutZones {
@@ -296,9 +403,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             in_protection_zone,
         )
     }
-    /// One attempt of the release on the `Abandoned` path, with no retry: the client retries a
-    /// `BUSY`. A failure before the commit reads the durable row and settles the fence
-    /// (`settle_unended`) before `BUSY`, so no character write stays fenced.
+    /// Retry a deferred actor-end checkpoint within the command holder window. All attempts
+    /// share the transition fence and the original transport. An unknown lease transaction
+    /// is handed to control-loss reconciliation without replay.
     async fn release_logout(
         &self,
         admitted: AdmittedSession,
@@ -335,37 +442,62 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             token
         };
         let mut hold = FenceHold::new(session, token);
-        let mut settled_death = None;
-        let mut kills = None;
-        let step = self
-            .release_attempt(
-                &admitted,
-                &store,
-                release,
-                &mut hold,
-                &mut settled_death,
-                &mut kills,
-            )
-            .await;
+        let step = {
+            let mut progress = ReleaseProgress {
+                logout_root: (!channel_switch).then_some(self.root),
+                ..ReleaseProgress::default()
+            };
+            loop {
+                let step = Box::pin(
+                    self.release_attempt(&admitted, &store, release, &mut hold, &mut progress),
+                )
+                .await;
+                let Err(stage) = step else {
+                    break step;
+                };
+                // Conditions already used the remaining window at their save point.
+                if stage == ReleaseRetryStage::Conditions || !progress.retry(stage).await {
+                    break step;
+                }
+            }
+        };
+        if let Err(stage) = step
+            && !channel_switch
+        {
+            operator_event(&format!(
+                "event=logout_busy stage=release_retry_exhausted phase={}",
+                stage.label()
+            ));
+        }
         Ok(match step {
-            ReleaseAttempt::Done(GraceExpiryResult::Released) => {
+            Ok(ReleaseAttempt::Done(GraceExpiryResult::Released)) => {
                 LogoutReply::Result(LogoutResult::Accepted)
             }
             // The session is not this logout's to end, and its fence is lifted.
-            ReleaseAttempt::Done(GraceExpiryResult::NotApplicable) => {
+            Ok(ReleaseAttempt::Done(GraceExpiryResult::NotApplicable)) => {
                 operator_event("event=logout_busy stage=release_not_applicable");
                 LogoutReply::Result(LogoutResult::Busy)
             }
             // A refused fence, or a committed release whose actor could not be removed: the
             // lifecycle reconciles from the row.
-            ReleaseAttempt::Done(GraceExpiryResult::Unknown) => {
+            Ok(ReleaseAttempt::Done(GraceExpiryResult::Unknown)) => {
                 operator_event("event=logout_unknown stage=release_attempt kind=unknown");
                 LogoutReply::Unknown
             }
-            ReleaseAttempt::Retry => match self.settle_unended(&store, actor, &mut hold).await {
-                UnendedSettle::Lifted => {
-                    operator_event("event=logout_busy stage=release_retry_lifted");
+            Err(stage) => match self.settle_unended(&store, actor, &mut hold).await {
+                UnendedSettle::Lifted if channel_switch => {
+                    operator_event(&format!(
+                        "event=logout_busy stage=release_retry_lifted phase={}",
+                        stage.label()
+                    ));
                     LogoutReply::Result(LogoutResult::Busy)
+                }
+                UnendedSettle::Lifted => {
+                    operator_event(&format!(
+                        "event=logout_unknown stage=release_retry_lifted kind=deadline phase={}",
+                        stage.label()
+                    ));
+                    LogoutReply::Unknown
                 }
                 UnendedSettle::Terminal => {
                     match self
@@ -381,11 +513,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 UnendedSettle::Unknown => {
                     self.states.fence_holders.keep(hold);
-                    operator_event("event=logout_unknown stage=logout_settle kind=unknown");
+                    operator_event(&format!(
+                        "event=logout_unknown stage=logout_settle kind=unknown phase={}",
+                        stage.label()
+                    ));
                     LogoutReply::Unknown
                 }
             },
-            ReleaseAttempt::Unknown => {
+            Ok(ReleaseAttempt::Unknown | ReleaseAttempt::Retry) => {
                 self.states.fence_holders.keep(hold);
                 operator_event("event=logout_unknown stage=release_attempt kind=unknown");
                 LogoutReply::Unknown
@@ -489,6 +624,195 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
+/// One stage of the wire command, even if its deadline is shared with earlier stages.
+pub(super) struct LogoutFenceWait {
+    stage: &'static str,
+    session_gen: u64,
+    command_id: u64,
+    bound_ms: u128,
+    waited: Duration,
+    attempts: u64,
+    checkout_missed: bool,
+    last_owner: Option<&'static std::panic::Location<'static>>,
+    owners: std::collections::BTreeMap<(&'static str, u32), u64>,
+}
+
+impl LogoutFenceWait {
+    pub(super) fn for_budget(
+        stage: &'static str,
+        budget: &AdmissionRetryBudget<'_>,
+    ) -> Option<Self> {
+        Self::new(stage, || {
+            budget
+                .deadline
+                .saturating_duration_since(tokio::time::Instant::now())
+        })
+    }
+
+    /// These owners bound attempts, with one fixed backoff between attempts.
+    pub(super) fn for_save(stage: &'static str) -> Option<Self> {
+        Self::new(stage, || {
+            super::RECONCILE_BACKOFF * (super::RECONCILE_ATTEMPTS - 1)
+        })
+    }
+
+    fn new(stage: &'static str, bound: impl FnOnce() -> Duration) -> Option<Self> {
+        let (session_gen, command_id) = LOGOUT_COMMAND.try_with(|command| *command).ok()?;
+        Some(Self {
+            stage,
+            session_gen,
+            command_id,
+            bound_ms: bound().as_nanos().div_ceil(1_000_000),
+            waited: Duration::ZERO,
+            attempts: 0,
+            checkout_missed: false,
+            last_owner: None,
+            owners: Default::default(),
+        })
+    }
+
+    pub(super) async fn attempt<T>(
+        wait: &mut Option<Self>,
+        step: impl std::future::Future<Output = T>,
+    ) -> T {
+        if let Some(wait) = wait {
+            wait.attempts += 1;
+        }
+        Self::observe(wait, step).await
+    }
+
+    pub(super) async fn observe<T>(
+        wait: &mut Option<Self>,
+        step: impl std::future::Future<Output = T>,
+    ) -> T {
+        let Some(wait) = wait else {
+            return step.await;
+        };
+        let (result, refusal) = crate::durability::observe_refused_checkout(step).await;
+        wait.last_owner = refusal.flatten();
+        if let Some(owner) = refusal {
+            wait.checkout_missed = true;
+            if let Some(owner) = owner {
+                *wait.owners.entry((owner.file(), owner.line())).or_default() += 1;
+            }
+        }
+        result
+    }
+
+    pub(super) async fn sleep_save_backoff(wait: &mut Option<Self>) {
+        Self::measure_wait(wait, tokio::time::sleep(super::RECONCILE_BACKOFF)).await;
+    }
+
+    async fn measure_wait<T>(
+        wait: &mut Option<Self>,
+        sleep: impl std::future::Future<Output = T>,
+    ) -> T {
+        let started = wait.as_ref().map(|_| tokio::time::Instant::now());
+        let result = sleep.await;
+        if let (Some(wait), Some(started)) = (wait, started) {
+            wait.waited += started.elapsed();
+        }
+        result
+    }
+
+    pub(super) async fn retry(
+        wait: &mut Option<Self>,
+        budget: &AdmissionRetryBudget<'_>,
+        refusal: AdmissionRefusal,
+        log_attempt: bool,
+    ) -> bool {
+        let started = wait.as_ref().map(|_| tokio::time::Instant::now());
+        let retry = budget
+            .retries_unavailable_with(refusal, || {
+                if log_attempt && let Some(wait) = wait.as_ref() {
+                    wait.log_attempt();
+                }
+            })
+            .await;
+        if let (Some(wait), Some(started)) = (wait.as_mut(), started) {
+            wait.waited += started.elapsed();
+        }
+        if !retry
+            && refusal == AdmissionRefusal::Unavailable
+            && let Some(wait) = wait
+        {
+            wait.exhausted();
+        }
+        retry
+    }
+
+    pub(super) fn save_recovered(wait: Option<Self>) {
+        Self::recovered(wait.filter(|wait| wait.checkout_missed));
+    }
+
+    pub(super) fn save_exhausted(wait: Option<Self>) {
+        if let Some(wait) = wait.filter(|wait| wait.checkout_missed) {
+            wait.exhausted();
+        }
+    }
+
+    fn log_attempt(&self) {
+        let trace =
+            super::connection::diagnostic_connection_trace().map(super::format_connection_trace);
+        let owner = self.last_owner.map_or_else(
+            || "unknown".to_owned(),
+            |site| format!("{}:{}", site.file(), site.line()),
+        );
+        let line = Line::new(Level::Warn, "gameplay_transport", "holder_checkout_retry")
+            .trace(trace.as_deref().unwrap_or("unknown"))
+            .field("command_id", FieldValue::U64(self.command_id))
+            .field("stage", FieldValue::Token("logout.rs-retry_durability"))
+            .field("attempt", FieldValue::U64(self.attempts))
+            .field("waited_ms", FieldValue::U64(self.waited.as_millis() as u64))
+            .field("bound_ms", FieldValue::U64(self.bound_ms as u64))
+            .field("owner", FieldValue::Owned(owner));
+        oteryn_error_codes::emit("oteryn-game-server", &line);
+    }
+
+    fn exhausted(&self) {
+        self.log(Line::new(
+            Level::Warn,
+            "gameplay_transport",
+            "logout_fence_exhausted",
+        ));
+    }
+
+    pub(super) fn recovered(wait: Option<Self>) {
+        if let Some(wait) = wait
+            && wait.attempts > 1
+        {
+            wait.log(Line::new(
+                Level::Warn,
+                "gameplay_transport",
+                "logout_fence_recovered",
+            ));
+        }
+    }
+
+    fn log(&self, line: Line<'_>) {
+        let dominant_owner = self
+            .owners
+            .iter()
+            .max_by_key(|(_, count)| *count)
+            .map_or_else(
+                || "unknown".to_owned(),
+                |((file, line), _)| format!("{file}:{line}"),
+            );
+        let trace =
+            super::connection::diagnostic_connection_trace().map(super::format_connection_trace);
+        let line = line
+            .trace(trace.as_deref().unwrap_or("unknown"))
+            .session_gen(self.session_gen)
+            .field("command_id", FieldValue::U64(self.command_id))
+            .field("stage", FieldValue::Token(self.stage))
+            .field("waited_ms", FieldValue::U64(self.waited.as_millis() as u64))
+            .field("attempts", FieldValue::U64(self.attempts))
+            .field("bound_ms", FieldValue::U64(self.bound_ms as u64))
+            .field("dominant_owner", FieldValue::Owned(dominant_owner));
+        oteryn_error_codes::emit("oteryn-game-server", &line);
+    }
+}
+
 impl AdmissionRetryBudget<'_> {
     /// Retry only a holder acquisition failure. Storage and ambiguous commit failures
     /// retain their original outcome; neither is evidence that replay is safe.
@@ -504,14 +828,22 @@ impl AdmissionRetryBudget<'_> {
         Fut: std::future::Future<Output = Result<T, crate::durability::DurabilityError>>,
     {
         use crate::durability::DurabilityError;
+        let mut wait = LogoutFenceWait::for_budget(stage, self);
         loop {
-            match step().await {
-                Ok(value) => return Ok(value),
+            match LogoutFenceWait::attempt(&mut wait, step()).await {
+                Ok(value) => {
+                    LogoutFenceWait::recovered(wait);
+                    return Ok(value);
+                }
                 Err(error) => {
                     if matches!(error, DurabilityError::RootUnavailable)
-                        && self
-                            .retries_unavailable(AdmissionRefusal::Unavailable)
-                            .await
+                        && LogoutFenceWait::retry(
+                            &mut wait,
+                            self,
+                            AdmissionRefusal::Unavailable,
+                            true,
+                        )
+                        .await
                     {
                         continue;
                     }

@@ -134,6 +134,36 @@ fn a_dropped_pass_and_its_waiter_carry_the_issuing_connection_trace() -> Result<
 }
 
 #[test]
+fn premium_holder_wait_is_attributed_to_the_account_and_last_refused_pull()
+-> Result<(), Box<dyn std::error::Error>> {
+    current_thread()?.block_on(async {
+        let mut waits = Vec::new();
+        let waiter = site();
+        let account = [1; 16];
+        let start = Instant::now();
+        let elapsed = Duration::from_millis(600);
+        with_premium_holder_trace(account, Some(TRACE), async {
+            note_wait_refused(&mut waits, waiter, None, start);
+        })
+        .await;
+        let other = with_premium_holder_trace([2; 16], Some([3; 16]), async {
+            finish_wait(&mut waits, waiter, start + elapsed)
+        })
+        .await;
+        assert!(other.is_none());
+        let wait = with_premium_holder_trace(account, Some([3; 16]), async {
+            finish_wait(&mut waits, waiter, start + elapsed)
+        })
+        .await
+        .ok_or("the original account's wait is reported")?;
+        let line = holder_wait_line(&wait, elapsed).render("p", 0);
+        assert!(line.contains(&format!("account_id={}", format_trace(account))));
+        assert!(line.contains(&format!("trace_id={TRACE_TEXT}")));
+        Ok(())
+    })
+}
+
+#[test]
 fn a_root_task_inherits_the_trace_of_the_task_that_spawned_it() -> Result<(), Box<dyn std::error::Error>> {
     let runtime = current_thread()?;
     runtime.block_on(async {

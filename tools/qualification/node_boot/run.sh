@@ -566,6 +566,15 @@ cleanup() {
       [[ -z "${REUSE_STATE:-}" ]] || rm -f -- "$REUSE_STATE"
     fi
   fi
+  if [[ "${OTERYN_G27_PREMIUM_FIXTURE:-0}" == 1 ]]; then
+    awk '/(^|[[:space:]])event=[a-zA-Z0-9_-]*premium[a-zA-Z0-9_-]*([[:space:]]|$)/ && !seen[$0]++ {
+      printf "G27_PREMIUM"
+      for (i=1;i<=NF;i++)
+        if ($i ~ /^(event|ts|trace|session|game_session_id|account_id|command_id|operation|premium_state|premium_class|snapshot_age_ms|pull_error)=[a-zA-Z0-9_-]+$/)
+          printf " %s", $i
+      printf "\n"
+    }' "$node_log" "$WORK/pvp-node.log" "$failed_node_log" 2>/dev/null || true
+  fi
   if [[ $rc != 0 && -n "${NODE_BOOT_FAILURE_LOG_DIR:-}" ]]; then
     mkdir -p "$NODE_BOOT_FAILURE_LOG_DIR"
     if [[ -f "$failed_node_log" ]]; then
@@ -912,6 +921,30 @@ TOML
   fi
   install_owned root -m 0644 "$WORK/node.toml" "$BASE/node/node.toml"
 }
+# G27 exercises fresh VIP writes using the real World relay.
+if [[ "$NODE_BOOT_WORLD" == 1 ]] && python3 - "${OTERYN_E2E_ROW_BATCH:-0:15}" <<'PY_G27_BATCH'
+import re
+import sys
+
+batch = sys.argv[1]
+match = re.fullmatch(r"\+?([0-9]+):\+?([0-9]+)", batch)
+if batch == "all":
+    sys.exit(0)
+if match is None:
+    sys.exit(1)
+start, count = map(int, match.groups())
+sys.exit(not (start <= 259 < start + count))
+PY_G27_BATCH
+then
+  psql_admin oteryn_node_boot <<'SQL'
+GRANT SET ON PARAMETER log_min_duration_statement, log_parameter_max_length, log_statement TO nb_runtime;
+SQL
+  relay_key="$(openssl rand -base64 32)"
+  printf '1 0 %s\n' "$relay_key" > "$WORK/chat-relay.keys"
+  unset relay_key
+  secret_to "$SERVICE_UID" "$WORK/chat-relay.keys" "$BASE/node/secrets/chat-relay.keys"
+  NODE_GAMEPLAY_ENV+=("OTERYN_CHAT_RELAY_KEYS_FILE=$BASE/node/secrets/chat-relay.keys")
+fi
 # Root/client writes an atomic offset; the service can only read it. Start at
 # zero on every disposable run, and keep it across the shutdown/restart probes.
 if (( ${#NODE_CLOCK_FEATURES[@]} )); then
@@ -922,6 +955,23 @@ if (( ${#NODE_CLOCK_FEATURES[@]} )); then
   NODE_GAMEPLAY_ENV+=("OTERYN_QUALIFICATION_CLOCK_FILE=$OTERYN_QUALIFICATION_CLOCK_FILE")
   if [[ "${OTERYN_QUALIFICATION_ECHO_PORTAL:-0}" == 1 ]]; then
     NODE_GAMEPLAY_ENV+=("OTERYN_QUALIFICATION_ECHO_PORTAL=1")
+  fi
+fi
+if [[ "$NODE_BOOT_WORLD" == 1 && -f "$WORK/portal-report.json" ]]; then
+  # Use the Platform's disposable Premium-purpose client and trust root.
+  local_premium_dir="$WORK/portal/certs"
+  cat "$local_premium_dir/clients/premium.pem" "$local_premium_dir/clients/premium.key" > "$WORK/profile-b-client.pem"
+  secret_to "$SERVICE_UID" "$WORK/profile-b-client.pem" "$BASE/node/secrets/profile-b-client.pem"
+  if [[ "${OTERYN_G27_PREMIUM_FIXTURE:-0}" == 1 ]]; then
+    NODE_GAMEPLAY_ENV+=(
+      "OTERYN_PREMIUM_SNAPSHOT_URL=https://localhost:$WP5_PORT"
+      "OTERYN_PREMIUM_CLIENT_IDENTITY_PEM=$BASE/node/secrets/profile-b-client.pem"
+      "OTERYN_PREMIUM_PLATFORM_CA_PEM=$BASE/node/secrets/platform-roots.pem")
+  else
+    NODE_GAMEPLAY_ENV+=("OTERYN_PLATFORM_PROFILE_B_AUTHORITY_ENABLED=true"
+      "OTERYN_PLATFORM_PROFILE_B_AUTHORITY_CLIENT_IDENTITY_PEM=$BASE/node/secrets/profile-b-client.pem"
+      "OTERYN_PLATFORM_STREAMS_URL=https://localhost:$WP5_PORT"
+      "OTERYN_PLATFORM_STREAMS_PLATFORM_CA_PEM=$BASE/node/secrets/platform-roots.pem")
   fi
 fi
 fi # NODE_BOOT_REUSE_STACK == 0
@@ -1603,7 +1653,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     fi
   fi
   if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
-    test_env+=("NODE_BOOT_WORLD_BUNDLE=$BASE/world/world.otbundle" "NODE_BOOT_WORLD_PIN=$BASE/world/world.json" "NODE_BOOT_MAP_REVISION=$MAP_REVISION" "RUST_MIN_STACK=${RUST_MIN_STACK:-67108864}")
+    test_env+=("NODE_BOOT_ASSERTED_LOGOUT_LOG=$node_log" "NODE_BOOT_CAST_EVIDENCE_LOG=$node_log" "NODE_BOOT_WORLD_BUNDLE=$BASE/world/world.otbundle" "NODE_BOOT_WORLD_PIN=$BASE/world/world.json" "NODE_BOOT_MAP_REVISION=$MAP_REVISION" "RUST_MIN_STACK=${RUST_MIN_STACK:-67108864}")
     local extra_accounts row_batch
     row_batch="$(node_boot_row_selection batch)"
     test_env+=("OTERYN_E2E_ROW_BATCH=$row_batch")
