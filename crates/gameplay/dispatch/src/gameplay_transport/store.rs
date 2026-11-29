@@ -699,14 +699,14 @@ async fn retry_store_step<T, E: Into<PurchaseError>>(
     }).await?
 }
 
-/// A durable answer remains authoritative while its idempotent delivery is pending.
+/// Replay a terminal Platform refusal while its local reservation cleanup is pending.
 fn retained_after_delivery(
     result: Result<(), PurchaseError>,
     reply: wire::StorePurchaseResult,
 ) -> Result<wire::StorePurchaseResult, PurchaseError> {
     match result {
         Ok(()) => Ok(reply),
-        Err(PurchaseError::Busy(_) | PurchaseError::PlatformUnavailable) => {
+        Err(PurchaseError::Busy(_)) if reply.code != wire::StorePurchaseCode::Accepted => {
             Err(PurchaseError::DeliveryPending(reply))
         }
         Err(error) => Err(error),
@@ -1121,7 +1121,7 @@ async fn purchase_retained_or_new(
         operation_id: Some(answer.operation_ids.first().and_then(|id| uuid_bytes(id)).ok_or(PurchaseError::Rejected)?),
     };
     for operation in &answer.operation_ids {
-        let result = deliver(owner, &platform, admitted, catalogue, &binding, command, operation, hireling_purchase.as_ref(), purchase_world).await;
+        let result = deliver(owner, &platform, admitted, catalogue, &binding, command, operation, hireling_purchase.as_ref(), purchase_world, budget).await;
         if result.is_err() {
             return retained_after_delivery(result, reply);
         }
@@ -1142,6 +1142,7 @@ async fn deliver(
     operation: &str,
     purchase: Option<&HirelingStorePurchase>,
     world_id: [u8; 16],
+    budget: &AdmissionRetryBudget<'_>,
 ) -> Result<(), PurchaseError> {
     let operation_id = uuid_bytes(operation).ok_or(PurchaseError::Rejected)?;
     if owner.root.has_store_restore_conflict(operation_id).await.inspect_err(|error| {
@@ -1164,7 +1165,7 @@ async fn deliver(
         return Err(PurchaseError::Rejected);
     }
     if let Some(purchase)=purchase.filter(|p|!matches!(p.action,HirelingStoreAction::Hire {..})) {
-        let fence=purchase_fence(owner,admitted).await?;
+        let fence=retry_store_step(budget, async || purchase_fence(owner, admitted).await).await?;
         let plan=HirelingServiceDeliveryPlan {identity:DeliveryIdentity {account_id:account,character_id,world_id,fulfilment_unit_id:intent.entitlement_id.clone()},command,purchase:purchase.clone()};
         let receipt=owner.root.apply_store_hireling_service(owner.character,owner.holder,operation_id,plan,fence).await?;
         publish(owner,platform,operation_id,&intent,&receipt).await;
@@ -1192,11 +1193,11 @@ async fn deliver(
                 fulfilment_unit_id: intent.entitlement_id.clone(),
             }).await?
         } else if unlock_key == catalogue::CHARM_EXPANSION_UNLOCK {
-            let fence = purchase_fence(owner, admitted).await?;
+            let fence = retry_store_step(budget, async || purchase_fence(owner, admitted).await).await?;
             owner.root.grant_charm_expansion(owner.character, owner.holder, fence, operation_id,
                 DeliveryIdentity { account_id: account, character_id, world_id, fulfilment_unit_id: intent.entitlement_id.clone() }).await?
         } else if let Some(blessing_key) = catalogue::blessing_storage_key(unlock_key) {
-            let fence = purchase_fence(owner, admitted).await?;
+            let fence = retry_store_step(budget, async || purchase_fence(owner, admitted).await).await?;
             owner.root.grant_store_blessing(
                 owner.character,
                 owner.holder,
@@ -1217,7 +1218,7 @@ async fn deliver(
             let offer = crate::content::store_cosmetics::offer(&binding.offer_key).ok_or(PurchaseError::Rejected)?;
             let native = owner.active_generation.ok_or(PurchaseError::Rejected)?.native_gameplay().ok_or(PurchaseError::Rejected)?.cosmetics().ok_or(PurchaseError::Rejected)?;
             if !crate::content::store_cosmetics::compatible(native, offer) { return Err(PurchaseError::Rejected); }
-            let fence = purchase_fence(owner, admitted).await?;
+            let fence = retry_store_step(budget, async || purchase_fence(owner, admitted).await).await?;
             owner.root.grant_store_cosmetic(owner.character, owner.holder, fence, operation_id,
                 DeliveryIdentity { account_id: account, character_id, world_id, fulfilment_unit_id: intent.entitlement_id.clone() }, *binding.purchase_request_id.as_bytes(), binding.offer_key.clone()).await?
         };
@@ -1239,7 +1240,7 @@ async fn deliver(
     } else {
         generation_item_facts(native, &definition).map_err(|_| PurchaseError::Rejected)?
     };
-    let fence = purchase_fence(owner, admitted).await.inspect_err(|_| {
+    let fence = retry_store_step(budget, async || purchase_fence(owner, admitted).await).await.inspect_err(|_| {
         super::operator_event("event=store_delivery_refused phase=delivery-fence");
     })?;
     let plan = DeliveryPlan {

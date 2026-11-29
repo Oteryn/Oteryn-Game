@@ -1,12 +1,12 @@
 use super::fixture::{Harness, debug, id, run};
-use super::guild_bank_fixtures::transport::exchange;
+use super::guild_bank_fixtures::transport::{exchange, exchange_with_reply};
 use super::store_fixtures::{FakePlatform, Ledger, purchase_request, uuid};
 use super::{Dependencies, TestResult, prepare_current_session};
-use crate::durability::fresh_admission::FreshAdmissionStore;
+use crate::durability::fresh_admission::{ExpiredLossReleaseV1, FreshAdmissionStore};
 use crate::durability::{DurabilityRoot, IssuedSemanticPass};
 use crate::foundation::CommandStatus;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
-use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
+use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority, SessionContinuity};
 use crate::native_admission_source::descriptor::Operation;
 use crate::native_admission_source::store::{StoreClient, StoreTransport, TransportFailure};
 use oteryn_protocol_oteryn::{COMMAND_BUSY_REFUSAL, store as wire};
@@ -18,7 +18,7 @@ fn store_busy_before_debit_refuses_without_platform_or_journal() -> TestResult {
         return Ok(());
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("store-busy-before-debit", || {
-        run(async |admin| scenario(admin, false).await)
+        run(async |admin| scenario(admin, Contention::BeforeDebit).await)
     })
 }
 
@@ -28,15 +28,32 @@ fn store_busy_after_debit_replays_one_charge_receipt_and_inbox_item() -> TestRes
         return Ok(());
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("store-busy-after-debit", || {
-        run(async |admin| scenario(admin, true).await)
+        run(async |admin| scenario(admin, Contention::AfterDebit).await)
     })
 }
 
-/// Take the real holder when the first delivery intent is read. At that point
+#[test]
+fn store_reconfirm_after_relog_refuses_busy_fence_then_delivers_once() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("store-reconfirm-busy-fence", || {
+        run(async |admin| scenario(admin, Contention::Reconfirm).await)
+    })
+}
+
+enum Contention {
+    BeforeDebit,
+    AfterDebit,
+    Reconfirm,
+}
+
+/// Take the real holder when a delivery intent is read. At that point
 /// the purchase reply is already journaled, and the next gameplay fence needs it.
 struct HoldOnIntent {
     platform: FakePlatform,
-    root: Option<DurabilityRoot>,
+    root: DurabilityRoot,
+    remaining_holds: usize,
     pass: Arc<Mutex<Option<IssuedSemanticPass>>>,
 }
 
@@ -46,10 +63,9 @@ impl StoreTransport for HoldOnIntent {
         operation: Operation,
         body: &'a str,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Vec<u8>, TransportFailure>> + Send + 'a>> {
-        if operation == Operation::ReadStoreOperationIntentV1
-            && let Some(root) = self.root.take()
-        {
-            let pass = root.try_issue_semantic_pass().map_err(|_| TransportFailure::Unavailable);
+        if operation == Operation::ReadStoreOperationIntentV1 && self.remaining_holds > 0 {
+            self.remaining_holds -= 1;
+            let pass = self.root.try_issue_semantic_pass().map_err(|_| TransportFailure::Unavailable);
             match (pass, self.pass.lock()) {
                 (Ok(pass), Ok(mut slot)) => *slot = Some(pass),
                 _ => return Box::pin(async { Err(TransportFailure::Unavailable) }),
@@ -59,7 +75,7 @@ impl StoreTransport for HoldOnIntent {
     }
 }
 
-async fn scenario(admin: String, during_delivery: bool) -> TestResult {
+async fn scenario(admin: String, contention: Contention) -> TestResult {
     let h = Harness::create_with_admission_seed(admin, "store_holder_busy", true, false).await?;
     prepare_current_session(&h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
@@ -104,7 +120,12 @@ async fn scenario(admin: String, during_delivery: bool) -> TestResult {
     owner.store = Some(Arc::new(tokio::sync::Mutex::new(StoreClient::new(
         Box::new(HoldOnIntent {
             platform: FakePlatform(Arc::clone(&ledger)),
-            root: during_delivery.then(|| h.root.clone()),
+            root: h.root.clone(),
+            remaining_holds: match contention {
+                Contention::BeforeDebit => 0,
+                Contention::AfterDebit => 1,
+                Contention::Reconfirm => 2,
+            },
             pass: Arc::clone(&held),
         }),
         "oteryn-game/store-consumer".into(),
@@ -115,15 +136,11 @@ async fn scenario(admin: String, during_delivery: bool) -> TestResult {
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(owner.offered_capabilities(), &[wire::CAPABILITY_STORE_V1])
             .ok_or("Store capability")?;
+    let during_delivery = !matches!(contention, Contention::BeforeDebit);
     let first = if during_delivery {
-        let result = exchange(&owner, &mut admitted, command_id, kind, &payload).await?;
-        let pass = held
-            .lock()
-            .map_err(debug)?
-            .take()
-            .ok_or("delivery did not hold the root")?;
-        pass.run(|_, _| Box::pin(async { Ok(()) })).await?;
-        result
+        exchange_with_reply(&owner, &mut admitted, command_id, kind, &payload, async || {
+            release_holder(&h.root, &held).await
+        }).await?
     } else {
         // Exercise the Store authority directly so the connection's own input
         // guards do not intercept the busy holder before Store sees the request.
@@ -142,20 +159,76 @@ async fn scenario(admin: String, during_delivery: bool) -> TestResult {
     if during_delivery {
         assert_eq!((ledger.lock().map_err(debug)?.purchases, journals), (1, (1, 1)));
         assert_eq!(counts(&h).await?, (0, 0));
-        assert_eq!(first.0, CommandStatus::Accepted, "{first:?}");
-        let first = wire::decode_purchase_result(&first.1).map_err(debug)?;
-        assert_eq!(first.code, wire::StorePurchaseCode::Accepted);
-        assert_eq!(first.order_id, Some(id(121)));
-        assert_eq!(first.operation_id, Some(id(101)));
+        let payload = if matches!(contention, Contention::Reconfirm) {
+            let admission = FreshAdmissionStore::from_root(h.root.clone());
+            let controller = admitted.controller.as_mut().ok_or("Store controller")?;
+            let released = admission.release_logout_session(
+                admitted.game_session_id, &uuid(account.as_bytes()), controller.transport,
+            ).await?;
+            assert!(matches!(released, ExpiredLossReleaseV1::Released { .. }), "{released:?}");
+            let session = super::full_world_support::relogin_as(&h, id(41), *account.as_bytes(), id(111)).await?;
+            let current = admission.current_session(session).await?;
+            let actor = {
+                let mut runtime = owner.runtime.lock().await;
+                runtime.remove_terminal_session(admitted.game_session_id, deps.actor).map_err(debug)?;
+                let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
+                let actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
+                runtime.initialize_first_entry_position(actor).map_err(debug)?;
+                runtime.bind_attacker_lease(actor, session, current.current_character_lease()).map_err(debug)?;
+                actor
+            };
+            deps.initialize_player(&owner, actor, session).await;
+            controller.transport = current.current_transport().ok_or("relogged Store transport")?;
+            admitted.game_session_id = session;
+            admitted.runtime_actor = Some(actor);
+            admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
+            admitted.continuity = SessionContinuity {
+                selected_capabilities: admitted.continuity.selected_capabilities,
+                ..SessionContinuity::FRESH
+            };
+
+            let (_, reconfirm) = purchase_request(81, "store:exercise-sword", 25)?;
+            let reconfirm_id = admitted.continuity.next_command_id;
+            let reply = exchange_with_reply(&owner, &mut admitted, reconfirm_id, kind, &reconfirm, async || {
+                release_holder(&h.root, &held).await
+            }).await?;
+            assert_eq!(reply, (CommandStatus::Rejected, COMMAND_BUSY_REFUSAL.to_vec()));
+            assert_eq!(counts(&h).await?, (0, 0));
+            assert_eq!(ledger.lock().map_err(debug)?.purchases, 1);
+            reconfirm
+        } else {
+            let replay = exchange(&owner, &mut admitted, command_id, kind, &payload).await?;
+            assert_eq!(replay, (CommandStatus::DuplicateReplay, COMMAND_BUSY_REFUSAL.to_vec()));
+            assert_eq!(counts(&h).await?, (0, 0));
+            payload
+        };
+        assert_eq!(first, (CommandStatus::Rejected, COMMAND_BUSY_REFUSAL.to_vec()));
+        let command_id = admitted.continuity.next_command_id;
+        let delivered = exchange(&owner, &mut admitted, command_id, kind, &payload).await?;
+        assert_eq!(delivered.0, CommandStatus::Accepted, "{delivered:?}");
+        let delivered = wire::decode_purchase_result(&delivered.1).map_err(debug)?;
+        assert_eq!(delivered.code, wire::StorePurchaseCode::Accepted);
+        assert_eq!(delivered.order_id, Some(id(121)));
+        assert_eq!(delivered.operation_id, Some(id(101)));
         let replay = exchange(&owner, &mut admitted, command_id, kind, &payload).await?;
         assert_eq!(replay.0, CommandStatus::DuplicateReplay, "{replay:?}");
-        assert_eq!(wire::decode_purchase_result(&replay.1).map_err(debug)?, first);
+        assert_eq!(wire::decode_purchase_result(&replay.1).map_err(debug)?, delivered);
         // Further duplicates replay the terminal result after delivery has completed.
         assert_eq!(
             exchange(&owner, &mut admitted, command_id, kind, &payload).await?,
             replay
         );
         assert_eq!(counts(&h).await?, (1, 1));
+        let matching: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM store_delivery_receipts r
+             JOIN game_item_character_inbox_locations i USING(item_instance_id, character_id)
+             WHERE r.operation_id=$1 AND r.purchase_request_id=$2",
+        )
+        .bind(sqlx::types::Uuid::from_bytes(id(101)))
+        .bind(sqlx::types::Uuid::from_bytes(id(80)))
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(matching, 1);
         let ledger = ledger.lock().map_err(debug)?;
         assert_eq!((ledger.purchases, ledger.balance, ledger.receipts), (1, 35, 1));
         assert_eq!(ledger.debits, [25]);
@@ -167,6 +240,14 @@ async fn scenario(admin: String, during_delivery: bool) -> TestResult {
     drop(authority);
     drop(seal);
     h.cleanup().await
+}
+
+async fn release_holder(root: &DurabilityRoot, held: &Mutex<Option<IssuedSemanticPass>>) -> TestResult {
+    let pass = held.lock().map_err(debug)?.take().ok_or("delivery did not hold the root")?;
+    // The held pass may outlive its own deadline while the command retries.
+    drop(pass);
+    root.await_ready().await?;
+    Ok(())
 }
 
 async fn counts(h: &Harness) -> TestResult<(i64, i64)> {
