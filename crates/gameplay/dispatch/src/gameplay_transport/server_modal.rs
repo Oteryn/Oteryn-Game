@@ -3,7 +3,9 @@ use super::{ComposedFreshAdmission, capabilities::OfferedCapability, connection:
 use oteryn_protocol_oteryn::server_modal::input::{
     CAPABILITY_SERVER_MODAL_INPUT_V1, decode_answer_selected,
 };
-use oteryn_protocol_oteryn::server_modal::{CAPABILITY_SERVER_MODAL_V1, Dialog};
+use oteryn_protocol_oteryn::server_modal::CAPABILITY_SERVER_MODAL_V1;
+#[path = "server_modal/motd.rs"]
+pub(super) mod motd;
 #[path = "server_modal/owner.rs"]
 mod owner;
 #[path = "server_modal/rules.rs"]
@@ -115,19 +117,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return reply;
         }
-        let notice = (!self.server_motd.is_empty()).then(|| Dialog {
-            id: 1,
-            title: "Server notice".into(),
-            message: self.server_motd.to_owned(),
-            choices: Vec::new(),
-            buttons: vec![(1, "Acknowledge".into()), (2, "Cancel".into())],
-            default_button: Some(1),
-            cancel_button: Some(2),
-            image: None,
-        });
         self.states
             .server_modals
-            .execute(root, kind, payload, notice)
+            .execute(root, kind, payload, motd::dialog(self.server_motd))
             .map(ServerModalOutcome::Reply)
     }
 }
