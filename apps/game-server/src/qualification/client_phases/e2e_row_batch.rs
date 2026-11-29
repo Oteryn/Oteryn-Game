@@ -21,7 +21,8 @@ fn e2e_row_selected(index: usize) -> bool {
         evidence("e2e_row_batch invalid OTERYN_E2E_ROW_BATCH; running no rows");
         return false;
     };
-    index >= start && index - start < len
+    let selected = |index| index >= start && index - start < len;
+    selected(index) || (index == 196 && selected(35))
 }
 
 // A failed row can leave its socket open or its session in loss/grace; the

@@ -150,25 +150,7 @@ pub(super) async fn hunt_target(
     {
         return Err("hunt corpse container was already open before USE".into());
     }
-    let mut used = client.use_item(handle).await?;
-    if bounded_corpse_wait.is_some()
-        && (used.status, used.disposition) == (CommandStatus::Rejected, UseDisposition::Rejected)
-    {
-        if client.open_container() != previous_container.as_ref() {
-            return Err("rejected corpse USE changed the open container".into());
-        }
-        evidence(&format!(
-            "W13_CORPSE_USE_RETRY entity={:?} previous_command_id={} status={:?} disposition={:?}",
-            corpse.entity, used.command_id, used.status, used.disposition
-        ));
-        let next = tokio::time::timeout(Duration::from_secs(20), client.use_item(handle)).await??;
-        if used.command_id.checked_add(1) != Some(next.command_id) {
-            return Err(
-                format!("corpse USE retry did not issue the next command: {next:?}").into(),
-            );
-        }
-        used = next;
-    }
+    let used = client.use_item(handle).await?;
     if (used.status, used.disposition) != (CommandStatus::Accepted, UseDisposition::Committed) {
         return Err(format!("hunt corpse USE refused: {used:?}").into());
     }

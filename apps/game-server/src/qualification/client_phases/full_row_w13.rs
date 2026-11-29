@@ -437,17 +437,14 @@ async fn prepare_hunter(
     approach: TilePos,
 ) -> TestResult<DevClientSession> {
     use crate::qualification_spell_character::W13_SWORD_SKILL;
-    use oteryn_protocol_oteryn::{cyclopedia_character as stats, logout::LogoutResult};
+    use oteryn_protocol_oteryn::cyclopedia_character as stats;
 
     character_prep::declare_seeded("W13.full", "knight-level-200", "daily boost combat");
     let mut initial = connect_character(clients, 0xd3, 0).await?;
     let session = initial.join_snapshot().game_session_id;
     request_fixture_control(uuid_text(session.as_bytes()), "--profile", "q_w13".into()).await?;
     character_prep::grant_item(&initial, HUNTER_SWORD_ID, 1).await?;
-    let logout = initial.session_mut().logout().await?;
-    if logout.result != Some(LogoutResult::Accepted) {
-        return Err(format!("W13 preparation logout refused: {:?}", logout.result).into());
-    }
+    harness_support::asserted_logout(&mut initial, clients.url).await?;
     drop(initial);
     stage_hunter(clients, approach).await?;
 
@@ -666,11 +663,18 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
          step-6: boss bonus/unique-loot and respawn-clock deltas are not observable; observed {step_6_observed}"
     );
 
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
+    let lock_deadline = tokio::time::Instant::now() + Duration::from_secs(90);
+    while !client
+        .session_mut()
+        .combat_state()
+        .is_some_and(|state| !state.in_fight)
     {
-        return Err("step-7: logout reply was not Accepted".into());
+        if tokio::time::Instant::now() >= lock_deadline {
+            return Err("W13 combat lock did not publish expiry before logout".into());
+        }
+        client.service_liveness(Duration::from_millis(100)).await?;
     }
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     let mut fresh = connect_character(clients, 0xd4, 0).await?;
     let durable = query(&mut fresh, 7).await?;
     if durable != selected {
@@ -679,11 +683,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
-    if fresh.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step-7: fresh-admission logout reply was not Accepted".into());
-    }
+    harness_support::asserted_logout(&mut fresh, clients.url).await?;
     evidence("W13_CHECK step=7 durable-selection-rechecked");
     Err(unobservable_combat_deltas.into())
 }

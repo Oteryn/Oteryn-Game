@@ -137,7 +137,7 @@ for group in "$@"; do
   wait "$child_pid" || status=$?
   child_pid=
   if [[ "$group" == rows ]]; then
-    E2E_ALL_CAPTURE_DIR="$capture_dir" python3 tools/qualification/node_boot/client_replay.py "$log" \
+    E2E_ALL_CAPTURE_DIR="$capture_dir" python3 tools/qualification/node_boot/client_replay.py --skip-w13 "$log" \
       | tee -a "$log"
     replay_pipeline=("${PIPESTATUS[@]}")
     if (( replay_pipeline[0] != 0 || replay_pipeline[1] != 0 )); then

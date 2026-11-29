@@ -291,6 +291,13 @@ impl CapacityAssertions {
         })
     }
 
+    pub(in crate::qualification) fn require_admission(&self) -> TestResult {
+        if !self.fields.inventory_capacity || self.last.is_none() {
+            return Err("missing negotiated capacity at admission".into());
+        }
+        Ok(())
+    }
+
     /// The row supplies the committed result of an asserted command as a
     /// one-use explanation. It cannot explain the admission publication.
     pub(in crate::qualification) fn observe_delta(
@@ -489,6 +496,7 @@ pub(in crate::qualification) fn exact_visible_actor<'a>(
 }
 
 #[cfg(test)]
+#[path = "harness_support/tests.rs"]
 mod tests;
 
 /// Correlation for one asserted hit in a live capture. EntityRef includes the incarnation.

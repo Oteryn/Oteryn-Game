@@ -46,20 +46,32 @@ selected_client_replays() {
     return 0
   fi
   while read -r index row package case_name; do
-    if (( index >= start && index - start < length )); then
+    if (( (index >= start && index - start < length) ||
+          (index == 196 && 35 >= start && 35 - start < length) )); then
       printf '%s %s %s\n' "$row" "$package" "$case_name"
     fi
   done <<'REPLAYS'
 190 W04.client oteryn-client e2e_w04_replays_raid_schedule_state_and_refusal
 192 W05c.client oteryn-client-ui w05c_rashid_payloads_replay_into_service_panel
 193 W10.client oteryn-client-ui e2e_w10_replays_hazard_state_selection_and_locked_refusal
+196 W13.client oteryn-game-server e2e_w13_replays_daily_boost_selection_and_refusal
 REPLAYS
 }
 
 node_boot_client_replays() {
   local log=$1 row package case_name result=0
   while read -r row package case_name; do
-    replay_client "$log" "$E2E_ALL_CAPTURE_DIR" "$row" "$package" "$case_name" || result=1
+    if [[ "$row" == W13.client ]]; then
+      local verdict_log="$E2E_ALL_CAPTURE_DIR/w13.node.log"
+      grep -E '^SEAM_EVIDENCE (e2e_capture|e2e_all) scenario=W13[.]client ' "$log" > "$verdict_log" || true
+      if grep -q '^SEAM_EVIDENCE e2e_all scenario=W13[.]client status=FAIL' "$verdict_log"; then
+        result=1
+        continue
+      fi
+      python3 "$(dirname -- "${BASH_SOURCE[0]}")/client_replay.py" --w13-only "$verdict_log" || result=1
+    else
+      replay_client "$log" "$E2E_ALL_CAPTURE_DIR" "$row" "$package" "$case_name" || result=1
+    fi
   done < <(selected_client_replays)
   return "$result"
 }

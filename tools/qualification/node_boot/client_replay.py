@@ -65,7 +65,7 @@ def selected_rows(batch):
         if index in rows:
             raise RuntimeError(f"duplicate row selector {index}")
         rows[index] = scenario
-    return {scenario for index, scenario in rows.items() if index in selected}, set(rows.values())
+    return {scenario for index, scenario in rows.items() if index in selected or (index == 196 and 35 in selected)}, set(rows.values())
 
 
 def read_verdicts(log):
@@ -127,7 +127,7 @@ def replay_targets():
     )]
     targets["e2e_w13"] = [(
         "oteryn-game-server", "e2e_w13_replays_daily_boost_selection_and_refusal",
-        {"w13-query.json", "w13-refusal.json", "w13-readmitted.json", "w13-expected.json"},
+        {"w13-initial.wire", "w13-initial.commands", "w13-relog.wire", "w13-relog.commands", "w13-expected.json"},
     )]
     return targets
 
@@ -188,7 +188,7 @@ def replay_cause(row, package, test, names, captures, server, log):
     return None
 
 
-def main(log, batch, validate=False):
+def main(log, batch, validate=False, w13_only=False, skip_w13=False):
     try:
         selected, registered = selected_rows(batch)
     except ValueError:
@@ -199,7 +199,11 @@ def main(log, batch, validate=False):
     if validate:
         return validate_rows(selected, registered, server_rows)
 
-    rows = sorted(scenario for scenario in selected if scenario.endswith(".client"))
+    rows = sorted(
+        scenario for scenario in selected if scenario.endswith(".client")
+        and (not w13_only or scenario == "W13.client")
+        and (not skip_w13 or scenario != "W13.client")
+    )
     if not rows:
         return 0
     captures = Path(os.environ["E2E_ALL_CAPTURE_DIR"])
@@ -212,7 +216,12 @@ def main(log, batch, validate=False):
         package, test, names = matches[0] if len(matches) == 1 else (None, module, set())
         cause = replay_cause(row, package, test, names, captures, server_rows.get(scenario), log)
         verdict = f"FAIL cause={cause}" if cause else "PASS"
-        print(f"SEAM_EVIDENCE e2e_all scenario={scenario} replay={test} status={verdict}")
+        if row == "W13":
+            detail = f"cause={cause}" if cause else "live-capture-replay"
+            print(f"SEAM_EVIDENCE e2e_all scenario={scenario} "
+                  f"status={'FAIL' if cause else 'PASS'} seconds=0.000 evidence={detail}")
+        else:
+            print(f"SEAM_EVIDENCE e2e_all scenario={scenario} replay={test} status={verdict}")
         failed |= cause is not None
     return int(failed)
 
@@ -220,4 +229,5 @@ def main(log, batch, validate=False):
 if __name__ == "__main__":
     args = sys.argv[1:]
     validate = args[0] == "--validate"
-    sys.exit(main(Path(args[-1]), os.environ.get("OTERYN_E2E_ROW_BATCH"), validate))
+    sys.exit(main(Path(args[-1]), os.environ.get("OTERYN_E2E_ROW_BATCH"), validate,
+                  w13_only="--w13-only" in args, skip_w13="--skip-w13" in args))

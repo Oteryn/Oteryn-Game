@@ -778,8 +778,12 @@ class CloudRunSummaryTests(unittest.TestCase):
         for index in indices:
             with self.subTest(index=index):
                 rows, _ = replay.selected_rows(f'{index}:1')
-                self.assertEqual(len(rows), 1)
-                scenario, = rows
+                if index == '35':
+                    self.assertEqual(rows, {'W13.full', 'W13.client'})
+                    scenario = 'W13.full'
+                else:
+                    self.assertEqual(len(rows), 1)
+                    scenario, = rows
                 self.assertIsNotNone(replay.SERVER_ROW.match(
                     f'SEAM_EVIDENCE e2e_all scenario={scenario} status=PASS'
                 ))
@@ -959,8 +963,9 @@ class CloudRunSummaryTests(unittest.TestCase):
         for count in (0, 1, 2):
             with self.subTest(count=count), tempfile.TemporaryDirectory() as tmp:
                 work = Path(tmp)
-                for name in ('query', 'refusal', 'readmitted', 'expected'):
-                    (work / f'w13-{name}.json').write_text('{}')
+                for name in ('initial.wire', 'initial.commands', 'relog.wire',
+                             'relog.commands', 'expected.json'):
+                    (work / f'w13-{name}').write_text('{}')
                 log = work / 'node.log'
                 log.write_text((marker + '\n') * count)
                 cargo = work / 'cargo'

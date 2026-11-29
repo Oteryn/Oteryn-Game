@@ -50,7 +50,7 @@ mod spotlight_tests {
             ..Default::default()
         };
         let mut payload = 12345u64.to_be_bytes().to_vec();
-        for key in ["oteryn:creature.cave_rat", "oteryn:boss.dragon_lord"] {
+        for key in ["oteryn:creature.cave_rat", "oteryn:boss.sir_baeloc"] {
             payload.push(key.len() as u8);
             payload.extend_from_slice(key.as_bytes());
         }
@@ -66,7 +66,7 @@ mod spotlight_tests {
         let cards = spotlight_cards(&panel);
         assert_eq!(cards.len(), 2);
         assert_eq!(cards[0].name, "Cave Rat");
-        assert_eq!(cards[1].name, "Dragon Lord");
+        assert_eq!(cards[1].name, "Sir Baeloc");
         assert_eq!(cards[1].reset_epoch, 12345);
         assert!(panel_text(&panel).contains("Daily spotlight"));
         panel.pending = true;
@@ -95,24 +95,13 @@ pub fn spotlight_cards(panel: &DailyBoostPanel) -> Vec<SpotlightCard> {
     ]
     .into_iter()
     .map(|(kind, key)| {
-        // Canonical punctuation and casing from the Global boostable-boss list.
-        let name = match key.as_str() {
-            "oteryn:creature.goshnar_s_cruelty" => "Goshnar's Cruelty".into(),
-            "oteryn:creature.timira_the_many_headed" => "Timira The Many-Headed".into(),
-            _ => key
-                .rsplit(['.', ':'])
-                .next()
-                .unwrap_or(key)
-                .split('_')
-                .map(|word| {
-                    let mut chars = word.chars();
-                    chars.next().map_or_else(String::new, |first| {
-                        first.to_uppercase().chain(chars).collect::<String>()
-                    })
-                })
-                .collect::<Vec<_>>()
-                .join(" "),
-        };
+        let suffix = key.rsplit(['.', ':']).next().unwrap_or(key);
+        let name = include_str!("../../components/daily-boost-global-labels.tsv")
+            .lines()
+            .filter_map(|line| line.split_once('\t'))
+            .find_map(|(id, label)| (id == suffix).then_some(label))
+            .unwrap_or(key)
+            .to_owned();
         SpotlightCard {
             kind,
             key: key.clone(),
