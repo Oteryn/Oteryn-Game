@@ -1475,6 +1475,26 @@ const FRESH_ADMISSION_ROUNDS: u32 = 3;
 const RECONCILE_ATTEMPTS: u32 = 5;
 const RECONCILE_BACKOFF: Duration = Duration::from_millis(200);
 
+/// The 1 ms lock budget makes fenced observations yield the holder on a PostgreSQL
+/// retryable statement refusal. Map this only at read retry boundaries.
+fn periodic_read_contention(
+    stage: &'static str,
+    error: crate::durability::DurabilityError,
+) -> crate::durability::DurabilityError {
+    use crate::durability::{DurabilityError, SqlxFailureClass};
+    if matches!(
+        error,
+        DurabilityError::Database(SqlxFailureClass::RetryableStatement)
+    ) {
+        operator_event(&format!(
+            "event=holder_wait stage={stage} kind=periodic_lock"
+        ));
+        DurabilityError::RootUnavailable
+    } else {
+        error
+    }
+}
+
 /// The retry budget of one fresh admission or resume (DEFLAKE-2). Every durable pass shares
 /// the single, non-blocking durability holder, which background passes also take, so a busy
 /// holder fails a step at once with nothing written. Such an `Unavailable` step is retried
