@@ -13,7 +13,7 @@ const RESET_NOTICE: &str = "Your spells are no longer on cooldown.";
 const GIFT_INPUT_MICROS: i64 = 3_600_000_000;
 
 fn is_king_greeting(lines: &[String]) -> bool {
-    lines == ["Greetings, I am King Tibianus."]
+    lines == ["Greetings, Concoction Tester."]
 }
 
 #[cfg(test)]
@@ -22,7 +22,7 @@ mod promotion_greeting_tests {
 
     #[test]
     fn requires_one_exact_king_greeting() {
-        let greeting = "Greetings, I am King Tibianus.";
+        let greeting = "Greetings, Concoction Tester.";
         assert!(is_king_greeting(&[greeting.to_owned()]));
         assert!(!is_king_greeting(&["Greetings, I am another NPC.".to_owned()]));
         assert!(!is_king_greeting(&[greeting.to_owned(), greeting.to_owned()]));
