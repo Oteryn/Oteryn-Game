@@ -85,14 +85,17 @@ fn check_crystal_equipment() -> TestResult {
         match source.held.as_deref() {
             Some("innate weapon elemental damage is absent from melee swing resolution") => {
                 let policy = policy.ok_or_else(|| format!("{key} missing equipment policy"))?;
+                let claims = policy.claims();
                 assert!(
-                    policy
-                        .claims()
+                    claims
                         .iter()
-                        .any(|(slot, claim)| { *slot == source.slot && claim.is_ok() }),
+                        .any(|(slot, claim)| *slot == source.slot && claim.is_ok()),
                     "{key} cannot equip in slot {}",
                     source.slot
                 );
+                for (slot, claim) in claims {
+                    assert_eq!(claim.is_ok(), *slot == source.slot, "{key}/slot {slot}");
+                }
                 let record = content
                     .item_policy(&key, "definition-r1")
                     .ok_or_else(|| format!("{key} missing item policy"))?
@@ -104,18 +107,29 @@ fn check_crystal_equipment() -> TestResult {
                 let ReferenceItemField::Known(attacks) = &weapon.elemental else {
                     return Err(format!("{key} missing intrinsic elemental attack").into());
                 };
-                let element = source
+                let (element, donor_points) = source
                     .xml
-                    .keys()
-                    .find_map(|name| name.strip_prefix("element"))
+                    .iter()
+                    .find_map(|(name, points)| Some((name.strip_prefix("element")?, points)))
                     .ok_or_else(|| format!("{key} missing donor element"))?;
                 let expected: ReferenceWeaponElement =
                     serde_json::from_value(element.to_ascii_uppercase().into())?;
+                // Global Cyclopedia capture (item-cyclopedia-capture-1/items.jsonl)
+                // supplies the corrected magnitudes where the donor split differs.
+                let points = match source.id {
+                    27651 => 41, // Gnome sword
+                    29419 => 45, // Resizer
+                    29421 => 40, // Summerblade
+                    29422 => 39, // Winterblade
+                    32616 => 48, // Phantasmal axe
+                    _ => donor_points.parse()?,
+                };
                 assert_eq!(attacks.len(), 1, "{key}");
                 assert_eq!(attacks[0].element, expected, "{key}");
-                assert!(
-                    matches!(attacks[0].points, ReferenceItemField::Known(ReferenceSignedPoints(points)) if points > 0),
-                    "{key} missing positive elemental damage"
+                assert_eq!(
+                    attacks[0].points,
+                    ReferenceItemField::Known(ReferenceSignedPoints(points)),
+                    "{key} elemental damage"
                 );
                 elemental_checked += 1;
                 continue;
@@ -138,6 +152,7 @@ fn check_crystal_equipment() -> TestResult {
         }
         checked += 1;
         let value = |name: &str| -> TestResult<i32> {
+            // Global Cyclopedia records +1 distance and 5%/25% wand critical stats.
             let global_override = match (source.id, name) {
                 (30393 | 31581, "skilldist") => Some(1),
                 (30399, "criticalhitchance") => Some(500),

@@ -9,6 +9,8 @@ use std::error::Error;
 #[test]
 fn authored_lai_cell_is_realized_from_the_native_azzilon_map() -> Result<(), Box<dyn Error>> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    // The archived TibiaWiki BR Lai page (rev. 421889) places him in Azzilon.
+    // Crystal 201189f8 supplies the qualified nearby carpeted cell used by the native map.
     let (east, south, floor) = (33834, 32352, -4);
     let project = source::project_regions(&root, &[(east / 256, south / 256)])?;
     let (registry, palette) = source::registry(&root, &project)?;

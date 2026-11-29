@@ -182,17 +182,18 @@ fn paradox_claims_require_the_riddler_and_refuse_a_forfeited_reward() -> Result<
         let mut state = ready.clone();
         for change in catalogue
             .evaluate(forfeit, &state, 0)
-            .map_err(|error| format!("{error:?}"))?
+            .map_err(|error| format!("Paradox {reward} forfeit: {error:?}"))?
         {
             state.insert(change.track, change.after);
         }
+        assert_eq!(state.get(&available), Some(&1), "{reward} forfeiture");
         assert_eq!(
             catalogue.evaluate(claim, &state, 0),
             Err(QuestRefusal::StageMismatch)
         );
         let awarded = catalogue
             .evaluate(claim, &ready, 0)
-            .map_err(|error| format!("{error:?}"))?;
+            .map_err(|error| format!("Paradox {reward} claim: {error:?}"))?;
         assert!(
             awarded
                 .iter()

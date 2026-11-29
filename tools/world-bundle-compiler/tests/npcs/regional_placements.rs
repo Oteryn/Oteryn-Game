@@ -49,6 +49,8 @@ fn regional_npcs_are_loaded_at_every_qualified_source_anchor() -> TestResult {
     let mainland: MainlandContacts = serde_json::from_str(include_str!(
         "../../../content-schema/npc-authoring/mainland_contacts.json"
     ))?;
+    // The mainland selection owns the final cell for a shared Crystal spawn.
+    // Kamil's clear Meluna dock cell also matches TibiaWiki BR revision 408724.
     let mainland_cells: BTreeMap<_, _> = mainland
         .crystal
         .iter()
