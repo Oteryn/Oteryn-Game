@@ -433,11 +433,18 @@ fn purchase_approach<'a>(
         .iter()
         .find(|npc| npc.key == seller_key)
         .ok_or_else(|| format!("C02 merchant not in the compiled town: {seller_key}"))?;
+    // Xodet is inside a closed shop. Plan to the exterior at the protocol's
+    // talk range and still bind the live actor and its actual range before speaking.
+    let approach_range = if seller_key == "oteryn:npc.xodet" {
+        npc::TALK_RANGE_TILES
+    } else {
+        npc::TALK_RANGE_TILES - 2
+    };
     let path = ranged_route(world, here, |at| {
         seller.placements.iter().any(|placement| {
             placement.floor == at.floor
                 && u32::from(at.x.abs_diff(placement.x).max(at.y.abs_diff(placement.y)))
-                    <= npc::TALK_RANGE_TILES - 2
+                    <= approach_range
         })
     })
     .ok_or_else(|| format!("C02 merchant unreachable: {seller_key} item={id}"))?;
