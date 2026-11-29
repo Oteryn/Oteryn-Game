@@ -1370,37 +1370,61 @@ pub(super) async fn move_loop_item_with_house_capacity(
                 .await
         }
         // Capability 510: the placed entry takes the requested slot in the same transaction.
-        Ok(None) => match request.slot {
-            Some(slot) => {
-                admission
-                    .root
-                    .commit_item_loop_move_to_slot(
-                        &permit,
-                        admission.character,
-                        admission.holder,
-                        &fence,
-                        CommandRef::new(command.game_session_id, command_id),
-                        &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
-                        loop_request,
-                        slot,
-                    )
-                    .await
-            }
-            None => {
-                admission
-                    .root
-                    .commit_item_loop_move(
-                        &permit,
-                        admission.character,
-                        admission.holder,
-                        &fence,
-                        CommandRef::new(command.game_session_id, command_id),
-                        &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
-                        loop_request,
-                    )
-                    .await
-            }
-        },
+        Ok(None) => {
+            let budget = match super::AdmissionRetryBudget::for_foreground_root(
+                &command.game_session_id,
+                admission.root,
+            ) {
+                Ok(budget) => budget,
+                Err(_) => return LoopMoveResult::Unknown,
+            };
+            let weights = NativeItemWeights(native).with_wheel(admission.premium_coordinator);
+            let mut attempted = false;
+            budget
+                .retry_borrowing_holder(
+                    async || {
+                        if attempted {
+                            super::transport_diagnostic(
+                                "item_move Retry substep=ordinary_commit reason=holder_busy",
+                            );
+                        }
+                        attempted = true;
+                        match request.slot {
+                            Some(slot) => {
+                                admission
+                                    .root
+                                    .commit_item_loop_move_to_slot(
+                                        &permit,
+                                        admission.character,
+                                        admission.holder,
+                                        &fence,
+                                        command_ref,
+                                        &weights,
+                                        loop_request.clone(),
+                                        slot,
+                                    )
+                                    .await
+                            }
+                            None => {
+                                admission
+                                    .root
+                                    .commit_item_loop_move(
+                                        &permit,
+                                        admission.character,
+                                        admission.holder,
+                                        &fence,
+                                        command_ref,
+                                        &weights,
+                                        loop_request.clone(),
+                                    )
+                                    .await
+                            }
+                        }
+                    },
+                    super::root_holder_busy,
+                )
+                .await
+        }
         Err(error) => Err(error),
     };
     #[cfg(test)]
@@ -1477,7 +1501,10 @@ pub(super) async fn move_loop_item_with_house_capacity(
     match committed {
         Ok(Ok(_receipt)) => LoopMoveResult::Committed,
         Ok(Err(refusal)) => LoopMoveResult::Refused(refusal),
-        Err(_) => LoopMoveResult::Unknown,
+        Err(_) => {
+            super::transport_diagnostic("item_move outcome unknown substep=commit");
+            LoopMoveResult::Unknown
+        }
     }
 }
 

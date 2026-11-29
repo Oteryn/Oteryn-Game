@@ -592,9 +592,11 @@ pub(super) async fn moved<A: FreshAdmissionAuthority>(
 ) -> ItemMoveStep {
     let Some(inventory) = observe_inventory(authority, actor, command.game_session_id, view).await
     else {
+        super::transport_diagnostic("item_move committed but inventory projection was unavailable");
         return ItemMoveStep::Disconnect;
     };
     let Ok(inventory_delta) = view.inventory_committed(inventory) else {
+        super::transport_diagnostic("item_move committed but inventory projection was invalid");
         return ItemMoveStep::Disconnect;
     };
     let mut deltas = Vec::new();
