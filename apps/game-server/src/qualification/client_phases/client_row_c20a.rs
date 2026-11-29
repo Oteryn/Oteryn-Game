@@ -49,6 +49,8 @@ pub(super) async fn run_packet(
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Transcript {
+    encounter_session: String,
+    relog_session: String,
     character: [u8; 16],
     encounter: (Vec<u8>, Vec<u8>),
     relog: (Vec<u8>, Vec<u8>),
@@ -486,6 +488,8 @@ async fn capture_journey(
     }
     drop(fresh);
     let transcript = Transcript {
+        encounter_session: session_label.clone(),
+        relog_session: uuid_text(fresh_session.as_bytes()),
         character,
         encounter: encounter_wire.finish().await?,
         relog: relog_wire.finish().await?,
@@ -756,6 +760,9 @@ fn e2e_c20a_replays_death_experience_payloads() -> TestResult {
 }
 
 async fn replay(transcript: Transcript) -> TestResult {
+    if transcript.encounter_session == transcript.relog_session {
+        return Err("C20a replay requires separate encounter and relog admissions".into());
+    }
     let admission = Admission {
         appearance_items: None,
         schema_revision: 1,
@@ -770,6 +777,11 @@ async fn replay(transcript: Transcript) -> TestResult {
         &transcript.encounter.1,
         admission,
         async |session| {
+            if uuid_text(session.join_snapshot().game_session_id.as_bytes())
+                != transcript.encounter_session
+            {
+                return Err("C20a encounter capture session mismatch".into());
+            }
             stats(session, BEFORE).await?;
             for direction in transcript.route {
                 let direction = [
@@ -817,6 +829,11 @@ async fn replay(transcript: Transcript) -> TestResult {
         &transcript.relog.1,
         admission,
         async |session| {
+            if uuid_text(session.join_snapshot().game_session_id.as_bytes())
+                != transcript.relog_session
+            {
+                return Err("C20a relog capture session mismatch".into());
+            }
             stats(session, AFTER).await?;
             replay_logout(session).await
         },

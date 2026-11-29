@@ -54,6 +54,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // post-loss build, carried from the settle to the respawn step that rebases the live
         // actor onto it, so the next training save submits the lowered durable build.
         let lowered = std::sync::OnceLock::new();
+        let post_death_facts = std::sync::OnceLock::new();
         respawn_in_order(
             async {
                 let (settled, after) = self.settle_death(actor, session, death, false).await;
@@ -62,7 +63,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 settled
             },
-            self.place_and_consume_settled_respawn(actor, session, death.occurrence),
+            async {
+                use super::super::spell_character_facts::{
+                    CastFactsLoad, load_character_cast_facts,
+                };
+                let Ok(Some(fence)) = self.current_quest_fence(session).await else {
+                    return false;
+                };
+                let facts =
+                    match load_character_cast_facts(self.root, self.character, fence.character_id)
+                        .await
+                    {
+                        CastFactsLoad::Ready { facts, .. }
+                        | CastFactsLoad::NoVocation { facts, .. } => facts,
+                        CastFactsLoad::Unavailable => return false,
+                    };
+                if post_death_facts.set(facts).is_err() {
+                    return false;
+                }
+                self.place_and_consume_settled_respawn_for(
+                    actor,
+                    session,
+                    death.occurrence,
+                    Some(fence.item_fence()),
+                )
+                .await
+            },
             async {
                 let now = self.owner_now();
                 let runtime = self.runtime.lock().await;
@@ -74,7 +100,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .get_mut(&runtime, actor, session)?
                         .rebase_after_death(after);
                 }
-                states.respawn(&runtime, actor, session, death.occurrence, now)
+                states.respawn_with_facts(
+                    &runtime,
+                    actor,
+                    session,
+                    death.occurrence,
+                    (now, post_death_facts.get().copied()),
+                )
             },
         )
         .await

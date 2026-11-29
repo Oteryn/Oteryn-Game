@@ -1144,10 +1144,26 @@ impl ChannelSpellStates {
         occurrence: PlayerDeathOccurrence,
         now: SemanticTimeMicros,
     ) -> Option<(u64, ActorVitals)> {
+        self.respawn_with_facts(runtime, actor, game_session_id, occurrence, (now, None))
+    }
+
+    pub(super) fn respawn_with_facts(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        game_session_id: GameSessionId,
+        occurrence: PlayerDeathOccurrence,
+        (now, facts): (
+            SemanticTimeMicros,
+            Option<crate::spell::cast::CharacterCastFacts>,
+        ),
+    ) -> Option<(u64, ActorVitals)> {
         let death = self.deaths.iter().position(|(dead, session, death)| {
             *dead == actor && *session == game_session_id && death.occurrence == occurrence
         })?;
-        let next = self.get(runtime, actor, game_session_id)?.respawned(now)?;
+        let next = self
+            .get(runtime, actor, game_session_id)?
+            .respawned_with_facts(now, facts)?;
         let vitals = (next.revision(), next.vitals());
         if !self.commit(runtime, actor, game_session_id, next) {
             return None;
@@ -1657,8 +1673,14 @@ impl ChannelSpellStates {
             std::num::NonZeroU32::new(health_before.saturating_sub(damage.health_after))
         {
             #[cfg(feature = "qualification-cast-evidence")]
-            native_damage_evidence(target_session, analyser_source.attacker, health_before,
-                damage.health_after, vitals_revision, death.map(|d| *d.occurrence.as_bytes()));
+            native_damage_evidence(
+                target_session,
+                analyser_source.attacker,
+                health_before,
+                damage.health_after,
+                vitals_revision,
+                death.map(|d| *d.occurrence.as_bytes()),
+            );
             self.analyser.push_hit(
                 target,
                 target_session,
@@ -2076,8 +2098,14 @@ impl ChannelSpellStates {
         if !replayed && let Some(value) = std::num::NonZeroU32::new(receipt.applied) {
             let hit = super::analyser::source(runtime, source);
             #[cfg(feature = "qualification-cast-evidence")]
-            native_damage_evidence(session, hit.attacker, before, receipt.health_after,
-                receipt.vitals_revision, receipt.death.map(|d| d.occurrence_bytes()));
+            native_damage_evidence(
+                session,
+                hit.attacker,
+                before,
+                receipt.health_after,
+                receipt.vitals_revision,
+                receipt.death.map(|d| d.occurrence_bytes()),
+            );
             self.analyser.push_hit(
                 target,
                 session,
@@ -3588,11 +3616,24 @@ fn native_damage_evidence(
     revision: u64,
     death: Option<[u8; 16]>,
 ) {
-    let Some(attacker) = attacker else { return; };
-    let hex = |bytes: &[u8]| bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+    let Some(attacker) = attacker else {
+        return;
+    };
+    let hex = |bytes: &[u8]| {
+        bytes
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    };
     let timestamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_micros();
-    eprintln!("QUAL_NATIVE_DAMAGE {} {} {} {before} {after} {revision} {timestamp} {}",
-        hex(session.as_bytes()), hex(&attacker.placement_identity()), attacker.actor_local_generation(),
-        death.map_or_else(|| "-".to_owned(), |id| hex(&id)));
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_micros();
+    eprintln!(
+        "QUAL_NATIVE_DAMAGE {} {} {} {before} {after} {revision} {timestamp} {}",
+        hex(session.as_bytes()),
+        hex(&attacker.placement_identity()),
+        attacker.actor_local_generation(),
+        death.map_or_else(|| "-".to_owned(), |id| hex(&id))
+    );
 }

@@ -595,7 +595,36 @@ impl PlayerSpellState {
     /// writes them (§8.2), and its Serene initialization evaluation runs at `now`, the owner step
     /// that makes the respawned actor playable. `None` when the revision is exhausted.
     pub fn respawned(&self, now: SemanticTimeMicros) -> Option<Self> {
+        self.respawned_with_facts(now, None)
+    }
+
+    /// Install the committed death level before producing the first refilled vitals.
+    pub fn respawned_with_facts(
+        &self,
+        now: SemanticTimeMicros,
+        facts: Option<CharacterCastFacts>,
+    ) -> Option<Self> {
         let mut next = self.clone();
+        if let Some(facts) = facts.filter(|facts| facts.level != self.facts.level) {
+            if facts.level > self.facts.level || facts.vocation != self.facts.vocation {
+                return None;
+            }
+            let validated = Self::new(facts, 0, 0)?;
+            let wheel_health = self.facts.max_health.saturating_sub(self.base_max_health);
+            let wheel_mana = self.facts.max_mana.saturating_sub(self.base_max_mana);
+            next.base_max_health = facts.max_health;
+            next.base_max_mana = facts.max_mana;
+            next.base_speed = validated.base_speed;
+            next.facts.level = facts.level;
+            next.facts.max_health = facts
+                .max_health
+                .saturating_add(wheel_health)
+                .min(super::MAX_VITAL_POOL);
+            next.facts.max_mana = facts
+                .max_mana
+                .saturating_add(wheel_mana)
+                .min(super::MAX_VITAL_POOL);
+        }
         crate::spell::actor_conditions::clear_on_lifecycle(&mut next);
         next.health = next.facts.max_health;
         next.mana = next.facts.max_mana;
