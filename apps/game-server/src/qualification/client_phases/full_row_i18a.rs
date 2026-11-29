@@ -11,7 +11,8 @@ use oteryn_dev_client::{
 };
 use oteryn_protocol_oteryn::item_view::ItemEntry;
 use oteryn_protocol_oteryn::world_spatial_entities::{
-    EntityFields, decode_world_spatial_entities_delta_with_sidecar,
+    EntityDetail, EntityFields, EntityKind, WorldSpatialEntity,
+    decode_world_spatial_entities_delta_with_sidecar,
 };
 use oteryn_protocol_oteryn::{FrameLength, MessageType, decode_state_delta, decode_wire_envelope};
 use std::{
@@ -1270,8 +1271,8 @@ fn authored_wrong_floor(
     Err("step=browse-other-floor observed=no-authored-tile-within-horizontal-reach".into())
 }
 
-async fn unopened_view_barrier(client: &mut BrowseSession) -> TestResult {
-    let (outcome, _) = browse_command(
+async fn unopened_view_barrier(client: &mut BrowseSession) -> TestResult<u64> {
+    let (outcome, sequence) = browse_command(
         client,
         browse::BrowseFieldIntent::Seek {
             view_id: 0,
@@ -1282,7 +1283,113 @@ async fn unopened_view_barrier(client: &mut BrowseSession) -> TestResult {
     if outcome != tree::ContainerViewOutcome::Stale {
         return Err(format!("step=browse-barrier observed={outcome:?};needed=Stale").into());
     }
-    Ok(())
+    Ok(sequence)
+}
+
+fn npc_motion_only(before: WorldSpatialEntity, after: WorldSpatialEntity) -> bool {
+    let (
+        EntityDetail::Actor {
+            appearance_ref,
+            health_percent,
+            ..
+        },
+        EntityDetail::Actor { direction, .. },
+        Some(motion),
+    ) = (before.detail, after.detail, after.motion)
+    else {
+        return false;
+    };
+    let (dx, dy) = direction.delta();
+    before.kind == EntityKind::Npc
+        && !direction.is_diagonal()
+        && before.position.floor == after.position.floor
+        && before.position.x.checked_add(dx) == Some(after.position.x)
+        && before.position.y.checked_add(dy) == Some(after.position.y)
+        && motion.step_duration_ms != 0
+        && motion.mount_look_type == 0
+        && motion.prewalk_ms == [0; 8]
+        && before
+            .motion
+            .map_or(0, |motion| motion.translation_revision)
+            .checked_add(1)
+            == Some(motion.translation_revision)
+        && after
+            == WorldSpatialEntity {
+                position: after.position,
+                motion: after.motion,
+                detail: EntityDetail::Actor {
+                    direction,
+                    appearance_ref,
+                    health_percent,
+                },
+                ..before
+            }
+}
+
+#[test]
+fn browse_audit_accepts_only_bound_npc_steps() {
+    use oteryn_protocol_oteryn::{actor_motion::ActorMotion, world_spatial_entities::EntityRef};
+
+    let motion = ActorMotion {
+        translation_revision: 1,
+        step_duration_ms: 750,
+        ..Default::default()
+    };
+    let before = WorldSpatialEntity {
+        motion: Some(motion),
+        display_name: None,
+        kind: EntityKind::Npc,
+        entity: EntityRef {
+            identity: [1; 16],
+            generation: 1,
+        },
+        position: ActorPosition {
+            x: 32367,
+            y: 32239,
+            floor: 7,
+        },
+        detail: EntityDetail::Actor {
+            direction: StepDirection::South,
+            appearance_ref: 0,
+            health_percent: 100,
+        },
+    };
+    let after = WorldSpatialEntity {
+        motion: Some(ActorMotion {
+            translation_revision: 2,
+            ..motion
+        }),
+        position: ActorPosition {
+            y: 32240,
+            ..before.position
+        },
+        ..before
+    };
+    assert!(npc_motion_only(before, after));
+    assert!(!npc_motion_only(
+        before,
+        WorldSpatialEntity {
+            position: before.position,
+            ..after
+        }
+    ));
+    assert!(!npc_motion_only(
+        before,
+        WorldSpatialEntity {
+            entity: EntityRef {
+                generation: 2,
+                ..after.entity
+            },
+            ..after
+        }
+    ));
+    assert!(!npc_motion_only(
+        before,
+        WorldSpatialEntity {
+            motion: before.motion,
+            ..after
+        }
+    ));
 }
 
 fn write_browse_replay(
@@ -1613,10 +1720,39 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     .await?;
     // Seek an unopened view as an ordered, read-only barrier. No state-changing request
     // is sent while draining the refusal's frames.
-    unopened_view_barrier(&mut client).await?;
+    let refusal_barrier = unopened_view_barrier(&mut client).await?;
+    let entities_after_barrier = client
+        .world_entities()
+        .cloned()
+        .ok_or("missing Browse entities")?;
     client.service_liveness(Duration::from_secs(1)).await?;
     let mut positions = take_spatial_positions(&observed)?;
+    let mut npc_positions = std::collections::BTreeMap::new();
     for event in client.take_events() {
+        // The periodic world feed can publish NPC steps after the ordered refusal barrier.
+        // Bind each such step to its exact prior entity and reject every non-motion change.
+        if let SessionEvent::WorldSpatialEntities(delta) = &event
+            && delta.server_sequence > refusal_barrier
+            && tile(delta.value.actor_position)? == distant
+            && delta.value.enter.is_empty()
+            && delta.value.leave.is_empty()
+            && !delta.value.update.is_empty()
+            && delta.value.update.iter().all(|after| {
+                npc_positions
+                    .get(&after.entity)
+                    .or_else(|| entities_after_barrier.get(&after.entity))
+                    .is_some_and(|before| npc_motion_only(*before, *after))
+            })
+        {
+            for entity in &delta.value.update {
+                npc_positions.insert(entity.entity, *entity);
+            }
+            evidence(&format!(
+                "BROWSE_AMBIENT_NPC_MOTION server_sequence={} entities={:?}",
+                delta.server_sequence, delta.value.update
+            ));
+            continue;
+        }
         if refusal_event_changed_state(
             &event,
             &mut positions,
