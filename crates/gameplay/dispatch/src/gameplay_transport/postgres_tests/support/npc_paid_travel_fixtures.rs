@@ -1086,11 +1086,11 @@ pub(super) fn scenario_with_tour_pin(reward_fixture: bool, foreign_pin: bool) ->
                 tx.commit().await?;
                 let position = dependencies.runtime.lock().await.read_actor_position(dependencies.actor).map_err(debug)?;
                 for (harlow_step, (word, expected)) in [
-                    ("vengoth", Some("looking for someone to take you to Vengoth?")),
-                    ("yes", Some("100 gold")),
+                    ("take me to Vengoth", Some("looking for someone to take you to Vengoth?")),
+                    ("yes please", Some("100 gold")),
                     ("no", None),
                     ("yes", None),
-                    ("transportation", Some("100 gold")),
+                    ("transportation please", Some("100 gold")),
                     ("no", None),
                     ("vengoth", Some("looking for someone to take you to Vengoth?")),
                 ].into_iter().enumerate() {

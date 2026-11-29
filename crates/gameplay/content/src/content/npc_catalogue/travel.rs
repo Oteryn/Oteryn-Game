@@ -139,13 +139,20 @@ impl TravelRoute {
 
     /// Existing routes retain both their spoken destination and their route key.
     pub fn matches_keyword(&self, text: &str) -> bool {
-        text == self.keyword
-            || text == self.route.key.replace('_', " ")
+        let matches = |word: &str| {
+            if self.service == "oteryn:service.travel.harlow" {
+                text.contains(word)
+            } else {
+                text == word
+            }
+        };
+        matches(&self.keyword)
+            || matches(&self.route.key.replace('_', " "))
             || corrections().iter().any(|row| {
                 !row.aliases.is_empty()
                     && row.key.split_once('/')
                         == Some((self.service.as_str(), self.route.key.as_str()))
-                    && row.aliases.iter().any(|alias| alias == text)
+                    && row.aliases.iter().any(|alias| matches(alias))
             })
     }
 }

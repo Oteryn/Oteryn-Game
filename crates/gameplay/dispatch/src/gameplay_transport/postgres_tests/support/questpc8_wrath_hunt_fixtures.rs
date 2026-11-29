@@ -261,8 +261,8 @@ pub(super) async fn exercise(
         .await?;
         assert_eq!(
             progress(owner, admitted, authority, MAG).await?,
-            0,
-            "wrong native floor must not count"
+            1,
+            "Crystal credits the hunt on every floor"
         );
         super::questpc8_mystery_geometry_fixtures::arrive(
             owner,
@@ -278,7 +278,7 @@ pub(super) async fn exercise(
             owner,
             admitted,
             "oteryn:creature.lizard_magistratus",
-            3,
+            2,
             8101,
         )
         .await?;
@@ -321,7 +321,7 @@ pub(super) async fn exercise(
         assert_eq!(
             progress(owner, admitted, authority, STAGE).await?,
             5,
-            "ten kills with wrong quotas cannot advance"
+            "kills with wrong quotas cannot advance"
         );
         owner
             .states

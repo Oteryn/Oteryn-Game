@@ -275,23 +275,20 @@ fn freeze_at(
                 observed_revision: snapshot.observed_revision,
             });
         }
-        let objective_actions: Vec<_> = if character == principal {
-            oteryn_gameplay_quests::quest::death_objectives::load()
-                .ok()
-                .into_iter()
-                .flatten()
-                .filter(|objective| {
-                    !death_objectives::is_grave_boss(&objective.key)
-                        && snapshot.objective_keys.contains(&objective.key)
-                        && corpse.is_some_and(|position| {
-                            objective.matches(creature, position.x, position.y, position.floor)
-                        })
-                })
-                .map(|objective| objective.key.clone())
-                .collect()
-        } else {
-            Vec::new()
-        };
+        let objective_actions: Vec<_> = oteryn_gameplay_quests::quest::death_objectives::load()
+            .ok()
+            .into_iter()
+            .flatten()
+            .filter(|objective| {
+                (character == principal || objective.party_credit)
+                    && !death_objectives::is_grave_boss(&objective.key)
+                    && snapshot.objective_keys.contains(&objective.key)
+                    && corpse.is_some_and(|position| {
+                        objective.matches(creature, position.x, position.y, position.floor)
+                    })
+            })
+            .map(|objective| objective.key.clone())
+            .collect();
         if !actions.is_empty() || !objective_actions.is_empty() {
             recipients.push(Recipient {
                 actor: snapshot.actor,
