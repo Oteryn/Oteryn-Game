@@ -2,9 +2,10 @@
 use super::full_row_e09::{depot_search, inbox};
 use super::*;
 use oteryn_protocol_oteryn::quick_loot::{
-    CAPABILITY_QUICK_LOOT_CORPSE_COUNT_V1, QuickLootAction, QuickLootCategory, QuickLootClickOutcome, QuickLootFilterMode,
-    QuickLootRecipient, QuickLootRefusal, QuickLootRequest, decode_quick_loot_refusal,
-    decode_quick_loot_result, encode_quick_loot_request,
+    CAPABILITY_QUICK_LOOT_CORPSE_COUNT_V1, QuickLootAction, QuickLootCategory,
+    QuickLootClickOutcome, QuickLootFilterMode, QuickLootRecipient, QuickLootRefusal,
+    QuickLootRequest, decode_quick_loot_refusal, decode_quick_loot_result,
+    encode_quick_loot_request,
 };
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
@@ -432,9 +433,165 @@ async fn i07_committed_maximum_capacity(
     })
 }
 
-fn first_stable_maximum_capacity(
+// Weights in centi-ounces from the item records in imports/canary/items-xml/items.xml.
+fn i07_item_weight(id: u32) -> TestResult<i64> {
+    match id {
+        266 | 268 => Ok(270),
+        2854 | 3003 => Ok(1_800),
+        3031 | 3035 => Ok(10),
+        3272 | 21348 | 21350 => Ok(1_500),
+        3350 => Ok(3_100),
+        3355 => Ok(2_200),
+        3357 => Ok(12_000),
+        3412 => Ok(4_000),
+        3446 => Ok(80),
+        3447 => Ok(70),
+        3457 => Ok(3_500),
+        3552 => Ok(900),
+        3559 => Ok(1_800),
+        3561 => Ok(2_400),
+        3577 => Ok(1_300),
+        3578 => Ok(520),
+        3582 => Ok(2_000),
+        3585 => Ok(150),
+        21351 => Ok(210),
+        21400 => Ok(1_400),
+        34017 => Ok(500),
+        35562 | 50166 => Ok(1_700),
+        _ => Err(format!("I07 missing exact weight for item {id}").into()),
+    }
+}
+
+fn i07_definition_weight(key: &str) -> TestResult<i64> {
+    i07_item_weight(
+        key.strip_prefix("oteryn:item.tibia.i")
+            .ok_or_else(|| format!("I07 unexpected carried definition {key}"))?
+            .parse()?,
+    )
+}
+
+#[derive(Debug, Clone, Copy)]
+enum CapacityCause {
+    Command(u64),
+    Fixture { item: u32, quantity: u32 },
+}
+
+struct CapacityAudit {
+    maximum: u32,
+    initial_weight: i64,
+    changes: Vec<(u64, CapacityCause, i64)>,
+}
+
+impl CapacityAudit {
+    async fn at_admission(
+        database: &mut sqlx::PgConnection,
+        character: &[u8],
+        maximum: u32,
+    ) -> TestResult<Self> {
+        let items: Vec<(String, i64)> = sqlx::query_as(
+            "WITH RECURSIVE carried(item_instance_id) AS (
+                 (SELECT item_instance_id FROM game_item_container_slots
+                   WHERE character_id=encode($1,'hex')::uuid
+                  UNION
+                  SELECT item_instance_id FROM game_character_equipment_slots
+                   WHERE character_id=encode($1,'hex')::uuid)
+                 UNION
+                 SELECT e.item_instance_id FROM carried
+                   JOIN (SELECT item_instance_id, parent_item_instance_id FROM game_item_container_entries
+                         UNION ALL
+                         SELECT item_instance_id, parent_item_instance_id FROM game_item_nested_entries) e
+                     ON e.parent_item_instance_id=carried.item_instance_id
+             ), pouch_contents AS (
+                 SELECT n.item_instance_id FROM game_item_character_inbox_locations l
+                   JOIN game_item_instances p ON p.item_instance_id=l.item_instance_id
+                   JOIN game_item_nested_entries n ON n.parent_item_instance_id=p.item_instance_id
+                  WHERE l.character_id=encode($1,'hex')::uuid
+                    AND p.definition_production_key='oteryn:item.tibia.i23721'
+             )
+             SELECT i.definition_production_key, i.quantity::bigint
+               FROM (SELECT item_instance_id FROM carried UNION ALL
+                     SELECT item_instance_id FROM pouch_contents) custody
+               JOIN game_item_instances i USING (item_instance_id)
+              WHERE i.lifecycle=1",
+        )
+        .bind(character)
+        .fetch_all(database)
+        .await?;
+        let mut initial_weight = 0;
+        for (key, count) in items {
+            initial_weight += i07_definition_weight(&key)? * count;
+        }
+        Ok(Self {
+            maximum,
+            initial_weight,
+            changes: Vec::new(),
+        })
+    }
+
+    fn record(&mut self, sequence: u64, cause: CapacityCause, weight: i64) -> TestResult {
+        if weight == 0 {
+            return Ok(());
+        }
+        if self
+            .changes
+            .last()
+            .is_some_and(|change| change.0 > sequence)
+        {
+            return Err(format!(
+                "I07 out-of-order capacity effect cause={cause:?} sequence={sequence}"
+            )
+            .into());
+        }
+        let identity = match cause {
+            CapacityCause::Command(id) => format!("command={id}"),
+            CapacityCause::Fixture { item, quantity } => {
+                format!("fixture_item={item} quantity={quantity}")
+            }
+        };
+        evidence(&format!(
+            "I07_CAPACITY_EFFECT {identity} after_sequence={sequence} weight_delta={weight}"
+        ));
+        self.changes.push((sequence, cause, weight));
+        Ok(())
+    }
+
+    fn record_fixture(&mut self, sequence: u64, item: u32, quantity: u32) -> TestResult {
+        self.record(
+            sequence,
+            CapacityCause::Fixture { item, quantity },
+            i07_item_weight(item)? * i64::from(quantity),
+        )
+    }
+
+    fn verify_free(&self, sequence: u64, actual: u32, initial: bool) -> TestResult {
+        let mut weight = self.initial_weight;
+        let mut cause = None;
+        if !initial {
+            for &(after, effect, delta) in
+                self.changes.iter().take_while(|change| change.0 < sequence)
+            {
+                weight += delta;
+                cause = Some((after, effect));
+            }
+        }
+        if weight < 0 {
+            return Err(
+                format!("I07 impossible carried weight {weight} at sequence {sequence}").into(),
+            );
+        }
+        let expected = (i64::from(self.maximum) - weight).max(0);
+        if i64::from(actual) != expected {
+            return Err(format!(
+                "I07 unbound free-capacity frame sequence={sequence} expected={expected} actual={actual} last_effect={cause:?}"
+            ).into());
+        }
+        Ok(())
+    }
+}
+
+fn first_capacity_frame(
     client: &mut oteryn_dev_client::DevClientSession,
-    expected: u32,
+    audit: &CapacityAudit,
 ) -> TestResult<Option<u64>> {
     use oteryn_protocol_oteryn::inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1;
     use oteryn_protocol_oteryn::world_spatial_entities::{
@@ -450,6 +607,8 @@ fn first_stable_maximum_capacity(
         .world_entity_replay()
         .ok_or("I07 capacity audit has an incomplete entity delta chain")?;
     let mut first = None;
+    let mut previous_free = None;
+    let expected = audit.maximum;
     for delta in deltas {
         let (_, _, sidecar) =
             decode_world_spatial_entities_delta_with_sidecar(&delta.payload, fields)
@@ -462,6 +621,14 @@ fn first_stable_maximum_capacity(
                 )
                 .into());
             }
+            audit.verify_free(delta.server_sequence, capacity.free, first.is_none())?;
+            if previous_free.replace(capacity.free) == Some(capacity.free) {
+                return Err(format!(
+                    "I07 duplicate capacity publication sequence={} free={}",
+                    delta.server_sequence, capacity.free
+                )
+                .into());
+            }
             first.get_or_insert(delta.server_sequence);
         }
     }
@@ -470,11 +637,12 @@ fn first_stable_maximum_capacity(
 
 async fn await_maximum_capacity(
     client: &mut oteryn_dev_client::DevClientSession,
-    expected: u32,
+    audit: &CapacityAudit,
 ) -> TestResult {
+    let expected = audit.maximum;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
     loop {
-        if let Some(first) = first_stable_maximum_capacity(client, expected)? {
+        if let Some(first) = first_capacity_frame(client, audit)? {
             evidence(&format!(
                 "I07_MAXIMUM_CAPACITY_BASELINE session={} first_sequence={first} centi_ounces={expected}",
                 uuid_text(client.join_snapshot().game_session_id.as_bytes())
@@ -485,7 +653,9 @@ async fn await_maximum_capacity(
         if remaining.is_zero() {
             return Err("I07 no capacity frame within the admission observation window".into());
         }
-        client.service_liveness(remaining.min(Duration::from_millis(250))).await?;
+        client
+            .service_liveness(remaining.min(Duration::from_millis(250)))
+            .await?;
     }
 }
 
@@ -497,6 +667,25 @@ fn i07_capacity_oracle_covers_vocation_and_rookie_boundary() {
     assert_eq!(i07_maximum_capacity(8, "paladin"), Some(67_000));
     assert_eq!(i07_maximum_capacity(9, "paladin"), Some(69_000));
     assert_eq!(i07_maximum_capacity(0, "paladin"), None);
+}
+
+#[test]
+fn i07_capacity_effects_reject_unbound_or_inexact_frames() -> TestResult {
+    let mut audit = CapacityAudit {
+        maximum: 60_000,
+        initial_weight: 40_000,
+        changes: Vec::new(),
+    };
+    audit.record(50, CapacityCause::Command(12), i07_item_weight(3357)?)?;
+    audit.record(53, CapacityCause::Command(13), -i07_item_weight(3577)?)?;
+    audit.verify_free(40, 20_000, true)?;
+    assert!(audit.verify_free(40, 19_999, true).is_err());
+    assert!(audit.verify_free(50, 8_000, false).is_err());
+    audit.verify_free(51, 8_000, false)?;
+    assert!(audit.verify_free(52, 7_999, false).is_err());
+    assert!(audit.verify_free(54, 8_000, false).is_err());
+    audit.verify_free(54, 9_300, false)?;
+    Ok(())
 }
 
 async fn place_released_picker_at_locker(
@@ -532,9 +721,13 @@ async fn place_released_picker_at_locker(
     .await?
     .rows_affected();
     if placed != 1 {
-        return Err(format!("I07 locker placement expected one released picker, updated {placed}").into());
+        return Err(
+            format!("I07 locker placement expected one released picker, updated {placed}").into(),
+        );
     }
-    evidence(&format!("FIXTURE_PLACEMENT I07 locker={target:?} from={start:?}"));
+    evidence(&format!(
+        "FIXTURE_PLACEMENT I07 locker={target:?} from={start:?}"
+    ));
     Ok(target)
 }
 
@@ -582,6 +775,7 @@ struct Capture<'a> {
     visible_top: Option<[u8; 16]>,
     gameplay_deadline: tokio::sync::watch::Receiver<tokio::time::Instant>,
     previous: (u64, u64),
+    capacity: CapacityAudit,
 }
 
 impl Capture<'_> {
@@ -783,7 +977,10 @@ impl Capture<'_> {
                     _ => return Err(format!("I07 unknown Loot All probe {key}").into()),
                 };
                 if result.committed_corpse_count != Some(count) {
-                    return Err(format!("I07 probe {key} expected committed corpse count {count}, got {reply:?}").into());
+                    return Err(format!(
+                        "I07 probe {key} expected committed corpse count {count}, got {reply:?}"
+                    )
+                    .into());
                 }
             }
             let mut actual: Vec<_> = result
@@ -806,6 +1003,17 @@ impl Capture<'_> {
                 .into());
             }
         }
+        let mut weight = 0;
+        for (item, accepted) in expected {
+            if *accepted {
+                weight += i07_definition_weight(&item.key)? * item.quantity;
+            }
+        }
+        self.capacity.record(
+            reply.server_sequence,
+            CapacityCause::Command(reply.command_id),
+            weight,
+        )?;
         if self.full
             && matches!(
                 request.action,
@@ -1003,7 +1211,10 @@ async fn run_journey(
     // First entry initializes durable progression before the capacity input is read.
     let maximum_capacity =
         i07_committed_maximum_capacity(&mut database, &clients.characters[1]).await?;
-    await_maximum_capacity(&mut client, maximum_capacity).await?;
+    let mut picker_capacity =
+        CapacityAudit::at_admission(&mut database, &clients.characters[1], maximum_capacity)
+            .await?;
+    await_maximum_capacity(&mut client, &picker_capacity).await?;
     timing.enter("picker_grants");
     let initial_inventory = client
         .inventory()
@@ -1024,7 +1235,9 @@ async fn run_journey(
     .collect();
     for &(id, _) in &missing {
         let started = tokio::time::Instant::now();
+        let before = client.session_mut().last_server_sequence();
         provision_while_serving(&mut client, format!("item-{id}-1")).await?;
+        picker_capacity.record_fixture(before, id, 1)?;
         evidence(&format!("FIXTURE I07 picker definition={id} quantity=1"));
         evidence(&format!(
             "I07_CAPTURE_GRANT definition={id} elapsed_ms={}",
@@ -1037,7 +1250,7 @@ async fn run_journey(
     // Fixture completion and its optional inventory publication arrive on different sockets.
     // Correlate both queued and late publications with the exact explicitly granted inputs.
     let mut events = client.take_events();
-    events.extend(logout_events(&mut client, &mut database, maximum_capacity).await?);
+    events.extend(logout_events(&mut client, &mut database, &picker_capacity).await?);
     let mut published = 0;
     for event in events {
         if let oteryn_dev_client::SessionEvent::Inventory(delta) = event {
@@ -1070,17 +1283,22 @@ async fn run_journey(
     }
     drop(client);
     timing.enter("locker_placement");
-    let locker = place_released_picker_at_locker(
-        &mut database, clients, &inbox_world, picker_seed_position,
-    )
-    .await?;
+    let locker =
+        place_released_picker_at_locker(&mut database, clients, &inbox_world, picker_seed_position)
+            .await?;
     timing.enter("loot_admission");
     let mut client = connect_world(clients, 0x07).await?;
-    if !client.selected_capabilities().contains(&CAPABILITY_QUICK_LOOT_CORPSE_COUNT_V1) {
+    if !client
+        .selected_capabilities()
+        .contains(&CAPABILITY_QUICK_LOOT_CORPSE_COUNT_V1)
+    {
         return Err("I07 loot admission did not negotiate capability 672".into());
     }
     client.session_mut().enable_extended_world_entity_replay();
-    await_maximum_capacity(&mut client, maximum_capacity).await?;
+    let loot_capacity =
+        CapacityAudit::at_admission(&mut database, &clients.characters[1], maximum_capacity)
+            .await?;
+    await_maximum_capacity(&mut client, &loot_capacity).await?;
     if client.join_snapshot().game_session_id == picker_seed_session {
         return Err("I07 picker inventory admission reused its provisioning session".into());
     }
@@ -1114,7 +1332,9 @@ async fn run_journey(
     timing.enter("inbox_baseline");
     let gold_before = inbox(&depot_search(&mut client, 3031).await?);
     let platinum_before = inbox(&depot_search(&mut client, 3035).await?);
-    evidence(&format!("FIXTURE_PLACEMENT I07 loot_anchor={admitted_position:?} near_depot=true"));
+    evidence(&format!(
+        "FIXTURE_PLACEMENT I07 loot_anchor={admitted_position:?} near_depot=true"
+    ));
     timing.enter("loot_provisioning");
     let provisioning_log = provision_while_serving(&mut client, "i07-loot-full".into()).await?;
     if !provisioning_log.is_empty() {
@@ -1312,7 +1532,11 @@ async fn run_journey(
         .inventory()
         .ok_or("I07 admitted picker inventory missing")?;
     let mut picker_handles = Vec::new();
-    for definition in [skip_reference, gold_reference, accept_reference] {
+    for (id, definition) in [
+        (3577, skip_reference),
+        (3031, gold_reference),
+        (3357, accept_reference),
+    ] {
         let mut entries = picker_inventory
             .entries
             .iter()
@@ -1327,7 +1551,7 @@ async fn run_journey(
                 )
                 .into());
             }
-            picker_handles.push(entry.handle);
+            picker_handles.push((id, entry.handle));
         }
     }
     let picker_snapshot = client
@@ -1381,6 +1605,7 @@ async fn run_journey(
         visible_top: None,
         gameplay_deadline: budget.deadline.subscribe(),
         previous: inbox_identity,
+        capacity: loot_capacity,
     };
     let route = |category, recipient, recipient_id, fallback_to_main| QuickLootRequest {
         category,
@@ -1538,7 +1763,9 @@ async fn run_journey(
         y: admitted_position.y,
         floor: admitted_position.floor,
     };
-    for source in picker_handles {
+    for (id, source) in picker_handles {
+        // The counted move returns at its correlated result without another read.
+        let command_id = client.session_mut().next_command_id();
         let moved = client
             .session_mut()
             .move_item_counted(oteryn_dev_client::client_runtime::inventory::MoveRequest {
@@ -1550,6 +1777,11 @@ async fn run_journey(
         if moved.outcome != oteryn_dev_client::ItemMoveOutcome::Moved {
             return Err(format!("I07 first picker fixture discard refused: {moved:?}").into());
         }
+        capture.capacity.record(
+            client.session_mut().last_server_sequence(),
+            CapacityCause::Command(command_id),
+            -i07_item_weight(id)?,
+        )?;
     }
     require_placements(
         &mut database,
@@ -1612,20 +1844,34 @@ async fn run_journey(
         .await?;
     require_routes(&mut database, character, &pouch, true, true, full, false).await?;
     let quiver = if full {
-        Some(exercise_quiver(&mut client, &mut database, character, &backpack).await?)
+        Some(
+            exercise_quiver(
+                &mut client,
+                &mut database,
+                character,
+                &backpack,
+                &mut capture.capacity,
+            )
+            .await?,
+        )
     } else {
         None
     };
     timing.enter("loot_logout");
-    require_logout(&mut client, &mut database, maximum_capacity).await?;
+    require_logout(&mut client, &mut database, &capture.capacity).await?;
     drop(client);
     timing.enter("relog_admission");
     let mut fresh = connect_world(clients, 0x07).await?;
-    if !fresh.selected_capabilities().contains(&CAPABILITY_QUICK_LOOT_CORPSE_COUNT_V1) {
+    if !fresh
+        .selected_capabilities()
+        .contains(&CAPABILITY_QUICK_LOOT_CORPSE_COUNT_V1)
+    {
         return Err("I07 relog did not negotiate capability 672".into());
     }
     fresh.session_mut().enable_extended_world_entity_replay();
-    await_maximum_capacity(&mut fresh, maximum_capacity).await?;
+    capture.capacity =
+        CapacityAudit::at_admission(&mut database, character, maximum_capacity).await?;
+    await_maximum_capacity(&mut fresh, &capture.capacity).await?;
     timing.enter("relog_loot_commands");
     if fresh.world_spatial().actor_position != admitted_position {
         return Err("I07 relog changed the locker-side loot anchor".into());
@@ -2292,7 +2538,7 @@ async fn run_journey(
     evidence("I07_STACK_CAP_REPEAT moved=2 skipped=1");
     timing.enter("corpse_logout");
     require_no_loot_custody_events(
-        logout_events(&mut fresh, &mut database, maximum_capacity).await?,
+        logout_events(&mut fresh, &mut database, &capture.capacity).await?,
         before_nearby,
         capture.previous,
     )?;
@@ -2300,7 +2546,9 @@ async fn run_journey(
     timing.enter("readback_admission");
     let mut readback = connect_world(clients, 0x07).await?;
     readback.session_mut().enable_extended_world_entity_replay();
-    await_maximum_capacity(&mut readback, maximum_capacity).await?;
+    let readback_capacity =
+        CapacityAudit::at_admission(&mut database, character, maximum_capacity).await?;
+    await_maximum_capacity(&mut readback, &readback_capacity).await?;
     timing.enter("final_readback");
     let readback_session = readback.join_snapshot().game_session_id;
     if readback_session == original_session
@@ -2376,7 +2624,14 @@ async fn run_journey(
     for donor in cap_items.iter().flat_map(|(_, items)| items).skip(1) {
         require_retired_donor(&mut database, &donor.item).await?;
     }
-    require_placements(&mut database, Storage::Corpse, character, nearby_corpse, &[]).await?;
+    require_placements(
+        &mut database,
+        Storage::Corpse,
+        character,
+        nearby_corpse,
+        &[],
+    )
+    .await?;
     require_retired_donor(&mut database, &west_coin.item).await?;
     evidence("I07_MERGE_DONOR lifecycle=retired quantity=0 after_relog=true donors=food,gold");
     capture_restore(&mut readback, capture_dir, "restore").await?;
@@ -2446,7 +2701,7 @@ async fn run_journey(
         ));
     }
     timing.enter("final_logout");
-    require_logout(&mut readback, &mut database, maximum_capacity).await?;
+    require_logout(&mut readback, &mut database, &readback_capacity).await?;
     timing.record("complete");
     evidence(
         "I07_LOOT_CUSTODY final_relog=true exact_ids_counts_slots=true pouch=inbox backpack=equipped click_sibling=retained skip_listed=retained",
@@ -2502,11 +2757,11 @@ fn logout_custody_event(event: &oteryn_dev_client::SessionEvent) -> bool {
 async fn require_logout(
     client: &mut oteryn_dev_client::DevClientSession,
     database: &mut sqlx::PgConnection,
-    maximum_capacity: u32,
+    audit: &CapacityAudit,
 ) -> TestResult {
     // Events already read by the preceding steps are outside the logout exchange.
     let _ = client.take_events();
-    for event in logout_events(client, database, maximum_capacity).await? {
+    for event in logout_events(client, database, audit).await? {
         if logout_custody_event(&event) {
             return Err(format!("I07 unexpected publication through logout: {event:?}").into());
         }
@@ -2517,7 +2772,7 @@ async fn require_logout(
 async fn logout_events(
     client: &mut oteryn_dev_client::DevClientSession,
     database: &mut sqlx::PgConnection,
-    maximum_capacity: u32,
+    audit: &CapacityAudit,
 ) -> TestResult<Vec<oteryn_dev_client::SessionEvent>> {
     // The session exchange applies and queues every delta preceding the correlated reply.
     let logout = client.session_mut().logout().await?;
@@ -2540,14 +2795,20 @@ async fn logout_events(
     .fetch_one(database)
     .await?;
     if !released {
-        return Err(format!("I07 release absent at Accepted logout: session={session:?} {logout:?}").into());
+        return Err(format!(
+            "I07 release absent at Accepted logout: session={session:?} {logout:?}"
+        )
+        .into());
     }
     client.session_mut().drain_through_logout(logout).await?;
     evidence(&format!(
         "I07_LOGOUT_CLOSE session={} command_id={} server_sequence={} tls=close_notify",
-        uuid_text(session.as_bytes()), logout.command_id, logout.result_server_sequence
+        uuid_text(session.as_bytes()),
+        logout.command_id,
+        logout.result_server_sequence
     ));
-    let first = first_stable_maximum_capacity(client, maximum_capacity)?
+    let maximum_capacity = audit.maximum;
+    let first = first_capacity_frame(client, audit)?
         .ok_or("I07 no capacity frame through Accepted logout")?;
     evidence(&format!(
         "I07_MAXIMUM_CAPACITY session={} first_sequence={first} centi_ounces={maximum_capacity}",
@@ -2590,6 +2851,7 @@ async fn exercise_quiver(
     database: &mut sqlx::PgConnection,
     character: &[u8],
     backpack: &[u8],
+    capacity: &mut CapacityAudit,
 ) -> TestResult<(Vec<u8>, Vec<Placement>)> {
     use oteryn_dev_client::{
         ItemMoveDestination, ItemMoveIntent, ItemMoveOutcome,
@@ -2611,7 +2873,9 @@ async fn exercise_quiver(
         return Err(format!("I07 full starter quiver custody differs: {expected:?}").into());
     }
     let before = placements(database, Storage::Backpack, character, backpack).await?;
+    let before_grant = client.session_mut().last_server_sequence();
     character_prep::grant_item(client, 3446, 7).await?;
+    capacity.record_fixture(before_grant, 3446, 7)?;
     evidence("FIXTURE I07.full bolts=3446 count=7");
     let seeded = placements(database, Storage::Backpack, character, backpack).await?;
     let added: Vec<_> = seeded
