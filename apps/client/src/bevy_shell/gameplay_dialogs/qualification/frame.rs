@@ -180,6 +180,10 @@ fn matches_pixel(expected: [u8; 3], actual: Option<[u8; 4]>) -> bool {
     })
 }
 
+fn pixel_centers(start: f32, end: f32) -> std::ops::Range<i32> {
+    (start - 0.5).ceil() as i32..(end - 0.5).ceil() as i32
+}
+
 fn chair_samples(
     world: &World,
     index: usize,
@@ -208,8 +212,20 @@ fn chair_samples(
     let size = Vec2::from(quad.size);
     let lighting = &scene.sprites().lighting;
     let mut samples = Vec::new();
-    for y in 0..cell {
-        for x in 0..cell {
+    let screen = origin + local + scroll;
+    let clip_min = viewport.origin.as_vec2().max(origin);
+    let clip_max = (viewport.origin + viewport.size)
+        .as_vec2()
+        .min(origin + Vec2::new(w as f32, h as f32));
+    let min = screen.max(clip_min);
+    let max = (screen + size).min(clip_max);
+    for py in pixel_centers(min.y, max.y) {
+        for px in pixel_centers(min.x, max.x) {
+            let point = Vec2::new(px as f32, py as f32);
+            let fraction = (point + Vec2::splat(0.5) - screen) / size;
+            let source = (fraction * cell as f32).as_uvec2();
+            let x = source.x as usize;
+            let y = source.y as usize;
             let offset = (y * cell + x) * 4;
             let Some(&[r, g, b, 255]) = chair
                 .pixels
@@ -225,13 +241,6 @@ fn chair_samples(
                 && alternate.pixels[((other_y as usize * cell + other_x as usize) * 4)..][..4]
                     == [r, g, b, 255];
             if other {
-                continue;
-            }
-            let fraction = Vec2::new(x as f32 + 0.5, y as f32 + 0.5) / cell as f32;
-            let point = (origin + local + scroll + size * fraction).floor();
-            let clip_min = viewport.origin.as_vec2();
-            let clip_max = (viewport.origin + viewport.size).as_vec2();
-            if !point.cmpge(clip_min).all() || !point.cmplt(clip_max).all() {
                 continue;
             }
             let uv = Vec2::new(quad.uv[0], quad.uv[1])
@@ -271,6 +280,14 @@ fn chair_samples(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn i09_signature_uses_covered_gpu_pixel_centers_at_fractional_edges() {
+        assert_eq!(pixel_centers(1.6, 3.6).collect::<Vec<_>>(), [2, 3]);
+        assert_eq!(pixel_centers(1.2, 3.2).collect::<Vec<_>>(), [1, 2]);
+        assert_eq!(pixel_centers(1.5, 3.5).collect::<Vec<_>>(), [1, 2]);
+        assert!(pixel_centers(4.0, 3.0).is_empty());
+    }
 
     #[test]
     fn i09_renderer_registers_before_fixture_entities_and_composites_pixels() -> Result {
