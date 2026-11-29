@@ -1,6 +1,55 @@
 //! Session session exchange.
 use super::*;
 
+/// A typed history or consent result cannot also be a foundation error reply.
+fn validate_character_history_result(
+    command_type: u32,
+    result: &oteryn_protocol_oteryn::CommandResultView<'_>,
+) -> Result<(), FoundationProtocolError> {
+    use oteryn_protocol_oteryn::{character_info, cyclopedia_character, vip};
+    if matches!(
+        command_type,
+        character_info::COMMAND_TYPE_CHARACTER_INFO
+            | cyclopedia_character::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB
+            | vip::COMMAND_TYPE_VIP_LIST
+            | vip::COMMAND_TYPE_VIP_CONSENT
+            | vip::COMMAND_TYPE_VIP_QUERY
+    ) && result.error_code != 0
+        && (result.status == CommandStatus::Accepted || !result.payload.is_empty())
+    {
+        return Err(FoundationProtocolError::MalformedEnvelope);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn history_and_consent_reject_conflicting_foundation_errors_even_without_a_capture() {
+    use oteryn_protocol_oteryn::{CommandResultView, character_info, cyclopedia_character, vip};
+    for kind in [
+        character_info::COMMAND_TYPE_CHARACTER_INFO,
+        cyclopedia_character::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
+        vip::COMMAND_TYPE_VIP_CONSENT,
+        vip::COMMAND_TYPE_VIP_LIST,
+        vip::COMMAND_TYPE_VIP_QUERY,
+    ] {
+        for status in [CommandStatus::Accepted, CommandStatus::Rejected] {
+            let typed = CommandResultView {
+                command_id: 1,
+                status,
+                error_code: 0,
+                payload: &[1],
+            };
+            assert!(validate_character_history_result(kind, &typed).is_ok());
+            let conflicting = CommandResultView {
+                error_code: 1051,
+                ..typed
+            };
+            assert!(validate_character_history_result(kind, &conflicting).is_err());
+        }
+    }
+}
+
 impl<S: SessionStream> Session<S> {
     pub(super) fn terminal_protocol_error(
         &self,
@@ -256,6 +305,7 @@ impl<S: SessionStream> Session<S> {
                     actual: result.command_id,
                 });
             }
+            validate_character_history_result(command_type, &result)?;
             if command_type == oteryn_protocol_oteryn::character_info::COMMAND_TYPE_CHARACTER_INFO {
                 self.replay.character_info_reply = Some(raw);
             }

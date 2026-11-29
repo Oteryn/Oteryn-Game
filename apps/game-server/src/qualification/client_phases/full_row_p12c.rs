@@ -781,6 +781,44 @@ pub(super) async fn verify_encounter_death(
     )
 }
 
+pub(super) async fn verify_death_history(
+    client: &mut DevClientSession,
+    newest_first: &[i64; 3],
+) -> TestResult {
+    let tab = history::CharacterTab::RecentDeaths;
+    require_death_history(&cyclopedia_rows(client, tab, 0, 50).await?, newest_first)?;
+    // The Character Info summary carries counts only. Check the populated offset
+    // against the distinct timestamp exposed by the structured history command.
+    require_death_history(
+        &cyclopedia_rows(client, tab, 1, 1).await?,
+        &newest_first[1..2],
+    )
+}
+
+fn require_death_history(rows: &[panel::HistoryRow], newest_first: &[i64]) -> TestResult {
+    if rows.len() != newest_first.len() {
+        return Err(format!(
+            "P12c expected {} deaths, received {}",
+            newest_first.len(),
+            rows.len()
+        )
+        .into());
+    }
+    for (row, &at) in rows.iter().zip(newest_first) {
+        if row.status.is_some() {
+            return Err("P12c death carries an unexpected PvP status".into());
+        }
+        require_death(
+            std::slice::from_ref(row),
+            at,
+            1,
+            ENCOUNTER_CREATURE_NAME,
+            false,
+        )?;
+    }
+    Ok(())
+}
+
 pub(super) async fn expected_home_temple(
     clients: &SeamClients<'_>,
     world: &BundleWorld,
@@ -1851,6 +1889,32 @@ mod tests {
         require_death(std::slice::from_ref(&death), 43, 8, "Poison Spider", false)?;
         death.description = "Died at Level 8 by a rat".into();
         assert!(require_death(&[death], 43, 8, "Poison Spider", false).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn populated_death_offset_and_older_relog_rows_require_exact_identity() -> TestResult {
+        let deaths = [31, 21, 11];
+        let mut rows = deaths.map(|at| panel::HistoryRow {
+            at,
+            status: None,
+            description: "Died at Level 1 by Cyclops".into(),
+            death: Some(history::DeathDetails {
+                level: 1,
+                killer: "Cyclops".into(),
+                most_damage: "Cyclops".into(),
+                unjustified: false,
+            }),
+        });
+        require_death_history(&rows, &deaths)?;
+        require_death_history(&rows[1..2], &deaths[1..2])?;
+        assert!(require_death_history(&rows[..1], &deaths[1..2]).is_err());
+        rows[2]
+            .death
+            .as_mut()
+            .ok_or("fixture death details")?
+            .killer = "Rat".into();
+        assert!(require_death_history(&rows, &deaths).is_err());
         Ok(())
     }
 

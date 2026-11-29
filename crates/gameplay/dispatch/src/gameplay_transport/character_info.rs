@@ -323,16 +323,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return refuse(error);
         }
-        let mut bytes = match character_info_holder(&budget, "summary", async || {
-            self.root
-                .read_character_info(self.character, fence.character_id, target, page, now)
-                .await
-        })
-        .await
-        {
-            Ok(bytes) => bytes,
-            Err(error) => return refuse(error),
-        };
+        let (mut bytes, _selected_deaths) =
+            match character_info_holder(&budget, "summary", async || {
+                self.root
+                    .read_character_info_with_deaths(
+                        self.character,
+                        fence.character_id,
+                        target,
+                        page,
+                        now,
+                    )
+                    .await
+            })
+            .await
+            {
+                Ok(bytes) => bytes,
+                Err(error) => return refuse(error),
+            };
         let titles = match character_info_holder(&budget, "read_titles", async || {
             self.root
                 .read_and_requalify_character_titles(
@@ -354,6 +361,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         bytes.push(u8::try_from(titles.earned.len()).unwrap_or(u8::MAX));
         bytes.extend(titles.earned.into_iter().map(|(title, _)| title.id()));
         bytes.push(titles.selected.map_or(0, CharacterTitle::id));
+        #[cfg(feature = "qualification-cast-evidence")]
+        if target == fence.character_id && page.offset == 1 && page.limit == 1 {
+            let session = fence
+                .game_session_id
+                .as_bytes()
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>();
+            let deaths = _selected_deaths
+                .iter()
+                .map(i64::to_string)
+                .collect::<Vec<_>>()
+                .join(",");
+            super::operator_event(&format!(
+                "event=qualification_character_info_page session={session} offset=1 limit=1 deaths={deaths}"
+            ));
+        }
         CharacterInfoReply::Payload(bytes)
     }
 }

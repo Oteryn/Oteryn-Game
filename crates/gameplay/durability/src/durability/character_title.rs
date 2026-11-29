@@ -324,6 +324,21 @@ impl DurabilityRoot {
         page: PageRequest,
         now_unix_ms: i64,
     ) -> Result<Vec<u8>, CharacterInfoReadError> {
+        self.read_character_info_with_deaths(authority, viewer, target, page, now_unix_ms)
+            .await
+            .map(|(bytes, _)| bytes)
+    }
+
+    /// Return the native payload and the selected death timestamps. The legacy
+    /// Character Info wire carries only counts.
+    pub async fn read_character_info_with_deaths(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        viewer: CharacterId,
+        target: CharacterId,
+        page: PageRequest,
+        now_unix_ms: i64,
+    ) -> Result<(Vec<u8>, Vec<i64>), CharacterInfoReadError> {
         let catalogue = info_catalogue()?;
         let recovery = authority.record_for(self)?;
         self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
@@ -375,9 +390,9 @@ impl DurabilityRoot {
                 deaths: history(&deaths)?, pvp_kills: history(&kills)?,
                 earned_titles: Vec::new(), selected_title: None, next_offset: None,
             };
-            if projection.bounded(page, now_unix_ms).is_none() {
+            let Some(projection) = projection.bounded(page, now_unix_ms) else {
                 return Ok(Err(CharacterAuthorityError::Rejected.into()));
-            }
+            };
             let mut bytes = vec![0];
             bytes.extend_from_slice(&row.try_get::<i64,_>("level")?.to_le_bytes());
             bytes.extend_from_slice(&row.try_get::<i64,_>("total_experience")?.to_le_bytes());
@@ -385,7 +400,10 @@ impl DurabilityRoot {
             bytes.extend_from_slice(&(deaths.len() as u16).to_le_bytes());
             bytes.extend_from_slice(&(kills.len() as u16).to_le_bytes());
             super::db::commit_semantic_read(tx, deadline).await?;
-            Ok(Ok(bytes))
+            let selected_deaths = projection.deaths.iter()
+                .map(|entry| entry.occurred_at_unix_ms)
+                .collect();
+            Ok(Ok((bytes, selected_deaths)))
         })).await?
     }
     /// Reads native qualification and earned state in the same fenced transaction,

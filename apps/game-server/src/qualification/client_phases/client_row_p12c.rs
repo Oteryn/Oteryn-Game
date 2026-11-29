@@ -464,6 +464,52 @@ async fn place_released_viewer(clients: &SeamClients<'_>) -> TestResult {
     Ok(())
 }
 
+fn require_projected_death(log: &str, session: &str, at: i64) -> TestResult {
+    let session = format!("session={session}");
+    let selected: Vec<_> = log
+        .lines()
+        .filter(|line| {
+            let fields = || line.split_ascii_whitespace();
+            fields().any(|field| field == "event=qualification_character_info_page")
+                && fields().any(|field| field == session)
+                && fields().any(|field| field == "offset=1")
+                && fields().any(|field| field == "limit=1")
+        })
+        .collect();
+    let death = format!("deaths={at}");
+    if !matches!(selected.as_slice(), [line] if line.split_ascii_whitespace().any(|field| field == death))
+    {
+        return Err(format!("P12c expected exactly one populated projection for {session} selecting {death}, got {selected:?}").into());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn populated_character_info_projection_rejects_same_count_wrong_offset() -> TestResult {
+    let log = "event=qualification_character_info_page session=abc offset=1 limit=1 deaths=31";
+    require_projected_death(log, "abc", 31)?;
+    assert!(require_projected_death(log, "abc", 21).is_err());
+    assert!(require_projected_death(log, "def", 31).is_err());
+    assert!(require_projected_death(&format!("{log}\n{log}"), "abc", 31).is_err());
+    Ok(())
+}
+
+async fn verify_populated_offset(client: &mut DevClientSession, values: &str) -> TestResult {
+    let reply = send(
+        client,
+        info::CharacterInfoOperation::QuerySelf(
+            info::PageRequest::new(1, 50).ok_or("populated offset page")?,
+        ),
+    )
+    .await?;
+    confirm_summary(
+        &reply,
+        &format!("{values}|deaths=2|kills=0"),
+        "wide populated offset",
+    )
+}
+
 async fn finish_journey(clients: &SeamClients<'_>, encounter: Encounter) -> TestResult<String> {
     let Encounter {
         mut client,
@@ -472,13 +518,13 @@ async fn finish_journey(clients: &SeamClients<'_>, encounter: Encounter) -> Test
         creature,
     } = encounter;
     let target = clients.characters[1];
-    let mut prior_death = None;
-    for encounter_index in 0..3 {
+    let mut death_times = [0; 3];
+    for encounter_index in 0..death_times.len() {
         if encounter_index != 0 {
             let previous_session = client.join_snapshot().game_session_id;
             full_row_p12c::logout(&mut client, clients.url).await?;
             place_released_viewer(clients).await?;
-            client = connect_p12c(clients, 0x34 + encounter_index, 0).await?;
+            client = connect_p12c(clients, 0x34 + u8::try_from(encounter_index)?, 0).await?;
             if client.join_snapshot().game_session_id == previous_session
                 || tile(client.world_spatial().actor_position)? != full_row_p12c::ENCOUNTER_CLEARING
             {
@@ -487,13 +533,13 @@ async fn finish_journey(clients: &SeamClients<'_>, encounter: Encounter) -> Test
         }
         full_row_p12c::observe_temple_respawn(&mut client, temple, creature, None).await?;
         let at = full_row_p12c::death_timestamp(clients, clients.characters[0]).await?;
-        if prior_death.is_some_and(|previous| at <= previous) {
+        if encounter_index != 0 && at <= death_times[encounter_index - 1] {
             return Err("P12c encounter did not commit a distinct new death".into());
         }
         full_row_p12c::verify_encounter_death(&mut client, at, 1).await?;
-        prior_death = Some(at);
+        death_times[encounter_index] = at;
     }
-    let death_at = prior_death.ok_or("P12c encounters produced no death")?;
+    death_times.reverse();
     let session_id = client.join_snapshot().game_session_id;
     let session = uuid_text(session_id.as_bytes());
     let self_query =
@@ -516,6 +562,17 @@ async fn finish_journey(clients: &SeamClients<'_>, encounter: Encounter) -> Test
     let page = send(&mut client, page_query).await?;
     let page_frame = frame(&mut client, &page)?;
     confirm_summary(&page, &paged, "offset one after death")?;
+    let node_log = std::env::var_os("NODE_BOOT_ASSERTED_LOGOUT_LOG")
+        .ok_or("P12c requires the live node projection log")?;
+    require_projected_death(
+        &std::fs::read_to_string(node_log)?,
+        &session.replace('-', ""),
+        death_times[1],
+    )?;
+    evidence(&format!(
+        "P12C_POPULATED_OFFSET offset=1 limit=1 selected_death={}",
+        death_times[1]
+    ));
 
     let exhausted = format!("{self_values}|deaths=0|kills=0");
     let exhausted_reply = send(
@@ -566,6 +623,9 @@ async fn finish_journey(clients: &SeamClients<'_>, encounter: Encounter) -> Test
     )?;
     full_row_p12c::logout(&mut peer, clients.url).await?;
 
+    verify_populated_offset(&mut client, &self_values).await?;
+    full_row_p12c::verify_death_history(&mut client, &death_times).await?;
+
     full_row_p12c::logout(&mut client, clients.url).await?;
     let mut fresh = connect_p12c(clients, 0x32, 0).await?;
     let fresh_id = fresh.join_snapshot().game_session_id;
@@ -575,7 +635,8 @@ async fn finish_journey(clients: &SeamClients<'_>, encounter: Encounter) -> Test
     let durable = send(&mut fresh, self_query).await?;
     let durable_frame = frame(&mut fresh, &durable)?;
     confirm_summary(&durable, &full, "fresh-session history")?;
-    full_row_p12c::verify_encounter_death(&mut fresh, death_at, 1).await?;
+    verify_populated_offset(&mut fresh, &self_values).await?;
+    full_row_p12c::verify_death_history(&mut fresh, &death_times).await?;
     let (_, _, inventory_after_relog) =
         committed_inventory(clients.url, clients.characters[0]).await?;
     if inventory_before_relog != inventory_after_relog
@@ -635,13 +696,17 @@ async fn finish_journey(clients: &SeamClients<'_>, encounter: Encounter) -> Test
         "play::feature_0097_character_info::protocol::e2e_p12c::",
         "e2e_p12c_replays_paged_summary_and_refused_visible_query",
     );
-    let output = tokio::task::spawn_blocking(move || {
-        replay_command(REPLAY)
+    let output = tokio::task::spawn_blocking(move || -> Result<std::process::Output, String> {
+        let artifact = replay_executable().map_err(|error| error.to_string())?;
+        std::process::Command::new(artifact)
+            .args([REPLAY, "--ignored", "--exact", "--nocapture"])
             .env("E2E_ALL_CAPTURE_DIR", root)
             .env("E2E_P12C_CAPTURE_SESSION", session)
             .output()
+            .map_err(|error| error.to_string())
     })
-    .await??;
+    .await
+    .map_err(|error| format!("P12c replay task: {error}"))??;
     if Sha256::digest(std::fs::read(replay_dir.join("p12c-capture.json"))?)
         != Sha256::digest(&bytes)
     {
@@ -674,8 +739,8 @@ async fn finish_journey(clients: &SeamClients<'_>, encounter: Encounter) -> Test
     Ok(expected.replace('\n', ";"))
 }
 
-fn replay_command(test: &str) -> std::process::Command {
-    let mut cargo = std::process::Command::new("cargo");
+fn replay_build_command() -> std::process::Command {
+    let mut cargo = std::process::Command::new(env!("CARGO"));
     cargo
         .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
         .args([
@@ -684,34 +749,69 @@ fn replay_command(test: &str) -> std::process::Command {
             "-p",
             "oteryn-client",
             "--lib",
-            test,
-            "--",
-            "--ignored",
-            "--exact",
-            "--nocapture",
+            "--no-run",
+            "--message-format=json-render-diagnostics",
         ]);
     cargo
 }
 
+fn client_libtest_artifact(messages: &[u8], source: &Path) -> TestResult<std::path::PathBuf> {
+    let mut artifact = None;
+    for line in std::str::from_utf8(messages)?.lines() {
+        let message: serde_json::Value = serde_json::from_str(line)?;
+        let target = &message["target"];
+        if message["reason"] != "compiler-artifact"
+            || message["profile"]["test"] != true
+            || target["name"] != "oteryn_client"
+            || target["kind"] != serde_json::json!(["lib"])
+            || target["src_path"].as_str().map(Path::new) != Some(source)
+        {
+            continue;
+        }
+        let executable = message["executable"]
+            .as_str()
+            .ok_or("P12c missing client libtest executable")?;
+        if artifact
+            .replace(std::path::PathBuf::from(executable))
+            .is_some()
+        {
+            return Err("P12c ambiguous client libtest artifact".into());
+        }
+    }
+    artifact.ok_or_else(|| "P12c build produced no workspace client libtest".into())
+}
+
+fn replay_executable() -> TestResult<std::path::PathBuf> {
+    let output = replay_build_command().output()?;
+    if !output.status.success() {
+        return Err(format!(
+            "P12c client libtest build failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        )
+        .into());
+    }
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../client/src/lib.rs")
+        .canonicalize()?;
+    let path = client_libtest_artifact(&output.stdout, &source)?;
+    if !path.is_absolute() || !path.symlink_metadata()?.is_file() {
+        return Err("P12c client libtest artifact is not an absolute regular file".into());
+    }
+    Ok(path)
+}
+
 #[cfg(test)]
 #[test]
-fn p12c_replay_launcher_is_the_workspace_cargo_target() {
-    let command = replay_command("p12c-test");
-    assert_eq!(command.get_program(), "cargo");
-    assert_eq!(
-        command.get_args().collect::<Vec<_>>(),
-        [
-            "test",
-            "--locked",
-            "-p",
-            "oteryn-client",
-            "--lib",
-            "p12c-test",
-            "--",
-            "--ignored",
-            "--exact",
-            "--nocapture",
-        ]
+fn p12c_launcher_requires_an_artifact_and_bypasses_cargo_runner() {
+    let command = replay_build_command();
+    assert!(Path::new(command.get_program()).is_absolute());
+    assert!(command.get_args().any(|arg| arg == "--no-run"));
+    assert!(
+        client_libtest_artifact(
+            b"test result: ok. 1 passed; 0 failed; 0 ignored;",
+            Path::new("/workspace/apps/client/src/lib.rs"),
+        )
+        .is_err()
     );
 }
 
