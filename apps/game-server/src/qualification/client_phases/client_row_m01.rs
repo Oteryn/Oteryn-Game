@@ -231,10 +231,7 @@ async fn expect_path(
     let mut remaining = landings;
     let mut peer_seen = peer_landing.is_none();
     loop {
-        for event in client.take_events() {
-            if is_no_way(&event) {
-                return Err(format!("M01 {label}: There is no way.").into());
-            }
+        for event in checked_events(client, label)? {
             let (sequence, at) = match event {
                 SessionEvent::WorldSpatial(delta) => {
                     if delta.value.actor_position != previous {
@@ -290,22 +287,18 @@ fn is_no_way(event: &oteryn_dev_client::native_session::SessionEvent) -> bool {
         if matches!(&delta.value, TutorialNotice::StatusText(text) if text == "There is no way."))
 }
 
-fn assert_stationary(
+fn checked_events(
     client: &mut Client,
     label: &str,
-    expected: ActorPosition,
-    facing: Option<StepDirection>,
-) -> TestResult {
+) -> TestResult<Vec<oteryn_dev_client::native_session::SessionEvent>> {
     use oteryn_dev_client::native_session::SessionEvent;
     use oteryn_protocol_oteryn::{container_tree, item_view, npc_service, quest_log};
     if !client.session_mut().take_duplicate_outcomes().is_empty() {
         return Err(format!("M01 {label}: duplicate command reply").into());
     }
-    let own = client
-        .world_entities()
-        .map(|entities| *entities.own_identity());
-    for event in client.take_events() {
-        if is_no_way(&event) {
+    let events = client.take_events();
+    for event in &events {
+        if is_no_way(event) {
             return Err(format!("M01 {label}: There is no way.").into());
         }
         match event.domain_id() {
@@ -325,6 +318,21 @@ fn assert_stationary(
         ) {
             return Err(format!("M01 {label}: unexpected grant or capacity change").into());
         }
+    }
+    Ok(events)
+}
+
+fn assert_stationary(
+    client: &mut Client,
+    label: &str,
+    expected: ActorPosition,
+    facing: Option<StepDirection>,
+) -> TestResult {
+    use oteryn_dev_client::native_session::SessionEvent;
+    let own = client
+        .world_entities()
+        .map(|entities| *entities.own_identity());
+    for event in checked_events(client, label)? {
         let at = match event {
             SessionEvent::WorldSpatial(delta) => delta.value.actor_position,
             SessionEvent::WorldSpatialEntities(delta) => {
@@ -402,10 +410,7 @@ async fn expect_turn(
     let deadline = tokio::time::Instant::now() + LANDING_DEADLINE;
     loop {
         let mut observed = false;
-        for event in client.take_events() {
-            if is_no_way(&event) {
-                return Err("M01 TURN: There is no way.".into());
-            }
+        for event in checked_events(client, "TURN")? {
             match event {
                 SessionEvent::WorldSpatial(delta) if delta.value.actor_position != at => {
                     return Err("M01 TURN translated in legacy delta".into());
