@@ -177,9 +177,10 @@ pub(in crate::gameplay_transport) async fn local_iriana_greeting(
             Phase::Rewards { skip_opening: None },
         )
     };
-    let Some(step) = step else {
+    let Some(mut step) = step else {
         return Ok(None);
     };
+    step.local_chat = true;
     command.item_fence = Some(
         admission
             .current_quest_fence(session)
@@ -191,7 +192,11 @@ pub(in crate::gameplay_transport) async fn local_iriana_greeting(
     if outcome.unknown || outcome.disposition != NpcIntentDisposition::Ok {
         return Err(());
     }
-    Ok(Some(outcome.conversation.ok_or(())?.lines))
+    Ok(Some(
+        outcome
+            .conversation
+            .map_or_else(Vec::new, |reply| reply.lines),
+    ))
 }
 
 pub(super) fn prepare(

@@ -47,6 +47,47 @@ impl Fixture {
 }
 
 #[test]
+fn cancelled_dialogue_commands_retain_the_original_result_family() -> TestResult {
+    use oteryn_protocol_oteryn::chat::{ChatDisposition, decode_chat_intent_result};
+    use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, decode_npc_intent_result};
+
+    for local_chat in [false, true] {
+        let mut f = Fixture::new()?;
+        if local_chat {
+            // A lost commit acknowledgement reaches reconciliation with an outstanding chat.
+            drop(f.stream.take());
+            assert!(f.owner.reconcilable(f.command));
+        }
+        f.owner
+            .retain_quest_dialogue(f.command, local_chat, NpcIntentDisposition::Ok)
+            .ok_or("retain dialogue result")?;
+        drop(f.stream.take());
+        let mut state = f.state.lock().map_err(|_| "state lock")?;
+        state
+            .complete_native_if_disconnected()
+            .ok_or("recover dialogue")?;
+        let envelope = decode_wire_envelope(state.retained.as_deref().ok_or("dialogue result")?)?;
+        let result = decode_command_result(envelope.payload())?;
+        assert_eq!(result.status, CommandStatus::Accepted);
+        if local_chat {
+            assert_eq!(
+                decode_chat_intent_result(result.payload)
+                    .map_err(|e| format!("{e:?}"))?
+                    .disposition,
+                ChatDisposition::Ok
+            );
+        } else {
+            assert_eq!(
+                decode_npc_intent_result(result.payload).map_err(|e| format!("{e:?}"))?,
+                NpcIntentDisposition::Ok
+            );
+        }
+        assert_eq!(state.ingress.outstanding(), 0);
+    }
+    Ok(())
+}
+
+#[test]
 fn native_active_verdict_survives_cancellation_and_reconciles_exactly_once() -> TestResult {
     let mut f = Fixture::new()?;
     f.owner

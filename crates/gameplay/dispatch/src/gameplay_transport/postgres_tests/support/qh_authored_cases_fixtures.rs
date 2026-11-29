@@ -271,8 +271,19 @@ async fn dig(
             use_with_position: None,
         })
         .map_err(debug)?;
-        let response =
-            quest_world_callbacks_fixtures::wire(owner, admitted, command, 2, payload).await?;
+        let states = owner.states.clone();
+        let runtime = owner.runtime.clone();
+        let use_tool = quest_world_callbacks_fixtures::wire(owner, admitted, command, 2, payload);
+        let response = if name == DIG {
+            let pause = std::sync::Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+            *states.quest_callbacks.before_commit.lock().map_err(|_| "commit pause")? = Some(pause.clone());
+            quest_world_callbacks_fixtures::use_with_commit_probe(use_tool, &pause, || {
+                assert!(runtime.try_lock().is_ok(), "dig commit holds the channel");
+                assert!(states.spell_states.try_lock().is_ok(), "dig commit holds spell state");
+            }).await?
+        } else {
+            use_tool.await?
+        };
         decode_use_result(&response).map_err(debug)?
     };
     let expected = match name {
@@ -584,6 +595,11 @@ async fn framed_talk(
                         };
                     }
                 }
+            }
+            if npc_actor.is_none() && found_line {
+                assert!(owner.states.npc_conversations.recovered_quest_lines(before.game_session_id)
+                    .is_none_or(|(original, _)| original != command_id),
+                    "local greeting must not replay as NPC dialogue");
             }
         }
         client.shutdown().await?;

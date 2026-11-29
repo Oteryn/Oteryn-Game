@@ -298,10 +298,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             _ => None,
         };
         let Some(spoken) = spoken else {
-            return Some((
-                self.chat_speak(actor, session, command_id, intent).await,
-                None,
-            ));
+            let result = self.chat_speak(actor, session, command_id, intent).await;
+            if result.disposition == ChatDisposition::ChatUnavailable
+                && self
+                    .states
+                    .npc_conversations
+                    .local_greeting_pending(session, command_id)
+            {
+                return None;
+            }
+            return Some((result, None));
         };
         if let Some(refused) = self.states.chat.pre_gate(session, intent, self.owner_now()) {
             return Some((refused, None));
