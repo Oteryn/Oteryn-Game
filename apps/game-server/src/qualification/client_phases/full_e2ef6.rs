@@ -1998,7 +1998,10 @@ pub(super) async fn run_item_loss(
     spawns: &oteryn_world_bundle::spawn::Table,
     npcs: &oteryn_world_bundle::npc::Table,
 ) {
-    let mut custody = Row::new("C20b", ITEM_LOSS).needs(&[character_release_need(clients, 1)]);
+    let mut custody = Row(Row::new("C20b", ITEM_LOSS)
+        .needs(&[character_release_need(clients, 1)])
+        .0
+        .report_progress_to_indexed_wrapper());
     let watch = custody.0.watch();
     let result = watch
         .bound(

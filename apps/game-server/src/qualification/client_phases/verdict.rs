@@ -247,6 +247,7 @@ pub(super) struct Watch {
     needs: Vec<Need>,
     harness: &'static Harness,
     tracker: Arc<Mutex<Tracker>>,
+    progress_parent: Option<Arc<Mutex<Tracker>>>,
     scenario: Option<&'static str>,
 }
 
@@ -257,6 +258,7 @@ impl Watch {
             needs: Vec::new(),
             harness,
             scenario: None,
+            progress_parent: None,
             tracker: Arc::new(Mutex::new(Tracker {
                 last: tokio::time::Instant::now(),
                 phase: "start",
@@ -276,11 +278,13 @@ impl Watch {
     }
 
     fn touch(&self, phase: &'static str) {
-        let mut state = self.state();
-        state.last = tokio::time::Instant::now();
-        state.phase = phase;
-        state.idle_until = None;
-        state.wakeup.notify_one();
+        for tracker in std::iter::once(&self.tracker).chain(self.progress_parent.as_ref()) {
+            let mut state = tracker.lock().unwrap_or_else(PoisonError::into_inner);
+            state.last = tokio::time::Instant::now();
+            state.phase = phase;
+            state.idle_until = None;
+            state.wakeup.notify_one();
+        }
     }
 
     fn stall(&self, cause: Cause, message: String) -> Box<dyn Error> {
@@ -594,6 +598,18 @@ impl Row {
     /// The `evidence=` field of the `e2e_all` line on PASS and on failure.
     pub(super) fn evidence(mut self, pass: &'static str, fail: &'static str) -> Self {
         self.evidence = Some((pass, fail));
+        self
+    }
+
+    /// Let an indexed wrapper see progress from a separately watched journey.
+    pub(super) fn report_progress_to_indexed_wrapper(mut self) -> Self {
+        self.watch.progress_parent = self
+            .watch
+            .harness
+            .active()
+            .as_ref()
+            .filter(|watch| watch.scenario.is_some())
+            .map(|watch| Arc::clone(&watch.tracker));
         self
     }
 
@@ -1092,6 +1108,34 @@ mod verdict_tests {
                     Ok(())
                 })
                 .await
+        })
+    }
+
+    #[test]
+    fn indexed_watchdog_observes_verified_inner_progress() -> TestResult {
+        let harness = harness(true, Some(90));
+        paused()?.block_on(async {
+            let mut outer = Watch::new("C20b.full", harness);
+            outer.scenario = Some("C20b.full");
+            let started = tokio::time::Instant::now();
+            outer
+                .run(None, "indexed deadline", async {
+                    let row = Row::with_harness("E2EF6", "C20b", &["a"], harness)
+                        .report_progress_to_indexed_wrapper();
+                    row.watch()
+                        .bound(Duration::from_secs(240), "row deadline", async {
+                            for _ in 0..3 {
+                                tokio::time::sleep(Duration::from_secs(60)).await;
+                                harness.progress("verified step");
+                            }
+                            Ok(())
+                        })
+                        .await
+                })
+                .await?;
+            assert_eq!(started.elapsed(), Duration::from_secs(180));
+            assert_eq!(outer.state().phase, "verified step");
+            Ok(())
         })
     }
 
