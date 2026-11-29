@@ -59,7 +59,7 @@ summarize() {
     $1 == "SEAM_EVIDENCE" && $2 == "e2e_all" &&
       $3 ~ /^scenario=[[:alnum:]_.-]+\.client$/ && $4 ~ /^replay=[[:alnum:]_]+$/ &&
       $5 ~ /^status=(PASS|FAIL)$/ {
-      reason = ($6 ~ /^cause=(capture-missing|capture-digest-missing|capture-digest-mismatch|replay-not-run|replay-failed|server-failed)$/ ? substr($6, 7) : "")
+      reason = ($6 ~ /^cause=(capture-missing|capture-digest-missing|capture-digest-mismatch|replay-not-run|replay-failed|server-failed|paired-full-failed)$/ ? substr($6, 7) : "")
       printf "%s|%s|%s\n", substr($3, 10), substr($5, 8), reason
     }' < "$log") || return 1
 

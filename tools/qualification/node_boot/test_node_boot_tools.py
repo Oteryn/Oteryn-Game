@@ -913,6 +913,7 @@ class CloudRunSummaryTests(unittest.TestCase):
             ('replay failure', '184:1', 'S18.client', True, 'fail', False, 1),
             ('different replay', '184:1', 'S18.client', True, 'wrong', False, 1),
             ('replay success', '184:1', 'S18.client', True, 'pass', True, 1),
+            ('reset offence history', '184:1', 'S18.client', True, 'pass', False, 1),
             ('server only', '1:1', 'C03.full', False, 'fail', True, 0),
             ('empty batch', '0:0', '', False, 'pass', False, 0),
             ('no server verdict', '184:1', '', True, 'pass', False, 0),
@@ -953,7 +954,7 @@ class CloudRunSummaryTests(unittest.TestCase):
                 done
               fi
               if [[ "$ROW" == S18.client ]]; then
-                printf 'SEAM_EVIDENCE e2e_all scenario=S18.full status=PASS\n'
+                printf 'SEAM_EVIDENCE e2e_all scenario=S18.full status=%s\n' "$S18_FULL_STATUS"
                 printf 'SEAM_EVIDENCE e2e_capture scenario=%s status=CAPTURED evidence=fixture;capture_sha256=%s\\n' "$ROW" "$CAPTURE_DIGEST"
               elif [[ -n "$ROW" ]]; then
                 printf 'SEAM_EVIDENCE e2e_all scenario=%s status=PASS\\n' "$ROW"
@@ -993,12 +994,15 @@ class CloudRunSummaryTests(unittest.TestCase):
                     'WORK': str(work), 'GAME_SOURCE': str(HERE.parents[2]),
                     'NODE_BOOT_E2E_ONLY': 'rows', 'OTERYN_E2E_ROW_BATCH': batch,
                     'CAPTURE_FILES': ' '.join(captures), 'CAPTURE_DIGEST': digest,
+                    'S18_FULL_STATUS': 'FAIL' if label == 'reset offence history' else 'PASS',
                     'ROW': row, 'CAPTURE': 'yes' if capture else 'no', 'REPLAY': replay,
                     'CARGO': str(cargo), 'E2E_ALL_CAPTURE_DIR': str(external),
                 })
                 self.assertEqual(result.returncode, int(not passed), result.stdout + result.stderr)
                 self.assertIn(f'NODE_BOOT_RESULT=NODE_BOOT_{"PASS" if passed else "FAIL"}',
                               result.stdout)
+                if label == 'reset offence history':
+                    self.assertIn('status=FAIL cause=paired-full-failed', result.stdout)
                 call_log = Path(tmp, 'cargo.calls')
                 self.assertEqual(call_log.read_text().count('replay') if call_log.exists() else 0,
                                  calls)
@@ -1052,8 +1056,9 @@ class CloudRunSummaryTests(unittest.TestCase):
                         (captures / 's18-listener-relog.wire').write_bytes(b'current header\nstale relog')
                         (captures / 's18-listener-relog.json').write_bytes(b'matching stale envelopes')
                     log.write_text(
-                        f'SEAM_EVIDENCE {kind} scenario=S18.client status={server}{claim}\n'
-                        if server else ''
+                        'SEAM_EVIDENCE e2e_all scenario=S18.full status=PASS\n'
+                        + (f'SEAM_EVIDENCE {kind} scenario=S18.client status={server}{claim}\n'
+                           if server else '')
                     )
                     cargo = work / 'cargo'
                     cargo.write_text(

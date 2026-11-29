@@ -239,6 +239,10 @@ def main(log, batch, validate=False):
         matches = targets.get(module, [])
         package, test, names = matches[0] if len(matches) == 1 else (None, module, set())
         cause = replay_cause(row, package, test, names, captures, server_rows.get(scenario), log)
+        if cause is None and row == "S18":
+            # The full journey owns Packet Two's post-relog offence check.
+            if server_rows.get("S18.full") != [("e2e_all", "PASS")]:
+                cause = "paired-full-failed"
         verdict = f"FAIL cause={cause}" if cause else "PASS"
         print(f"SEAM_EVIDENCE e2e_all scenario={scenario} replay={test} status={verdict}")
         failed |= cause is not None
