@@ -572,6 +572,72 @@ mod postgres {
         ])
     }
 
+    #[test]
+    fn qualification_corpse_mint_waits_for_busy_holder_and_charges_once_postgres() -> TestResult {
+        let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+            return Ok(());
+        };
+        run("qualification_corpse_holder", async |h| {
+            use crate::durability::DurabilityRoot;
+            use crate::durability::item_mint::CORPSE_MATERIALIZATION_PURPOSE_KEY;
+            use sqlx::pool::PoolConnectionReturnDisposition;
+            use std::{
+                future::{Future, poll_fn},
+                task::Poll,
+                time::Duration,
+            };
+
+            let actor = u32::MAX - 82;
+            let mut candidate =
+                frozen_mint(h, actor, &target(), CORPSE_MATERIALIZATION_PURPOSE_KEY).await?;
+            let seal = h.recovery.seal_current().map_err(debug)?;
+            let recovery = h
+                .root
+                .open_character_authority(&seal)
+                .await
+                .map_err(debug)?;
+            let permit = candidate.fresh_death_lane_permit().await;
+            let mut busy = h.root.try_acquire_ready()?;
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+            let commit = DurabilityRoot::with_holder_owner(
+                DurabilityRoot::with_qualification_item_mint_checkouts(
+                    deadline,
+                    h.root.commit_corpse_mint(
+                        &permit,
+                        &recovery,
+                        &h.node,
+                        &mut candidate,
+                        id(harness::CHARACTER),
+                    ),
+                ),
+            );
+            tokio::pin!(commit);
+            let waiting = poll_fn(|cx| Poll::Ready(commit.as_mut().poll(cx))).await;
+            assert!(
+                waiting.is_pending(),
+                "the fixture must wait for the checked-out holder: {waiting:?}"
+            );
+            assert_eq!(
+                busy.return_to_pool_observed().await,
+                PoolConnectionReturnDisposition::ReturnedToIdle,
+            );
+            let ItemMintOutcome::Committed(corpse) = commit.await.map_err(debug)? else {
+                return Err("fixture corpse did not commit".into());
+            };
+            let (slot, units): (i64, i16) = sqlx::query_as(
+                "SELECT r.death_actor_local_id, s.work_units_used
+                 FROM game_item_mint_receipts r
+                 JOIN game_item_mint_reservations s USING (transaction_id)
+                 WHERE r.item_instance_id=encode($1,'hex')::uuid",
+            )
+            .bind(corpse.item_instance_id.as_slice())
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!((slot, units), (i64::from(actor), 1));
+            Ok(())
+        })
+    }
+
     pub(super) fn command(number: u64) -> TestResult<CommandRef> {
         Ok(CommandRef::new(
             GameSessionId::decode(&id(harness::SESSION)).map_err(debug)?,

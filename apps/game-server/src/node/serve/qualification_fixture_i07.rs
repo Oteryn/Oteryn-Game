@@ -20,6 +20,12 @@ pub(super) enum Layout {
     NearbyCap,
 }
 
+pub(super) struct SeedPlan<'a> {
+    pub(super) spawn: SpawnOwners<'a>,
+    pub(super) layout: Layout,
+    pub(super) deadline: tokio::time::Instant,
+}
+
 pub(super) async fn seed(
     root: &DurabilityRoot,
     authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -29,11 +35,16 @@ pub(super) async fn seed(
     >,
     native: &NativeGameplayState,
     record: &CharacterAuthorityRecord,
-    spawn: SpawnOwners<'_>,
-    layout: Layout,
+    plan: SeedPlan<'_>,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let SeedPlan {
+        spawn,
+        layout,
+        deadline,
+    } = plan;
     // Keep the bounded qualification batch ahead of scheduled background passes.
-    // A refused mint remains terminal; this guard never resubmits a pass.
+    // Each mint pass waits for checkout under the same deadline.
+    // A refused mint remains terminal.
     let _foreground = matches!(layout, Layout::Cap | Layout::NearbyCap)
         .then(|| root.foreground_demand())
         .transpose()?;
@@ -49,10 +60,20 @@ pub(super) async fn seed(
         expected_character_revision: record.revision,
     };
     let fence = gameplay_fence.item_fence();
-    let inventory = root
-        .read_item_use_inventory(authority, proof, fence)
-        .await
-        .map_err(|error| format!("I07 inventory revision read: {error:?}"))?;
+    let inventory = qualification_build::retry_provision_holder(
+        root,
+        deadline,
+        |error| {
+            matches!(
+                error,
+                crate::durability::item_use::ItemUseError::Unavailable(
+                    DurabilityError::RootUnavailable
+                )
+            )
+        },
+        async || root.read_item_use_inventory(authority, proof, fence).await,
+    )
+    .await?;
     let index = native
         .item_index()
         .ok_or("I07 fixture item index missing")?;

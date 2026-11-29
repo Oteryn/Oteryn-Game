@@ -199,8 +199,26 @@ async fn paging(client: &mut DuplexStream, harness: &Harness) -> TestResult {
 }
 
 async fn autowalk(client: &mut DuplexStream, harness: &Harness) -> TestResult {
+    use std::time::Duration;
     let far = WorldTilePosition { x: 9, ..FIELD };
-    browse(client, 1, BrowseFieldIntent::Open { position: far }).await?;
+    if harness.root.has_ready_demand() {
+        harness.root.maintain_ready_once().await?;
+    }
+    let held = harness.root.try_issue_semantic_pass()?;
+    let open = browse(client, 1, BrowseFieldIntent::Open { position: far });
+    let release = async {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !harness.root.has_ready_demand() {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await?;
+        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let (opened, released) = join_two(open, release).await;
+    released?;
+    opened?;
     let opened = views(client).await?;
     assert_eq!(opened.views[0].browse.ok_or("walked field")?.position, far);
     for (command_id, position) in [
