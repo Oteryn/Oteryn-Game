@@ -1621,6 +1621,9 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
     ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" || { failed=1; continue; }
     # An exact retry of the same operation id is idempotent.
     ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" || failed=1
+    if [[ "$account" == "$G29_ACCOUNT" ]]; then
+      evidence "FIXTURE row=G29.full account=q_g29 character=Quest_Tracker vocation=$requested_vocation"
+    fi
   done
   [[ $failed == 0 ]] || fail "Character bootstrap"
   evidence "characters=${#BOOTSTRAP_ACCOUNTS[@]} source=platform_intents path=control_socket retry=idempotent"

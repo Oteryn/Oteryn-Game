@@ -22,6 +22,9 @@ LEGACY_REPORTERS = {
     "full_e2ef20::run_packet": "E02.full",
     "client_row_c07::run_client_packet": "C07.client",
 }
+# These journey rows require a native replay even when the batch selects only
+# their server selector. The journey supplies the server verdict for the pair.
+REQUIRED_REPLAYS = {"G29.full": "G29.client"}
 SERVER_ROW = re.compile(
     r"^SEAM_EVIDENCE (e2e_all|e2e_capture) scenario=([A-Za-z0-9]+\.(?:full|client)) "
     r"status=(PASS|FAIL|SKIPPED|MISSING-SERVER|MISSING-CLIENT|CAPTURED)(?:\s|$)"
@@ -54,7 +57,7 @@ def selected_rows(batch):
         int(index): scenario or LEGACY_REPORTERS[reporter]
         for index, scenario, reporter in ROW.findall(source)
     }
-    if len(rows) != len(re.findall(r"e2e_row_selected\(\d+\)", source)):
+    if len(rows) != len(re.findall(r"\bif e2e_row_selected\(\d+\)", source)):
         raise RuntimeError("unmapped row selector")
     return {scenario for index, scenario in rows.items() if index in selected}, set(rows.values())
 
@@ -181,7 +184,10 @@ def main(log, batch, validate=False, started=None):
     if validate or failed:
         return failed
 
-    rows = sorted(scenario for scenario in selected if scenario.endswith(".client"))
+    replay_sources = {scenario: scenario for scenario in selected if scenario.endswith(".client")}
+    for scenario in selected & REQUIRED_REPLAYS.keys():
+        replay_sources[REQUIRED_REPLAYS[scenario]] = scenario
+    rows = sorted(replay_sources)
     if not rows:
         return 0
     capture_dir = os.environ.get("E2E_ALL_CAPTURE_DIR")
@@ -194,7 +200,7 @@ def main(log, batch, validate=False, started=None):
         module = f"e2e_{row.lower()}"
         matches = targets.get(row.lower(), [])
         package, test, names = matches[0] if len(matches) == 1 else (None, module, set())
-        cause = replay_cause(row, package, test, names, captures, started_ns, server_rows.get(scenario), log)
+        cause = replay_cause(row, package, test, names, captures, started_ns, server_rows.get(replay_sources[scenario]), log)
         verdict = "FAIL" if cause else "PASS"
         detail = f" cause={cause} root={scenario}/replay" if cause else ""
         print(f"SEAM_EVIDENCE e2e_all scenario={scenario} status={verdict} "

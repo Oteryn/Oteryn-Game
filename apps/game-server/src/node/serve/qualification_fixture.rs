@@ -30,6 +30,8 @@ fn request(bytes: &[u8]) -> Option<([u8; 16], &str)> {
 
 fn spell_build(profile: &str) -> Option<(&str, u32, bool)> {
     match profile {
+        "f5-c18a" => Some(("sorcerer", 1, true)),
+        "g29-level-100" => Some(("sorcerer", 100, true)),
         "c16c-sorcerer" => Some(("sorcerer", 100, false)),
         "w10-primal" => Some(("knight", 1000, false)),
         W11_BOSS_PROFILE => Some(("knight", W11_BOSS_LEVEL, false)),
@@ -872,6 +874,9 @@ async fn prepare_build(
         root, authority, proof, &current, spec, policy, deadline,
     )
     .await?;
+    if matches!(profile, "f5-c18a" | "g29-level-100") {
+        return Ok(());
+    }
     let gear: &[(u32, u32)] = if profile == "w10-primal" {
         qualification_build::prepare_w10_axe(
             root,

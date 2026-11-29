@@ -481,7 +481,7 @@ fn g27_rejects_preselected_main_and_unusable_refresh_handle() -> TestResult {
 
 // Item handles are scoped to a GameSession. Compare the durable item identities and
 // placements instead, including children of every carried container.
-async fn carried_items(clients: &SeamClients<'_>, index: usize) -> TestResult<serde_json::Value> {
+pub(super) async fn carried_items(clients: &SeamClients<'_>, index: usize) -> TestResult<serde_json::Value> {
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let items = sqlx::query_scalar(
         "WITH RECURSIVE

@@ -29,15 +29,6 @@ fn token(value: &str) -> String {
     value.split_whitespace().collect::<Vec<_>>().join("-")
 }
 
-async fn logout(client: &mut DevClientSession) -> TestResult {
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step=logout observed=refused".into());
-    }
-    Ok(())
-}
-
 use oteryn_dev_client::client_runtime::raw_feature;
 use oteryn_dev_client::client_ui::cyclopedia_character as cyc;
 
@@ -45,7 +36,7 @@ async fn panel_call(
     client: &mut DevClientSession,
     panel: &mut cyc::CyclopediaCharacterPanel,
     intent: cyc::Intent,
-) -> TestResult<bool> {
+) -> TestResult {
     let command = cyc::request(panel, intent).ok_or_else(|| {
         format!(
             "step=cyclopedia-request observed=local-refusal:{:?}",
@@ -53,7 +44,10 @@ async fn panel_call(
         )
     })?;
     let reply = raw_feature::send(client.session_mut(), &command).await?;
-    Ok(reply.status == CommandStatus::Accepted && cyc::apply_result(panel, &reply))
+    if reply.status != CommandStatus::Accepted || !cyc::apply_result(panel, &reply) {
+        return Err(format!("step=cyclopedia-response observed={reply:?}").into());
+    }
+    Ok(())
 }
 
 fn require_cyclopedia(client: &DevClientSession) -> TestResult {
@@ -85,55 +79,49 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         "G29 fixture account=q_g29 admitted_at={admitted:?}"
     ));
     let entry_session = entry.join_snapshot().game_session_id;
+    // https://www.tibiawiki.com.br/wiki/Titles lists Trolltrasher at 50 and Cyclopscamper at 100.
     let title = CharacterTitle::Cyclopscamper.id();
-    character_prep::declare_seeded(
-        "G29.full",
-        "sorcerer-level-1-progression",
-        "initialize progression for the baseline title read",
-    );
+    evidence("FIXTURE row=G29.full account=q_g29 profile=f5-c18a level=1");
     // This existing build profile initializes progression without awarding XP or items.
     request_fixture_control(
         uuid_text(entry_session.as_bytes()),
         "--profile",
-        "f5-c18a".into(),
+        "f5-c18a".to_owned(),
     )
     .await?;
     let baseline_level = full_e2ef7::player_level(&mut entry).await?;
     if baseline_level != 1 {
         return Err(format!("step=title-precondition observed=level-{baseline_level}").into());
     }
-    let (before, _) = title_state(&mut entry).await?;
-    if before.contains(&title) {
-        return Err("step=title-precondition observed=already-earned".into());
+    let (before, selected) = title_state(&mut entry).await?;
+    if !before.is_empty() || selected != 0 {
+        return Err(format!("step=title-precondition observed={before:?}/{selected}").into());
     }
-    character_prep::declare_seeded(
-        "G29.full",
-        "sorcerer-level-100",
-        "leveling exceeds the row budget",
-    );
+    evidence("FIXTURE row=G29.full account=q_g29 profile=g29-level-100 level=100");
     request_fixture_control(
         uuid_text(entry_session.as_bytes()),
         "--profile",
-        "sorcerer".into(),
+        "g29-level-100".to_owned(),
     )
     .await?;
-    logout(&mut entry).await?;
+    harness_support::asserted_logout(&mut entry, clients.url).await?;
     drop(entry);
 
     let mut client = connect_character(clients, 0xd9, 0).await?;
     if client.join_snapshot().game_session_id == entry_session {
         return Err("step=seed observed=reused-session".into());
     }
+    let carried = full_row_g27::carried_items(clients, 0).await?;
     let level = full_e2ef7::player_level(&mut client).await?;
     if level != 100 {
         return Err(format!("step=seed observed=level-{level}").into());
     }
     let (earned, selected) = title_state(&mut client).await?;
-    if !earned.contains(&title) || selected == title {
+    if earned != [title, CharacterTitle::Trolltrasher.id()] || selected != 0 {
         return Err(format!("step=title-initial observed={earned:?}/{selected}").into());
     }
     let reply = title_command(&mut client, &[3, title]).await?;
-    if reply.len() != 9 || reply.first() != Some(&3) || reply[1..] == [0; 8] {
+    if reply != [3, 1, 0, 0, 0, 0, 0, 0, 0] {
         return Err("step=title-select observed=wrong-revision-reply".into());
     }
     if title_state(&mut client).await? != (earned.clone(), title) {
@@ -144,11 +132,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         selected: true,
         ..Default::default()
     };
-    if !panel_call(&mut client, &mut panel, cyc::Intent::Achievements).await?
-        || !panel
-            .achievement_profile
-            .as_ref()
-            .is_some_and(|(id, name)| *id == clients.characters[0] && name == "Quest Tracker")
+    panel_call(&mut client, &mut panel, cyc::Intent::Achievements).await?;
+    if !panel
+        .achievement_profile
+        .as_ref()
+        .is_some_and(|(id, name)| *id == clients.characters[0] && name == "Quest Tracker")
     {
         return Err("step=achievements observed=reply-not-applied".into());
     }
@@ -169,15 +157,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err(format!("step=protection observed={forecast:?}").into());
     }
-    if !panel_call(
+    panel_call(
         &mut client,
         &mut panel,
         cyc::Intent::SelectTab(CharacterTab::Defence),
     )
-    .await?
-    {
-        return Err("step=defence observed=missing-projection".into());
-    }
+    .await?;
     let rows = cyc::combat_rows(&panel).len();
     if rows
         != oteryn_protocol_oteryn::cyclopedia_character::combat::CombatStat::for_tab(
@@ -195,7 +180,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         || !cyc::apply_result(&mut panel, &reply)
         || panel.blessings.snapshot.is_none()
     {
-        return Err("step=blessings observed=no-store-summary".into());
+        return Err(format!("step=blessings observed={reply:?}").into());
     }
     let owned = panel
         .blessings
@@ -220,6 +205,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err(format!("step=quest-start observed={added:?}").into());
     };
     let quest_index = quest.quest_index;
+    if after.iter().filter(|entry| entry.quest_index != quest_index).ne(&before) {
+        return Err("step=quest-start observed=other-quest-entries-changed".into());
+    }
     let log = quest_query(
         &mut client,
         &journal::QuestLogQuery::Track {
@@ -233,10 +221,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if quest.completed
         || line.quest_index != quest_index
         || line.completed
-        || !line
-            .missions
-            .iter()
-            .any(|mission| mission.name == "Mission 1: Interrogation" && !mission.done)
+        || !matches!(line.missions.as_slice(), [mission]
+            if mission.name == "Mission 1: Interrogation" && !mission.done)
     {
         return Err(format!("step=quest-track observed={line:?}").into());
     }
@@ -260,9 +246,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
 
     let old_session = client.join_snapshot().game_session_id;
-    logout(&mut client).await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
+    check_item_events(&mut client)?;
     drop(client);
     let mut fresh = connect_character(clients, 0xd9, 0).await?;
+    if full_row_g27::carried_items(clients, 0).await? != carried {
+        return Err("step=relog observed=collateral-carried-item-or-placement".into());
+    }
     if fresh.join_snapshot().game_session_id == old_session {
         return Err("step=relog observed=reused-session".into());
     }
@@ -272,6 +262,59 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             format!("step=relog expected={HENRICUS_APPROACH:?} position={position:?}").into(),
         );
     }
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let stored_position: (i32, i32, i16) = sqlx::query_as(
+        "SELECT tile_x, tile_y, tile_floor FROM game_character_last_positions
+         WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(clients.world.as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    let expected_position = (
+        i32::from(HENRICUS_APPROACH.x),
+        i32::from(HENRICUS_APPROACH.y),
+        -i16::from(HENRICUS_APPROACH.floor),
+    );
+    if stored_position != expected_position {
+        return Err(format!("step=relog observed=durable-position:{stored_position:?}").into());
+    }
+    let stored_title: (i16, i64) = sqlx::query_as(
+        "SELECT title, revision FROM game_character_title_selection
+         WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(clients.characters[0].as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    if stored_title != (i16::from(title), 1) {
+        return Err(format!("step=relog observed=durable-title:{stored_title:?}").into());
+    }
+    let quest_tracks: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT track_key, value FROM game_character_quest_tracks
+         WHERE character_id=encode($1,'hex')::uuid
+           AND starts_with(track_key, $2)
+         ORDER BY track_key",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind("oteryn:quest-progress/quest/u8_2/the_inquisition_quest/")
+    .fetch_all(&mut database)
+    .await?;
+    if quest_tracks.iter().map(|(key, value)| (key.as_str(), *value)).ne([
+        ("oteryn:quest-progress/quest/u8_2/the_inquisition_quest/mission01", 1),
+        ("oteryn:quest-progress/quest/u8_2/the_inquisition_quest/questline", 2),
+    ]) {
+        return Err(format!("step=relog observed=durable-quest:{quest_tracks:?}").into());
+    }
+    let stored_titles: Vec<i16> = sqlx::query_scalar(
+        "SELECT title FROM game_character_titles
+         WHERE character_id=encode($1,'hex')::uuid ORDER BY title",
+    )
+    .bind(clients.characters[0].as_slice())
+    .fetch_all(&mut database)
+    .await?;
+    if stored_titles.into_iter().ne(earned.iter().copied().map(i16::from)) {
+        return Err("step=relog observed=durable-eligible-titles-changed".into());
+    }
     if title_state(&mut fresh).await? != (earned, title) {
         return Err("step=relog observed=title-selection-changed".into());
     }
@@ -279,7 +322,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if persisted.view != Some(journal::QuestLogView::Line(line)) {
         return Err("step=relog observed=quest-progress-changed".into());
     }
-    logout(&mut fresh).await?;
+    harness_support::asserted_logout(&mut fresh, clients.url).await?;
+    check_item_events(&mut fresh)?;
     Ok(format!(
         "quest={quest_index};selected-title={title};defence-rows={rows};blessings={owned}"
     ))
@@ -429,11 +473,7 @@ async fn seed_quest_approach(clients: &SeamClients<'_>) -> TestResult {
     if written.rows_affected() != 1 {
         return Err("step=seed-placement expected=one-dedicated-character".into());
     }
-    character_prep::declare_seeded(
-        "G29.full",
-        "q_g29-placement",
-        "street outside the authored quest entrance",
-    );
+    evidence(&format!("FIXTURE_PLACEMENT row=G29.full account=q_g29 tile={entrance:?}"));
     Ok(())
 }
 
@@ -534,23 +574,30 @@ async fn start_inquisition(clients: &SeamClients<'_>, client: &mut DevClientSess
         HENRICUS_APPROACH,
     )?;
     walk_to_henricus(world, client, &path).await?;
-    let actor = client
-        .world_entities()
-        .and_then(|view| {
-            view.iter().find(|e| {
-                e.kind == oteryn_dev_client::EntityKind::Npc
-                    && e.position.x == i32::from(placement.x)
-                    && e.position.y == i32::from(placement.y)
-                    && e.position.floor == -i16::from(placement.floor)
-            })
-        })
-        .map(|e| e.entity)
-        .ok_or("step=henricus observed=actor-not-visible")?;
-    for (text, prefix) in [
-        ("hi", "Greetings, fellow "),
-        ("join", "Do you want to join the inquisition?"),
-        ("yes", "So be it. Now you are a member of the inquisition."),
-        ("mission", "Let's see if you are worthy."),
+    let visible = client.world_entities().ok_or("step=henricus no-entity-view")?;
+    let mut named = visible.iter().filter(|entity| {
+        entity.kind == oteryn_dev_client::EntityKind::Npc
+            && entity.display_name.as_ref().and_then(|name| name.as_str().ok()) == Some("Henricus")
+    });
+    let henricus = named.next().ok_or("step=henricus observed=actor-not-visible")?;
+    if named.next().is_some()
+        || (henricus.position.x, henricus.position.y, henricus.position.floor)
+            != (i32::from(placement.x), i32::from(placement.y), -i16::from(placement.floor))
+    {
+        return Err(format!("step=henricus observed=unexpected-npc:{henricus:?}").into());
+    }
+    let actor = henricus.entity;
+    drop(named);
+    // https://www.tibiawiki.com.br/wiki/The_Inquisition_Quest, Henricus transcript.
+    for (text, expected) in [
+        ("hi", &["Greetings, fellow believer Quest Tracker!"][..]),
+        ("inquisitor", &["The churches of the gods entrusted me with the enormous and responsible task to lead the inquisition. I leave the field work to inquisitors who I recruit from fitting people that cross my way."][..]),
+        ("join", &["Do you want to join the inquisition?"][..]),
+        ("yes", &["So be it. Now you are a member of the inquisition. You might ask me for a mission to raise in my esteem."][..]),
+        ("mission", &[
+            "Let's see if you are worthy. Take an inquisitor's field guide from the box in the back room. ...",
+            "Follow the instructions in the guide to talk to the Thaian guards that protect the walls and gates of the city and test their loyalty. Then report to me about your mission.",
+        ][..]),
     ] {
         let payload = npc::encode_npc_talk_intent(&npc::NpcTalkIntent {
             npc_actor: actor,
@@ -579,10 +626,9 @@ async fn start_inquisition(clients: &SeamClients<'_>, client: &mut DevClientSess
             .map_err(|error| format!("step=inquisition text={text} decode={error:?}"))?;
         if delta.server_sequence <= reply.server_sequence
             || conversation.open.map(|(open, _)| open) != Some(actor)
-            || !conversation
-                .lines
-                .iter()
-                .any(|line| line.starts_with(prefix))
+            || conversation.lines.iter()
+                .map(|line| line.replace("{mission}", "mission"))
+                .ne(expected.iter().copied())
         {
             return Err(format!("step=inquisition text={text} observed={conversation:?}").into());
         }
@@ -610,41 +656,26 @@ async fn henricus_step(
     expected: TilePos,
 ) -> TestResult {
     let before = client.world_spatial().actor_position;
-    let mut outcome = client.step(direction).await?;
+    let outcome = client.step(direction).await?;
     if outcome.disposition == StepDisposition::Blocked
         && client.world_spatial().actor_position == before
     {
-        let blocker = client.world_entities().and_then(|view| view.iter().find(|e| {
-                matches!(e.kind, oteryn_dev_client::EntityKind::Creature | oteryn_dev_client::EntityKind::Npc | oteryn_dev_client::EntityKind::Player)
-                    && tile(e.position).ok() == Some(expected)
-            })).map(|e| e.entity).ok_or_else(|| {
-                format!("BLOCKER-SERVER step=henricus blocked={expected:?} occupant=none frame={outcome:?}")
-            })?;
+        let occupants = client.world_entities().into_iter().flat_map(|view| {
+            view.iter().filter_map(|entity| {
+                (matches!(entity.kind, oteryn_dev_client::EntityKind::Creature
+                    | oteryn_dev_client::EntityKind::Npc
+                    | oteryn_dev_client::EntityKind::Player)
+                    && tile(entity.position).ok() == Some(expected)).then_some(entity.entity)
+            })
+        });
+        let blocker = harness_support::route_occupant(true, occupants);
         evidence(&format!(
-            "G29 movement blocked tile={expected:?} actor={blocker:?} frame={outcome:?}"
+            "G29 movement refused tile={expected:?} occupant={blocker:?} frame={outcome:?}"
         ));
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
-        loop {
-            let position = client
-                .world_entities()
-                .and_then(|view| view.iter().find(|e| e.entity == blocker))
-                .map(|e| e.position);
-            if position.is_some_and(|position| tile(position).ok() != Some(expected)) {
-                evidence(&format!(
-                    "G29 movement blocker-cleared actor={blocker:?} position={position:?}"
-                ));
-                break;
-            }
-            if tokio::time::Instant::now() >= deadline {
-                return Err(
-                    format!("step=henricus blocker={blocker:?} observed={position:?}").into(),
-                );
-            }
-            client.service_liveness(Duration::from_millis(50)).await?;
-        }
-        outcome = client.step(direction).await?;
+        return Err(format!("step=henricus blocked={expected:?} occupant={blocker:?} frame={outcome:?}").into());
     }
-    if outcome.disposition != StepDisposition::Moved
+    if outcome.status != CommandStatus::Accepted
+        || outcome.disposition != StepDisposition::Moved
         || outcome.world_spatial_delta.is_none()
         || before == client.world_spatial().actor_position
         || tile(client.world_spatial().actor_position)? != expected
@@ -655,7 +686,20 @@ async fn henricus_step(
         .into());
     }
     verdict::Harness::global().progress("walk");
-    client.take_events();
+    check_item_events(client)?;
     tokio::time::sleep(Duration::from_millis(u64::from(outcome.step_wait_ms))).await;
+    Ok(())
+}
+
+fn check_item_events(client: &mut DevClientSession) -> TestResult {
+    use oteryn_dev_client::SessionEvent;
+
+    for event in client.take_events() {
+        if matches!(event, SessionEvent::Inventory(_) | SessionEvent::ContainerViews(_)
+            | SessionEvent::OpenContainer(_) | SessionEvent::AchievementEarned(_))
+        {
+            return Err(format!("step=collateral unexpected-event={event:?}").into());
+        }
+    }
     Ok(())
 }

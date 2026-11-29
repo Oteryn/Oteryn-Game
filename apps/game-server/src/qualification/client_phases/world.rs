@@ -11,6 +11,7 @@ mod full_e2ef3;
 #[path = "general_stats.rs"]
 mod general_stats;
 
+#[path = "harness_support.rs"]
 pub(super) mod harness_support;
 use harness_support::logout_retrying_busy;
 
@@ -280,9 +281,6 @@ include!("full_row_g23_mount.rs");
 include!("full_row_g24_mount.rs");
 include!("full_row_g25_mount.rs");
 include!("full_row_g26_mount.rs");
-#[allow(dead_code)]
-#[path = "harness_support.rs"]
-mod harness_support;
 include!("full_row_g27_mount.rs");
 include!("full_row_g28_mount.rs");
 include!("full_row_g29_mount.rs");
@@ -336,8 +334,6 @@ include!("full_e2ef5_mount.rs");
 #[path = "map_journey.rs"]
 mod map_journey;
 include!("native_content.rs");
-#[path = "character_prep.rs"]
-mod character_prep;
 #[path = "full_e2ef1.rs"]
 mod provisioning;
 include!("quest_journal.rs");
