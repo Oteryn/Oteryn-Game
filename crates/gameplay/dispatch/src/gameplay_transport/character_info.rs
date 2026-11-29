@@ -95,10 +95,18 @@ pub(super) fn unix_now_ms() -> i64 {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    /// PAR-P12a/b automatic title unlock and account badge grant for `session`'s Character from
+    /// PAR-P12a automatic title unlock for `session`'s Character from
     /// its native facts. Best effort:
     /// a failed refresh keeps every stored title and is repeated at the next trigger.
     pub(super) async fn refresh_session_titles(&self, session: crate::foundation::GameSessionId) {
+        self.refresh_session_awards(session, false).await;
+    }
+
+    async fn refresh_session_awards(
+        &self,
+        session: crate::foundation::GameSessionId,
+        gameplay_milestone: bool,
+    ) {
         let Ok(Some(fence)) = self.current_quest_fence(session).await else {
             return;
         };
@@ -122,11 +130,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.bundle_map().map(|map| &map.overlay.base().subareas),
             )
             .await;
-        // PAR-P12b: badges share the trigger points (Crystal checks both at login).
-        let _ = self
-            .root
-            .refresh_account_badges(self.character, self.holder, item_fence, now)
-            .await;
+        // Admission refreshes titles only. Keep badge evaluation on explicit
+        // Cyclopedia queries and live milestone changes.
+        if gameplay_milestone {
+            let _ = self
+                .root
+                .refresh_account_badges(self.character, self.holder, item_fence, now)
+                .await;
+        }
     }
 
     /// The actor-cadence leg of [`Self::refresh_session_titles`] for a Character marked by a
@@ -152,7 +163,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return;
         }
         self.states.title_refresh.unmark(character);
-        self.refresh_session_titles(session).await;
+        self.refresh_session_awards(session, true).await;
     }
 
     pub(super) async fn character_info_command(

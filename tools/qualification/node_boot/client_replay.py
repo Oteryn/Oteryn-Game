@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Gate the cloud wrapper's selected client rows on their fresh Rust replays."""
 
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -137,16 +138,38 @@ def replay_cause(row, package, test, names, captures, server, log):
         return "capture-missing"
     if not package or not server:
         return "replay-not-run"
+    successful_capture = len(server) == 1 and server[0] in {
+        ("e2e_all", "PASS"), ("e2e_capture", "CAPTURED"),
+    }
+    if row == "P12b":
+        if not successful_capture:
+            return "server-failed"
+        recorded = re.findall(
+            r"^SEAM_EVIDENCE P12b live-capture file=(p12b-[\w.-]+\.bin) "
+            r"sequence=[1-9][0-9]* sha256=([0-9a-f]{64})$",
+            log.read_text(errors="replace"), re.MULTILINE,
+        )
+        if set(dict(recorded)) != names or len(recorded) != len(names):
+            return "capture-missing"
+        if any(
+            (captures / name).is_symlink()
+            or hashlib.sha256((captures / name).read_bytes()).hexdigest() != digest
+            for name, digest in recorded
+        ):
+            return "replay-failed"
 
+    features = ["--features", "qualification-replay"] if row == "P12b" else []
     try:
         result = subprocess.run(
             [os.environ.get("CARGO", "cargo"), "test", "--locked", "-p", package,
-             "--lib", test, "--", "--nocapture"],
+             *features, "--lib", test, "--", "--nocapture"],
             cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
     except OSError:
         return "replay-not-run"
-    log.with_name(f"{log.stem}-{row}.replay.log").write_text(result.stdout)
+    replay_log = (captures / "p12b.replay.log" if row == "P12b"
+                  else log.with_name(f"{log.stem}-{row}.replay.log"))
+    replay_log.write_text(result.stdout)
     if result.returncode:
         if re.search(r"^test result: FAILED\.", result.stdout, re.MULTILINE) and (
             "kind: NotFound" in result.stdout or "No such file or directory (os error 2)" in result.stdout
@@ -161,28 +184,45 @@ def replay_cause(row, package, test, names, captures, server, log):
     passed_test = re.search(rf"^test (?:\w+::)*{test} \.\.\. ok$", result.stdout, re.MULTILINE)
     if counts != [("1", "0")] or not passed_test:
         return "replay-failed"
-    if len(server) != 1 or server[0] not in {("e2e_all", "PASS"), ("e2e_capture", "CAPTURED")}:
-        return "server-failed"
-    return None
+    return None if successful_capture else "server-failed"
 
 
-def main(log, batch, validate=False):
+def main(log, batch, validate=False, p12b_mode=None):
     try:
         selected, registered = selected_rows(batch)
     except ValueError:
         return batch_failure("malformed-batch")
     if not selected:
         return batch_failure("empty-batch")
+    if "P12b.full" in selected:
+        selected.add("P12b.client")
     server_rows = read_verdicts(log)
     if validate:
         return validate_rows(selected, registered, server_rows)
 
     rows = sorted(scenario for scenario in selected if scenario.endswith(".client"))
-    if not rows:
-        return 0
-    captures = Path(os.environ["E2E_ALL_CAPTURE_DIR"])
-    targets = replay_targets()
     failed = False
+    if p12b_mode == "only":
+        rows = [row for row in rows if row == "P12b.client"]
+    if p12b_mode == "verify" and "P12b.client" in rows:
+        rows.remove("P12b.client")
+        lines = re.findall(
+            r"^SEAM_EVIDENCE e2e_all scenario=P12b\.client replay="
+            r"e2e_p12b_native_badges_from_live_cyclopedia_replies status=(PASS|FAIL)\b",
+            log.read_text(errors="replace"), re.MULTILINE,
+        )
+        failed = lines != ["PASS"]
+        if not lines:
+            print("SEAM_EVIDENCE e2e_all scenario=P12b.client "
+                  "replay=e2e_p12b_native_badges_from_live_cyclopedia_replies "
+                  "status=FAIL cause=replay-not-run")
+    if not rows:
+        return int(failed)
+    capture_directory = os.environ.get("E2E_ALL_CAPTURE_DIR")
+    if not capture_directory:
+        return batch_failure("capture-missing")
+    captures = Path(capture_directory)
+    targets = replay_targets()
     for scenario in rows:
         row = scenario.removesuffix(".client")
         module = f"e2e_{row.lower()}"
@@ -198,4 +238,5 @@ def main(log, batch, validate=False):
 if __name__ == "__main__":
     args = sys.argv[1:]
     validate = args[0] == "--validate"
-    sys.exit(main(Path(args[-1]), os.environ.get("OTERYN_E2E_ROW_BATCH"), validate))
+    mode = {"--p12b-only": "only", "--verify-p12b": "verify"}.get(args[0])
+    sys.exit(main(Path(args[-1]), os.environ.get("OTERYN_E2E_ROW_BATCH"), validate, mode))

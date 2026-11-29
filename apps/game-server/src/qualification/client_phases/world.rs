@@ -298,6 +298,8 @@ include!("full_row_i18b_mount.rs");
 include!("full_row_i18c_mount.rs");
 include!("full_row_i19_mount.rs");
 include!("full_row_p12b_mount.rs");
+#[path = "harness_support.rs"]
+mod harness_support;
 include!("full_row_p22a_mount.rs");
 include!("full_row_p22b_mount.rs");
 include!("full_row_p22c_mount.rs");
@@ -1212,8 +1214,9 @@ pub(super) async fn journeys(
         .into());
     }
     let (result, logout, attempts, busy_timed_out) =
-        if groups.runs("rows") && e2e_row_selected(full_row_p12b::ROW_INDEX) {
-            logout_once(&mut client).await?
+        if groups.runs("rows") && (e2e_row_selected(full_row_p12b::ROW_INDEX)
+            || e2e_row_selected(full_row_p12b::CLIENT_ROW_INDEX)) {
+            harness_support::asserted_logout(&mut client, clients.url).await?
         } else {
             fixture_logout_retrying_busy(&mut client).await?
         };
@@ -3151,7 +3154,7 @@ pub(super) async fn journeys(
             }
             if e2e_row_selected(278) {
                 verdict::indexed("P12b.full", async {
-                    full_row_p12b::run_packet(clients).await;
+                    full_row_p12b::run_packet(clients, true).await;
                     release_row_characters(clients).await
                 })
                 .await;
@@ -3342,6 +3345,16 @@ pub(super) async fn journeys(
                 verdict::indexed("G38.full", async {
                     full_row_g38::run_packet(clients).await;
                     release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(306) {
+                verdict::indexed("P12b.client", async {
+                    if !e2e_row_selected(full_row_p12b::ROW_INDEX) {
+                        full_row_p12b::run_packet(clients, false).await;
+                        release_row_characters(clients).await?;
+                    }
+                    Ok(())
                 })
                 .await;
             }
@@ -3637,6 +3650,15 @@ pub(super) async fn connect_character(
     tag: u8,
     index: usize,
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
+    connect_row_character(clients, tag, index, false).await
+}
+
+async fn connect_row_character(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    index: usize,
+    capture: bool,
+) -> TestResult<oteryn_dev_client::DevClientSession> {
     wait_character_released(clients, index).await?;
     let token = if requires_platform_grant(&clients.accounts[index]) {
         platform_row_grant(clients, index).await?
@@ -3657,7 +3679,7 @@ pub(super) async fn connect_character(
         };
         sign_grant(&grant, now_seconds()?)
     };
-    let client = oteryn_dev_client::connect_session(oteryn_dev_client::JoinRequest {
+    let request = oteryn_dev_client::JoinRequest {
         address: clients.address,
         server_name: "localhost",
         root_certificate: clients.certificate,
@@ -3666,8 +3688,12 @@ pub(super) async fn connect_character(
         admission_material: token.as_bytes(),
         client_build_id: "oteryn-dev-client/world-qualification",
         deadline: Duration::from_secs(20),
-    })
-    .await?;
+    };
+    let client = if capture {
+        oteryn_dev_client::connect_session_recording(request).await?
+    } else {
+        oteryn_dev_client::connect_session(request).await?
+    };
     verdict::Harness::global().progress("admission");
     Ok(client)
 }

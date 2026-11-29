@@ -5,48 +5,338 @@
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::cyclopedia_character::{
-    Badge, CAPABILITY_CYCLOPEDIA_CHARACTER_V1, COMMAND_TYPE_CYCLOPEDIA_BADGES,
+    CAPABILITY_CYCLOPEDIA_CHARACTER_V1, COMMAND_TYPE_CYCLOPEDIA_BADGES, badge_visibility,
 };
 use sqlx::Connection;
 
-// Native Cyclopedia contract: a total level over 500 earns Global Player grade 1.
-// Keep the expected wire ID independent of the production eligibility evaluator.
+// Global reference: https://tibia.fandom.com/wiki/Social#Badges
+// Fledgeling Hero requires age > 1 year, Global Player Grade 1 requires a
+// sum > 500, and earned account badges are permanent.
 pub(super) const ROW_INDEX: usize = 278;
+pub(super) const CLIENT_ROW_INDEX: usize = 306;
 const EXPECTED_BADGES: [u8; 1] = [9];
 
-/// The reply is `count:u8` followed by `count` strictly ascending known badge ids.
-fn decode_badges(payload: &[u8]) -> Result<Vec<u8>, String> {
-    let (count, ids) = payload.split_first().ok_or("empty-reply")?;
-    if usize::from(*count) != ids.len() {
-        return Err(format!("count:{count},bytes:{}", ids.len()));
-    }
-    if ids.iter().any(|id| Badge::from_id(*id).is_none()) {
-        return Err("unknown-badge-id".to_owned());
-    }
-    if ids.windows(2).any(|pair| pair[0] >= pair[1]) {
-        return Err("ids-not-ascending".to_owned());
-    }
-    Ok(ids.to_vec())
-}
-
-async fn reply_badges(client: &mut DevClientSession) -> TestResult<Vec<u8>> {
-    expect(
-        client
-            .selected_capabilities()
-            .contains(&CAPABILITY_CYCLOPEDIA_CHARACTER_V1),
-        "capability",
-        "needed=capability-199-selected-at-join",
-    )?;
+async fn reply_badges(
+    clients: &SeamClients<'_>,
+    client: &mut DevClientSession,
+    capture: Option<&str>,
+) -> TestResult<Vec<u8>> {
+    let before = durable_inventory(clients).await?;
+    let query = badge_visibility::Request::Query(None).encode();
     let reply = client
         .session_mut()
         .gated_command(
             CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
             COMMAND_TYPE_CYCLOPEDIA_BADGES,
-            &[],
+            &query,
         )
         .await?;
-    require_mechanic_acceptance(reply.status, "badges")?;
-    Ok(decode_badges(&reply.payload).map_err(|error| format!("step=decode;observed={error}"))?)
+    evidence(&format!(
+        "P12b badge-query command_id={} sequence={} status={:?}",
+        reply.command_id, reply.server_sequence, reply.status,
+    ));
+    expect(
+        reply.status == CommandStatus::Accepted,
+        "badge-query",
+        &reply,
+    )?;
+    let decoded = badge_visibility::Reply::decode(&reply.payload)
+        .map_err(|_| "invalid account badge visibility reply")?;
+    expect(
+        decoded.hidden.is_empty(),
+        "unexpected-hidden-badges",
+        &decoded,
+    )?;
+    inspect_events(clients, client).await?;
+    let after = durable_inventory(clients).await?;
+    expect(
+        after == before,
+        "badge-command-item-custody",
+        (&before, &after),
+    )?;
+    if let Some(name) = capture {
+        use sha2::{Digest, Sha256};
+        use std::io::Write;
+        let directory =
+            std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("P12b capture directory is mandatory")?;
+        let transcript = client.finish_wire_capture().await?;
+        expect(
+            !transcript.client.is_empty(),
+            "capture-missing-command",
+            name,
+        )?;
+        let mut wire = clients.characters[0].to_vec();
+        wire.extend_from_slice(&u32::try_from(transcript.server.len())?.to_be_bytes());
+        wire.extend_from_slice(&transcript.server);
+        wire.extend_from_slice(&transcript.client);
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(Path::new(&directory).join(name))?
+            .write_all(&wire)?;
+        let digest: String = Sha256::digest(&wire)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        evidence(&format!(
+            "P12b live-capture file={name} sequence={} sha256={digest}",
+            reply.server_sequence
+        ));
+    }
+    Ok(decoded.earned.into_iter().map(|badge| badge.id()).collect())
+}
+
+async fn inspect_events(
+    clients: &SeamClients<'_>,
+    client: &mut DevClientSession,
+) -> TestResult<Vec<oteryn_dev_client::SessionEvent>> {
+    let events = client.take_events();
+    inspect_publications(clients, &events).await?;
+    let duplicates = client.take_duplicate_outcomes();
+    expect(
+        duplicates.is_empty(),
+        "unexpected-command-results",
+        duplicates,
+    )?;
+    Ok(events)
+}
+
+async fn inspect_publications(
+    clients: &SeamClients<'_>,
+    events: &[oteryn_dev_client::SessionEvent],
+) -> TestResult {
+    use oteryn_dev_client::SessionEvent;
+    for event in events {
+        match event {
+            SessionEvent::InventoryCapacity(delta) => {
+                let (expected, _) = committed_capacity(clients).await?;
+                expect(
+                    delta.value == expected,
+                    "unexpected-capacity-publication",
+                    (delta.server_sequence, expected, delta.value),
+                )?;
+            }
+            SessionEvent::Inventory(_)
+            | SessionEvent::OpenContainer(_)
+            | SessionEvent::ContainerViews(_)
+            | SessionEvent::AchievementEarned(_)
+            | SessionEvent::QuestLog(_)
+            | SessionEvent::CastRoster(_) => {
+                return Err(format!("P12b unexpected item publication {event:?}").into());
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+// Each row contains an item instance, its entire durable state, and its exact
+// custody location. Recurse through carried bags even when their panels are closed.
+async fn durable_inventory(clients: &SeamClients<'_>) -> TestResult<Vec<String>> {
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    Ok(sqlx::query_scalar(
+        "WITH RECURSIVE children AS (
+             SELECT item_instance_id, parent_item_instance_id, to_jsonb(e) AS location
+               FROM game_item_container_entries e
+             UNION ALL
+             SELECT item_instance_id, parent_item_instance_id, to_jsonb(e)
+               FROM game_item_nested_entries e
+         ), owned(item_instance_id, location) AS (
+             (SELECT item_instance_id, to_jsonb(s) FROM game_item_container_slots s
+               WHERE character_id=encode($1,'hex')::uuid
+              UNION ALL
+              SELECT item_instance_id, to_jsonb(s) FROM game_character_equipment_slots s
+               WHERE character_id=encode($1,'hex')::uuid
+              UNION ALL
+              SELECT n.item_instance_id, to_jsonb(n) FROM game_item_character_inbox_locations x
+                JOIN game_item_instances pouch USING(item_instance_id)
+                JOIN game_item_nested_entries n ON n.parent_item_instance_id=x.item_instance_id
+               WHERE x.character_id=encode($1,'hex')::uuid
+                 AND pouch.definition_production_key='oteryn:item.tibia.i23721')
+             UNION ALL
+             SELECT c.item_instance_id, c.location FROM owned p JOIN children c
+               ON c.parent_item_instance_id=p.item_instance_id
+         ) CYCLE item_instance_id SET cycle USING path
+         SELECT jsonb_build_array(to_jsonb(i), o.location, o.cycle)::text
+           FROM owned o JOIN game_item_instances i USING(item_instance_id)
+          ORDER BY i.item_instance_id, o.location",
+    )
+    .bind(clients.characters[0].as_slice())
+    .fetch_all(&mut database)
+    .await?)
+}
+
+async fn assert_peer_progression_after_loss(
+    clients: &SeamClients<'_>,
+    client: &mut DevClientSession,
+) -> TestResult {
+    use oteryn_protocol_oteryn::cyclopedia_character::{
+        COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB, CharacterTab,
+    };
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let stored: (i64, i64) = sqlx::query_as(
+        "SELECT level, total_experience FROM game_character_progression_state
+         WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(clients.characters[0].as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    expect(stored == (1, 0), "post-loss-postgres-progression", stored)?;
+    let reply = client
+        .session_mut()
+        .gated_command(
+            CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
+            COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
+            &[CharacterTab::GeneralStats as u8, 0, 0, 20],
+        )
+        .await?;
+    evidence(&format!(
+        "P12b progression-query command_id={} sequence={} status={:?}",
+        reply.command_id, reply.server_sequence, reply.status
+    ));
+    expect(
+        reply.status == CommandStatus::Accepted,
+        "post-loss-progression-query",
+        &reply,
+    )?;
+    general_stats::validate(&reply.payload, general_stats::selected(client))?;
+    let experience = u64::from_le_bytes(reply.payload[1..9].try_into()?);
+    let level = u32::from_le_bytes(reply.payload[9..13].try_into()?);
+    expect(
+        (level, experience) == (1, 0),
+        "post-loss-wire-progression",
+        (level, experience),
+    )?;
+    inspect_events(clients, client).await?;
+    Ok(())
+}
+
+async fn committed_time_ms(clients: &SeamClients<'_>) -> TestResult<i64> {
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    Ok(
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint")
+            .fetch_one(&mut database)
+            .await?,
+    )
+}
+
+async fn connect_badge_character(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    capture: bool,
+) -> TestResult<DevClientSession> {
+    let mut client = connect_row_character(clients, tag, 0, capture).await?;
+    let (capacity, carried) = committed_capacity(clients).await?;
+    let initial = harness_support::capacity_baseline(&mut client, capacity, carried).await?;
+    inspect_publications(clients, &initial[1..]).await?;
+    Ok(client)
+}
+
+async fn committed_capacity(
+    clients: &SeamClients<'_>,
+) -> TestResult<(
+    oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity,
+    u64,
+)> {
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let (level, vocation): (i64, String) = sqlx::query_as(
+        "SELECT p.level, b.vocation FROM game_character_progression_state p
+         JOIN game_character_build_state b USING(character_id)
+         WHERE p.character_id=encode($1,'hex')::uuid",
+    )
+    .bind(clients.characters[0].as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    // This lane admits unpromoted Knights and the aged account's Sorcerer.
+    // Global capacity is 600 oz at level 1, with +10 oz per rookie/Sorcerer
+    // level and +25 oz per Knight level past level 8.
+    let whole_ounces = match vocation.as_str() {
+        "knight" if level >= 8 => 470 + 25 * level,
+        "knight" | "sorcerer" => 590 + 10 * level,
+        _ => return Err(format!("P12b unexpected capacity vocation {vocation:?}").into()),
+    };
+    let carried = carried_weight(&durable_inventory(clients).await?)?;
+    let capacity = oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity::from_carried(
+        u64::try_from(whole_ounces)? * 100,
+        carried,
+    )
+    .ok_or("P12b committed capacity overflow")?;
+    Ok((capacity, carried))
+}
+
+fn carried_weight(inventory: &[String]) -> TestResult<u64> {
+    use crate::content::{
+        ReferenceItemField,
+        native_gameplay::{ItemProfilesDocument, NativeGameplayInput},
+    };
+    use std::sync::OnceLock;
+    type Weights = BTreeMap<(String, String, String), u32>;
+    static WEIGHTS: OnceLock<Result<Weights, String>> = OnceLock::new();
+    let load_weights = || -> TestResult<Weights> {
+        let input = NativeGameplayInput::from_manifest(Path::new(&required(
+            "OTERYN_NATIVE_GAMEPLAY_MANIFEST",
+        )?))?;
+        let profiles: ItemProfilesDocument = serde_json::from_slice(
+            &input
+                .item_profiles
+                .ok_or("missing pinned item profiles")?
+                .bytes,
+        )?;
+        Ok(profiles
+            .records
+            .into_iter()
+            .filter_map(|record| {
+                let ReferenceItemField::Known(physical) = record.semantics.physical else {
+                    return None;
+                };
+                let ReferenceItemField::Known(weight) = physical.weight else {
+                    return None;
+                };
+                let definition = record.production_definition;
+                Some((
+                    (
+                        definition.family,
+                        definition.production_key,
+                        definition.revision_ref,
+                    ),
+                    weight,
+                ))
+            })
+            .collect())
+    };
+    let weights = WEIGHTS
+        .get_or_init(|| load_weights().map_err(|error| error.to_string()))
+        .as_ref()
+        .map_err(String::as_str)?;
+    let mut total = 0_u64;
+    for row in inventory {
+        let (item, _, cycle): (serde_json::Value, serde_json::Value, bool) =
+            serde_json::from_str(row)?;
+        expect(!cycle, "capacity-custody-cycle", &item)?;
+        let field = |name: &str| -> TestResult<String> {
+            Ok(item[name]
+                .as_str()
+                .ok_or("missing committed item identity field")?
+                .to_owned())
+        };
+        let identity = (
+            field("definition_family")?,
+            field("definition_production_key")?,
+            field("definition_revision_ref")?,
+        );
+        let unit = u64::from(
+            *weights
+                .get(&identity)
+                .ok_or_else(|| format!("no pinned weight for committed item {identity:?}"))?,
+        );
+        let quantity = item["quantity"]
+            .as_u64()
+            .ok_or("invalid committed item quantity")?;
+        total = total
+            .checked_add(unit.checked_mul(quantity).ok_or("item weight overflow")?)
+            .ok_or("carried weight overflow")?;
+    }
+    Ok(total)
 }
 
 async fn stored_badges(clients: &SeamClients<'_>) -> TestResult<Vec<(i16, i64)>> {
@@ -76,6 +366,12 @@ async fn seed_level(
     .fetch_one(&mut database)
     .await?;
     expect(vocation == "knight", "bootstrap-vocation", &vocation)?;
+    evidence(&format!(
+        "FIXTURE row=P12b character={} profile={profile} level={} experience={}",
+        uuid_text(&clients.characters[0]),
+        expected.0,
+        expected.1
+    ));
     request_fixture_control(
         uuid_text(client.join_snapshot().game_session_id.as_bytes()),
         "--profile",
@@ -89,7 +385,11 @@ async fn seed_level(
     .bind(clients.characters[0].as_slice())
     .fetch_one(&mut database)
     .await?;
-    expect(progression == expected, "seeded-progression", (expected, progression))
+    expect(
+        progression == expected,
+        "seeded-progression",
+        (expected, progression),
+    )
 }
 
 async fn expect_account_levels(clients: &SeamClients<'_>, expected: &[i64]) -> TestResult {
@@ -104,7 +404,10 @@ async fn expect_account_levels(clients: &SeamClients<'_>, expected: &[i64]) -> T
     .fetch_all(&mut database)
     .await?;
     expect(
-        levels.iter().copied().eq(expected.iter().copied().map(Some)),
+        levels
+            .iter()
+            .copied()
+            .eq(expected.iter().copied().map(Some)),
         "account-levels",
         (expected, &levels),
     )
@@ -117,22 +420,39 @@ async fn lose_eligibility(clients: &SeamClients<'_>, client: &mut DevClientSessi
     let town = tile(client.world_spatial().actor_position)?;
     let path = route(world, town, |at| {
         at.floor == town.floor
-            && world.base().tile(at.x, at.y, at.floor)
+            && world
+                .base()
+                .tile(at.x, at.y, at.floor)
                 .is_some_and(|cell| cell.walkable() && !cell.protection_zone())
     })
     .ok_or("P12b death setup has no reachable combat tile")?;
-    walk(client, world, &path).await?;
+    for direction in path {
+        let before = tile(client.world_spatial().actor_position)?;
+        let expected = destination(world, before, direction).ok_or("planned step leaves map")?;
+        harness_support::route_step(client, direction, expected).await?;
+        inspect_events(clients, client).await?;
+    }
     let encounter = tile(client.world_spatial().actor_position)?;
     expect(encounter != town, "death-combat-tile", encounter)?;
-    client.take_events();
+    inspect_events(clients, client).await?;
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
-    let dragon = parse_spawned_entity(&request_spawn(session, "oteryn:creature.dragon".into()).await?)?;
-    evidence(&format!("P12b eligibility-loss fixture=dragon attacker={dragon:?} position={encounter:?}"));
+    let dragon =
+        parse_spawned_entity(&request_spawn(session, "oteryn:creature.dragon".into()).await?)?;
+    evidence(&format!(
+        "FIXTURE_PLACEMENT row=P12b eligibility-loss creature=dragon attacker={dragon:?} position={encounter:?}"
+    ));
     let deadline = tokio::time::Instant::now() + Duration::from_secs(45);
     let mut damaged_by_dragon = false;
+    let mut seen_dragon = false;
     loop {
         client.service_liveness(Duration::from_millis(100)).await?;
-        for event in client.take_events() {
+        if let Some(entities) = client.world_entities()
+            && entities.get(&dragon).is_some()
+        {
+            harness_support::exact_visible_actor(entities.iter(), dragon, "Dragon")?;
+            seen_dragon = true;
+        }
+        for event in inspect_events(clients, client).await? {
             if let oteryn_dev_client::SessionEvent::AnalyserAttributedFacts(delta) = event {
                 for fact in delta.value {
                     if let Some(attacker) = fact.attacker {
@@ -142,31 +462,44 @@ async fn lose_eligibility(clients: &SeamClients<'_>, client: &mut DevClientSessi
                 }
             }
         }
-        if damaged_by_dragon && tile(client.world_spatial().actor_position)? == town {
+        if seen_dragon && damaged_by_dragon && tile(client.world_spatial().actor_position)? == town
+        {
             break;
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err(format!("P12b eligibility loss did not respawn: dragon_damage={damaged_by_dragon}").into());
+            return Err(format!(
+                "P12b eligibility loss did not respawn: dragon_visible={seen_dragon} dragon_damage={damaged_by_dragon}"
+            )
+            .into());
         }
     }
 
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
-    let receipt: (i64, i64, i64, i64) = sqlx::query_as(
+    let receipt: Vec<(i64, i64, i64, i64)> = sqlx::query_as(
         "SELECT level_before, level_after, experience_before, experience_after
          FROM game_character_death_receipts WHERE character_id=encode($1,'hex')::uuid
-         ORDER BY committed_at DESC, death_occurrence_id DESC LIMIT 1",
+         ORDER BY committed_at DESC, death_occurrence_id DESC LIMIT 2",
     )
     .bind(clients.characters[0].as_slice())
-    .fetch_one(&mut database)
+    .fetch_all(&mut database)
     .await?;
-    expect(receipt == (2, 1, 100, 0), "eligibility-loss-receipt", receipt)?;
+    expect(
+        receipt == [(2, 1, 100, 0)],
+        "eligibility-loss-receipt",
+        receipt,
+    )?;
     expect_account_levels(clients, &[1, 499]).await?;
     let combat_deadline = tokio::time::Instant::now() + Duration::from_secs(60);
-    while !client.session_mut().combat_state().is_some_and(|state| !state.in_fight) {
+    while !client
+        .session_mut()
+        .combat_state()
+        .is_some_and(|state| !state.in_fight)
+    {
         if tokio::time::Instant::now() >= combat_deadline {
             return Err("P12b combat lock did not clear after leaving the dragon".into());
         }
         client.service_liveness(Duration::from_millis(100)).await?;
+        inspect_events(clients, client).await?;
     }
     Ok(())
 }
@@ -179,18 +512,28 @@ async fn age_award(scope: &SeamClients<'_>) -> TestResult {
         characters: &scope.characters[1..2],
         ..*scope
     };
+    evidence(&format!(
+        "FIXTURE row=P12b aged-account={}",
+        clients.accounts[0]
+    ));
     let before = stored_badges(clients).await?;
     expect(before.is_empty(), "age-badge-pre-admission", &before)?;
 
-    let mut client = connect_character(clients, 0xc4, 0).await?;
+    let mut client = connect_badge_character(clients, 0xc4, true).await?;
     let session = client.join_snapshot().game_session_id;
     let before_request = stored_badges(clients).await?;
-    expect(before_request.is_empty(), "age-badge-pre-request", &before_request)?;
-    let reply = reply_badges(&mut client).await?;
+    expect(
+        before_request.is_empty(),
+        "age-badge-pre-request",
+        &before_request,
+    )?;
+    let before_ms = committed_time_ms(clients).await?;
+    let reply = reply_badges(clients, &mut client, Some("p12b-age.bin")).await?;
     expect(reply == [1], "fledgeling-hero-wire", &reply)?;
     let awarded = stored_badges(clients).await?;
+    let after_ms = committed_time_ms(clients).await?;
     expect(
-        awarded.iter().map(|&(badge, _)| badge).eq([1]),
+        matches!(awarded.as_slice(), [(1, at)] if (before_ms..=after_ms).contains(at)),
         "fledgeling-hero-storage",
         &awarded,
     )?;
@@ -198,7 +541,7 @@ async fn age_award(scope: &SeamClients<'_>) -> TestResult {
     let offline = stored_badges(clients).await?;
     expect(offline == awarded, "age-badge-after-logout", &offline)?;
 
-    let mut fresh = connect_character(clients, 0xc5, 0).await?;
+    let mut fresh = connect_badge_character(clients, 0xc5, false).await?;
     expect(
         fresh.join_snapshot().game_session_id != session,
         "age-badge-fresh-session",
@@ -206,21 +549,32 @@ async fn age_award(scope: &SeamClients<'_>) -> TestResult {
     )?;
     let admitted = stored_badges(clients).await?;
     expect(admitted == awarded, "age-badge-before-refresh", &admitted)?;
-    let again = reply_badges(&mut fresh).await?;
+    let again = reply_badges(clients, &mut fresh, None).await?;
     expect(again == [1], "fledgeling-hero-relog-wire", &again)?;
     let retained = stored_badges(clients).await?;
-    expect(retained == awarded, "fledgeling-hero-relog-storage", &retained)?;
+    expect(
+        retained == awarded,
+        "fledgeling-hero-relog-storage",
+        &retained,
+    )?;
     logout(clients, &mut fresh).await
 }
 
 async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
     age_award(scope).await?;
+    evidence("FIXTURE row=P12b account=NODE_BOOT_P12B_ACCOUNT characters=Badge-Knight,Badge-Peer");
     let fixture = character_prep::dedicated_named_character(
-        scope, "NODE_BOOT_P12B_ACCOUNT", Some("Badge Knight"),
-    ).await?;
+        scope,
+        "NODE_BOOT_P12B_ACCOUNT",
+        Some("Badge Knight"),
+    )
+    .await?;
     let peer = character_prep::dedicated_named_character(
-        scope, "NODE_BOOT_P12B_ACCOUNT", Some("Badge Peer"),
-    ).await?;
+        scope,
+        "NODE_BOOT_P12B_ACCOUNT",
+        Some("Badge Peer"),
+    )
+    .await?;
     let peer_clients = &peer.clients(scope);
     let clients = &fixture.clients(scope);
     let account = crate::node::uuid_bytes(&clients.accounts[0]).ok_or("invalid q_p12b account")?;
@@ -242,10 +596,10 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
 
     let before = stored_badges(clients).await?;
     expect(before.is_empty(), "badge-pre-admission", &before)?;
-    let mut peer_at_birth = connect_character(peer_clients, 0xc0, 0).await?;
+    let mut peer_at_birth = connect_badge_character(peer_clients, 0xc0, false).await?;
     logout(peer_clients, &mut peer_at_birth).await?;
-    let mut client = connect_character(clients, 0xc1, 0).await?;
-    let unqualified = reply_badges(&mut client).await?;
+    let mut client = connect_badge_character(clients, 0xc1, false).await?;
+    let unqualified = reply_badges(clients, &mut client, None).await?;
     expect(
         unqualified.is_empty(),
         "unqualified-badge-reply",
@@ -259,17 +613,23 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
     )?;
 
     character_prep::declare_seeded(
-        "P12b.full", "knight-level-499,knight-peer-level-2", "Cyclopedia level-sum badge",
+        "P12b.full",
+        "knight-level-499,knight-peer-level-2",
+        "Cyclopedia level-sum badge",
     );
     seed_level(clients, &client, "p12b-knight", (499, 2_046_099_400)).await?;
     expect_account_levels(clients, &[1, 499]).await?;
-    let boundary = reply_badges(&mut client).await?;
+    let boundary = reply_badges(clients, &mut client, None).await?;
     expect(boundary.is_empty(), "level-sum-500-reply", &boundary)?;
     let boundary_rows = stored_badges(clients).await?;
-    expect(boundary_rows.is_empty(), "level-sum-500-storage", &boundary_rows)?;
+    expect(
+        boundary_rows.is_empty(),
+        "level-sum-500-storage",
+        &boundary_rows,
+    )?;
     logout(clients, &mut client).await?;
 
-    let mut client = connect_character(peer_clients, 0xc3, 0).await?;
+    let mut client = connect_badge_character(peer_clients, 0xc3, true).await?;
     let session = client.join_snapshot().game_session_id;
     seed_level(peer_clients, &client, "p12b-peer", (2, 100)).await?;
     expect_account_levels(peer_clients, &[2, 499]).await?;
@@ -278,18 +638,17 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
     let before_award = stored_badges(clients).await?;
     expect(before_award.is_empty(), "badge-pre-request", &before_award)?;
 
-    let reply = reply_badges(&mut client).await?;
+    let before_ms = committed_time_ms(clients).await?;
+    let reply = reply_badges(clients, &mut client, Some("p12b-earned.bin")).await?;
     expect(
         reply == EXPECTED_BADGES,
         "qualifying-badges-granted",
         &reply,
     )?;
     let awarded = stored_badges(clients).await?;
+    let after_ms = committed_time_ms(clients).await?;
     expect(
-        awarded
-            .iter()
-            .map(|&(id, _)| id)
-            .eq(EXPECTED_BADGES.map(i16::from)),
+        matches!(awarded.as_slice(), [(9, at)] if (before_ms..=after_ms).contains(at)),
         "reply-vs-durable",
         &awarded,
     )?;
@@ -301,7 +660,7 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
         (&awarded, &offline),
     )?;
 
-    let mut fresh = connect_character(clients, 0xc2, 0).await?;
+    let mut fresh = connect_badge_character(clients, 0xc2, false).await?;
     expect(
         fresh.join_snapshot().game_session_id != session,
         "fresh-session",
@@ -313,7 +672,7 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
         "durable-after-admission",
         (&awarded, &admitted),
     )?;
-    let again = reply_badges(&mut fresh).await?;
+    let again = reply_badges(clients, &mut fresh, None).await?;
     expect(again == EXPECTED_BADGES, "reply-after-relog", &again)?;
     let reread = stored_badges(clients).await?;
     expect(
@@ -322,10 +681,18 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
         (&awarded, &reread),
     )?;
     lose_eligibility(clients, &mut fresh).await?;
-    let below_threshold = reply_badges(&mut fresh).await?;
-    expect(below_threshold == EXPECTED_BADGES, "permanent-badge-after-level-loss", &below_threshold)?;
+    let below_threshold = reply_badges(clients, &mut fresh, None).await?;
+    expect(
+        below_threshold == EXPECTED_BADGES,
+        "permanent-badge-after-level-loss",
+        &below_threshold,
+    )?;
     let retained = stored_badges(clients).await?;
-    expect(retained == awarded, "original-badge-after-level-loss", (&awarded, &retained))?;
+    expect(
+        retained == awarded,
+        "original-badge-after-level-loss",
+        (&awarded, &retained),
+    )?;
     logout(clients, &mut fresh).await?;
     let released = stored_badges(clients).await?;
     expect(
@@ -333,23 +700,76 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
         "durable-after-final-logout",
         (&awarded, &released),
     )?;
-    let mut knight = connect_character(knight_clients, 0xc6, 0).await?;
+    let before_peer_relog = durable_inventory(clients).await?;
+    let mut fresh_peer = connect_badge_character(clients, 0xc7, true).await?;
+    expect(
+        fresh_peer.join_snapshot().game_session_id != fresh.join_snapshot().game_session_id,
+        "post-loss-fresh-peer",
+        fresh_peer.join_snapshot().game_session_id,
+    )?;
+    expect_account_levels(clients, &[1, 499]).await?;
+    let after_loss_relog =
+        reply_badges(clients, &mut fresh_peer, Some("p12b-after-loss.bin")).await?;
+    expect(
+        after_loss_relog == EXPECTED_BADGES,
+        "post-loss-relog-badges",
+        &after_loss_relog,
+    )?;
+    expect(
+        stored_badges(clients).await? == awarded,
+        "post-loss-relog-storage",
+        &awarded,
+    )?;
+    expect(
+        durable_inventory(clients).await? == before_peer_relog,
+        "post-loss-relog-item-custody",
+        &before_peer_relog,
+    )?;
+    assert_peer_progression_after_loss(clients, &mut fresh_peer).await?;
+    logout(clients, &mut fresh_peer).await?;
+
+    expect(
+        knight_clients.accounts[0] == clients.accounts[0]
+            && knight_clients.characters[0] != clients.characters[0],
+        "cross-character-account-binding",
+        &knight_clients.characters[0],
+    )?;
+    let mut knight = connect_badge_character(knight_clients, 0xc6, true).await?;
     let before_knight_request = stored_badges(knight_clients).await?;
-    expect(before_knight_request == awarded, "knight-original-award", &before_knight_request)?;
-    let knight_reply = reply_badges(&mut knight).await?;
-    expect(knight_reply == EXPECTED_BADGES, "same-account-knight-wire", &knight_reply)?;
+    expect(
+        before_knight_request == awarded,
+        "knight-original-award",
+        &before_knight_request,
+    )?;
+    let knight_reply = reply_badges(
+        knight_clients,
+        &mut knight,
+        Some("p12b-cross-character.bin"),
+    )
+    .await?;
+    expect(
+        knight_reply == EXPECTED_BADGES,
+        "same-account-knight-wire",
+        &knight_reply,
+    )?;
     let after_knight_request = stored_badges(knight_clients).await?;
-    expect(after_knight_request == awarded, "knight-retained-original-award", &after_knight_request)?;
+    expect(
+        after_knight_request == awarded,
+        "knight-retained-original-award",
+        &after_knight_request,
+    )?;
     logout(knight_clients, &mut knight).await?;
     Ok((
         "PASS",
-        format!("fledgeling-hero=1;badges={reply:?};account-levels=499+2;level-sum-500-empty;pre-state-empty;original-awards-survive-relog-and-level-loss;knight-badge=9"),
+        format!(
+            "fledgeling-hero=1;badges={reply:?};account-levels=499+2;level-sum-500-empty;pre-state-empty;original-awards-survive-relog-and-level-loss;knight-badge=9"
+        ),
     ))
 }
 
 type Verdict = (&'static str, String);
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+pub(super) async fn run_packet(clients: &SeamClients<'_>, full: bool) {
     let started = std::time::Instant::now();
     let result =
         verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients)))
@@ -359,10 +779,19 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         Ok(Err(error)) => ("FAIL", token(&error.to_string())),
         Err(_) => ("FAIL", "step=journey;observed=timeout".to_owned()),
     };
-    evidence(&format!(
-        "e2e_all scenario=P12b.full status={status} seconds={:.3} evidence={detail}",
-        started.elapsed().as_secs_f64()
-    ));
+    if full {
+        evidence(&format!(
+            "e2e_all scenario=P12b.full status={status} seconds={:.3} evidence={detail}",
+            started.elapsed().as_secs_f64()
+        ));
+    }
+    if status == "PASS" {
+        evidence("e2e_capture scenario=P12b.client status=CAPTURED");
+    } else {
+        evidence(&format!(
+            "e2e_all scenario=P12b.client status=FAIL evidence={detail}"
+        ));
+    }
 }
 
 /// One evidence token: no whitespace, bounded length.
@@ -389,23 +818,11 @@ fn expect(ok: bool, step: &str, observed: impl std::fmt::Debug) -> TestResult {
 }
 
 async fn logout(clients: &SeamClients<'_>, client: &mut DevClientSession) -> TestResult {
-    let session = client.join_snapshot().game_session_id;
-    let (result, detail, _, _) = logout_once(client).await?;
-    expect(result == Some(LogoutResult::Accepted), "logout", detail)?;
-
-    // Accepted is sent after the release transaction. Inspect that exact session
-    // immediately, while the client is still in scope. A loss/grace release
-    // retains its control-loss epoch and cannot satisfy this check.
-    let mut database = sqlx::PgConnection::connect(clients.url).await?;
-    let release: (i16, bool, bool) = sqlx::query_as(
-        "SELECT session_state, current_transport_ref IS NULL, control_loss_epoch IS NULL
-         FROM game_durability_reconnect_sessions
-         WHERE game_session_id=encode($1,'hex')::uuid",
-    )
-    .bind(session.as_bytes().as_slice())
-    .fetch_one(&mut database)
-    .await?;
-    expect(release == (3, true, true), "explicit-terminal-logout", release)
+    let before = durable_inventory(clients).await?;
+    harness_support::asserted_logout(client, clients.url).await?;
+    inspect_events(clients, client).await?;
+    let after = durable_inventory(clients).await?;
+    expect(after == before, "logout-item-custody", (&before, &after))
 }
 
 #[cfg(test)]
@@ -418,16 +835,5 @@ mod tests {
         assert!(!value.contains(char::is_whitespace));
         assert!(value.len() <= 240);
         assert!(value.starts_with("step=a-b-c-"));
-    }
-
-    #[test]
-    fn badge_reply_decoder_checks_count_order_and_ids() {
-        assert_eq!(decode_badges(&[0]), Ok(vec![]));
-        assert!(decode_badges(&[]).is_err());
-        assert!(decode_badges(&[2, 1]).is_err());
-        assert!(decode_badges(&[2, 2, 1]).is_err());
-        assert!(decode_badges(&[1, 250]).is_err());
-        let first = Badge::ALL[0].id();
-        assert_eq!(decode_badges(&[1, first]), Ok(vec![first]));
     }
 }

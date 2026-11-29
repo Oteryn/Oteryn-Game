@@ -63,6 +63,10 @@ summarize() {
       printf "%s|%s|%s\n", substr($3, 10), substr($5, 8), reason
     }' < "$log") || return 1
 
+  if grep -q '^P12b.client|FAIL|' <<< "$rows"; then
+    rows=$(sed 's/^P12b|PASS|.*/P12b|FAIL|mandatory-client-replay/' <<< "$rows")
+  fi
+
   if [[ "$result" == NODE_BOOT_PASS ]] && grep -qE '^[^|]+\.client\|FAIL\|' <<< "$rows"; then
     result=NODE_BOOT_FAIL
   fi
@@ -137,7 +141,7 @@ for group in "$@"; do
   wait "$child_pid" || status=$?
   child_pid=
   if [[ "$group" == rows ]]; then
-    E2E_ALL_CAPTURE_DIR="$capture_dir" python3 tools/qualification/node_boot/client_replay.py "$log" \
+    E2E_ALL_CAPTURE_DIR="$capture_dir" python3 tools/qualification/node_boot/client_replay.py --verify-p12b "$log" \
       | tee -a "$log"
     replay_pipeline=("${PIPESTATUS[@]}")
     if (( replay_pipeline[0] != 0 || replay_pipeline[1] != 0 )); then

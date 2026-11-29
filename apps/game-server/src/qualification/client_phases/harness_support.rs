@@ -25,6 +25,10 @@ use oteryn_protocol_oteryn::{
 use std::time::Duration;
 use tokio::io::AsyncRead;
 
+// Busy is a typed legacy feature payload on lanes that implement it. P12b has
+// no retry path.
+const COMMAND_BUSY_REFUSAL: &[u8] = b"busy";
+
 type MechanicLogoutReport = (Option<LogoutResult>, String, usize, bool);
 
 /// Indexed rows retain this entry point for mechanic assertions. Send one request.
@@ -54,7 +58,7 @@ pub(super) async fn asserted_logout(
         let released: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions
              WHERE game_session_id=encode($1,'hex')::uuid AND session_state=3
-               AND current_transport_ref IS NULL)",
+               AND current_transport_ref IS NULL AND control_loss_epoch IS NULL)",
         )
         .bind(session.as_bytes().as_slice())
         .fetch_one(&mut database)
@@ -171,7 +175,7 @@ async fn retry_busy_observed(
         }
         let retry = command_type != oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT
             && result.status == CommandStatus::Rejected
-            && result.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+            && result.payload == COMMAND_BUSY_REFUSAL
             && attempt.state_unchanged;
         attempts.push(attempt);
         if !retry || attempts.len() == MAX_ATTEMPTS {
@@ -181,6 +185,44 @@ async fn retry_busy_observed(
             .checked_add(1)
             .ok_or("busy retry command ID exhausted")?;
     }
+}
+
+/// Send one asserted route step and require the exact planned landing.
+pub(super) async fn route_step(
+    client: &mut DevClientSession,
+    direction: super::StepDirection,
+    planned: super::TilePos,
+) -> TestResult {
+    use oteryn_protocol_oteryn::world_spatial::StepDisposition;
+    let before = super::tile(client.world_spatial().actor_position)?;
+    let outcome = client.step(direction).await?;
+    let actual = super::tile(client.world_spatial().actor_position)?;
+    super::evidence(&format!(
+        "ROUTE_STEP from={before:?} planned={planned:?} observed={actual:?} reply={outcome:?}"
+    ));
+    if outcome.disposition == StepDisposition::Blocked {
+        let occupants = client.world_entities().into_iter().flat_map(|entities| {
+            entities.iter().filter_map(|entity| {
+                (&entity.entity.identity != entities.own_identity()
+                    && super::tile(entity.position).ok() == Some(planned)
+                    && matches!(
+                        entity.kind,
+                        EntityKind::Creature | EntityKind::Player | EntityKind::Npc
+                    ))
+                .then_some(entity.entity)
+            })
+        });
+        let occupant = route_occupant(actual == before, occupants)?;
+        return Err(format!("planned route blocked at {planned:?} by {occupant:?}").into());
+    }
+    if outcome.disposition != StepDisposition::Moved || actual != planned {
+        return Err(format!(
+            "asserted route step failed: {outcome:?} expected={planned:?} actual={actual:?}"
+        )
+        .into());
+    }
+    tokio::time::sleep(Duration::from_millis(u64::from(outcome.step_wait_ms))).await;
+    Ok(())
 }
 
 /// A stationary Blocked step can detour only around an identified live occupant.
@@ -311,6 +353,15 @@ impl CapacityAssertions {
         let Some(DeltaSidecar::InventoryCapacity(current)) = sidecar else {
             return Ok(());
         };
+        self.observe_sample(current, sequence, expected_change)
+    }
+
+    pub(super) fn observe_sample(
+        &mut self,
+        current: InventoryCapacity,
+        sequence: u64,
+        expected_change: &mut Option<CapacityChange>,
+    ) -> TestResult<()> {
         match self.last {
             None => {
                 if current != self.committed_at_admission || sequence != self.initial_sequence {
@@ -352,6 +403,34 @@ impl CapacityAssertions {
         self.last = Some(current);
         Ok(())
     }
+}
+
+/// Require the committed capacity in the first sequenced frame after the admission snapshot.
+pub(super) async fn capacity_baseline(
+    client: &mut DevClientSession,
+    committed: InventoryCapacity,
+    carried: u64,
+) -> TestResult<Vec<oteryn_dev_client::SessionEvent>> {
+    use oteryn_dev_client::SessionEvent;
+    let mut assertion = CapacityAssertions::new(
+        client.selected_capabilities(),
+        committed,
+        carried,
+        client
+            .last_server_sequence()
+            .checked_add(1)
+            .ok_or("capacity sequence overflow")?,
+    )?;
+    let events = client.wait_for_events(Duration::from_secs(2)).await?;
+    let [SessionEvent::InventoryCapacity(delta), ..] = events.as_slice() else {
+        return Err(format!("first admission event must be capacity: {events:?}").into());
+    };
+    assertion.observe_sample(delta.value, delta.server_sequence, &mut None)?;
+    super::evidence(&format!(
+        "CAPACITY_BASELINE sequence={} value={:?}",
+        delta.server_sequence, delta.value
+    ));
+    Ok(events)
 }
 
 /// After the asserted reply and after sending LOGOUT, reads from the raw row
@@ -489,6 +568,7 @@ pub(in crate::qualification) fn exact_visible_actor<'a>(
 }
 
 #[cfg(test)]
+#[path = "harness_support/tests.rs"]
 mod tests;
 
 /// Correlation for one asserted hit in a live capture. EntityRef includes the incarnation.
@@ -544,44 +624,5 @@ pub(in crate::qualification) fn server_damage_oracle(
     Ok(())
 }
 
-#[allow(dead_code)]
-pub(in crate::qualification) type ReplaySession<'a, 'wire> =
-    oteryn_dev_client::native_session::Session<
-        tokio::io::Join<&'a mut &'wire [u8], &'a mut Vec<u8>>,
-    >;
-
-/// Admit over the captured wire bytes using the production decoder and Session. The row
-/// supplies the shipped UI driver and its rendered result. Use original capture admission
-/// parameters and exclude the sensitive ClientBootstrap bytes from `expected_commands`.
-#[allow(dead_code)]
-pub(in crate::qualification) async fn replay_production_path<R>(
-    server_wire: &[u8],
-    expected_commands: &[u8],
-    admission: oteryn_dev_client::native_session::Admission<'_>,
-    drive_ui: impl AsyncFnOnce(&mut ReplaySession<'_, '_>) -> TestResult<R>,
-) -> TestResult<R> {
-    if server_wire.is_empty() || expected_commands.is_empty() {
-        return Err("production replay requires captured server frames and client commands".into());
-    }
-    let mut unread = server_wire;
-    let mut outgoing = Vec::new();
-    let rendered = {
-        let transport = tokio::io::join(&mut unread, &mut outgoing);
-        let mut session =
-            oteryn_dev_client::native_session::Session::admit(transport, admission).await?;
-        drive_ui(&mut session).await?
-    };
-    if !unread.is_empty() {
-        return Err(format!(
-            "production replay left {} unread server bytes",
-            unread.len()
-        )
-        .into());
-    }
-    let mut sent = outgoing.as_slice();
-    read_frame(&mut sent).await?; // Session's ClientBootstrap.
-    if sent != expected_commands {
-        return Err("production replay client commands differ from the capture".into());
-    }
-    Ok(rendered)
-}
+#[cfg(test)]
+use oteryn_dev_client::native_session::qualification_replay::replay_production_path;

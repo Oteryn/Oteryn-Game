@@ -47,6 +47,7 @@ pub use oteryn_protocol_oteryn::actor_motion;
 pub use oteryn_protocol_oteryn::analyser_catalogue;
 pub use oteryn_protocol_oteryn::analyser_party;
 pub use oteryn_protocol_oteryn::battle_metadata;
+pub mod qualification_replay;
 pub mod analyser_transport;
 mod appearance_state;
 pub use oteryn_protocol_oteryn::presentation::{

@@ -701,6 +701,23 @@ class CloudRunSummaryTests(unittest.TestCase):
                     f'SEAM_EVIDENCE e2e_all scenario={scenario} status=PASS'
                 ))
 
+    def test_p12b_full_requires_its_client_capture_and_replay(self):
+        replay = load('client_replay')
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            log = root / 'rows.log'
+            log.write_text('SEAM_EVIDENCE e2e_all scenario=P12b.full status=PASS\n')
+            self.assertEqual(replay.main(log, '278:1', validate=True), 1)
+            with log.open('a') as out:
+                out.write('SEAM_EVIDENCE e2e_capture scenario=P12b.client status=CAPTURED\n')
+            self.assertEqual(replay.main(log, '278:1', validate=True), 0)
+            with patch.dict(os.environ, {'E2E_ALL_CAPTURE_DIR': str(root)}):
+                self.assertEqual(replay.main(log, '278:1'), 1)
+            package, test, captures = replay.replay_targets()['e2e_p12b'][0]
+            self.assertEqual(package, 'oteryn-client')
+            self.assertIn('native_badges', test)
+            self.assertEqual(len(captures), 4)
+
     def test_legacy_greet_ten_selector_requires_one_verdict(self):
         replay = load('client_replay')
         with tempfile.TemporaryDirectory() as tmp, patch.object(replay, 'PHASES', Path(tmp)):

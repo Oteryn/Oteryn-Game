@@ -1191,6 +1191,9 @@ stage() { # name prerequisite... -- function
   if [[ "$name" == seam_stages && ${STATUS[pvp_world_ready]:-} == PASS ]]; then
     start_runtime_diagnostics "${name}_pvp" "$WORK/pvp-node.log"
   fi
+  if [[ "$name" == seam_stages && -n "${E2E_ALL_CAPTURE_DIR:-}" ]]; then
+    row_capture_directory "$E2E_ALL_CAPTURE_DIR" >/dev/null || return 1
+  fi
   set +e
   ( set -Eeuo pipefail; source "$VARS"; "$@" ) 2>&1 | tee "$WORK/stage-$name.log"
   local rc=${PIPESTATUS[0]}
@@ -1208,6 +1211,11 @@ stage() { # name prerequisite... -- function
       [[ "$groups" == *,rows,* || "$groups" == ,, ]] &&
       ! python3 "$GAME_SOURCE/tools/qualification/node_boot/client_replay.py" --validate "$WORK/stage-$name.log"; then
       STATUS[$name]="FAIL(row batch)"
+    fi
+    if [[ "$name" == seam_stages && "$NODE_BOOT_WORLD" == 1 && ${STATUS[$name]} == PASS ]] &&
+      [[ "$groups" == *,rows,* || "$groups" == ,, ]]; then
+      python3 "$GAME_SOURCE/tools/qualification/node_boot/client_replay.py" --p12b-only "$WORK/stage-$name.log" \
+        | tee -a "$WORK/stage-$name.log" || STATUS[$name]="FAIL(client replay)"
     fi
     # A FAIL row fails its stage even when the stage process exits 0, unless the row is
     # listed in known_fail_rows.txt (debt that every run prints).

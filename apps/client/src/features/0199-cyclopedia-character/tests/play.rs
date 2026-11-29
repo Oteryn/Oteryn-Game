@@ -262,6 +262,10 @@ fn blessings_shortcut_opens_dedicated_state_and_rejects_repeat()
     Ok(())
 }
 
+#[cfg(feature = "qualification-replay")]
+#[path = "e2e_p12b.rs"]
+mod e2e_p12b;
+
 #[path = "visibility.rs"]
 mod visibility;
 #[path = "profile.rs"]
