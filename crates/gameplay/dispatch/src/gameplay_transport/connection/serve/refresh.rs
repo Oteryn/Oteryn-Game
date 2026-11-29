@@ -770,7 +770,13 @@ where
         // cursor. Independent clock/weather deltas below still get their turn.
         // A pending respawn fences the dead Character's appearance only until its
         // placement; the next refresh observes it again.
-        Err(ObservationError::HolderBusy | ObservationError::RespawnPending) => {}
+        Err(ObservationError::HolderBusy) => {
+            // Party icons use the last published visibility and can advance
+            // independently when the appearance holder is busy.
+            *step = "party_skull";
+            party_skull::refresh(stream, authority, session).await?;
+        }
+        Err(ObservationError::RespawnPending) => {}
         Err(ObservationError::Unavailable) => return Err(ServeEnd::Disconnected),
     }
     *step = "world_clock";
