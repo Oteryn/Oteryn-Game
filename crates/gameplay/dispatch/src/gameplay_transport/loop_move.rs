@@ -843,11 +843,50 @@ pub(super) async fn reconcile_cask_collision(
 
 /// The Channel's loop Ground overlay over the bundle `base`; `None` without a pinned index or
 /// when the item owner cannot be read.
+async fn ground_projection<T, E>(
+    root: &super::DurabilityRoot,
+    stage: &'static str,
+    mut read: impl AsyncFnMut() -> Result<T, E>,
+    busy: impl Fn(&E) -> bool,
+) -> Result<T, super::world_map::MapViewError> {
+    use super::world_map::MapViewError;
+    let budget =
+        super::AdmissionRetryBudget::for_holder_window(root, std::time::Duration::from_secs(10));
+    loop {
+        match tokio::time::timeout_at(budget.deadline, read()).await {
+            Ok(Ok(value)) => return Ok(value),
+            Ok(Err(error)) if busy(&error) => {
+                if !budget
+                    .retries_unavailable(super::AdmissionRefusal::Unavailable)
+                    .await
+                {
+                    return Err(MapViewError::GroundHolderBusy);
+                }
+                super::operator_event(&format!(
+                    "event=world_map_ground state=retry stage={stage} kind=holder_busy source={}:{}",
+                    file!(),
+                    line!()
+                ));
+            }
+            _ => return Err(MapViewError::GroundUnavailable),
+        }
+    }
+}
+
 pub async fn loop_ground(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     base: &Arc<WorldBase>,
     index: Option<&ItemDefinitionIndex>,
 ) -> Option<Arc<LoopGroundOverlay>> {
+    loop_ground_for_view(admission, base, index).await.ok()
+}
+
+pub(super) async fn loop_ground_for_view(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    base: &Arc<WorldBase>,
+    index: Option<&ItemDefinitionIndex>,
+) -> Result<Arc<LoopGroundOverlay>, super::world_map::MapViewError> {
+    use super::world_map::MapViewError::GroundUnavailable;
     let (scope, field_pin) = {
         let runtime = admission.runtime.lock().await;
         (
@@ -865,11 +904,12 @@ pub async fn loop_ground(
             && cached.overlay.runtime_scope() == scope
             && cached.overlay.base().digest() == base.digest()
     }) {
-        return Some(cached);
+        return Ok(cached);
     }
-    let index = index?;
-    let items = projection_read(
+    let index = index.ok_or(GroundUnavailable)?;
+    let items = ground_projection(
         admission.root,
+        "items",
         async || {
             if synchronize_sculpture {
                 admission
@@ -888,8 +928,9 @@ pub async fn loop_ground(
         channel_id,
     } = scope
     {
-        projection_read(
+        ground_projection(
             admission.root,
+            "map_placements",
             async || {
                 admission
                     .root
@@ -932,7 +973,7 @@ pub async fn loop_ground(
                 .is_some_and(|map| map.facts.captured_map_item(key).is_some())
     };
     if taken.iter().any(|(key, _)| !valid_source(*key)) {
-        return None;
+        return Err(GroundUnavailable);
     }
     if taken.iter().any(|(_, retired_cask)| *retired_cask) {
         let runtime = admission.runtime.lock().await;
@@ -940,15 +981,15 @@ pub async fn loop_ground(
             || runtime.binding().runtime_scope() != scope
             || runtime.binding().scope_generation().get() != field_pin.2
         {
-            return None;
+            return Err(GroundUnavailable);
         }
-        let map = admission.bundle_map()?;
+        let map = admission.bundle_map().ok_or(GroundUnavailable)?;
         if map.overlay.base().digest() != base.digest() {
-            return None;
+            return Err(GroundUnavailable);
         }
         for &(key, retired_cask) in &taken {
             if retired_cask {
-                map_sources::hide_retired_cask(map, key)?;
+                map_sources::hide_retired_cask(map, key).ok_or(GroundUnavailable)?;
             }
         }
     }
@@ -960,26 +1001,28 @@ pub async fn loop_ground(
         .map(|(key, _)| key)
         .filter(|key| map_sources::is_top_level(base, *key))
         .collect();
-    crate::map::overlay::pickup::rehide_taken_origins(&mut built.overlay, &roots).ok()?;
+    crate::map::overlay::pickup::rehide_taken_origins(&mut built.overlay, &roots)
+        .map_err(|_| GroundUnavailable)?;
     let pending: Vec<_> = admission
         .states
         .loop_ground
         .state
         .lock()
-        .ok()?
+        .map_err(|_| GroundUnavailable)?
         .pending_origins
         .keys()
         .copied()
         .collect();
     if pending.iter().any(|key| !valid_source(*key)) {
-        return None;
+        return Err(GroundUnavailable);
     }
     built.taken_sources.extend(pending.iter().copied());
     let roots: Vec<_> = pending
         .into_iter()
         .filter(|key| map_sources::is_top_level(base, *key))
         .collect();
-    crate::map::overlay::pickup::rehide_taken_origins(&mut built.overlay, &roots).ok()?;
+    crate::map::overlay::pickup::rehide_taken_origins(&mut built.overlay, &roots)
+        .map_err(|_| GroundUnavailable)?;
     {
         let runtime = admission.runtime.lock().await;
         super::echo_warden::append_portals(
@@ -991,7 +1034,7 @@ pub async fn loop_ground(
     }
     let built = Arc::new(built);
     admission.states.loop_ground.store(epoch, &built);
-    Some(built)
+    Ok(built)
 }
 /// The loop item receipt of command 9's CommandRef. A session without an item fence has none.
 pub(super) async fn committed_loop_move(

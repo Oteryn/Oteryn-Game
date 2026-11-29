@@ -117,12 +117,19 @@ pub(super) async fn observe(
         )
     };
     // ITEM-LOOP-1: the dropped items, read after the runtime lock is released.
-    let Some(ground) = loop_move::loop_ground(admission, at.map.overlay.base(), index).await else {
-        operator_event(&format!(
-            "event=world_map_observation_failed stage=ground position={:?} source={}:{}",
-            at.at, file!(), line!()
-        ));
-        return None;
+    let ground = match loop_move::loop_ground_for_view(admission, at.map.overlay.base(), index)
+        .await
+    {
+        Ok(ground) => ground,
+        Err(error) => {
+            operator_event(&format!(
+                "event=world_map_observation_failed stage=ground error={error:?} position={:?} source={}:{}",
+                at.at,
+                file!(),
+                line!(),
+            ));
+            return Some(Err(error));
+        }
     };
     let training_statues = if view.training_statues_enabled() {
         index

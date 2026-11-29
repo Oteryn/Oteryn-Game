@@ -1463,6 +1463,7 @@ async fn world_map_frames<A: FreshAdmissionAuthority>(
     sequence: u64,
     view: &mut SessionMapView,
     items: &mut SessionItemView,
+    defer_holder_busy: bool,
 ) -> Option<Option<(u64, Vec<Vec<u8>>)>> {
     match authority.observe_world_map(actor, view, items).await? {
         Ok(None) => Some(None),
@@ -1488,6 +1489,7 @@ async fn world_map_frames<A: FreshAdmissionAuthority>(
             .ok()?;
             Some(Some((target, frames)))
         }
+        Err(super::world_map::MapViewError::GroundHolderBusy) if defer_holder_busy => Some(None),
         Err(_) => None,
     }
 }

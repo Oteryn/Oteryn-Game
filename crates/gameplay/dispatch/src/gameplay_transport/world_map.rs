@@ -87,6 +87,8 @@ impl<F: MapFacts> MapViewSource<'_, F> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MapViewError {
+    GroundHolderBusy,
+    GroundUnavailable,
     /// The actor is not at a native map position.
     Position,
     View(ViewError),

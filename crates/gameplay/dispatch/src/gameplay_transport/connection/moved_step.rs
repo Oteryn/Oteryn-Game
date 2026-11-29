@@ -56,7 +56,9 @@ where
             Err(error) => {
                 operator_event(&format!(
                     "event=moved_step_failed stage=entity_visibility position={:?} error={error:?} source={}:{}",
-                    observation.actor_position, file!(), line!()
+                    observation.actor_position,
+                    file!(),
+                    line!()
                 ));
                 return None;
             }
@@ -153,12 +155,15 @@ where
         }
     }
     if let (Some(view), Some(items)) = (world_map, item_view) {
-        let update = world_map_frames(authority, actor, generation, *sequence, view, items).await;
+        let update =
+            world_map_frames(authority, actor, generation, *sequence, view, items, false).await;
         admitted.continuity.item_view = items.continuity();
         let Some(update) = update else {
             operator_event(&format!(
                 "event=moved_step_failed stage=world_map position={:?} source={}:{}",
-                observation.actor_position, file!(), line!()
+                observation.actor_position,
+                file!(),
+                line!()
             ));
             return None;
         };
