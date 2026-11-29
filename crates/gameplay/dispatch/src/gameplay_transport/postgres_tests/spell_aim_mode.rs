@@ -28,6 +28,7 @@ use crate::gameplay_transport::{ComposedFreshAdmission, item_fence_of};
 use oteryn_protocol_oteryn::{
     ClientCommandValue, CommandStatus, actor_spell, decode_command_result, encode_client_command,
 };
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 use tokio::io::AsyncWriteExt;
 
@@ -39,24 +40,33 @@ const MANA: i64 = 8;
 
 #[test]
 fn spell_aim_mode_postgres_cursor_wave_hits_the_cursor_direction_from_the_caster() -> TestResult {
-    run_case("spell_aim_mode", false)
+    run_case("spell_aim_mode", false, false)
 }
 
 /// Capability 480: field 5 `aim_mode` CURSOR is refused without the capability and casts the
 /// aimed wave with it, through the negotiated decode of the cast route.
 #[test]
 fn spell_aim_mode_postgres_capability_480_aim_mode_cursor_needs_the_capability() -> TestResult {
-    run_case("spell_aim_mode_480", true)
+    run_case("spell_aim_mode_480", true, false)
 }
 
-fn run_case(tag: &'static str, negotiated: bool) -> TestResult {
+#[test]
+fn fed_sorcerer_publishes_mana_every_three_seconds_after_scorch_with_a_busy_spell_lane()
+-> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    run_case("mana_regen_cadence", false, true)
+}
+
+fn run_case(tag: &'static str, negotiated: bool, check_mana_cadence: bool) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     std::thread::Builder::new()
         .stack_size(128 << 20)
         .spawn(move || {
-            run(async move |admin| scenario(admin, tag, negotiated).await)
+            run(async move |admin| scenario(admin, tag, negotiated, check_mana_cadence).await)
                 .map_err(|error| error.to_string())
         })?
         .join()
@@ -64,7 +74,7 @@ fn run_case(tag: &'static str, negotiated: bool) -> TestResult {
         .map_err(Into::into)
 }
 
-async fn scenario(admin: String, tag: &str, negotiated: bool) -> TestResult {
+async fn scenario(admin: String, tag: &str, negotiated: bool, check_mana_cadence: bool) -> TestResult {
     let h = Harness::create_with_admission_seed(admin, tag, false, false).await?;
     prepare_current_session(&h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
@@ -122,6 +132,9 @@ async fn scenario(admin: String, tag: &str, negotiated: bool) -> TestResult {
     let mut admitted = deps.admitted;
     let actor = deps.actor;
     let session = admitted.game_session_id;
+    if check_mana_cadence {
+        owner.states.test_owner_time.store(1, Ordering::Relaxed);
+    }
     owner.admit_premium(id(40), session);
     owner.admit_progression_session(&mut admitted).await;
     let progression = owner.progression_binding(session).ok_or("progression")?;
@@ -231,6 +244,10 @@ async fn scenario(admin: String, tag: &str, negotiated: bool) -> TestResult {
             .ok_or("caster")?
             .enable_owned_training(&build, formula)
             .map_err(debug)?;
+        if check_mana_cadence {
+            let state = states.get_mut(&runtime, actor, session).ok_or("caster")?;
+            *state = state.after_food(176, 0).ok_or("feed Sorcerer")?;
+        }
     }
     sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&h.pool).await?;
     {
@@ -345,6 +362,9 @@ async fn scenario(admin: String, tag: &str, negotiated: bool) -> TestResult {
             "capability 480 selected"
         );
     }
+    if check_mana_cadence {
+        owner.states.test_owner_time.store(250_001, Ordering::Relaxed);
+    }
     let results = exchange(
         &owner,
         &mut admitted,
@@ -375,6 +395,13 @@ async fn scenario(admin: String, tag: &str, negotiated: bool) -> TestResult {
         .1
         .mana;
     assert_eq!(i64::from(before) - i64::from(after), MANA, "mana");
+    if check_mana_cadence {
+        crate::gameplay_transport::connection::check_mana_publication_while_spell_lane_is_held(
+            &owner, admitted, after,
+        )
+        .await
+        .map_err(|error| error.to_string())?;
+    }
     drop(owner);
     drop(authority);
     drop(seal);

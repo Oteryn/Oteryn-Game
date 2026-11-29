@@ -1747,3 +1747,6 @@ use oteryn_protocol_oteryn::npc_service::COMMAND_TYPE_NPC_TALK_INTENT;
 
 #[cfg(test)]
 use oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT;
+
+#[cfg(test)]
+pub(super) use serve::check_mana_publication_while_spell_lane_is_held;
