@@ -26,6 +26,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map_err(|_| malformed)?;
         // The boot or maintenance pass can still have the single holder. Wait for the
         // actual Character pass before starting the evidence/commit retry budget.
+        let character_read_started = tokio::time::Instant::now();
         let mut read = self
             .root
             .read_current_character_when_ready(self.character, character_id)
@@ -36,9 +37,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 crate::durability::DurabilityError::RootUnavailable
             ))
         ) {
-            return Err(Classified(N8::AdmissionRootUnavailable));
+            return Err(AdmissionRefusal::PostgresHolderUnavailable {
+                waited: character_read_started.elapsed(),
+            });
         }
         let mut budget = AdmissionRetryBudget::for_root(&attempt.game_session_id, self.root);
+        #[cfg(test)]
+        let _ = super::super::FIRST_ADMISSION_DEADLINE.try_with(|deadline| {
+            if let Some(deadline) = deadline.take() {
+                let _ = deadline.send(budget.deadline);
+            }
+        });
         let record = loop {
             match read {
                 Ok(record) => break record,
@@ -86,10 +95,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // composition and commit, leaving it stale. Such a round is retried from fresh
         // evidence, bounded; the grant replay key still admits at most one GameSession.
         let mut premium_entry = None;
+        let mut evidence_holder_wait = None;
         let (request, reservation) = loop {
             // D4: the five-second source-age bound requires evidence fetched for
             // this attempt; S2 custody retains it and the composition decides.
-            if self
+            if let Err(error) = self
                 .evidence
                 .refresh_fresh_admission(
                     self.root,
@@ -98,13 +108,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     &subject.signing_key_id,
                 )
                 .await
-                .is_err()
             {
-                if !budget.retries_unavailable(Unavailable).await {
-                    return Err(Unavailable);
+                if error.holder_busy() {
+                    let started =
+                        evidence_holder_wait.get_or_insert_with(tokio::time::Instant::now);
+                    if !budget.retries_holder_until_deadline().await {
+                        return Err(AdmissionRefusal::PostgresHolderUnavailable {
+                            waited: started.elapsed(),
+                        });
+                    }
+                } else {
+                    evidence_holder_wait = None;
+                    if !budget.retries_unavailable(Unavailable).await {
+                        return Err(Unavailable);
+                    }
                 }
                 continue;
             }
+            evidence_holder_wait = None;
             let now = unix_seconds().ok_or(Unavailable)?;
             match self
                 .root

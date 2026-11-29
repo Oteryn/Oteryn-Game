@@ -1505,6 +1505,13 @@ const HOLDER_RETRY_FLOOR: Duration = Duration::from_millis(50);
 /// its lane meanwhile, so the window stays short of the root recovery window.
 const COMMAND_HOLDER_WINDOW: Duration = Duration::from_secs(1);
 
+#[cfg(test)]
+tokio::task_local! {
+    static FIRST_ADMISSION_DEADLINE: std::cell::Cell<Option<
+        tokio::sync::oneshot::Sender<tokio::time::Instant>,
+    >>;
+}
+
 impl<'r> AdmissionRetryBudget<'r> {
     fn new(game_session_id: &GameSessionId) -> Self {
         Self {
@@ -1597,11 +1604,27 @@ impl<'r> AdmissionRetryBudget<'r> {
             }
             return false;
         }
+        self.wait_before_retry(now, now + self.backoff).await;
+        true
+    }
+
+    /// Evidence custody has confirmed a pre-SQL holder refusal. Keep its queue
+    /// place through the remaining window, including a partial final backoff.
+    async fn retries_holder_until_deadline(&self) -> bool {
+        let now = tokio::time::Instant::now();
+        if now >= self.deadline {
+            return false;
+        }
+        self.wait_before_retry(now, (now + self.backoff).min(self.deadline))
+            .await;
+        tokio::time::Instant::now() < self.deadline
+    }
+
+    async fn wait_before_retry(&self, now: tokio::time::Instant, latest: tokio::time::Instant) {
         match self.root {
             Some(root) => {
                 let _ = self.waiter.get_or_init(|| root.holder_waiter());
                 let earliest = now + HOLDER_RETRY_FLOOR;
-                let latest = now + self.backoff;
                 if !root.wait_holder_turn(earliest, latest).await {
                     // A retired holder cannot emit a return notification. Service
                     // real readiness within this same retry window, then retry on
@@ -1615,9 +1638,8 @@ impl<'r> AdmissionRetryBudget<'r> {
                     tokio::time::sleep_until(retry_at).await;
                 }
             }
-            None => tokio::time::sleep(self.backoff).await,
+            None => tokio::time::sleep_until(latest).await,
         }
-        true
     }
 
     /// Runs one durable `step` of the attempt, retrying an unavailable outcome (such as a
