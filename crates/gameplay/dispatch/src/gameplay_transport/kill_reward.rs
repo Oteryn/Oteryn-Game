@@ -14,6 +14,8 @@
 //! principal is parked under the mark with the mark's phase at that moment.
 
 use std::collections::VecDeque;
+#[cfg(any(test, feature = "qualification-clock"))]
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 #[cfg(test)]
@@ -596,7 +598,7 @@ pub struct KillSettlementQueue(
     Arc<super::public_kill_statistics::CaptureQueue>,
     pub(super) Arc<Mutex<super::quest_kill_objectives::ObjectiveCaptureCache>>,
     Arc<std::sync::OnceLock<std::sync::Weak<super::raid_notices::ServerMessageHub>>>,
-    #[cfg(any(test, feature = "qualification-clock"))] Arc<OnceLock<()>>,
+    #[cfg(any(test, feature = "qualification-clock"))] Arc<AtomicBool>,
 );
 
 #[derive(Debug, Clone)]
@@ -618,7 +620,7 @@ struct FrozenProficiencyDeath {
 impl KillSettlementQueue {
     #[cfg(any(test, feature = "qualification-clock"))]
     pub(super) fn enable_qualification_echo_portal(&self) {
-        let _ = self.5.set(());
+        self.5.store(true, Ordering::Relaxed);
     }
 
     pub(super) fn bind_kill_notices(&self, hub: &Arc<super::raid_notices::ServerMessageHub>) {
@@ -2268,15 +2270,10 @@ pub fn record_creature_kill(
     let portal_draw =
         || super::echo_warden::draw(runtime, facts.occurrence, "ECHO_WARDEN_PORTAL", 1, 200_000);
     #[cfg(any(test, feature = "qualification-clock"))]
-    let portal_draw = || {
-        // Inject the winning roll only. The exact death occurrence still owns portal identity.
-        if sink.queue.5.get().is_some() {
-            Some(1)
-        } else {
-            portal_draw()
-        }
-    };
-    let echo_effect = portal_draw().and_then(|draw| {
+    let forced = sink.queue.5.swap(false, Ordering::Relaxed);
+    #[cfg(not(any(test, feature = "qualification-clock")))]
+    let forced = false;
+    let echo_effect = (if forced { Some(1) } else { portal_draw() }).and_then(|draw| {
         runtime
             .record_echo_death(
                 oteryn_gameplay_entities::carrier::echo_warden::EchoDeathInput {
@@ -2290,6 +2287,11 @@ pub fn record_creature_kill(
             )
             .ok()
     });
+    #[cfg(any(test, feature = "qualification-clock"))]
+    if forced && echo_effect != Some(crate::domain::echo_warden::EchoDeathEffect::SchedulePortal) {
+        // Ineligible deaths never use the forced portal roll.
+        sink.queue.enable_qualification_echo_portal();
+    }
     let echo = (echo_effect
         == Some(crate::domain::echo_warden::EchoDeathEffect::FirstSpeciesReward))
     .then(|| {
