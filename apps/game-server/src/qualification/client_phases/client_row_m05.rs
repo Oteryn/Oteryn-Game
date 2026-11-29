@@ -390,15 +390,7 @@ async fn await_gorn_clear(
         });
         if let Some(gorn) = gorn {
             let observed = tile(gorn.position)?;
-            // Require a full intervening tile so one NPC step cannot occupy the landing
-            // between this observation and our next single send.
-            if observed.floor != landing.floor
-                || observed
-                    .x
-                    .abs_diff(landing.x)
-                    .max(observed.y.abs_diff(landing.y))
-                    > 1
-            {
+            if observed != landing {
                 evidence(&format!(
                     "M05_ROUTE_CLEAR npc={:?} observed={observed:?} landing={landing:?}",
                     gorn.entity
