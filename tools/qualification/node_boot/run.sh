@@ -11,7 +11,7 @@
 set -Eeuo pipefail
 umask 077
 
-readonly PLATFORM_SHA=6d04b52a16145723eedb0c56640ad052dbd26e94
+readonly PLATFORM_SHA=90681496a9bfcb11bb735a629a16267b20abc528
 readonly TOPOLOGY_REVISION=wp5-node-boot-v1
 readonly ACCOUNT_ID=01934f10-7c00-7000-8000-000000000001
 readonly SECOND_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000002
@@ -163,6 +163,52 @@ case "$NODE_BOOT_D150_LEGACY" in
     ;;
   *) blocked invalid_d150_mode ;;
 esac
+# Give the journey runner the same parsed range used by the fixture and verifier.
+node_boot_row_selection() { # batch|w11|w19a
+  python3 - "$1" "${OTERYN_E2E_ROW_BATCH-0:15}" "${NODE_BOOT_E2E_ONLY:-}" <<'PY_ROW_SELECTION'
+import os
+import re
+import struct
+import sys
+
+def env_text(value, default):
+    try:
+        return os.fsencode(value).decode("utf-8")
+    except UnicodeDecodeError:
+        # Rust env::var treats non-Unicode values as unset at this caller.
+        return default
+
+mode, raw_batch, raw_groups = sys.argv[1:]
+batch = env_text(raw_batch, "0:15")
+usize_max = (1 << (8 * struct.calcsize("P"))) - 1
+if batch == "all":
+    start, length = 0, usize_max
+else:
+    # Match Rust's unsigned decimal parser, including one optional leading +.
+    match = re.fullmatch(r"\+?([0-9]+):\+?([0-9]+)", batch)
+    if not match:
+        sys.exit(0)
+    digits = tuple(part.lstrip("0") or "0" for part in match.groups())
+    if any(len(part) > len(str(usize_max)) for part in digits):
+        sys.exit(0)
+    start, length = map(int, digits)
+    if max(start, length) > usize_max:
+        sys.exit(0)
+
+if mode == "batch":
+    print(batch if batch == "all" else f"{start}:{length}")
+else:
+    groups = env_text(raw_groups, "").strip()
+    if not groups or "rows" in (group.strip() for group in groups.split(",")):
+        # Indices passed to e2e_row_selected in the Rust journeys.
+        rows = ((22, "W11.full"),) if mode == "w11" else ((12, "W19a.full"), (216, "W19a.client"))
+        for index, row in rows:
+            if index >= start and index - start < length:
+                print(row)
+PY_ROW_SELECTION
+}
+
+
 NODE_BOOT_WORLD_PROFILE="${NODE_BOOT_WORLD_PROFILE:-town}"
 case "$NODE_BOOT_WORLD_PROFILE" in
   # Real Thais/town outskirts and the default-start and seller regions.
@@ -187,6 +233,7 @@ readonly BOOTSTRAP_ACCOUNTS
 source "$GAME_SOURCE/tools/qualification/node_boot/activation_wait.sh"
 NODE_ACTIVATION_WAIT_SECONDS="$(node_activation_wait_seconds "$NODE_BOOT_WORLD" "$NODE_BOOT_SPELLS")"
 NODE_GAMEPLAY_ENV=()
+NODE_NPC_ARGS=()
 if [[ "$NODE_BOOT_SPELLS" == 1 || "$NODE_BOOT_WORLD" == 1 ]]; then
   # Default: the canonical imported book. The r21 reference artifact stays selectable explicitly.
   NODE_BOOT_SPELL_MANIFEST="${NODE_BOOT_SPELL_MANIFEST:-$GAME_SOURCE/content/spells.manifest.json}"
@@ -336,6 +383,8 @@ ACTIVE_STAGE=setup
 PG_OBS="$WORK/postgres"
 PG_SAMPLER_PID=""
 STACK_KEPT=0
+node_seasonal_fixture=""
+kept_seasonal_fixture=""
 REUSE_STATE="${TMPDIR:-/tmp}/node-boot-reuse-$WP5_PROJECT.env"
 if [[ "$NODE_BOOT_REUSE_STACK" != 0 ]]; then
   rm -rf -- "$WORK"
@@ -364,9 +413,22 @@ PY_REUSED_GROUPS
     then
       echo 'NODE_BOOT_RESULT=BLOCKED reason=mp_requires_fresh_stack'; exit 2
     fi
+    if [[ "$NODE_BOOT_WORLD" == 1 && ( "${kept_world_profile:-}" != "$NODE_BOOT_WORLD_PROFILE"
+      || "${kept_world_regions:-}" != "$WORLD_REGIONS" ) ]]; then
+      blocked kept_stack_world_regions_mismatch
+    fi
     if [[ "$(docker inspect -f '{{.State.Running}}' "$PG_CONTAINER" 2>/dev/null)" != true ]] \
       || ! sudo kill -0 "$NODE_PID" 2>/dev/null || ! sudo test -S "$BASE/run/control.sock"; then
       echo 'NODE_BOOT_RESULT=BLOCKED reason=kept_stack_not_running'; exit 2
+    fi
+    if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
+      export NODE_BOOT_E2E_ONLY OTERYN_E2E_ROW_BATCH
+      premium_required="$(python3 "$GAME_SOURCE/tools/qualification/node_boot/row_selection.py")" ||
+        blocked kept_stack_row_selection_failed
+      if [[ "$premium_required" == 1 ]] &&
+        ! sudo grep -Fxq 'activation_id = "node-boot-fixture-premium"' "$BASE/node/node.toml"; then
+        echo 'NODE_BOOT_RESULT=BLOCKED reason=kept_stack_missing_premium_activation'; exit 2
+      fi
     fi
     if [[ -n "${NODE_BOOT_PVP_GAME_PORT+x}" && "${kept_pvp_port:-0}" != "$PVP_GAME_PORT" ]]; then
       echo 'NODE_BOOT_RESULT=BLOCKED reason=kept_stack_mode_mismatch'; exit 2
@@ -483,6 +545,9 @@ save_reuse_state() { # the seam stage's inputs, for NODE_BOOT_REUSE_STACK=1
     { declare -p "${names[@]}"
       printf 'kept_pvp_port=%q\n' "$PVP_GAME_PORT"
       printf 'kept_mode=%q\n' "$NODE_BOOT_WORLD/$NODE_BOOT_SPELLS/${NODE_BOOT_GAME_PORT:-17181}"
+      printf 'kept_seasonal_fixture=%q\n' "${node_seasonal_fixture:-}"
+      printf 'kept_world_profile=%q\n' "$NODE_BOOT_WORLD_PROFILE"
+      printf 'kept_world_regions=%q\n' "$WORLD_REGIONS"
     } > "$REUSE_STATE" )
   STACK_KEPT=1
 }
@@ -723,6 +788,12 @@ PY_REGION_PIN
   install_owned root:root -d -m 0755 "$BASE/world"
   install_owned root:root -m 0644 "$WORK/world.otwb" "$BASE/world/world.otbundle"
   install_owned root:root -m 0644 "$PIN" "$BASE/world/world.json"
+  python3 "$GAME_SOURCE/deploy/synology-game/stage_npc_data.py" \
+    "$GAME_SOURCE/deploy/synology-game/npc-data.pin.json" "$GAME_SOURCE" "$WORK/npc-data"
+  "${as_operator[@]}" cp -R "$WORK/npc-data" "$BASE/npc-data"
+  "${as_operator[@]}" chmod -R a+rX "$BASE/npc-data"
+  NODE_NPC_ARGS=(--npc-data-project "$BASE/npc-data/content/world"
+    --npc-data-sha256 "$(<"$WORK/npc-data/PROJECT_SHA256")")
   MAP_REVISION="$WORLD_DIGEST"
   source "$GAME_SOURCE/tools/qualification/node_boot/npc_data.sh"
   node_boot_stage_npc_data
@@ -870,6 +941,18 @@ TOML
   if [[ "${NODE_BOOT_LIFECYCLE:-}" == game_platform || "${NODE_BOOT_LIFECYCLE:-}" == native_reference ]]; then
     game_platform_config "$WORK/node.toml"
   fi
+  if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
+    local groups="${NODE_BOOT_E2E_ONLY:-}"
+    case ",${groups//[[:space:]]/}," in
+      ,,|*,rows,*)
+        cat >> "$WORK/node.toml" <<'TOML'
+[premium_activation]
+activation_id = "node-boot-fixture-premium"
+switch_over_us = 1
+TOML
+        ;;
+    esac
+  fi
   install_owned root -m 0644 "$WORK/node.toml" "$BASE/node/node.toml"
 }
 # Root/client writes an atomic offset; the service can only read it. Start at
@@ -880,6 +963,9 @@ if (( ${#NODE_CLOCK_FEATURES[@]} )); then
   printf '0' > "$OTERYN_QUALIFICATION_CLOCK_FILE"
   chmod 0644 "$OTERYN_QUALIFICATION_CLOCK_FILE"
   NODE_GAMEPLAY_ENV+=("OTERYN_QUALIFICATION_CLOCK_FILE=$OTERYN_QUALIFICATION_CLOCK_FILE")
+  if [[ "${OTERYN_QUALIFICATION_ECHO_PORTAL:-0}" == 1 ]]; then
+    NODE_GAMEPLAY_ENV+=("OTERYN_QUALIFICATION_ECHO_PORTAL=1")
+  fi
 fi
 if [[ "$NODE_BOOT_WORLD" == 1 && -f "$WORK/portal-report.json" ]]; then
   # Use the Platform's disposable Premium-purpose client and trust root.
@@ -1468,11 +1554,27 @@ node_complete_assignment() {
   node_deployment_grants
   ops content activate --request content-1.json --world "$WORLD_ID" --channel "$CHANNEL_ID" --sequence 1 --previous empty
   ops content activate --request content-1.json
+  local w19a
+  w19a="$(w19a_rows)"
+  if [[ -n "$w19a" ]]; then
+    local christmas_epoch
+    christmas_epoch="$({
+      echo 'PREPARE node_boot_christmas(UUID, UUID, TEXT, TEXT) AS'
+      cat "$GAME_SOURCE/tools/qualification/node_boot/christmas_epoch.sql"
+      printf "EXECUTE node_boot_christmas('%s', '%s', '%s', '%s');\n" "$WORLD_ID" "$CHANNEL_ID" "$WORLD_DIGEST" "$MAP_REVISION"
+    } | psql_admin oteryn_node_boot)"
+    [[ "$christmas_epoch" == 1 ]] || { fail "Christmas epoch fixture"; return 1; }
+    evidence "world_epoch=1 source=qualification_fixture seasonal_event=christmas"
+  fi
   local -a report_args=()
   assignment_report_args
   ops assignment assign --request assign-a.json --world "$WORLD_ID" --channel "$CHANNEL_ID" --node-id "$node" --revision "$revision" "${report_args[@]}"
   await_log "event=content_activated .*activation_sequence=1 " "$NODE_ACTIVATION_WAIT_SECONDS"
   await_log "event=readiness .*ready=true" 60
+  if [[ -n "$w19a" ]]; then
+    await_log 'event=seasonal_calendar .*detail="reset_epoch=1 active=\[\\"christmas\\"\]"$' 60
+    remember node_seasonal_fixture christmas_epoch_1
+  fi
   # The canonical manifest makes each validation substantial. Prove the same
   # stale-predecessor rejection against the now-active sequence 1, without
   # spending the unassigned node's unchanged wait on this independent negative.
@@ -1494,8 +1596,13 @@ node_complete_assignment() {
       printf "EXECUTE node_boot_world_epoch('%s', '%s', %s, '%s');\n" "$WORLD_ID" "$CHANNEL_ID" "$epoch_digest_sql" "$MAP_REVISION"
       printf "EXECUTE node_boot_world_epoch('%s', '%s', %s, '%s');\n" "$WORLD_ID" "$CHANNEL_ID" "$epoch_digest_sql" "$MAP_REVISION"
     } | psql_admin oteryn_node_boot)"
-    [[ "$epoch_result" == $'t\nf' ]] || fail "World epoch initialization/replay"
-    evidence "world_epoch=0 source=control_initializer bundle=$epoch_bundle content=issued replay=idempotent"
+    if [[ -n "${w19a:-}" ]]; then
+      [[ "$epoch_result" == $'f\nf' ]] || fail "Christmas fixture epoch zero replay"
+      evidence "world_epoch_history=0 source=qualification_fixture replay=idempotent"
+    else
+      [[ "$epoch_result" == $'t\nf' ]] || fail "World epoch initialization/replay"
+      evidence "world_epoch=0 source=control_initializer bundle=$epoch_bundle content=issued replay=idempotent"
+    fi
   fi
   local control_socket_mode="uid${SERVICE_UID}_0600"
   if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 ]]; then
@@ -1654,14 +1761,19 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   fi
   # The bootstrap evidence ages past five seconds, so each admission fetches its own.
   sleep 6
-  local qualification=node_boot_seam_against_running_node
+  local qualification=qualification::node_boot_seam_against_running_node
+  local test_filter=(--ignored --exact --nocapture)
   local test_env=()
   if [[ "${NODE_BOOT_D150_LEGACY:-0}" == 1 ]]; then
     test_env+=("NODE_BOOT_D150_LEGACY=1")
   fi
   if [[ "$NODE_BOOT_SPELLS" == 1 ]]; then
-    qualification=node_boot_spells_against_running_node
+    qualification=qualification::node_boot_spells_against_running_node
     test_env=("RUST_MIN_STACK=${RUST_MIN_STACK:-16777216}")
+    if [[ "${NODE_BOOT_FORGE_FIXTURE_PROOF:-0}" == 1 ]]; then
+      qualification=lifted_tests_auto::qualification_forge_spawn::qualification_forge_spawn_first_appearance_carries_explicit_classification
+      test_filter=(--exact --nocapture)
+    fi
   fi
   if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
     test_env+=("NODE_BOOT_CAST_EVIDENCE_LOG=$node_log" "NODE_BOOT_WORLD_BUNDLE=$BASE/world/world.otbundle" "NODE_BOOT_WORLD_PIN=$BASE/world/world.json" "NODE_BOOT_MAP_REVISION=$MAP_REVISION" "RUST_MIN_STACK=${RUST_MIN_STACK:-67108864}")
@@ -1700,11 +1812,11 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   staged_manifest="${staged_manifest#OTERYN_NATIVE_GAMEPLAY_MANIFEST=}"
   local test_dir="$PWD"
   local test_command=(cargo +1.100.0 test --locked -p oteryn-game-server --lib "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}"
-    "qualification::$qualification" -- --ignored --exact --nocapture)
+    "$qualification" -- "${test_filter[@]}")
   if [[ -n "${NODE_BOOT_LIBTEST:-}" ]]; then
     # Cargo runs each test with its package directory as the working directory.
     test_dir="$GAME_SOURCE/apps/game-server"
-    test_command=("$NODE_BOOT_LIBTEST" "qualification::$qualification" --ignored --exact --nocapture)
+    test_command=("$NODE_BOOT_LIBTEST" "$qualification" "${test_filter[@]}")
   fi
   (
     cd "$test_dir"
@@ -1917,6 +2029,19 @@ ORDER BY r.account_id;
 SQL
 )"
   [[ "$births" == "knight|${INTERPRETATION[3]}|1"$'\n'"sorcerer|${INTERPRETATION[3]}|1" ]] || pvp_fail "PvP bootstrap vocation, starter or account projection readback"
+  # MP01 fights in Thais. Seed the victim's hometown before first admission
+  # so the real death/respawn flow returns within walking range of the fight.
+  local victim_town
+  victim_town="$(psql_admin "$PVP_DATABASE" <<SQL
+INSERT INTO game_character_home_towns (character_id, town_id)
+SELECT character_id, 8 FROM game_character_roots
+WHERE world_id = '$PVP_WORLD_ID' AND account_id = '${PVP_ACCOUNT_IDS[1]}'
+ON CONFLICT (character_id) DO NOTHING;
+SELECT h.town_id FROM game_character_home_towns h JOIN game_character_roots r USING (character_id)
+WHERE r.world_id = '$PVP_WORLD_ID' AND r.account_id = '${PVP_ACCOUNT_IDS[1]}';
+SQL
+)"
+  [[ "$victim_town" == 8 ]] || pvp_fail "PvP victim Thais hometown readback"
   evidence "pvp_characters=2 world=$PVP_WORLD_ID source=platform_intents path=pvp_control_socket retry=idempotent contract=4 starter=${INTERPRETATION[3]} births=knight,sorcerer projection_revision=1"
 }
 
@@ -1979,6 +2104,11 @@ fi
 seam_stage_name=seam_stages
 [[ "$NODE_BOOT_SPELLS" != 1 ]] || seam_stage_name=spell_scenarios
 if [[ "$NODE_BOOT_REUSE_STACK" == 1 ]]; then
+  reused_w19a="$(w19a_rows)"
+  if [[ -n "$reused_w19a" && "${kept_seasonal_fixture:-}" != christmas_epoch_1 ]]; then
+    result='BLOCKED reason=kept_stack_requires_christmas_epoch_1'
+    exit 2
+  fi
   stage "$seam_stage_name" -- seam_stages
 else
 stage operator_setup -- operator_setup
@@ -2018,10 +2148,11 @@ NODE_PID=""
 elif [[ ${STATUS[node_assigned_ready]:-PASS} == PASS ]]; then
   # The shutdown and restart stages did not run, so this is never a qualification pass.
   if [[ "$NODE_BOOT_REUSE_STACK" == 0 ]]; then
-    # The node was started inside a stage subshell; its pid is in $VARS.
+    # The assignment stage records the node PID and any verified seasonal fixture.
     # shellcheck source=/dev/null
     NODE_PID="$(source "$VARS"; printf '%s' "${NODE_PID:-}")"
     PVP_GAME_PORT="$(source "$VARS"; printf '%s' "$PVP_GAME_PORT")"
+    node_seasonal_fixture="$(source "$VARS"; printf '%s' "${node_seasonal_fixture:-}")"
     [[ -z "$NODE_PID" ]] || save_reuse_state
   fi
   ORDER+=(stack_kept)

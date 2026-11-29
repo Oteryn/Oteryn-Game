@@ -76,6 +76,11 @@ pub(super) enum Case {
     CakeWorldBonusExpired,
     CakeKillBeforeActivation,
     CakeKillBeforeExpiry,
+    ForgeDoubleLoot,
+    ForgeReducedLoot,
+    ForgeBoostedExhausted,
+    ForgeBoostedExhaustedDoubleLoot,
+    ForgeDuplexRetry,
 }
 
 impl Case {
@@ -139,12 +144,18 @@ pub(super) fn run_with_admin(case: Case, admin: String) -> TestResult {
                     let (controller, pin) = if matches!(case, Case::Eqmod2 | Case::CharmSecondary) {
                         super::equipment_mods_fixtures::activate(world)?
                     } else {
-                        crate::content::native_gameplay::test_support::activated_with_loot_tables(
-                            world,
-                            Some(include_bytes!(
-                                "../../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
-                            )),
-                        )
+                        let source_world = Some(include_bytes!(
+                            "../../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
+                        ).as_slice());
+                        if matches!(case, Case::ForgeDuplexRetry) {
+                            crate::content::native_gameplay::test_support::activated_with_custom_loot_tables(
+                                world, source_world, Some(&super::forge_creature_fixtures::rat_loot_that_misses()?),
+                            )
+                        } else {
+                            crate::content::native_gameplay::test_support::activated_with_loot_tables(
+                                world, source_world,
+                            )
+                        }
                     };
                     let h = Harness::create(admin, &tag, false).await?;
                     eprintln!("PARTY-XP-1 POSTGRES_DATABASE_STARTED case={tag}");
@@ -177,7 +188,32 @@ async fn scenario(
     let cake_case = cake_world_bonus || cake_kill_before_activation || cake_kill_before_expiry;
     let task_board_case = case;
     let t94_case = matches!(case, Case::T94);
+    let forge_boosted_exhausted = matches!(
+        case, Case::ForgeBoostedExhausted | Case::ForgeBoostedExhaustedDoubleLoot
+    );
+    let loot_rate = match case {
+        Case::ForgeDoubleLoot | Case::ForgeBoostedExhaustedDoubleLoot => Some(200),
+        Case::ForgeReducedLoot => Some(1),
+        _ => None,
+    };
+    let _forge_clock = loot_rate
+        .map(|rate| {
+            use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
+
+            let schedule = Schedule::parse(&format!(
+                r#"{{"events":[{{"name":"forge-loot","startdate":"01/01/2030",
+                    "enddate":"01/02/2030","ingame":{{"lootrate":{rate}}}}}]}}"#
+            ))
+            .map_err(debug)?;
+            Ok::<_, String>(test_clock::set(schedule, 1_893_456_000))
+        })
+        .transpose()?;
     let case = match case {
+        Case::ForgeDoubleLoot
+        | Case::ForgeReducedLoot
+        | Case::ForgeBoostedExhausted
+        | Case::ForgeBoostedExhaustedDoubleLoot
+        | Case::ForgeDuplexRetry => Case::ForgeReplay,
         Case::T94 => Case::Shared,
         Case::CharmCarnage
         | Case::TaskBoardParty
@@ -260,6 +296,13 @@ async fn scenario(
     native
         .install_companion_policies(&mut runtime)
         .map_err(debug)?;
+    if forge_boosted_exhausted {
+        runtime.install_daily_boost(crate::content::daily_boost::DailyBoostSelection {
+            reset_epoch: 1,
+            creature: "oteryn:creature.rat".into(),
+            boss: "oteryn:creature.ferumbras".into(),
+        }).map_err(debug)?;
+    }
     // Explicit qualification placement through the normal activation owner. Policies and
     // health come from the active artifact; distinct sources permit two pending deaths.
     let mut sources = Vec::new();
@@ -516,6 +559,10 @@ async fn scenario(
                 .is_some()
         );
         assert!(states.load_owned_build(&runtime, actor, session, &build));
+        if forge_boosted_exhausted {
+            states.load_stamina(&runtime, actor, session, 840);
+            assert_eq!(states.live_stamina(actor, session), Some(840));
+        }
     }
     for (actor, session) in &players {
         assert!(owner.refresh_source_party_presence(*actor, *session).await);
@@ -528,6 +575,7 @@ async fn scenario(
             | Case::TaskBoardUnbound
             | Case::TaskBoardPrechange
             | Case::TaskBoardOrdered
+            | Case::ForgeDuplexRetry
     ) {
         task_board::install_boards(&mut owner, h, &players, &pin).await?;
     }
@@ -827,50 +875,62 @@ async fn scenario(
             .await
             .map_err(debug)?;
     }
+    let foreign_case = matches!(case, Case::Foreign | Case::ForgeForeign);
+    let staged_ally = case.staged_ally() || matches!(case, Case::ForgeForeign);
     let staged_contributors: &[usize] = match case {
         Case::Foreign => &[2, 0],
-        Case::ForgeForeign => &[2],
+        Case::ForgeForeign => &[2, 1],
         Case::Pz | Case::Concurrent => &[0],
         _ if case.staged_ally() => &[1],
         _ => &[],
     };
-    // These cases test settlement, not competing content-seeded swing draws.
-    // Bank real damage per staged contributor: five, or four for the foreign Character.
-    // When sharing is required, the leader stops at its first landed hit and lab damage
-    // then leaves one HP, so the leader's committed activity is recent at death.
-    //
-    // No staged swing can kill the rat (20 HP, armor 1, mitigation 3/25 in
-    // spell-native-profiles.json), whatever the draws. A level-1 fist hit draws at most
-    // floor(2 * 8 * (fist + 4) / 28 * factor), the factor doubled for a monk
-    // (formulas.rs:42-118; the level term is 0, formula.rs:17). Armor takes exactly 1 and
-    // the 0.12% mitigation truncates 1 more (formulas.rs:225-233, resolution.rs:240-272).
-    // A pass is at most one swing and one fist try; fist 15 needs 304 tries, so within
-    // 256 passes fist <= 14. A Balanced knight then lands <= 5 per hit, a Defensive monk
-    // <= 8 and a Balanced monk <= 13. Foreign banks 4..=8, its leader 1..=8: the rat keeps
-    // >= 4 HP, and both 4 * foreign >= leader + 1 and 4 * (leader + 1) >= foreign hold,
-    // so each damage group earns XP. Concurrent's one leader hit leaves >= 7 HP.
+    // Bank comparable damage on both sides so each earns XP from the ordinary rat.
+    // Two hits at the upper bound still leave it alive. Forge needs a recent hit
+    // from the outside contributor and the party member before the leader kills.
+    let foreign_hit = 4..=9;
+    let finishing_health = if matches!(case, Case::ForgeForeign) {
+        // Keep the leader the top damager even though the other two swing first.
+        foreign_hit.end() + 1
+    } else {
+        1
+    };
     for &index in staged_contributors {
         let (actor, session) = players[index];
         {
             let runtime = owner.runtime.lock().await;
-            let staged_mode = match case {
-                _ if case.forge() => Some(oteryn_protocol_oteryn::attack::FightMode::Offensive),
-                Case::Foreign if index == 0 => {
-                    Some(oteryn_protocol_oteryn::attack::FightMode::Defensive)
-                }
-                _ => None,
-            };
-            if let Some(fight_mode) = staged_mode {
-                assert!(owner.states.attack.lock().await.set_modes(
+            let command = if foreign_case {
+                let states = owner.states.spell_states.lock().await;
+                let state = states
+                    .get(&runtime, actor, session)
+                    .ok_or("staged attacker")?;
+                let damage = fixture_fist_damage(
                     &runtime,
-                    actor,
-                    session,
-                    oteryn_protocol_oteryn::attack::FightModes {
-                        fight_mode,
-                        ..oteryn_protocol_oteryn::attack::FightModes::DEFAULT
-                    }
-                ));
-            }
+                    (actor, session),
+                    state,
+                    creature.actor,
+                    owner.owner_now(),
+                )?;
+                (1..1000)
+                    .find(|&command| {
+                        damage(command).is_some_and(|(blocked, unblocked)| {
+                            foreign_hit.contains(&blocked) && foreign_hit.contains(&unblocked)
+                        })
+                    })
+                    .ok_or("bounded contributor swing")?
+            } else {
+                if case.forge() {
+                    assert!(owner.states.attack.lock().await.set_modes(
+                        &runtime,
+                        actor,
+                        session,
+                        oteryn_protocol_oteryn::attack::FightModes {
+                            fight_mode: oteryn_protocol_oteryn::attack::FightMode::Offensive,
+                            ..oteryn_protocol_oteryn::attack::FightModes::DEFAULT
+                        }
+                    ));
+                }
+                30
+            };
             assert_eq!(
                 owner.states.attack.lock().await.set_target(
                     &runtime,
@@ -879,7 +939,7 @@ async fn scenario(
                     session,
                     owner.owner_now(),
                     Some(rat),
-                    30
+                    command
                 ),
                 oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
             );
@@ -903,12 +963,12 @@ async fn scenario(
                 .and_then(|c| runtime.companion_snapshot(c.actor).ok())
                 .ok_or("living rat")?
                 .health;
-            let contributed = if matches!(case, Case::ForgeForeign) {
-                health <= 15
-            } else if index == 0 && matches!(case, Case::Concurrent | Case::Foreign) {
+            let contributed = if foreign_case {
+                let damage = initial_health - health;
+                assert!(foreign_hit.contains(&damage), "staged damage: {damage}");
+                true
+            } else if index == 0 && matches!(case, Case::Concurrent) {
                 health < initial_health
-            } else if index == 2 && matches!(case, Case::Foreign) {
-                initial_health - health >= 4
             } else {
                 initial_health - health >= 5
             };
@@ -984,16 +1044,19 @@ async fn scenario(
             .commit_monster_lab_damage(creature.actor, b"party-xp-concurrent-fixture", health - 1)
             .map_err(debug)?;
     }
-    if case.staged_ally() {
-        // The ally's activity is recent; leave one HP so the leader's next landed swing is
-        // lethal well inside the shared-experience activity window.
+    if staged_ally {
+        // Leave a lethal swing for the leader inside the ally's activity window.
         let mut runtime = owner.runtime.lock().await;
         let health = runtime
             .companion_snapshot(creature.actor)
             .map_err(debug)?
             .health;
         runtime
-            .commit_monster_lab_damage(creature.actor, b"party-xp-staged-ally-fixture", health - 1)
+            .commit_monster_lab_damage(
+                creature.actor,
+                b"party-xp-staged-ally-fixture",
+                health - finishing_health,
+            )
             .map_err(debug)?;
     }
     if matches!(case, Case::OneHit) {
@@ -1069,7 +1132,7 @@ async fn scenario(
         if index == 2
             || (index == 0 && matches!(case, Case::Pz | Case::Concurrent | Case::Foreign))
             || (index == 1
-                && (case.staged_ally()
+                && (staged_ally
                     || matches!(
                         case,
                         Case::Inactive | Case::OneHit | Case::ForgeIdle | Case::EliteNoShared
@@ -1078,22 +1141,39 @@ async fn scenario(
             continue;
         }
         let runtime = owner.runtime.lock().await;
-        if case.forge() || matches!(case, Case::Concurrent | Case::Inactive | Case::Foreign) {
-            // The staged contributor's activity must still be current at the lethal hit.
-            // Balanced content draws can take 66 three-second passes even at one HP.
-            // Content-pinned draws can also leave the 72-HP Fiendish rat alive after
-            // 256 Balanced passes. Real Offensive swings exercise reward settlement
-            // while keeping the authored HP, damage rolls and activity rules.
-            assert!(owner.states.attack.lock().await.set_modes(
+        let command = if foreign_case {
+            let states = owner.states.spell_states.lock().await;
+            let state = states
+                .get(&runtime, actor, session)
+                .ok_or("finishing attacker")?;
+            let damage = fixture_fist_damage(
                 &runtime,
-                actor,
-                session,
-                oteryn_protocol_oteryn::attack::FightModes {
-                    fight_mode: oteryn_protocol_oteryn::attack::FightMode::Offensive,
-                    ..oteryn_protocol_oteryn::attack::FightModes::DEFAULT
-                },
-            ));
-        }
+                (actor, session),
+                state,
+                creature.actor,
+                owner.owner_now(),
+            )?;
+            (1..1000)
+                .find(|&command| {
+                    damage(command).is_some_and(|(blocked, unblocked)| {
+                        blocked >= finishing_health && unblocked >= finishing_health
+                    })
+                })
+                .ok_or("finishing swing")?
+        } else {
+            if case.forge() || matches!(case, Case::Concurrent | Case::Inactive) {
+                assert!(owner.states.attack.lock().await.set_modes(
+                    &runtime,
+                    actor,
+                    session,
+                    oteryn_protocol_oteryn::attack::FightModes {
+                        fight_mode: oteryn_protocol_oteryn::attack::FightMode::Offensive,
+                        ..oteryn_protocol_oteryn::attack::FightModes::DEFAULT
+                    },
+                ));
+            }
+            30
+        };
         assert_eq!(
             owner.states.attack.lock().await.set_target(
                 &runtime,
@@ -1102,7 +1182,7 @@ async fn scenario(
                 session,
                 owner.owner_now(),
                 Some(rat),
-                30
+                command
             ),
             oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
         );
@@ -1148,6 +1228,21 @@ async fn scenario(
             .clock_origin
             .checked_sub(Duration::from_secs(3))
             .expect("clock");
+    }
+    if matches!(task_board_case, Case::ForgeDuplexRetry) {
+        let pending = task_board::capture_pending(&owner, &players).await?;
+        return super::forge_creature_fixtures::assert_duplex_expiry_retry(&owner, h, &pending).await;
+    }
+    if forge_boosted_exhausted {
+        for (_, session) in &players {
+            assert_eq!(owner.drain_kill_rewards(*session).await, DrainOutcome::Drained);
+        }
+        let mints: Vec<String> = sqlx::query_scalar(
+            "SELECT loot_purpose_key FROM game_item_mint_receipts ORDER BY loot_purpose_key LIMIT 3",
+        ).fetch_all(&h.pool).await?;
+        assert_eq!(mints, ["CORPSE_MATERIALIZATION", "oteryn:item.tibia.i37109"]);
+        super::forge_creature_fixtures::assert_committed_sliver_in_corpse(h).await?;
+        return Ok(());
     }
     if cake_kill_before_activation || cake_kill_before_expiry {
         let died_at_unix_ms = {
@@ -1673,7 +1768,7 @@ async fn scenario(
 #[path = "party_xp/support.rs"]
 mod support;
 
-pub(super) use support::initialize_build;
+pub(super) use support::{fixture_fist_damage, initialize_build};
 
 use support::join_two;
 
