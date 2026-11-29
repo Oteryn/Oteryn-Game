@@ -282,6 +282,8 @@ pub(super) async fn drive(
             )
             .await?;
             assert_eq!(member_status(h, &characters[0], &characters[1]).await?, None);
+            durable_replay(h, owner, &member_peer, request_id, &request_payload, handle).await?;
+            assert_eq!(member_status(h, &characters[0], &characters[1]).await?, None);
             member_peer
                 .action(
                     wire::COMMAND_TYPE_TEAM_FINDER_QUERY,
@@ -801,13 +803,20 @@ pub(super) async fn drive(
 
 pub(super) async fn lapse(
     h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
     expire: impl FnOnce(),
     [mut leader, mut member, mut other]: [Peer; 3],
 ) -> TestResult {
     leader.snapshot().await?;
     member.snapshot().await?;
     other.snapshot().await?;
-    advertise(&mut leader, LISTING).await?;
+    let upsert_id = leader
+        .action(
+            leader::COMMAND_TYPE_TEAM_FINDER_LEADER_UPSERT,
+            &leader::encode_upsert(LISTING).map_err(debug)?,
+            CommandStatus::Accepted,
+        )
+        .await?;
     let handle = browse(&mut member)
         .await?
         .first()
@@ -849,6 +858,13 @@ pub(super) async fn lapse(
     .await??;
     assert_eq!(h.count("game_team_finder_leader_listings").await?, 1);
     assert_eq!(h.count("game_team_finder_members").await?, 0);
+    assert_eq!(
+        owner
+            .team_finder_leader(leader.admitted, upsert_id, Some(LISTING))
+            .await,
+        Some(true),
+    );
+    assert_eq!(h.count("game_team_finder_active_listings").await?, 0);
     leader
         .action(
             leader::COMMAND_TYPE_TEAM_FINDER_LEADER_REMOVE,

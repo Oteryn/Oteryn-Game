@@ -107,13 +107,6 @@ pub async fn apply_leader_listing_in_transaction(
         .bind(command.game_session_id().as_bytes().as_slice())
         .bind(command.command_id().get().to_string())
         .fetch_optional(&mut **tx).await?;
-    if listing.is_some() && !current_premium() {
-        return Ok(ListingOutcome {
-            accepted: false,
-            changed: false,
-            applicants: Vec::new(),
-        });
-    }
     if let Some(row) = replay {
         if uuid(row.try_get("character")?)? != character
             || row
@@ -124,6 +117,13 @@ pub async fn apply_leader_listing_in_transaction(
         }
         return Ok(ListingOutcome {
             accepted: row.try_get("accepted")?,
+            changed: false,
+            applicants: Vec::new(),
+        });
+    }
+    if listing.is_some() && !current_premium() {
+        return Ok(ListingOutcome {
+            accepted: false,
             changed: false,
             applicants: Vec::new(),
         });

@@ -478,7 +478,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         std::time::Duration::from_secs(60),
         super::super::fixture::join_two(serving, async {
             if case == Case::Lapse {
-                super::cases::lapse(h, || expire(leader), peers).await
+                super::cases::lapse(h, &owner, || expire(leader), peers).await
             } else {
                 super::cases::drive(h, &owner, &characters, case, peers, || expire(applicant)).await
             }

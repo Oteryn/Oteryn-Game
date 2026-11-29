@@ -173,11 +173,11 @@ pub(in crate::gameplay_transport) async fn execute(
                 team_finder::replay_in_transaction(&mut tx, &authority)
                     .await.map_err(|_| DurabilityError::Unavailable)?
             };
-            let result = if intent.needs_premium()
+            let result = if let Some(receipt) = receipt {
+                DatabaseResult::Mutation(receipt)
+            } else if intent.needs_premium()
                 && !owner.team_finder_premium_current(admitted.game_session_id) {
                 DatabaseResult::Mutation(rejected())
-            } else if let Some(receipt) = receipt {
-                DatabaseResult::Mutation(receipt)
             } else if reserved {
                 // A retained result wins over a later transient spell reservation.
                 DatabaseResult::Mutation(rejected())
