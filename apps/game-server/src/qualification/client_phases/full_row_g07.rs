@@ -183,48 +183,6 @@ async fn enter_house(client: &mut DevClientSession, clients: &SeamClients<'_>) -
     Ok(())
 }
 
-async fn enter_house(client: &mut DevClientSession, clients: &SeamClients<'_>) -> TestResult {
-    use oteryn_dev_client::client_runtime::house_transfer as transfer;
-    let world = full_e2ef7::qualification_world(clients)?;
-    // Authored Upper Swamp Lane 4 entry is the tile outside its south-adjacent door.
-    let entrance = TilePos {
-        x: 32360,
-        y: 32252,
-        floor: -7,
-    };
-    let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        at == entrance
-    })
-    .ok_or("step=house-entry observed=no-route-to-authored-entrance")?;
-    walk(client, world, &path).await?;
-    evidence("G07_CHECK step=authored-house-entrance status=PASS");
-    let request = transfer::encode_house_transfer_intent(&transfer::HouseTransferIntent {
-        exit: false,
-        house: full_row_g01::HOUSE.into(),
-    })
-    .map_err(|error| format!("step=house-entry encoding={error:?}"))?;
-    let reply = client
-        .session_mut()
-        .gated_command(
-            transfer::CAPABILITY_HOUSE_TRANSFER_V1,
-            transfer::COMMAND_TYPE_HOUSE_TRANSFER,
-            &request,
-        )
-        .await?;
-    let ack = transfer::decode_house_transfer_ack(&reply.payload).map_err(|error| {
-        format!(
-            "step=house-entry status={:?} decode={error:?}",
-            reply.status
-        )
-    })?;
-    if reply.status != CommandStatus::Accepted || ack.house.as_deref() != Some(full_row_g01::HOUSE)
-    {
-        return Err("step=house-entry observed=missing-authorized-house-scope".into());
-    }
-    evidence("G07_CHECK step=house-transfer status=PASS");
-    Ok(())
-}
-
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let accounts = [required("NODE_BOOT_G01_ACCOUNT")?];
     let characters = [full_row_g01::fixture_character(clients, &accounts[0]).await?];

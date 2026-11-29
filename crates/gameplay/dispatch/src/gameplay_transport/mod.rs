@@ -1616,14 +1616,6 @@ impl<'r> AdmissionRetryBudget<'r> {
         refusal: AdmissionRefusal,
         on_retry: impl FnOnce(),
     ) -> bool {
-        self.retries_unavailable_with(refusal, || {}).await
-    }
-
-    async fn retries_unavailable_with(
-        &self,
-        refusal: AdmissionRefusal,
-        on_retry: impl FnOnce(),
-    ) -> bool {
         self.retries_unavailable_with_minimum(refusal, self.backoff, on_retry)
             .await
     }

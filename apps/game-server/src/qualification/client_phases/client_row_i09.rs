@@ -90,7 +90,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let path = route(
         world,
         tile(client.world_spatial().actor_position)?,
-        |cell| approaches.contains_key(&cell),
+        |cell| cell.floor == at.floor && cell.x.abs_diff(at.x).max(cell.y.abs_diff(at.y)) <= 1,
     )
     .ok_or("no route to fixed chair 2358")?;
     walk(&mut client, world, &path).await?;
@@ -120,10 +120,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             })
         })
         .ok_or("I09 initial chair 2358 absent from served map")?;
-    let arrived = tile(client.world_spatial().actor_position)?;
-    let &(at, ordinal) = approaches
-        .get(&arrived)
-        .ok_or("arrived outside use distance of a fixed chair 2358")?;
     let mut placement = world.base().digest().to_vec();
     placement.extend_from_slice(
         &crate::map::view::placement_key(at, ordinal)
@@ -202,11 +198,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .iter()
         .find(|tile| tile.position == chair_position)
         .ok_or("rotation delta omitted target tile")?;
-    let item = tile
-        .items
-        .iter()
-        .find(|item| item.origin == rotated)
-        .ok_or("rotation delta omitted revised furniture")?;
+    let item = tile.items.iter().find(|item| matches!(item.origin, MapOrigin::BaseOrdinal { ordinal: value, object_revision: 1 } if value == ordinal)).ok_or("rotation delta omitted revised furniture")?;
     let MapDefinition::Item(definition) = item.definition else {
         return Err("rotated furniture was not an item".into());
     };

@@ -183,6 +183,19 @@ async fn retry_busy_observed(
     }
 }
 
+/// A route step must move on its first response and publish the planned landing.
+pub(super) fn route_step(
+    status: CommandStatus,
+    disposition: super::StepDisposition,
+    has_delta: bool,
+    reached_destination: bool,
+) -> bool {
+    status == CommandStatus::Accepted
+        && disposition == super::StepDisposition::Moved
+        && has_delta
+        && reached_destination
+}
+
 /// A stationary Blocked step can detour only around an identified live occupant.
 pub(super) fn route_occupant(
     stationary: bool,

@@ -12,6 +12,7 @@ struct Capture {
     items: Items,
     after_stow: Items,
     after_withdraw: Items,
+    relog_items: Items,
     open: Vec<u8>,
     stow: Vec<u8>,
     browse: Vec<u8>,
@@ -61,20 +62,42 @@ fn capture_digest(files: &[Vec<u8>]) -> String {
 fn check_binding(binding: &str, metadata: &str, files: &[Vec<u8>]) -> Result<(), Error> {
     let session = value(metadata, "session")?;
     let sequences = value(metadata, "sequences")?;
+    let commands = value(metadata, "commands")?;
+    let relog = value(metadata, "relog")?;
     if binding
         != format!(
-            "session={session} sequences={sequences} digest={}",
+            "session={session} sequences={sequences} commands={commands} relog={relog} digest={}",
             capture_digest(files)
         )
     {
         return Err("E07 capture digest or run identity mismatch".into());
     }
-    let sequences = sequences
-        .split(',')
-        .map(str::parse::<u64>)
-        .collect::<Result<Vec<_>, _>>()?;
-    if sequences.len() != 5 || !sequences.windows(2).all(|pair| pair[0] < pair[1]) {
-        return Err("E07 invalid reply sequence".into());
+    for chain in [commands, sequences] {
+        let values = chain
+            .split(',')
+            .map(str::parse::<u64>)
+            .collect::<Result<Vec<_>, _>>()?;
+        if values.len() != 5 || values[0] == 0 || !values.windows(2).all(|pair| pair[0] < pair[1]) {
+            return Err("E07 invalid command or server sequence chain".into());
+        }
+    }
+    let mut relog = relog.split(':');
+    let relog_session = relog.next().ok_or("E07 missing relog session")?;
+    let relog_command = relog
+        .next()
+        .ok_or("E07 missing relog command")?
+        .parse::<u64>()?;
+    let relog_sequence = relog
+        .next()
+        .ok_or("E07 missing relog sequence")?
+        .parse::<u64>()?;
+    if relog_session.is_empty()
+        || relog_session == session
+        || relog_command == 0
+        || relog_sequence == 0
+        || relog.next().is_some()
+    {
+        return Err("E07 invalid relog identity or sequence".into());
     }
     Ok(())
 }
@@ -97,6 +120,8 @@ fn capture() -> Result<Capture, Error> {
         "e07-after.bin",
         "e07-expected.txt",
         "e07-relog.bin",
+        "e07-relog-inventory.bin",
+        "e07-relog-views.bin",
     ]
     .map(|name| std::fs::read(root.join(name)))
     .into_iter()
@@ -133,6 +158,7 @@ fn capture() -> Result<Capture, Error> {
         items: items(0)?,
         after_stow: items(2)?,
         after_withdraw: items(4)?,
+        relog_items: items(13)?,
         open: files[6].clone(),
         stow: files[7].clone(),
         browse: files[8].clone(),
@@ -172,6 +198,13 @@ fn offline_capture() -> Result<Capture, Error> {
         after_withdraw: Items {
             inventory: item_view::CharacterInventory {
                 entries: vec![fixture_entry(2, 2, 50)?, fixture_entry(3, 1, 1)?],
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+        relog_items: Items {
+            inventory: item_view::CharacterInventory {
+                entries: vec![fixture_entry(4, 2, 50)?, fixture_entry(5, 1, 1)?],
                 ..Default::default()
             },
             ..Default::default()
@@ -442,11 +475,16 @@ fn replay(data: Capture) -> Result<(), Error> {
     request(&mut relog, Intent::Refresh).ok_or("relog browse")?;
     apply_browse(&mut relog, &data.relog)?;
     assert!(exact_page(&relog, Some((key, revision, 1))));
-    assert!(
+    let label = format!("{key} ({revision}) × 1");
+    assert_eq!(
         panel_text(&relog)
             .lines()
-            .any(|line| line == format!("{key} ({revision}) × 1"))
+            .filter(|line| *line == label)
+            .count(),
+        1
     );
+    publish_carried(&mut relog, data.relog_items);
+    assert!(carried_potions(&relog, definition, Some(1)));
     Ok(())
 }
 
@@ -474,10 +512,10 @@ fn e07_rejects_wrong_withdrawal_before_refresh() -> Result<(), Error> {
 #[test]
 fn e07_rejects_reply_substitution_and_stale_carried_projection() -> Result<(), Error> {
     let data = offline_capture()?;
-    let metadata = "session=run2\nsequences=1,2,3,4,5\n";
+    let metadata = "session=run2\nsequences=1,2,3,4,5\ncommands=4,5,6,7,8\nrelog=run3:1:2\n";
     let mut files = vec![data.browse.clone(), metadata.as_bytes().to_vec()];
     let binding = format!(
-        "session=run2 sequences=1,2,3,4,5 digest={}",
+        "session=run2 sequences=1,2,3,4,5 commands=4,5,6,7,8 relog=run3:1:2 digest={}",
         capture_digest(&files)
     );
     check_binding(&binding, metadata, &files)?;

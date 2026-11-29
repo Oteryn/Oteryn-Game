@@ -742,25 +742,25 @@ impl LoopGroundCache {
 /// A view may overlap the same connection's inventory refresh on the bounded
 /// durability holder. Retry only that temporary resource refusal, within one
 /// deadline; stored-state and authority errors still close the view.
-pub(super) async fn projection_read<T, E>(
-    root: &super::DurabilityRoot,
-    read: impl AsyncFnMut() -> Result<T, E>,
-    busy: impl Fn(&E) -> bool,
-) -> Option<T> {
-    let budget =
-        super::AdmissionRetryBudget::for_holder_window(root, std::time::Duration::from_secs(10));
-    projection_read_with_budget(&budget, read, busy).await
-}
-
-async fn projection_read_with_budget<T, E>(
-    budget: &super::AdmissionRetryBudget<'_>,
-    read: impl AsyncFnMut() -> Result<T, E>,
-    busy: impl Fn(&E) -> bool,
-) -> Option<T> {
-    tokio::time::timeout_at(budget.deadline, budget.retry_holder(read, busy))
-        .await
-        .ok()?
-        .ok()
+async fn projection_read<T, E, F, Fut>(mut read: F, busy: impl Fn(&E) -> bool) -> Option<T>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T, E>>,
+{
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            match read().await {
+                Ok(value) => return Some(value),
+                Err(error) if busy(&error) => {
+                    tokio::time::sleep(std::time::Duration::from_millis(5)).await
+                }
+                Err(_) => return None,
+            }
+        }
+    })
+    .await
+    .ok()
+    .flatten()
 }
 
 /// Movement shares the runtime's static collision index with Ground USE-WITH.
@@ -2123,49 +2123,37 @@ mod tests {
     #[test]
     fn projection_retries_only_temporary_holder_refusal() -> Result<(), Box<dyn std::error::Error>>
     {
-        use crate::durability::DurabilityError;
-
-        let mut session_bytes = [1; 16];
-        session_bytes[6] = 0x70;
-        session_bytes[8] = 0x80;
-        let session = crate::foundation::GameSessionId::decode(&session_bytes)
-            .map_err(|error| format!("{error:?}"))?;
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
-            .start_paused(true)
             .build()?
             .block_on(async {
-                let budget = super::super::AdmissionRetryBudget::new(&session);
                 let attempts = std::cell::Cell::new(0);
-                let result = projection_read_with_budget(
-                    &budget,
-                    async || {
-                        attempts.set(attempts.get() + 1);
-                        if attempts.get() < 3 {
-                            Err(DurabilityError::RootUnavailable)
-                        } else {
-                            Ok(42)
-                        }
+                let result = projection_read(
+                    || {
+                        let attempt = attempts.get() + 1;
+                        attempts.set(attempt);
+                        std::future::ready(if attempt < 3 { Err(true) } else { Ok(42) })
                     },
-                    super::super::root_holder_busy,
+                    |temporary| *temporary,
                 )
                 .await;
                 assert_eq!(result, Some(42));
                 assert_eq!(attempts.get(), 3);
-
-                let budget = super::super::AdmissionRetryBudget::new(&session);
-                attempts.set(0);
-                let result = projection_read_with_budget(
-                    &budget,
-                    async || {
+                let attempts = std::cell::Cell::new(0);
+                let result = projection_read(
+                    || {
                         attempts.set(attempts.get() + 1);
-                        Err::<u8, _>(DurabilityError::CommitRejected)
+                        std::future::ready(Err::<u8, _>(false))
                     },
-                    super::super::root_holder_busy,
+                    |temporary| *temporary,
                 )
                 .await;
                 assert_eq!(result, None);
-                assert_eq!(attempts.get(), 1);
+                assert_eq!(
+                    attempts.get(),
+                    1,
+                    "an authority or stored-state refusal is never retried as resource contention"
+                );
             });
         Ok(())
     }

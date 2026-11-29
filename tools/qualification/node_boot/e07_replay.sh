@@ -25,7 +25,7 @@ PYTHON
 e07_replay() {
   local capture_dir=$1 node_log=$2 replay_log=$3 binding
   local test_name=stash::e2e_e07::e07_real_server_payloads_replay_into_stash_panel
-  binding=$(sed -nE 's/^SEAM_EVIDENCE e2e_capture scenario=E07[.]client status=CAPTURED evidence=(session=[[:xdigit:]-]+ sequences=[0-9,]+ digest=[[:xdigit:]]{64}) .*/\1/p' "$node_log")
+  binding=$(sed -nE 's/^SEAM_EVIDENCE e2e_capture scenario=E07[.]client status=CAPTURED evidence=(session=[[:xdigit:]-]+ sequences=[0-9,]+ commands=[0-9,]+ relog=[[:xdigit:]-]+:[0-9]+:[0-9]+ digest=[[:xdigit:]]{64}) .*/\1/p' "$node_log")
   if ! grep -q '^SEAM_EVIDENCE e2e_all scenario=E07[.]client status=FAIL ' "$node_log" &&
     [[ -n "$binding" && $(grep -c '^SEAM_EVIDENCE e2e_capture scenario=E07[.]client status=CAPTURED ' "$node_log") == 1 ]] &&
     E2E_ALL_CAPTURE_DIR="$capture_dir" NODE_BOOT_E07_CAPTURE_BINDING="$binding" \

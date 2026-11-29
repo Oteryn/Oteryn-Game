@@ -35,7 +35,7 @@ async fn send(
     expected_inventory: &Backpack,
     weight_change: i64,
     capacity: &mut CapacityAssertions,
-) -> TestResult<(stash::StashReply, Vec<u8>, u64)> {
+) -> TestResult<(stash::StashReply, Vec<u8>, [u64; 2])> {
     let command = ui::request(panel, intent).ok_or("stash request refused by the panel")?;
     let result = client
         .session_mut()
@@ -85,7 +85,7 @@ async fn send(
             reply: reply.clone(),
         },
     );
-    Ok((reply, result.payload, result.server_sequence))
+    Ok((reply, result.payload, [result.command_id, result.server_sequence]))
 }
 
 async fn walk_once(
@@ -101,7 +101,8 @@ async fn walk_once(
             destination(world, before, direction).ok_or("E07 planned step has no destination")?;
         let result = client.step(direction).await?;
         let actual = tile(client.world_spatial().actor_position)?;
-        if !valid_step(
+        if !harness_support::route_step(
+            result.status,
             result.disposition,
             result.world_spatial_delta.is_some(),
             expected == actual,
@@ -124,10 +125,6 @@ async fn walk_once(
         check_read_only_inventory(client, inventory, capacity)?;
     }
     Ok(())
-}
-
-fn valid_step(disposition: StepDisposition, has_delta: bool, reached_destination: bool) -> bool {
-    disposition == StepDisposition::Moved && has_delta && reached_destination
 }
 
 fn exact_page(reply: &stash::StashReply, expected: Option<(&str, &str, u32)>) -> TestResult {
@@ -653,7 +650,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         selected: true,
         ..Default::default()
     };
-    let (opened, open_bytes, open_sequence) = send(
+    let (opened, open_bytes, [open_command, open_sequence]) = send(
         &mut client,
         &mut panel,
         ui::Intent::Refresh,
@@ -667,8 +664,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     exact_page(&opened, None)?;
     check_read_only_inventory(&mut client, &initial_inventory, &mut capacity)?;
-    // Global allows Premium players to stow Health Potions and withdraw a chosen count
-    // into the main backpack. The two-unit starter stack makes a one-unit withdrawal distinct.
+    // Global opens stow and chosen-count withdrawal to Free accounts (news 8076).
+    // The two-unit starter stack makes a one-unit withdrawal into the backpack distinct.
     // https://tibia.fandom.com/wiki/Your_Supply_Stash
     let potion = provisioning::item_reference(&definitions, 266)?;
     let item = client
@@ -716,7 +713,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let intent =
         ui::carried_intent(&panel, &displayed, row).ok_or("E07 stow selection unavailable")?;
     check_read_only_inventory(&mut client, &initial_inventory, &mut capacity)?;
-    let (stowed, stow_bytes, stow_sequence) = send(
+    let (stowed, stow_bytes, [stow_command, stow_sequence]) = send(
         &mut client,
         &mut panel,
         intent,
@@ -740,7 +737,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let (stow_inventory, stow_views) = publish_inventory(&mut client, &mut panel)?;
     check_carried_potions(&panel, potion, None)?;
     check_retired_handle(&panel, item.handle)?;
-    let (browsed, browse_bytes, browse_sequence) = send(
+    let (browsed, browse_bytes, [browse_command, browse_sequence]) = send(
         &mut client,
         &mut panel,
         ui::Intent::Refresh,
@@ -759,7 +756,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err("E07 read-only browse changed the stowed row version".into());
     }
     let intent = ui::visible_withdraw(&panel, 0, 1).ok_or("E07 visible withdrawal unavailable")?;
-    let (withdrawn, withdraw_bytes, withdraw_sequence) = send(
+    let (withdrawn, withdraw_bytes, [withdraw_command, withdraw_sequence]) = send(
         &mut client,
         &mut panel,
         intent,
@@ -793,7 +790,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let (withdraw_inventory, withdraw_views) = publish_inventory(&mut client, &mut panel)?;
     check_carried_potions(&panel, potion, Some(1))?;
     check_retired_handle(&panel, item.handle)?;
-    let (after, after_bytes, after_sequence) = send(
+    let (after, after_bytes, [after_command, after_sequence]) = send(
         &mut client,
         &mut panel,
         ui::Intent::Refresh,
@@ -828,7 +825,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         selected: true,
         ..Default::default()
     };
-    let (persisted, persisted_bytes, _) = send(
+    let (persisted, persisted_bytes, [relog_command, relog_sequence]) = send(
         &mut fresh,
         &mut panel,
         ui::Intent::Refresh,
@@ -842,6 +839,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err(format!("E07 relog stash browse {:?}", persisted.outcome).into());
     }
     exact_page(&persisted, Some((key, revision, 1)))?;
+    let (relog_inventory, relog_views) = publish_inventory(&mut fresh, &mut panel)?;
+    check_carried_potions(&panel, potion, Some(1))?;
     harness_support::asserted_logout(&mut fresh, clients.url).await?;
     check_read_only_inventory(&mut fresh, &after_withdraw, &mut fresh_capacity)?;
     check_committed_stash(
@@ -857,8 +856,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let sequences = format!(
         "{open_sequence},{stow_sequence},{browse_sequence},{withdraw_sequence},{after_sequence}"
     );
+    let commands = format!(
+        "{open_command},{stow_command},{browse_command},{withdraw_command},{after_command}"
+    );
+    let fresh_session = uuid_text(fresh.join_snapshot().game_session_id.as_bytes());
+    let relog = format!("{fresh_session}:{relog_command}:{relog_sequence}");
     let expected = format!(
-        "key={key}\nrevision={revision}\nstowed={}\nsession={session}\nsequences={sequences}\nhandle={}\ndefinition_ref={}\n",
+        "key={key}\nrevision={revision}\nstowed={}\nsession={session}\nsequences={sequences}\ncommands={commands}\nrelog={relog}\nhandle={}\ndefinition_ref={}\n",
         item.count.get(),
         item.handle,
         item.item_definition_ref
@@ -877,9 +881,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         ("e07-after.bin", &after_bytes),
         ("e07-expected.txt", expected.as_bytes()),
         ("e07-relog.bin", &persisted_bytes),
+        ("e07-relog-inventory.bin", &relog_inventory),
+        ("e07-relog-views.bin", &relog_views),
     ])?;
     Ok(format!(
-        "session={session} sequences={sequences} digest={digest} key={key} stowed={} after_stow=2 after_withdraw=1",
+        "session={session} sequences={sequences} commands={commands} relog={relog} digest={digest} key={key} stowed={} after_stow=2 after_withdraw=1",
         item.count.get()
     ))
 }
@@ -993,11 +999,11 @@ mod tests {
             StepDisposition::Blocked,
             StepDisposition::TooEarly,
         ] {
-            assert!(!valid_step(disposition, true, true));
+            assert!(!harness_support::route_step(CommandStatus::Accepted, disposition, true, true));
         }
-        assert!(!valid_step(StepDisposition::Moved, false, true));
-        assert!(!valid_step(StepDisposition::Moved, true, false));
-        assert!(valid_step(StepDisposition::Moved, true, true));
+        assert!(!harness_support::route_step(CommandStatus::Accepted, StepDisposition::Moved, false, true));
+        assert!(!harness_support::route_step(CommandStatus::Accepted, StepDisposition::Moved, true, false));
+        assert!(harness_support::route_step(CommandStatus::Accepted, StepDisposition::Moved, true, true));
     }
 
     #[test]
