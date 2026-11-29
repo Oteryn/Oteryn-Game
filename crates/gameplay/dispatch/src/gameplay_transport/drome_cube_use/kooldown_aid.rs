@@ -42,7 +42,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         );
         let binding: [u8; 32] =
             Sha256::digest(encode_item_use_intent(intent).map_err(|_| ())?).into();
-        let _permit = self.spell_lane_permit().await.ok_or(())?;
+        let Some(_permit) = self.spell_lane_permit().await else {
+            return self.drome_preflight_unavailable(actor, command).await;
+        };
         let pending = {
             let runtime = self.runtime.lock().await;
             let mut states = self.states.spell_states.lock().await;
@@ -65,7 +67,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Ok(Some(outcome(UseDisposition::Committed)));
             }
             Ok(false) => {}
-            Err(ItemUseError::Unavailable(_)) => return Err(()),
+            Err(ItemUseError::Unavailable(_)) => {
+                return self.drome_preflight_unavailable(actor, command).await;
+            }
             Err(_) => return Ok(Some(outcome(UseDisposition::Rejected))),
         }
         if let Some(pending) = pending.as_ref()
@@ -121,7 +125,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         .await
         {
             Ok(inventory) => inventory,
-            Err(ItemUseError::Unavailable(_)) => return Err(()),
+            Err(ItemUseError::Unavailable(_)) => {
+                return self.drome_preflight_unavailable(actor, command).await;
+            }
             Err(_) => return Ok(Some(outcome(UseDisposition::Rejected))),
         };
         let Some(bag) = inventory.backpack.as_ref() else {

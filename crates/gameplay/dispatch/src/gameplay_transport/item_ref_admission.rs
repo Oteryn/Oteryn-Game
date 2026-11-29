@@ -17,11 +17,14 @@ use super::item_view::{
     inventory_from_backpack,
 };
 use super::world_spatial::{ActorPosition, ChannelEntity, VisibleKind};
-use super::{FreshAdmissionStore, GameSessionId, GameSessionState};
+use super::{
+    AdmissionRefusal, AdmissionRetryBudget, FreshAdmissionStore, GameSessionId, GameSessionState,
+};
 use crate::combat_pickup::GroundPickupError;
 use crate::content::ActiveGeneration;
 use crate::content::item_ref::ItemDefinitionIndex;
 use crate::content::native_gameplay::NativeGameplayState;
+use crate::durability::DurabilityError;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::{
     ItemStackClass, ItemTransferDestination, ItemTransferError, ItemTransferOutcome,
@@ -201,12 +204,23 @@ pub(super) async fn observe_item_target(
             target: UseItemTarget::Gone,
         });
     };
-    let Some(entries) = admission
-        .root
-        .read_corpse_contents(admission.character, corpse.item.item_instance_id)
-        .await
-        .ok()?
-    else {
+    let retry = AdmissionRetryBudget::for_command(admission.root);
+    let entries = loop {
+        match admission
+            .root
+            .read_corpse_contents(admission.character, corpse.item.item_instance_id)
+            .await
+        {
+            Ok(entries) => break entries,
+            Err(ItemTransferError::Unavailable(
+                DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded,
+            )) if retry
+                .retries_unavailable(AdmissionRefusal::Unavailable)
+                .await => {}
+            Err(_) => return None,
+        }
+    };
+    let Some(entries) = entries else {
         return Some(ItemTargetObservation {
             actor: actor_position,
             target: UseItemTarget::Gone,
