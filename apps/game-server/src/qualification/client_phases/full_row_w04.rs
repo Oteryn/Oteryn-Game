@@ -14,13 +14,15 @@
 //!    committed steps, and persistent active creature count retained.
 //! 6. Log out, obtain a fresh admission for the same character, query again, and
 //!    expect exactly the completed durable projection observed before logout.
+use super::client_row_w04::RaidObservation;
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::raid_schedule::{
     CAPABILITY_RAID_SCHEDULE_V1, COMMAND_TYPE_RAID_SCHEDULE_QUERY, RaidScheduleState,
     decode_raid_schedule_state,
 };
-use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
+
+const ROW_BUDGET: Duration = Duration::from_secs(190);
 
 const ACTIONS: &[&str] = &[
     "initial-query",
@@ -77,11 +79,8 @@ impl Row {
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let mut row = Row::new();
-    let result = verdict::indexed_timeout(
-        Duration::from_secs(190),
-        verdict::observe(journey(&mut row, clients)),
-    )
-    .await;
+    let result =
+        verdict::indexed_timeout(ROW_BUDGET, verdict::observe(journey(&mut row, clients))).await;
     row.finish(match result {
         Ok(result) => result,
         Err(_) => Err(
@@ -116,20 +115,8 @@ async fn query(client: &mut DevClientSession) -> TestResult<RaidScheduleState> {
         .map_err(|error| format!("raid query observed=malformed-state:{error:?}").into())
 }
 
-fn take_raid_notice(client: &mut DevClientSession) -> Option<ServerMessage> {
-    client
-        .take_events()
-        .into_iter()
-        .find_map(|event| match event {
-            oteryn_dev_client::SessionEvent::ServerMessage(delta) => match delta.value {
-                message @ (ServerMessage::Warning(_) | ServerMessage::Advance(_)) => Some(message),
-                ServerMessage::StatusText(_) | ServerMessage::BossDefeated(_) => None,
-            },
-            _ => None,
-        })
-}
-
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
+    let relog_deadline = tokio::time::Instant::now() + ROW_BUDGET;
     let mut client = connect_world(clients, 0xb4).await?;
     if !client
         .selected_capabilities()
@@ -138,6 +125,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         return Err("step=initial-query observed=capability-149-not-selected server-needed=bundle-world-raid-capability".into());
     }
 
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(175);
+    let mut observation = RaidObservation::begin(&mut client, deadline).await?;
     let initial = query(&mut client).await?;
     if !initial.raid_key.is_empty()
         || initial.running
@@ -164,15 +153,12 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     row.pass("malformed-refusal", "status=Rejected state=unchanged");
 
-    client.take_events();
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(175);
+    observation.drain(&mut client)?;
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
     let mut running = None;
     let mut spawned = None;
     let completed = loop {
-        if let Some(notice) = take_raid_notice(&mut client) {
-            return Err(format!("step=announcement observed=unexpected-delta:{notice:?}").into());
-        }
+        observation.drain(&mut client)?;
         let state = query(&mut client).await?;
         if state.running && running.is_none() {
             if state.raid_key != "raid:badger" {
@@ -234,16 +220,21 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         client.service_liveness(Duration::from_secs(1)).await?;
     };
 
-    if let Some(notice) = take_raid_notice(&mut client) {
-        return Err(format!("step=announcement observed=unexpected-delta:{notice:?}").into());
-    }
+    observation.drain(&mut client)?;
+    let session = client.join_snapshot().game_session_id;
     if client.session_mut().logout().await?.result
         != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
     {
         return Err("step=fresh-admission observed=logout-refused".into());
     }
+    observation.drain(&mut client)?;
     drop(client);
     let mut fresh = connect_world(clients, 0xb5).await?;
+    if fresh.join_snapshot().game_session_id == session {
+        return Err("step=fresh-admission observed=reused-session".into());
+    }
+    let mut fresh_observation = RaidObservation::begin(&mut fresh, relog_deadline).await?;
+    observation.assert_relog(&fresh_observation)?;
     let restored = query(&mut fresh).await?;
     if restored != completed {
         return Err(format!(
@@ -252,9 +243,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         .into());
     }
     row.pass("fresh-admission", &format!("state={restored:?}"));
-    if let Some(notice) = take_raid_notice(&mut fresh) {
-        return Err(format!("step=announcement observed=unexpected-delta:{notice:?}").into());
-    }
+    fresh_observation.drain(&mut fresh)?;
     row.pass(
         "announcement",
         "Global Badger raid has no warning or advance",

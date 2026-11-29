@@ -1,13 +1,18 @@
 //! W04 client replay capture: the real RAID_SCHEDULE_QUERY state reply and the refused malformed
 //! query. The consumer is `apply` in `apps/client/src/features/0149-raid-schedule/protocol.rs`.
 use super::*;
-use oteryn_dev_client::client_runtime::raid_schedule as wire;
+use oteryn_dev_client::{DevClientSession, SessionEvent, client_runtime::raid_schedule as wire};
+use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
+use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
 
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
 use std::io::Write as _;
 
+const ROW_BUDGET: Duration = Duration::from_secs(120);
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
+    let relog_deadline = tokio::time::Instant::now() + ROW_BUDGET;
     let mut client = connect_world(clients, 0xfd).await?;
     if !client
         .selected_capabilities()
@@ -15,8 +20,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err("admission did not offer raid-schedule capability 149".into());
     }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(90);
+    let mut observation = RaidObservation::begin(&mut client, deadline).await?;
     let (_, initial) = query(&mut client).await?;
-    assert_unannounced(&mut client)?;
+    observation.drain(&mut client)?;
     if !initial.raid_key.is_empty()
         || initial.running
         || initial.committed_steps != 0
@@ -25,11 +32,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err(format!("expected idle schedule before Badger wave: {:?}", initial).into());
     }
     let mut wave = None;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(90);
     verdict::Harness::global().bounded_wait(deadline, "observe-badger");
     let (wave, reply) = loop {
         let (reply, state) = query(&mut client).await?;
-        assert_unannounced(&mut client)?;
+        observation.drain(&mut client)?;
         if state.raid_key == "raid:badger"
             && state.running
             && state.committed_steps == 1
@@ -70,28 +76,32 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if after_refusal.status != CommandStatus::Accepted || after_refusal.payload != reply.payload {
         return Err("raid schedule changed across the malformed refusal".into());
     }
-    assert_unannounced(&mut client)?;
+    observation.drain(&mut client)?;
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     if client.session_mut().logout().await?.result
         != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
     {
         return Err("Badger observation logout refused".into());
     }
+    observation.drain(&mut client)?;
     drop(client);
     let mut fresh = connect_world(clients, 0xfc).await?;
     let fresh_session = uuid_text(fresh.join_snapshot().game_session_id.as_bytes());
     if session == fresh_session {
         return Err("Badger relog reused the observation session".into());
     }
+    let mut fresh_observation = RaidObservation::begin(&mut fresh, relog_deadline).await?;
+    observation.assert_relog(&fresh_observation)?;
     let (restored, state) = query(&mut fresh).await?;
     assert_completed_badger(&state)?;
-    assert_unannounced(&mut fresh)?;
+    fresh_observation.drain(&mut fresh)?;
     let root = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("missing live capture directory")?;
     let bytes = serde_json::to_vec(&serde_json::json!({
         "session": session,
         "wave": (wave.command_id, wave.server_sequence, wave.status as u32, &wave.payload),
         "accepted": (reply.command_id, reply.server_sequence, reply.status as u32, &reply.payload),
         "refused": (refused.command_id, refused.server_sequence, refused.status as u32, &refused.payload),
+        "after_refusal": (after_refusal.command_id, after_refusal.server_sequence, after_refusal.status as u32, &after_refusal.payload),
         "fresh_session": fresh_session,
         "restored": (restored.command_id, restored.server_sequence, restored.status as u32, &restored.payload),
     }))?;
@@ -144,29 +154,117 @@ fn assert_completed_badger(state: &wire::RaidScheduleState) -> TestResult {
     Ok(())
 }
 
-fn assert_unannounced(client: &mut oteryn_dev_client::DevClientSession) -> TestResult {
-    use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
-    for event in client.take_events() {
-        if let oteryn_dev_client::SessionEvent::ServerMessage(delta) = event
-            && matches!(
-                delta.value,
-                ServerMessage::Warning(_) | ServerMessage::Advance(_)
-            )
-        {
+#[derive(Default)]
+pub(super) struct RaidObservation {
+    capacity: Option<InventoryCapacity>,
+}
+
+impl RaidObservation {
+    pub(super) async fn begin(
+        client: &mut DevClientSession,
+        deadline: tokio::time::Instant,
+    ) -> TestResult<Self> {
+        let mut observation = Self::default();
+        loop {
+            observation.drain(client)?;
+            if observation.capacity.is_some() {
+                return Ok(observation);
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return Err("missing initial inventory capacity publication".into());
+            }
+            client.service_liveness(Duration::from_millis(100)).await?;
+        }
+    }
+
+    fn observe_capacity(&mut self, update: InventoryCapacity) -> TestResult {
+        if let Some(initial) = self.capacity {
             return Err(format!(
-                "unexpected announcement during unannounced Badger raid: {:?}",
-                delta.value
+                "unexpected inventory capacity publication during Badger observation: {initial:?} -> {update:?}"
             )
             .into());
         }
+        self.capacity = Some(update);
+        Ok(())
     }
+
+    pub(super) fn assert_relog(&self, fresh: &Self) -> TestResult {
+        if self.capacity.is_none() || self.capacity != fresh.capacity {
+            return Err(format!(
+                "inventory capacity changed across Badger observation relog: {:?} -> {:?}",
+                self.capacity, fresh.capacity
+            )
+            .into());
+        }
+        Ok(())
+    }
+
+    pub(super) fn drain(&mut self, client: &mut DevClientSession) -> TestResult {
+        for event in client.take_events() {
+            match event {
+                SessionEvent::InventoryCapacity(delta) => {
+                    self.observe_capacity(delta.value)?;
+                    evidence(&format!(
+                        "W04_INVENTORY_CAPACITY server_sequence={} capacity={} free={}",
+                        delta.server_sequence, delta.value.capacity, delta.value.free
+                    ));
+                }
+                SessionEvent::Inventory(_)
+                | SessionEvent::ContainerViews(_)
+                | SessionEvent::OpenContainer(_)
+                | SessionEvent::AchievementEarned(_) => {
+                    return Err(format!(
+                        "unexpected collateral event during Badger observation: {event:?}"
+                    )
+                    .into());
+                }
+                SessionEvent::ServerMessage(delta)
+                    if matches!(
+                        delta.value,
+                        ServerMessage::Warning(_)
+                            | ServerMessage::Advance(_)
+                            | ServerMessage::BossDefeated(_)
+                    ) =>
+                {
+                    return Err(format!(
+                        "unexpected announcement during unannounced Badger raid: {:?}",
+                        delta.value
+                    )
+                    .into());
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn w04_inventory_capacity_accepts_one_baseline_and_rejects_collateral() -> TestResult {
+    let initial = InventoryCapacity {
+        capacity: 60_000,
+        free: 37_730,
+    };
+    let mut original = RaidObservation::default();
+    assert!(original.assert_relog(&RaidObservation::default()).is_err());
+    original.observe_capacity(initial)?;
+    assert!(original.observe_capacity(initial).is_err());
+    let changed = InventoryCapacity {
+        free: 37_729,
+        ..initial
+    };
+    assert!(original.observe_capacity(changed).is_err());
+    let mut fresh = RaidObservation::default();
+    fresh.observe_capacity(initial)?;
+    original.assert_relog(&fresh)?;
+    let mut changed_fresh = RaidObservation::default();
+    changed_fresh.observe_capacity(changed)?;
+    assert!(original.assert_relog(&changed_fresh).is_err());
     Ok(())
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients)))
-        .await
-    {
+    match verdict::indexed_timeout(ROW_BUDGET, verdict::observe(journey(clients))).await {
         Ok(Ok(observed)) => evidence(&format!(
             "e2e_all scenario=W04.client status=CAPTURED evidence={observed}"
         )),
