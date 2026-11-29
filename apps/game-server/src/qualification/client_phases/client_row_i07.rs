@@ -981,10 +981,12 @@ async fn run_journey(
         ChannelId::decode(&clients.channel)?,
     )?;
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
-    let maximum_capacity = i07_committed_maximum_capacity(&mut database, &clients.characters[1]).await?;
     timing.enter("picker_admission");
     let mut client = connect_world(clients, 0x07).await?;
     client.session_mut().enable_extended_world_entity_replay();
+    // First entry initializes durable progression before the capacity input is read.
+    let maximum_capacity =
+        i07_committed_maximum_capacity(&mut database, &clients.characters[1]).await?;
     timing.enter("picker_grants");
     let initial_inventory = client
         .inventory()
@@ -2521,11 +2523,11 @@ async fn logout_events(
         return Err(format!("I07 release absent at Accepted logout: session={session:?} {logout:?}").into());
     }
     client.session_mut().drain_through_logout(logout).await?;
-    require_stable_maximum_capacity(client, maximum_capacity)?;
     evidence(&format!(
         "I07_LOGOUT_CLOSE session={} command_id={} server_sequence={} tls=close_notify",
         uuid_text(session.as_bytes()), logout.command_id, logout.result_server_sequence
     ));
+    require_stable_maximum_capacity(client, maximum_capacity)?;
     Ok(client.take_events())
 }
 
