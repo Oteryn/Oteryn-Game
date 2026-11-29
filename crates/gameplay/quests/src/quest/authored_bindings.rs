@@ -450,9 +450,11 @@ impl Bindings {
             *before = digest.finalize().into();
             if matches!(
                 quest.quest.as_str(),
-                "oteryn:quest.the_new_frontier_quest" | "oteryn:quest.the_shattered_isles_quest"
+                "oteryn:quest.the_new_frontier_quest"
+                    | "oteryn:quest.the_shattered_isles_quest"
+                    | "oteryn:quest.forgotten_knowledge_quest"
             ) {
-                // Cael and Eleonore already wrote these tracks in the published
+                // Existing NPC programs already wrote tracks in the published
                 // catalogue. Preserve explicit progress and use the new route's
                 // zero when the old donor default was an absent -1.
                 let mut accepted = catalogue

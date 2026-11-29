@@ -451,6 +451,8 @@ def _requested_inputs(root, extra_keys=()):
     authored_keys.update(
         f"oteryn:item.tibia.i{number}" for number in (3452, 6093, 6105, 6119, 9843)
     )
+    # Crystal actions_old_desk.lua grants the old silver key used by the lantern.
+    authored_keys.add("oteryn:item.tibia.i23733")
     authored_keys.add(MOLTEN_GOLD)
     keys.update(authored_keys)
     authored_callbacks = []

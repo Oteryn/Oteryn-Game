@@ -1,6 +1,6 @@
 use super::{
     TestResult,
-    koshei_the_deathless_journey_fixtures::{CRYPT_GATE, KICK, LOSS, NAME, SPATIAL},
+    koshei_the_deathless_journey_fixtures::{KICK, LOSS, NAME, SPATIAL, TOMB_STATUE},
     quest_world_callbacks_fixtures::use_with_commit_probe,
 };
 
@@ -30,7 +30,7 @@ fn journey(name: &'static str) -> TestResult {
     };
     let started = std::time::Instant::now();
     super::kill_reward_e2e_fixtures::scenario_thread::run(name, move || {
-        super::quest_world_callbacks_fixtures::scenario(name, CRYPT_GATE, false)
+        super::quest_world_callbacks_fixtures::scenario(name, TOMB_STATUE, false)
     })?;
     println!(
         "POSTGRES_CASE_COMPLETED {name} duration={:?}",

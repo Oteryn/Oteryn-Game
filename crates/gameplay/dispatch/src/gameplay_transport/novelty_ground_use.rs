@@ -34,10 +34,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !watch && !novelty_items::is_ground_action(&source.definition().production_key) {
             return Ok(None);
         }
-        if !self
-            .states
-            .player_trades
-            .physical(command.game_session_id, Some(request.source))
+        if !watch
+            && !self
+                .states
+                .player_trades
+                .physical(command.game_session_id, Some(request.source))
         {
             return Ok(Some(outcome(UseDisposition::Rejected)));
         }
