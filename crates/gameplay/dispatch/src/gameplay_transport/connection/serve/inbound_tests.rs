@@ -375,6 +375,8 @@ async fn scenario(browse: bool) -> TestResult {
     )
     .await
     .map_err(|_| "prepare connection")?;
+    // Isolate visibility and input arbitration from the gameplay owner cadence.
+    session.serene = None;
     refresh::sounds(&mut server, &authority, &mut session)
         .await
         .map_err(|_| "sound refresh")?;

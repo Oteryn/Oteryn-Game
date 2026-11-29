@@ -318,7 +318,6 @@ async fn live<A: FreshAdmissionAuthority>(
         vitals,
         ..
     } = initial;
-    let has_vitals = vitals.is_some();
     let vitals_max = vitals
         .as_ref()
         .map(|(_, value)| (value.max_health, value.max_mana));
@@ -380,16 +379,13 @@ async fn live<A: FreshAdmissionAuthority>(
         policy.interval,
     );
     cadence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    // SPELL-D8 §8.2: only an actor with `ACTOR_VITALS` has a Serene evaluation to run.
-    let serene = (has_vitals || spell_catalog.is_some() || selected_capabilities.contains(290))
-        .then(|| {
-            let mut serene = tokio::time::interval_at(
-                tokio::time::Instant::now() + SERENE_EVALUATION,
-                SERENE_EVALUATION,
-            );
-            serene.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-            serene
-        });
+    // The gameplay owner's periodic work, including Momentum, runs even if
+    // vitals were unavailable for the join snapshot.
+    let mut serene = tokio::time::interval_at(
+        tokio::time::Instant::now() + SERENE_EVALUATION,
+        SERENE_EVALUATION,
+    );
+    serene.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     // QUEST-LOG-WIRE-1: only a session with domain 16 looks for a changed quest copy.
     let quest_log_refresh = quest_log.is_some().then(|| {
         let mut refresh = tokio::time::interval_at(
@@ -548,7 +544,7 @@ async fn live<A: FreshAdmissionAuthority>(
         frames,
         liveness,
         cadence,
-        serene,
+        serene: Some(serene),
         quest_log_refresh,
         chat_refresh,
         npc_refresh,

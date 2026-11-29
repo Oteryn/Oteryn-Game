@@ -17,6 +17,7 @@ type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 #[derive(Default)]
 struct SlowSerene {
     clock_ms: Cell<u64>,
+    vitals_unavailable: Cell<bool>,
     serene_ticks: Cell<usize>,
     steps: Cell<usize>,
     server_message: Cell<bool>,
@@ -39,6 +40,9 @@ impl FreshAdmissionAuthority for SlowSerene {
         _actor: ExactActorRef,
         _session: GameSessionId,
     ) -> Option<(u64, actor_spell::ActorVitals)> {
+        if self.vitals_unavailable.get() {
+            return None;
+        }
         Some((
             1,
             actor_spell::ActorVitals {
@@ -239,6 +243,45 @@ async fn live_clock() -> TestResult {
     assert!(authority.serene_ticks.get() >= 3);
     assert!(authority.steps.get() >= 3);
     Ok(())
+}
+
+#[test]
+fn gameplay_cadence_runs_after_join_without_vitals_or_optional_spell_features() -> TestResult {
+    run(|| async {
+        let authority = SlowSerene::default();
+        authority.vitals_unavailable.set(true);
+        let (mut server, _client) = tokio::io::duplex(1 << 20);
+        let mut admitted = admitted()?;
+        let actor = admitted.runtime_actor.ok_or("fixture actor")?;
+        let mut session = setup::prepare(
+            &mut server,
+            &mut admitted,
+            &authority,
+            IDLE_LIVENESS,
+            actor,
+            observation(),
+            integrity::Integrity::default(),
+        )
+        .await
+        .map_err(|_| "prepare without join vitals")?;
+        assert_eq!(session.admitted.continuity.vitals_revision, 0);
+        assert!(session.spell_catalog.is_none());
+        assert!(!session.selected_capabilities.contains(290));
+
+        authority.vitals_unavailable.set(false);
+        tokio::time::advance(SERENE_EVALUATION).await;
+        let selected = next(&mut server, &authority, &mut session).await;
+        assert!(
+            matches!(selected, Next::Serene),
+            "the gameplay owner must get its periodic turn without a vitals snapshot"
+        );
+        super::inbound::receive(&mut server, &authority, &mut session, selected)
+            .await
+            .map_err(|_| "recovered vitals must keep the connection live")?;
+        assert_eq!(authority.serene_ticks.get(), 1);
+        assert_eq!(session.admitted.continuity.vitals_revision, 0);
+        Ok(())
+    })
 }
 
 #[test]
