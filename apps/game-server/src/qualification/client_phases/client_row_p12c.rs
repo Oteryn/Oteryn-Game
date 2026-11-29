@@ -192,72 +192,11 @@ fn confirm_summary(
     Ok(())
 }
 
-async fn place_encounter_spider(
-    client: &mut DevClientSession,
-    world: &BundleWorld,
-) -> TestResult<oteryn_dev_client::EntityRef> {
-    let clearing = TilePos {
-        x: 32369,
-        y: 32230,
-        floor: -7,
-    };
-    if world
-        .base()
-        .tile(clearing.x, clearing.y, clearing.floor)
-        .is_none_or(|cell| cell.protection_zone())
-    {
-        return Err("P12c placement clearing is unavailable".into());
-    }
-    let from = tile(client.world_spatial().actor_position)?;
-    let path = route(world, from, |at| at == clearing)
-        .ok_or("P12c placement clearing is unreachable")?;
-    full_row_p12c::walk_first_attempt(client, world, &path).await?;
-
-    let scope = full_row_p12c::StableCustody::begin(client);
-    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
-    let answer = request_spawn(session, "oteryn:creature.poison_spider".into())
-        .await
-        .map_err(|reason| format!("P12c Poison Spider placement refused: {reason}"))?;
-    let spider = parse_spawned_entity(&answer)?;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-    verdict::Harness::global().bounded_wait(deadline, "observe-placed-spider");
-    loop {
-        let creatures = client
-            .world_entities()
-            .ok_or("P12c placement creature view missing")?;
-        if creatures.iter().any(|actor| {
-            actor.kind == oteryn_dev_client::EntityKind::Creature
-                && actor.entity != spider
-                && tile(actor.position).is_ok_and(|at| at.floor == clearing.floor)
-        }) {
-            return Err("P12c placement clearing contains another creature".into());
-        }
-        if let Some(actor) = creatures.get(&spider) {
-            let position = tile(actor.position)?;
-            if actor.kind != oteryn_dev_client::EntityKind::Creature
-                || position.floor != clearing.floor
-                || position.x.abs_diff(clearing.x).max(position.y.abs_diff(clearing.y)) != 1
-            {
-                return Err(format!("P12c placed spider {spider:?} at {position:?}").into());
-            }
-            evidence(&format!(
-                "P12C_FIXTURE kind=placement creature=Poison_Spider entity={spider:?} tile={position:?}"
-            ));
-            return Ok(spider);
-        }
-        if tokio::time::Instant::now() >= deadline {
-            return Err("P12c placement did not publish the exact spider".into());
-        }
-        client.service_liveness(Duration::from_millis(50)).await?;
-        scope.verify(client, "spider placement")?;
-    }
-}
-
 struct Encounter {
     client: DevClientSession,
     temple: TilePos,
     target_summary: String,
-    spider: oteryn_dev_client::EntityRef,
+    creature: oteryn_dev_client::EntityRef,
 }
 
 async fn prepare_encounter(clients: &SeamClients<'_>) -> TestResult<Encounter> {
@@ -289,12 +228,14 @@ async fn prepare_encounter(clients: &SeamClients<'_>) -> TestResult<Encounter> {
     let world = full_e2ef7::qualification_world(clients)?;
     let temple = full_row_p12c::expected_home_temple(clients, world, clients.characters[0]).await?;
     full_row_p12c::stow_combat_equipment(&mut client).await?;
-    let spider = place_encounter_spider(&mut client, world).await?;
+    let creature =
+        full_row_p12c::place_encounter_creature(&mut client, world, "NODE_BOOT_CONTROL_SOCKET")
+            .await?;
     Ok(Encounter {
         client,
         temple,
         target_summary,
-        spider,
+        creature,
     })
 }
 
@@ -303,16 +244,16 @@ async fn finish_journey(clients: &SeamClients<'_>, encounter: Encounter) -> Test
         mut client,
         temple,
         target_summary,
-        spider,
+        creature,
     } = encounter;
     let target = clients.characters[1];
     let session_id = client.join_snapshot().game_session_id;
     let session = uuid_text(session_id.as_bytes());
     let self_query =
         info::CharacterInfoOperation::QuerySelf(info::PageRequest::new(0, 50).ok_or("full page")?);
-    full_row_p12c::observe_temple_respawn(&mut client, temple, Some(spider)).await?;
+    full_row_p12c::observe_temple_respawn(&mut client, temple, creature).await?;
     let death_at = full_row_p12c::death_timestamp(clients, clients.characters[0]).await?;
-    full_row_p12c::verify_spider_death(&mut client, death_at, 1).await?;
+    full_row_p12c::verify_encounter_death(&mut client, death_at, 1).await?;
 
     let self_values = expected_summary(&client, clients.url, clients.characters[0]).await?;
     let full = format!("{self_values}|deaths=1|kills=0");
@@ -358,7 +299,7 @@ async fn finish_journey(clients: &SeamClients<'_>, encounter: Encounter) -> Test
     }
     let durable = send(&mut fresh, self_query).await?;
     confirm_summary(&durable, &full, "fresh-session history")?;
-    full_row_p12c::verify_spider_death(&mut fresh, death_at, 1).await?;
+    full_row_p12c::verify_encounter_death(&mut fresh, death_at, 1).await?;
     full_row_p12c::logout(&mut fresh).await?;
 
     let target: String = target.iter().map(|byte| format!("{byte:02x}")).collect();

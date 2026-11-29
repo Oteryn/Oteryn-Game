@@ -572,7 +572,7 @@ async fn cyclopedia_rows(
     Ok(panel::history_rows(&view).into_iter().cloned().collect())
 }
 
-pub(super) async fn verify_spider_death(
+pub(super) async fn verify_encounter_death(
     client: &mut DevClientSession,
     at: i64,
     level: u32,
@@ -581,7 +581,7 @@ pub(super) async fn verify_spider_death(
         &cyclopedia_rows(client, history::CharacterTab::RecentDeaths, 0, 1).await?,
         at,
         level,
-        "Poison Spider",
+        ENCOUNTER_CREATURE_NAME,
         false,
     )
 }
@@ -1094,71 +1094,74 @@ fn validate_kill_pages(first: Page, offset_one: Page) -> TestResult {
     Ok(())
 }
 
-pub(super) async fn die_to_isolated_spider(
-    client: &mut DevClientSession,
-    world: &BundleWorld,
-    temple: TilePos,
-) -> TestResult {
-    approach_isolated_spider(client, world).await?;
-    observe_temple_respawn(client, temple, None).await
-}
+const ENCOUNTER_CREATURE_KEY: &str = "oteryn:creature.cyclops";
+const ENCOUNTER_CREATURE_NAME: &str = "Cyclops";
 
-pub(super) async fn approach_isolated_spider(
+pub(super) async fn place_encounter_creature(
     client: &mut DevClientSession,
     world: &BundleWorld,
-) -> TestResult {
-    // Approach from west of the authored x32464_y32227_z7 nest. This tile is
-    // within the spiders' sight and outside the neighboring Snake and Wolf
-    // spawn points' eleven-tile native perception radius.
-    let lure = TilePos {
-        x: 32459,
-        y: 32227,
+    socket_env: &str,
+) -> TestResult<oteryn_dev_client::EntityRef> {
+    let clearing = TilePos {
+        x: 32369,
+        y: 32230,
         floor: -7,
     };
     if world
         .base()
-        .tile(lure.x, lure.y, lure.floor)
+        .tile(clearing.x, clearing.y, clearing.floor)
         .is_none_or(|cell| cell.protection_zone())
     {
-        return Err("P12c isolated spider approach tile is unavailable".into());
+        return Err("P12c placement clearing is unavailable".into());
     }
     let from = tile(client.world_spatial().actor_position)?;
-    let path = route(world, from, |at| at == lure)
-        .ok_or("P12c isolated spider approach tile is unreachable")?;
-    walk_first_attempt(client, world, &path).await?;
+    let path = route(world, from, |at| at == clearing)
+        .ok_or("P12c placement clearing is unreachable")?;
+    full_row_p12c::walk_first_attempt(client, world, &path).await?;
 
-    let creatures = client.world_entities().ok_or("P12c creature view missing")?;
-    let mut nearest = None;
-    for entry in creatures
-        .iter()
-        .filter(|entry| entry.kind == oteryn_dev_client::EntityKind::Creature)
-    {
-        let at = tile(entry.position)?;
-        if at.floor != lure.floor {
-            continue;
+    let scope = full_row_p12c::StableCustody::begin(client);
+    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+    let answer = request_fixture_control_at(socket_env, session, "--spawn", ENCOUNTER_CREATURE_KEY.to_owned())
+        .await
+        .map_err(|reason| format!("P12c Cyclops placement refused: {reason}"))?;
+    let creature = parse_spawned_entity(&answer)?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    verdict::Harness::global().bounded_wait(deadline, "observe-placed-cyclops");
+    loop {
+        let creatures = client
+            .world_entities()
+            .ok_or("P12c placement creature view missing")?;
+        if creatures.iter().any(|actor| {
+            actor.kind == oteryn_dev_client::EntityKind::Creature
+                && actor.entity != creature
+                && tile(actor.position).is_ok_and(|at| at.floor == clearing.floor)
+        }) {
+            return Err("P12c placement clearing contains another creature".into());
         }
-        let distance = at.x.abs_diff(lure.x).max(at.y.abs_diff(lure.y));
-        let is_spider = entry
-            .display_name
-            .as_ref()
-            .and_then(|name| name.as_str().ok())
-            .is_some_and(|name| name.eq_ignore_ascii_case("Poison Spider"));
-        if !is_spider {
-            return Err(format!(
-                "P12c isolated approach found another creature {:?} at {at:?}",
-                entry.entity
-            )
-            .into());
+        if let Some(actor) = creatures.get(&creature) {
+            let position = tile(actor.position)?;
+            if actor.kind != oteryn_dev_client::EntityKind::Creature
+                || actor
+                    .display_name
+                    .as_ref()
+                    .and_then(|name| name.as_str().ok())
+                    != Some(ENCOUNTER_CREATURE_NAME)
+                || position.floor != clearing.floor
+                || position.x.abs_diff(clearing.x).max(position.y.abs_diff(clearing.y)) != 1
+            {
+                return Err(format!("P12c placed creature {creature:?} at {position:?}").into());
+            }
+            evidence(&format!(
+                "P12C_FIXTURE kind=placement creature={ENCOUNTER_CREATURE_NAME} entity={creature:?} tile={position:?}"
+            ));
+            return Ok(creature);
         }
-        if nearest.is_none_or(|(best, _)| distance < best) {
-            nearest = Some((distance, entry.entity));
+        if tokio::time::Instant::now() >= deadline {
+            return Err("P12c placement did not publish the exact creature".into());
         }
+        client.service_liveness(Duration::from_millis(50)).await?;
+        scope.verify(client, "creature placement")?;
     }
-    let (distance, spider) = nearest.ok_or("P12c isolated approach found no Poison Spider")?;
-    evidence(&format!(
-        "P12C_ENCOUNTER creature=Poison_Spider entity={spider:?} lure={lure:?} distance={distance}"
-    ));
-    Ok(())
 }
 
 async fn select_encounter_target(
@@ -1167,7 +1170,7 @@ async fn select_encounter_target(
 ) -> TestResult {
     let outcome = client.session_mut().attack_target(target).await?;
     if outcome.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {
-        return Err(format!("P12c spider encounter target {target:?} refused: {outcome:?}").into());
+        return Err(format!("P12c encounter target {target:?} refused: {outcome:?}").into());
     }
     Ok(())
 }
@@ -1191,7 +1194,7 @@ fn creature_health_percent(
 pub(super) async fn observe_temple_respawn(
     client: &mut DevClientSession,
     temple: TilePos,
-    target: Option<oteryn_dev_client::EntityRef>,
+    target: oteryn_dev_client::EntityRef,
 ) -> TestResult {
     let custody = StableCustody::begin(client);
     let encounter = client.world_spatial().actor_position;
@@ -1205,22 +1208,20 @@ pub(super) async fn observe_temple_respawn(
         .health;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
-    let mut engagement = target
-        .map(|target| creature_health_percent(client, &target).map(|percent| (target, percent)))
-        .transpose()?;
-    select_encounter_target(client, target.as_ref()).await?;
+    let mut engagement = Some(creature_health_percent(client, &target)?);
+    select_encounter_target(client, Some(&target)).await?;
 
     let mut lethal_sequence = None;
     loop {
         client.service_liveness(Duration::from_millis(50)).await?;
-        for event in custody.drain(client, "spider combat and respawn", true)? {
+        for event in custody.drain(client, "PvE combat and respawn", true)? {
             if let SessionEvent::ActorVitals(delta) = event
                 && delta.value.health == 0
             {
                 lethal_sequence = Some(delta.server_sequence);
             }
         }
-        if let Some((target, starting_percent)) = engagement
+        if let Some(starting_percent) = engagement
             && lethal_sequence.is_none()
         {
             let percent = creature_health_percent(client, &target)?;
@@ -1288,13 +1289,15 @@ async fn journey(core: &SeamClients<'_>) -> TestResult {
 
     let temple = expected_home_temple(clients, world, clients.characters[0]).await?;
     stow_combat_equipment(&mut client).await?;
-    die_to_isolated_spider(&mut client, world, temple).await?;
+    let creature =
+        place_encounter_creature(&mut client, world, "NODE_BOOT_PVP_CONTROL_SOCKET").await?;
+    observe_temple_respawn(&mut client, temple, creature).await?;
     let after = query(&mut client, 0, 50).await?;
     if !one_pve_death(baseline, after) {
         return Err(format!("step 4 history delta: before={baseline:?} after={after:?}; need one death and retained PvP kill").into());
     }
     let death_at = death_timestamp(clients, clients.characters[0]).await?;
-    verify_spider_death(&mut client, death_at, 8).await?;
+    verify_encounter_death(&mut client, death_at, 8).await?;
     let old_session = client.join_snapshot().game_session_id;
     logout(&mut client).await?;
     client = connect_p12c(clients, 0xcb, 0).await?;
@@ -1305,7 +1308,7 @@ async fn journey(core: &SeamClients<'_>) -> TestResult {
     if durable != after {
         return Err(format!("step 5 durable recheck: before-logout={after:?} fresh={durable:?}; need identical summary/history counts").into());
     }
-    verify_spider_death(&mut client, death_at, 8).await?;
+    verify_encounter_death(&mut client, death_at, 8).await?;
     let durable_kills =
         cyclopedia_rows(&mut client, history::CharacterTab::RecentPvpKills, 0, 1).await?;
     if durable_kills != kills {
