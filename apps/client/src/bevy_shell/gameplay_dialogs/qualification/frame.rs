@@ -130,6 +130,52 @@ fn with_window<T>(
     })
 }
 
+pub(super) fn move_pointer(world: &mut World, point: Vec2) -> Result {
+    with_window(world, |window| {
+        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        let id = match window.window_handle()?.as_raw() {
+            RawWindowHandle::Xlib(window) => window.window.to_string(),
+            RawWindowHandle::Xcb(window) => window.window.get().to_string(),
+            _ => return Err("I09 native pointer requires an X11 window".into()),
+        };
+        let origin = window.inner_position()?;
+        let x = (origin.x + point.x.round() as i32).to_string();
+        let y = (origin.y + point.y.round() as i32).to_string();
+        // Cross a neighbouring pixel first so that a new window receives motion
+        // even if the pointer was already at the target on the desktop.
+        let previous_x = (origin.x + point.x.round() as i32 - 1).to_string();
+        let status = std::process::Command::new("timeout")
+            .args([
+                "1s",
+                "xdotool",
+                "windowfocus",
+                &id,
+                "mousemove",
+                &previous_x,
+                &y,
+                "mousemove",
+                &x,
+                &y,
+            ])
+            .status()?;
+        if !status.success() {
+            return Err(format!("I09 native X11 pointer move failed ({status})").into());
+        }
+        Ok(())
+    })?
+    .ok_or_else(|| "I09 Winit window is not available for pointer motion".into())
+}
+
+pub(super) fn press_pointer_button(button: &str) -> Result {
+    let status = std::process::Command::new("timeout")
+        .args(["1s", "xdotool", "click", button])
+        .status()?;
+    if !status.success() {
+        return Err(format!("I09 native X11 click failed ({status})").into());
+    }
+    Ok(())
+}
+
 pub(super) fn click(world: &mut World, point: Vec2, button: &str) -> Result {
     with_window(world, |window| {
         let origin = window.inner_position()?;

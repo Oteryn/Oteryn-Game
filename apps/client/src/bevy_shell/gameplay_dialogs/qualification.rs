@@ -282,6 +282,8 @@ fn run_native_rotation(
         clicked: false,
         original_ready_at: None,
         opened_at: None,
+        hover: None,
+        rotate_button: None,
         clicked_at: None,
         started_at: Instant::now(),
     };
@@ -334,6 +336,8 @@ struct NativeRotation {
     clicked: bool,
     original_ready_at: Option<Instant>,
     opened_at: Option<Instant>,
+    hover: Option<(Vec2, Instant)>,
+    rotate_button: Option<Entity>,
     clicked_at: Option<Instant>,
     started_at: Instant,
 }
@@ -354,6 +358,8 @@ impl NativeRotation {
             clicked,
             original_ready_at,
             opened_at,
+            hover,
+            rotate_button,
             clicked_at,
             started_at,
         } = self;
@@ -433,7 +439,7 @@ impl NativeRotation {
             println!("I09_MENU_ASSERTION old-rotate-selection=Target-changed no-command-sent");
             return Ok(Some(displayed_at));
         }
-        if ready_to_click {
+        if ready_to_click && opened_at.is_none() && hover.is_none() {
             let start = *original_ready_at.get_or_insert_with(Instant::now);
             if start.elapsed() >= Duration::from_secs(5) {
                 let projected = original.is_some_and(|index| {
@@ -473,10 +479,36 @@ impl NativeRotation {
             if let Some(menu) = menu
                 && let Some(button) = choice_entity(world, "Rotate")
             {
-                click_rotate(world, button)?;
-                *original_menu = Some(menu);
-                *clicked = true;
-                *clicked_at = Some(Instant::now());
+                let point = rotate_button_point(world, button)?;
+                if *rotate_button != Some(button) {
+                    frame::move_pointer(world, point)?;
+                    *rotate_button = Some(button);
+                } else if pointer_hits_button(world, button) {
+                    frame::press_pointer_button("1")?;
+                    *original_menu = Some(menu);
+                    *clicked = true;
+                    *clicked_at = Some(Instant::now());
+                }
+            }
+            return Ok(None);
+        }
+        if let Some((point, moved_at)) = *hover {
+            use crate::bevy_shell::input::hits::WorldPointerHits;
+            use bevy::ecs::system::RunSystemOnce;
+            if moved_at.elapsed() >= Duration::from_secs(5) {
+                return Err("I09 native pointer did not reach the world hit target".into());
+            }
+            let region = world
+                .resource::<crate::bevy_shell::game_ui::GameRegions>()
+                .world;
+            let owned = world
+                .run_system_once(move |hits: WorldPointerHits| {
+                    hits.allows_world_start(region, point)
+                })
+                .map_err(|error| format!("I09 pointer ownership query failed: {error:?}"))?;
+            if owned {
+                frame::press_pointer_button("3")?;
+                *opened_at = Some(Instant::now());
             }
             return Ok(None);
         }
@@ -492,8 +524,9 @@ impl NativeRotation {
             let point = viewport.origin.as_vec2()
                 + viewport.scene_offset(UVec2::new(width, height))
                 + Vec2::new(x + 1., y + 1.);
-            frame::click(world, point, "3")?;
-            *opened_at = Some(Instant::now());
+            let point = point.round();
+            frame::move_pointer(world, point)?;
+            *hover = Some((point, Instant::now()));
         }
         Ok(None)
     }
@@ -854,7 +887,7 @@ fn choice_entity(world: &mut World, caption: &str) -> Option<Entity> {
         .map(|(entity, _, _)| entity)
 }
 
-fn click_rotate(world: &mut World, button: Entity) -> Result {
+fn rotate_button_point(world: &World, button: Entity) -> Result<Vec2> {
     if !world
         .get::<InheritedVisibility>(button)
         .is_some_and(|visibility| visibility.get())
@@ -871,7 +904,27 @@ fn click_rotate(world: &mut World, button: Entity) -> Result {
     {
         return Err("I09 production Rotate button has no layout".into());
     }
-    frame::click(world, position, "1")
+    Ok(position.round())
+}
+
+fn pointer_hits_button(world: &World, button: Entity) -> bool {
+    use bevy::picking::{hover::HoverMap, pointer::PointerId};
+
+    world
+        .resource::<HoverMap>()
+        .get(&PointerId::Mouse)
+        .is_some_and(|hits| {
+            hits.keys().any(|&hit| {
+                let mut entity = Some(hit);
+                while let Some(current) = entity {
+                    if current == button {
+                        return true;
+                    }
+                    entity = world.get::<ChildOf>(current).map(ChildOf::parent);
+                }
+                false
+            })
+        })
 }
 
 #[cfg(test)]
@@ -891,7 +944,7 @@ fn i09_hidden_rotate_stops_before_pointer_dispatch() {
         .id();
     app.world_mut().entity_mut(button).add_child(label);
     assert!(matches!(
-        click_rotate(app.world_mut(), button),
+        rotate_button_point(app.world(), button),
         Err(error) if error.to_string() == "I09 production Rotate button is hidden"
     ));
 }
