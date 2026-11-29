@@ -427,7 +427,7 @@ fn cancel_press(mut event: On<PointerCancel>, mut commands: Commands) {
     commands.entity(event.entity).remove::<Pressed>();
 }
 
-fn key_activate(
+pub(super) fn key_activate(
     mut event: On<FocusedInput<KeyboardInput>>,
     disabled: Query<(), With<InteractionDisabled>>,
     mut commands: Commands,

@@ -901,6 +901,17 @@ impl ChannelAttackStates {
         session: GameSessionId,
         now: SemanticTimeMicros,
     ) {
+        self.record_in_fight(runtime, actor, session, now);
+    }
+
+    /// Start or extend the existing fight window at the committed action time.
+    pub(super) fn record_in_fight(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        now: SemanticTimeMicros,
+    ) {
         let Some(constants) = AttackConstants::checked_in() else {
             return;
         };
