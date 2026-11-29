@@ -1,6 +1,6 @@
 //! Qualify poison and its cure using a live journey and the original inbound Server frames.
 use super::full_row_c08::{
-    c08_spider_at, cast_c08_cure, poison_observation, poison_status, poison_tick_fact, poison_tick_sequence, report_condition_receipt, require_isolated_poison_site, travel_to_poison_spider, wait_for_c08_logout, walk_c08, walk_to_c08_isolated_site, C08_PRIMARY_SPAWN,
+    c08_spider_at, cast_c08_cure, poison_observation, poison_status, poison_tick_fact, damage_after, report_condition_receipt, require_isolated_poison_site, travel_to_poison_spider, wait_for_c08_logout, walk_c08, walk_to_c08_isolated_site, C08_PRIMARY_SPAWN,
 };
 use super::*;
 use oteryn_dev_client::{DevClientSession, SessionEvent};
@@ -146,7 +146,7 @@ fn verify_tick_series(ticks: &[(u64, u32)], amounts: &[u32]) -> TestResult {
     Ok(())
 }
 
-fn precast_vitals(
+pub(super) fn precast_vitals(
     sampled: (u64, ActorVitals),
     result_sequence: u64,
     events: &[SessionEvent],
@@ -183,7 +183,7 @@ fn precast_vitals(
     Ok(observed)
 }
 
-fn verify_cure_vitals(before: ActorVitals, after: ActorVitals, advertised_mana: u32) -> TestResult {
+pub(super) fn verify_cure_vitals(before: ActorVitals, after: ActorVitals, advertised_mana: u32) -> TestResult {
     if advertised_mana != CURE_MANA || after.mana.checked_add(CURE_MANA) != Some(before.mana)
         || before.health != after.health {
         return Err(format!("C08 cure vitals or Global cost disagreed: before={before:?} after={after:?} advertised={advertised_mana}").into());
@@ -294,7 +294,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Replay> {
     verify_cure_window(remaining, active_ts, clear_ts, clear)?;
     loop {
         require_isolated_poison_site(&mut client, site, "client-post-cure")?;
-        if poison_tick_sequence(client.take_events(), cast.result_server_sequence).is_some() {
+        if damage_after(client.take_events(), cast.result_server_sequence) {
             return Err("C08 residual poison tick after cast".into());
         }
         let (sequence, poison) = poison_observation(&mut client).await?;
@@ -302,7 +302,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Replay> {
             return Err("C08 poison returned after the cure".into());
         }
         if report_condition_receipt(&client, sequence)?.saturating_sub(clear_ts) >= 8_000 {
-            if poison_tick_sequence(client.take_events(), cast.result_server_sequence).is_some() {
+            if damage_after(client.take_events(), cast.result_server_sequence) {
                 return Err("C08 residual poison tick at cure observation end".into());
             }
             break;
@@ -321,7 +321,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Replay> {
     if saved_position == starting_position || poison_status(&mut client).await? {
         return Err("C08 pre-logout position or cured state did not discriminate".into());
     }
-    c08_logout(&mut client).await?;
+    harness_support::asserted_logout(&mut client).await?;
     drop(client);
     let dedicated = account.clients(clients);
     let mut fresh = connect_character(&dedicated, 0x31, 0).await?;
@@ -336,7 +336,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Replay> {
         return Err("C08 fresh admission changed durable inventory".into());
     }
     wait_for_c08_logout(&mut fresh, None).await?;
-    c08_logout(&mut fresh).await?;
+    harness_support::asserted_logout(&mut fresh).await?;
     Ok(Replay {
         account,
         session,

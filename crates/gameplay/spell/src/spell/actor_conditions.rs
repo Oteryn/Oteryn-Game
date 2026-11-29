@@ -511,7 +511,7 @@ pub fn tick(
     now_ms: u64,
     facts: TickFacts,
 ) -> Result<Vec<ConditionTick<String>>, SpellCastDisposition> {
-    tick_inner(state, now_ms, facts, true)
+    tick_inner(state, now_ms, facts, true).map(|(ticks, _)| ticks)
 }
 /// Run just this regeneration's ticks and expiry, leaving the other actor clocks alone.
 pub fn tick_spell_regeneration(
@@ -564,7 +564,13 @@ fn tick_inner(
     now_ms: u64,
     facts: TickFacts,
     damage: bool,
-) -> Result<Vec<ConditionTick<String>>, SpellCastDisposition> {
+) -> Result<
+    (
+        Vec<ConditionTick<String>>,
+        Option<super::food_regeneration::HealthCredit>,
+    ),
+    SpellCastDisposition,
+> {
     let now = now_us(now_ms)?;
     if !state.conditions.accepts_time(now)
         || state.health > state.facts.max_health
@@ -573,7 +579,8 @@ fn tick_inner(
         return rejected();
     }
     let mut staged = state.clone();
-    super::food_regeneration::step_due(&mut staged, now, facts.in_protection_zone);
+    let regeneration =
+        super::food_regeneration::step_due(&mut staged, now, facts.in_protection_zone);
     let mut combat = Vec::new();
     let ticks = if damage {
         staged.conditions.take_due(now, facts)
@@ -622,7 +629,7 @@ fn tick_inner(
         }
     }
     *state = staged;
-    Ok(combat)
+    Ok((combat, regeneration))
 }
 /// BED-REGEN restores the saved remaining duration, without replaying an item.
 pub(super) fn restore_bed_food(
@@ -1730,6 +1737,7 @@ pub fn movement_speed_with(
 pub struct ConditionCycle {
     pub next: PlayerSpellState,
     pub combat_ticks: Vec<ConditionTick<String>>,
+    pub regeneration: Option<super::food_regeneration::HealthCredit>,
     pub publish_vitals: bool,
 }
 pub fn stage_owner_cycle(
@@ -1780,13 +1788,13 @@ fn stage_cycle(
     } else if legacy_solo {
         next.tick(now).map_err(|_| SpellCastDisposition::Rejected)?;
     }
-    let combat_ticks = if let Some(facts) = facts {
+    let (combat_ticks, regeneration) = if let Some(facts) = facts {
         tick_inner(&mut next, now.get() / 1000, facts, damage)?
     } else {
         next.conditions
             .expire_non_ticking_checked(now.get())
             .map_err(|_| SpellCastDisposition::Rejected)?;
-        Vec::new()
+        (Vec::new(), None)
     };
     if &next == state && combat_ticks.is_empty() {
         return Ok(None);
@@ -1804,6 +1812,7 @@ fn stage_cycle(
     Ok(Some(ConditionCycle {
         next,
         combat_ticks,
+        regeneration,
         publish_vitals,
     }))
 }

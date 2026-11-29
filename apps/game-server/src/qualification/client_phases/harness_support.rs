@@ -1,8 +1,8 @@
 //! Shared assertions for indexed qualification rows.
 
 use super::TestResult;
-use oteryn_protocol_oteryn::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY;
 use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
+use oteryn_protocol_oteryn::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY;
 // The merged fixture split removed this name while newer rows still import it.
 // Preserve those callers and apply the first-attempt mechanic assertion.
 pub(super) use super::logout_once as logout_retrying_busy;
@@ -21,8 +21,8 @@ use oteryn_protocol_oteryn::world_spatial_entities::{
     WorldSpatialEntity, decode_world_spatial_entities_delta_with_sidecar,
 };
 use oteryn_protocol_oteryn::{
-    CommandStatus, Direction, MessageType, StateDeltaView, decode_command_result, decode_state_delta,
-    decode_wire_envelope,
+    CommandStatus, Direction, MessageType, StateDeltaView, decode_command_result,
+    decode_state_delta, decode_wire_envelope,
 };
 use std::time::Duration;
 use tokio::io::AsyncRead;
@@ -333,6 +333,15 @@ impl CapacityAssertions {
         let Some(DeltaSidecar::InventoryCapacity(current)) = sidecar else {
             return Ok(());
         };
+        self.observe_publication(current, sequence, expected_change)
+    }
+
+    pub(super) fn observe_publication(
+        &mut self,
+        current: InventoryCapacity,
+        sequence: u64,
+        expected_change: &mut Option<CapacityChange>,
+    ) -> TestResult<()> {
         match self.last {
             None => {
                 if current != self.committed_at_admission || sequence != self.initial_sequence {
@@ -376,14 +385,19 @@ impl CapacityAssertions {
     }
 }
 
-
 /// Correlation for one asserted hit in a live capture. EntityRef includes the incarnation.
 #[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::qualification) struct DamageKey {
-    pub target: EntityRef,
-    pub command_id: u64,
-    pub server_sequence: u64,
+pub(in crate::qualification) enum DamageKey {
+    Command {
+        target: EntityRef,
+        command_id: u64,
+        server_sequence: u64,
+    },
+    ConditionTick {
+        session: oteryn_protocol_oteryn::GameSessionId,
+        due_us: u64,
+    },
 }
 
 /// Exact integer HP values as reported by the authoritative source.
@@ -410,8 +424,16 @@ pub(in crate::qualification) fn server_damage_oracle(
     asserted: DamageValue,
     evidence: &[ServerDamageEvidence],
 ) -> TestResult<()> {
-    if key.command_id == 0 || key.server_sequence == 0 {
-        return Err("damage evidence requires a nonzero command ID and sequence".into());
+    match key {
+        DamageKey::Command { command_id, server_sequence, .. }
+            if command_id == 0 || server_sequence == 0 =>
+        {
+            return Err("damage evidence requires a nonzero command ID and sequence".into());
+        }
+        DamageKey::ConditionTick { due_us: 0, .. } => {
+            return Err("periodic damage evidence requires an owner deadline".into());
+        }
+        _ => {}
     }
     let mut matching = evidence.iter().filter(|record| record.key == key);
     let record = matching
@@ -470,4 +492,88 @@ pub(in crate::qualification) async fn replay_production_path<R>(
         return Err("production replay client commands differ from the capture".into());
     }
     Ok(rendered)
+}
+
+pub(super) async fn asserted_logout(
+    client: &mut oteryn_dev_client::DevClientSession,
+) -> TestResult {
+    use oteryn_dev_client::native_session::test_support::{
+        capture_inbound, require_logout_eof, without_inbound_capture,
+    };
+
+    let (reply, frames) = capture_inbound(client.session_mut().logout()).await;
+    let reply = reply?;
+    let mut reader = std::io::Cursor::new(frames);
+    without_inbound_capture(drain_through_logout(&mut reader, reply.command_id, &[])).await?;
+    if reader.position() != reader.get_ref().len() as u64 {
+        return Err("C08 logout left unverified frames in its reply".into());
+    }
+    require_logout_eof(client.session_mut()).await?;
+    use std::io::BufRead;
+    let session = format!(
+        "session={}",
+        super::uuid_text(client.join_snapshot().game_session_id.as_bytes())
+    );
+    let sequence = format!("server_sequence={}", reply.result_server_sequence);
+    let receipts = std::fs::File::open(super::required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
+    let mut committed = None;
+    let command = format!("command_id={}", reply.command_id);
+    let mut recovery = Vec::new();
+    for line in std::io::BufReader::new(receipts).lines() {
+        let line = line?;
+        let fields = line.split_whitespace();
+        if fields
+            .clone()
+            .any(|field| field == "event=logout_fence_recovered")
+            && fields.clone().any(|field| field == command)
+        {
+            recovery.push(line.clone());
+        }
+        if !fields.clone().any(|field| field == session) {
+            continue;
+        }
+        if fields
+            .clone()
+            .any(|field| field == "event=qualification_logout_committed")
+        {
+            if committed.replace(line).is_some() {
+                return Err("C08 saw multiple release commits for one logout".into());
+            }
+        } else if fields
+            .clone()
+            .any(|field| field == "event=qualification_logout")
+            && fields.clone().any(|field| field == sequence)
+        {
+            let commit = committed.ok_or("C08 logout reply preceded durable release")?;
+            super::evidence(&format!("C08_RELEASE_COMMIT {commit}"));
+            if let Some(trace) = fields.clone().find(|field| field.starts_with("trace=")) {
+                for receipt in recovery
+                    .iter()
+                    .filter(|line| line.split_whitespace().any(|field| field == trace))
+                {
+                    super::evidence(&format!("ASSERTED_LOGOUT_RECOVERY {receipt}"));
+                }
+            }
+            return Ok(());
+        }
+    }
+    Err("C08 missing server receipt for accepted logout".into())
+}
+
+/// Validate one requested step and its publication without issuing a retry.
+pub(super) fn route_step<T: std::fmt::Debug + PartialEq>(
+    outcome: &oteryn_dev_client::native_session::StepOutcome,
+    expected: T,
+    actual: T,
+) -> TestResult {
+    if outcome.status != CommandStatus::Accepted
+        || outcome.disposition != oteryn_protocol_oteryn::world_spatial::StepDisposition::Moved
+        || outcome.world_spatial_delta.is_none()
+        || actual != expected
+    {
+        return Err(
+            format!("route step expected {expected:?}, got {actual:?}: {outcome:?}").into(),
+        );
+    }
+    Ok(())
 }

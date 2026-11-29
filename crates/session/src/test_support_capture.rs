@@ -62,11 +62,12 @@ pub async fn replay_vitals(
     game_session_id: GameSessionId,
     checkpoints: &[(u64, ActorVitals)],
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    replay_vitals_with_events(
+    replay_vitals_inner(
         bytes,
         admission,
         game_session_id,
         checkpoints,
+        false,
         |_, _, _, _| Ok(()),
     )
     .await
@@ -78,6 +79,30 @@ pub async fn replay_vitals_with_events(
     admission: Admission<'_>,
     game_session_id: GameSessionId,
     checkpoints: &[(u64, ActorVitals)],
+    observe: impl FnMut(
+        u64,
+        ActorVitals,
+        Vec<SessionEvent>,
+        Option<&[u8]>,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    replay_vitals_inner(
+        bytes,
+        admission,
+        game_session_id,
+        checkpoints,
+        true,
+        observe,
+    )
+    .await
+}
+
+async fn replay_vitals_inner(
+    bytes: &[u8],
+    admission: Admission<'_>,
+    game_session_id: GameSessionId,
+    checkpoints: &[(u64, ActorVitals)],
+    require_relog: bool,
     mut observe: impl FnMut(
         u64,
         ActorVitals,
@@ -111,7 +136,9 @@ pub async fn replay_vitals_with_events(
     let mut session = Session::admit(stream, admission).await?;
     let mut checkpoints = checkpoints.iter().peekable();
     session.take_events();
+    let mut relog_start = None;
     while (session.stream.reader().position() as usize) < recording.len() {
+        let offset = session.stream.reader().position() as usize;
         let body = read_frame(&mut session.stream).await?;
         let frame = decode_wire_envelope(&body)?;
         if frame.message_type() == MessageType::ServerAccepted && checkpoints.peek().is_none() {
@@ -119,6 +146,7 @@ pub async fn replay_vitals_with_events(
             if decode_server_accepted(frame.payload())?.game_session_id == game_session_id {
                 return Err("replay captured the same session for the fresh admission".into());
             }
+            relog_start = Some(offset);
             break;
         }
         frame.validate(Direction::ServerToClient, true)?;
@@ -161,6 +189,11 @@ pub async fn replay_vitals_with_events(
     }
     if checkpoints.next().is_some() {
         return Err("capture ended before all vitals checkpoints".into());
+    }
+    if require_relog {
+        let offset = relog_start.ok_or("capture ended before fresh admission")?;
+        let stream = tokio::io::join(Cursor::new(&recording[offset..]), tokio::io::sink());
+        Session::admit(stream, admission).await?;
     }
     Ok(())
 }

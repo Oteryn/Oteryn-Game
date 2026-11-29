@@ -359,11 +359,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !first_entry_authority_is_current(&expected, current, character.as_ref()) {
             return (FirstEntryOutcome::RefusedStaleAuthority, None, None);
         }
+        let condition_epoch = self.owner_now().get();
         let Some(prepared_conditions) = super::super::condition_persistence::prepare(
             saved_conditions.as_ref(),
             current.current_character_lease().generation(),
             runtime.content_pin().server_artifact_digest(),
-            self.owner_now().get(),
+            condition_epoch,
         ) else {
             return (FirstEntryOutcome::RefusedUnavailable, None, None);
         };
@@ -455,6 +456,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .is_none()
             {
                 return (FirstEntryOutcome::RefusedByChannel, None, None);
+            }
+            #[cfg(feature = "qualification-cast-evidence")]
+            if let Some(saved) = saved_conditions.as_ref()
+                && let Ok(actual) = state
+                    .owned_conditions()
+                    .persistent_snapshot(condition_epoch / 1000 * 1000)
+            {
+                let poison = |snapshot: &serde_json::Value| {
+                    snapshot["conditions"].as_array().and_then(|entries| {
+                        entries
+                            .iter()
+                            .find(|entry| {
+                                entry["definition"]["values"]
+                                    .to_string()
+                                    .contains("\"Poison\"")
+                            })
+                            .cloned()
+                    })
+                };
+                if poison(&saved.conditions).is_some() {
+                    operator_event(&format!(
+                        "event=qualification_poison_restore session={} epoch_us={} condition={}",
+                        super::super::format_connection_trace(*game_session_id.as_bytes()),
+                        condition_epoch / 1000 * 1000,
+                        poison(&actual).unwrap_or(serde_json::Value::Null),
+                    ));
+                }
             }
             super::super::item_use::gourmet::remember(
                 &mut states,

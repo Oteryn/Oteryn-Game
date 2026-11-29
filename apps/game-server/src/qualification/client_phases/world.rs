@@ -89,6 +89,7 @@ include!("client_row_n02_mount.rs");
 include!("client_row_n03_mount.rs");
 include!("client_row_n04_mount.rs");
 include!("client_row_c08_mount.rs");
+const C08_CLIENT_ROW_INDEX: usize = 144;
 include!("client_row_c17c_mount.rs");
 include!("client_row_c19a_mount.rs");
 include!("client_row_e02_mount.rs");
@@ -1808,7 +1809,12 @@ pub(super) async fn journeys(
             if e2e_row_selected(84) {
                 verdict::indexed("C08.full", async {
                     full_row_c08::run_packet(clients).await;
-                    release_row_characters(clients).await
+                    release_row_characters(clients).await;
+                    // The full selector also requires the registered native replay.
+                    if !e2e_row_selected(C08_CLIENT_ROW_INDEX) {
+                        client_row_c08::run_packet(clients).await;
+                        release_row_characters(clients).await;
+                    }
                 })
                 .await;
             }
@@ -3999,58 +4005,6 @@ async fn c08_wait_first_capacity(client: &mut oteryn_dev_client::DevClientSessio
     }
 }
 
-async fn c08_logout(client: &mut oteryn_dev_client::DevClientSession) -> TestResult {
-    use oteryn_dev_client::native_session::test_support::{
-        capture_inbound, require_logout_eof, without_inbound_capture,
-    };
-
-    let (reply, frames) = capture_inbound(client.session_mut().logout()).await;
-    let reply = reply?;
-    let mut reader = std::io::Cursor::new(frames);
-    without_inbound_capture(harness_support::drain_through_logout(
-        &mut reader,
-        reply.command_id,
-        &[],
-    ))
-    .await?;
-    if reader.position() != reader.get_ref().len() as u64 {
-        return Err("C08 logout left unverified frames in its reply".into());
-    }
-    require_logout_eof(client.session_mut()).await?;
-    use std::io::BufRead;
-    let session = format!(
-        "session={}",
-        uuid_text(client.join_snapshot().game_session_id.as_bytes())
-    );
-    let sequence = format!("server_sequence={}", reply.result_server_sequence);
-    let receipts = std::fs::File::open(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
-    let mut committed = None;
-    for line in std::io::BufReader::new(receipts).lines() {
-        let line = line?;
-        let fields = line.split_whitespace();
-        if !fields.clone().any(|field| field == session) {
-            continue;
-        }
-        if fields
-            .clone()
-            .any(|field| field == "event=qualification_logout_committed")
-        {
-            if committed.replace(line).is_some() {
-                return Err("C08 saw multiple release commits for one logout".into());
-            }
-        } else if fields
-            .clone()
-            .any(|field| field == "event=qualification_logout")
-            && fields.clone().any(|field| field == sequence)
-        {
-            let commit = committed.ok_or("C08 logout reply preceded durable release")?;
-            evidence(&format!("C08_RELEASE_COMMIT {commit}"));
-            return Ok(());
-        }
-    }
-    Err("C08 missing server receipt for accepted logout".into())
-}
-
 /// Rejects collateral item and quest frames and duplicate or late replies in a live C08 capture.
 async fn audit_c08_frames(frames: &[u8]) -> TestResult {
     use oteryn_dev_client::native_session::read_frame;
@@ -4173,12 +4127,13 @@ async fn audit_c08_frames(frames: &[u8]) -> TestResult {
             capacity: total.try_into()?,
             free: total.saturating_sub(carried).try_into()?,
         };
-        if *actual != expected {
-            return Err(format!(
-                "C08 capacity disagreed with committed owner receipt: {actual:?} {committed}"
-            )
-            .into());
-        }
+        let mut baseline = harness_support::CapacityAssertions::new(
+            &admission.selected_capabilities,
+            expected,
+            carried,
+            1,
+        )?;
+        baseline.observe_publication(*actual, *sequence, &mut None)?;
         evidence(&format!(
             "C08_CAPACITY first_after_snapshot_sequence={sequence} {committed}"
         ));

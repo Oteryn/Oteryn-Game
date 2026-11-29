@@ -896,6 +896,19 @@ impl ChannelSpellStates {
             return None;
         }
         let publish = cycle.publish_vitals;
+        #[cfg(feature = "qualification-cast-evidence")]
+        if let Some(credit) = cycle.regeneration {
+            super::operator_event(&format!(
+                "event=qualification_health_regeneration session={} owner_us={} before={} after={} period_ms={} fed={} resting={}",
+                super::format_connection_trace(*session.as_bytes()),
+                credit.owner_us,
+                credit.before,
+                credit.after,
+                credit.period_ms,
+                credit.fed,
+                credit.resting,
+            ));
+        }
         *state = cycle.next;
         publish.then(|| (state.revision(), state.vitals()))
     }

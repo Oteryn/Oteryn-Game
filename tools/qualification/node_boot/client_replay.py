@@ -56,7 +56,10 @@ def selected_rows(batch):
     }
     if len(rows) != len(re.findall(r"e2e_row_selected\(\d+\)", source)):
         raise RuntimeError("unmapped row selector")
-    return {scenario for index, scenario in rows.items() if index in selected}, set(rows.values())
+    selected_scenarios = {scenario for index, scenario in rows.items() if index in selected}
+    if "C08.full" in selected_scenarios:
+        selected_scenarios.add("C08.client")
+    return selected_scenarios, set(rows.values())
 
 
 def read_verdicts(log):

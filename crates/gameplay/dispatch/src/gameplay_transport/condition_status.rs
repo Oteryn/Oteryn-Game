@@ -166,14 +166,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         }
         let states = self.states.spell_states.try_lock().ok()?;
-        snapshot(
-            &runtime,
-            &states,
-            actor,
-            admitted.game_session_id,
-            self.owner_now().get(),
-        )?
-        .encode()
+        let sampled = self.owner_now().get();
+        let status = snapshot(&runtime, &states, actor, admitted.game_session_id, sampled)?;
+        #[cfg(feature = "qualification-cast-evidence")]
+        if let Some(poison) = status.conditions.iter().find(|condition| condition.icon == 1 && condition.sub_id == 0) {
+            super::operator_event(&format!(
+                "event=qualification_poison_sample session={} sampled_us={sampled} remaining_ms={}",
+                super::format_connection_trace(*admitted.game_session_id.as_bytes()),
+                poison.remaining_ms,
+            ));
+        }
+        status.encode()
     }
 }
 macro_rules! composed_methods {

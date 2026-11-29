@@ -8,10 +8,25 @@ pub use oteryn_gameplay_progression::regeneration::{
     FOOD_TICK_MS, RegenerationRate, RegenerationState, effective, rate,
 };
 
+/// A health credit from the ordinary, fed, or resting regeneration clock.
+#[derive(Debug, Clone, Copy)]
+pub struct HealthCredit {
+    pub before: u32,
+    pub after: u32,
+    pub owner_us: u64,
+    pub fed: bool,
+    pub resting: bool,
+    pub period_ms: u32,
+}
+
 /// Every condition consumer advances the same clock before consuming due conditions.
-pub(super) fn step_due(state: &mut PlayerSpellState, now: u64, in_protection_zone: bool) {
+pub(super) fn step_due(
+    state: &mut PlayerSpellState,
+    now: u64,
+    in_protection_zone: bool,
+) -> Option<HealthCredit> {
     if state.regeneration_next_tick_us.unwrap_or(now) > now {
-        return;
+        return None;
     }
     let fed = state
         .conditions
@@ -20,6 +35,8 @@ pub(super) fn step_due(state: &mut PlayerSpellState, now: u64, in_protection_zon
             now.saturating_sub(1),
         )
         .is_some();
+    let before = state.health;
+    let progress = state.regen_health_ms;
     if in_protection_zone && state.resting_streak >= 2 {
         credit_resting_second(state, state.resting_streak, fed);
     } else if in_protection_zone {
@@ -27,8 +44,19 @@ pub(super) fn step_due(state: &mut PlayerSpellState, now: u64, in_protection_zon
     } else {
         credit_second(state, fed);
     }
+    let credit = (state.health > before).then(|| HealthCredit {
+        before,
+        after: state.health,
+        owner_us: now,
+        fed,
+        resting: in_protection_zone,
+        period_ms: progress
+            .saturating_add(FOOD_TICK_MS)
+            .saturating_sub(state.regen_health_ms),
+    });
     credit_equipment(state, in_protection_zone);
     state.regeneration_next_tick_us = Some(now.saturating_add(u64::from(FOOD_TICK_MS) * 1_000));
+    credit
 }
 
 fn credit_equipment(state: &mut PlayerSpellState, in_protection_zone: bool) {
@@ -212,8 +240,8 @@ mod tests {
         let mut without_ring = actor(Vocation::Knight);
         with_ring.install_equipped_regeneration(vec![(8, ring)]);
         for second in 1..=6 {
-            step_due(&mut with_ring, second * 1_000_000, false);
-            step_due(&mut without_ring, second * 1_000_000, false);
+            let _ = step_due(&mut with_ring, second * 1_000_000, false);
+            let _ = step_due(&mut without_ring, second * 1_000_000, false);
             assert_eq!(
                 (with_ring.regen_health_carry, with_ring.regen_mana_carry),
                 (
@@ -229,7 +257,7 @@ mod tests {
         let mut reinstalled = actor(Vocation::Knight);
         reinstalled.install_equipped_regeneration(vec![(8, ring)]);
         for second in 1..=3 {
-            step_due(&mut reinstalled, second * 1_000_000, false);
+            let _ = step_due(&mut reinstalled, second * 1_000_000, false);
         }
         reinstalled.install_equipped_regeneration(vec![(8, ring)]);
         assert_eq!(reinstalled.equipped_regeneration()[0].health_ms, 3_000);
@@ -253,9 +281,9 @@ mod tests {
                 state.premium_current = premium;
                 state.set_resting_streak(streak);
                 for second in 1..=120 {
-                    step_due(&mut state, second * 1_000_000, true);
+                    let _ = step_due(&mut state, second * 1_000_000, true);
                     let before = state.clone();
-                    step_due(&mut state, second * 1_000_000, true);
+                    let _ = step_due(&mut state, second * 1_000_000, true);
                     assert_eq!(
                         state, before,
                         "a repeated owner observation cannot credit again"
@@ -296,14 +324,14 @@ mod tests {
             state.premium_current = true;
             state.set_resting_streak(streak);
             for second in 1..=3 {
-                step_due(&mut state, second * 1_000_000, true);
+                let _ = step_due(&mut state, second * 1_000_000, true);
                 assert_eq!((state.health, state.mana), (100, 100));
             }
-            step_due(&mut state, 4_000_000, true);
+            let _ = step_due(&mut state, 4_000_000, true);
             assert_eq!((state.health, state.mana), (100, 100));
-            step_due(&mut state, 5_000_000, true);
+            let _ = step_due(&mut state, 5_000_000, true);
             assert_eq!((state.health, state.mana), (100, 100));
-            step_due(&mut state, 6_000_000, true);
+            let _ = step_due(&mut state, 6_000_000, true);
             assert_eq!((state.health, state.mana), expected_at_six);
         }
     }
@@ -315,7 +343,7 @@ mod tests {
             state.premium_current = true;
             state.set_resting_streak(streak);
             for second in 1..=120 {
-                step_due(&mut state, second * 1_000_000, false);
+                let _ = step_due(&mut state, second * 1_000_000, false);
             }
             assert_eq!((state.health, state.mana), (124, 140));
         }

@@ -215,6 +215,21 @@ fn c08_original_frames_require_matching_session_sequence_and_revisions() -> Resu
             (44, expected[3]),
         ];
         replay_vitals(&bytes, admission()?, session_id, &checkpoints).await?;
+        let missing_relog = crate::test_support::replay_vitals_with_events(
+            &bytes,
+            admission()?,
+            session_id,
+            &checkpoints,
+            |_, _, _, _| Ok(()),
+        )
+        .await;
+        assert_eq!(
+            missing_relog
+                .err()
+                .map(|error| error.to_string())
+                .as_deref(),
+            Some("capture ended before fresh admission")
+        );
         assert!(
             replay_vitals(
                 &bytes,

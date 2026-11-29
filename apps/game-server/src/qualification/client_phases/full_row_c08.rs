@@ -93,6 +93,31 @@ async fn next_health_change(
     }
 }
 
+fn verify_normal_regeneration(receipts: &[String], hp: [u32; 3]) -> TestResult {
+    // Archived official Newhaven news, tibia-source-archive.json:98.
+    const NORMAL_PERIOD_MS: u64 = 4_000;
+    let [first, second] = receipts else {
+        return Err("C08 requires two exact owner regeneration receipts".into());
+    };
+    for (line, health) in [(first, &hp[..2]), (second, &hp[1..])] {
+        if health[0].checked_add(1) != Some(health[1])
+            || timing_field(line, "before")? != u64::from(health[0])
+            || timing_field(line, "after")? != u64::from(health[1])
+            || timing_field(line, "period_ms")? != NORMAL_PERIOD_MS
+            || !line.split_whitespace().any(|field| field == "fed=false")
+            || !line.split_whitespace().any(|field| field == "resting=false")
+        {
+            return Err(format!("C08 health credit did not match normal regeneration: {line}").into());
+        }
+    }
+    if timing_field(second, "owner_us")?.checked_sub(timing_field(first, "owner_us")?)
+        != Some(NORMAL_PERIOD_MS * 1000)
+    {
+        return Err(format!("C08 regeneration cadence was not exactly four seconds: {first}; {second}").into());
+    }
+    Ok(())
+}
+
 pub(super) async fn poison_status(client: &mut DevClientSession) -> TestResult<bool> {
     Ok(poison_remaining(client).await?.is_some())
 }
@@ -195,8 +220,8 @@ async fn poison(
             ));
             first = false;
         }
-        if remaining.is_some() {
-            return wait_poison_tick(client, stage).await;
+        if remaining.is_some() && direct_damage_sequence.is_some() {
+            return wait_poison_tick(client, stage, spider).await;
         }
         if expired {
             return Err(format!("step={stage} observed=no-creature-poison-condition server_sequence={sequence} direct_damage_sequence={direct_damage_sequence:?}").into());
@@ -232,7 +257,14 @@ pub(super) fn poison_tick_sequence(events: Vec<SessionEvent>, after: u64) -> Opt
     })
 }
 
-async fn wait_poison_tick(client: &mut DevClientSession, stage: &str) -> TestResult<(u64, u64)> {
+pub(super) fn damage_after(events: Vec<SessionEvent>, after: u64) -> bool {
+    events.into_iter().any(|event| matches!(event,
+        SessionEvent::AnalyserAttributedFacts(delta)
+            if delta.server_sequence > after && delta.value.iter().any(|fact|
+                matches!(fact.fact, oteryn_protocol_oteryn::analyser::AnalyserFact::DamageInput { .. }))))
+}
+
+async fn wait_poison_tick(client: &mut DevClientSession, stage: &str, spider: oteryn_dev_client::EntityRef) -> TestResult<(u64, u64)> {
     use oteryn_protocol_oteryn::analyser::AnalyserFact;
 
     let after = client.last_server_sequence();
@@ -241,6 +273,9 @@ async fn wait_poison_tick(client: &mut DevClientSession, stage: &str) -> TestRes
     let until = started + Duration::from_secs(15);
     let mut sampled_expected_tick = false;
     let mut observed = Vec::new();
+    let spider_id = spider.identity.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+    let source = format!("source=creature:{spider_id}");
+    let prior = c08_timing_receipts(client, "qualification_poison_tick")?.len();
     loop {
         let events = client.take_events();
         for event in &events {
@@ -258,6 +293,10 @@ async fn wait_poison_tick(client: &mut DevClientSession, stage: &str) -> TestRes
             }
         }
         if let Some(sequence) = poison_tick_sequence(events, after) {
+            let receipts = c08_timing_receipts(client, "qualification_poison_tick")?;
+            if !receipts.iter().skip(prior).any(|line| line.split_whitespace().any(|field| field == source)) {
+                return Err(format!("C08 periodic poison was not credited to the expected spider {spider:?}").into());
+            }
             evidence(&format!("C08_POISON_TICK stage={stage} session={:?} condition_server_sequence={after} tick_server_sequence={sequence}", client.join_snapshot().game_session_id));
             return Ok((after, sequence));
         }
@@ -442,10 +481,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     if remaining <= 0 {
         return Err("step=dispel observed=poison-near-natural-expiry-before-cast".into());
     }
-    let mana = client
-        .actor_vitals()
-        .ok_or("step dispel: vitals absent")?
-        .mana;
+    let before = *client.actor_vitals().ok_or("step dispel: vitals absent")?;
+    let before_sequence = client.last_server_sequence();
     client.take_events();
     let cast = cast_c08_cure(&mut client, spell).await?;
     let clean_until = tokio::time::Instant::now() + Duration::from_secs(15);
@@ -457,13 +494,12 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }) else {
         return Err(format!("step=dispel observed=no-correlated-cast-receipt reply={cast:?}").into());
     };
+    let (_, before) = super::client_row_c08::precast_vitals(
+        (before_sequence, before), cast.result_server_sequence, &client.take_events(),
+    )?;
+    super::client_row_c08::verify_cure_vitals(before, committed.value, mana_cost)?;
+    let mana = before.mana;
     let mana_after = committed.value.mana;
-    if mana_after.checked_add(mana_cost) != Some(mana) {
-        return Err(format!(
-            "step dispel: accepted reply missing mana delta {mana}->{mana_after} cost={mana_cost}"
-        )
-        .into());
-    }
     let (cleared_sequence, poison_after_cast) = poison_observation(&mut client).await?;
     let clear_ts = report_condition_receipt(&client, cleared_sequence)?;
     let elapsed = Duration::from_millis(clear_ts.checked_sub(active_ts).ok_or("C08 reversed cure timestamps")?);
@@ -472,7 +508,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     loop {
         require_isolated_poison_site(&mut client, dispel_site, "dispel")?;
-        if poison_tick_sequence(client.take_events(), cast.result_server_sequence).is_some() {
+        if damage_after(client.take_events(), cast.result_server_sequence) {
             return Err(
                 "step=dispel observed=post-cast-poison-tick need=immediate-tick-cessation".into(),
             );
@@ -483,7 +519,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         client.service_liveness(Duration::from_millis(50)).await?;
     }
     if poison_status(&mut client).await?
-        || poison_tick_sequence(client.take_events(), cast.result_server_sequence).is_some()
+        || damage_after(client.take_events(), cast.result_server_sequence)
     {
         return Err("step=dispel observed=poison-or-tick-returned-during-observation".into());
     }
@@ -497,26 +533,15 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         client.last_server_sequence()
     ));
 
-    let safe = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        world
-            .base()
-            .tile(at.x, at.y, at.floor)
-            .is_some_and(|tile| tile.protection_zone())
-    })
-    .ok_or("step=regeneration observed=no-reachable-protection-zone need=retreat-from-spider")?;
-    walk_c08(&mut client, world, &safe).await?;
-    let damaged = client
-        .actor_vitals()
-        .ok_or("step regeneration: vitals absent")?
-        .health;
+    require_isolated_poison_site(&mut client, dispel_site, "regeneration")?;
+    let prior = c08_timing_receipts(&client, "qualification_health_regeneration")?.len();
+    let damaged = client.actor_vitals().ok_or("step regeneration: vitals absent")?.health;
     let regenerated = next_health_change(&mut client, damaged, 45).await?;
-    if damaged.checked_add(1) != Some(regenerated) {
-        return Err(format!(
-            "step regeneration: expected exactly one health point, got {damaged}->{regenerated}"
-        )
-        .into());
-    }
-    row.pass((damaged, regenerated));
+    let again = next_health_change(&mut client, regenerated, 4).await?;
+    require_isolated_poison_site(&mut client, dispel_site, "regeneration")?;
+    let receipts = c08_timing_receipts(&client, "qualification_health_regeneration")?;
+    verify_normal_regeneration(&receipts[prior..], [damaged, regenerated, again])?;
+    row.pass((damaged, regenerated, again));
 
     if poison_status(&mut client).await? {
         return Err("C08 second exposure started with pre-existing poison".into());
@@ -548,8 +573,17 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     evidence(&format!(
         "C08_PERSISTENCE_PRELOGOUT position={saved_position:?} remaining_ms={saved_remaining} in_fight={in_fight}"
     ));
-    c08_logout(&mut client).await?;
+    harness_support::asserted_logout(&mut client).await?;
     drop(client);
+    use sqlx::Connection;
+    let mut database = sqlx::PgConnection::connect(dedicated.url).await?;
+    let snapshot: serde_json::Value = sqlx::query_scalar(
+        "SELECT snapshot FROM game_character_condition_snapshots WHERE character_id=encode($1,'hex')::uuid",
+    ).bind(dedicated.characters[0].as_slice()).fetch_one(&mut database).await?;
+    let saved_schedule = snapshot["conditions"].as_array()
+        .and_then(|entries| entries.iter().find(|entry|
+            entry["definition"]["values"].to_string().contains("\"Poison\"")))
+        .ok_or("C08 durable poison schedule absent")?;
     let mut client = connect_character(&dedicated, 0xc9, 0)
         .await
         .map_err(|error| admission_error("fresh-admission", error))?;
@@ -559,29 +593,80 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     if client.world_spatial().actor_position != saved_position {
         return Err("step=poison-persistence observed=fresh-admission-position-mismatch".into());
     }
-    if c08_item_observation(&mut client)? != original_items || c08_durable_items(&dedicated).await? != durable_items {
-        return Err("C08 fresh admission changed durable inventory".into());
-    }
+    let restored_health = client.actor_vitals().ok_or("C08 restored vitals absent")?.health;
+    let admission_sequence = client.last_server_sequence();
+    let receipts = c08_timing_receipts(&client, "qualification_poison_restore")?;
+    let [receipt] = receipts.as_slice() else {
+        return Err("C08 missing unique owner receipt of restored poison schedule".into());
+    };
+    verify_restored_schedule(saved_schedule, receipt)?;
     let (restored_sequence, restored) = poison_observation(&mut client).await?;
     let restored_ts = report_condition_receipt(&client, restored_sequence)?;
     let restored = restored
         .ok_or("step=poison-persistence observed=missing-poison-icon-on-fresh-admission need=saved-live-condition")?;
-    let elapsed = Duration::from_millis(restored_ts.checked_sub(saved_ts).ok_or("C08 reversed Server timestamps")?);
-    if !retained_duration(saved_remaining, restored, elapsed) {
-        return Err(format!("step=poison-persistence remaining-at-save={saved_remaining} restored={restored} elapsed={elapsed:?}").into());
+    let epoch = timing_field(receipt, "epoch_us")?;
+    let (first_due, last_due, amount) = restored_deadlines(saved_schedule, epoch)?;
+    let samples = c08_timing_receipts(&client, "qualification_poison_sample")?;
+    let [sample] = samples.as_slice() else {
+        return Err("C08 expected one owner timestamp for the first restored poison read".into());
+    };
+    let sampled = timing_field(sample, "sampled_us")?;
+    if sampled >= first_due
+        || u64::try_from(restored)? != last_due.checked_sub(sampled)
+            .ok_or("C08 restored schedule expired before observation")?.div_ceil(1000)
+        || restored_ts < saved_ts
+    {
+        return Err(format!("C08 restored duration did not match the durable schedule: {receipt}; {sample}").into());
     }
-    let tick = resumed_poison_tick(&mut client, world).await?;
+    let tick = resumed_poison_tick(
+        &mut client, saved_position, admission_sequence, restored_health, first_due, amount,
+    ).await?;
+    if c08_item_observation(&mut client)? != original_items || c08_durable_items(&dedicated).await? != durable_items {
+        return Err("C08 fresh admission changed durable inventory".into());
+    }
     wait_for_c08_logout(&mut client, None).await?;
     c08_wait_first_capacity(&mut client).await?;
-    c08_logout(&mut client).await?;
+    harness_support::asserted_logout(&mut client).await?;
     row.pass((second, tick, saved_position, saved_remaining, restored));
     Ok(())
 }
 
-fn retained_duration(before: i64, restored: i64, elapsed: Duration) -> bool {
-    restored > 0
-        && restored <= before
-        && (before - restored) as u128 <= elapsed.as_millis()
+fn verify_restored_schedule(saved: &serde_json::Value, receipt: &str) -> TestResult {
+    let (_, encoded) = receipt.split_once(" condition=")
+        .ok_or("C08 restored schedule missing from receipt")?;
+    let actual: serde_json::Value = serde_json::from_str(encoded)?;
+    if actual != *saved || saved["provenance"]["source_kind"] != "Restored"
+        || !saved["provenance"]["source"].is_null()
+        || !saved["provenance"]["historical_source"].is_null()
+    {
+        return Err(format!("C08 restored poison did not preserve the committed schedule and clear attribution: {receipt}").into());
+    }
+    evidence(&format!("C08_RESTORE_SCHEDULE {receipt}"));
+    Ok(())
+}
+
+fn restored_deadlines(saved: &serde_json::Value, epoch: u64) -> TestResult<(u64, u64, u32)> {
+    let next = saved["next_tick_at"].as_u64().ok_or("C08 saved next tick missing")?;
+    let debt = saved["tick_debt_us"].as_u64().ok_or("C08 saved tick debt absent")?;
+    let first = epoch.checked_add(next).and_then(|due| due.checked_sub(debt))
+        .ok_or("C08 restored first deadline out of range")?;
+    let cursor = &saved["scheduled_damage"];
+    let at = usize::try_from(cursor["at"].as_u64().ok_or("C08 absent segment index")?)?;
+    let left = cursor["left"].as_u64().filter(|count| *count != 0).ok_or("C08 absent remaining tick count")?;
+    let segments = cursor["segments"].as_array()
+        .and_then(|segments| segments.get(at..)).ok_or("C08 absent remaining damage schedule")?;
+    let (current, following) = segments.split_first().ok_or("C08 empty remaining damage schedule")?;
+    let amount = u32::try_from(current["amount"].as_u64().ok_or("C08 absent tick amount")?)?;
+    const GLOBAL_FALLBACK_SPIDER_INTERVAL_MS: u64 = 4_000;
+    if segments.iter().any(|segment| segment["interval_ms"].as_u64() != Some(GLOBAL_FALLBACK_SPIDER_INTERVAL_MS)) {
+        return Err("C08 saved poison has an incorrect tick interval".into());
+    }
+    let count = following.iter().try_fold(left - 1, |total, segment| {
+        total.checked_add(segment["count"].as_u64()?)
+    }).ok_or("C08 invalid remaining poison tick count")?;
+    let last = count.checked_mul(GLOBAL_FALLBACK_SPIDER_INTERVAL_MS * 1000)
+        .and_then(|span| first.checked_add(span)).ok_or("C08 restored final deadline out of range")?;
+    Ok((first, last, amount))
 }
 
 pub(super) async fn wait_for_c08_logout(
@@ -770,12 +855,7 @@ async fn walk_c08_route(
         let expected = destination(world, from, direction).ok_or("C08 route landing absent")?;
         let outcome = client.step(direction).await?;
         let actual = tile(client.world_spatial().actor_position)?;
-        if outcome.disposition != StepDisposition::Moved
-            || outcome.world_spatial_delta.is_none()
-            || actual != expected
-        {
-            return Err(format!("C08 step refused or mismatched: from={from:?} direction={direction:?} expected={expected:?} actual={actual:?} occupied={} outcome={outcome:?}", c08_visible_occupants(client).contains(&expected)).into());
-        }
+        harness_support::route_step(&outcome, expected, actual)?;
         verdict::Harness::global().progress("walk");
         let events = client.take_events();
         if let Some(combat_events) = combat_events.as_deref_mut() {
@@ -871,54 +951,17 @@ pub(super) async fn walk_to_c08_isolated_site(
     Ok(site)
 }
 
-async fn walk_to_poison_site(
-    client: &mut DevClientSession,
-    world: &BundleWorld,
-    stage: &str,
-) -> TestResult<ActorPosition> {
-    let basis = spatial_basis::current(client)?;
-    let from = tile(client.world_spatial().actor_position)?;
-    let path = route(world, from, |at| {
-        world.base().tile(at.x, at.y, at.floor).is_some_and(|tile| {
-            !tile.protection_zone() && tile.ground().is_some() && tile.ids().len() == 1
-        }) && !creature_can_interfere(client, basis.position(at))
-    })
-    .ok_or_else(|| format!("step={stage} observed=no-safe-tick-site-outside-pz"))?;
-    let planned = path
-        .iter()
-        .try_fold(from, |at, &direction| destination(world, at, direction))
-        .ok_or("C08 planned poison site missing")?;
-    let site = basis.position(planned);
-    evidence(&format!(
-        "C08_SITE stage={stage} site={site:?} steps={}",
-        path.len()
-    ));
-    walk_c08(client, world, &path).await?;
-    require_isolated_poison_site(client, site, stage)?;
-    Ok(site)
-}
-
 async fn resumed_poison_tick(
     client: &mut DevClientSession,
-    world: &BundleWorld,
+    site: ActorPosition,
+    after: u64,
+    before: u32,
+    expected_due: u64,
+    expected_damage: u32,
 ) -> TestResult<(u64, u32, u32)> {
     require_poison_attribution(client)?;
-    let site = walk_to_poison_site(client, world, "poison-persistence").await?;
-    let (sequence, remaining) = poison_observation(client).await?;
-    report_condition_receipt(client, sequence)?;
-    if remaining.is_none() {
-        return Err(
-            "step=poison-persistence observed=expired-poison need=active-poison-on-bare-ground"
-                .into(),
-        );
-    }
-    let before = client
-        .actor_vitals()
-        .ok_or("C08 restored vitals absent")?
-        .health;
+    require_isolated_poison_site(client, site, "poison-persistence")?;
     let mut health = before;
-    client.take_events();
-    let after = client.last_server_sequence();
     let started = tokio::time::Instant::now();
     let deadline = started + Duration::from_secs(15);
     let mut sampled_expected_tick = false;
@@ -951,6 +994,25 @@ async fn resumed_poison_tick(
         if let Some(sequence) = damage_sequence
             && before.checked_sub(damage) == Some(health)
         {
+            let receipts = c08_timing_receipts(client, "qualification_poison_tick")?;
+            let [receipt] = receipts.as_slice() else {
+                return Err("C08 expected exactly one restored poison tick receipt".into());
+            };
+            let session = client.join_snapshot().game_session_id;
+            use harness_support::{DamageKey, DamageValue, ServerDamageEvidence};
+            harness_support::server_damage_oracle(
+                DamageKey::ConditionTick { session, due_us: expected_due },
+                DamageValue::Hit(u64::from(damage)),
+                &[ServerDamageEvidence {
+                    key: DamageKey::ConditionTick { session, due_us: timing_field(receipt, "due_us")? },
+                    value: DamageValue::Hit(timing_field(receipt, "amount")?),
+                }],
+            )?;
+            if damage != expected_damage
+                || !receipt.split_whitespace().any(|field| field == "source=none")
+            {
+                return Err(format!("C08 restored tick disagreed with saved amount or deadline: {receipt}").into());
+            }
             return Ok((sequence, before, health));
         }
         if tokio::time::Instant::now() >= deadline {
@@ -1011,6 +1073,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn rejects_unattributed_or_off_cadence_regeneration() -> TestResult {
+        let first = "event=qualification_health_regeneration owner_us=1000000 before=100 after=101 period_ms=4000 fed=false resting=false".to_owned();
+        let second = "event=qualification_health_regeneration owner_us=5000000 before=101 after=102 period_ms=4000 fed=false resting=false".to_owned();
+        verify_normal_regeneration(&[first.clone(), second.clone()], [100, 101, 102])?;
+        assert!(verify_normal_regeneration(&[first.clone(), second.replace("5000000", "5000001")], [100, 101, 102]).is_err());
+        assert!(verify_normal_regeneration(&[first, second.replace("fed=false", "fed=true")], [100, 101, 102]).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_altered_restored_poison_cursor() -> TestResult {
+        let saved = serde_json::json!({
+            "provenance": {"source_kind": "Restored", "source": null, "historical_source": null},
+            "next_tick_at": 2000,
+            "scheduled_damage": {"remaining": 7}
+        });
+        verify_restored_schedule(&saved, &format!("event=restore condition={saved}"))?;
+        let mut altered = saved.clone();
+        altered["next_tick_at"] = 2001.into();
+        assert!(verify_restored_schedule(&saved, &format!("event=restore condition={altered}")).is_err());
+        let mut altered = saved.clone();
+        altered["scheduled_damage"]["remaining"] = 6.into();
+        assert!(verify_restored_schedule(&saved, &format!("event=restore condition={altered}")).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn restored_poison_requires_earth_and_no_live_source() {
         use oteryn_protocol_oteryn::{
             analyser::{AnalyserDamageSource, AnalyserFact, AttributedFact},
@@ -1063,16 +1152,19 @@ mod tests {
     }
 
     #[test]
-    fn retained_poison_duration_rejects_reset_expiry_and_excess_time_loss() {
-        let elapsed = Duration::from_millis(100);
-        assert!(retained_duration(1_000, 1_000, elapsed));
-        assert!(retained_duration(1_000, 900, elapsed));
-        assert!(!retained_duration(1_000, 1_001, elapsed));
-        assert!(!retained_duration(1_000, 800, elapsed));
-        assert!(!retained_duration(1_000, 0, elapsed));
-        assert!(!retained_duration(1_000, -1, elapsed));
-        assert!(!retained_duration(-1, -1, elapsed));
-        assert!(!retained_duration(-1, 1_000, elapsed));
+    fn restored_deadline_requires_exact_poison_cadence() -> TestResult {
+        let mut saved = serde_json::json!({
+            "next_tick_at": 500_000,
+            "tick_debt_us": 0,
+            "scheduled_damage": {"at": 0, "left": 2, "segments": [
+                {"count": 2, "amount": 2, "interval_ms": 4000},
+                {"count": 1, "amount": 1, "interval_ms": 4000}
+            ]}
+        });
+        assert_eq!(restored_deadlines(&saved, 1_000_000)?, (1_500_000, 9_500_000, 2));
+        saved["scheduled_damage"]["segments"][1]["interval_ms"] = 4001.into();
+        assert!(restored_deadlines(&saved, 1_000_000).is_err());
+        Ok(())
     }
 
     #[test]
