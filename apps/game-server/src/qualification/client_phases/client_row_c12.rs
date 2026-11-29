@@ -1132,6 +1132,10 @@ pub(super) async fn require_cooldown<S: SessionStream>(
     let reply = session
         .cast_spell(spell, SpellTarget::AttackTarget, true)
         .await?;
+    evidence(&format!(
+        "C12_CLIENT_COOLDOWN spell={spell} command={} server_sequence={} status={:?} disposition={:?}",
+        reply.command_id, reply.result_server_sequence, reply.status, reply.disposition
+    ));
     require_mechanic_acceptance(reply.status, "C12 cooldown probe")?;
     let after = session
         .actor_vitals()
@@ -1139,13 +1143,10 @@ pub(super) async fn require_cooldown<S: SessionStream>(
     if reply.disposition != SpellCastDisposition::CoolingDown
         || reply.actor_vitals_delta.is_some()
         || after.harmony != before.harmony
-        || !matches!(after.mana.checked_sub(before.mana), Some(0..=2))
+        || after.mana != before.mana
     {
         return Err(format!("C12 CAST during cooldown must refuse without cost: {reply:?}").into());
     }
-    evidence(&format!(
-        "C12_CLIENT_COOLDOWN spell={spell} disposition=CoolingDown"
-    ));
     Ok(())
 }
 

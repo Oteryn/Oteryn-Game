@@ -2323,53 +2323,15 @@ async fn walk_authored_return(
     world: &BundleWorld,
     home: TilePos,
 ) -> TestResult {
-    let mut visited = std::collections::HashSet::new();
-    loop {
-        let from = tile(client.world_spatial().actor_position)?;
-        if from == home {
-            return Ok(());
-        }
-        visited.insert(from);
-        let entities = client
-            .session_mut()
-            .world_entities()
-            .ok_or("C12 return entity view absent")?;
-        let mut occupied = std::collections::HashMap::new();
-        for entity in entities.others() {
-            let at = tile(entity.position)?;
-            if let Some(reference) = return_occupant(entity.kind, entity.entity, at, at) {
-                occupied.entry(at).or_insert_with(Vec::new).push(reference);
-            }
-        }
-        let available = |at| !visited.contains(&at) && !occupied.contains_key(&at);
-        let nominal = route_avoiding(world, from, |at| at == home, |at| !visited.contains(&at))
-            .ok_or("C12 no surface return route from the current tile")?;
-        let path = if nominal
-            .iter()
-            .try_fold(from, |at, &direction| {
-                destination(world, at, direction).filter(|&landing| available(landing))
-            })
-            .is_some()
-        {
-            nominal
-        } else {
-            let mut at = from;
-            for direction in nominal {
-                at = destination(world, at, direction).ok_or("C12 return step has no landing")?;
-                if let Some(occupants) = occupied.get(&at) {
-                    let occupant =
-                        harness_support::route_occupant(true, occupants.iter().copied())?;
-                    evidence(&format!(
-                        "C12_RETURN_OCCUPIED tile={at:?} occupant={occupant:?}"
-                    ));
-                }
-            }
-            route_avoiding(world, from, |at| at == home, available)
-                .ok_or("C12 no unoccupied surface return route to the authored endpoint")?
-        };
-        let direction = *path.first().ok_or("C12 surface return route is empty")?;
-        walk_exact_route(client, world, &[direction]).await?;
+    let from = tile(client.world_spatial().actor_position)?;
+    let path = route(world, from, |at| at == home)
+        .ok_or("C12 no surface return route from the Magic Rope landing")?;
+    walk_exact_route(client, world, &path).await?;
+    let actual = tile(client.world_spatial().actor_position)?;
+    if actual != home {
+        return Err(format!("C12 return landed at {actual:?}, expected {home:?}").into());
     }
+    Ok(())
 }
 
 async fn prove_authored_hunt(
