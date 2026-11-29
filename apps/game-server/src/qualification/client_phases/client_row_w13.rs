@@ -137,7 +137,7 @@ fn require_unchanged(expected: &Selection, observed: &Selection, phase: &str) ->
     Ok(())
 }
 
-async fn persisted(clients: &SeamClients<'_>) -> TestResult<Selection> {
+pub(super) async fn persisted(clients: &SeamClients<'_>) -> TestResult<Selection> {
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let selected = sqlx::query_as(
         "SELECT a.reset_epoch::text, b.creature_key, b.boss_key
@@ -315,6 +315,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             if baseline.get_or_insert_with(|| custody.clone()) != &custody {
                 return Err("W13 durable inventory changed after relog".into());
             }
+            let inventory = client
+                .inventory()
+                .cloned()
+                .ok_or("W13 inventory snapshot missing")?;
+            let open_container = client.open_container().cloned();
+            let containers = client.session_mut().container_views().cloned();
+            require_unchanged(&expected, &persisted(clients).await?, "admission")?;
             let mut panel = DailyBoostPanel {
                 selected: true,
                 ..Default::default()
@@ -324,6 +331,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             if !fresh {
                 malformed_query(client.session_mut(), &mut panel).await?;
                 require_unchanged(&expected, &persisted(clients).await?, "malformed query")?;
+            }
+            if client.inventory() != Some(&inventory)
+                || client.open_container() != open_container.as_ref()
+                || client.session_mut().container_views() != containers.as_ref()
+                || committed_inventory(clients).await? != custody
+            {
+                return Err("W13 read-only query altered inventory or containers".into());
             }
             harness_support::asserted_logout(&mut client, clients.url).await?;
             Ok::<_, Box<dyn std::error::Error>>((

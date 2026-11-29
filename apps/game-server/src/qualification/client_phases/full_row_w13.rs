@@ -560,7 +560,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("step-1: admission did not offer daily-boost capability 151".into());
     }
+    let committed = client_row_w13::persisted(clients).await?;
     let selected = query(&mut client, 1).await?;
+    if (
+        selected.reset_epoch.to_string(),
+        selected.creature_key.clone(),
+        selected.boss_key.clone(),
+    ) != committed
+    {
+        return Err("step-1: daily boost query differs from the committed World selection".into());
+    }
     evidence(&format!(
         "W13_CHECK step=1 accepted epoch={} creature={} boss={}",
         selected.reset_epoch, selected.creature_key, selected.boss_key
@@ -677,7 +686,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     harness_support::asserted_logout(&mut client, clients.url).await?;
     let mut fresh = connect_character(clients, 0xd4, 0).await?;
     let durable = query(&mut fresh, 7).await?;
-    if durable != selected {
+    if durable != selected || client_row_w13::persisted(clients).await? != committed {
         return Err(format!(
             "step-7: fresh admission changed durable view from {selected:?} to {durable:?}"
         )

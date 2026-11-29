@@ -205,7 +205,7 @@ def main(log, batch, validate=False, w13_only=False, skip_w13=False):
         and (not skip_w13 or scenario != "W13.client")
     )
     if not rows:
-        return 0
+        return batch_failure("missing-w13-selector") if w13_only else 0
     captures = Path(os.environ["E2E_ALL_CAPTURE_DIR"])
     targets = replay_targets()
     failed = False

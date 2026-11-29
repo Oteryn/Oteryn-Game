@@ -1677,13 +1677,23 @@ impl<'r> AdmissionRetryBudget<'r> {
         refusal: AdmissionRefusal,
         on_retry: impl FnOnce(),
     ) -> bool {
-        self.retries_unavailable_with_cause(refusal, false).await
+        self.retry_unavailable_inner(refusal, false, on_retry).await
     }
 
     async fn retries_unavailable_with_cause(
         &self,
         refusal: AdmissionRefusal,
         holder_busy: bool,
+    ) -> bool {
+        self.retry_unavailable_inner(refusal, holder_busy, || {})
+            .await
+    }
+
+    async fn retry_unavailable_inner(
+        &self,
+        refusal: AdmissionRefusal,
+        holder_busy: bool,
+        on_retry: impl FnOnce(),
     ) -> bool {
         let now = tokio::time::Instant::now();
         if let Some(phase) = self.admission_phase
