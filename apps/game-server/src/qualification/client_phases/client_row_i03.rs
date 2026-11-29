@@ -87,9 +87,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             return Err("I03 capture directory already contains I03 evidence".into());
         }
     }
+    // First admission commits the starter grant before LOOK can inspect it.
+    let mut client = connect_world(clients, 0x03).await?;
     let committed =
         super::full_row_i03::durable_items_for(clients.url, &clients.characters[1]).await?;
-    let mut client = connect_world(clients, 0x03).await?;
     let mut capacity = capacity_baseline(&client, &committed)?;
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     let entities = client
