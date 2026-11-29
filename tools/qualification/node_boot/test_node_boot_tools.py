@@ -414,6 +414,22 @@ class ReuseTests(unittest.TestCase):
 
 
 class SeamPassThroughTests(unittest.TestCase):
+    def test_row_capture_directory_rejects_previous_run_evidence(self):
+        script = """
+set -Eeuo pipefail
+fail() { echo "$*"; return 1; }
+mkdir captures
+""" + function('row_capture_directory') + """
+row_capture_directory captures
+touch captures/.previous-run
+row_capture_directory captures
+"""
+        with tempfile.TemporaryDirectory() as root:
+            result = bash(script, cwd=root)
+        self.assertEqual(result.stdout, "captures\n")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("already used", result.stderr)
+
     def test_committed_assignment_replacement_reports_once_on_unavailable(self):
         script = """
 set -Eeuo pipefail
