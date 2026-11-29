@@ -1217,8 +1217,10 @@ fn replay_live_cast(
                 drained_tx.send(()).map_err(|_| "C18a original wire peer stopped")?;
                 Ok::<_, Error>(())
             };
+            let server = tokio::spawn(server);
             tokio::time::timeout(Duration::from_secs(25), async {
-                tokio::try_join!(server, driving)?;
+                driving.await?;
+                server.await??;
                 Ok::<_, Error>(())
             }).await??;
             Ok(())
