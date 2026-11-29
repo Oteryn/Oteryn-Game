@@ -261,9 +261,15 @@ async fn vip_command(
     };
     let command = vip::VipCommand::new(&request).ok_or("P12c invalid VIP request")?;
     let custody = full_row_p12c::StableCustody::begin(client);
+    let command_id = client.session_mut().next_command_id();
     let reply = vip::send(client.session_mut(), &command).await?;
+    let server_sequence = client.session_mut().last_server_sequence();
     custody.verify(client, "VIP consent")?;
     if reply.status != CommandStatus::Accepted || reply.result.code != 1 {
+        evidence(&format!(
+            "P12C_REFUSAL operation=VIP::{operation:?} command_id={command_id} server_sequence={server_sequence} status={:?} code={} detail={:?}",
+            reply.status, reply.result.code, reply.result.view
+        ));
         return Err(format!(
             "P12c VIP {operation:?}: status={:?} code={} detail={:?}",
             reply.status, reply.result.code, reply.result.view
@@ -321,6 +327,27 @@ pub(super) async fn authorize_foreign(
     Ok(())
 }
 
+pub(super) async fn verify_committed_consent(
+    url: &str,
+    viewer: [u8; 16],
+    target: [u8; 16],
+) -> TestResult {
+    let mut db = sqlx::PgConnection::connect(url).await?;
+    let consent: i16 = sqlx::query_scalar(
+        "SELECT c.consent FROM game_vip_consents c JOIN game_character_roots v
+         ON v.account_id=c.account_id AND v.world_id=c.world_id
+         WHERE v.character_id=encode($1,'hex')::uuid AND c.character_id=encode($2,'hex')::uuid",
+    )
+    .bind(viewer.as_slice())
+    .bind(target.as_slice())
+    .fetch_one(&mut db)
+    .await?;
+    if consent != 2 {
+        return Err(format!("P12c consent did not persist after relog: {consent}").into());
+    }
+    Ok(())
+}
+
 fn confirm_summary(
     reply: &oteryn_dev_client::client_runtime::server_mechanic::ServerMechanicResponse,
     expected: &str,
@@ -368,12 +395,20 @@ async fn prepare_encounter(clients: &SeamClients<'_>) -> TestResult<Encounter> {
         })
     })
     .await?;
-    full_row_p12c::verify_fixture_capacity(&mut peer, clients, 1, "foreign-target-gold").await?;
+    let (capacity, weight, _) = committed_inventory(clients.url, target).await?;
+    if (capacity, weight) != (60_000, 22_280) {
+        return Err(format!("P12c foreign gold fixture capacity={capacity} carried={weight}").into());
+    }
+    let fixture_capacity =
+        oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity::from_carried(capacity, weight)
+            .ok_or("P12c foreign gold capacity out of range")?;
     let peer_values = expected_summary(&peer, clients.url, target).await?;
     if peer_values != "values=1,0,0,0,16,0,0,0" {
         return Err(format!("P12c foreign target fixture: observed {peer_values}").into());
     }
-    full_row_p12c::logout(&mut peer, clients.url).await?;
+    // This out-of-band fixture may reach the advisory refresh after logout.
+    // The new admission checks its first capacity frame against the committed weight.
+    full_row_p12c::logout_with_capacity(&mut peer, clients.url, Some(fixture_capacity)).await?;
     evidence(&format!(
         "P12C_FIXTURE scope=foreign-character-info phase=target-admitted-and-logged-out {peer_values}"
     ));
@@ -451,7 +486,17 @@ async fn finish_journey(clients: &SeamClients<'_>, encounter: Encounter) -> Test
     {
         return Err(format!("QueryVisible expected authorization denied, got {refused:?}").into());
     }
-    let mut peer = connect_p12c(clients, 0x33, 1).await?;
+    let viewer_custody = full_row_p12c::StableCustody::begin(&mut client);
+    let mut peer = full_row_p12c::complete_with_peer(connect_p12c(clients, 0x33, 1), async || {
+        client.service_liveness(Duration::from_millis(100)).await?;
+        viewer_custody.drain(&mut client, "viewer during consent peer admission", true)?;
+        Ok(())
+    })
+    .await?;
+    let peer_values = expected_summary(&peer, clients.url, target).await?;
+    if format!("{peer_values}|deaths=0|kills=0") != target_summary {
+        return Err(format!("P12c foreign gold fixture changed after relog: {peer_values}").into());
+    }
     authorize_foreign(
         &mut client,
         &mut peer,
@@ -487,19 +532,7 @@ async fn finish_journey(clients: &SeamClients<'_>, encounter: Encounter) -> Test
     }
     let visible_again = send(&mut fresh, foreign).await?;
     confirm_summary(&visible_again, &target_summary, "fresh-session consent")?;
-    let mut db = sqlx::PgConnection::connect(clients.url).await?;
-    let consent: i16 = sqlx::query_scalar(
-        "SELECT c.consent FROM game_vip_consents c JOIN game_character_roots v
-         ON v.account_id=c.account_id AND v.world_id=c.world_id
-         WHERE v.character_id=encode($1,'hex')::uuid AND c.character_id=encode($2,'hex')::uuid",
-    )
-    .bind(clients.characters[0].as_slice())
-    .bind(target.as_slice())
-    .fetch_one(&mut db)
-    .await?;
-    if consent != 2 {
-        return Err(format!("P12c consent did not persist after relog: {consent}").into());
-    }
+    verify_committed_consent(clients.url, clients.characters[0], target).await?;
     full_row_p12c::logout(&mut fresh, clients.url).await?;
 
     let target: String = target.iter().map(|byte| format!("{byte:02x}")).collect();

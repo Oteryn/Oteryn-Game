@@ -96,10 +96,19 @@ pub(super) async fn execute(
     let prepared = match budget
         .retry_holder(
             async || {
-                owner
+                let result = owner
                     .root
                     .prepare_vip(owner.character, owner.holder, fence, command, request.clone())
-                    .await
+                    .await;
+                if result.as_ref().is_err_and(super::root_holder_busy) {
+                    super::operator_event(&format!(
+                        "event=vip_holder_refused command_id={command} operation={:?} source={}:{}",
+                        request.operation,
+                        file!(),
+                        line!(),
+                    ));
+                }
+                result
             },
             super::root_holder_busy,
         )

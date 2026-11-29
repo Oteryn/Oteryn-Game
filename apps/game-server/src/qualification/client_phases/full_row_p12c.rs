@@ -113,7 +113,7 @@ impl StableCustody {
         self.drain(client, step, false).map(drop)
     }
 
-    fn drain(
+    pub(super) fn drain(
         &self,
         client: &mut DevClientSession,
         step: &str,
@@ -218,6 +218,14 @@ pub(super) fn visible_inventory(
 }
 
 pub(super) async fn logout(client: &mut DevClientSession, url: &str) -> TestResult {
+    logout_with_capacity(client, url, None).await
+}
+
+pub(super) async fn logout_with_capacity(
+    client: &mut DevClientSession,
+    url: &str,
+    fixture_capacity: Option<oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity>,
+) -> TestResult {
     let custody = StableCustody::begin(client);
     let deadline = tokio::time::Instant::now()
         + Duration::from_millis(oteryn_gameplay_combat_rules::pvp::KILL_BLOCK_MS);
@@ -232,10 +240,10 @@ pub(super) async fn logout(client: &mut DevClientSession, url: &str) -> TestResu
             return Err("Open PvP combat lock did not clear before logout".into());
         }
         client.service_liveness(Duration::from_millis(100)).await?;
-        custody.verify(client, "combat lock wait")?;
+        custody.drain_allowing_capacity(client, "combat lock wait", false, fixture_capacity)?;
     }
     harness_support::asserted_logout(client, url).await?;
-    custody.verify(client, "logout")?;
+    custody.drain_allowing_capacity(client, "logout", false, fixture_capacity)?;
     Ok(())
 }
 
@@ -945,7 +953,7 @@ fn served_name(viewer: &DevClientSession, identity: &[u8; 16]) -> TestResult<Str
         .to_owned())
 }
 
-async fn complete_with_peer<T>(
+pub(super) async fn complete_with_peer<T>(
     operation: impl std::future::Future<Output = TestResult<T>>,
     mut pump: impl AsyncFnMut() -> TestResult,
 ) -> TestResult<T> {
@@ -975,7 +983,7 @@ async fn earn_pvp_kill(
     clients: &SeamClients<'_>,
     world: &BundleWorld,
     npcs: &oteryn_world_bundle::npc::Table,
-) -> TestResult<(DevClientSession, Vec<panel::HistoryRow>)> {
+) -> TestResult<(DevClientSession, Vec<panel::HistoryRow>, Page)> {
     use oteryn_protocol_oteryn::{attack, pvp_expert};
     let index = provisioning::item_index()?;
     let axe = provisioning::item_reference(&index, 3266)?;
@@ -1305,7 +1313,7 @@ async fn earn_pvp_kill(
         return Err(format!("P12c same foreign target after consent: {allowed:?}").into());
     }
     logout(&mut fresh, clients.url).await?;
-    Ok((attacker, kills))
+    Ok((attacker, kills, durable))
 }
 
 pub(super) async fn walk_first_attempt(
@@ -1355,7 +1363,8 @@ pub(super) async fn walk_first_attempt(
 }
 
 fn validate_kill_pages(first: Page, offset_one: Page) -> TestResult {
-    if first.level != 8 || (first.deaths, first.pvp_kills) != (0, 1) {
+    // The Global experience table starts level eight at 4,200 XP.
+    if (first.level, first.experience, first.deaths, first.pvp_kills) != (8, 4_200, 0, 1) {
         return Err(format!(
             "P12c post-fight summary: expected level 8, no deaths and one kill; observed {first:?}"
         )
@@ -1580,7 +1589,7 @@ async fn journey(core: &SeamClients<'_>) -> TestResult {
         WorldId::decode(&core.world)?,
         ChannelId::decode(&core.channel)?,
     )?;
-    let (mut client, kills) = earn_pvp_kill(clients, world, &metadata.npcs).await.map_err(|error| {
+    let (mut client, kills, victim_summary) = earn_pvp_kill(clients, world, &metadata.npcs).await.map_err(|error| {
         verdict::context(format!("step=pvp-kill-history need=credited-unjustified-Open-PvP-kill observed={error}; source:crates/gameplay/durability/src/durability/character_title.rs:309"), error)
     })?;
     let baseline = query(&mut client, 0, 50).await?;
@@ -1622,7 +1631,7 @@ async fn journey(core: &SeamClients<'_>) -> TestResult {
         "P12C_CAPACITY action=live-death capacity={post_death_capacity} carried={post_death_weight}"
     ));
     let after = query(&mut client, 0, 50).await?;
-    if !one_pve_death(baseline, after) {
+    if after.level != 6 || !one_pve_death(baseline, after) {
         return Err(format!("step 4 history delta: before={baseline:?} after={after:?}; need one death and retained PvP kill").into());
     }
     let death_at = death_timestamp(clients, clients.characters[0]).await?;
@@ -1654,6 +1663,25 @@ async fn journey(core: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
+    let visible = client_row_p12c::send(
+        &mut client,
+        info::CharacterInfoOperation::QueryVisible {
+            character: clients.characters[1],
+            page: info::PageRequest::new(0, 1).ok_or("P12c foreign page after attacker relog")?,
+        },
+    )
+    .await?;
+    if visible.status != CommandStatus::Accepted
+        || decode_page(&visible.payload, 1)? != victim_summary
+    {
+        return Err(format!("P12c foreign summary changed after attacker relog: {visible:?}").into());
+    }
+    client_row_p12c::verify_committed_consent(
+        clients.url,
+        clients.characters[0],
+        clients.characters[1],
+    )
+    .await?;
     logout(&mut client, clients.url).await?;
     if durable.pvp_kills == 0 {
         return Err("step=pvp-kill-history observed=0 need=credited-unjustified-Open-PvP-kill-on-this-character; source:crates/gameplay/durability/src/durability/character_title.rs:309".into());
