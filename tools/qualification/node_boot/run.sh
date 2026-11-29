@@ -1607,11 +1607,11 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
   done
   [[ $failed == 0 ]] || fail "Character bootstrap"
   if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
-    local c02_druid_operation=01934f10-7c04-7025-805b-3b1122334425
+    local c02_druid_operation=01934f10-7c04-7029-805b-3b1122334429
     python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
       "$WORK" "$C02_ACCOUNT" "$WORLD_ID" "$c02_druid_operation" "${INTERPRETATION[@]}" "Ranged Druid" Druid
     ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$c02_druid_operation"
-    local c02_client_operation=01934f10-7c04-7026-805b-3b1122334426
+    local c02_client_operation=01934f10-7c04-702a-805b-3b112233442a
     python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
       "$WORK" "$C02_ACCOUNT" "$WORLD_ID" "$c02_client_operation" "${INTERPRETATION[@]}" "Ranged Client" Sorcerer
     ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$c02_client_operation"
