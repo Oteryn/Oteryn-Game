@@ -2319,6 +2319,7 @@ pub(super) fn select_swing(
                 facts.distance,
                 facts.present_and_visible,
                 player.vitals().mana,
+                character_facts.level,
             )
             .ok()?;
         // Range was checked with the qualified launcher range. All other target gates and

@@ -253,6 +253,94 @@ impl Owner {
 }
 
 #[test]
+fn diamond_arrow_waits_for_level_150_before_taking_a_swing() {
+    use super::super::actor_spell::{ChannelSpellStates, tests::FACTS};
+    use crate::durability::character_equipment::EquipmentSnapshot;
+    use crate::durability::item_mint::TypedDefinitionRef;
+
+    let mut owner = owner();
+    assert_eq!(
+        owner.target(T0, Some(owner.rat), 1),
+        AttackIntentDisposition::Ok
+    );
+    let world = owner.room.movement_cells().scope().world_id;
+    let (controller, _) =
+        crate::content::native_gameplay::test_support::activated_with_loot_tables(world, None);
+    let content = controller.active().unwrap().native_gameplay().unwrap();
+    let item = |slot, id| EquippedItem {
+        tier: 0,
+        slot,
+        item_instance_id: [slot; 16],
+        definition: TypedDefinitionRef {
+            family: "Item".into(),
+            production_key: format!("oteryn:item.tibia.i{id}"),
+            revision_ref: "definition-r1".into(),
+        },
+        quantity: 1,
+        state_revision: 1,
+    };
+    let digest = content.source_digest();
+    let equipment = EquipmentSnapshot {
+        character: uuid(5),
+        content_digest: digest,
+        character_revision: 1,
+        revision: 1,
+        combat_mode: None,
+        items: vec![item(5, 3350), item(10, 35901)],
+    };
+    let loadout = ranged::loadout(content, &equipment, &[]).flatten().unwrap();
+    assert_eq!(
+        loadout.scripted_arrow(),
+        Some(ranged::ScriptedArrow::Diamond)
+    );
+    let entry = owner
+        .attack
+        .entry(&owner.runtime, owner.player, owner.session)
+        .unwrap();
+    entry.weapon = Some(WeaponFacts {
+        weapon: swing_weapon(content, &equipment.items).unwrap(),
+        item_key: Some(loadout.weapon.definition.production_key.clone()),
+        ranged: Some(loadout),
+        content_digest: digest,
+        read_at: at(T0),
+    });
+    let constants = AttackConstants::checked_in().unwrap();
+    for (level, can_swing) in [(149, false), (150, true)] {
+        let mut states = ChannelSpellStates::default();
+        states
+            .initialize(
+                &owner.runtime,
+                owner.player,
+                owner.session,
+                crate::spell::cast::CharacterCastFacts {
+                    vocation: crate::spell::Vocation::Paladin,
+                    level,
+                    ..FACTS
+                },
+                (0, 0),
+                at(T0),
+            )
+            .unwrap();
+        let selected = drain::select_swing(
+            entry,
+            &owner.runtime,
+            &states,
+            &owner.room,
+            digest,
+            at(T0),
+            constants,
+        );
+        assert_eq!(
+            selected.is_some(),
+            can_swing,
+            "Diamond Arrow swing at level {level}"
+        );
+        assert_eq!(entry.next_ordinal, u16::from(can_swing));
+        assert_eq!(entry.target_ref, Some(owner.rat));
+    }
+}
+
+#[test]
 fn a_visible_rat_is_held_and_a_new_target_starts_its_own_lineage_at_ordinal_zero() {
     let mut owner = owner();
     let rat = owner.rat;
