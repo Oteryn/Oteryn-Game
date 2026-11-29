@@ -151,6 +151,10 @@ fn entered_rat_at(events: Vec<SessionEvent>, at: TilePos) -> Option<EntityRef> {
 }
 
 pub(super) fn take_hunt_events(client: &mut DevClientSession) -> TestResult<Vec<SessionEvent>> {
+    let duplicates = client.session_mut().take_duplicate_outcomes();
+    if !duplicates.is_empty() {
+        return Err(format!("W01b unexpected duplicate command results: {duplicates:?}").into());
+    }
     let events = client.take_events();
     for event in &events {
         if matches!(
@@ -220,6 +224,16 @@ pub(super) async fn walk_first_attempt(
     world: &BundleWorld,
     path: &[StepDirection],
 ) -> TestResult {
+    walk_hunt_route(client, world, path).await?;
+    Ok(())
+}
+
+async fn walk_hunt_route(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    path: &[StepDirection],
+) -> TestResult<Vec<SessionEvent>> {
+    let mut events = Vec::new();
     for &direction in path {
         let from = tile(client.world_spatial().actor_position)?;
         let expected = destination(world, from, direction)
@@ -237,7 +251,12 @@ pub(super) async fn walk_first_attempt(
         let before = occupant_at_landing(client);
         let outcome = client.step(direction).await?;
         if outcome.disposition == StepDisposition::Blocked {
-            let occupant = before.filter(|id| occupant_at_landing(client) == Some(*id));
+            let stationary = tile(client.world_spatial().actor_position)? == from
+                && outcome.world_spatial_delta.is_none();
+            let occupant = harness_support::route_occupant(
+                stationary,
+                before.filter(|id| occupant_at_landing(client) == Some(*id)),
+            );
             return Err(format!(
                 "W01b first STEP blocked from={from:?} expected={expected:?} occupant={occupant:?} reply={outcome:?}"
             ).into());
@@ -262,9 +281,9 @@ pub(super) async fn walk_first_attempt(
         client
             .service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms)))
             .await?;
-        take_hunt_events(client)?;
+        events.extend(take_hunt_events(client)?);
     }
-    Ok(())
+    Ok(events)
 }
 
 pub(super) async fn assert_saved_position(
@@ -309,29 +328,7 @@ pub(super) async fn logout(
         }
         pump(client).await?;
     }
-    use sqlx::Connection as _;
-    let mut db = sqlx::PgConnection::connect(clients.url).await?;
-    let session_id = client.join_snapshot().game_session_id;
-    let reply = client.session_mut().logout().await?;
-    if reply.status != oteryn_protocol_oteryn::CommandStatus::Accepted
-        || reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err(format!("logout reply={reply:?}").into());
-    }
-    let released = sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions
-         WHERE game_session_id=encode($1,'hex')::uuid AND session_state=3
-           AND current_transport_ref IS NULL)",
-    )
-    .bind(session_id.as_bytes().as_slice())
-    .fetch_one(&mut db)
-    .await?;
-    if !released {
-        return Err(
-            format!("W01b release absent at Accepted logout: {session_id:?} {reply:?}").into(),
-        );
-    }
-    client.session_mut().drain_through_logout(reply).await?;
+    let reply = harness_support::asserted_logout(client, clients.url).await?;
     take_hunt_events(client)?;
     Ok(reply)
 }
@@ -521,7 +518,9 @@ async fn journey(clients: &SeamClients<'_>, progress: &mut Progress) -> TestResu
     progress.begin("kill-command");
     take_hunt_events(&mut client)?;
     let attack = client.session_mut().attack_target(Some(&target)).await?;
-    if attack.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {
+    if attack.status != CommandStatus::Accepted
+        || attack.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
+    {
         return Err(format!("ATTACK_TARGET reply={attack:?}").into());
     }
     progress.pass("kill-command", attack);
@@ -558,7 +557,14 @@ async fn journey(clients: &SeamClients<'_>, progress: &mut Progress) -> TestResu
                 }
                 removed = true;
                 corpse = Some(
-                    rat_corpse(&delta.value.enter, last, &prior_corpses, corpse_reference)?.entity,
+                    rat_corpse(&delta.value.enter, last, &prior_corpses, corpse_reference)
+                        .map_err(|error| {
+                            format!(
+                                "W01b command={} removal_sequence={}: {error}",
+                                attack.command_id, delta.server_sequence
+                            )
+                        })?
+                        .entity,
                 );
             }
         }
@@ -582,15 +588,29 @@ async fn journey(clients: &SeamClients<'_>, progress: &mut Progress) -> TestResu
             .into());
         }
     };
+    let kill_observed = tokio::time::Instant::now();
     progress.pass("kill-deltas", (target, corpse, last));
 
-    progress.begin("no-early-respawn");
+    // Observe from the west approach corridor so the replacement cannot
+    // close the single-tile exit next to its spawn while we wait.
+    progress.begin("observer-position");
+    let observer = TilePos { x: 32480, ..spawn };
+    let from = tile(client.world_spatial().actor_position)?;
+    let to_observer = plan_hunt_route(&client, world, from, |at| at == observer, available)?;
+    let events = walk_hunt_route(&mut client, world, &to_observer).await?;
+    if entered_rat_at(events, spawn).is_some() {
+        return Err("W01b replacement entered during the pre-respawn observer approach".into());
+    }
     let nearby = tile(client.world_spatial().actor_position)?;
+    if nearby != observer {
+        return Err(format!("W01b observer landed at {nearby:?}, expected {observer:?}").into());
+    }
+    progress.begin("no-early-respawn");
     if nearby == spawn {
         return Err("W01b respawn observer occupies the spawn cell".into());
     }
     let no_early_respawn_until =
-        tokio::time::Instant::now() + Duration::from_millis(u64::from(respawn_ms) + 1_000);
+        kill_observed + Duration::from_millis(u64::from(respawn_ms) + 1_000);
     verdict::Harness::global().bounded_wait(no_early_respawn_until, "bounded-observation");
     while tokio::time::Instant::now() < no_early_respawn_until {
         let events = pump(&mut client).await?;
@@ -631,13 +651,7 @@ async fn journey(clients: &SeamClients<'_>, progress: &mut Progress) -> TestResu
     if distance(from, spawn) >= 20 {
         return Err("W01b observer must start inside the leave-interest boundary".into());
     }
-    let away = plan_hunt_route(
-        &client,
-        world,
-        from,
-        |at| distance(at, spawn) >= 20,
-        available,
-    )?;
+    let away = plan_hunt_route(&client, world, from, |at| at == HUNTER_ENTRY, available)?;
     walk_first_attempt(&mut client, world, &away).await?;
     let outside = tile(client.world_spatial().actor_position)?;
     if distance(outside, spawn) < 20 {

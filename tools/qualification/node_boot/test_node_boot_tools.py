@@ -774,6 +774,19 @@ class PgObserveTests(unittest.TestCase):
 
 
 class CloudRunSummaryTests(unittest.TestCase):
+    def test_summary_reports_client_failure_before_replay(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / 'row.log'
+            log.write_text(
+                'SEAM_EVIDENCE e2e_all scenario=W01b.client status=FAIL '
+                'seconds=0.000 cause=assertion\nNODE_BOOT_RESULT=NODE_BOOT_FAIL\n'
+            )
+            result = subprocess.run(
+                ['bash', str(HERE / 'cloud_run.sh'), '--summarize', str(log), 'rows'],
+                capture_output=True, text=True, check=True,
+            )
+        self.assertIn('W01b.client|FAIL|assertion\n', result.stdout)
+
     def test_summary_uses_full_row_verdicts_and_limits_filtered_diagnostics(self):
         result = subprocess.run(
             ['bash', str(HERE / 'cloud_run.sh'), '--summarize',

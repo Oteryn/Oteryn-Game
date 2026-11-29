@@ -20,7 +20,7 @@ summarize() {
 
   rows=$(awk '
     $1 == "SEAM_EVIDENCE" && $2 == "e2e_all" &&
-      $3 ~ /^scenario=[[:alnum:]_.-]+\.full$/ && $4 ~ /^status=(PASS|FAIL)$/ {
+      ($3 ~ /^scenario=[[:alnum:]_.-]+\.full$/ || $3 == "scenario=W01b.client") && $4 ~ /^status=(PASS|FAIL)$/ {
       row = $3
       sub(/^scenario=/, "", row)
       sub(/\.full$/, "", row)
@@ -74,6 +74,37 @@ cd -- "$script_dir/../../.." 2>/dev/null || blocked checkout_unavailable
 work_dir=$(mktemp -d /tmp/node-boot-cloud.XXXXXX 2>/dev/null) || blocked work_dir_unavailable
 printf 'Node boot logs are in %s\n' "$work_dir" >&2
 
+# Reserve all default listeners together when choosing their values. Explicit
+# overrides remain available to callers running in an allocated port range.
+select_ports() {
+  python3 - "$@" <<'PY_PORTS'
+import os
+import socket
+import sys
+from contextlib import ExitStack
+
+with ExitStack() as stack:
+    used = {int(os.environ[name]) for name in sys.argv[1:] if os.environ.get(name)}
+    for name in sys.argv[1:]:
+        if os.environ.get(name):
+            print(os.environ[name])
+            continue
+        while True:
+            listener = stack.enter_context(socket.socket())
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+            if port not in used:
+                used.add(port)
+                print(port)
+                break
+PY_PORTS
+}
+
+port_vars=(NODE_BOOT_PG_PORT NODE_BOOT_GAME_PORT NODE_BOOT_PLATFORM_PORT
+  GAME_PLATFORM_PLATFORM_PG_PORT GAME_PLATFORM_HTTP_PORT GAME_PLATFORM_INTERNAL_PORT
+  GAME_PLATFORM_ADMISSION_PORT GAME_PLATFORM_GATEWAY_PORT GAME_PLATFORM_NATIVE_PORT
+  GAME_PLATFORM_CALLBACK_PORT)
+
 failed=0
 index=0
 for group in "$@"; do
@@ -81,10 +112,18 @@ for group in "$@"; do
   log="$work_dir/$index-$group.log"
   started=$SECONDS
   status=0
-  NODE_BOOT_UNPRIVILEGED=1 NODE_BOOT_E2E_ONLY="$group" NODE_BOOT_CAPTURE_PARENT="$work_dir" \
+  selected_ports=$(select_ports "${port_vars[@]}") || blocked port_selection_failed
+  mapfile -t ports <<< "$selected_ports"
+  port_env=()
+  for i in "${!port_vars[@]}"; do
+    port_env+=("${port_vars[i]}=${ports[i]}")
+  done
+  diagnostics="${NODE_BOOT_FAILURE_LOG_DIR:-$work_dir/$index-$group.diagnostics}"
+  mkdir -p -- "$diagnostics" || blocked diagnostics_dir_unavailable
+  env "${port_env[@]}" NODE_BOOT_FAILURE_LOG_DIR="$diagnostics" \
+    NODE_BOOT_UNPRIVILEGED=1 NODE_BOOT_E2E_ONLY="$group" NODE_BOOT_CAPTURE_PARENT="$work_dir" \
     bash tools/qualification/node_boot/run.sh > "$log" 2>&1 || status=$?
   summarize "$log" "$group" "$((SECONDS - started))" "$status" || failed=1
-  grep -E '^SEAM_EVIDENCE e2e_all scenario=W01b[.]client status=(PASS|FAIL) seconds=[0-9]+[.]000 evidence=live-capture-replay$' "$log" || true
   [[ "$status" == 0 ]] || failed=1
 done
 exit "$failed"

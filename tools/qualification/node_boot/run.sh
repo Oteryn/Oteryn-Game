@@ -1271,6 +1271,9 @@ stage() { # name prerequisite... -- function
         fi
       done
     fi
+    if [[ ${STATUS[$name]} == 'FAIL(rows)' ]]; then
+      [[ -f "$failed_node_log" || ! -f "$node_log" ]] || cp "$node_log" "$failed_node_log"
+    fi
     if grep -q 'e2e_all scenario=.* status=FAIL' "$WORK/stage-$name.log"; then
       echo "--- session close events behind failed e2e rows"
       grep -E 'event=(serve_end|serve_command_end|command_guard_failed|join_prepare_failed|connection_[a-z_]+)( |$)' "$node_log" 2>/dev/null | tail -n 120 || true
@@ -1632,7 +1635,8 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     extra_accounts="$(IFS=,; echo "${EXTRA_WORLD_ACCOUNTS[*]}")"
     test_env+=("NODE_BOOT_EXTRA_WORLD_ACCOUNTS=$extra_accounts" "NODE_BOOT_G17_ACCOUNT=$G17_ACCOUNT" "NODE_BOOT_G01_ACCOUNT=$G01_ACCOUNT")
     [[ -z "$w11_rows" ]] || test_env+=("NODE_BOOT_W11_ACCOUNT=$W11_ACCOUNT_ID")
-    [[ -z "$w01b_rows" ]] || test_env+=("NODE_BOOT_W01B_ACCOUNT=$W01B_ACCOUNT")
+    [[ -z "$w01b_rows" ]] || test_env+=("NODE_BOOT_W01B_ACCOUNT=$W01B_ACCOUNT"
+      "NODE_BOOT_ASSERTED_LOGOUT_LOG=$node_log")
     if grep -qxF W01b.client <<< "$w01b_rows"; then
       capture_dir="$(mktemp -d "${NODE_BOOT_CAPTURE_PARENT:-$WORK}/w01b-capture.XXXXXX")" || return 1
       evidence "client_capture row=W01b.client dir=$capture_dir"

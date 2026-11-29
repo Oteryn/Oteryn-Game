@@ -226,7 +226,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .session_mut()
         .attack_target(Some(&target.entity))
         .await?;
-    if attack.disposition != AttackIntentDisposition::Ok {
+    if attack.status != CommandStatus::Accepted || attack.disposition != AttackIntentDisposition::Ok
+    {
         return Err(format!("W01b client capture: attack refused: {attack:?}").into());
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
@@ -256,12 +257,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
                     if corpse.is_some() {
                         return Err("W01b duplicate removal of the killed Rat".into());
                     }
-                    corpse = Some(rat_corpse(
-                        &delta.value.enter,
-                        last,
-                        &prior_corpses,
-                        corpse_reference,
-                    )?);
+                    corpse = Some(
+                        rat_corpse(&delta.value.enter, last, &prior_corpses, corpse_reference)
+                            .map_err(|error| {
+                                format!(
+                                    "W01b command={} removal_sequence={}: {error}",
+                                    attack.command_id, delta.server_sequence
+                                )
+                            })?,
+                    );
                 }
             }
         }

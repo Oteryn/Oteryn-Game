@@ -6,6 +6,7 @@ GP_HARNESS_PID=''
 GP_PG_CONTAINER=''
 game_platform_retain_test_logs() {
   [[ -n "${NODE_BOOT_FAILURE_LOG_DIR:-}" && -n "${WORK:-}" ]] || return 0
+  mkdir -p -- "$NODE_BOOT_FAILURE_LOG_DIR" || return 1
   local log value
   local -a evidence_args=()
   for value in "$GAME_PLATFORM_SHA" "$(git -C "$GAME_SOURCE" rev-parse HEAD)" "${WORLD_DIGEST:-}"; do
@@ -62,7 +63,9 @@ game_platform_cleanup() {
   game_platform_retain_test_logs || true
   # Preserve private logs before node_boot removes its work directory.
   if [[ -n "${NODE_BOOT_FAILURE_LOG_DIR:-}" ]]; then
-    [[ ! -f "$node_log" ]] || cp "$node_log" "$NODE_BOOT_FAILURE_LOG_DIR/node.log"
+    local retained_node_log="${failed_node_log:-$node_log}"
+    [[ -f "$retained_node_log" ]] || retained_node_log="$node_log"
+    [[ ! -f "$retained_node_log" ]] || cp "$retained_node_log" "$NODE_BOOT_FAILURE_LOG_DIR/node.log"
   fi
   [[ -z "$GP_PG_CONTAINER" ]] || docker rm --force --volumes "$GP_PG_CONTAINER" >/dev/null 2>&1 || true
 }
