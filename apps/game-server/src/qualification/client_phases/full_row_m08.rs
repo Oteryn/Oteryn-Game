@@ -148,12 +148,6 @@ async fn buy(
     use oteryn_dev_client::client_runtime::npc_shop as shop;
     let definitions = provisioning::item_index()?;
     let reference = provisioning::item_reference(&definitions, id)?;
-    if inventory_item(client, reference).is_some() {
-        return Err(format!(
-            "step=1-buy-{id} observed=reply-not-sent-item-already-present need=live-buy-reply-and-inventory-delta"
-        )
-        .into());
-    }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let records: serde_json::Value = serde_json::from_slice(&std::fs::read(
         root.join("content/services/trade/trade-00000-00323.json"),
@@ -253,6 +247,14 @@ async fn buy(
                             && offer.item_definition_ref == reference.get()
                     })
                     .ok_or_else(|| format!("step=buy-{id} observed=offer-missing vendor={slug}"))?;
+                let prior_items: Vec<_> = client
+                    .inventory()
+                    .ok_or("step=buy observed=missing-inventory-before-purchase")?
+                    .entries
+                    .iter()
+                    .filter(|entry| entry.item_definition_ref == reference)
+                    .copied()
+                    .collect();
                 let reply = shop::buy(
                     client.session_mut(),
                     &npc::NpcTradeIntent {
@@ -269,13 +271,29 @@ async fn buy(
                     return Err(format!("step=buy-{id} observed={reply:?} vendor={slug} price={} need=player-earnable-funds", offer.unit_price).into());
                 }
                 let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-                while inventory_item(client, reference).is_none()
-                    && tokio::time::Instant::now() < deadline
-                {
+                let item = loop {
+                    let inventory = client
+                        .inventory()
+                        .ok_or("step=buy observed=missing-inventory-after-purchase")?;
+                    let mut additions = inventory.entries.iter().filter(|entry| {
+                        entry.item_definition_ref == reference
+                            && !prior_items.iter().any(|prior| prior.handle == entry.handle)
+                    });
+                    let addition = additions.next().copied();
+                    if additions.next().is_some()
+                        || addition.is_some_and(|entry| entry.count.get() != 1)
+                        || prior_items.iter().any(|prior| !inventory.entries.contains(prior))
+                    {
+                        return Err(format!("step=buy-{id} observed=unexpected-tool-inventory-delta").into());
+                    }
+                    if let Some(item) = addition {
+                        break item;
+                    }
+                    if tokio::time::Instant::now() >= deadline {
+                        return Err(format!("step=buy-{id} observed=missing-new-item-handle").into());
+                    }
                     client.service_liveness(Duration::from_millis(25)).await?;
-                }
-                let item = inventory_item(client, reference)
-                    .ok_or_else(|| format!("step=buy-{id} observed=missing-inventory-delta"))?;
+                };
                 evidence(&format!(
                     "M08_CHECK acquire-{id} PASS vendor={slug} reply=Ok inventory=present"
                 ));
