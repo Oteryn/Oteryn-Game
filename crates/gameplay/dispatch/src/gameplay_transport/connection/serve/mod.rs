@@ -325,6 +325,16 @@ where
         );
         let Some(actor) = admitted.runtime_actor.filter(|_| playable) else {
             record_join_progress("held_unplayable", admitted.first_entry);
+            operator_event(&format!(
+                "event=join_refused phase=held_unplayable error={:?} command_id={}",
+                admitted.first_entry, admitted.continuity.next_command_id,
+            ));
+            if admitted.first_entry == FirstEntryOutcome::RefusedUnavailable {
+                let generation = admitted.continuity.connection_generation;
+                send_join_unavailable(stream, generation).await;
+                return ServeEnd::Closed(FoundationProtocolError::SessionJoinUnavailable)
+                    .finish_with_phase(admitted, Some("held_unplayable"));
+            }
             return hold_refused(stream, admitted, policy).await;
         };
         record_join_progress("baseline", admitted.first_entry);
@@ -346,7 +356,18 @@ where
         .await
         {
             Ok(session) => session,
-            Err(end) => return end.finish(admitted),
+            Err(end) => {
+                let error = match &end {
+                    ServeEnd::Closed(error) => format!("{error:?}"),
+                    ServeEnd::ControlLost(path) => (*path).to_owned(),
+                    _ => "JoinEnded".into(),
+                };
+                operator_event(&format!(
+                    "event=join_refused phase=prepare error={error} command_id={}",
+                    admitted.continuity.next_command_id,
+                ));
+                return end.finish_with_phase(admitted, Some("prepare"));
+            }
         };
         if let Some((frames, liveness, cadence)) = repaired_io {
             session.frames = frames;
@@ -495,6 +516,14 @@ where
                 next_staff_refresh = tokio::time::Instant::now() + VISIBILITY_REFRESH;
             }
             let inbound_phase = next.phase();
+            if let poll::Next::Frame(Err(error)) = &next {
+                operator_event(&format!(
+                    "event=serve_read_failed phase={inbound_phase} error={:?} os_error={:?} command_id={}",
+                    error.kind(),
+                    error.raw_os_error(),
+                    session.admitted.continuity.next_command_id,
+                ));
+            }
             let received = observed(
                 inbound_phase,
                 Box::pin(inbound::receive(stream, authority, &mut session, next)),
