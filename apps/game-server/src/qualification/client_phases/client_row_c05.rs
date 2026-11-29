@@ -34,6 +34,15 @@ async fn settings(
             payload,
         )
         .await?;
+    if reply.status == CommandStatus::Rejected
+        && reply.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+    {
+        return Err(format!(
+            "C05 settings opcode={} COMMAND_BUSY_REFUSAL sequence={}",
+            payload[0], reply.server_sequence
+        )
+        .into());
+    }
     if reply.status != CommandStatus::Accepted {
         return Err(format!(
             "C05 settings opcode={} refused: {:?}",
