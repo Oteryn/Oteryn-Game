@@ -127,24 +127,14 @@ fn spell_index(words: &str) -> TestResult<std::num::NonZeroU32> {
 }
 
 /// Casts until the server stops answering `CoolingDown` (an earlier row may have cast).
-async fn cast_through_cooldown(
-    client: &mut DevClientSession,
-    index: std::num::NonZeroU32,
-) -> TestResult<oteryn_dev_client::CastOutcome> {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(150);
-    verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
-    loop {
-        let outcome = client
-            .cast_spell(index, casts::SpellTarget::None, false)
-            .await?;
-        if outcome.disposition != casts::SpellCastDisposition::CoolingDown
-            || tokio::time::Instant::now() >= deadline
-        {
-            return Ok(outcome);
-        }
-        client.service_liveness(Duration::from_secs(2)).await?;
-        client.take_events();
+pub(super) async fn logout_once(client: &mut DevClientSession) -> TestResult {
+    let outcome = client.session_mut().logout().await?;
+    if outcome.status != CommandStatus::Accepted
+        || outcome.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
+    {
+        return Err(format!("party client logout refused: {outcome:?}").into());
     }
+    Ok(())
 }
 
 async fn flow(clients: &SeamClients<'_>) -> TestResult<Observed> {
@@ -163,40 +153,22 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<Observed> {
             party(client, Some(parties::PartyIntent::Leave)).await?;
         }
     }
-    let ranking = oteryn_dev_client::client_runtime::highscores::command(
-        oteryn_dev_client::client_runtime::highscores::wire::HighscoresQuery {
-            world: None,
-            details: false,
-            category: 1,
-            vocation: 0,
-            page: 1,
-            snapshot_id: 0,
-        },
-    )
-    .map_err(|e| format!("ranking input: {e:?}"))?;
-    let reply = caster
-        .session_mut()
-        .gated_command(ranking.capability, ranking.command_type, &ranking.payload)
-        .await?;
-    let page = oteryn_dev_client::client_runtime::highscores::wire::decode_highscores_result(
-        &reply.payload,
-    )
-    .map_err(|e| format!("ranking result: {e:?}"))?;
-    let own = page.own_row.ok_or("step=vocation no own ranking row")?;
-    let (words, slot) = match oteryn_gameplay_progression::wheel::base_vocation(&own.vocation) {
-        Some("knight") => ("utito mas sio", 0),
-        Some("paladin") => ("utamo mas sio", 1),
-        Some("sorcerer") => ("utori mas sio", 2),
-        Some("druid") => ("utura mas sio", 3),
-        Some("monk") => ("utevo mas sio", 4),
-        _ => return Err(format!("step=vocation {} has no party spell", own.vocation).into()),
+    use crate::spell::Vocation;
+    let (words, slot) = match full_e2ef5::current_vocation(&mut caster).await? {
+        Vocation::Knight | Vocation::EliteKnight => ("utito mas sio", 0),
+        Vocation::Paladin | Vocation::RoyalPaladin => ("utamo mas sio", 1),
+        Vocation::Sorcerer | Vocation::MasterSorcerer => ("utori mas sio", 2),
+        Vocation::Druid | Vocation::ElderDruid => ("utura mas sio", 3),
+        Vocation::Monk | Vocation::ExaltedMonk => ("utevo mas sio", 4),
+        Vocation::None => return Err("step=vocation caster has no party spell".into()),
     };
     let index = spell_index(words)?;
 
     // The party gate: the same spell cast while solo must not be cast.
     let vitals = caster.actor_vitals().copied().ok_or("caster vitals absent")?;
-    let solo = cast_through_cooldown(&mut caster, index).await?;
-    if solo.disposition == casts::SpellCastDisposition::Cast
+    let solo = caster.cast_spell(index, casts::SpellTarget::None, false).await?;
+    if solo.status != CommandStatus::Accepted
+        || solo.disposition != casts::SpellCastDisposition::Rejected
         || caster.actor_vitals().copied() != Some(vitals)
     {
         return Err(format!("step=solo-gate observed {solo:?}, expected a refusal without a vitals change").into());
@@ -233,7 +205,7 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<Observed> {
     party(&mut peer, Some(parties::PartyIntent::Accept(invitation))).await?;
 
     let before = caster.actor_vitals().copied().ok_or("caster vitals absent")?;
-    let cast = cast_through_cooldown(&mut caster, index).await?;
+    let cast = caster.cast_spell(index, casts::SpellTarget::None, false).await?;
     let after = caster.actor_vitals().copied().ok_or("caster vitals lost")?;
     if cast.disposition != casts::SpellCastDisposition::Cast || after.mana >= before.mana {
         return Err(format!("step=cast observed {cast:?} before={before:?} after={after:?}").into());
@@ -249,7 +221,7 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<Observed> {
     }
     for client in [&mut peer, &mut caster] {
         party(client, Some(parties::PartyIntent::Leave)).await?;
-        let _ = client.session_mut().logout().await;
+        logout_once(client).await?;
     }
     Ok(Observed {
         words,

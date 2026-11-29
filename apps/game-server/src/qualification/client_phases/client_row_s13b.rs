@@ -5,21 +5,30 @@
 use super::*;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    if std::env::var_os("E2E_ALL_CAPTURE_DIR").is_none() {
-        return;
+    let result = async {
+        use std::io::Write;
+        let root = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("S13b capture directory missing")?;
+        let observed = super::client_row_s13c::observed(clients)
+            .await
+            .as_ref()
+            .map_err(|error| error.clone())?;
+        let path = std::path::Path::new(&root).join("s13b-expected.txt");
+        let mut file = std::fs::File::create_new(path)?;
+        writeln!(file, "{}\n{}", observed.vitals_before, observed.vitals_after)?;
+        Ok::<_, Box<dyn std::error::Error + Send + Sync>>(observed)
     }
-    let observed = super::client_row_s13c::observed(clients).await;
-    if let Ok(value) = observed {
-        super::client_row_s13c::capture(
-            "s13b-expected.txt",
-            format!(
-                "{}\n{}\n",
-                value.vitals_before, value.vitals_after
-            )
-            .as_bytes(),
-        );
+    .await;
+    match result {
+        Ok(value) => evidence(&format!(
+            "e2e_all scenario=S13b.client status=CAPTURED evidence=mana={}->{} spent={}",
+            value.mana_before,
+            value.mana_after,
+            value.mana_before - value.mana_after,
+        )),
+        Err(error) => {
+            verdict::Harness::global().shared_failure("S13b-client-capture");
+            let error = error.to_string().replace(' ', "_");
+            evidence(&format!("e2e_all scenario=S13b.client status=FAIL evidence={error}"));
+        }
     }
-    super::client_row_s13c::report("S13b", observed, |value| {
-        format!("mana={}->{} spent={}", value.mana_before, value.mana_after, value.mana_before - value.mana_after)
-    });
 }

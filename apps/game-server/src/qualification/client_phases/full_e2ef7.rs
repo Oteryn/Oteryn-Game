@@ -3034,7 +3034,7 @@ async fn party_spell_journey(
     if !party_request(caster, None).await?.members.is_empty() {
         party_request(caster, Some(parties::PartyIntent::Leave)).await?;
     }
-    logout(peer).await?;
+    super::client_row_s13c::logout_once(peer).await?;
     let path = route(world, tile(caster.world_spatial().actor_position)?, |at| {
         at == caster_start
     })
@@ -3047,7 +3047,7 @@ async fn party_spell_journey(
             .ok_or("party saved caster vitals absent")?,
         peer_saved,
     ];
-    logout(caster).await?;
+    super::client_row_s13c::logout_once(caster).await?;
     *pair = [None, None];
     pair[0] = Some(connect_character(clients, 0xe4, 1).await?);
     pair[1] = Some(connect_character(clients, 0xe5, 0).await?);
