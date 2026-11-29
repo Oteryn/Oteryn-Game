@@ -22,7 +22,7 @@ fn request(bytes: &[u8]) -> Option<([u8; 16], &str)> {
     let text = std::str::from_utf8(bytes).ok()?.trim_end_matches('\n');
     let (session, profile) = text.strip_prefix("qualify ")?.split_once(' ')?;
     let session = parse_operation_id(session.as_bytes())?;
-    if !matches!(profile, "i12" | "premium") {
+    if !matches!(profile, "i12" | "p08-gold" | "premium") {
         spell_build(profile)?;
     }
     Some((session, profile))
@@ -802,17 +802,13 @@ async fn prepare_build(
     {
         return Err("qualification scope mismatch".into());
     }
-    if profile == "i12" {
-        return prepare_items(
-            root,
-            authority,
-            proof,
-            &current,
-            native,
-            deadline,
-            &[(3456, 1), (10310, 1)],
-        )
-        .await;
+    let items: &[(u32, u32)] = match profile {
+        "i12" => &[(3456, 1), (10310, 1)],
+        "p08-gold" => &[(3035, 5)],
+        _ => &[],
+    };
+    if !items.is_empty() {
+        return prepare_items(root, authority, proof, &current, native, deadline, items).await;
     }
     let character = crate::domain::CharacterId::from_bytes(
         *current.current_character_lease().character_id().as_bytes(),
@@ -1781,6 +1777,7 @@ mod tests {
                                 "monk",
                                 "levitate",
                                 "magic-rope",
+                                "p08-gold",
                             ] {
                                 let script = Path::new(env!("CARGO_MANIFEST_DIR"))
                                     .join("../../tools/qualification/node_boot/provision.py");

@@ -314,7 +314,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     // Gold funds the live purchase. The fixture grants no weapon or proficiency.
     let funding_session = client.join_snapshot().game_session_id;
-    character_prep::grant_item(&client, 3035, 5).await?;
+    request_fixture_control(
+        uuid_text(funding_session.as_bytes()),
+        "--profile",
+        Some("p08-gold".to_owned()),
+    )
+    .await?;
     evidence("FIXTURE row=P08.client tibia_item=3035 count=5 value_gold=500");
     harness_support::asserted_logout(&mut client, clients.url).await?;
     drop(client);
