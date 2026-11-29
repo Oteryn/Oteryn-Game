@@ -1,5 +1,6 @@
 //! Replay the original server frames through Session's typed achievement reader.
 use super::*;
+use oteryn_dev_client::SessionEvent;
 use oteryn_dev_client::native_session::{Admission, Session, SessionStream};
 use oteryn_protocol_oteryn::account_achievements as wire;
 use std::io::{self, Cursor};
@@ -67,13 +68,35 @@ struct Observation {
 }
 
 async fn observe<S: SessionStream>(client: &mut Session<S>) -> TestResult<Observation> {
-    use oteryn_dev_client::client_runtime::account_achievements::Response;
+    use oteryn_dev_client::client_runtime::account_achievements::{Response, send};
+    use oteryn_dev_client::client_ui::account_achievements::{
+        AchievementsPanel, Intent, apply_result, panel_text, request,
+    };
+    let mut panel = AchievementsPanel {
+        selected: true,
+        open: true,
+        ..Default::default()
+    };
     let session = *client.join_snapshot().game_session_id.as_bytes();
+    let inventory = client.inventory().ok_or("P11 relog inventory missing")?.clone();
+    let containers = client.container_views().cloned();
+    let corpse = client.open_container().cloned();
     let first = client.next_command_id();
     let before = client.last_server_sequence();
-    let Response::Page(page) = client.account_achievements(0).await? else {
-        return Err("page query observed=refused".into());
-    };
+    let first_page = request(&mut panel, Intent::Refresh).ok_or("P11 panel refused refresh")?;
+    let response = send(client, first_page).await?;
+    apply_result(&mut panel, &response);
+    let page = panel.page.clone().ok_or("P11 panel displayed no page")?;
+    if first_page != 0
+        || panel.pending.is_some()
+        || panel.error.is_some()
+        || panel.has_next()
+        || panel.has_previous()
+        || page.rows.len() != 1
+        || !panel_text(&panel).contains(&page.rows[0].name)
+    {
+        return Err("P11 panel did not display the earned first page".into());
+    }
     let sequence = client.last_server_sequence();
     let next = client.next_command_id();
     if sequence <= before || first.checked_add(1) != Some(next) {
@@ -86,7 +109,14 @@ async fn observe<S: SessionStream>(client: &mut Session<S>) -> TestResult<Observ
     {
         return Err("malformed query was not refused locally without submission".into());
     }
-    if client.account_achievements(0).await? != Response::Page(page.clone()) {
+    let refresh_page = request(&mut panel, Intent::Refresh).ok_or("P11 panel refused reread")?;
+    let response = send(client, refresh_page).await?;
+    apply_result(&mut panel, &response);
+    if refresh_page != 0
+        || panel.page.as_ref() != Some(&page)
+        || panel.pending.is_some()
+        || panel.error.is_some()
+    {
         return Err("local malformed refusal changed the page".into());
     }
     let reread = client.last_server_sequence();
@@ -105,8 +135,12 @@ async fn observe<S: SessionStream>(client: &mut Session<S>) -> TestResult<Observ
         total_points: page.total_points,
         fact_count: page.fact_count,
     };
-    if expected == page || client.account_achievements(beyond).await? != Response::Page(expected) {
-        return Err("P11 pagination did not transition to the exact requested page".into());
+    // A one-page panel cannot page forward. Probe the protocol boundary directly.
+    if request(&mut panel, Intent::Next).is_some()
+        || expected == page
+        || send(client, beyond).await? != Response::Page(expected)
+    {
+        return Err("P11 pagination did not return the exact out-of-range page".into());
     }
     let paginated = client.last_server_sequence();
     if paginated <= reread || pagination.checked_add(1) != Some(client.next_command_id()) {
@@ -118,6 +152,15 @@ async fn observe<S: SessionStream>(client: &mut Session<S>) -> TestResult<Observ
     }
     for event in client.take_events() {
         full_row_p11::check_unexpected_notice(&event)?;
+        let unchanged = match event {
+            SessionEvent::Inventory(delta) => delta.value == inventory,
+            SessionEvent::ContainerViews(delta) => Some(&delta.value) == containers.as_ref(),
+            SessionEvent::OpenContainer(delta) => Some(&delta.value) == corpse.as_ref(),
+            _ => true,
+        };
+        if !unchanged {
+            return Err("P11 reading achievements changed carried inventory or a container".into());
+        }
     }
     Ok(Observation {
         session,

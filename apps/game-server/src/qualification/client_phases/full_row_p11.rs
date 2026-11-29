@@ -944,6 +944,7 @@ async fn authored_granter(
 async fn use_reward_chest(
     client: &mut DevClientSession,
     target: &[u8],
+    retry_mint_holder_busy: bool,
 ) -> TestResult<(oteryn_dev_client::CommandOutcome<oteryn_protocol_oteryn::world_object::UseDisposition>, String)> {
     use oteryn_protocol_oteryn::world_object::UseDisposition;
     use std::io::{Read, Seek, SeekFrom};
@@ -963,7 +964,7 @@ async fn use_reward_chest(
         if appended.len() as u64 > LOG_LIMIT {
             return Err("P11 chest command log exceeded its bound".into());
         }
-        if attempt == 1
+        if retry_mint_holder_busy && attempt == 1
             && (reply.status, reply.disposition) == (CommandStatus::Rejected, UseDisposition::Rejected)
             && let Some(server_ts_ms) = chest_refusal_timestamp(&appended, command, "MintHolderBusy")
         {
@@ -983,7 +984,7 @@ async fn use_reward_chest(
 }
 
 async fn assert_claim_refused(client: &mut DevClientSession, target: &[u8]) -> TestResult {
-    let (reply, appended) = use_reward_chest(client, target).await?;
+    let (reply, appended) = use_reward_chest(client, target, false).await?;
     let command = reply.command_id;
     if reply.status != CommandStatus::Accepted
         || reply.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::NothingToUse
@@ -1214,6 +1215,40 @@ pub(super) struct GrantProof {
     pub(super) reward: std::num::NonZeroU32,
     pub(super) claim: String,
     world: &'static BundleWorld,
+    carried: Vec<CarriedItem>,
+}
+
+#[derive(Debug, PartialEq, Eq, sqlx::FromRow)]
+struct CarriedItem {
+    id: String,
+    definition: String,
+    quantity: i64,
+    item_state: String,
+    custody: String,
+}
+
+async fn durable_carried_items(clients: &SeamClients<'_>) -> TestResult<Vec<CarriedItem>> {
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let rows = sqlx::query_as(
+        "WITH roots AS (
+           SELECT item_instance_id, to_jsonb(s) AS slot FROM game_item_container_slots s
+           WHERE character_id=encode($1,'hex')::uuid
+           UNION ALL
+           SELECT item_instance_id, to_jsonb(s) AS slot FROM game_character_equipment_slots s
+           WHERE character_id=encode($1,'hex')::uuid
+         )
+         SELECT i.item_instance_id::text AS id, i.definition_production_key AS definition,
+                i.quantity, to_jsonb(i)::text AS item_state,
+                jsonb_build_array(r.slot, to_jsonb(e))::text AS custody
+         FROM roots r CROSS JOIN LATERAL game_item_loop_subtree_edges(r.item_instance_id) e
+         JOIN game_item_instances i ON i.item_instance_id=e.item_instance_id
+         ORDER BY i.item_instance_id",
+    )
+    .bind(clients.characters[1].as_slice())
+    .fetch_all(&mut db)
+    .await?;
+    db.close().await?;
+    Ok(rows)
 }
 
 const CONGRATULATIONS: &str = "Congratulations! You earned the achievement \"Annihilator\".";
@@ -1334,7 +1369,8 @@ pub(super) async fn earn_and_logout(
     let earliest = achievement_clock_ms()?;
     reject_earned_notices(&mut client)?;
     let before_claim = client.inventory().ok_or("P11 missing pre-claim inventory")?.clone();
-    let (use_reply, _) = use_reward_chest(&mut client, &placement).await?;
+    let carried_before = durable_carried_items(clients).await?;
+    let (use_reply, _) = use_reward_chest(&mut client, &placement, true).await?;
     if use_reply.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed {
         return Err(format!(
             "step=granter achievement={achievement} authored chest declined: {use_reply:?}"
@@ -1387,6 +1423,23 @@ pub(super) async fn earn_and_logout(
     .await?;
     let granted = page(&mut client, 0).await?;
     let latest = achievement_clock_ms()?;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let earned_times: Vec<i64> = sqlx::query_scalar(
+        "SELECT earned_at FROM game_account_achievement_grant_requests
+          WHERE account_id=$1::uuid AND character_id=encode($2,'hex')::uuid
+            AND achievement_key=$3",
+    )
+    .bind(&clients.accounts[1])
+    .bind(clients.characters[1].as_slice())
+    .bind(ACHIEVEMENT)
+    .fetch_all(&mut db)
+    .await?;
+    db.close().await?;
+    if !matches!((earned_times.as_slice(), granted.rows.as_slice()),
+        ([earned_at], [row]) if *earned_at == row.earned_at)
+    {
+        return Err("P11 page must contain the one durable Server grant timestamp".into());
+    }
     if !only_reward_added(&before_claim, client.inventory().ok_or("P11 missing post-claim inventory")?, reward) {
         return Err("P11 chest must add exactly one Demon Armor and no other item changes".into());
     }
@@ -1432,12 +1485,21 @@ pub(super) async fn earn_and_logout(
     logout(&mut client).await?;
     reject_earned_notices(&mut client)?;
     drop(client);
+    let carried = durable_carried_items(clients).await?;
+    let reward_key = format!("oteryn:item.tibia.i{REWARD_ID}");
+    let (rewards, other): (Vec<_>, Vec<_>) = carried.iter().partition(|item| item.definition == reward_key);
+    if !matches!(rewards.as_slice(), [item] if item.quantity == 1)
+        || !other.into_iter().eq(carried_before.iter())
+    {
+        return Err("P11 grant changed durable equipment or backpack contents beyond one Demon Armor".into());
+    }
     Ok(GrantProof {
         page: granted,
         session,
         reward,
         claim,
         world,
+        carried,
     })
 }
 
@@ -1476,13 +1538,23 @@ pub(super) async fn probe_relog_claim(clients: &SeamClients<'_>, proof: &GrantPr
         Ok(target)
     };
     let outer = client.session_mut().use_object(&target(33214)?, 0).await?;
-    let doorway = TilePos { x: 33214, ..start };
-    if (outer.status, outer.disposition) != (CommandStatus::Accepted, UseDisposition::Committed)
-        || tile(client.world_spatial().actor_position)? != doorway
-    {
+    if (outer.status, outer.disposition) != (CommandStatus::Accepted, UseDisposition::Committed) {
         return Err(format!("P11 re-entry outer gate USE failed: {outer:?}").into());
     }
-    // The committed gate USE puts the actor on the doorway.
+    // The gate relocates the actor, then publishes the doorway position separately.
+    let doorway = TilePos { x: 33214, ..start };
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
+    loop {
+        let observed = tile(client.world_spatial().actor_position)?;
+        if observed == doorway && client.last_server_sequence() > outer.result_server_sequence {
+            break;
+        }
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if observed != start || remaining.is_zero() {
+            return Err(format!("P11 outer gate did not publish doorway {doorway:?}: {observed:?}").into());
+        }
+        client.service_liveness(remaining.min(Duration::from_millis(100))).await?;
+    }
     corridor_step(&mut client, StepDirection::East, 33215, start.y).await?;
     let refuge = tile(client.world_spatial().actor_position)?;
     let refusal = client.session_mut().use_object(&target(33216)?, 0).await?;
@@ -1496,8 +1568,11 @@ pub(super) async fn probe_relog_claim(clients: &SeamClients<'_>, proof: &GrantPr
     reject_earned_notices(&mut client)?;
     evidence("P11_CHECK persisted_shared_claim ordinary_reentry=NotPossible inventory=unchanged page=unchanged");
     logout(&mut client).await?;
-    reject_earned_notices(&mut client)
-
+    reject_earned_notices(&mut client)?;
+    if durable_carried_items(clients).await? != proof.carried {
+        return Err("P11 fresh relog changed durable equipment or nested backpack contents".into());
+    }
+    Ok(())
 }
 
 fn only_reward_added(
