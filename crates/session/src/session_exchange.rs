@@ -259,6 +259,7 @@ impl<S: SessionStream> Session<S> {
                 status: result.status,
                 server_sequence,
                 payload: result.payload.to_vec(),
+                raw_result: result_payload,
             });
         }
     }

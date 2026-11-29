@@ -586,7 +586,8 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
         && decode_logout_intent(command.payload).is_ok();
     let guards = input_guards(authority, admitted, command);
     if logout {
-        crate::gameplay_transport::logout::with_logout_command(
+        crate::gameplay_transport::logout::with_logout_session(
+            admitted.game_session_id,
             generation,
             command.command_id,
             guards,

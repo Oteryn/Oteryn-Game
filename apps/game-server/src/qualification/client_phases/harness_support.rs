@@ -33,25 +33,33 @@ pub(super) async fn logout_retrying_busy(
 pub(super) async fn asserted_logout(
     client: &mut DevClientSession,
     url: &str,
+    check_frames: impl FnOnce(&mut DevClientSession) -> TestResult,
 ) -> TestResult<MechanicLogoutReport> {
     use sqlx::Connection;
     let mut database = sqlx::PgConnection::connect(url).await?;
     let session = client.join_snapshot().game_session_id;
     mechanic_logout_once(async || {
         let outcome = client.session_mut().logout().await?;
+        let received_at_us = i64::try_from(std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?.as_micros())?;
+        check_frames(client)?;
         let duplicates = client.session_mut().take_duplicate_outcomes();
         if !duplicates.is_empty() {
             return Err(format!("duplicate outcomes through logout: {duplicates:?}").into());
         }
         if outcome.status != CommandStatus::Accepted || outcome.result != Some(LogoutResult::Accepted) {
+            super::evidence(&format!("ASSERTED_LOGOUT_REFUSAL session={session:?} command_id={} server_sequence={} result={:?}",
+                outcome.command_id, outcome.result_server_sequence, outcome.result));
             return Err(format!("asserted logout refused: {outcome:?}").into());
         }
         let released: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions
-             WHERE game_session_id=encode($1,'hex')::uuid AND session_state=3
-               AND current_transport_ref IS NULL)",
+            "SELECT EXISTS (SELECT 1 FROM game_character_session_ends e
+             JOIN game_durability_reconnect_sessions s USING (game_session_id)
+             WHERE e.game_session_id=encode($1,'hex')::uuid AND s.session_state=3
+               AND s.current_transport_ref IS NULL AND e.ended_at_us <= $2)",
         )
         .bind(session.as_bytes().as_slice())
+        .bind(received_at_us)
         .fetch_one(&mut database)
         .await?;
         if !released {
@@ -64,14 +72,28 @@ pub(super) async fn asserted_logout(
             let mut lines = tokio::io::BufReader::new(tokio::fs::File::open(path).await?).lines();
             let session = super::uuid_text(session.as_bytes());
             while let Some(line) = lines.next_line().await? {
-                if let Some(trace) = logout_recovery_trace(&line, &session) {
-                    super::evidence(&format!("ASSERTED_LOGOUT_RECOVERY event=logout_fence_recovered session={session} trace={trace}"));
-                    break;
+                if line.split_ascii_whitespace().any(|field| field == format!("command_id={}", outcome.command_id))
+                    && let Some(trace) = logout_recovery_trace(&line, &session) {
+                    super::evidence(&format!("ASSERTED_LOGOUT_RECOVERY event=logout_fence_recovered session={session} trace={trace} record={line}"));
+
                 }
             }
         }
         Ok(outcome)
     }).await
+}
+
+pub(super) fn capacity_baseline(
+    observed: oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity,
+    expected: (u32, u32),
+) -> TestResult {
+    if (observed.capacity, observed.free) != expected {
+        return Err(format!(
+            "capacity baseline mismatch: expected {expected:?}, observed {observed:?}"
+        )
+        .into());
+    }
+    Ok(())
 }
 
 fn logout_recovery_trace<'a>(line: &'a str, session: &str) -> Option<&'a str> {

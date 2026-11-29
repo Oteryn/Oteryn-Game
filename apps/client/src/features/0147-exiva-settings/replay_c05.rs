@@ -62,17 +62,38 @@ fn e2e_c05_replays_exiva_mode_change_and_player_list() -> Result<(), Box<dyn std
     else {
         return Err("C05 replay requires four live list receipts".into());
     };
-    for (file, (command_id, sequence), modes, populated) in [
+    use sha2::{Digest, Sha256};
+    let hashes = std::env::var("OTERYN_C05_REPLAY_HASHES")?;
+    let hashes = hashes.split(',').collect::<Vec<_>>();
+    if hashes.len() != 4 {
+        return Err("C05 requires four capture digests".into());
+    }
+    for ((file, (command_id, sequence), modes, populated), expected_hash) in [
         ("c05-mixed-modes.bin", *mixed_empty, 21, false),
         ("c05-mixed-list.bin", *mixed_populated, 21, true),
         ("c05-modes.bin", *whitelist_empty, modes, false),
         ("c05-list.bin", *whitelist_populated, modes, true),
-    ] {
+    ]
+    .into_iter()
+    .zip(hashes)
+    {
+        let wire = std::fs::read(path.join(file))?;
+        if Sha256::digest(&wire)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+            != expected_hash
+        {
+            return Err(format!("C05 capture changed after receipt: {file}").into());
+        }
+        let decoded = oteryn_protocol_oteryn::decode_command_result(&wire)?;
+        assert_eq!(decoded.command_id, command_id);
+        assert_eq!(decoded.status, oteryn_session::CommandStatus::Accepted);
         let result = oteryn_session::GatedCommandResult {
-            command_id,
-            status: oteryn_session::CommandStatus::Accepted,
+            command_id: decoded.command_id,
+            status: decoded.status,
             server_sequence: sequence,
-            payload: std::fs::read(path.join(file))?,
+            payload: decoded.payload.to_vec(),
         };
         lock(&outbox.0).exiva.pending = true;
         outbox.exiva_result(&result);

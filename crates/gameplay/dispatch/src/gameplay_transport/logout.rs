@@ -15,6 +15,7 @@ use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::{ExactActorRef, GameSessionId, GameSessionState};
 tokio::task_local! {
     static LOGOUT_COMMAND: (u64, u64);
+    static LOGOUT_SESSION: GameSessionId;
 }
 
 pub(super) fn with_logout_command<F: std::future::Future>(
@@ -23,6 +24,18 @@ pub(super) fn with_logout_command<F: std::future::Future>(
     future: F,
 ) -> impl std::future::Future<Output = F::Output> {
     LOGOUT_COMMAND.scope((session_gen, command_id), future)
+}
+
+pub(super) fn with_logout_session<F: std::future::Future>(
+    session: GameSessionId,
+    session_gen: u64,
+    command_id: u64,
+    future: F,
+) -> impl std::future::Future<Output = F::Output> {
+    LOGOUT_SESSION.scope(
+        session,
+        with_logout_command(session_gen, command_id, future),
+    )
 }
 
 /// What the connection does after one logout command.
@@ -720,6 +733,13 @@ impl LogoutFenceWait {
             .field("attempts", FieldValue::U64(self.attempts))
             .field("bound_ms", FieldValue::U64(self.bound_ms as u64))
             .field("dominant_owner", FieldValue::Owned(dominant_owner));
+        let line = if let Ok(session) =
+            LOGOUT_SESSION.try_with(|session| super::canonical_uuid(session.as_bytes()))
+        {
+            line.field("session", FieldValue::Owned(session))
+        } else {
+            line
+        };
         oteryn_error_codes::emit("oteryn-game-server", &line);
     }
 }

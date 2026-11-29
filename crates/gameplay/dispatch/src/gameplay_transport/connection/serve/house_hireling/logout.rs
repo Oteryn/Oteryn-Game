@@ -25,7 +25,8 @@ impl Queue {
             .iter()
             .any(|(frame, _)| is_logout_command(frame, generation));
         let mut lost = false;
-        let mut logout = std::pin::pin!(crate::gameplay_transport::logout::with_logout_command(
+        let mut logout = std::pin::pin!(crate::gameplay_transport::logout::with_logout_session(
+            admitted.game_session_id,
             generation,
             command_id,
             authority.logout(admitted),

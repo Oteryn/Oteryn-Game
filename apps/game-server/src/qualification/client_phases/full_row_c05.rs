@@ -13,7 +13,7 @@ use super::*;
 use oteryn_dev_client::{
     ChatDisposition, ChatIntent, ChatLine, ChatSpeechMode, DevClientSession, SessionEvent,
 };
-use oteryn_protocol_oteryn::{actor_spell::ActorVitals, exiva, logout::LogoutResult};
+use oteryn_protocol_oteryn::{actor_spell::ActorVitals, exiva};
 
 const PROTECTED_FEEDBACK: &str =
     "The character you are trying to find with Exiva is currently protected from your spell.";
@@ -482,54 +482,19 @@ async fn logout_checked(
     vitals: Option<oteryn_protocol_oteryn::actor_spell::ActorVitals>,
     profile_transition: bool,
 ) -> TestResult {
-    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
-    let mut db = sqlx::PgConnection::connect(&required("NODE_BOOT_DATABASE_URL")?).await?;
-    let reply = client.session_mut().logout().await?;
-    let received_at_us = i64::try_from(
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)?
-            .as_micros(),
-    )?;
-    if reply.status != CommandStatus::Accepted || reply.result != Some(LogoutResult::Accepted) {
-        evidence(&format!(
-            "C05_LOGOUT_REFUSAL session={session} command={} sequence={} result={:?}",
-            reply.command_id, reply.result_server_sequence, reply.result
-        ));
-    }
-    check_quiet(
+    let expected = if profile_transition {
+        None
+    } else if vitals.is_some() {
+        Some((67_000, 44_730))
+    } else {
+        Some((60_000, 37_730))
+    };
+    super::harness_support::asserted_logout(
         client,
-        vitals,
-        if profile_transition {
-            None
-        } else if vitals.is_some() {
-            Some((67_000, 44_730))
-        } else {
-            Some((60_000, 37_730))
-        },
-    )?;
-    if reply.status != CommandStatus::Accepted || reply.result != Some(LogoutResult::Accepted) {
-        return Err(format!("C05 expected accepted logout, got {reply:?}").into());
-    }
-    let released = sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS (SELECT 1 FROM game_character_session_ends e
-         JOIN game_durability_reconnect_sessions s USING (game_session_id)
-         WHERE e.game_session_id = $1::text::uuid AND s.session_state = 3
-         AND s.current_transport_ref IS NULL AND e.ended_at_us <= $2)",
+        &required("NODE_BOOT_DATABASE_URL")?,
+        |client| check_quiet(client, vitals, expected).map(|_| ()),
     )
-    .bind(&session)
-    .bind(received_at_us)
-    .fetch_one(&mut db)
     .await?;
-    if !released {
-        return Err(
-            "C05 accepted logout without an immediately observable committed release".into(),
-        );
-    }
-    client.session_mut().require_clean_logout_end().await?;
-    evidence(&format!(
-        "C05_LOGOUT_CLOSED session={session} command={} sequence={} release=committed tls=close_notify trailing_frames=0",
-        reply.command_id, reply.result_server_sequence
-    ));
     Ok(())
 }
 
@@ -573,10 +538,8 @@ fn check_cast_collateral(event: &SessionEvent) -> TestResult {
 }
 
 fn check_capacity(event: &SessionEvent, expected: Option<(u32, u32)>) -> TestResult {
-    if let SessionEvent::InventoryCapacity(delta) = event
-        && expected.is_some_and(|expected| (delta.value.capacity, delta.value.free) != expected)
-    {
-        return Err(format!("C05 stale or changed caster capacity: {delta:?}").into());
+    if let (SessionEvent::InventoryCapacity(delta), Some(expected)) = (event, expected) {
+        super::harness_support::capacity_baseline(delta.value, expected)?;
     }
     Ok(())
 }
@@ -606,6 +569,34 @@ fn check_collateral(event: &SessionEvent) -> TestResult {
         SessionEvent::AchievementEarned(_) | SessionEvent::InventoryCapacity(_)
     ) {
         return Err(format!("C05 unexpected grant or collateral publication: {event:?}").into());
+    }
+    Ok(())
+}
+
+pub(super) async fn verify_durable_privacy(
+    character: &[u8; 16],
+    modes: u8,
+    players: &[[u8; 16]],
+) -> TestResult {
+    use sqlx::Connection;
+    let mut db = sqlx::PgConnection::connect(&required("NODE_BOOT_DATABASE_URL")?).await?;
+    let stored: serde_json::Value = sqlx::query_scalar(
+        "SELECT preferences FROM game_character_spell_privacy WHERE character_id=encode($1,'hex')::uuid",
+    ).bind(character.as_slice()).fetch_one(&mut db).await?;
+    let expected = serde_json::json!({
+        "allow_all": modes & 1 != 0,
+        "allow_player_whitelist": modes & 2 != 0,
+        "allow_own_guild": modes & 4 != 0,
+        "allow_own_party": modes & 8 != 0,
+        "allow_vip_list": modes & 16 != 0,
+        "allow_guild_whitelist": true,
+        "player_whitelist": players,
+        "guild_whitelist": [],
+    });
+    if stored != expected {
+        return Err(
+            format!("C05 durable privacy mismatch: expected {expected}, got {stored}").into(),
+        );
     }
     Ok(())
 }
@@ -769,6 +760,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
+    verify_durable_privacy(&target_clients.characters[0], 0, &[]).await?;
     evidence(&format!("C05_CHECK {} PASS durable-denial", ACTIONS[4]));
     logout(&mut target).await?;
     logout_caster(&mut caster).await?;

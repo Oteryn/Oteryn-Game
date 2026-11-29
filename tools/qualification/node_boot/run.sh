@@ -11,6 +11,30 @@
 set -Eeuo pipefail
 umask 077
 
+# C05.full and its client replay each require untouched privacy on a fresh boot.
+# Run both selectors under this invocation and require the exact verdicts.
+if [[ ${OTERYN_E2E_ROW_BATCH:-} == 8:1 && ${NODE_BOOT_E2E_ONLY:-} == rows &&
+      ${NODE_BOOT_C05_FULL_ONLY:-0} == 0 ]]; then
+  c05_logs="$(mktemp -d "${TMPDIR:-/tmp}/c05-pair.XXXXXX")"
+  printf 'C05_PAIR_LOGS=%s\n' "$c05_logs"
+  c05_full=0 c05_client=0
+  c05_evidence="${NODE_BOOT_FAILURE_LOG_DIR:-$c05_logs}"
+  mkdir -p "$c05_evidence/full" "$c05_evidence/client"
+  NODE_BOOT_FAILURE_LOG_DIR="$c05_evidence/full" NODE_BOOT_C05_FULL_ONLY=1 \
+    bash "$0" "$@" 2>&1 | tee "$c05_logs/full.log" || c05_full=$?
+  NODE_BOOT_FAILURE_LOG_DIR="$c05_evidence/client" OTERYN_E2E_ROW_BATCH=92:1 \
+    bash "$0" "$@" 2>&1 | tee "$c05_logs/client.log" || c05_client=$?
+  if (( c05_full == 0 && c05_client == 0 )) &&
+     [[ $(grep -c '^SEAM_EVIDENCE e2e_all scenario=C05.full status=PASS ' "$c05_logs/full.log") == 1 ]] &&
+     [[ $(grep -c '^SEAM_EVIDENCE e2e_all scenario=C05.client status=PASS ' "$c05_logs/client.log") == 1 ]] &&
+     [[ $(grep -c '^SEAM_EVIDENCE C05_REPLAY PASS test=play::feature_0147_exiva_settings::protocol::replay_c05::e2e_c05_replays_exiva_mode_change_and_player_list$' "$c05_logs/client.log") == 1 ]]; then
+    echo 'C05_PAIR_RESULT=PASS'
+    exit 0
+  fi
+  echo 'C05_PAIR_RESULT=FAIL'
+  exit 1
+fi
+
 readonly PLATFORM_SHA=90681496a9bfcb11bb735a629a16267b20abc528
 readonly TOPOLOGY_REVISION=wp5-node-boot-v1
 readonly ACCOUNT_ID=01934f10-7c00-7000-8000-000000000001
@@ -1600,7 +1624,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     test_env=("RUST_MIN_STACK=${RUST_MIN_STACK:-16777216}")
   fi
   if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
-    test_env+=("NODE_BOOT_CAST_EVIDENCE_LOG=$node_log" "NODE_BOOT_WORLD_BUNDLE=$BASE/world/world.otbundle" "NODE_BOOT_WORLD_PIN=$BASE/world/world.json" "NODE_BOOT_MAP_REVISION=$MAP_REVISION" "RUST_MIN_STACK=${RUST_MIN_STACK:-67108864}")
+    test_env+=("NODE_BOOT_CAST_EVIDENCE_LOG=$node_log" "NODE_BOOT_ASSERTED_LOGOUT_LOG=$node_log" "NODE_BOOT_WORLD_BUNDLE=$BASE/world/world.otbundle" "NODE_BOOT_WORLD_PIN=$BASE/world/world.json" "NODE_BOOT_MAP_REVISION=$MAP_REVISION" "RUST_MIN_STACK=${RUST_MIN_STACK:-67108864}")
     local extra_accounts
     extra_accounts="$(IFS=,; echo "${EXTRA_WORLD_ACCOUNTS[*]}")"
     test_env+=("NODE_BOOT_EXTRA_WORLD_ACCOUNTS=$extra_accounts" "NODE_BOOT_EXIVA_ACCOUNT_ID=$EXIVA_ACCOUNT_ID")

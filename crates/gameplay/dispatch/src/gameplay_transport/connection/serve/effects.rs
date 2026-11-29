@@ -103,6 +103,45 @@ where
         }
         session.admitted.continuity.vitals_revision = to;
     }
+    use oteryn_protocol_oteryn::presentation as wire;
+    if outcome.disposition == SpellCastDisposition::Cast
+        && session
+            .selected_capabilities
+            .contains(wire::CAPABILITY_PRESENTATION_V1)
+        && let Some(cooldowns) = authority
+            .observe_actor_cooldowns(session.actor, session.admitted.game_session_id)
+            .await
+    {
+        let sequence = session
+            .sequence
+            .checked_add(1)
+            .ok_or_else(|| command::disconnected("effects.spell.cooldown_sequence", "overflow"))?;
+        let revision = session
+            .cooldown_revision
+            .checked_add(1)
+            .ok_or_else(|| command::disconnected("effects.spell.cooldown_revision", "overflow"))?;
+        let payload = wire::encode_actor_cooldowns(&cooldowns).map_err(|error| {
+            command::disconnected("effects.spell.cooldown_payload", format_args!("{error:?}"))
+        })?;
+        let frame = encode_state_delta(
+            session.generation,
+            sequence,
+            wire::STATE_DOMAIN_ACTOR_COOLDOWNS,
+            session.cooldown_revision,
+            revision,
+            wire::DELTA_TYPE_ACTOR_COOLDOWNS_V1,
+            &payload,
+        )
+        .map_err(|error| {
+            command::disconnected("effects.spell.cooldown_frame", format_args!("{error:?}"))
+        })?;
+        write_frame(stream, &frame).await.map_err(|error| {
+            command::disconnected("effects.spell.cooldown_write", format_args!("{error:?}"))
+        })?;
+        session.sequence = sequence;
+        session.admitted.continuity.server_sequence = sequence;
+        session.cooldown_revision = revision;
+    }
     Ok(())
 }
 

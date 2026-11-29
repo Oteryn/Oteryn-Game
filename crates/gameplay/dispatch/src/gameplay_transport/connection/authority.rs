@@ -1230,8 +1230,13 @@ pub trait FreshAdmissionAuthority {
     async fn query_party_icons(
         &self,
         admitted: AdmittedSession,
-    ) -> Result<Vec<oteryn_protocol_oteryn::party_skull::PartyIcon>, crate::durability::DurabilityError> {
-        self.observe_party_icons(admitted).await.ok_or(crate::durability::DurabilityError::Unavailable)
+    ) -> Result<
+        Vec<oteryn_protocol_oteryn::party_skull::PartyIcon>,
+        crate::durability::DurabilityError,
+    > {
+        self.observe_party_icons(admitted)
+            .await
+            .ok_or(crate::durability::DurabilityError::Unavailable)
     }
 
     /// The sidecar skips a busy observation and can refresh on the next turn.
@@ -1622,6 +1627,14 @@ pub trait FreshAdmissionAuthority {
 
     /// The admitted actor's current `ACTOR_VITALS` revision and value for the initial snapshot,
     /// or `None` while it has no Character cast facts (spell cast §4).
+    fn observe_actor_cooldowns(
+        &self,
+        _actor: ExactActorRef,
+        _session: GameSessionId,
+    ) -> impl Future<Output = Option<oteryn_protocol_oteryn::presentation::ActorCooldowns>> {
+        std::future::ready(None)
+    }
+
     fn observe_vitals(
         &self,
         _actor: ExactActorRef,

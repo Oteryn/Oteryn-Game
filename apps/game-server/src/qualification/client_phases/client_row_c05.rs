@@ -70,13 +70,30 @@ async fn require_list(
     client: &mut DevClientSession,
     modes: u8,
     players: &[([u8; 16], String)],
-) -> TestResult<oteryn_dev_client::native_session::GatedCommandResult> {
-    let reply = settings(client, &[5]).await?;
+) -> TestResult<(
+    oteryn_dev_client::native_session::GatedCommandResult,
+    Vec<u8>,
+)> {
+    let (reply, wire) = client
+        .session_mut()
+        .gated_command_with_wire(
+            exiva::CAPABILITY_EXIVA_SETTINGS_V1,
+            exiva::COMMAND_TYPE_EXIVA_SETTINGS,
+            &[5],
+        )
+        .await?;
+    if reply.status != CommandStatus::Accepted {
+        return Err(format!(
+            "C05 List refused command={} sequence={} status={:?} payload={:?}",
+            reply.command_id, reply.server_sequence, reply.status, reply.payload
+        )
+        .into());
+    }
     let list = exiva::PlayerList::decode(&reply.payload).ok_or("C05 server List undecodable")?;
     if list.modes != modes || list.players != players {
         return Err(format!("C05 expected modes={modes} players={players:?}; got {list:?}").into());
     }
-    Ok(reply)
+    Ok((reply, wire))
 }
 
 async fn require_protected(
@@ -136,7 +153,7 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
     if settings(&mut target, &[0, 21]).await?.payload != [1] {
         return Err("C05 mixed-mode settings lacked an accepted receipt".into());
     }
-    let mixed_modes = require_list(&mut target, 21, &[]).await?;
+    let (mixed_modes, mixed_modes_wire) = require_list(&mut target, 21, &[]).await?;
     let (reply, feedback) =
         full_row_c05::cast(&mut caster, &target_name, CommandStatus::Accepted, false).await?;
     if reply.disposition != ChatDisposition::Ok
@@ -150,7 +167,7 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
     if settings(&mut target, &add).await?.payload != [1] {
         return Err("C05 mixed-mode AddName lacked an accepted receipt".into());
     }
-    let mixed_added = require_list(&mut target, 21, &expected).await?;
+    let (mixed_added, mixed_added_wire) = require_list(&mut target, 21, &expected).await?;
     let mut remove = vec![2];
     remove.extend(caster_id);
     if settings(&mut target, &remove).await?.payload != [1] {
@@ -161,7 +178,7 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
     if settings(&mut target, &[0, WHITELIST_ONLY]).await?.payload != [1] {
         return Err("C05 SetModes lacked an accepted receipt".into());
     }
-    let modes = require_list(&mut target, WHITELIST_ONLY, &[]).await?;
+    let (modes, modes_wire) = require_list(&mut target, WHITELIST_ONLY, &[]).await?;
     stage.set("empty-whitelist-refusal");
     require_protected(&mut caster, &target_name, "empty whitelist").await?;
     let mana_anchor = *caster
@@ -172,7 +189,7 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
     if settings(&mut target, &add).await?.payload != [1] {
         return Err("C05 AddName lacked an accepted receipt".into());
     }
-    let added = require_list(&mut target, WHITELIST_ONLY, &expected).await?;
+    let (added, added_wire) = require_list(&mut target, WHITELIST_ONLY, &expected).await?;
     if mixed_modes.server_sequence >= mixed_added.server_sequence
         || mixed_added.server_sequence >= modes.server_sequence
         || modes.server_sequence >= added.server_sequence
@@ -202,6 +219,12 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
         )
         .into());
     }
+    full_row_c05::verify_durable_privacy(
+        &target_clients.characters[0],
+        WHITELIST_ONLY,
+        &[caster_id],
+    )
+    .await?;
     stage.set("granted-locate");
     let (locate, feedback) = full_row_c05::cast_from_mana(
         &mut caster,
@@ -238,6 +261,8 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
         return Err("C05 revocation relog reused an earlier session".into());
     }
     require_list(&mut target, WHITELIST_ONLY, &[]).await?;
+    full_row_c05::verify_durable_privacy(&target_clients.characters[0], WHITELIST_ONLY, &[])
+        .await?;
     stage.set("persisted-revocation-refusal");
     require_protected(&mut caster, &target_name, "persisted revocation").await?;
     stage.set("restore-modes");
@@ -255,6 +280,7 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
         return Err("C05 restoration relog reused an earlier session".into());
     }
     require_list(&mut target, INITIAL_MODES, &[]).await?;
+    full_row_c05::verify_durable_privacy(&target_clients.characters[0], INITIAL_MODES, &[]).await?;
     stage.set("persisted-restoration-refusal");
     require_protected(&mut caster, &target_name, "persisted restoration").await?;
     stage.set("final-logouts");
@@ -265,10 +291,10 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
     let session = uuid_text(old_session.as_bytes());
     let capture = Path::new(&capture_root).join(format!("c05-{session}"));
     std::fs::create_dir(&capture)?;
-    std::fs::write(capture.join("c05-mixed-modes.bin"), &mixed_modes.payload)?;
-    std::fs::write(capture.join("c05-mixed-list.bin"), &mixed_added.payload)?;
-    std::fs::write(capture.join("c05-modes.bin"), &modes.payload)?;
-    std::fs::write(capture.join("c05-list.bin"), &added.payload)?;
+    std::fs::write(capture.join("c05-mixed-modes.bin"), &mixed_modes_wire)?;
+    std::fs::write(capture.join("c05-mixed-list.bin"), &mixed_added_wire)?;
+    std::fs::write(capture.join("c05-modes.bin"), &modes_wire)?;
+    std::fs::write(capture.join("c05-list.bin"), &added_wire)?;
     let hex: String = caster_id.iter().map(|byte| format!("{byte:02x}")).collect();
     let results = [&mixed_modes, &mixed_added, &modes, &added];
     let sequences = results
@@ -282,12 +308,27 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
             "modes={WHITELIST_ONLY}\nplayer={hex} {caster_name}\nsession={session}\nsequences={sequences}\n"
         ),
     )?;
+    use sha2::{Digest, Sha256};
+    let hashes = [
+        &mixed_modes_wire,
+        &mixed_added_wire,
+        &modes_wire,
+        &added_wire,
+    ]
+    .map(|wire| {
+        Sha256::digest(wire)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    })
+    .join(",");
     stage.set("named-ui-replay");
     let output = tokio::task::spawn_blocking(move || {
         std::process::Command::new(replay_binary)
             .env("E2E_ALL_CAPTURE_DIR", capture)
             .env("OTERYN_C05_REPLAY_SESSION", session)
             .env("OTERYN_C05_REPLAY_SEQUENCES", sequences)
+            .env("OTERYN_C05_REPLAY_HASHES", hashes)
             .args([REPLAY_TEST, "--exact", "--ignored"])
             .output()
     })

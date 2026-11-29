@@ -131,6 +131,7 @@ struct ServeState {
     guild_emblems: Vec<oteryn_protocol_oteryn::guild_emblem::GuildEmblem>,
     /// INVCAP-1: the capacity last sent on this connection under capability 508.
     inventory_capacity: Option<oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity>,
+    cooldown_revision: u64,
     inventory_capacity_refresh_at: Option<tokio::time::Instant>,
     /// INVCAP-1: the maximum health and mana last observed; a change rereads the capacity.
     inventory_capacity_vitals_max: Option<(u32, u32)>,
@@ -375,12 +376,9 @@ where
             }
         }
         // Seed capacity after the snapshot and any mandatory activity acknowledgement.
-        if let Err(end) = inventory_capacity::refresh(stream, authority, &mut session).await {
+        if let Err(end) = inventory_capacity::refresh(stream, authority, &mut session, true).await {
             authority.player_trade_disconnected(session.admitted.game_session_id);
             return end.finish(authority.current_activity_connection(session.admitted));
-        }
-        if let Err(end) = inventory_capacity::refresh(stream, authority, &mut session, true).await {
-            return end.finish(session.admitted);
         }
         let mut live_started = false;
         loop {

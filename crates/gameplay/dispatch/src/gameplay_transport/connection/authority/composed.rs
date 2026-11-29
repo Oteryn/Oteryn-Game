@@ -303,7 +303,10 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     async fn query_party_icons(
         &self,
         admitted: connection::AdmittedSession,
-    ) -> Result<Vec<oteryn_protocol_oteryn::party_skull::PartyIcon>, crate::durability::DurabilityError> {
+    ) -> Result<
+        Vec<oteryn_protocol_oteryn::party_skull::PartyIcon>,
+        crate::durability::DurabilityError,
+    > {
         self.query_party_skull(admitted).await
     }
 
@@ -314,7 +317,9 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         Vec<oteryn_protocol_oteryn::party_skull::PartyIcon>,
         crate::durability::DurabilityError,
     > {
-        self.observe_party_skull(admitted).await.ok_or(crate::durability::DurabilityError::Unavailable)
+        self.observe_party_skull(admitted)
+            .await
+            .ok_or(crate::durability::DurabilityError::Unavailable)
     }
 
     async fn observe_guild_emblems(
@@ -1667,6 +1672,74 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
     ) -> Option<Vec<oteryn_protocol_oteryn::actor_spell_catalog::SpellCatalogEntry>> {
         self.actor_spell_catalog(actor, session).await
+    }
+
+    async fn observe_actor_cooldowns(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Option<oteryn_protocol_oteryn::presentation::ActorCooldowns> {
+        use oteryn_protocol_oteryn::presentation::{
+            ActorCooldown, ActorCooldownKind, ActorCooldowns,
+        };
+        use std::num::NonZeroU32;
+        let runtime = self.runtime.lock().await;
+        let states = self.states.spell_states.lock().await;
+        let deadlines = states
+            .get(&runtime, actor, session)?
+            .source_cooldown_deadlines();
+        let now = self.owner_now().get();
+        static GROUPS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+        let groups = GROUPS.get_or_init(|| {
+            let source: serde_json::Value = serde_json::from_str(include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../tools/content-schema/spell-authoring/cooldown-groups.json"
+            )))
+            .unwrap_or_default();
+            source
+                .get("groups")
+                .and_then(serde_json::Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|group| {
+                    group
+                        .get("key")
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::to_owned)
+                })
+                .collect()
+        });
+        let mut entries = deadlines
+            .into_iter()
+            .filter(|(_, deadline)| *deadline > now)
+            .filter_map(|(key, deadline)| {
+                let (kind, id) = if let Some(group) = key.strip_prefix("group:") {
+                    (
+                        ActorCooldownKind::Group,
+                        u32::try_from(groups.iter().position(|name| name == group)? + 1).ok()?,
+                    )
+                } else {
+                    let name = key.strip_prefix("spell:")?;
+                    let id = (1..=u32::try_from(self.spells.source_len()).ok()?).find(|index| {
+                        NonZeroU32::new(*index)
+                            .and_then(|index| self.spells.source_indexed(index))
+                            .is_some_and(|(spell, _)| spell.key == name)
+                    })?;
+                    (ActorCooldownKind::Spell, id)
+                };
+                Some(ActorCooldown {
+                    kind,
+                    id,
+                    expires_at_ms: deadline.div_ceil(1_000),
+                })
+            })
+            .collect::<Vec<_>>();
+        entries.sort_by_key(|entry| (entry.kind as u8, entry.id));
+        Some(ActorCooldowns {
+            server_now_ms: now / 1_000,
+            rtt_ms: None,
+            entries,
+        })
     }
 
     async fn observe_vitals(

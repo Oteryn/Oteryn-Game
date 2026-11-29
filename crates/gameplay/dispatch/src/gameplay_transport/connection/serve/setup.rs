@@ -521,6 +521,7 @@ async fn live<A: FreshAdmissionAuthority>(
         party_icons: Vec::new(),
         guild_emblems: Vec::new(),
         inventory_capacity: None,
+        cooldown_revision: 0,
         inventory_capacity_refresh_at: None,
         inventory_capacity_vitals_max: vitals_max,
         team_finder_view: Default::default(),
