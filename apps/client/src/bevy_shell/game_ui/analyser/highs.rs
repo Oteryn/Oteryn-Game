@@ -3,7 +3,9 @@ use super::*;
 use std::{
     io::{self, Read},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, mpsc},
+    sync::{Arc, Mutex, OnceLock, mpsc},
+    thread::JoinHandle,
+    time::{Duration, Instant},
 };
 
 struct Request {
@@ -21,7 +23,8 @@ struct Reply {
 struct Worker {
     pending: Arc<Mutex<Vec<Request>>>,
     wake: Option<mpsc::SyncSender<()>>,
-    done: mpsc::Receiver<()>,
+    shutdown_deadline: Arc<OnceLock<Instant>>,
+    thread: Option<JoinHandle<()>>,
     replies: Mutex<mpsc::Receiver<Reply>>,
 }
 impl Worker {
@@ -30,8 +33,9 @@ impl Worker {
         let pending = Arc::new(Mutex::new(Vec::<Request>::new()));
         let queued = Arc::clone(&pending);
         let (finished, replies) = mpsc::channel();
-        let (stopped, done) = mpsc::channel();
-        std::thread::Builder::new()
+        let shutdown_deadline = Arc::new(OnceLock::new());
+        let deadline = Arc::clone(&shutdown_deadline);
+        let thread = std::thread::Builder::new()
             .name("analyser-highs".into())
             .spawn(move || {
                 let mut persisted = std::collections::BTreeMap::new();
@@ -41,7 +45,7 @@ impl Worker {
                     for request in batch {
                         let epoch = (request.generation, request.revision);
                         let reset = request.reset && persisted.get(&request.path) != Some(&epoch);
-                        let result = update(&request.path, request.values, reset);
+                        let result = update(&request.path, request.values, reset, &deadline);
                         if result.is_ok() {
                             persisted.insert(request.path, epoch);
                         }
@@ -52,12 +56,12 @@ impl Worker {
                         });
                     }
                 }
-                let _ = stopped.send(());
             })?;
         Ok(Self {
             pending,
             wake: Some(wake),
-            done,
+            shutdown_deadline,
+            thread: Some(thread),
             replies: Mutex::new(replies),
         })
     }
@@ -84,14 +88,24 @@ impl Worker {
 }
 impl Drop for Worker {
     fn drop(&mut self) {
-        self.wake.take();
+        // Limit retries on contended profile locks during shutdown. Closing the
+        // channel still lets the worker process the last buffered wake and batch.
         let _ = self
-            .done
-            .recv_timeout(std::time::Duration::from_millis(100));
+            .shutdown_deadline
+            .set(Instant::now() + Duration::from_millis(100));
+        self.wake.take();
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
     }
 }
 
-fn update(path: &Path, mut values: [u64; 2], reset: bool) -> io::Result<[u64; 2]> {
+fn update(
+    path: &Path,
+    mut values: [u64; 2],
+    reset: bool,
+    shutdown_deadline: &OnceLock<Instant>,
+) -> io::Result<[u64; 2]> {
     let directory = path
         .parent()
         .ok_or_else(|| io::Error::other("Missing profile directory"))?;
@@ -103,15 +117,18 @@ fn update(path: &Path, mut values: [u64; 2], reset: bool) -> io::Result<[u64; 2]
         .truncate(false)
         .open(path.with_extension("lock"))?;
     // Another client using this character can briefly own the same profile lock.
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    let deadline = Instant::now() + Duration::from_secs(2);
     loop {
         match fs2::FileExt::try_lock_exclusive(&lock) {
             Ok(()) => break,
             Err(error)
                 if error.kind() == io::ErrorKind::WouldBlock
-                    && std::time::Instant::now() < deadline =>
+                    && Instant::now() < deadline
+                    && shutdown_deadline
+                        .get()
+                        .is_none_or(|&at| Instant::now() < at) =>
             {
-                std::thread::sleep(std::time::Duration::from_millis(10));
+                std::thread::sleep(Duration::from_millis(10));
             }
             Err(error) => return Err(error),
         }
