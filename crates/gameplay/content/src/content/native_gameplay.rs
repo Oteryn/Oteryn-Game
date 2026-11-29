@@ -92,10 +92,10 @@ const MAX_ITEM_PROFILES: usize = 16 * 1024 * 1024;
 // serving Creature provider. Keep this bound separate from all other profiles.
 const MAX_CREATURE_PROFILES: usize = 32 * 1024 * 1024;
 const MAX_RECORDS: usize = 4096;
-/// The merged loot and equipment providers have 8,272 base Items and 8,285
-/// after the starter and SRX updates. The Item byte and other record bounds
+/// The native provider has 8,374 base Items, 8,377 after SRX updates, and
+/// 8,387 after the starter loadout. The Item byte and other record bounds
 /// still apply independently.
-const MAX_ITEM_RECORDS: usize = 8_384;
+const MAX_ITEM_RECORDS: usize = 8_512;
 const LIMITS: [usize; 5] = [
     super::production::FIRST_PRODUCTION_MAX_SERVER_ARTIFACT_BYTES,
     MAX_CATALOG,

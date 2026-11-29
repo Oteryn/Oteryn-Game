@@ -3058,7 +3058,8 @@ mod tests {
         assert!((1..=16).any(|n| detector.clue(&player, n * 72_001, 0, x, y, 8).is_some()));
         for row in ghost {
             let detector = row.survey.as_ref().ok_or("detector")?;
-            let player = [7; 16];
+            // This character draws a different reachable site on each floor at renewal.
+            let player = [9; 16];
             let (x, y, z) = detector.presence(&player, 0).ok_or("presence")?;
             assert_ne!(detector.presence(&player, 72001), Some((x, y, z)));
             assert!(detector.clue(&player, 0, 0, x + 4, y + 4, z).is_none());
