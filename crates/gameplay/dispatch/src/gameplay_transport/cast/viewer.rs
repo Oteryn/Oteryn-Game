@@ -7,9 +7,7 @@ pub(in crate::gameplay_transport) struct Viewport {
     pub(super) origin: world_spatial::ActorPosition,
     pub(super) first_visible_floor: i16,
 }
-fn native_position(
-    position: world_spatial::ActorPosition,
-) -> Option<world_spatial::ActorPosition> {
+fn native_position(position: world_spatial::ActorPosition) -> Option<world_spatial::ActorPosition> {
     (0..=15).contains(&position.floor).then_some(position)
 }
 impl Viewport {
@@ -137,7 +135,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.observe_house_item_map(admitted, &mut view, &mut items)
                 .await?
         } else {
-            bundle_map_position::observe(self, actor, &mut view, &mut items).await?
+            bundle_map_position::observe(self, actor, &mut view, &mut items, false).await?
         };
         let world_map::MapUpdate::Snapshot(snapshot) = update.ok()?? else {
             return None;

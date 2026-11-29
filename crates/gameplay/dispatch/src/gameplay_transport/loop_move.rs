@@ -621,6 +621,15 @@ struct CaskCollisionPin {
     cache_epoch: u64,
 }
 
+fn map_item_holder_busy(error: &crate::durability::map_item_mint::MapItemMintError) -> bool {
+    matches!(
+        error,
+        crate::durability::map_item_mint::MapItemMintError::Unavailable(
+            crate::durability::DurabilityError::RootUnavailable
+        )
+    )
+}
+
 /// The Channel's loop Ground overlay, read once after each change. A leaf lock, never held
 /// across an await.
 #[derive(Debug, Default)]
@@ -848,6 +857,16 @@ pub async fn loop_ground(
     base: &Arc<WorldBase>,
     index: Option<&ItemDefinitionIndex>,
 ) -> Option<Arc<LoopGroundOverlay>> {
+    loop_ground_observation(admission, base, index, false, &mut false).await
+}
+
+pub(super) async fn loop_ground_observation(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    base: &Arc<WorldBase>,
+    index: Option<&ItemDefinitionIndex>,
+    background: bool,
+    holder_busy: &mut bool,
+) -> Option<Arc<LoopGroundOverlay>> {
     let (scope, field_pin) = {
         let runtime = admission.runtime.lock().await;
         (
@@ -868,50 +887,57 @@ pub async fn loop_ground(
         return Some(cached);
     }
     let index = index?;
-    let items = projection_read(
-        admission.root,
-        async || {
-            if synchronize_sculpture {
-                admission
-                    .root
-                    .read_item_loop_ground_after_sculpture(scope)
-                    .await
-            } else {
-                admission.root.read_item_loop_ground_for_scope(scope).await
-            }
-        },
-        |error| matches!(error, crate::durability::DurabilityError::RootUnavailable),
-    )
-    .await?;
+    let mut read_items = async || {
+        if *holder_busy {
+            super::transport_diagnostic("world_map Retry substep=ground_items reason=holder_busy");
+        }
+        *holder_busy = false;
+        let observed = if synchronize_sculpture {
+            admission
+                .root
+                .read_item_loop_ground_after_sculpture(scope)
+                .await
+        } else {
+            admission.root.read_item_loop_ground_for_scope(scope).await
+        };
+        *holder_busy = observed.as_ref().is_err_and(super::root_holder_busy);
+        observed
+    };
+    let items = if background {
+        read_items().await.ok()
+    } else {
+        projection_read(admission.root, read_items, super::root_holder_busy).await
+    }?;
     let taken = if let crate::foundation::RuntimeScopeRefV1::Channel {
         world_id,
         channel_id,
     } = scope
     {
-        projection_read(
-            admission.root,
-            async || {
-                admission
-                    .root
-                    .read_map_item_mint_placement_states(
-                        world_id,
-                        channel_id,
-                        base.digest(),
-                        admission.reset_epoch,
-                        base.entry_count(),
-                    )
-                    .await
-            },
-            |error| {
-                matches!(
-                    error,
-                    crate::durability::map_item_mint::MapItemMintError::Unavailable(
-                        crate::durability::DurabilityError::RootUnavailable
-                    )
+        let mut read_placements = async || {
+            if *holder_busy {
+                super::transport_diagnostic(
+                    "world_map Retry substep=placement_states reason=holder_busy",
+                );
+            }
+            *holder_busy = false;
+            let observed = admission
+                .root
+                .read_map_item_mint_placement_states(
+                    world_id,
+                    channel_id,
+                    base.digest(),
+                    admission.reset_epoch,
+                    base.entry_count(),
                 )
-            },
-        )
-        .await?
+                .await;
+            *holder_busy = observed.as_ref().is_err_and(map_item_holder_busy);
+            observed
+        };
+        if background {
+            read_placements().await.ok()
+        } else {
+            projection_read(admission.root, read_placements, map_item_holder_busy).await
+        }?
     } else {
         Vec::new()
     };

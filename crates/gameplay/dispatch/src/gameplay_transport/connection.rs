@@ -1463,8 +1463,16 @@ async fn world_map_frames<A: FreshAdmissionAuthority>(
     sequence: u64,
     view: &mut SessionMapView,
     items: &mut SessionItemView,
+    background: bool,
 ) -> Option<Option<(u64, Vec<Vec<u8>>)>> {
-    match authority.observe_world_map(actor, view, items).await? {
+    let observation = if background {
+        authority
+            .observe_background_world_map(actor, view, items)
+            .await
+    } else {
+        authority.observe_world_map(actor, view, items).await
+    };
+    match observation? {
         Ok(None) => Some(None),
         Ok(Some(MapUpdate::Delta(delta))) => {
             let (sequence, frame) = item_view_delta(generation, sequence, &delta)?;
