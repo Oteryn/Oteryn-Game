@@ -238,7 +238,7 @@ async fn walk_rat_route(
     world: &BundleWorld,
     path: &[StepDirection],
     spawn_exclusions: &std::collections::BTreeSet<TilePos>,
-    mut drain: impl FnMut(&mut DevClientSession) -> TestResult,
+    mut observe: impl FnMut(&mut DevClientSession) -> TestResult<bool>,
 ) -> TestResult {
     let center = tile(client.world_spatial().actor_position)?;
     let mut path = VecDeque::from(path.to_vec());
@@ -269,9 +269,11 @@ async fn walk_rat_route(
             }
             detours += 1;
             client.service_liveness(Duration::from_millis(100)).await?;
-            drain(client)?;
             if tile(client.world_spatial().actor_position)? != from {
                 return Err("Rat route actor moved while observing a blocked step".into());
+            }
+            if observe(client)? {
+                return Ok(());
             }
             let view = client
                 .world_entities()
@@ -316,9 +318,35 @@ async fn walk_rat_route(
                 .service_liveness(Duration::from_millis(u64::from(step.step_wait_ms)))
                 .await?;
         }
-        drain(client)?;
+        if observe(client)? {
+            return Ok(());
+        }
     }
     Ok(())
+}
+
+fn adjacent_rat(
+    client: &DevClientSession,
+) -> Option<oteryn_protocol_oteryn::world_spatial_entities::WorldSpatialEntity> {
+    let here = client.world_spatial().actor_position;
+    client
+        .world_entities()
+        .and_then(|entities| {
+            entities.iter().find(|entry| {
+                entry.kind == EntityKind::Creature
+                    && entry
+                        .display_name
+                        .is_some_and(|name| name.as_str() == Ok("Rat"))
+                    && entry.position.floor == here.floor
+                    && entry
+                        .position
+                        .x
+                        .abs_diff(here.x)
+                        .max(entry.position.y.abs_diff(here.y))
+                        <= 1
+            })
+        })
+        .copied()
 }
 
 async fn travel_to_rat(
@@ -382,7 +410,13 @@ async fn travel_to_rat(
     .ok_or("no reachable Rat spawn outside neighboring spawn tiles")?;
     evidence(&format!("N07C_RAT_ROUTE steps={}", path.len()));
     walk_rat_route(client, world, &path, &spawn_exclusions, |client| {
-        drain_aggressors(client, aggressors)
+        drain_aggressors(client, aggressors)?;
+        let at = tile(client.world_spatial().actor_position)?;
+        let can_attack = world
+            .base()
+            .tile(at.x, at.y, at.floor)
+            .is_some_and(|tile| !tile.protection_zone());
+        Ok(can_attack && adjacent_rat(client).is_some())
     })
     .await?;
     Ok(spawn_exclusions)
@@ -408,19 +442,37 @@ async fn retreat_for_logout(
         .filter(|entry| &entry.entity.identity != view.own_identity())
         .filter_map(|entry| tile(entry.position).ok())
         .collect();
-    let path = route_avoiding(
+    let preferred = route_avoiding(
         world,
         from,
         |at| is_logout_rest_tile(world, at),
         |at| !occupied.contains(&at) && !spawn_exclusions.contains(&at),
-    )
-    .ok_or("Rat retreat has no reachable protection zone")?;
+    );
+    let fallback_exclusions = std::collections::BTreeSet::new();
+    let (path, exclusions) = if let Some(path) = preferred {
+        (path, spawn_exclusions)
+    } else {
+        let path = route_avoiding(
+            world,
+            from,
+            |at| is_logout_rest_tile(world, at),
+            |at| !occupied.contains(&at),
+        )
+        .ok_or("Rat retreat has no reachable protection zone")?;
+        (path, &fallback_exclusions)
+    };
     evidence(&format!(
         "N07C_RAT_RETREAT attacker={attacker:?} steps={}",
         path.len()
     ));
-    walk_rat_route(client, world, &path, spawn_exclusions, |client| {
-        drain_rat_tail(client, aggressors, inventory_before, corpse)
+    walk_rat_route(client, world, &path, exclusions, |client| {
+        drain_rat_tail(client, aggressors, inventory_before, corpse)?;
+        let at = tile(client.world_spatial().actor_position)?;
+        let can_logout = world
+            .base()
+            .tile(at.x, at.y, at.floor)
+            .is_some_and(|tile| !tile.no_logout());
+        Ok(can_logout && live_aggressor(client, aggressors)?.is_none())
     })
     .await
 }
@@ -432,26 +484,7 @@ async fn fight(
     aggressors: &mut Vec<EntityRef>,
     inventory_before: &CharacterInventory,
 ) -> TestResult<(Vec<AnalyserFact>, Vec<String>, OpenContainer)> {
-    let here = client.world_spatial().actor_position;
-    let target = client
-        .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entry| {
-                entry.kind == EntityKind::Creature
-                    && entry
-                        .display_name
-                        .is_some_and(|name| name.as_str() == Ok("Rat"))
-                    && entry.position.floor == here.floor
-                    && entry
-                        .position
-                        .x
-                        .abs_diff(here.x)
-                        .max(entry.position.y.abs_diff(here.y))
-                        <= 1
-            })
-        })
-        .copied()
-        .ok_or("no adjacent Rat after travel")?;
+    let target = adjacent_rat(client).ok_or("no adjacent Rat after travel")?;
     if client
         .session_mut()
         .combat_state()
