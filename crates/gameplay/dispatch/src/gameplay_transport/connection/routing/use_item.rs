@@ -10,6 +10,14 @@ use super::super::{
 use super::Dispatch;
 use oteryn_protocol_oteryn::ClientCommandView;
 
+#[track_caller]
+fn log_unresolved(stage: &str, reason: &str, command_id: u64) {
+    transport::operator_event(&format!(
+        "event=use_command_unresolved stage={stage} reason={reason} command_id={command_id} source={}",
+        std::panic::Location::caller(),
+    ));
+}
+
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     authority: &A,
     actor: ExactActorRef,
@@ -100,7 +108,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 }
             }
             Ok(Err(())) | Err(_) => {
-                transport::operator_event("drome_cube_use failed: owner_unavailable_or_deadline");
+                log_unresolved("drome_cube_receipt", "owner_error_or_deadline", command.command_id);
                 // The receipt read may have failed before identifying its owner.
                 return None;
             }
@@ -225,7 +233,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             ),
         )
         .await
+        .inspect_err(|_| log_unresolved("event_item", "deadline", command.command_id))
         .ok()?
+        .inspect_err(|_| log_unresolved("event_item", "owner_error", command.command_id))
         .ok()?
         {
             return Some(Dispatch::Use(outcome));
@@ -258,7 +268,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             ),
         )
         .await
+        .inspect_err(|_| log_unresolved("soul_war_source", "deadline", command.command_id))
         .ok()?
+        .inspect_err(|_| log_unresolved("soul_war_source", "owner_error", command.command_id))
         .ok()?
         {
             return Some(Dispatch::Use(outcome));
@@ -604,6 +616,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                         let opened = views.apply(view, PendingOpen::new_view(key), container);
                         admitted.continuity.item_view = view.continuity();
                         let Ok((outcome, delta)) = opened else {
+                            log_unresolved("container_view", "projection_error", command.command_id);
                             return None;
                         };
                         Dispatch::UseItem(
@@ -625,6 +638,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                         let opened = view.open(key, observation);
                         admitted.continuity.item_view = view.continuity();
                         let Ok((decision, delta)) = opened else {
+                            log_unresolved("corpse_open", "projection_error", command.command_id);
                             return None;
                         };
                         Dispatch::UseItem(decision, delta)
