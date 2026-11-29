@@ -33,7 +33,7 @@ where
     {
         return Err(command::disconnected("effects.step.spatial", "none"));
     }
-    refresh_newhaven_inventory(
+    refresh_changed_inventory(
         stream,
         authority,
         session.actor,
@@ -103,7 +103,17 @@ where
         }
         session.admitted.continuity.vitals_revision = to;
     }
-    Ok(())
+    refresh_changed_inventory(
+        stream,
+        authority,
+        session.actor,
+        &mut session.admitted,
+        session.item_view.as_mut(),
+        session.container_views.as_mut(),
+        &mut session.sequence,
+    )
+    .await
+    .ok_or(ServeEnd::Disconnected)
 }
 
 pub(super) async fn item_move<S, A>(

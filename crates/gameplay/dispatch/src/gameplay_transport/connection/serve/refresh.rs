@@ -707,8 +707,8 @@ where
             command::disconnected("refresh.visibility_inner.container_refresh", "none")
         })?;
     }
-    *step = "newhaven_inventory";
-    refresh_newhaven_inventory(
+    *step = "changed_inventory";
+    refresh_changed_inventory(
         stream,
         authority,
         session.actor,

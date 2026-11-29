@@ -925,6 +925,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         // before the commit window it stays in the context, after it the window
         // parks it in the lane.
         let objects = self.door.lock().await;
+        let conjures = key == "conjure";
         let mut context = (self, access, writer, Some((runtime, states, objects)));
         let result=pass.run_with_context(&mut context,move|holder,deadline,ctx|Box::pin(async move{
             let (owner,access,writer,guards)=ctx;
@@ -1084,8 +1085,16 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             if receipt.applied && let Some(presentations)=states.presentations.as_mut(){
                 presentations.install_preflighted(attempt.presentation,&receipt);
             }
-            Ok(NativeCastDispatch::Outcome(SpellCastOutcome{disposition:SpellCastDisposition::Cast,
-                vitals:super::observe_vitals(&runtime,&states,actor,session)}))
+            let outcome = SpellCastOutcome {
+                disposition: SpellCastDisposition::Cast,
+                vitals: super::observe_vitals(&runtime, &states, actor, session),
+            };
+            drop(states);
+            drop(runtime);
+            if conjures {
+                owner.states.tutorial_sessions.inventory_changed(session);
+            }
+            Ok(NativeCastDispatch::Outcome(outcome))
         })).await;
         let (_, _, writer, guards) = context;
         drop(guards);
