@@ -188,34 +188,26 @@ pub(super) async fn trade(
     else {
         return Err(Box::new(NpcTradeStep::rejected()));
     };
+    let Some(permit) = admission.spell_lane_permit().await else {
+        return Err(Box::new(NpcTradeStep::Unknown));
+    };
     let command_ref = CommandRef::new(session, command_id);
     let occurrence = occurrence(session, command.command_id, intent.npc_actor);
-    // Decoding an NPC trade already proves a current trade candidate. Recheck
-    // the exact occurrence under its lock so a possibly committed trade can
-    // recover even when an earlier writer is still finishing.
-    let budget = super::AdmissionRetryBudget::for_command(admission.root);
-    let Some(permit) = admission.spell_lane_permit().await else {
-        return Err(unknown_trade("npc_trade_permit", "lane_unavailable"));
-    };
-    let receipt = budget
-        .retry_command_guard(async || {
-            match admission
-                .root
-                .read_npc_trade(
-                    admission.character,
-                    fence.character_id,
-                    command_ref,
-                    occurrence,
-                )
-                .await
-            {
-                Err(NpcTradeError::Unavailable(error)) => Err(error),
-                result => Ok(result),
+    match admission
+        .root
+        .read_npc_trade(
+            admission.character,
+            fence.character_id,
+            command_ref,
+            occurrence,
+        )
+        .await
+    {
+        Ok(Some(receipt)) if answers(&receipt, &intent, mode) => {
+            if receipt.npc_key == crate::durability::quest_state::carlos_trade::NPC {
+                drop(permit);
+                admission.refresh_quest_session(session, false).await;
             }
-        })
-        .await;
-    match receipt {
-        Ok(Ok(Some(receipt))) if answers(&receipt, &intent, mode) => {
             return Ok(SoldUnits {
                 units: receipt.quantity,
                 gold: u64::from(receipt.quantity).saturating_mul(receipt.unit_price),
@@ -242,7 +234,10 @@ pub(super) async fn trade(
     {
         return Err(Box::new(NpcTradeStep::rejected()));
     }
-    let now = unix_ms_now();
+    let wall_now = unix_ms_now();
+    let schedule_now = crate::world_clock::now_utc_ms()
+        .and_then(|now| i64::try_from(now).ok())
+        .unwrap_or(0);
     let (offer, coins, yasir_position) = {
         let runtime = admission.runtime.lock().await;
         let index = pinned_index(&runtime, admission.active_generation);
@@ -270,7 +265,7 @@ pub(super) async fn trade(
                     oteryn_gameplay_entities::rashid_schedule::trade_available(
                         &offer.npc_key,
                         npc.position,
-                        now,
+                        schedule_now,
                     )
                 });
         if !available {
@@ -503,7 +498,7 @@ pub(super) async fn trade(
         item,
         transaction_id: id(b"oteryn:npc-trade-transaction:v1"),
         event_id: id(b"oteryn:npc-trade-event:v1"),
-        occurred_at_unix_ms: now,
+        occurred_at_unix_ms: wall_now,
         output_item_instance_ids: [
             id(b"oteryn:npc-trade-output-1:v1"),
             id(b"oteryn:npc-trade-output-2:v1"),
@@ -533,6 +528,7 @@ pub(super) async fn trade(
     {
         return Err(Box::new(NpcTradeStep::rejected()));
     }
+    let carlos_sale = crate::durability::quest_state::carlos_trade::is_food_sale(&request);
     let result = if let Some(selection) = hireling {
         admission
             .root
@@ -596,6 +592,10 @@ pub(super) async fn trade(
         return Err(unknown_trade("npc_trade_commit", error));
     }
     let outcome = step_of(result);
+    if carlos_sale && outcome.is_ok() {
+        drop(permit);
+        admission.refresh_quest_session(session, false).await;
+    }
     if include_equipped && outcome.is_ok() {
         admission
             .states

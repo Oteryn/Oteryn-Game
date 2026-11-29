@@ -204,6 +204,12 @@ where
         payloads.push(message.map_err(|()| ServeEnd::Disconnected)?);
     }
     native_cues::snapshot_observations(authority, actor, admitted, &mut payloads).await?;
+    cooldowns::snapshot(
+        authority,
+        admitted,
+        initial.cooldowns.as_mut(),
+        &mut payloads,
+    )?;
     let mut domains = payloads
         .iter()
         .map(|domain| DomainSnapshot {
@@ -304,6 +310,7 @@ async fn live<A: FreshAdmissionAuthority>(
         world,
     } = setup;
     let snapshot::InitialSnapshot {
+        cooldowns,
         spell_catalog,
         overlay_served,
         notices_selected,
@@ -415,9 +422,8 @@ async fn live<A: FreshAdmissionAuthority>(
         refresh.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         refresh
     });
-    // VIS-3: only a session with capability 6 looks for entities that changed without its own
-    // step.
-    let visibility_refresh = visibility.is_some().then(|| {
+    // Follow changes made outside this connection to its entity or item views.
+    let visibility_refresh = (visibility.is_some() || item_view.is_some()).then(|| {
         let mut refresh = tokio::time::interval_at(
             tokio::time::Instant::now() + VISIBILITY_REFRESH,
             VISIBILITY_REFRESH,
@@ -480,6 +486,7 @@ async fn live<A: FreshAdmissionAuthority>(
         .unwrap_or(0);
     record_join_progress("live_ready", admitted.first_entry);
     Ok(ServeState {
+        cooldowns,
         input_after_refresh: false,
         next_periodic_refresh: 0,
         activity_ack: None,

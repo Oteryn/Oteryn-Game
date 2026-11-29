@@ -45,6 +45,7 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
         .active_generation
         .and_then(|active| active.native_gameplay());
     let runtime = owners.runtime;
+    let premium = owners.premium_coordinator;
     #[cfg(feature = "qualification-spawn")]
     let premium = owners.premium_coordinator;
     let config = &material.config;
@@ -99,6 +100,7 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
             runtime,
             room: spawn_room,
         }),
+        premium,
         #[cfg(feature = "qualification-spawn")]
         premium,
         shutdown,

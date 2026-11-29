@@ -1,6 +1,8 @@
 //! Paid travel corrections and qualified additions to admitted captain services.
 //! `travel_routes.json` projects source-correction-check and admission-evidence in
 //! docs/reference/content-prep/travel-content-1, plus native S10S/S10T captain additions.
+//! Crystal 201189f8 NPC scripts supply the Cormaya return, Nostalgia return,
+//! Meluna ferry, Vengoth return, Ingol ferries and Oskayaat passage.
 //! Unmapped custom/quest guards stay held.
 use super::NpcServiceModel;
 use crate::content::{
@@ -12,6 +14,10 @@ use std::sync::OnceLock;
 #[path = "travel_return.rs"]
 mod return_policy;
 pub use return_policy::TravelReturnRequirement;
+
+/// The donor storage advanced by each settled Postman tour passage.
+pub const POSTMAN_TOUR_TRACK: &str =
+    "oteryn:quest-progress/quest/u7_24/the_postman_missions/mission01";
 
 /// A paid ticket's purchase time is a Quest-owned Unix-second track.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -39,6 +45,7 @@ pub struct TravelRoute {
     pub crystal_callback: bool,
     pub postman: bool,
     pub carpet: bool,
+    pub boat: bool,
     pub held: bool,
     pub yalahar_gate: bool,
     pub yalahar_town_gate: Option<String>,
@@ -55,6 +62,8 @@ pub struct TravelRoute {
 struct Correction {
     key: String,
     keyword: String,
+    #[serde(default)]
+    aliases: Vec<String>,
     price: u64,
     premium: bool,
     x: i32,
@@ -67,6 +76,8 @@ struct Correction {
     crystal_callback: bool,
     postman: bool,
     carpet: bool,
+    #[serde(default)]
+    teleport: bool,
     held: bool,
     #[serde(default)]
     yalahar_gate: bool,
@@ -92,9 +103,61 @@ struct Correction {
     partial_quest_callback: Option<PartialTravelQuestCallback>,
 }
 
+/// Source-qualified helpers that supersede older held route corrections.
+pub const CRYSTAL_HELPERS: &str =
+    include_str!("../../../../../../content/services/travel/crystal-helpers.json");
+
 /// Bind route corrections to the same revision as their production conversation book.
 pub fn revision_material() -> &'static str {
     include_str!("travel_routes.json")
+}
+
+fn corrections() -> &'static [Correction] {
+    static CORRECTIONS: OnceLock<Vec<Correction>> = OnceLock::new();
+    CORRECTIONS.get_or_init(|| {
+        let Ok(mut historical) = serde_json::from_str::<Vec<Correction>>(revision_material())
+        else {
+            return Vec::new();
+        };
+        let Ok(helpers) = serde_json::from_str::<Vec<Correction>>(CRYSTAL_HELPERS) else {
+            return historical;
+        };
+        historical.retain(|row| !helpers.iter().any(|helper| helper.key == row.key));
+        historical.extend(helpers);
+        historical
+    })
+}
+
+impl TravelRoute {
+    /// The before and after Postman stages for the exact route settled by paid travel.
+    pub fn postman_tour_passage(&self) -> Option<(i64, i64)> {
+        match (self.service.as_str(), self.route.key.as_str()) {
+            ("oteryn:service.travel.captain_bluebear", "carlin") => Some((1, 2)),
+            ("oteryn:service.travel.uzon", "edron") => Some((2, 3)),
+            ("oteryn:service.travel.captain_seahorse", "venore") => Some((3, 4)),
+            ("oteryn:service.travel.brodrosch", "cormaya") => Some((4, 5)),
+            _ => None,
+        }
+    }
+
+    /// Existing routes retain both their spoken destination and their route key.
+    pub fn matches_keyword(&self, text: &str) -> bool {
+        text == self.keyword
+            || text == self.route.key.replace('_', " ")
+            || corrections().iter().any(|row| {
+                !row.aliases.is_empty()
+                    && row.key.split_once('/')
+                        == Some((self.service.as_str(), self.route.key.as_str()))
+                    && row.aliases.iter().any(|alias| alias == text)
+            })
+    }
+}
+
+/// The complete service and route key persisted by the paid travel owner.
+pub fn is_carpet_route(key: &str) -> bool {
+    corrections()
+        .iter()
+        .any(|route| route.key == key && route.carpet && !route.held)
 }
 
 pub fn resolve(
@@ -102,9 +165,7 @@ pub fn resolve(
     npc_key: &str,
     services: &[ProjectV2DefinitionRef],
 ) -> Vec<TravelRoute> {
-    static CORRECTIONS: OnceLock<Vec<Correction>> = OnceLock::new();
-    let corrections =
-        CORRECTIONS.get_or_init(|| serde_json::from_str(revision_material()).unwrap_or_default());
+    let corrections = corrections();
     let native_service = format!(
         "oteryn:service.travel.{}",
         npc_key.trim_start_matches("oteryn:npc.")
@@ -171,6 +232,7 @@ pub fn resolve(
                 crystal_callback: correction.crystal_callback,
                 postman: correction.postman,
                 carpet: correction.carpet,
+                boat: !correction.carpet && !correction.teleport,
                 held: correction.held,
                 yalahar_gate: correction.yalahar_gate,
                 yalahar_town_gate: correction.yalahar_town_gate.clone(),
@@ -211,6 +273,7 @@ pub fn resolve(
                     crystal_callback: false,
                     postman: false,
                     carpet: false,
+                    boat: true,
                     held: false,
                     yalahar_gate: false,
                     yalahar_town_gate: None,
@@ -263,27 +326,43 @@ mod tests {
                     .ok_or("Postman stage")?
                     .parse()?)
             };
-            if npc == "brodrosch" {
-                // The admitted service offers Gnomprona, and has no Cormaya route.
-                assert_eq!(destination, "cormaya");
-                assert!(production_route(&model, npc, destination)?.is_none());
-                continue;
-            }
             let route = production_route(&model, npc, destination)?.ok_or("Postman route")?;
-            let callback = route
-                .partial_quest_callback
-                .ok_or("missing Postman callback")?;
+            let (before, after) = (stage("condition")?, stage("effect")?);
             assert_eq!(
-                callback.track,
-                "oteryn:quest-progress/quest/u7_24/the_postman_missions/mission01"
+                route.postman_tour_passage(),
+                Some((before, after)),
+                "{npc}/{destination}"
             );
+            let legacy_callback = route
+                .partial_quest_callback
+                .as_ref()
+                .map(|callback| (callback.track.as_str(), callback.stage, callback.next_stage));
             assert_eq!(
-                (callback.stage, callback.next_stage),
-                (stage("condition")?, stage("effect")?)
+                legacy_callback,
+                (npc == "captain_bluebear").then_some((super::POSTMAN_TOUR_TRACK, before, after)),
+                "{npc}/{destination} legacy receipt metadata"
+            );
+            let fare = source["condition"]
+                .as_str()
+                .and_then(|condition| condition.split_once(";travel koszt"))
+                .and_then(|(_, fare)| fare.split_once(' '))
+                .ok_or("Postman donor fare")?
+                .0
+                .parse::<u64>()?;
+            let cell = &route.route.destination;
+            let landing = format!(
+                "Mission01={after};podróż do{},{},{}",
+                cell.x, cell.y, cell.floor
+            );
+            assert_eq!(source["effect"], landing, "{npc}/{destination}");
+            assert_eq!(route.route.price, fare, "{npc}/{destination}");
+            assert!(
+                route.postman && !route.held && !route.route.premium,
+                "{npc}/{destination}"
             );
             callbacks += 1;
         }
-        assert_eq!(callbacks, 3);
+        assert_eq!(callbacks, 4);
         Ok(())
     }
 
@@ -473,7 +552,6 @@ mod tests {
         let evidence: serde_json::Value = serde_json::from_slice(&std::fs::read(
             root.join("admission-evidence/evidence-00000-00194.json"),
         )?)?;
-        assert_eq!(corrections.len(), 253);
         let keys = corrections
             .iter()
             .map(|row| &row.key)
@@ -507,6 +585,26 @@ mod tests {
             "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/questline"
         );
         assert_eq!((gate.minimum, gate.maximum), (4, Some(5)));
+        for (key, fare, x, y, floor) in [
+            (
+                "oteryn:service.travel.brodrosch/cormaya",
+                160,
+                33_311,
+                31_989,
+                15,
+            ),
+            ("oteryn:service.travel.eremo/cormaya", 0, 33_288, 31_956, 6),
+        ] {
+            let route = corrections
+                .iter()
+                .find(|route| route.key == key)
+                .ok_or(key)?;
+            assert!(route.native_addition && !route.held && !route.premium);
+            assert_eq!(
+                (route.price, route.x, route.y, route.floor),
+                (fare, x, y, floor)
+            );
+        }
         let sources = source["rows"].as_array().ok_or("source rows")?;
         let evidence = evidence["records"].as_array().ok_or("evidence rows")?;
         let nargor = "oteryn:service.travel.sebastian/nargor";
@@ -515,6 +613,8 @@ mod tests {
             .filter(|row| !row.native_addition || row.key == nargor)
             .collect::<Vec<_>>();
         assert_eq!(corrected.len(), 195);
+        // Global Magic Carpet and Petros add Chemar/Farmine and Petros/Yalahar.
+        assert_eq!(corrections.len() - corrected.len(), 62);
         assert_eq!(sources.len(), 195);
         assert_eq!(evidence.len(), 195);
         for ((row, source), evidence) in corrected.into_iter().zip(sources).zip(evidence) {
@@ -526,7 +626,13 @@ mod tests {
                 keyword => keyword,
             };
             assert_eq!(row.keyword, keyword);
-            assert_eq!(serde_json::json!(row.price), source["selected_fare"]);
+            // Crystal harlow_vengoth.lua:53-55 supplies a free return.
+            let price = if row.key == "oteryn:service.travel.harlow_vengoth/yalahar" {
+                serde_json::json!(0)
+            } else {
+                source["selected_fare"].clone()
+            };
+            assert_eq!(serde_json::json!(row.price), price);
             assert_eq!(serde_json::json!(row.premium), source["selected_premium"]);
             match row.key.as_str() {
                 // The native Marapur landing is one tile north of the donor destination.
@@ -557,6 +663,12 @@ mod tests {
                     row.quest_gate.as_deref(),
                     Some("oteryn:quest-progress/quest/u7_8/the_shattered_isles/access_to_nargor"),
                 );
+            } else if row.key == "oteryn:service.travel.petros/issavi" {
+                // The paid NPC travel transaction now enforces the Scarab Cheese guard.
+                assert!(!row.held);
+                let guard = &facts["travel_guard_conditions"]["value"];
+                assert_eq!(guard["kind"], "INVENTORY_GATE");
+                assert_eq!(guard["donor_item_id"], 169);
             } else if facts["quest_requirements"]["value"] != serde_json::json!([])
                 || !facts["travel_guard_conditions"]["value"].is_null()
                 || row.key == "oteryn:service.travel.kendra_thais/nostalgia"
@@ -755,7 +867,7 @@ mod tests {
             ("captain_gulliver", "issavi", false),
             ("captain_gulliver", "krailos", true),
             ("captain_gulliver", "thais", false),
-            ("petros", "issavi", true),
+            ("petros", "issavi", false),
         ] {
             let key = format!("oteryn:npc.{npc}");
             let entry = model
@@ -782,7 +894,7 @@ mod tests {
                 ),
                 (
                     donor["donor_cost"].as_u64().ok_or("donor fare")?,
-                    donor["donor_premium"].as_bool().ok_or("donor premium")?,
+                    npc == "petros" || donor["donor_premium"].as_bool().ok_or("donor premium")?,
                     held,
                     true
                 ),
@@ -802,6 +914,27 @@ mod tests {
                 "{route_key}"
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn postman_tour_routes_accept_free_accounts() -> Result<(), Box<dyn std::error::Error>> {
+        let catalogue = crate::content::NpcDataCatalogue::load(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content"),
+            std::ffi::OsStr::new("world"),
+            crate::content::npc_catalogue_preproduction_limits(),
+        )?;
+        let model = catalogue.service_model_for_project()?;
+        let mut routes = Vec::new();
+        for (key, npc) in model.npcs() {
+            for route in super::resolve(&model, &key.key, &npc.services) {
+                if let Some((stage, _)) = route.postman_tour_passage() {
+                    routes.push((stage, route.route.premium));
+                }
+            }
+        }
+        routes.sort_unstable();
+        assert_eq!(routes, [(1, false), (2, false), (3, false), (4, false)]);
         Ok(())
     }
 

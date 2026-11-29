@@ -153,7 +153,7 @@ where
             session,
             command,
             dispatch,
-            result,
+            (Vec::new(), result),
             CommandOutcome {
                 second_logout: false,
                 lost_while_logging_out: false,
@@ -241,12 +241,11 @@ where
             )
             .await;
         if outcome.as_ref().is_some_and(|outcome| outcome.unknown) {
-            log_preflight_use_failure(command, "retained_npc_unresolved");
-            return Err(disconnect(
-                command,
-                "retained_npc_unresolved",
-                "unknown_receipt",
+            operator_event(&format!(
+                "event=command_unavailable stage=retained_npc_receipt_unknown command_type={} command_id={}",
+                command.command_type, command.command_id,
             ));
+            return Err(ServeEnd::Disconnected);
         }
         session.reconcile_original_bank = false;
         outcome
@@ -482,6 +481,19 @@ where
     if matches!(dispatch, Dispatch::Vip(None)) {
         return Err(disconnect(command, "vip_result", "owner_unavailable"));
     }
+    let cast_revision = match &dispatch {
+        Dispatch::Spell(cast) | Dispatch::ParameterSpell(cast, _) => {
+            cast.vitals.map(|(revision, _)| revision)
+        }
+        _ => None,
+    };
+    let cooldown_frames = cooldowns::frames(
+        authority,
+        session.cooldowns.as_ref(),
+        &mut session.admitted.continuity,
+        cast_revision,
+    )?;
+    session.sequence = session.admitted.continuity.server_sequence;
     let Some(result_sequence) = session.sequence.checked_add(1) else {
         return Err(disconnect(command, "result_sequence", "sequence_overflow"));
     };
@@ -505,6 +517,16 @@ where
                 },
                 None,
             ),
+            oteryn_protocol_oteryn::pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT => {
+                Dispatch::Attack(oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected)
+            }
+            oteryn_protocol_oteryn::daily_boost::COMMAND_TYPE_DAILY_BOOST_QUERY
+            | oteryn_protocol_oteryn::party_skull::COMMAND_TYPE_PARTY_SKULL_QUERY => {
+                Dispatch::Reply(
+                    crate::foundation::CommandStatus::Rejected,
+                    oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
+                )
+            }
             _ => Dispatch::Unregistered,
         };
         result::encode(session, command, &mut refusal)?
@@ -512,7 +534,13 @@ where
         result::encode(session, command, &mut dispatch)?
     };
     outbound::finish(
-        stream, authority, session, command, dispatch, result, outcome,
+        stream,
+        authority,
+        session,
+        command,
+        dispatch,
+        (cooldown_frames, result),
+        outcome,
     )
     .await?;
     if no_path {

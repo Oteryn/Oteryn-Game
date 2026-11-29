@@ -109,6 +109,18 @@
       "note": "Seeded from current server code."
     },
     {
+      "event": "command_unavailable",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stage",
+        "command_type",
+        "command_id"
+      ],
+      "codes": [],
+      "note": "#3547: command serve ended the connection; stage is the closed exit site (retained_npc_receipt_unknown). command_type and command_id are wire numbers. No player identifiers or payloads."
+    },
+    {
       "event": "connection_admit_failed",
       "level": "info",
       "span": false,

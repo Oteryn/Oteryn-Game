@@ -66,6 +66,8 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             UseTarget::Item(_) | UseTarget::ItemByDefinition(_)
         )
     {
+        // A committed Cube may have consumed the last source unit. Probe its
+        // receipt even if the original handle no longer resolves.
         let source = match intent.target {
             UseTarget::Item(handle) => item_view.as_ref().and_then(|view| view.resolve(handle)),
             _ => None,
@@ -137,6 +139,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     }
     // A map handle reaches only its explicit world owner. It never widens the
     // carried-item or container admissions below; stale handles keep their refusal.
+    // A ladder timeout can arrive after a movement-triggered quest write was sent.
     if let Ok(UseIntent {
         target: UseTarget::Item(handle),
         use_with: None,
@@ -190,6 +193,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         && let UseTarget::Item(handle) = intent.target
     {
         let source = item_view.as_ref().and_then(|view| view.resolve(handle));
+        // Event-item commits may have been sent before the owner returns an opaque error.
         if let Some(outcome) = tokio::time::timeout(
             std::time::Duration::from_secs(10),
             authority.use_event_item(
@@ -224,6 +228,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             }
             _ => None,
         };
+        // Soul War source consumption may already be committing on an opaque failure.
         if let Some(outcome) = tokio::time::timeout(
             std::time::Duration::from_secs(10),
             authority.use_soul_war_source_items(
@@ -263,6 +268,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         };
         // Probe the quest receipt before fresh handle/custody admission. A
         // committed sample remains replayable after either handle disappears.
+        // An opaque failure can follow a sent quest-tool commit.
         if transport::cosmetic_item_use::quest_targets::probes(intent)
             && let Some(outcome) = tokio::time::timeout(
                 std::time::Duration::from_secs(10),
@@ -284,7 +290,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         {
             return Ok(Dispatch::Use(outcome));
         }
-        if let Some(outcome) = tokio::time::timeout(
+        match tokio::time::timeout(
             std::time::Duration::from_secs(10),
             authority.tame_mount(
                 actor,
@@ -321,6 +327,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     }
                     _ => None,
                 };
+                // The dispenser mutation can have been sent before an opaque failure.
                 if admitted.item_fence.is_some_and(|fence| matches!(fence.runtime_scope,
                     crate::foundation::RuntimeScopeRefV1::Instance{..}))
                     && let Some(outcome)=tokio::time::timeout(std::time::Duration::from_secs(10),
@@ -331,6 +338,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 }
                 // Carried targets otherwise enter the pick owner directly. Probe W07
                 // here, including historical receipts whose source handle was retired.
+                // An opaque failure can follow a sent Soulpit entry or soul-core commit.
                 if let Some(outcome) = tokio::time::timeout(
                     std::time::Duration::from_secs(10),
                     authority.use_soulpit_items(
@@ -342,6 +350,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 ).await.map_err(|_| "soulpit_timeout")?.map_err(|_| "soulpit_unresolved")? {
                     return Ok(Dispatch::Use(outcome));
                 }
+                // Converter and catalyst failures can hide a sent, unacknowledged commit.
                 if let (Some(source), Some(target)) = (source, target)
                     && let Some(outcome) = authority.use_coin_converter(actor, UseCommand { game_session_id: admitted.game_session_id, command_id: command.command_id, item_fence: admitted.item_fence }, source, target).await.map_err(|_| "coin_converter_unresolved")?
                 { return Ok(Dispatch::Use(outcome)); }
@@ -534,6 +543,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 };
                 match (item_view.as_mut(), key, observation) {
                     (_, Some(key), _) if consumable => {
+                        // The consumable writer may have sent a commit before its timeout or lost ACK.
                         let outcome = tokio::time::timeout(
                             std::time::Duration::from_secs(10),
                             authority.use_item_completion(
@@ -622,3 +632,7 @@ mod fluid_routing_tests {
         assert!(key < fluid, "key handler before fluid");
     }
 }
+
+#[cfg(test)]
+#[path = "use_item/tests.rs"]
+mod tests;

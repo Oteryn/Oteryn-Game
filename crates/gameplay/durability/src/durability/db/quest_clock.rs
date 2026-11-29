@@ -37,6 +37,21 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::InvalidStoredState)
     }
 
+    /// Override time for one fixture operation, then return to the database clock.
+    pub fn scoped_test_quest_clock(&self, unix_seconds: i64) -> Result<impl Drop, DurabilityError> {
+        struct ResetClock(Arc<AtomicI64>);
+
+        impl Drop for ResetClock {
+            fn drop(&mut self) {
+                self.0.store(i64::MIN, Ordering::Release);
+            }
+        }
+
+        let clock = self.fixture_quest_clock().ok_or(DurabilityError::InvalidStoredState)?;
+        self.set_test_quest_clock(unix_seconds)?;
+        Ok(ResetClock(Arc::clone(clock)))
+    }
+
     /// Advance fixture time between completed commands; quest state changes only through its writer.
     pub fn advance_test_quest_clock(&self, seconds: i64) -> Result<i64, DurabilityError> {
         let clock = self

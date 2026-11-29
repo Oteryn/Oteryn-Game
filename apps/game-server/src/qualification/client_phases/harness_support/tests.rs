@@ -445,7 +445,10 @@ fn route_occupant_rejects_empty_tile_and_unexpected_motion() -> TestResult {
 #[test]
 fn migrated_g09_uses_shared_logout_and_route_assertions() {
     let source = include_str!("../full_row_g09.rs");
-    assert_eq!(source.matches("harness_support::asserted_logout(").count(), 2);
+    assert_eq!(
+        source.matches("harness_support::asserted_logout(").count(),
+        2
+    );
     assert!(source.contains("harness_support::route_step("));
     assert!(!source.contains(".logout().await"));
     assert!(!source.contains("step_retrying("));
