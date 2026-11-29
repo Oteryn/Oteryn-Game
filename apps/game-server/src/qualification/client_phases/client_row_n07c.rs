@@ -1451,11 +1451,11 @@ async fn enable_chase(client: &mut DevClientSession) -> TestResult {
 
 async fn connect_replay_world(clients: &SeamClients<'_>, tag: u8) -> TestResult<DevClientSession> {
     // The analyser journey does not enter an activity instance, query returner
-    // rewards or populate a server-info catalogue.
+    // rewards, poll server modal dialogs or populate a server-info catalogue.
     let capabilities: Vec<_> = oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES
         .iter()
         .copied()
-        .filter(|cap| !matches!(cap, 99 | 182 | 451 | 500))
+        .filter(|cap| !matches!(cap, 99 | 182 | 450 | 451 | 500))
         .collect();
     connect_character_with_capabilities(clients, tag, 1, &capabilities).await
 }
