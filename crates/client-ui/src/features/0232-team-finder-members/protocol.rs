@@ -35,6 +35,7 @@ pub fn query(panel: &mut Panel, applicants: bool, next: bool) -> Option<ServerMe
     .ok()?;
     let command = request(panel, 444, payload)?;
     panel.applicants = applicants;
+    panel.first_applicants_page = applicants && after.is_none();
     panel.selected_row = 0;
     panel.result = None;
     Some(command)
@@ -56,10 +57,7 @@ pub fn member(panel: &mut Panel, cancel: bool) -> Option<ServerMechanicCommand> 
     )
 }
 pub fn leader(panel: &mut Panel, action: u8) -> Option<ServerMechanicCommand> {
-    if !panel.applicants {
-        return None;
-    }
-    let member = panel.handle()?;
+    let member = panel.decision_handle()?;
     let action = match action {
         2 => LeaderAction::Invite { member },
         3 => LeaderAction::Accept { member },
