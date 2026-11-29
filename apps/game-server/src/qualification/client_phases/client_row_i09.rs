@@ -136,7 +136,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut client = connect_world(clients, 0xc9).await?;
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let initial_capacity = committed_capacity(&mut database, clients.characters[1]).await?;
-    await_capacity(&mut client, initial_capacity).await?;
+    await_capacity("initial", &mut client, initial_capacity).await?;
     let approach = TilePos { x: 32356, ..at };
     let path = route(
         world,
@@ -345,7 +345,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     drop(client);
     let (relog_id, relog_transcript) = oteryn_dev_client::with_qualification_transcript(async {
         let mut relogged = connect_world(clients, 0xca).await?;
-        await_capacity(&mut relogged, initial_capacity).await?;
+        await_capacity("relog", &mut relogged, initial_capacity).await?;
         if relogged.join_snapshot().game_session_id == session
             || relogged.world_spatial().actor_position != position
         {
@@ -379,7 +379,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             let mut observer = connect_character(clients, 0xcb, 0).await?;
             let observer_capacity =
                 committed_capacity(&mut database, clients.characters[0]).await?;
-            await_capacity(&mut observer, observer_capacity).await?;
+            await_capacity("observer", &mut observer, observer_capacity).await?;
             let observer_id = uuid_text(observer.join_snapshot().game_session_id.as_bytes());
             if observer_id == initial_id || observer_id == relog_id {
                 return Err("I09 public observer reused the rotating character's session".into());
@@ -610,6 +610,7 @@ async fn committed_capacity(
 
 #[cfg(feature = "qualification-i09")]
 async fn await_capacity(
+    phase: &str,
     client: &mut oteryn_dev_client::DevClientSession,
     expected: InventoryCapacity,
 ) -> TestResult {
@@ -619,17 +620,21 @@ async fn await_capacity(
             if let oteryn_dev_client::SessionEvent::InventoryCapacity(capacity) = event {
                 if capacity.value != expected {
                     return Err(format!(
-                        "I09 first capacity at sequence {} expected {expected:?}, got {:?}",
+                        "I09 {phase} first capacity at sequence {} expected {expected:?}, got {:?}",
                         capacity.server_sequence, capacity.value
                     )
                     .into());
                 }
+                evidence(&format!(
+                    "I09_CAPACITY_ASSERTION phase={phase} server_sequence={} capacity={} free={}",
+                    capacity.server_sequence, capacity.value.capacity, capacity.value.free
+                ));
                 return Ok(());
             }
         }
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
         if remaining.is_zero() {
-            return Err("I09 first inventory capacity frame missing".into());
+            return Err(format!("I09 {phase} first inventory capacity frame missing").into());
         }
         client
             .service_liveness(remaining.min(Duration::from_millis(250)))

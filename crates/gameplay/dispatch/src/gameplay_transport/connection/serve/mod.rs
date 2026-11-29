@@ -374,6 +374,15 @@ where
                 return ServeEnd::Disconnected.finish(session.admitted);
             }
         }
+        // Publish the committed own capacity with admission, before periodic visibility refreshes.
+        if let Err(end) = observed(
+            "initial_inventory_capacity",
+            inventory_capacity::refresh(stream, authority, &mut session),
+        )
+        .await
+        {
+            return end.finish(session.admitted);
+        }
         let mut live_started = false;
         loop {
             if !authority.remember_activity_connection(session.admitted) {

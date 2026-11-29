@@ -77,7 +77,14 @@ fn inventory_capacity_observation_is_bounded_through_connection() -> Result<(), 
         .spawn(|| {
             run(async {
                 use crate::gameplay_transport::capabilities::OfferedCapability;
-                use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
+                use oteryn_protocol_oteryn::{
+                    decode_state_delta,
+                    inventory_capacity::InventoryCapacity,
+                    world_spatial_entities::{
+                        DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2, DeltaSidecar, EntityFields,
+                        decode_world_spatial_entities_delta_with_sidecar,
+                    },
+                };
 
                 struct CapacityAuthority(Cell<usize>);
                 impl FreshAdmissionAuthority for CapacityAuthority {
@@ -129,6 +136,7 @@ fn inventory_capacity_observation_is_bounded_through_connection() -> Result<(), 
                     &[4, 6, 508],
                 )
                 .ok_or("capacity capabilities")?;
+                let selected = admitted.continuity.selected_capabilities;
                 let (mut server, mut client) = tokio::io::duplex(256 * 1024);
                 let serving = serve_admitted(&mut server, admitted, &authority, IDLE_LIVENESS);
                 let driving = async {
@@ -141,6 +149,42 @@ fn inventory_capacity_observation_is_bounded_through_connection() -> Result<(), 
                             break;
                         }
                     }
+                    let capacity =
+                        tokio::time::timeout(std::time::Duration::from_millis(100), async {
+                            loop {
+                                let frame =
+                                    crate::gameplay_transport::tcp_tls::read_frame(&mut client)
+                                        .await?;
+                                let envelope = decode_wire_envelope(&frame)?;
+                                if envelope.message_type() != MessageType::StateDelta {
+                                    continue;
+                                }
+                                let delta = decode_state_delta(envelope.payload())?;
+                                if delta.delta_type != DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2 {
+                                    continue;
+                                }
+                                let (_, _, sidecar) =
+                                    decode_world_spatial_entities_delta_with_sidecar(
+                                        delta.payload,
+                                        EntityFields::selected(selected.as_slice()),
+                                    )
+                                    .map_err(|error| format!("{error:?}"))?;
+                                if let Some(DeltaSidecar::InventoryCapacity(capacity)) = sidecar {
+                                    return Ok::<_, Box<dyn Error>>(capacity);
+                                }
+                            }
+                        })
+                        .await
+                        .map_err(
+                            |_| "initial capacity must precede the periodic visibility tick",
+                        )??;
+                    assert_eq!(
+                        capacity,
+                        InventoryCapacity {
+                            capacity: 40_000,
+                            free: 39_000
+                        }
+                    );
                     tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
                     assert_eq!(
                         authority.0.get(),
