@@ -498,7 +498,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let step = loop {
                 let step = LogoutFenceWait::attempt(
                     &mut wait,
-                    self.release_attempt(&admitted, &store, release, &mut hold, &mut progress),
+                    Box::pin(self.release_attempt(&admitted, &store, release, &mut hold, &mut progress)),
                 )
                 .await;
                 let Err(stage) = step else {
