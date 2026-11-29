@@ -15,6 +15,7 @@ const CORE_SLOT: usize = 20;
 const LEVEL_75_CAPACITY: u64 = 234_500;
 const CRYSTAL_COIN_WEIGHT: i64 = 10;
 // TibiaWiki Global, Winter Update 2026, Wheel of Destiny § Slots de Gemas.
+const GLOBAL_VESSEL_NODES: [u8; 8] = [5, 7, 10, 15, 22, 27, 30, 32];
 const GLOBAL_QUALITIES: [u8; 8] = [0, 1, 2, 0, 2, 1, 2, 2];
 const SAVED_POINTS: [u16; 36] = {
     let mut points = [0; 36];
@@ -141,35 +142,13 @@ async fn send(
         let atelier = atelier_view(&response)?;
         use oteryn_protocol_oteryn::wheel_presentation as diagram;
         let request = diagram::Request {
-            nonce: if name == "save" { 2 } else { 1 },
+            nonce: if name == "save" { 3 } else { 1 },
             wheel_revision: receipt.revision,
             atelier_revision: atelier.revision,
             points: receipt.points,
             vessels: [None; 4],
         };
-        let payload = request
-            .encode()
-            .ok_or("N02 Wheel presentation request did not encode")?;
-        let display = client
-            .session_mut()
-            .gated_command(
-                wheel::CAPABILITY_WHEEL_ALLOCATION_V1,
-                diagram::COMMAND_TYPE_WHEEL_PRESENTATION,
-                &payload,
-            )
-            .await?;
-        let view = diagram::Reply::decode(&display.payload)
-            .ok_or("N02 invalid Wheel presentation reply")?;
-        if display.status != CommandStatus::Accepted
-            || view.request != request
-            || view.available != 25
-        {
-            return Err(format!(
-                "N02 Wheel presentation status={:?} available={} expected_available=25",
-                display.status, view.available
-            )
-            .into());
-        }
+        let display = presentation(client, request).await?;
         capture(&format!("n02-{name}-diagram.bin"), &display.payload)?;
         let capture_sequence = display.server_sequence;
         capture(
@@ -195,6 +174,38 @@ async fn send(
         }
     }
     Ok((response, receipt))
+}
+
+async fn presentation(
+    client: &mut DevClientSession,
+    request: oteryn_protocol_oteryn::wheel_presentation::Request,
+) -> TestResult<oteryn_dev_client::native_session::GatedCommandResult> {
+    use oteryn_protocol_oteryn::wheel_presentation as diagram;
+    let payload = request
+        .encode()
+        .ok_or("N02 Wheel presentation request did not encode")?;
+    let display = client
+        .session_mut()
+        .gated_command(
+            wheel::CAPABILITY_WHEEL_ALLOCATION_V1,
+            diagram::COMMAND_TYPE_WHEEL_PRESENTATION,
+            &payload,
+        )
+        .await?;
+    let view =
+        diagram::Reply::decode(&display.payload).ok_or("N02 invalid Wheel presentation reply")?;
+    if display.status != CommandStatus::Accepted
+        || view.request != request
+        || view.available != 25
+        || !view.eligible
+        || !view.draft_valid
+    {
+        return Err(format!(
+            "N02 Wheel presentation expected an eligible and valid 25-point draft: {display:?}"
+        )
+        .into());
+    }
+    Ok(display)
 }
 
 async fn wheel_frame(
@@ -232,25 +243,36 @@ async fn journey(
         characters: &characters,
         ..*clients
     };
-    evidence("FIXTURE row=N02.client account=NODE_BOOT_N02_ACCOUNT profile=n02-knight level=75");
+    evidence(
+        "FIXTURE row=N02.client account=NODE_BOOT_N02_ACCOUNT profile=n02-knight level=75 item=3043 quantity=2",
+    );
     let mut prepare = connect_world(clients, 0xad).await?;
     check_stats(&mut prepare, "knight", false).await?;
     request_fixture_control(
         uuid_text(prepare.join_snapshot().game_session_id.as_bytes()),
         "--profile",
-        "n02-knight".into(),
+        "n02-knight".to_owned(),
     )
     .await?;
-    evidence("FIXTURE row=N02.client item=3043 quantity=2 purpose=promotion-gold");
-    character_prep::grant_item(&prepare, 3043, 2).await?;
+    evidence("FIXTURE row=N02.client entitlement=Premium source=qualification-control");
+    character_prep::grant_premium(&prepare).await?;
     harness_support::asserted_logout(&mut prepare, clients.url).await?;
     drop(prepare);
     let initial_loadout = inventory_storage(clients.url, &characters[1]).await?;
     let mut client = connect_world(clients, 0xad).await?;
     let mut audit = EventAudit::new(&client, &initial_loadout)?;
     let start = tile(client.world_spatial().actor_position)?;
+    if start != TOWN {
+        return Err(
+            format!("N02 expected the dedicated character at {TOWN:?}, got {start:?}").into(),
+        );
+    }
+    evidence(&format!(
+        "N02 walk session={}",
+        uuid_text(client.join_snapshot().game_session_id.as_bytes())
+    ));
     check_stats(&mut client, "knight", true).await?;
-    audit.check(&mut client, None)?;
+    audit.check(&mut client)?;
     audit.capacity.require_initial()?;
     cross_castle_door(&mut client, world, StepDirection::North, &mut audit).await?;
     let placement = TilePos {
@@ -316,7 +338,24 @@ async fn journey(
     check_gold(&mut client, 20_050).await?;
     let before_promotion = inventory_storage(clients.url, &characters[1]).await?;
     check_promotion_inventory(&before_promotion, 2)?;
-    let before_purchase = client.last_server_sequence();
+    let mut expected_wire_inventory = client
+        .inventory()
+        .ok_or("N02 inventory snapshot absent before promotion")?
+        .clone();
+    let mut crystal_stacks = expected_wire_inventory
+        .entries
+        .iter()
+        .filter(|item| item.appearance_id == 3043);
+    let crystal = crystal_stacks
+        .next()
+        .ok_or("N02 live Crystal Coin handle absent")?;
+    if crystal.count.get() != 2 || crystal_stacks.next().is_some() {
+        return Err("N02 live Crystal Coins must be exactly one stack of two".into());
+    }
+    expected_wire_inventory
+        .entries
+        .retain(|item| item.appearance_id != 3043);
+    audit.expected_inventory = Some(expected_wire_inventory);
     talk(
         &mut client,
         &mut audit,
@@ -325,11 +364,17 @@ async fn journey(
         "You are now promoted.",
     )
     .await?;
-    check_gold(&mut client, 50).await?;
-    audit.check(&mut client, Some(before_purchase))?;
-    if audit.expected_change.is_some() {
-        return Err("N02 promotion capacity publication missing before the balance reply".into());
+    let conversation_sequence = client.last_server_sequence();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    while audit.expected_change.is_some() || audit.expected_inventory.is_some() {
+        let remaining = deadline
+            .checked_duration_since(tokio::time::Instant::now())
+            .ok_or("N02 timed out waiting for promotion publications")?;
+        let events = client.wait_for_events(remaining).await?;
+        audit.observe(events, Some(conversation_sequence))?;
     }
+    check_gold(&mut client, 50).await?;
+    audit.check(&mut client)?;
     let after_promotion = inventory_storage(clients.url, &characters[1]).await?;
     check_promotion_inventory(&after_promotion, 0)?;
     let untouched: Vec<_> = before_promotion
@@ -349,12 +394,30 @@ async fn journey(
         return Err("admission omitted Wheel capability 148".into());
     }
     require_protection_zone(&client, world)?;
+    use oteryn_protocol_oteryn::atelier::v2;
+    let premium = wheel_frame(
+        &mut client,
+        "eligibility",
+        "atelier",
+        v2::CAPABILITY_GEM_ATELIER_V2,
+        v2::COMMAND_TYPE_ATELIER_V2_QUERY,
+        &v2::encode_query(),
+    )
+    .await?;
+    let eligibility = v2::decode_reply(&premium.payload)
+        .map_err(|error| format!("N02 live Premium readback: {error:?}"))?;
+    assert_global_atelier(&eligibility)?;
+    evidence(&format!(
+        "N02 live Premium=true command_id={} server_sequence={}",
+        premium.command_id, premium.server_sequence
+    ));
+    audit.check(&mut client)?;
     // The replay begins with a real admission to the Wheel's Protection Zone.
     let promoted_inventory = inventory_storage(clients.url, &characters[1]).await?;
     harness_support::asserted_logout(&mut client, clients.url).await?;
-    audit.check(&mut client, None)?;
+    audit.check(&mut client)?;
     drop(client);
-    let mut client = connect_character_with_capture(clients, 0xad, 1, true).await?;
+    let mut client = connect_character_with_capture(clients, 0xad, 1).await?;
     require_protection_zone(&client, world)?;
     let mut audit = EventAudit::new(&client, &promoted_inventory)?;
     capture("n02-admission-character.bin", &characters[1])?;
@@ -363,6 +426,20 @@ async fn journey(
     if initial.refused || initial.revision != 0 || initial.points != [0; 36] {
         return Err(format!("query refused: {initial:?}").into());
     }
+    let initial_atelier = atelier_view(&initial_frames)?;
+    assert_global_atelier(&initial_atelier)?;
+    let preview = presentation(
+        &mut client,
+        oteryn_protocol_oteryn::wheel_presentation::Request {
+            nonce: 2,
+            wheel_revision: initial.revision,
+            atelier_revision: initial_atelier.revision,
+            points: SAVED_POINTS,
+            vessels: [None; 4],
+        },
+    )
+    .await?;
+    capture("n02-preview-diagram.bin", &preview.payload)?;
     let before_save_inventory = inventory_storage(clients.url, &characters[1]).await?;
     let target = SAVED_POINTS;
     let (saved_frames, saved) = send(
@@ -376,7 +453,7 @@ async fn journey(
         return Err(format!("save was not accepted exactly: {saved:?}").into());
     }
     let save_sequence = client.last_server_sequence();
-    audit.check(&mut client, None)?;
+    audit.check(&mut client)?;
     audit.capacity.require_initial()?;
     capture(
         "n02-save-stream.bin",
@@ -384,7 +461,6 @@ async fn journey(
             .captured_server_bytes()
             .ok_or("missing live Save stream")?,
     )?;
-    let initial_atelier = atelier_view(&initial_frames)?;
     let saved_atelier = atelier_view(&saved_frames)?;
     if initial_atelier.gems != saved_atelier.gems
         || initial_atelier.vessels != saved_atelier.vessels
@@ -399,12 +475,12 @@ async fn journey(
         return Err("N02 Wheel Save changed committed inventory or nested contents".into());
     }
     harness_support::asserted_logout(&mut client, clients.url).await?;
-    audit.check(&mut client, None)?;
+    audit.check(&mut client)?;
     drop(client);
-    let mut client = connect_character_with_capture(clients, 0xad, 1, true).await?;
+    let mut client = connect_character_with_capture(clients, 0xad, 1).await?;
     let mut audit = EventAudit::new(&client, &saved_inventory)?;
     let (durable_frames, durable) = send(&mut client, vec![8, 0], "relog", true).await?;
-    audit.check(&mut client, None)?;
+    audit.check(&mut client)?;
     audit.capacity.require_initial()?;
     let relog_session = client.join_snapshot().game_session_id;
     let relog_sequence = client.last_server_sequence();
@@ -474,8 +550,26 @@ async fn journey(
         return Err(format!("Wheel restore was not accepted exactly: {restored:?}").into());
     }
     harness_support::asserted_logout(&mut client, clients.url).await?;
-    audit.check(&mut client, None)?;
+    audit.check(&mut client)?;
+    drop(client);
+    let mut client = connect_character(clients, 0xad, 1).await?;
+    let mut audit = EventAudit::new(&client, &saved_inventory)?;
+    let (restored_frames, reopened) =
+        send(&mut client, vec![8, 0], "restored-relog", false).await?;
+    if reopened != restored
+        || client.join_snapshot().game_session_id == relog_session
+        || tile(client.world_spatial().actor_position)? != start
+        || inventory_storage(clients.url, &characters[1]).await? != saved_inventory
+        || saved_frames.resources != restored_frames.resources
+    {
+        return Err("N02 restored state, position or collateral differed after relog".into());
+    }
+    assert_global_atelier(&atelier_view(&restored_frames)?)?;
     check_wheel_storage(clients.url, &characters[1], 2, &[]).await?;
+    audit.check(&mut client)?;
+    audit.capacity.require_initial()?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
+    audit.check(&mut client)?;
     Ok(format!(
         "live_session={} query_sequence={query_sequence} save_sequence={save_sequence} relog_session={} relog_sequence={relog_sequence} evidence=revision={}->{}|core_slot={}->{}",
         uuid_text(session.as_bytes()),
@@ -549,8 +643,9 @@ fn atelier_view(
 
 fn assert_global_atelier(view: &oteryn_protocol_oteryn::atelier::v2::AtelierReply) -> TestResult {
     let qualities: Vec<_> = view.vessels.iter().map(|slot| slot.quality).collect();
-    if qualities != GLOBAL_QUALITIES
-        || view.vessel_nodes.len() != GLOBAL_QUALITIES.len()
+    if view.refused
+        || qualities != GLOBAL_QUALITIES
+        || view.vessel_nodes != GLOBAL_VESSEL_NODES
         || !view.premium
         || !view.in_temple
         || !view.gems.is_empty()
@@ -617,11 +712,9 @@ async fn talk(
     let disposition = wire::decode_npc_intent_result(&reply.payload)
         .map_err(|error| format!("N02 {text:?} talk decode: {error:?}"))?;
     if reply.status != CommandStatus::Accepted || disposition != wire::NpcIntentDisposition::Ok {
-        return Err(format!(
-            "N02 {text:?} talk status={:?} disposition={disposition:?}",
-            reply.status
-        )
-        .into());
+        return Err(
+            format!("N02 {text:?} talk disposition={disposition:?} reply={reply:?}").into(),
+        );
     }
     let delta = client
         .session_mut()
@@ -643,7 +736,7 @@ async fn talk(
             -2 * CRYSTAL_COIN_WEIGHT,
         )?);
     } else {
-        audit.check(client, None)?;
+        audit.check(client)?;
     }
     evidence(&format!(
         "N02 dialogue actor={npc:?} command_id={} server_sequence={} text={expected:?}",
@@ -660,7 +753,7 @@ async fn step_once(
 ) -> TestResult {
     harness_support::route_step(client, direction, expected).await?;
     verdict::Harness::global().progress("walk");
-    audit.check(client, None)
+    audit.check(client)
 }
 
 async fn walk_route(
@@ -734,6 +827,7 @@ async fn cross_castle_door(
 struct EventAudit {
     capacity: CapacityAssertions,
     expected_change: Option<CapacityChange>,
+    expected_inventory: Option<oteryn_protocol_oteryn::item_view::CharacterInventory>,
 }
 
 impl EventAudit {
@@ -768,24 +862,49 @@ impl EventAudit {
         Ok(Self {
             capacity: harness_support::capacity_baseline(client, LEVEL_75_CAPACITY, carried)?,
             expected_change: None,
+            expected_inventory: None,
         })
     }
 
-    fn check(&mut self, client: &mut DevClientSession, promotion: Option<u64>) -> TestResult {
+    fn check(&mut self, client: &mut DevClientSession) -> TestResult {
+        self.observe(client.take_events(), None)
+    }
+
+    fn observe(
+        &mut self,
+        events: Vec<oteryn_dev_client::SessionEvent>,
+        promotion: Option<u64>,
+    ) -> TestResult {
         use oteryn_dev_client::SessionEvent;
-        let mut inventory_publication = false;
-        for event in client.take_events() {
+        for event in events {
             match event {
-                SessionEvent::InventoryCapacity(delta) => self.capacity.observe_capacity(
-                    delta.value,
-                    delta.server_sequence,
-                    &mut self.expected_change,
-                )?,
+                SessionEvent::InventoryCapacity(delta) => {
+                    if self.expected_change.is_some()
+                        && promotion.and_then(|sequence| sequence.checked_add(2))
+                            != Some(delta.server_sequence)
+                    {
+                        return Err(format!(
+                            "N02 promotion capacity was not published immediately: {delta:?}"
+                        )
+                        .into());
+                    }
+                    self.capacity.observe_capacity(
+                        delta.value,
+                        delta.server_sequence,
+                        &mut self.expected_change,
+                    )?;
+                }
                 SessionEvent::Inventory(delta)
-                    if promotion.is_some_and(|sequence| delta.server_sequence > sequence)
-                        && !inventory_publication =>
+                    if promotion.and_then(|sequence| sequence.checked_add(1))
+                        == Some(delta.server_sequence)
+                        && self.expected_inventory.is_some() =>
                 {
-                    inventory_publication = true;
+                    if self.expected_inventory.take().as_ref() != Some(&delta.value) {
+                        return Err(format!(
+                            "N02 first promotion inventory differs from exact coin debit: {delta:?}"
+                        )
+                        .into());
+                    }
                 }
                 SessionEvent::NpcConversation(_)
                 | SessionEvent::NpcTradeWindow(_)

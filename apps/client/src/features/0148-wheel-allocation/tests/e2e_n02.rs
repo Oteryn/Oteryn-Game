@@ -7,7 +7,7 @@ use crate::{
     play::{PlayLink, mailbox::lock, play_channel},
 };
 use oteryn_client_ui::wheel_allocation::{
-    CommandStatus, Intent, WheelResponse, panel_text, presets::PresetBook, wheel,
+    CommandStatus, WheelResponse, panel_text, presets::PresetBook, wheel,
 };
 
 type Error = Box<dyn std::error::Error>;
@@ -15,6 +15,7 @@ const CORE_SLOT: usize = 20;
 const PRESET_OK: &str = "Preset updated. Loaded points are proposals; Save Wheel submits them.";
 
 struct Frames {
+    session: String,
     atelier_v2: bool,
     kind: u32,
     status: CommandStatus,
@@ -29,6 +30,7 @@ struct Frames {
 struct Captured {
     character: oteryn_session::CharacterId,
     save_stream: Vec<u8>,
+    preview: Vec<u8>,
     relog_stream: Vec<u8>,
     query: Frames,
     save: Frames,
@@ -83,6 +85,7 @@ fn captured() -> Result<Captured, Error> {
             _ => return Err("invalid negotiated Atelier mode".into()),
         };
         Ok(Frames {
+            session: session.to_string(),
             atelier_v2,
             kind,
             status,
@@ -108,6 +111,7 @@ fn captured() -> Result<Captured, Error> {
     Ok(Captured {
         character: wire(oteryn_session::CharacterId::decode(&character))?,
         save_stream: std::fs::read(path.join("n02-save-stream.bin"))?,
+        preview: std::fs::read(path.join("n02-preview-diagram.bin"))?,
         relog_stream: std::fs::read(path.join("n02-relog-stream.bin"))?,
 
         query: read("query")?,
@@ -130,28 +134,46 @@ fn response(frames: &Frames) -> WheelResponse {
     }
 }
 
+fn session_text(id: oteryn_protocol_oteryn::GameSessionId) -> String {
+    let mut text = String::with_capacity(36);
+    use std::fmt::Write;
+    for (index, byte) in id.as_bytes().iter().enumerate() {
+        if matches!(index, 4 | 6 | 8 | 10) {
+            text.push('-');
+        }
+        let _ = write!(text, "{byte:02x}");
+    }
+    text
+}
+
 async fn apply_diagram<S: oteryn_session::SessionStream>(
     session: &mut oteryn_session::Session<S>,
     link: &PlayLink,
     outbox: &crate::play::Outbox,
-    frames: &Frames,
-) -> Result<(), Error> {
-    outbox.wheel_presentation_initialize(true);
-    let command = oteryn_client_ui::wheel_allocation::wheel_presentation_query(
-        &mut lock(&link.mailbox).wheel,
-    )
-    .ok_or("missing client Wheel diagram query")?;
+    receiver: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
+    expected: &[u8],
+) -> Result<oteryn_session::GatedCommandResult, Error> {
+    use crate::play::feature_0148_wheel_allocation::input::wheel_presentation;
+    wheel_presentation::query(&mut lock(&link.mailbox), &link.commands);
+    let PlayCommand::Feature(command) = receiver.try_recv()? else {
+        return Err("Wheel control did not request a preview".into());
+    };
     let result = oteryn_client_runtime::raw_feature::send(session, &command).await?;
-    assert_eq!(result, frames.diagram);
+    assert_eq!(result.status, CommandStatus::Accepted);
+    assert_eq!(result.payload, expected);
     outbox.wheel_presentation_result(&command, &result);
     let panel = link.wheel_panel();
-    let live = panel
-        .diagram
-        .reply
-        .ok_or("client rejected the live diagram")?;
+    use oteryn_client_ui::wheel_allocation::diagram;
+    let live = diagram::current(&panel).ok_or("client rejected the current live diagram")?;
     assert_eq!(live.available, 25);
-    assert!(live.eligible);
-    Ok(())
+    assert!(live.eligible && live.draft_valid);
+    assert_eq!(
+        diagram::graph::rgba(&panel)
+            .ok_or("missing Wheel rendering")?
+            .len(),
+        384 * 384 * 4
+    );
+    Ok(result)
 }
 
 fn preset(link: &PlayLink, action: usize, path: &std::path::Path) {
@@ -192,12 +214,21 @@ async fn e2e_n02_named_build_export_import_and_malformed_code() -> Result<(), Er
         admission(),
     )
     .await?;
-    assert_ne!(
-        session.join_snapshot().game_session_id,
-        fresh_session.join_snapshot().game_session_id
+    assert_eq!(
+        session_text(session.join_snapshot().game_session_id),
+        captured.query.session
+    );
+    assert_eq!(
+        session_text(session.join_snapshot().game_session_id),
+        captured.save.session
+    );
+    assert_eq!(
+        session_text(fresh_session.join_snapshot().game_session_id),
+        captured.relog.session
     );
     let (link, mut receiver, outbox) = play_channel();
     outbox.wheel_initialize(true, captured.query.atelier_v2);
+    outbox.wheel_presentation_initialize(true);
     link.open_wheel();
     let PlayCommand::Wheel(query) = receiver.try_recv()? else {
         return Err("Wheel control did not send a refresh".into());
@@ -206,9 +237,19 @@ async fn e2e_n02_named_build_export_import_and_malformed_code() -> Result<(), Er
     let result = oteryn_client_runtime::wheel_allocation::send(&mut session, &query).await?;
     assert_eq!(result, response(&captured.query));
     outbox.wheel_result(&result);
-    apply_diagram(&mut session, &link, &outbox, &captured.query).await?;
+    assert_eq!(
+        apply_diagram(
+            &mut session,
+            &link,
+            &outbox,
+            &mut receiver,
+            &captured.query.diagram.payload
+        )
+        .await?,
+        captured.query.diagram,
+    );
     let mut mailbox = lock(&link.mailbox);
-    assert!(mailbox.wheel.ready());
+    assert!(mailbox.wheel.open && mailbox.wheel.ready());
     assert_eq!(mailbox.wheel.points, captured.initial);
 
     // Route the allocation through the native Wheel presentation handlers.
@@ -232,7 +273,23 @@ async fn e2e_n02_named_build_export_import_and_malformed_code() -> Result<(), Er
     activate(&mut mailbox, &link.commands, Action::Points(25));
     assert_eq!(mailbox.wheel.points, captured.saved);
     drop(mailbox);
-    link.wheel_request(Intent::Save);
+    activate(&mut lock(&link.mailbox), &link.commands, Action::Apply);
+    assert!(matches!(
+        receiver.try_recv(),
+        Err(tokio::sync::mpsc::error::TryRecvError::Empty)
+    ));
+    let preview = apply_diagram(
+        &mut session,
+        &link,
+        &outbox,
+        &mut receiver,
+        &captured.preview,
+    )
+    .await?;
+    assert_eq!(preview.command_id, captured.query.diagram.command_id + 1);
+    assert!(captured.query.diagram.server_sequence < preview.server_sequence);
+    assert!(preview.server_sequence < captured.save.diagram.server_sequence);
+    activate(&mut lock(&link.mailbox), &link.commands, Action::Apply);
     let PlayCommand::Wheel(save) = receiver.try_recv()? else {
         return Err("Wheel control did not send Save".into());
     };
@@ -257,7 +314,14 @@ async fn e2e_n02_named_build_export_import_and_malformed_code() -> Result<(), Er
         Some("The server confirmed the request")
     );
     assert_eq!(mailbox.wheel.points, captured.saved);
-    assert!(panel_text(&mailbox.wheel).contains("Gold: 50 carried; 0 in bank."));
+    let rendered = panel_text(&mailbox.wheel);
+    for expected in [
+        "The server confirmed the request",
+        "Gold: 50 carried; 0 in bank.",
+        "Allocated points: 25. Edited points: 25.",
+    ] {
+        assert_eq!(rendered.lines().filter(|line| *line == expected).count(), 1);
+    }
     assert_eq!(
         mailbox
             .wheel
@@ -304,6 +368,7 @@ async fn e2e_n02_named_build_export_import_and_malformed_code() -> Result<(), Er
     preset(&link, 0, &path);
     let panel = link.wheel_panel();
     assert_eq!(panel.preset_feedback, PRESET_OK);
+    assert_eq!(panel.preset_book.0.len(), 1);
     assert_eq!(panel.preset_book.0.get("Core build"), Some(&named));
     assert_eq!(PresetBook::load(&path)?.0.get("Core build"), Some(&named));
 
@@ -316,7 +381,17 @@ async fn e2e_n02_named_build_export_import_and_malformed_code() -> Result<(), Er
         code.replacen("OW1:", "oteryn://wheel/v1/", 1)
     );
 
-    apply_diagram(&mut session, &link, &outbox, &captured.save).await?;
+    assert_eq!(
+        apply_diagram(
+            &mut session,
+            &link,
+            &outbox,
+            &mut receiver,
+            &captured.save.diagram.payload
+        )
+        .await?,
+        captured.save.diagram,
+    );
     drop(session);
     assert!(save_wire.is_empty(), "unread bytes in the live Save stream");
     preset(&link, 7, &path);
@@ -328,6 +403,7 @@ async fn e2e_n02_named_build_export_import_and_malformed_code() -> Result<(), Er
     // A fresh panel, synchronised to the live relog state, imports the exported code.
     let (fresh_link, mut fresh_receiver, fresh_outbox) = play_channel();
     fresh_outbox.wheel_initialize(true, captured.relog.atelier_v2);
+    fresh_outbox.wheel_presentation_initialize(true);
     fresh_link.open_wheel();
     let PlayCommand::Wheel(relog) = fresh_receiver.try_recv()? else {
         return Err("fresh Wheel control did not send a refresh".into());
@@ -338,13 +414,17 @@ async fn e2e_n02_named_build_export_import_and_malformed_code() -> Result<(), Er
     fresh_outbox.wheel_result(&result);
     assert_eq!(fresh_link.wheel_panel().points, captured.saved);
     assert!(!fresh_link.wheel_panel().dirty());
-    apply_diagram(
-        &mut fresh_session,
-        &fresh_link,
-        &fresh_outbox,
-        &captured.relog,
-    )
-    .await?;
+    assert_eq!(
+        apply_diagram(
+            &mut fresh_session,
+            &fresh_link,
+            &fresh_outbox,
+            &mut fresh_receiver,
+            &captured.relog.diagram.payload,
+        )
+        .await?,
+        captured.relog.diagram,
+    );
     drop(fresh_session);
     assert!(
         relog_wire.is_empty(),
@@ -353,7 +433,20 @@ async fn e2e_n02_named_build_export_import_and_malformed_code() -> Result<(), Er
     for code in [exported, tibia] {
         {
             let mut fresh = lock(&fresh_link.mailbox);
-            assert!(fresh.wheel.set_points(CORE_SLOT, 0));
+            let nonce = oteryn_client_ui::wheel_allocation::diagram::metadata(&fresh.wheel)
+                .ok_or("missing relog diagram")?
+                .request
+                .nonce;
+            activate(
+                &mut fresh,
+                &fresh_link.commands,
+                Action::Slot {
+                    nonce,
+                    index: CORE_SLOT,
+                },
+            );
+            activate(&mut fresh, &fresh_link.commands, Action::Points(0));
+            assert_eq!(fresh.wheel.points, captured.initial);
             fresh.wheel.preset_fields[1] = code;
         }
         preset(&fresh_link, 5, &path);

@@ -132,7 +132,7 @@ pub(super) async fn route<A: FreshAdmissionAuthority>(
         }
     })
     .await
-    .map_err(|_| command::disconnected("target_move.route.timeout", "elapsed"))?;
+    .map_err(|_| ServeEnd::Disconnected)?;
     Ok(reply)
 }
 
@@ -242,7 +242,7 @@ pub(super) async fn tick<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAut
         Some(outcome)
     })
     .await
-    .map_err(|_| command::disconnected("target_move.tick.timeout", "elapsed"))?;
+    .map_err(|_| ServeEnd::Disconnected)?;
     drop(input);
     if let Some(outcome) = result {
         effects::step(stream, authority, session, outcome).await?;
@@ -266,7 +266,7 @@ async fn no_way<S: AsyncWrite + Unpin>(
         ),
     )
     .await
-    .ok_or_else(|| command::disconnected("target_move.no_way.emit_notice", "none"))
+    .ok_or(ServeEnd::Disconnected)
 }
 
 #[cfg(test)]
