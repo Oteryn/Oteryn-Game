@@ -272,6 +272,14 @@ async fn replay_vitals_inner(
         if let Some(captured) = &cast_capture
             && session.last_server_sequence() == captured.after_sequence
         {
+            let reply_start = session.stream.inbound.position() as usize;
+            let mut captured_command = captured.wire;
+            let command_frame = read_frame(&mut captured_command).await?;
+            let command = decode_wire_envelope(&command_frame)?
+                .client_command(session.connection_generation)?;
+            if !captured_command.is_empty() {
+                return Err("C08 captured spell control must contain exactly one command".into());
+            }
             let original_wire_start = session.stream.outbound.len();
             session.stream.release_after = original_wire_start
                 .checked_add(captured.wire.len())
@@ -287,6 +295,26 @@ async fn replay_vitals_inner(
                 .await?;
             if session.stream.outbound.get(original_wire_start..) != Some(captured.wire) {
                 return Err("C08 physical spell control emitted different command bytes".into());
+            }
+            let mut exchange = &recording[reply_start..session.stream.inbound.position() as usize];
+            let mut accepted = 0;
+            while !exchange.is_empty() {
+                let body = read_frame(&mut exchange).await?;
+                let frame = decode_wire_envelope(&body)?;
+                if frame.message_type() == MessageType::CommandResult {
+                    let result = oteryn_protocol_oteryn::decode_command_result(frame.payload())?;
+                    if result.command_id != command.command_id
+                        || result.status != CommandStatus::Accepted
+                    {
+                        return Err(
+                            "C08 native cast received a mismatched or unaccepted reply".into()
+                        );
+                    }
+                    accepted += 1;
+                }
+            }
+            if accepted != 1 {
+                return Err("C08 native cast requires exactly one accepted wire reply".into());
             }
             cast_capture = None;
             let cast_end = session.last_server_sequence();
