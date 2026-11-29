@@ -61,16 +61,39 @@ class S03ReplayTests(unittest.TestCase):
             ('rows', '181:0', 1),
             ('core', '181:1', 1),
             ('f4', '0:15', 0),
+            ('', '0:15', 0),
+            ('  ', '0:15', 0),
             ('f4, rows', '181:1', 0),
         )
         for groups, batch, expected in cases:
             with self.subTest(groups=groups, batch=batch):
-                result = bash(function('s03_selected') + '\ns03_selected', {
+                result = bash(function('s03_full_selected') + '\n' + function('s03_selected') + '\ns03_selected', {
                     'NODE_BOOT_WORLD': '1',
                     'NODE_BOOT_E2E_ONLY': groups,
                     'OTERYN_E2E_ROW_BATCH': batch,
                 })
                 self.assertEqual(result.returncode, expected, result.stderr)
+
+    def test_full_gate_requires_a_single_full_pass(self):
+        client = 'SEAM_EVIDENCE e2e_all scenario=S03.client status=PASS evidence=guild replay=PASS\n'
+        full = 'SEAM_EVIDENCE e2e_all scenario=S03.full status=PASS evidence=guild\n'
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory, 'stage.log')
+            for evidence, expected in (
+                (client, 1),
+                (client + full.replace('PASS', 'MISSING-SERVER'), 1),
+                (client + full.replace('PASS', 'SKIP'), 1),
+                (client + full.replace('PASS', 'FAIL'), 1),
+                (client + full + full, 1),
+                (client + full + full.replace('PASS', 'MISSING-SERVER'), 1),
+                (client + full, 0),
+            ):
+                with self.subTest(evidence=evidence):
+                    log.write_text(evidence)
+                    result = bash(function('s03_full_evidence') + '\ns03_full_evidence "$S03_TEST_LOG"', {
+                        'S03_TEST_LOG': str(log),
+                    })
+                    self.assertEqual(result.returncode, expected, result.stdout)
 
     def test_only_one_named_replay_and_one_row_pass_qualify(self):
         row = 'SEAM_EVIDENCE e2e_all scenario=S03.client status=PASS evidence=guild\n'
