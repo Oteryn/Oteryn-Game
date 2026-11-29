@@ -241,15 +241,36 @@ async fn replay_vitals_inner(
                 return Err("C08 physical spell control emitted different command bytes".into());
             }
             cast_capture = None;
+            let cast_end = session.last_server_sequence();
+            let mut events = session.take_events();
             while let Some((sequence, expected)) = checkpoints.peek() {
-                if *sequence != session.last_server_sequence() {
+                if *sequence > cast_end {
                     break;
                 }
-                if session.actor_vitals() != Some(expected) {
-                    return Err("C08 cast publication disagrees with captured vitals".into());
+                // The exchange queues any vitals pushed before the cast result.
+                // The claimed cast publication is the final applied sequence.
+                let actual = if *sequence == cast_end {
+                    session.actor_vitals()
+                } else {
+                    events.iter().find_map(|event| match event {
+                        SessionEvent::ActorVitals(delta) if delta.server_sequence == *sequence => {
+                            Some(&delta.value)
+                        }
+                        _ => None,
+                    })
+                };
+                if actual != Some(expected) {
+                    return Err(format!(
+                        "C08 cast exchange vitals disagreed at server sequence {sequence}"
+                    )
+                    .into());
                 }
-                let events = session.take_events();
-                observe(&mut session, *sequence, *expected, events, None)?;
+                let delivered = if *sequence == cast_end {
+                    std::mem::take(&mut events)
+                } else {
+                    Vec::new()
+                };
+                observe(&mut session, *sequence, *expected, delivered, None)?;
                 checkpoints.next();
             }
         }
