@@ -1044,12 +1044,17 @@ async fn durable_basket(
     Ok(sqlx::query_as(
         "SELECT basket.item_instance_id::text, child.item_instance_id::text,
                 child.definition_production_key, child.quantity::bigint
-           FROM game_item_nested_entries basket_location
+           FROM (
+                 SELECT item_instance_id FROM game_item_container_entries
+                  WHERE parent_item_instance_id=$1::uuid
+                 UNION ALL
+                 SELECT item_instance_id FROM game_item_nested_entries
+                  WHERE parent_item_instance_id=$1::uuid
+           ) basket_location
            JOIN game_item_instances basket ON basket.item_instance_id=basket_location.item_instance_id
            LEFT JOIN game_item_nested_entries contents ON contents.parent_item_instance_id=basket.item_instance_id
            LEFT JOIN game_item_instances child ON child.item_instance_id=contents.item_instance_id
-          WHERE basket_location.parent_item_instance_id=$1::uuid
-            AND basket.definition_production_key='oteryn:item.tibia.i2855'
+          WHERE basket.definition_production_key='oteryn:item.tibia.i2855'
           ORDER BY basket.item_instance_id, child.item_instance_id",
     )
     .bind(backpack)
