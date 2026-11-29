@@ -910,6 +910,9 @@
       "path": "tools/content-schema/native-gameplay/questpc7-smith-item-profile.json"
     },
     {
+      "path": "tools/content-schema/native-gameplay/s06-golden-box-profile.json"
+    },
+    {
       "path": "tools/content-schema/native-gameplay/source-gate-item-profiles.json"
     },
     {
@@ -999,7 +1002,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#CreatureProfilesDocument"
           },
-          "sha256": "bc75b29f7840308c1e195a1eb62f87a74f21a9328ccc4386e90b8e06e6f9320e"
+          "sha256": "0d959d22ad7ed14e77b3f6cfd1c708e7c60f68c8feec91f93d6ed95033037b2d"
         },
         {
           "creates_canonical_identities": false,
@@ -1070,7 +1073,7 @@
         {
           "creates_canonical_identities": false,
           "path": "content/items/definitions/spell-native-profiles.json",
-          "record_count": 10709,
+          "record_count": 10715,
           "representation": "native_profile_overlay",
           "runtime_activation": false,
           "schema": "OTERYN_NATIVE_ITEM_PROFILES/v1",
@@ -1078,7 +1081,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#ItemProfilesDocument"
           },
-          "sha256": "c242d85db9d829c3853dbeeff0f411f620161aea100c02bb8f0560d950c2822a"
+          "sha256": "b64f56385dd905ade1c912ad0f37ed66ff599ae21b1e3b92f7f5628a8f1be8dd"
         },
         {
           "creates_canonical_identities": false,

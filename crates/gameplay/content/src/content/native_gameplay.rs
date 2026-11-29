@@ -449,6 +449,37 @@ impl<'a> QualifiedItemPolicy<'a> {
     }
 }
 
+/// Look up immutable qualified records without scanning the combined Item provider on every kill.
+#[derive(Debug)]
+struct IndexedItemProfiles {
+    records: Vec<ItemProfileRecord>,
+    by_key: BTreeMap<String, Vec<usize>>,
+    by_external_id: BTreeMap<String, usize>,
+}
+
+impl IndexedItemProfiles {
+    fn new(document: ItemProfilesDocument) -> Self {
+        let mut by_key: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+        let mut by_external_id = BTreeMap::new();
+        for (index, record) in document.records.iter().enumerate() {
+            let authoring = &record.authoring.item.key;
+            let production = &record.production_definition.production_key;
+            by_key.entry(authoring.clone()).or_default().push(index);
+            if production != authoring {
+                by_key.entry(production.clone()).or_default().push(index);
+            }
+            by_external_id
+                .entry(record.production_binding.external_id.clone())
+                .or_insert(index);
+        }
+        Self {
+            records: document.records,
+            by_key,
+            by_external_id,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct NativeGameplayState {
     native_map_profile: NativeGameplayMapProfile,
@@ -461,7 +492,7 @@ pub struct NativeGameplayState {
     creatures: CreatureProfilesDocument,
     creature_profile_fingerprints: BTreeMap<String, [u8; 32]>,
     presentations: PresentationProfilesDocument,
-    items: Option<Arc<ItemProfilesDocument>>,
+    items: Option<Arc<IndexedItemProfiles>>,
     market_catalogue: Option<market_catalogue::MarketCatalogue>,
     appearances: Option<super::native_spell_appearances::CompiledSpellAppearances>,
     training: Option<crate::content::training_formula::CompiledTrainingFormula>,
@@ -479,7 +510,7 @@ pub struct NativeGameplayState {
 #[derive(Clone)]
 pub struct NativeItemProfileSource {
     digest: [u8; 32],
-    items: Arc<ItemProfilesDocument>,
+    items: Arc<IndexedItemProfiles>,
 }
 impl std::fmt::Debug for NativeItemProfileSource {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -508,16 +539,21 @@ impl NativeItemProfileSource {
 // One existing qualified-record factory serves active and retained immutable DATA.
 // Only loader-validated ItemProfilesDocument storage reaches either caller.
 fn qualified_item_policy<'a>(
-    items: &'a ItemProfilesDocument,
+    items: &'a IndexedItemProfiles,
     digest: [u8; 32],
     key: &str,
     revision: &str,
 ) -> Option<QualifiedItemPolicy<'a>> {
-    let record = items.records.iter().find(|p| {
-        (p.authoring.item.key == key && p.authoring.item.revision == revision)
-            || (p.production_definition.production_key == key
-                && p.production_definition.revision_ref == revision)
-    })?;
+    let record = items
+        .by_key
+        .get(key)?
+        .iter()
+        .map(|&index| &items.records[index])
+        .find(|p| {
+            (p.authoring.item.key == key && p.authoring.item.revision == revision)
+                || (p.production_definition.production_key == key
+                    && p.production_definition.revision_ref == revision)
+        })?;
     Some(QualifiedItemPolicy { digest, record })
 }
 
@@ -709,13 +745,8 @@ impl NativeGameplayState {
         qualified_item_policy(self.items.as_ref()?, self.source_digest, key, revision)
     }
     pub fn item_policy_for_source_id(&self, id: u32) -> Option<QualifiedItemPolicy<'_>> {
-        let external = id.to_string();
-        let record = self
-            .items
-            .as_ref()?
-            .records
-            .iter()
-            .find(|p| p.production_binding.external_id == external)?;
+        let items = self.items.as_ref()?;
+        let record = &items.records[*items.by_external_id.get(&id.to_string())?];
         Some(QualifiedItemPolicy {
             digest: self.source_digest,
             record,
@@ -1411,6 +1442,23 @@ pub fn decode(bytes: &[u8]) -> Result<DecodedNativeGameplay<'_>, ContentError> {
             .is_some()
         {
             return Err(invalid("ITEMHOLD-Q Wiki identity collision"));
+        }
+        // S06's Global identity is qualified by the Golden Box proof, independently
+        // of the older Crystal and candidate binding inventories.
+        let golden_box_proof: serde_json::Value = serde_json::from_slice(include_bytes!(
+            "../../../../../tools/content-schema/native-gameplay/s06-golden-box-profile.json"
+        ))
+        .map_err(|_| invalid("S06 Golden Box proof"))?;
+        let golden_box_binding: super::project::ProjectV2SourceIdentityBinding =
+            serde_json::from_value(golden_box_proof["records"][0]["production_binding"].clone())
+                .map_err(|_| invalid("S06 Golden Box binding"))?;
+        if golden_box_binding.external_id != "50063"
+            || golden_box_binding.target.key != "oteryn:item.tibia.i50063"
+            || admitted
+                .insert(golden_box_binding.external_id.clone(), golden_box_binding)
+                .is_some()
+        {
+            return Err(invalid("S06 Golden Box exact identity"));
         }
         let loot_bindings: Vec<super::project::ProjectV2SourceIdentityBinding> =
             serde_json::from_slice(include_bytes!(
@@ -2148,7 +2196,7 @@ pub fn decode(bytes: &[u8]) -> Result<DecodedNativeGameplay<'_>, ContentError> {
             creatures,
             creature_profile_fingerprints,
             presentations,
-            items: items.map(Arc::new),
+            items: items.map(IndexedItemProfiles::new).map(Arc::new),
             market_catalogue,
             appearances,
             training,

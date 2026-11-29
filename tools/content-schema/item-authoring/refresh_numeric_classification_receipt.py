@@ -26,12 +26,17 @@ def main():
         raise ValueError("expected only the classification capabilities default")
     packet["input_pins"][path] = receipts.digest(current)
     receipts.write_successor(
-        receipts.ROOT, (module, "RECEIPT", source, expected, 12), packet, raw,
+        receipts.ROOT,
+        (module, "RECEIPT", source, expected, 12),
+        packet,
+        raw,
         "1375b0d04d1fbb3464a527a744bb2fd999eeca23",
         "Item classification capabilities now default to Unknown when absent",
         receipts.HERE + Path(__file__).name,
     )
-    subprocess.run([sys.executable, receipts.HERE + module + ".py"], cwd=receipts.ROOT, check=True)
+    subprocess.run(
+        [sys.executable, receipts.HERE + module + ".py"], cwd=receipts.ROOT, check=True
+    )
 
 
 if __name__ == "__main__":

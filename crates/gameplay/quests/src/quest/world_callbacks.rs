@@ -746,9 +746,14 @@ pub fn stateless_ground_requirements(key: &str) -> Option<Vec<WorldRequirement>>
 /// Read the same closed content shape at boot and at the durable mutation boundary.
 /// Read the same catalogue-scoped bindings at dispatch and under the durable writer.
 pub fn load_for(catalogue: &QuestStateCatalogue) -> Result<Vec<Callback>, String> {
+    Ok(resolved_callbacks(catalogue)?.to_vec())
+}
+
+/// Borrow the validated callback records for this exact immutable catalogue.
+pub fn resolved_callbacks(catalogue: &QuestStateCatalogue) -> Result<&[Callback], String> {
     match catalogue.authored_world_callbacks() {
-        Some(callbacks) => Ok(callbacks.to_vec()),
-        None => load(),
+        Some(callbacks) => Ok(callbacks),
+        None => embedded_callbacks(),
     }
 }
 
@@ -756,7 +761,8 @@ pub fn load() -> Result<Vec<Callback>, String> {
     Ok(embedded_callbacks()?.to_vec())
 }
 
-pub(super) fn embedded_callbacks() -> Result<&'static [Callback], String> {
+/// The complete immutable base callback set used to check published ownership.
+pub fn embedded_callbacks() -> Result<&'static [Callback], String> {
     // Durable quest writers also consult the base callbacks for ownership checks.
     static CALLBACKS: OnceLock<Result<Vec<Callback>, String>> = OnceLock::new();
     CALLBACKS

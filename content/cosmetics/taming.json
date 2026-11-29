@@ -843,7 +843,7 @@
   },
   {
     "item_key": "oteryn:item.tibia.i37397",
-    "target_item_key": "oteryn:item.tibia.i37397",
+    "target_item_key": "oteryn:item.tibia.i37398",
     "creature_key": "",
     "mount_key": "oteryn:content.mount.wind_up_loco",
     "grant_key": "oteryn:taming.wind_up_loco",
@@ -929,7 +929,7 @@
         "text": "The bear is trying to hit you with its claws."
       }
     ],
-    "success_text": "You have tamed the war bear.",
+    "success_text": "You tamed the wild bear.",
     "achievement_key": "oteryn:achievement/bearbaiting",
     "source": "canary:data-otservbr-global/scripts/actions/mounts/mounts.lua:5"
   }

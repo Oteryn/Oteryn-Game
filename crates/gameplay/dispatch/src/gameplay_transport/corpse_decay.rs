@@ -7,12 +7,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// The complete bounded read also recovers missed/partial drains after a restart. Each
     /// retirement re-proves the deadline and current scope authority inside the existing writer.
     pub(super) async fn drain_corpse_deadlines(&self) {
+        self.drain_corpse_deadline_batch(1).await;
+    }
+
+    /// Share one bounded schedule observation across accelerated ticks. Each
+    /// attributed retirement still acquires and commits its own durable fences.
+    pub(super) async fn drain_corpse_deadline_batch(&self, budget: usize) {
         self.root
-            .with_background_operation(self.drain_corpse_deadline_unit())
+            .with_background_operation(self.drain_corpse_deadline_unit(budget))
             .await;
     }
 
-    async fn drain_corpse_deadline_unit(&self) {
+    async fn drain_corpse_deadline_unit(&self, budget: usize) {
         let Some(permit) = self.spell_lane_permit().await else {
             return;
         };
@@ -55,7 +61,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             })
             .collect();
         let start = self.background_start("corpse", due.len());
-        if let Some(corpse) = due.get(start) {
+        for (offset, corpse) in due
+            .iter()
+            .cycle()
+            .skip(start)
+            .take(budget.min(due.len()))
+            .enumerate()
+        {
             match self
                 .root
                 .retire_decayed_corpse(
@@ -73,7 +85,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         self.states.loop_ground.invalidate();
                     }
                     if let Ok(mut cursors) = self.states.background_cursors.lock() {
-                        cursors.insert("corpse", start + 1);
+                        cursors.insert("corpse", start + offset + 1);
                     }
                 }
                 Err(error) => {

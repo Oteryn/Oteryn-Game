@@ -94,12 +94,35 @@ fn decode_action(payload: &[u8]) -> Option<(TaskBoardAction, bool)> {
     Some((action, true))
 }
 
+pub(super) struct CachedCatalogue {
+    native_digest: [u8; 32],
+    catalogue: Arc<TaskBoardCatalogue>,
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) fn task_board_catalogue(&self) -> Option<TaskBoardCatalogue> {
         let mut catalogue =
             TaskBoardCatalogue::try_from(self.active_generation?.native_gameplay()?).ok()?;
         catalogue.gameplay_content_revision =
             self.quest_catalogue.as_ref()?.content_revision().to_owned();
+        Some(catalogue)
+    }
+
+    pub(super) fn shared_task_board_catalogue(&self) -> Option<Arc<TaskBoardCatalogue>> {
+        let native_digest = self.active_generation?.native_gameplay()?.source_digest();
+        let revision = self.quest_catalogue.as_ref()?.content_revision();
+        let mut cached = self.states.task_board_catalogue.lock().ok()?;
+        if let Some(entry) = cached.as_ref()
+            && entry.native_digest == native_digest
+            && entry.catalogue.gameplay_content_revision == revision
+        {
+            return Some(Arc::clone(&entry.catalogue));
+        }
+        let catalogue = Arc::new(self.task_board_catalogue()?);
+        *cached = Some(CachedCatalogue {
+            native_digest,
+            catalogue: Arc::clone(&catalogue),
+        });
         Some(catalogue)
     }
 
@@ -168,7 +191,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Ok(command) = CommandId::new(id) else {
             return TaskBoardReply::Rejected;
         };
-        let Some(catalogue) = self.task_board_catalogue() else {
+        let Some(catalogue) = self.shared_task_board_catalogue() else {
             return TaskBoardReply::Rejected;
         };
         {
@@ -300,22 +323,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         permit: Option<&SpellLanePermit>,
     ) -> Result<TaskBoardCommit, crate::durability::character_progression::CharacterProgressionError>
     {
-        let catalogue = Arc::new(match self.task_board_catalogue() {
+        let catalogue = match self.shared_task_board_catalogue() {
             Some(catalogue) => catalogue,
             None if matches!(request.action, TaskBoardAction::CreditKill { .. }) => {
-                TaskBoardCatalogue {
+                Arc::new(TaskBoardCatalogue {
                     creatures: Vec::new(),
                     content_revision: String::new(),
                     items: std::collections::BTreeMap::new(),
                     cosmetics: None,
                     gameplay_content_revision: String::new(),
                     progression: None,
-                }
+                })
             }
             None => return Err(
                 crate::durability::character_progression::CharacterProgressionError::InvalidInput,
             ),
-        });
+        };
         let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
         let result = slot
             .commit_task_board(
@@ -368,12 +391,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             payload_binding: Vec::new(),
             fee_change: None,
         };
-        if self.commit_task_board(fence, request, None).await.is_ok() {
-            self.refresh_quest_session(session, false).await;
-            true
-        } else {
-            self.schedule_quest_refresh(session);
-            false
+        match self.commit_task_board(fence, request, None).await {
+            Ok(commit) => {
+                // A replay can recover an unobserved commit. A fresh receipt with
+                // no transition leaves the session's quest projection current.
+                if commit.replayed || commit.transition.is_some() {
+                    self.refresh_quest_session(session, false).await;
+                }
+                true
+            }
+            Err(_) => {
+                self.schedule_quest_refresh(session);
+                false
+            }
         }
     }
 }
@@ -390,7 +420,7 @@ pub(super) use authority_methods;
 macro_rules! composed_methods {
     () => {
         fn task_board_available(&self) -> bool {
-            self.task_board_catalogue().is_some()
+            self.shared_task_board_catalogue().is_some()
         }
         async fn task_board_command(
             &self,

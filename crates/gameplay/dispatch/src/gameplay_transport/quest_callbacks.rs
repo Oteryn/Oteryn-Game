@@ -233,6 +233,12 @@ fn callbacks() -> &'static [Callback] {
 // a candidate only; the durable Quest owner rechecks every gate before effects.
 const EROTH_AUTHORED_MIRROR: &str = "oteryn:quest-callback/to-blind-the-enemy/mirror";
 const EROTH_LEGACY_MIRROR: &str = "oteryn:quest-callback/elvenbane-mirror-crystal";
+const WOLF_TENT: &str = "oteryn:quest-callback/authored-threatened-dreams/wolf-tent";
+const POACHER_DISCOVERY: [&str; 3] = [
+    "oteryn:quest-callback/threatened-dreams-poacher-discovery-32949",
+    "oteryn:quest-callback/threatened-dreams-poacher-discovery-32950",
+    "oteryn:quest-callback/threatened-dreams-poacher-discovery-32951",
+];
 
 fn unique_eligible<'a>(
     candidates: impl IntoIterator<Item = &'a Callback>,
@@ -284,6 +290,8 @@ fn unique_eligible<'a>(
             "oteryn:quest-callback/paradox-skulls",
         )
         | (EROTH_AUTHORED_MIRROR, EROTH_LEGACY_MIRROR) => Some(selected),
+        (WOLF_TENT, legacy) if POACHER_DISCOVERY.contains(&legacy) => Some(selected),
+        (legacy, WOLF_TENT) if POACHER_DISCOVERY.contains(&legacy) => Some(other),
         _ => None,
     }
 }

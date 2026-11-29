@@ -31,6 +31,10 @@ LIMITS = {'catalog': 32 * 1024**2, 'source_selection': 256 * 1024,
           'familiar_defenses': 32 * 1024, 'wheel_profile': 64 * 1024,
           'source_world': 8 * 1024**2, 'progression': 256 * 1024,
           'item_keys': 8 * 1024**2, 'loot_tables': 8 * 1024**2}
+# The expanded bound accommodates a larger cohort of registered Item records.
+# Keep the former byte budget for providers within the former record limit.
+LEGACY_ITEM_RECORDS_MAX = 9_216
+LEGACY_ITEM_BYTES_MAX = 16 * 1024**2
 ITEM_DEFINITIONS = ROOT / 'content/items/definitions'
 ITEM_KEYS = NATIVE / 'item-keys.json'
 CREATURE_DEFINITIONS = ROOT / 'content/creatures/definitions'
@@ -1036,9 +1040,12 @@ def build(args) -> dict:
             population_proof['appearance_source_paths'] if population_proof else None))
     closure['executable_appearance_closure'] = qualify_appearance_closure(
         creatures, presentations, json.loads(payloads['spell_appearances']))
-    item_closure = qualify_item_closure(catalog, json.loads(payloads['item_profiles']))
+    items = json.loads(payloads['item_profiles'])
+    if len(items['records']) <= LEGACY_ITEM_RECORDS_MAX and len(payloads['item_profiles']) > LEGACY_ITEM_BYTES_MAX:
+        raise ValueError('Native input exceeds bounded provider size: item_profiles')
+    item_closure = qualify_item_closure(catalog, items)
     closure['executable_item_closure'] = item_closure
-    if not json.loads(payloads['item_profiles'])['records']:
+    if not items['records']:
         raise ValueError('Full input requires actual nonempty Item policies')
     item_source_proof = None
     if getattr(args, 'item_proof', None):
@@ -1080,7 +1087,7 @@ def build(args) -> dict:
                 'skeleton_source_proof_sha256':digest(encoded(skeleton_proof)) if skeleton_proof else None,
                 'missing_companion_source_proof_sha256':digest(encoded(missing_proof)) if missing_proof else None,
                 'companion_population_source_proof_sha256':digest(encoded(population_proof)) if population_proof else None,
-                'item_policy_count': len(json.loads(payloads['item_profiles'])['records']),
+                'item_policy_count': len(items['records']),
                 'character_build_content_revision': args.build_revision,
                 'manifest_sha256': digest(encoded(manifest)),
                 'item_source_proof_sha256': digest(encoded(item_source_proof)) if item_source_proof else None,

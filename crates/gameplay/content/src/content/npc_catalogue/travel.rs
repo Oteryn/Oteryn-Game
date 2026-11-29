@@ -45,6 +45,7 @@ pub struct TravelRoute {
     pub crystal_callback: bool,
     pub postman: bool,
     pub carpet: bool,
+    pub boat: bool,
     pub held: bool,
     pub yalahar_gate: bool,
     pub yalahar_town_gate: Option<String>,
@@ -75,6 +76,8 @@ struct Correction {
     crystal_callback: bool,
     postman: bool,
     carpet: bool,
+    #[serde(default)]
+    teleport: bool,
     held: bool,
     #[serde(default)]
     yalahar_gate: bool,
@@ -236,6 +239,7 @@ pub fn resolve(
                 crystal_callback: correction.crystal_callback,
                 postman: correction.postman,
                 carpet: correction.carpet,
+                boat: !correction.carpet && !correction.teleport,
                 held: correction.held,
                 yalahar_gate: correction.yalahar_gate,
                 yalahar_town_gate: correction.yalahar_town_gate.clone(),
@@ -276,6 +280,7 @@ pub fn resolve(
                     crystal_callback: false,
                     postman: false,
                     carpet: false,
+                    boat: true,
                     held: false,
                     yalahar_gate: false,
                     yalahar_town_gate: None,
@@ -642,7 +647,8 @@ mod tests {
             .filter(|row| !row.native_addition || row.key == nargor)
             .collect::<Vec<_>>();
         assert_eq!(corrected.len(), 195);
-        assert_eq!(corrections.len() - corrected.len(), 60);
+        // Global Magic Carpet and Petros add Chemar/Farmine and Petros/Yalahar.
+        assert_eq!(corrections.len() - corrected.len(), 62);
         assert_eq!(sources.len(), 195);
         assert_eq!(evidence.len(), 195);
         for ((row, source), evidence) in corrected.into_iter().zip(sources).zip(evidence) {
@@ -691,6 +697,12 @@ mod tests {
                     row.quest_gate.as_deref(),
                     Some("oteryn:quest-progress/quest/u7_8/the_shattered_isles/access_to_nargor"),
                 );
+            } else if row.key == "oteryn:service.travel.petros/issavi" {
+                // The paid NPC travel transaction now enforces the Scarab Cheese guard.
+                assert!(!row.held);
+                let guard = &facts["travel_guard_conditions"]["value"];
+                assert_eq!(guard["kind"], "INVENTORY_GATE");
+                assert_eq!(guard["donor_item_id"], 169);
             } else if facts["quest_requirements"]["value"] != serde_json::json!([])
                 || !facts["travel_guard_conditions"]["value"].is_null()
                 || row.key == "oteryn:service.travel.kendra_thais/nostalgia"
@@ -889,7 +901,7 @@ mod tests {
             ("captain_gulliver", "issavi", false),
             ("captain_gulliver", "krailos", true),
             ("captain_gulliver", "thais", false),
-            ("petros", "issavi", true),
+            ("petros", "issavi", false),
         ] {
             let key = format!("oteryn:npc.{npc}");
             let entry = model
@@ -916,7 +928,7 @@ mod tests {
                 ),
                 (
                     donor["donor_cost"].as_u64().ok_or("donor fare")?,
-                    donor["donor_premium"].as_bool().ok_or("donor premium")?,
+                    npc == "petros" || donor["donor_premium"].as_bool().ok_or("donor premium")?,
                     held,
                     true
                 ),

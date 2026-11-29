@@ -433,7 +433,8 @@ pub(super) async fn wire_use_targets_retained(
 ) -> TestResult<Vec<(oteryn_protocol_oteryn::CommandStatus, UseDisposition)>> {
     use crate::gameplay_transport::connection::{IDLE_LIVENESS, serve_admitted};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let (server, mut client) = tokio::io::duplex(1 << 20);
+    let mut server = super::wire_ready_fixtures::ready_input(server, owner.root);
     let peer = async {
         let mut results = Vec::new();
         for &(command_id, target) in commands {

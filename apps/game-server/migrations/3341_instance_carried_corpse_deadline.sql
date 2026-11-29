@@ -67,3 +67,9 @@ BEGIN
     IF NEW.custody_kind<>1 AND NEW.instance_id IS NULL AND NOT EXISTS($prove$);
     EXECUTE format('ALTER FUNCTION game_instance_carried_corpse_timer_current(UUID,INTEGER,UUID,UUID,NUMERIC,UUID,UUID,NUMERIC,NUMERIC) SET search_path=pg_catalog,%I,pg_temp',current_schema());
 END $carried_instance_timer$;
+
+-- Deadline owners search live single items in one world. Retired corpses and
+-- their loot keep their receipts indefinitely and cannot have a due stage.
+CREATE INDEX game_item_instances_live_single_world
+    ON game_item_instances (world_id, item_instance_id)
+    WHERE lifecycle = 1 AND quantity = 1;

@@ -167,6 +167,9 @@ def source_facts(record, world, node):
 
 def admit_native(root, generated, profile_path, manifest_path, order, canonical):
     portable = module('questpc2_portable_corpse_facts', root).profiles(root)
+    from ordinary_corpse_profiles import GROUND_CORPSE_ADMISSION, inherited_portable_stage_ids
+    portable_stages = set(inherited_portable_stage_ids(root))
+    carried = {**GROUND_CORPSE_ADMISSION, 'legal_destinations': ['CharacterInventory', 'Ground']}
     values, _ = policies(root)
     wanted = {f'oteryn:item.tibia.i{i}' for i in values}
     objects = world_objects(root, wanted)
@@ -196,6 +199,8 @@ def admit_native(root, generated, profile_path, manifest_path, order, canonical)
             raise ValueError('NATIVE_GOAL_CORPSE_DUPLICATE_PROFILE')
         if key in portable and not present:
             raise ValueError('NATIVE_GOAL_CORPSE_PORTABLE_PROFILE_REQUIRED')
+        semantics = definition['semantics']
+        admission = GROUND_CORPSE_ADMISSION
         if present:
             record = present[0]
             if record['production_binding'] != exact[0]:
@@ -207,8 +212,18 @@ def admit_native(root, generated, profile_path, manifest_path, order, canonical)
                                for group in GROUPS)):
                     raise ValueError('NATIVE_GOAL_CORPSE_PORTABLE_SOURCE_CONFLICT')
                 continue
+            # A completed Crystal decay stage retains the custody applied by the
+            # later ordinary-corpse producer when this admission is replayed.
+            if int(exact[0]['external_id']) in portable_stages and record['admission'] == carried:
+                semantics = copy.deepcopy(semantics)
+                physical = semantics['physical']['value']
+                if (physical['movable'] != {'state': 'KNOWN', 'value': True}
+                        or physical['pickupable'] != {'state': 'KNOWN', 'value': False}):
+                    raise ValueError('NATIVE_GOAL_CORPSE_NATIVE_FACT_CONFLICT')
+                physical['pickupable'] = {'state': 'KNOWN', 'value': True}
+                admission = carried
             for group in GROUPS:
-                if not compatible(record['semantics'][group], definition['semantics'][group]):
+                if not compatible(record['semantics'][group], semantics[group]):
                     raise ValueError('NATIVE_GOAL_CORPSE_NATIVE_FACT_CONFLICT')
         else:
             record = dict(authoring=dict(item=definition['identity']), semantics=copy.deepcopy(definition['semantics']),
@@ -216,8 +231,8 @@ def admit_native(root, generated, profile_path, manifest_path, order, canonical)
                           production_binding=exact[0], production_binding_qualification=None)
             document['records'].append(record)
         for group in GROUPS:
-            record['semantics'][group] = copy.deepcopy(definition['semantics'][group])
-        record['admission'] = dict(materializable=True, stack_class='NonStackable', legal_destinations=['Ground'])
+            record['semantics'][group] = copy.deepcopy(semantics[group])
+        record['admission'] = copy.deepcopy(admission)
         if key not in objects or objects[key]['provenance']['item_pointer'] != definition['identity']:
             raise ValueError('NATIVE_GOAL_CORPSE_WORLDOBJECT_PROOF')
         classification, collision = source_facts(record, objects[key], nodes[int(key.rsplit('.i', 1)[1])])

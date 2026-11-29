@@ -14,9 +14,9 @@ import lower_elemental_magic_modifier_packet as shared
 base, stats, ROOT = shared.base, shared.stats, shared.ROOT
 COMPILER = "tools/content-schema/item-authoring/lower_mantra_bond_modifier_packet.py"
 PROOF = (
-    "docs/agents/evidence/OTV2-20261002-item-mantra-bond-source-qualification-v10.json"
+    "docs/agents/evidence/OTV2-20261002-item-mantra-bond-source-qualification-v11.json"
 )
-PROOF_SHA = "fcb06a75443b911a4f374ff1eefe07bce76e6d7765f8c588f8d85656f837f324"
+PROOF_SHA = "cbc134c9de10035be6d191c390e77d9cfcc0c4f718fe87dce5fbfe733c05c5e0"
 OUTPUT = ROOT / "docs/agents/evidence/OTV2-20261002-item-mantra-bond-promotion-v1.json"
 SOURCE_IDS = frozenset(
     {

@@ -154,7 +154,7 @@ impl DurabilityRoot {
             None,
             None,
             vec![callback],
-            Vec::new(),
+            &[],
         )
         .await
     }
@@ -200,7 +200,7 @@ impl DurabilityRoot {
             None,
             None,
             Vec::new(),
-            vec![callback],
+            std::slice::from_ref(&callback),
         )
         .await
     }
@@ -243,7 +243,7 @@ impl DurabilityRoot {
             None,
             None,
             Vec::new(),
-            vec![callback],
+            std::slice::from_ref(&callback),
         )
         .await
     }
@@ -648,14 +648,14 @@ impl DurabilityRoot {
         let reward_callbacks =
             oteryn_gameplay_quests::quest::reward_callbacks::load_for(&catalogue)
                 .map_err(|_| CharacterProgressionError::InvalidInput)?;
-        let world_callbacks = oteryn_gameplay_quests::quest::world_callbacks::load_for(&catalogue)
+        let world_callbacks = oteryn_gameplay_quests::quest::world_callbacks::resolved_callbacks(&catalogue)
             .map_err(|_| CharacterProgressionError::InvalidInput)?;
         self.commit_quest_inner_resolved(
             authority,
             node,
             fence,
             request,
-            catalogue,
+            Arc::clone(&catalogue),
             context,
             grizzly_action,
             grizzly_boss,
@@ -710,7 +710,7 @@ impl DurabilityRoot {
         flame: Option<super::rotten_flame::RottenFlameUse>,
         source_action: Option<super::QuestSourceAction>,
         reward_callbacks: Vec<oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback>,
-        world_callbacks: Vec<oteryn_gameplay_quests::quest::world_callbacks::Callback>,
+        world_callbacks: &[oteryn_gameplay_quests::quest::world_callbacks::Callback],
     ) -> Result<QuestTransitionOutcome> {
         use oteryn_gameplay_quests::quest::source_deaths::{HARD_INCREMENT, HARD_UNLOCK};
         use super::native_observation::NativeQuestObservation::Death;
@@ -780,7 +780,7 @@ impl DurabilityRoot {
         }) {
             return Err(CharacterProgressionError::InvalidInput);
         }
-        if oteryn_gameplay_quests::quest::world_callbacks::load()
+        if oteryn_gameplay_quests::quest::world_callbacks::embedded_callbacks()
             .map_err(|_| CharacterProgressionError::InvalidInput)?
             .iter()
             .any(|callback| {
@@ -879,7 +879,7 @@ impl DurabilityRoot {
                 &catalogue,
                 transition,
                 context.is_some(),
-                &world_callbacks,
+                world_callbacks,
             )
             .map_err(|_| CharacterProgressionError::InvalidInput)?;
         }

@@ -231,15 +231,12 @@ pub(super) async fn retire_hunted_corpses(
     tx.commit().await?;
     owner.states.spell_states.lock().await.next_item_deadline_pass_us = 0;
     owner.drain_source_item_deadlines().await;
-    // The scoped retirement owner takes one due corpse per pass. A boss from
-    // an earlier hunt can reach its deadline before this batch.
+    // A boss from an earlier hunt can reach its deadline before this batch.
     let items: Vec<_> = corpses.iter().map(|id| id.to_vec()).collect();
     let mut remaining = corpses.len();
     let mut passes = 0;
     while remaining > 0 && passes + remaining <= crate::durability::item_decay_retire::COMBAT01_CORPSES_PER_SCOPE {
-        for _ in 0..remaining {
-            owner.drain_corpse_deadlines().await;
-        }
+        owner.drain_corpse_deadline_batch(remaining).await;
         passes += remaining;
         let retired: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM game_item_instances WHERE lifecycle=2

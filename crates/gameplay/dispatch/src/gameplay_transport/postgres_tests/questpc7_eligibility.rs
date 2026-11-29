@@ -1,20 +1,21 @@
 //! Reward prerequisites are authoritative and precede every progress/value effect.
 
 use super::TestResult;
+use super::questpc7_eligibility_fixtures::{MAKE_BELIEVE_CASE, WAYLAND};
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 
 fn run_case(name: &'static str) -> TestResult {
-    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
-    }
+    };
     let started = std::time::Instant::now();
-    let result = super::kill_reward_e2e_fixtures::scenario_thread::run(name, || {
+    let result = super::kill_reward_e2e_fixtures::scenario_thread::run(name, move || {
         super::quest_world_callbacks_fixtures::scenario(
             name,
-            Position {
-                x: 33294,
-                y: 31677,
-                floor: -15,
+            if name == MAKE_BELIEVE_CASE {
+                WAYLAND
+            } else {
+                Position { x: 33294, y: 31677, floor: -15 }
             },
             false,
         )
@@ -43,4 +44,9 @@ fn questpc7_reward_requirements_high_level_and_readonly_parent() -> TestResult {
 #[test]
 fn questpc7_wayland_outfit_repeats_full_menu_with_one_intro_receipt() -> TestResult {
     run_case("questpc7-eligibility-outfit-high")
+}
+
+#[test]
+fn w16_make_believe_confirms_venore_briefing_and_holds_passage() -> TestResult {
+    run_case(MAKE_BELIEVE_CASE)
 }
