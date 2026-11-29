@@ -660,6 +660,39 @@ class PgObserveTests(unittest.TestCase):
 
 
 class CloudRunSummaryTests(unittest.TestCase):
+    def test_w15a_batch_range_requires_replay(self):
+        cloud = (HERE / 'cloud_run.sh').read_text()
+        loop = cloud[cloud.index('\nfailed=0\n'):]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            boot = root / 'tools' / 'qualification' / 'node_boot'
+            boot.mkdir(parents=True)
+            (boot / 'run.sh').write_text(textwrap.dedent('''\
+                #!/usr/bin/env bash
+                if [[ -d "${E2E_ALL_CAPTURE_DIR:-}" ]]; then
+                    echo 'SEAM_EVIDENCE e2e_capture scenario=W15a.client status=CAPTURED evidence=session=01234567-abcd-1234-abcd-0123456789ab quests=1'
+                fi
+                echo NODE_BOOT_RESULT=NODE_BOOT_PASS
+                '''))
+            cargo = root / 'cargo'
+            cargo.write_text(textwrap.dedent('''\
+                #!/usr/bin/env bash
+                [[ -d "$E2E_ALL_CAPTURE_DIR" && -n "$W15A_REPLAY_SESSION" ]] || exit 1
+                echo 'test result: ok. 1 passed; 0 failed; 0 ignored;'
+                '''))
+            cargo.chmod(0o700)
+            command = 'work_dir=$PWD\nexport PATH="$PWD:$PATH"\nsummarize() { :; }\n'
+            selection = cloud[cloud.index('w15a_selected()'):cloud.index('summarize()')]
+            for batch, replay in [('211:1', True), ('210:2', True), ('all', True), ('210:1', False)]:
+                with self.subTest(batch=batch):
+                    result = subprocess.run(
+                        ['bash', '-c', selection + command + loop, 'test', 'rows'],
+                        cwd=root, env={**os.environ, 'OTERYN_E2E_ROW_BATCH': batch},
+                        capture_output=True, text=True,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual('scenario=W15a.client status=PASS' in result.stdout, replay)
+
     def test_cloud_uses_first_eligible_work_parent(self):
         cloud = (HERE / "cloud_run.sh").read_text()
         helper = cloud[cloud.index("select_work_parent()"):cloud.index("summarize()")]

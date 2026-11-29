@@ -28,6 +28,16 @@ select_work_parent() {
   return 1
 }
 
+w15a_selected() {
+  local batch=$1 start count
+  [[ "$batch" == all ]] && return 0
+  [[ "$batch" =~ ^[+]?[0-9]+:[+]?[0-9]+$ ]] || return 1
+  start=${batch%:*}
+  count=${batch#*:}
+  awk -v start="$start" -v count="$count" \
+    'BEGIN { exit !(start + 0 <= 211 && count + 0 > 211 - start) }'
+}
+
 summarize() {
   local log=$1 group=$2 seconds=${3:-0} status=${4:-0} result rows row
   result=$(awk '/^NODE_BOOT_RESULT=(NODE_BOOT_[A-Z0-9_]+|BLOCKED)([[:space:]]|$)/ {
@@ -118,7 +128,8 @@ for group in "$@"; do
   started=$SECONDS
   status=0
   capture_env=()
-  if [[ "$group" == rows && "${OTERYN_E2E_ROW_BATCH:-}" == 211:1 && "${NODE_BOOT_WORLD:-1}" == 1 && "${NODE_BOOT_SPELLS:-0}" == 0 ]]; then
+  if [[ "$group" == rows && "${NODE_BOOT_WORLD:-1}" == 1 && "${NODE_BOOT_SPELLS:-0}" == 0 ]] \
+    && w15a_selected "${OTERYN_E2E_ROW_BATCH:-}"; then
     captures=$(mktemp -d "$work_dir/w15a.XXXXXX") || blocked capture_dir_unavailable
     capture_env+=("E2E_ALL_CAPTURE_DIR=$captures")
   fi
