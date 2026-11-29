@@ -6,6 +6,43 @@ use oteryn_protocol_oteryn::world_spatial_entities::EntityDetail;
 use oteryn_protocol_oteryn::{encode_command_result, encode_state_delta, logout};
 
 #[tokio::test]
+async fn mechanic_logout_observes_exactly_one_reply() -> TestResult {
+    for (status, result) in [
+        (CommandStatus::Rejected, Some(LogoutResult::Busy)),
+        (CommandStatus::Rejected, None),
+        (CommandStatus::Accepted, Some(LogoutResult::Accepted)),
+    ] {
+        let mut requests = 0;
+        let outcome = mechanic_logout_once(async || {
+            requests += 1;
+            Ok(LogoutOutcome {
+                command_id: 14,
+                status,
+                result,
+                result_server_sequence: 27,
+            })
+        })
+        .await;
+        assert_eq!(requests, 1);
+        let detail = if result == Some(LogoutResult::Busy) {
+            let error = outcome.err().ok_or("accepted a Busy mechanic logout")?;
+            let detail = error.to_string();
+            assert!(detail.contains("mechanic logout refused Busy on first attempt"));
+            detail
+        } else {
+            let (actual, detail, attempts, timed_out) = outcome?;
+            assert_eq!(actual, result);
+            assert_eq!(attempts, 1);
+            assert!(!timed_out);
+            detail
+        };
+        assert!(detail.contains("command_id: 14"));
+        assert!(detail.contains("result_server_sequence: 27"));
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn busy_retry_logs_each_attempt_and_stops_at_five() -> TestResult {
     let mut attempts = 0;
     let mut logs = Vec::new();
