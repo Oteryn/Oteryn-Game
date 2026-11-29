@@ -94,7 +94,20 @@ fn check_quiet_events(client: &mut DevClientSession) -> TestResult {
 }
 
 async fn close(client: &mut DevClientSession, url: &str) -> TestResult {
+    if client
+        .session_mut()
+        .combat_state()
+        .is_some_and(|state| state.target.is_some())
+    {
+        let cleared = client.session_mut().attack_target(None).await?;
+        if cleared.status != CommandStatus::Accepted
+            || cleared.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
+        {
+            return Err(format!("logout precondition clear-target refused: {cleared:?}").into());
+        }
+    }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(70);
+    verdict::Harness::global().bounded_wait(deadline, "G15 combat lock expiry");
     loop {
         check_quiet_events(client)?;
         let state = client
@@ -877,8 +890,26 @@ async fn body(
     let flask = provisioning::item_reference(&index, 285)?;
     let remaining = consume_supply(a, potion, flask).await?;
     let leg = provisioning::item_reference(&index, 7882)?;
-    approach_hunt_tile(a, clients).await?;
-    earn_loot(a, clients, leg).await?;
+    let (hunt_done, mut hunt_running) = tokio::sync::oneshot::channel::<()>();
+    let (hunt_result, peer_result) = tokio::join!(
+        async {
+            let _hunt_done = hunt_done;
+            approach_hunt_tile(a, clients).await?;
+            earn_loot(a, clients, leg).await
+        },
+        async {
+            while matches!(
+                hunt_running.try_recv(),
+                Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+            ) {
+                b.service_liveness(Duration::from_millis(50)).await?;
+                check_quiet_events(b)?;
+            }
+            TestResult::Ok(())
+        },
+    );
+    hunt_result?;
+    peer_result?;
     for (who, client) in [("leader", &mut *a), ("member", &mut *b)] {
         let (disposition, view) = party(client, None).await?;
         let [first, second] = view.members.as_slice() else {
@@ -1040,6 +1071,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         TestResult::Ok((after, supply))
     })
     .await;
+    if let Err(error) = &outcome {
+        evidence(&format!(
+            "G15 body failure before logout: {}",
+            compact(&error.to_string())
+        ));
+    }
     let member_position = b.world_spatial().actor_position;
     let closed_b = verdict::observe(close(&mut b, clients.url)).await;
     let closed_a = verdict::observe(close(&mut a, clients.url)).await;
