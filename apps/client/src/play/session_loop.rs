@@ -421,7 +421,6 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             Ok(PlayCommand::BarCast(command, fallback)) => match outbox.bar_cast_run(&mut session, command, *fallback).await {
                 Ok(next) => {
                     publish(&mut session, &outbox, &mut held);
-                    outbox.push(session.drain());
                     bar_fallback = next;
                     continue;
                 }

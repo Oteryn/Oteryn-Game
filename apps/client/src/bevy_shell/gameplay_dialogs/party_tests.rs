@@ -418,7 +418,7 @@ fn world_browse_field_choice_retains_native_tile_and_session() -> Result {
 }
 
 pub(crate) struct BrowseContextReplay {
-    pub(crate) payload: Vec<u8>,
+    pub(crate) command: oteryn_client_runtime::server_mechanic::ServerMechanicCommand,
     pub(crate) link: crate::play::PlayLink,
     pub(crate) commands: tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
     pub(crate) outbox: crate::play::Outbox,
@@ -451,7 +451,7 @@ pub(crate) fn browse_context_payload(
     let mut owner = app.world_mut().non_send_mut::<HostOwner>();
     let link = owner.play.take().ok_or("play")?.link;
     Ok(BrowseContextReplay {
-        payload: command.payload,
+        command,
         link,
         commands,
         outbox,

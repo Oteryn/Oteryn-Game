@@ -258,8 +258,75 @@ impl crate::play::Outbox {
 }
 
 #[cfg(feature = "bevy-shell")]
+struct CapturedBrowseExchange {
+    open: Option<oteryn_client_runtime::server_mechanic::ServerMechanicResponse>,
+    open_payload: Vec<u8>,
+    pickup: Option<oteryn_client_runtime::inventory::MoveResponse>,
+    pickup_intent: oteryn_session::item_view::ItemMoveIntent,
+    opened: Option<oteryn_session::SessionEvent>,
+    refreshed: Option<oteryn_session::SessionEvent>,
+    events: Vec<oteryn_session::SessionEvent>,
+}
+
+#[cfg(feature = "bevy-shell")]
+impl crate::play::Stepper for CapturedBrowseExchange {
+    fn server_mechanic_selected(&self, capability: u32) -> bool {
+        capability == 230
+    }
+
+    async fn server_mechanic(
+        &mut self,
+        command: &oteryn_client_runtime::server_mechanic::ServerMechanicCommand,
+    ) -> Result<oteryn_client_runtime::server_mechanic::ServerMechanicResponse, oteryn_session::SessionError> {
+        assert_eq!(command.payload, self.open_payload);
+        self.events.extend(self.opened.take());
+        self.open.take().ok_or(oteryn_session::SessionError::SessionUnusable)
+    }
+
+    async fn move_item(
+        &mut self,
+        request: oteryn_client_runtime::inventory::MoveRequest,
+    ) -> Result<Option<oteryn_client_runtime::inventory::MoveResponse>, oteryn_session::SessionError> {
+        assert_eq!(request.source, self.pickup_intent.source);
+        assert_eq!(request.destination, self.pickup_intent.destination);
+        assert_eq!(request.count, None);
+        self.events.extend(self.refreshed.take());
+        Ok(Some(self.pickup.take().ok_or(oteryn_session::SessionError::SessionUnusable)?))
+    }
+
+    fn drain(&mut self) -> Vec<oteryn_session::SessionEvent> {
+        std::mem::take(&mut self.events)
+    }
+
+    async fn serve(&mut self, duration: std::time::Duration) -> Result<(), oteryn_session::SessionError> {
+        tokio::time::sleep(duration).await;
+        Ok(())
+    }
+
+    async fn step(&mut self, _: oteryn_session::StepDirection) -> Result<oteryn_session::StepOutcome, oteryn_session::SessionError> {
+        Err(oteryn_session::SessionError::SessionUnusable)
+    }
+
+    async fn combat(&mut self, _: crate::combat_input::CombatCommand) -> Result<crate::combat_input::CombatReport, oteryn_session::SessionError> {
+        Err(oteryn_session::SessionError::SessionUnusable)
+    }
+
+    async fn logout(&mut self) -> Result<Option<oteryn_session::LogoutResult>, oteryn_session::SessionError> {
+        Err(oteryn_session::SessionError::SessionUnusable)
+    }
+}
+
+#[cfg(feature = "bevy-shell")]
 #[test]
-fn i18a_replays_live_browse_and_pickup() -> Result<(), Box<dyn std::error::Error>> {
+fn i18a_replays_live_browse_and_pickup() -> Result<(), String> {
+    std::thread::Builder::new().stack_size(64 << 20)
+        .spawn(|| replay_captured_browse().map_err(|error| error.to_string()))
+        .map_err(|error| error.to_string())?
+        .join().map_err(|_| "Browse replay task panicked".to_owned())?
+}
+
+#[cfg(feature = "bevy-shell")]
+fn replay_captured_browse() -> Result<(), Box<dyn std::error::Error>> {
     use oteryn_client_runtime::server_mechanic::ServerMechanicResponse;
     use oteryn_protocol_oteryn::{
         CommandStatus, MessageType, browse_field, container_tree, decode_command_result,
@@ -384,7 +451,7 @@ fn i18a_replays_live_browse_and_pickup() -> Result<(), Box<dyn std::error::Error
         return Err("captured request was not Browse Open".into());
     };
     use crate::bevy_shell::gameplay_dialogs::party_tests::{BrowseContextReplay, browse_context_payload};
-    let BrowseContextReplay { payload, link, mut commands, outbox } = browse_context_payload(
+    let BrowseContextReplay { command, link, mut commands, outbox } = browse_context_payload(
         position.x,
         position.y,
         position.floor,
@@ -393,32 +460,13 @@ fn i18a_replays_live_browse_and_pickup() -> Result<(), Box<dyn std::error::Error
         field.browse.ok_or("missing captured page")?.position,
         position
     );
-    assert_eq!(payload, open_request.payload);
+    assert_eq!(command.payload, open_request.payload);
     let live_move = item_view::decode_item_move_intent_for(pickup_request.payload, selection)
         .map_err(|error| format!("{error:?}"))?;
     assert!(link.browse_field_panel().pending);
-    outbox.browse_field_result(&ServerMechanicResponse {
-        command_id: open_id,
-        status: open.status,
-        server_sequence: *opened_at,
-        payload: open.payload.to_vec(),
-    });
-    outbox.push(vec![oteryn_session::SessionEvent::ContainerViews(oteryn_session::AppliedDelta {
-        server_sequence: *view_at, base_revision: view.base_revision,
-        new_revision: view.new_revision, value: decoded.clone(),
-    })]);
-    let mut panel = link.browse_field_panel();
-    assert_eq!(panel.views, decoded);
     let [entry, remaining] = field.entries.as_slice() else {
         return Err("expected two live dropped stacks".into());
     };
-    assert!(matches!(native::item_command(&mut panel, 105, "0", "0"),
-        Some(crate::combat_input::PlayCommand::BrowseFieldMove(intent))
-            if intent == live_move && intent.source == entry.handle && intent.destination == item_view::ItemMoveDestination::MainBackpack));
-    link.browse_field_move(entry.handle, item_view::ItemMoveDestination::MainBackpack);
-    assert!(matches!(commands.try_recv(),
-        Ok(crate::combat_input::PlayCommand::BrowseFieldMove(intent)) if intent == live_move));
-    assert!(link.browse_field_panel().pending);
     let (payload, detail) = if flags[4] == 1 {
         refusal_detail::split_refusal_detail(pickup.payload)
             .map_err(|error| format!("{error:?}"))?
@@ -429,16 +477,60 @@ fn i18a_replays_live_browse_and_pickup() -> Result<(), Box<dyn std::error::Error
         .map_err(|error| format!("{error:?}"))?;
     assert_eq!(outcome, item_view::ItemMoveOutcome::Moved);
     assert!(detail.is_none());
-    outbox.browse_field_moved(Some(oteryn_client_runtime::inventory::MoveResponse {
-        outcome,
-        detail,
-    }));
-    let refresh = container_tree::decode_container_views_with_appearances(empty.payload, true, false, flags[5] == 1)
-        .map_err(|error| format!("{error:?}"))?;
-    outbox.push(vec![oteryn_session::SessionEvent::ContainerViews(oteryn_session::AppliedDelta {
-        server_sequence: *empty_at, base_revision: empty.base_revision,
-        new_revision: empty.new_revision, value: refresh,
-    })]);
+    let refresh = container_tree::decode_container_views_with_appearances(
+        empty.payload, true, false, flags[5] == 1,
+    ).map_err(|error| format!("{error:?}"))?;
+    let replay = CapturedBrowseExchange {
+        open: Some(ServerMechanicResponse {
+            command_id: open_id,
+            status: open.status,
+            server_sequence: *opened_at,
+            payload: open.payload.to_vec(),
+        }),
+        open_payload: open_request.payload.to_vec(),
+        pickup: Some(oteryn_client_runtime::inventory::MoveResponse { outcome, detail }),
+        pickup_intent: live_move,
+        opened: Some(oteryn_session::SessionEvent::ContainerViews(oteryn_session::AppliedDelta {
+            server_sequence: *view_at,
+            base_revision: view.base_revision,
+            new_revision: view.new_revision,
+            value: decoded.clone(),
+        })),
+        refreshed: Some(oteryn_session::SessionEvent::ContainerViews(oteryn_session::AppliedDelta {
+            server_sequence: *empty_at,
+            base_revision: empty.base_revision,
+            new_revision: empty.new_revision,
+            value: refresh.clone(),
+        })),
+        events: Vec::new(),
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+    runtime.block_on(async {
+        let (send, receive) = tokio::sync::mpsc::unbounded_channel();
+        send.send(crate::combat_input::PlayCommand::ServerMechanic(command))?;
+        let task = tokio::spawn(crate::play::run_session(replay, receive, outbox));
+        let result = tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            while link.browse_field_panel().views != decoded {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            let mut panel = link.browse_field_panel();
+            assert!(matches!(native::item_command(&mut panel, 105, "0", "0"),
+                Some(crate::combat_input::PlayCommand::BrowseFieldMove(intent))
+                    if intent == live_move && intent.source == entry.handle
+                        && intent.destination == item_view::ItemMoveDestination::MainBackpack));
+            link.browse_field_move(entry.handle, item_view::ItemMoveDestination::MainBackpack);
+            let pickup_command = commands.recv().await.ok_or("missing shipped pickup command")?;
+            assert!(matches!(&pickup_command,
+                crate::combat_input::PlayCommand::BrowseFieldMove(intent) if *intent == live_move));
+            send.send(pickup_command)?;
+            while link.browse_field_panel().views != refresh {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            Ok::<_, Box<dyn std::error::Error>>(())
+        }).await;
+        task.abort();
+        result.map_err(|_| "production session loop did not deliver captured Browse views")?
+    })?;
     let panel = link.browse_field_panel();
     let [after] = panel.views.views.as_slice() else {
         return Err("expected the refreshed Browse Field".into());
