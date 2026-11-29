@@ -6,6 +6,7 @@ use crate::durability::character_build::{
 use crate::durability::character_progression::{
     ExperienceAwardRequest, ExperienceRewardOccurrence,
 };
+use crate::gameplay_transport::spell_character_facts::{CastFactsLoad, load_character_cast_facts};
 use oteryn_simulation_determinism::{DecisionOccurrenceId, ExactI64, GameplayDecisionRoot};
 
 #[test]
@@ -111,8 +112,11 @@ fn scenario() -> TestResult {
             let mut state = crate::spell::cast::PlayerSpellState::new(
                 crate::spell::cast::CharacterCastFacts {
                     vocation: crate::spell::Vocation::Druid,
-                    level: 20,
+                    // Leave the durable XP award pending live installation until death.
+                    level: 8,
                     magic_level: 3,
+                    max_health: 185,
+                    max_mana: 90,
                     ..crate::gameplay_transport::actor_spell::tests::FACTS
                 },
                 0,
@@ -251,6 +255,12 @@ fn scenario() -> TestResult {
         );
         assert_eq!(receipt.experience_lost.get(), 15_824);
         assert!(receipt.level_after < receipt.level_before);
+        assert!(receipt.level_after > 8);
+        let CastFactsLoad::Ready { facts, .. } =
+            load_character_cast_facts(&h.root, &authority, fence.character_id).await
+        else {
+            return Err("post-death cast facts unavailable".into());
+        };
         {
             let runtime = owner.runtime.lock().await;
             let states = owner.states.spell_states.lock().await;
@@ -262,6 +272,16 @@ fn scenario() -> TestResult {
                 receipt.level_after,
                 "the Channel respawn installs the committed level"
             );
+            assert_eq!(
+                (vitals.health, vitals.mana, state.owned_base_speed()),
+                (
+                    facts.max_health,
+                    facts.max_mana,
+                    crate::movement::speed::player_base_speed(facts.level).ok_or("speed")?,
+                ),
+                "the Channel respawn refills the committed level's pools and installs its speed"
+            );
+            assert!(state.matches_character_base(facts));
         }
         assert!(
             receipt.build_loss.is_none(),

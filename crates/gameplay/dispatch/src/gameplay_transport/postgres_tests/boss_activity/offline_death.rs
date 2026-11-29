@@ -24,6 +24,7 @@ use crate::gameplay_transport::connection::{
     AdmissionRefusal, AdmittedSession, ControlLossResult, FreshAdmissionAuthority, ResumeAttempt,
 };
 use crate::gameplay_transport::native_activity::NativeActivityOutcome;
+use crate::gameplay_transport::spell_character_facts::{CastFactsLoad, load_character_cast_facts};
 use oteryn_gameplay_progression::hit_training::SkillFamily;
 use std::time::Duration;
 
@@ -497,6 +498,11 @@ async fn due_return(
         .await?
         .ok_or("activity death receipt")?;
     assert!(receipt.level_after < receipt.level_before);
+    let CastFactsLoad::Ready { facts, .. } =
+        load_character_cast_facts(&h.root, origin.character, receipt.character_id).await
+    else {
+        return Err("post-death cast facts unavailable".into());
+    };
     {
         let runtime = origin.runtime.lock().await;
         let states = origin.states.spell_states.lock().await;
@@ -509,6 +515,17 @@ async fn due_return(
             receipt.level_after,
             "the activity death return installs the committed level"
         );
+        let vitals = state.vitals();
+        assert_eq!(
+            (vitals.health, vitals.mana, state.owned_base_speed()),
+            (
+                facts.max_health,
+                facts.max_mana,
+                crate::movement::speed::player_base_speed(facts.level).ok_or("speed")?,
+            ),
+            "the activity death return refills the committed level's pools and installs its speed"
+        );
+        assert!(state.matches_character_base(facts));
     }
     let returned_fence = next.item_fence.ok_or("returned equipment fence")?;
     assert!(

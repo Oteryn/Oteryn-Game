@@ -126,6 +126,24 @@ fn maxima(vocation: &str, level: u32) -> Option<(u32, u32, u32)> {
     maxima_with_bounds(vocation, level, MAX_VITAL_POOL, MAX_SOUL)
 }
 
+pub(super) fn level_maxima(vocation: Vocation, level: u32) -> Option<(u32, u32)> {
+    let vocation = match vocation {
+        Vocation::None => NO_VOCATION,
+        Vocation::Druid => "druid",
+        Vocation::ElderDruid => "elder_druid",
+        Vocation::Sorcerer => "sorcerer",
+        Vocation::MasterSorcerer => "master_sorcerer",
+        Vocation::Knight => "knight",
+        Vocation::EliteKnight => "elite_knight",
+        Vocation::Paladin => "paladin",
+        Vocation::RoyalPaladin => "royal_paladin",
+        Vocation::Monk => "monk",
+        Vocation::ExaltedMonk => "exalted_monk",
+    };
+    let (health, mana, _) = maxima(vocation, level)?;
+    Some((health, mana))
+}
+
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 mod tests {

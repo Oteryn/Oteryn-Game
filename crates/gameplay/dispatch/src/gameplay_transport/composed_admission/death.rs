@@ -1,5 +1,7 @@
 use super::*;
 use crate::durability::character_death::CommittedCharacterDeath;
+use crate::gameplay_transport::spell_character_facts::level_maxima;
+use crate::spell::cast::PlayerSpellState;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// DEATH-2 (first player death decision §4.3-§4.5): settle one runtime death and respawn the
@@ -71,7 +73,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return None;
                 }
                 let state = states.get_mut(&runtime, actor, session)?;
-                state.facts.level = committed.level_after;
+                rebase_death_vitals(state, committed.level_after)?;
                 if let Some(build) = &committed.build_loss {
                     state.rebase_after_death(&build.after);
                 }
@@ -383,7 +385,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(state) = states.get_mut(&runtime, actor, admitted.game_session_id) else {
             return false;
         };
-        state.facts.level = committed.level_after;
+        if rebase_death_vitals(state, committed.level_after).is_none() {
+            return false;
+        }
         if let Some(build) = committed.build_loss {
             state.rebase_after_death(&build.after);
         }
@@ -602,4 +606,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             })
             .is_ok()
     }
+}
+
+fn rebase_death_vitals(state: &mut PlayerSpellState, level: u32) -> Option<()> {
+    let (max_health, max_mana) = level_maxima(state.character_facts().vocation, level)?;
+    state.rebase_level_vitals(level, max_health, max_mana)
 }
