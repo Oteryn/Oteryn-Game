@@ -1044,28 +1044,43 @@ async fn eat_logout_food(client: &mut DevClientSession) -> TestResult {
     let used = client.use_item(handle).await?;
     if used.status != CommandStatus::Accepted
         || used.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
-        || full_e2ef7::units(client, definition).checked_add(1) != Some(before)
     {
-        return Err(format!("C12 meat use did not consume exactly one unit: {used:?}").into());
+        return Err(format!("C12 meat use refused: {used:?}").into());
     }
     let fed =
         super::full_row_c09::food_remaining(client, Some(used.result_server_sequence)).await?;
     if fed <= 0 {
         return Err("C12 meat use did not publish active food regeneration".into());
     }
+    let until = tokio::time::Instant::now() + COMMAND_BUDGET;
     let mut debit_seen = false;
-    for event in client.take_events() {
-        if let SessionEvent::Inventory(delta) = &event {
-            if debit_seen || delta.server_sequence <= used.result_server_sequence {
-                return Err(format!("C12 unexpected food inventory frame: {delta:?}").into());
-            }
-            debit_seen = true;
-        } else {
-            harness_support::reject_logout_collateral(std::slice::from_ref(&event))?;
+    while !debit_seen {
+        let remaining = until.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return Err("C12 meat use omitted its inventory frame".into());
         }
-    }
-    if !debit_seen {
-        return Err("C12 meat use omitted its inventory frame".into());
+        let events = client.session_mut().wait_for_events(remaining).await?;
+        for event in events {
+            if let SessionEvent::Inventory(delta) = &event {
+                let after = delta
+                    .value
+                    .entries
+                    .iter()
+                    .chain(delta.value.main_backpack.iter())
+                    .filter(|entry| entry.item_definition_ref == definition)
+                    .map(|entry| u64::from(entry.count.get()))
+                    .sum::<u64>();
+                if debit_seen
+                    || delta.server_sequence <= used.result_server_sequence
+                    || after.checked_add(1) != Some(before)
+                {
+                    return Err(format!("C12 unexpected food inventory frame: {delta:?}").into());
+                }
+                debit_seen = true;
+            } else {
+                harness_support::reject_logout_collateral(std::slice::from_ref(&event))?;
+            }
+        }
     }
     evidence(&format!("C12_FED receipt={used:?} remaining_ms={fed}"));
     Ok(())
