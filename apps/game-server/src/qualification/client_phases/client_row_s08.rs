@@ -188,7 +188,14 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<(Vec<u8>, String)> {
         "ordinary leveling exceeds the client capture budget",
     );
     let mut victim = prepare_player(clients, 0, 0x67, "s08-knight").await?;
-    let mut attacker = prepare_player(clients, 1, 0x68, "s08-sorcerer").await?;
+    let mut attacker = super::mp::observations::while_servicing_liveness(
+        prepare_player(clients, 1, 0x68, "s08-sorcerer"),
+        async || {
+            victim.service_liveness(Duration::from_millis(100)).await?;
+            Ok(())
+        },
+    )
+    .await??;
     let open = |at: TilePos| {
         world
             .base()
