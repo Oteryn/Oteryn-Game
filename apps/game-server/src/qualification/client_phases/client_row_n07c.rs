@@ -6,13 +6,19 @@
 use super::*;
 use oteryn_dev_client::client_runtime::analyser::{AnalyserFact, AnalyserImpact};
 use oteryn_dev_client::{DevClientSession, EntityKind, EntityRef, SessionEvent};
-use oteryn_protocol_oteryn::item_view::{CharacterInventory, ItemHandle};
-use oteryn_protocol_oteryn::world_map::{CAPABILITY_WORLD_MAP_VIEW_V1, MapOrigin, WorldMapViewSnapshot};
+use oteryn_protocol_oteryn::item_view::{CharacterInventory, OpenContainer};
+use oteryn_protocol_oteryn::world_map::{
+    CAPABILITY_WORLD_MAP_VIEW_V1, MapOrigin, WorldMapViewSnapshot,
+};
 
-fn rat_corpse_handles(map: &WorldMapViewSnapshot) -> impl Iterator<Item = (ActorPosition, std::num::NonZeroU64)> + '_ {
+fn rat_corpse_handles(
+    map: &WorldMapViewSnapshot,
+) -> impl Iterator<Item = (ActorPosition, std::num::NonZeroU64)> + '_ {
     map.tiles.iter().flat_map(|tile| {
         tile.items.iter().filter_map(|item| match item.origin {
-            MapOrigin::Handle(handle) if item.appearance_id == 5964 => Some((tile.position, handle)),
+            MapOrigin::Handle(handle) if item.appearance_id == 5964 => {
+                Some((tile.position, handle))
+            }
             _ => None,
         })
     })
@@ -27,33 +33,6 @@ fn capture(bytes: &[u8]) -> TestResult {
         .create_new(true)
         .open(path)?
         .write_all(bytes)?;
-    Ok(())
-}
-
-fn check_late_grants(
-    client: &mut DevClientSession,
-    sequence_after: u64,
-    attributed: bool,
-) -> TestResult {
-    use oteryn_protocol_oteryn::analyser::{decode_analyser_facts, decode_attributed_analyser_facts};
-    for delta in client.session_mut().raw_analyser_deltas() {
-        if delta.server_sequence <= sequence_after {
-            continue;
-        }
-        let facts = if attributed {
-            decode_attributed_analyser_facts(&delta.payload)
-                .map(|facts| facts.into_iter().map(|fact| fact.fact).collect())
-        } else {
-            decode_analyser_facts(&delta.payload)
-        }
-        .map_err(|error| format!("late analyser payload: {error:?}"))?;
-        if facts.iter().any(|fact| matches!(fact,
-            AnalyserFact::Kill { .. } | AnalyserFact::Experience { .. } |
-            AnalyserFact::KillLoot { .. } | AnalyserFact::Dropped(_)
-        )) {
-            return Err(format!("late Rat grant at server sequence {}: {facts:?}", delta.server_sequence).into());
-        }
-    }
     Ok(())
 }
 
@@ -119,24 +98,25 @@ struct RatObservation<'a> {
     target_selected: bool,
     last_position: ActorPosition,
     inventory_before: &'a CharacterInventory,
-    corpse: Option<ItemHandle>,
+    corpse: Option<OpenContainer>,
 }
 
 fn check_collateral(
     event: &SessionEvent,
     inventory_before: &CharacterInventory,
-    corpse: Option<ItemHandle>,
+    corpse: Option<&OpenContainer>,
 ) -> TestResult {
     match event {
         SessionEvent::Inventory(delta) if &delta.value != inventory_before => {
             Err("Rat observation changed the player's carried inventory".into())
         }
         SessionEvent::ContainerViews(delta) if !delta.value.views.is_empty() => {
-            match delta.value.views.as_slice() {
-                [view] if Some(view.container_handle) == corpse
-                    && view.parent_handle.is_none() && view.browse.is_none() => Ok(()),
-                _ => Err("Rat observation changed unrelated or nested container views".into()),
-            }
+            Err("Rat observation changed unrelated or nested container views".into())
+        }
+        SessionEvent::OpenContainer(delta)
+            if delta.value != OpenContainer::default() && Some(&delta.value) != corpse =>
+        {
+            Err("Rat observation opened an unrelated corpse or changed its contents".into())
         }
         _ => Ok(()),
     }
@@ -146,11 +126,36 @@ fn drain_rat_tail(
     client: &mut DevClientSession,
     aggressors: &mut Vec<EntityRef>,
     inventory_before: &CharacterInventory,
-    corpse: ItemHandle,
+    corpse: &OpenContainer,
 ) -> TestResult {
     for event in client.take_events() {
         check_collateral(&event, inventory_before, Some(corpse))?;
         track_aggressors(&event, aggressors)?;
+        let settlement = |fact: &AnalyserFact| {
+            matches!(
+                fact,
+                AnalyserFact::Kill { .. }
+                    | AnalyserFact::Experience { .. }
+                    | AnalyserFact::KillLoot { .. }
+                    | AnalyserFact::Dropped(_)
+            )
+        };
+        let late_sequence = match &event {
+            SessionEvent::AnalyserFacts(delta) if delta.value.iter().any(settlement) => {
+                Some(delta.server_sequence)
+            }
+            SessionEvent::AnalyserAttributedFacts(delta)
+                if delta.value.iter().any(|fact| settlement(&fact.fact)) =>
+            {
+                Some(delta.server_sequence)
+            }
+            _ => None,
+        };
+        if let Some(sequence) = late_sequence {
+            return Err(
+                format!("late Rat analyser settlement at server sequence {sequence}").into(),
+            );
+        }
     }
     Ok(())
 }
@@ -166,7 +171,11 @@ fn collect(
     aggressors: &mut Vec<EntityRef>,
 ) -> TestResult {
     for event in client.take_events() {
-        check_collateral(&event, target_state.inventory_before, target_state.corpse)?;
+        check_collateral(
+            &event,
+            target_state.inventory_before,
+            target_state.corpse.as_ref(),
+        )?;
         track_aggressors(&event, aggressors)?;
         let (kind, sequence) = match event {
             SessionEvent::AnalyserFacts(delta) if !selected => {
@@ -203,7 +212,11 @@ fn collect(
             .iter()
             .find(|delta| delta.server_sequence == sequence)
             .ok_or("raw analyser delta no longer retained")?;
-        let hex: String = raw.payload.iter().map(|byte| format!("{byte:02x}")).collect();
+        let hex: String = raw
+            .payload
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
         events.push(format!(
             "{kind} {sequence} {} {} {hex}",
             raw.base_revision, raw.new_revision
@@ -279,9 +292,10 @@ async fn walk_rat_route(
                 path = detour.into();
                 continue;
             }
-            wait_for_rat_route_tile(client, occupant, from, expected, aggressors).await?;
-            path.push_front(direction);
-            continue;
+            return Err(format!(
+                "Rat route has no detour around creature {occupant:?} at {expected:?}"
+            )
+            .into());
         }
         if step.disposition != StepDisposition::Moved
             || step.world_spatial_delta.is_none()
@@ -301,35 +315,6 @@ async fn walk_rat_route(
         drain_aggressors(client, aggressors)?;
     }
     Ok(())
-}
-
-async fn wait_for_rat_route_tile(
-    client: &mut DevClientSession,
-    occupant: EntityRef,
-    from: TilePos,
-    blocked: TilePos,
-    aggressors: &mut Vec<EntityRef>,
-) -> TestResult {
-    for _ in 0..24 {
-        client.service_liveness(Duration::from_millis(250)).await?;
-        drain_aggressors(client, aggressors)?;
-        if tile(client.world_spatial().actor_position)? != from {
-            return Err("Rat route actor moved while waiting for the creature".into());
-        }
-        let view = client.world_entities().ok_or("Rat route entity view missing")?;
-        let position = view.get(&occupant).map(|entry| entry.position);
-        let tile_is_occupied = view.iter().any(|entry| {
-            matches!(entry.kind, EntityKind::Creature | EntityKind::Npc | EntityKind::Player)
-                && tile(entry.position).ok() == Some(blocked)
-        });
-        if !tile_is_occupied {
-            evidence(&format!(
-                "N07C_CREATURE_CLEARED entity={occupant:?} blocked={blocked:?} current={position:?}"
-            ));
-            return Ok(());
-        }
-    }
-    Err(format!("Rat route creature did not clear its tile entity={occupant:?} blocked={blocked:?}").into())
 }
 
 async fn travel_to_rat(
@@ -401,7 +386,7 @@ async fn fight(
     selected: bool,
     aggressors: &mut Vec<EntityRef>,
     inventory_before: &CharacterInventory,
-) -> TestResult<(Vec<AnalyserFact>, Vec<String>, ItemHandle)> {
+) -> TestResult<(Vec<AnalyserFact>, Vec<String>, OpenContainer)> {
     let here = client.world_spatial().actor_position;
     let target = client
         .world_entities()
@@ -436,15 +421,26 @@ async fn fight(
     {
         return Err("Rat corpse proof requires an observed empty container tree".into());
     }
-    let map = client.session_mut().world_map_snapshot().ok_or("Rat fight has no native map")?;
+    if client
+        .open_container()
+        .is_none_or(|view| view.container_handle.is_some() || !view.entries.is_empty())
+    {
+        return Err("Rat corpse proof requires an observed closed corpse view".into());
+    }
+    let map = client
+        .session_mut()
+        .world_map_snapshot()
+        .ok_or("Rat fight has no native map")?;
     let existing_corpses: Vec<_> = rat_corpse_handles(&map).map(|(_, handle)| handle).collect();
     let new_corpse = |map: &WorldMapViewSnapshot, target_position: ActorPosition| {
-        rat_corpse_handles(map).find_map(|(position, handle)| {
+        let mut candidates = rat_corpse_handles(map).filter_map(|(position, handle)| {
             let same_tile = position.x == target_position.x
                 && position.y == target_position.y
-                && position.floor.unsigned_abs() == target_position.floor.unsigned_abs();
+                && position.floor == target_position.floor;
             (same_tile && !existing_corpses.contains(&handle)).then_some(handle)
-        })
+        });
+        let handle = candidates.next()?;
+        candidates.next().is_none().then_some(handle)
     };
     let attack = client
         .session_mut()
@@ -453,6 +449,7 @@ async fn fight(
     if attack.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {
         return Err(format!("Rat attack refused: {attack:?}").into());
     }
+    evidence(&format!("N07C_RAT_TARGET entity={:?}", target.entity));
     let mut target_state = RatObservation {
         target_selected: false,
         last_position: target.position,
@@ -472,9 +469,10 @@ async fn fight(
             view.get(&target.entity)
                 .is_none_or(|entry| entry.kind != EntityKind::Creature)
         });
-        let corpse_visible = client.session_mut().world_map_snapshot().is_some_and(|map| {
-            new_corpse(&map, target_state.last_position).is_some()
-        });
+        let corpse_visible = client
+            .session_mut()
+            .world_map_snapshot()
+            .is_some_and(|map| new_corpse(&map, target_state.last_position).is_some());
         if target_state.target_selected && kill && xp && target_removed && corpse_visible {
             break;
         }
@@ -505,10 +503,12 @@ async fn fight(
     {
         return Err("Rat kill fact left the attacked Rat alive".into());
     }
-    let map = client.session_mut().world_map_snapshot().ok_or("Rat settlement has no native map")?;
+    let map = client
+        .session_mut()
+        .world_map_snapshot()
+        .ok_or("Rat settlement has no native map")?;
     let handle = new_corpse(&map, target_state.last_position)
         .ok_or("Rat settlement has no new corpse at the target's last position")?;
-    target_state.corpse = Some(handle);
     let used = client.use_item(handle).await?;
     if used.status != CommandStatus::Accepted
         || used.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
@@ -516,20 +516,20 @@ async fn fight(
         return Err(format!("Rat corpse USE refused: {used:?}").into());
     }
     let until = tokio::time::Instant::now() + Duration::from_secs(5);
-    let entries = loop {
-        if let Some(views) = client.session_mut().container_views() {
-            match views.views.as_slice() {
-                [] => {}
-                [view] if view.container_handle == handle && view.parent_handle.is_none()
-                    && view.browse.is_none() => break view.entries.clone(),
-                _ => return Err("Rat corpse USE opened unrelated or nested container views".into()),
-            }
+    let corpse = loop {
+        if let Some(view) = client
+            .open_container()
+            .filter(|view| view.container_handle == Some(handle))
+        {
+            break view.clone();
         }
         if tokio::time::Instant::now() >= until {
             return Err("Rat corpse container delta missing".into());
         }
         client.service_liveness(Duration::from_millis(50)).await?;
     };
+    target_state.corpse = Some(corpse.clone());
+    let entries = &corpse.entries;
     // Open the fresh corpse before its first decay stage, then watch for late duplicate facts.
     for _ in 0..8 {
         client.service_liveness(Duration::from_millis(100)).await?;
@@ -569,7 +569,7 @@ async fn fight(
     );
     let mut actual_gold = 0;
     let mut actual_cheese = 0;
-    for item in &entries {
+    for item in entries {
         match item.appearance_id {
             3031 => actual_gold += u64::from(item.count.get()),
             3607 => actual_cheese += u64::from(item.count.get()),
@@ -595,9 +595,10 @@ async fn fight(
         .into());
     }
     evidence(&format!(
-        "N07C_RAT_CORPSE gold={actual_gold} cheese={actual_cheese}"
+        "N07C_RAT_CORPSE target={:?} handle={handle} gold={actual_gold} cheese={actual_cheese}",
+        target.entity
     ));
-    Ok((facts, events, handle))
+    Ok((facts, events, corpse))
 }
 
 fn line(fact: &AnalyserFact) -> String {
@@ -666,10 +667,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if !client.selected_capabilities().contains(&10) {
         return Err("analyser capability 10 not selected".into());
     }
-    if !client.selected_capabilities().contains(&CAPABILITY_WORLD_MAP_VIEW_V1) {
+    if !client
+        .selected_capabilities()
+        .contains(&CAPABILITY_WORLD_MAP_VIEW_V1)
+    {
         return Err("Rat corpse proof requires the native map capability".into());
     }
-    if !client.selected_capabilities().contains(&oteryn_protocol_oteryn::container_tree::CAPABILITY_CONTAINER_TREE_V1) {
+    if !client
+        .selected_capabilities()
+        .contains(&oteryn_protocol_oteryn::container_tree::CAPABILITY_CONTAINER_TREE_V1)
+    {
         return Err("Rat corpse proof requires the native container tree capability".into());
     }
     let mut aggressors = Vec::new();
@@ -682,9 +689,17 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     drain_aggressors(&mut client, &mut aggressors)?;
     let combat_session = client.join_snapshot().game_session_id;
     let sequence_before = client.last_server_sequence();
-    let inventory_before = client.inventory().cloned().ok_or("Rat fight inventory missing")?;
-    let (facts, events, corpse) =
-        fight(&mut client, attribution_selected, &mut aggressors, &inventory_before).await?;
+    let inventory_before = client
+        .inventory()
+        .cloned()
+        .ok_or("Rat fight inventory missing")?;
+    let (facts, events, corpse) = fight(
+        &mut client,
+        attribution_selected,
+        &mut aggressors,
+        &inventory_before,
+    )
+    .await?;
     let sequence_after = client.last_server_sequence();
     if sequence_after <= sequence_before {
         return Err("Rat combat did not advance the admitting session's sequence".into());
@@ -693,6 +708,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .iter()
         .filter(|fact| matches!(fact, AnalyserFact::Kill { race: Some(race) } if race.get() == 615))
         .count();
+    let (mut xp_grants, mut loot_grants) = (0, 0);
     let (mut raw, mut gained, mut gold, mut items, mut damage) = (0u64, 0u64, 0u64, 0u64, 0u64);
     for fact in &facts {
         match fact {
@@ -700,6 +716,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
                 damage += u64::from(value.get());
             }
             AnalyserFact::Experience { raw: r, gained: g } => {
+                xp_grants += 1;
                 raw += r;
                 gained += g;
             }
@@ -708,6 +725,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
                 gold: g,
                 ..
             } => {
+                loot_grants += 1;
                 gold += g;
                 items += corpse_items
                     .iter()
@@ -718,14 +736,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         }
     }
     if kills != 1
+        || xp_grants != 1
+        || loot_grants != usize::from(items > 0)
         || damage != 20
         || raw != 5
         || gained == 0
-        || facts
-            .iter()
-            .any(|fact| matches!(fact, AnalyserFact::Dropped(_))
+        || facts.iter().any(|fact| {
+            matches!(fact, AnalyserFact::Dropped(_))
                 || matches!(fact, AnalyserFact::Kill { race } | AnalyserFact::KillLoot { race, .. }
-                    if race.is_none_or(|race| race.get() != 615)))
+                    if race.is_none_or(|race| race.get() != 615))
+        })
     {
         return Err(format!(
             "incomplete Rat analyser settlement kills={kills} damage={damage} raw_xp={raw} gained_xp={gained} gold={gold}"
@@ -742,8 +762,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .into());
     }
     let saved_position = client.world_spatial().actor_position;
-    drain_rat_tail(&mut client, &mut aggressors, &inventory_before, corpse)?;
-    check_late_grants(&mut client, sequence_after, attribution_selected)?;
+    drain_rat_tail(&mut client, &mut aggressors, &inventory_before, &corpse)?;
     verify_no_aggressor(&client, &aggressors)?;
     let combat_expiry = tokio::time::Instant::now() + Duration::from_secs(60);
     verdict::Harness::global().bounded_wait(combat_expiry, "pve-logout-lock");
@@ -756,16 +775,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             return Err("Rat combat did not release the observed PvE logout lock".into());
         }
         client.service_liveness(Duration::from_millis(200)).await?;
-        drain_rat_tail(&mut client, &mut aggressors, &inventory_before, corpse)?;
-        check_late_grants(&mut client, sequence_after, attribution_selected)?;
+        drain_rat_tail(&mut client, &mut aggressors, &inventory_before, &corpse)?;
         verify_no_aggressor(&client, &aggressors)?;
     }
     logout(&mut client).await?;
-    drain_rat_tail(&mut client, &mut aggressors, &inventory_before, corpse)?;
+    drain_rat_tail(&mut client, &mut aggressors, &inventory_before, &corpse)?;
     if client.inventory() != Some(&inventory_before) {
         return Err("Rat observation changed the player's carried inventory".into());
     }
-    check_late_grants(&mut client, sequence_after, attribution_selected)?;
     drop(client);
     wait_character_released(clients, 1).await?;
 
@@ -794,7 +811,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     ));
     let lines: Vec<String> = facts.iter().map(line).collect();
     let mut expected = format!(
-        "capture_kind=raw-analyser-v1\nsession={session_hex}\nsequence_before={sequence_before}\nsequence_after={sequence_after}\nattribution_selected={attribution_selected}\ncoverage=totals-and-typed-events;flash-not-exercised\nevent_count={}\nkills={kills}\nraw_xp={raw}\ngained_xp={gained}\ngold={gold}\nloot_items={items}\nfacts={}\n",
+        "capture_kind=raw-analyser-v1\nsession={session_hex}\nsequence_before={sequence_before}\nsequence_after={sequence_after}\nattribution_selected={attribution_selected}\ncoverage=totals-and-raw-payloads;flash-not-exercised\nevent_count={}\nkills={kills}\nraw_xp={raw}\ngained_xp={gained}\ngold={gold}\nloot_items={items}\nfacts={}\n",
         events.len(),
         lines.join("|")
     );

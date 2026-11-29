@@ -15,7 +15,8 @@ use std::num::NonZeroU32;
 type Error = Box<dyn std::error::Error>;
 
 fn captured() -> Result<String, Error> {
-    let root = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("live N07c capture directory required")?;
+    let root =
+        std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("live N07c capture directory required")?;
     Ok(std::fs::read_to_string(
         std::path::Path::new(&root).join("n07c-expected.txt"),
     )?)
@@ -71,7 +72,8 @@ fn captured_events(e: &str) -> Result<Vec<SessionEvent>, Error> {
                     server_sequence,
                     base_revision,
                     new_revision,
-                    value: decode_attributed_analyser_facts(&bytes).map_err(|error| format!("{error:?}"))?,
+                    value: decode_attributed_analyser_facts(&bytes)
+                        .map_err(|error| format!("{error:?}"))?,
                 })),
                 ("legacy", false) => Ok(SessionEvent::AnalyserFacts(AppliedDelta {
                     server_sequence,
@@ -191,7 +193,11 @@ fn attributed_capture_retains_attacker_and_requires_selection() -> Result<(), Er
     // Local codec regression; no bytes or metadata are written into a live capture.
     let bytes = encode_attributed_analyser_fact(&fact, Some(&attacker))
         .map_err(|error| format!("{error:?}"))?;
-    let hex: String = [0x0a, u8::try_from(bytes.len())?].iter().chain(&bytes).map(|byte| format!("{byte:02x}")).collect();
+    let hex: String = [0x0a, u8::try_from(bytes.len())?]
+        .iter()
+        .chain(&bytes)
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
     let e = format!(
         "capture_kind=raw-analyser-v1\nattribution_selected=true\nevent_count=1\nevent_0=attributed 12 3 4 {hex}\n"
     );

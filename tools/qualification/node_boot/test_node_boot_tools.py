@@ -562,6 +562,7 @@ class N07cReplayTests(unittest.TestCase):
 fail() { echo "$*"; }
 cargo() {
     [[ "$E2E_ALL_CAPTURE_DIR" == "$N07C_CAPTURE_DIR" ]] || return 2
+    [[ "$*" == *" -- --exact --ignored --nocapture" ]] || return 2
     printf '%s\n' "$REPLAY_TEST_RESULT"
 }
 n07c_client_replay "$WORK/seam.log"
@@ -584,9 +585,16 @@ n07c_client_replay "$WORK/seam.log"
             self.assertNotEqual(empty.returncode, 0)
             self.assertNotIn('status=PASS', empty.stdout)
             env['REPLAY_TEST_RESULT'] = (
-                'test protocol::e2e_n07c_replays_kill_facts_into_the_analyser_selector ... ok\n'
+                'test play::feature_0010_analyser::protocol::e2e_n07c::'
+                'e2e_n07c_replays_kill_facts_into_the_analyser_selector ... ok\n'
                 'test result: ok. 1 passed; 0 failed; 0 ignored;'
             )
+            batch = bash(script, env={
+                **env,
+                'REPLAY_TEST_RESULT': env['REPLAY_TEST_RESULT'].replace('1 passed;', '2 passed;'),
+            })
+            self.assertNotEqual(batch.returncode, 0)
+            self.assertNotIn('status=PASS', batch.stdout)
             passed = bash(script, env=env)
             self.assertEqual(passed.returncode, 0, passed.stderr)
             self.assertIn('scenario=N07c.client status=PASS', passed.stdout)

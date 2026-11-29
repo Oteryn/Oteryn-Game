@@ -168,6 +168,22 @@ class IndexedVerdictTests(unittest.TestCase):
                     result = invoke('--verify-passes', str(suite_log))
                     self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_n07c_requires_the_dedicated_replay_in_the_node_log(self):
+        selector = Path(__file__).with_name('select_replays.py')
+        replay = 'play::feature_0010_analyser::protocol::e2e_n07c::e2e_n07c_replays_kill_facts_into_the_analyser_selector'
+        env = {**os.environ, 'NODE_BOOT_E2E_ONLY': 'rows', 'OTERYN_E2E_ROW_BATCH': '225:1'}
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / 'node.log'
+            log.write_text('SEAM_EVIDENCE e2e_capture scenario=N07c.client status=CAPTURED\n')
+            args = ['python3', str(selector), '--verify-passes', str(log)]
+            missing = subprocess.run(args, capture_output=True, text=True, check=False, env=env)
+            self.assertNotEqual(missing.returncode, 0)
+            self.assertIn('N07c.client: no passing capture replay', missing.stderr)
+            with log.open('a') as output:
+                output.write(f'test {replay} ... ok\n')
+            passed = subprocess.run(args, capture_output=True, text=True, check=False, env=env)
+            self.assertEqual(passed.returncode, 0, passed.stderr)
+
     def test_real_c16_captures_do_not_write_fabricated_ids_or_repeat_full_packets(self):
         source = (PHASES / 'client_row_c16c.rs').read_text()
         self.assertIn('status=PASS evidence=animate-dead-replay-captured', source)

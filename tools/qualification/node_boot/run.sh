@@ -1654,7 +1654,7 @@ PY_N07C_SELECTION
 
 n07c_client_replay() {
   local capture="$N07C_CAPTURE_DIR" seam_log="$1" started=$SECONDS
-  local replay=e2e_n07c_replays_kill_facts_into_the_analyser_selector
+  local replay=play::feature_0010_analyser::protocol::e2e_n07c::e2e_n07c_replays_kill_facts_into_the_analyser_selector
   [[ -s "$capture/n07c-expected.txt" ]] || { fail "N07c live capture missing"; return 1; }
   if ! grep -Eq '^SEAM_EVIDENCE e2e_capture scenario=N07c[.]client status=CAPTURED ' "$seam_log" ||
      grep -q '^SEAM_EVIDENCE e2e_row_release .*error=' "$seam_log"; then
@@ -1684,17 +1684,17 @@ events = [int(line.split()[1]) for line in capture if re.match(r"event_[0-9]+=",
 if not events or events != sorted(set(events)) or not before < events[0] <= events[-1] <= after:
     sys.exit("N07c capture contains events outside the live combat sequence")
 PY_N07C_BINDING
-  E2E_ALL_CAPTURE_DIR="$capture" cargo +1.100.0 test --locked -p oteryn-client --lib "$replay" -- --ignored --nocapture >"$WORK/n07c-replay.log" 2>&1 || {
+  E2E_ALL_CAPTURE_DIR="$capture" cargo +1.100.0 test --locked -p oteryn-client --lib "$replay" -- --exact --ignored --nocapture >"$WORK/n07c-replay.log" 2>&1 || {
     cat "$WORK/n07c-replay.log"
     return 1
   }
   cat "$WORK/n07c-replay.log"
-  grep -Eq "^test .*::${replay} \.\.\. ok$" "$WORK/n07c-replay.log" || return 1
+  grep -Fxq "test ${replay} ... ok" "$WORK/n07c-replay.log" || return 1
   grep -q '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$WORK/n07c-replay.log" || return 1
   if [[ -n "${E2E_ALL_CAPTURE_DIR:-}" ]]; then
     cp "$capture/n07c-expected.txt" "$E2E_ALL_CAPTURE_DIR/n07c-expected.txt"
   fi
-  printf 'SEAM_EVIDENCE e2e_all scenario=N07c.client status=PASS seconds=%s evidence=live-typed-events-client-replay\n' "$((SECONDS - started))"
+  printf 'SEAM_EVIDENCE e2e_all scenario=N07c.client status=PASS seconds=%s evidence=live-raw-analyser-client-replay\n' "$((SECONDS - started))"
 }
 
 graceful_shutdown() { # ready=false first, socket removed
