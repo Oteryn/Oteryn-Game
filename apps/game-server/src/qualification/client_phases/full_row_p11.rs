@@ -208,31 +208,57 @@ pub(super) fn inventory_count(
 }
 
 async fn equip_corridor_weapon(client: &mut DevClientSession) -> TestResult {
-    use oteryn_dev_client::client_runtime::hotkey_equip::equip_definition;
+    use oteryn_dev_client::ItemMoveDestination;
+    use oteryn_dev_client::client_runtime::inventory::MoveRequest;
     use oteryn_protocol_oteryn::item_view::{EquipmentSlot, ItemMoveOutcome};
+
+    // On the wire these enums map to semantic WEAPON and SHIELD respectively.
+    const WEAPON: EquipmentSlot = EquipmentSlot::RightHand;
+    const SHIELD: EquipmentSlot = EquipmentSlot::LeftHand;
     let definition = provisioning::item_reference(&provisioning::item_index()?, WEAPON_ID)?;
-    if bag_count(client, definition) != Some(1) {
-        return Err("P11 expected exactly one fixture sword in the backpack".into());
-    }
-    let equipped = |client: &DevClientSession| {
-        client.inventory().is_some_and(|view| {
-            view.equipment.iter().any(|item| {
-                item.slot == EquipmentSlot::RightHand && item.item.item_definition_ref == definition
-            })
-        })
+    let shield = client.inventory().ok_or("P11 equipment snapshot missing")?
+        .equipment.iter().find(|item| item.slot == SHIELD).map(|item| item.item.handle);
+    let shield_empty = |client: &DevClientSession| {
+        client.inventory().is_some_and(|view| view.equipment.iter().all(|item| item.slot != SHIELD))
     };
-    if equipped(client) {
-        return Err("P11 fixture sword already equipped".into());
+    if let Some(source) = shield {
+        let command = client.next_command_id();
+        let reply = client.session_mut().move_item_counted(MoveRequest {
+            source,
+            destination: ItemMoveDestination::MainBackpack,
+            count: None,
+        }).await?;
+        let sequence = client.last_server_sequence();
+        evidence(&format!("FIXTURE_P11 step=clear_shield command={command} sequence={sequence} reply={reply:?}"));
+        if reply.outcome != ItemMoveOutcome::Moved {
+            return Err(format!("P11 shield removal refused command={command} sequence={sequence}: {reply:?}").into());
+        }
+        wait_for_inventory(client, "P11 shield slot clear", shield_empty).await?;
     }
-    // The native equip action handles the shield displaced by a two-handed weapon.
+
+    let inventory = client.inventory().ok_or("P11 equipment snapshot missing")?;
+    let mut swords = inventory.entries.iter().filter(|item| item.item_definition_ref == definition);
+    let sword = swords.next().ok_or("P11 fixture sword missing from backpack")?;
+    if swords.next().is_some() || sword.count.get() != 1 || !shield_empty(client) {
+        return Err("P11 equip requires exactly one fixture sword and an empty shield slot".into());
+    }
+    let source = sword.handle;
     let command = client.next_command_id();
-    let outcome = equip_definition(client.session_mut(), definition).await?;
+    let reply = client.session_mut().move_item_counted(MoveRequest {
+        source,
+        destination: ItemMoveDestination::Equipment(WEAPON),
+        count: None,
+    }).await?;
     let sequence = client.last_server_sequence();
-    evidence(&format!("P11_EQUIP command={command} sequence={sequence} outcome={outcome:?}"));
-    if outcome != ItemMoveOutcome::Moved {
-        return Err(format!("P11 first sword equip failed: {outcome:?} command={command} sequence={sequence}").into());
+    evidence(&format!("FIXTURE_P11 step=equip weapon={WEAPON_ID} slot=WEAPON shield_empty=true command={command} sequence={sequence} reply={reply:?}"));
+    if reply.outcome != ItemMoveOutcome::Moved {
+        return Err(format!("P11 fixture sword equip refused command={command} sequence={sequence}: {reply:?}").into());
     }
-    wait_for_inventory(client, "P11 weapon equip", equipped).await
+    wait_for_inventory(client, "P11 weapon equip", |client| {
+        shield_empty(client) && client.inventory().is_some_and(|view| {
+            view.equipment.iter().any(|item| item.slot == WEAPON && item.item.item_definition_ref == definition)
+        })
+    }).await
 }
 
 async fn corridor_step(
