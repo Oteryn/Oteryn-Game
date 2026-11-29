@@ -1,7 +1,6 @@
 use oteryn_client_runtime::{party_skull::PvpStatus, raw_feature::GatedCommandResult};
 use oteryn_client_ui::party_skull::{FragWindow, Panel, SkullTimer, UnjustifiedSnapshot};
 pub(in crate::play) fn apply(panel: &mut Panel, result: &GatedCommandResult) {
-    let requested_at = panel.pending_requested_at.take();
     panel.incoming_situations = None;
     panel.incoming_ids = None;
     panel.incoming_attackers.clear();
@@ -10,7 +9,6 @@ pub(in crate::play) fn apply(panel: &mut Panel, result: &GatedCommandResult) {
     panel.skull_timer = None;
     panel.black_limits_milli = None;
     panel.status_received_at = None;
-    panel.status_requested_at = None;
     if !crate::play::feature_0115_mail::protocol::accepted(result) {
         panel.feedback = "The server refused the PvP observation".into();
         return;
@@ -78,7 +76,6 @@ pub(in crate::play) fn apply(panel: &mut Panel, result: &GatedCommandResult) {
         remaining_ms: Some(status.remaining_ms),
     });
     panel.status_received_at = Some(std::time::Instant::now());
-    panel.status_requested_at = requested_at;
     panel.black_limits_milli = Some(status.black_limits_milli);
     panel.feedback = "PvP status updated".into();
 }
