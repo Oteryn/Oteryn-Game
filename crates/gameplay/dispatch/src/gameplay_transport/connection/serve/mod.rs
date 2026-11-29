@@ -198,13 +198,55 @@ enum ServeEnd {
     Closed(FoundationProtocolError),
 }
 
-impl ServeEnd {
-    fn failure(source: &'static str, error: impl std::fmt::Debug) -> Self {
+impl From<CommandFailure> for ServeEnd {
+    fn from(failure: CommandFailure) -> Self {
         Self::Failure {
             command_id: None,
-            source,
-            error: format!("{error:?}"),
+            source: failure.stage,
+            error: failure.kind,
         }
+    }
+}
+
+fn command_type_of(frame: &[u8]) -> Option<u32> {
+    let envelope = decode_wire_envelope(frame).ok()?;
+    envelope
+        .client_command(envelope.connection_generation())
+        .ok()
+        .map(|command| command.command_type)
+}
+
+impl ServeEnd {
+    fn in_phase(self, stage: &'static str) -> Self {
+        match self {
+            Self::Disconnected => CommandFailure::new(stage, "OutcomeUnavailable").into(),
+            end => end,
+        }
+    }
+
+    fn log_command_close(
+        &self,
+        admitted: AdmittedSession,
+        command_type: Option<u32>,
+        phase: &'static str,
+    ) {
+        let (stage, kind) = match self {
+            Self::Failure { source, error, .. } => (*source, error.clone()),
+            Self::Closed(error) => (phase, format!("{error:?}")),
+            Self::Disconnected => (phase, "OutcomeUnavailable".to_owned()),
+            Self::ControlLost(stage) => (*stage, "ControlLost".to_owned()),
+            Self::LoggedOut => (phase, "LoggedOut".to_owned()),
+            Self::Transferred(_) => return,
+        };
+        let command = command_type.map_or_else(|| "unknown".to_owned(), |kind| kind.to_string());
+        operator_event(&format!(
+            "event=serve_command_close stage={stage} kind={kind} command={command} next_command_id={}",
+            admitted.continuity.next_command_id,
+        ));
+    }
+
+    fn failure(source: &'static str, error: impl std::fmt::Debug) -> Self {
+        CommandFailure::coded(source, error).into()
     }
 
     fn for_command(mut self, id: u64) -> Self {
@@ -216,15 +258,17 @@ impl ServeEnd {
 
     #[track_caller]
     fn finish(self, admitted: AdmittedSession) -> ConnectionEnd {
-        self.finish_with_phase(admitted, None)
+        self.finish_with_command(admitted, None, None)
     }
 
     #[track_caller]
-    fn finish_with_phase(
+    fn finish_with_command(
         self,
         admitted: AdmittedSession,
         phase: Option<&'static str>,
+        command: Option<u32>,
     ) -> ConnectionEnd {
+        self.log_command_close(admitted, command, phase.unwrap_or("serve"));
         let reason = match &self {
             Self::Transferred(_) => "transferred",
             Self::Disconnected | Self::Failure { .. } => "disconnected",
@@ -534,6 +578,12 @@ where
                 next_staff_refresh = tokio::time::Instant::now() + VISIBILITY_REFRESH;
             }
             let inbound_phase = next.phase();
+            let inbound_command = match &next {
+                poll::Next::Frame(Ok(frame)) | poll::Next::Held(frame, ..) => {
+                    command_type_of(frame)
+                }
+                _ => None,
+            };
             let received = observed(
                 inbound_phase,
                 Box::pin(inbound::receive(stream, authority, &mut session, next)),
@@ -544,12 +594,14 @@ where
                 Ok(None) => continue,
                 Err(end) => {
                     authority.player_trade_disconnected(session.admitted.game_session_id);
-                    return end.finish_with_phase(
+                    return end.finish_with_command(
                         authority.current_activity_connection(session.admitted),
                         Some(inbound_phase),
+                        inbound_command,
                     );
                 }
             };
+            let command_type = command_type_of(&input.frame);
             if let Err(end) = observed(
                 "command",
                 Box::pin(command::execute(stream, authority, &mut session, input)),
@@ -578,7 +630,11 @@ where
                     ));
                 }
                 authority.player_trade_disconnected(session.admitted.game_session_id);
-                return end.finish(authority.current_activity_connection(session.admitted));
+                return end.finish_with_command(
+                    authority.current_activity_connection(session.admitted),
+                    Some("command"),
+                    command_type,
+                );
             }
         }
     }

@@ -3,7 +3,7 @@ pub(super) mod quest_objects;
 
 use super::{
     ComposedFreshAdmission,
-    connection::{UseCommand, UseOutcome},
+    connection::{UseCommand, UseOutcome, UseOwnerError},
     item_view::ItemKey,
 };
 use crate::content::native_gameplay::mount_taming::{PROVENANCE, rules};
@@ -51,7 +51,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         source: Option<ItemKey>,
         item_target: Option<ItemKey>,
         visible: bool,
-    ) -> Result<Option<UseOutcome>, ()> {
+    ) -> Result<Option<UseOutcome>, UseOwnerError> {
         if intent.use_with_map_item.is_some() {
             let corpse = match item_target {
                 Some(ItemKey::Instance(id)) => Some(id),
@@ -83,7 +83,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             Ok(value) => Ok(value.map(outcome)),
             Err(Some(disposition)) => Ok(Some(outcome(disposition))),
-            Err(None) => Err(()),
+            Err(None) => Err(UseOwnerError::Unresolved),
         }
     }
 

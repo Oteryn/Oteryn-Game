@@ -46,7 +46,9 @@ pub(super) async fn test_use_frame(
         return None;
     }
     let actor = admitted.runtime_actor?;
-    match routing::use_item::route(owner, actor, admitted, command, items, &mut None, &None).await?
+    match routing::use_item::route(owner, actor, admitted, command, items, &mut None, &None)
+        .await
+        .ok()?
     {
         routing::Dispatch::Use(outcome) => Some(outcome),
         _ => None,
@@ -649,6 +651,126 @@ pub struct UseCommand {
     pub game_session_id: GameSessionId,
     pub command_id: u64,
     pub item_fence: Option<CurrentCharacterItemFence>,
+}
+
+/// A command failure classified before the transport closes its connection.
+#[derive(Debug)]
+pub struct CommandFailure {
+    pub(super) stage: &'static str,
+    pub(super) kind: String,
+}
+
+impl CommandFailure {
+    pub(super) fn new(stage: &'static str, kind: &'static str) -> Self {
+        Self {
+            stage,
+            kind: kind.into(),
+        }
+    }
+
+    pub(super) fn coded(stage: &'static str, error: impl std::fmt::Debug) -> Self {
+        // Only the variant name is diagnostic. Do not emit fields carried by errors.
+        let debug = format!("{error:?}");
+        let kind = if debug == "Database(RetryableStatement)" {
+            "RetryableStatement"
+        } else {
+            debug
+                .split(['(', '{', ' ', ':'])
+                .next()
+                .filter(|variant| {
+                    !variant.is_empty()
+                        && variant
+                            .bytes()
+                            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+                })
+                .unwrap_or("OwnerError")
+        }
+        .into();
+        Self { stage, kind }
+    }
+}
+
+pub(super) fn retryable_command_read(error: &crate::durability::DurabilityError) -> bool {
+    use crate::durability::{DurabilityError, SqlxFailureClass};
+    matches!(
+        error,
+        DurabilityError::RootUnavailable
+            | DurabilityError::RootPassDeadlineExceeded
+            | DurabilityError::Database(SqlxFailureClass::RetryableStatement)
+    )
+}
+
+/// An unresolved USE owner operation or an error reading its historical receipt.
+#[derive(Debug)]
+pub enum UseOwnerError {
+    Unresolved,
+    CarriedQuestReceipt(crate::durability::character_progression::CharacterProgressionError),
+    CosmeticReceipt(crate::durability::DurabilityError),
+    CosmeticInventory(crate::durability::item_use::ItemUseError),
+    CosmeticCommit(crate::durability::DurabilityError),
+}
+
+impl UseOwnerError {
+    pub(super) fn retryable_read(&self) -> bool {
+        use crate::durability::character_progression::CharacterProgressionError;
+        use crate::durability::item_use::ItemUseError;
+
+        match self {
+            Self::CarriedQuestReceipt(CharacterProgressionError::Unavailable(error))
+            | Self::CosmeticReceipt(error)
+            | Self::CosmeticInventory(ItemUseError::Unavailable(error)) => {
+                retryable_command_read(error)
+            }
+            _ => false,
+        }
+    }
+
+    /// Retries only interrupted reads. The caller decides whether the still
+    /// unclassified receipt can belong to a previously dispatched command.
+    pub(super) async fn read<T>(
+        root: &crate::durability::DurabilityRoot,
+        mut read: impl AsyncFnMut() -> Result<T, Self>,
+    ) -> Result<T, Self> {
+        let retry = super::AdmissionRetryBudget::for_command(root);
+        loop {
+            let result = read().await;
+            if result.as_ref().is_err_and(|error| error.retryable_read())
+                && retry
+                    .retries_unavailable(AdmissionRefusal::Unavailable)
+                    .await
+            {
+                continue;
+            }
+            return result;
+        }
+    }
+
+    pub(super) fn failure(self, stage: &'static str) -> CommandFailure {
+        use crate::durability::character_progression::CharacterProgressionError::Unavailable;
+        use crate::durability::item_use::ItemUseError;
+
+        match self {
+            Self::Unresolved => CommandFailure::new(stage, "OwnerOutcomeUnavailable"),
+            Self::CarriedQuestReceipt(Unavailable(error)) => {
+                CommandFailure::coded("carried_quest_receipt", error)
+            }
+            Self::CarriedQuestReceipt(error) => {
+                CommandFailure::coded("carried_quest_receipt", error)
+            }
+            Self::CosmeticReceipt(error) => CommandFailure::coded("cosmetic_receipt", error),
+            Self::CosmeticInventory(ItemUseError::Unavailable(error)) => {
+                CommandFailure::coded("cosmetic_inventory", error)
+            }
+            Self::CosmeticInventory(error) => CommandFailure::coded("cosmetic_inventory", error),
+            Self::CosmeticCommit(error) => CommandFailure::coded("cosmetic_consume", error),
+        }
+    }
+}
+
+impl From<()> for UseOwnerError {
+    fn from((): ()) -> Self {
+        Self::Unresolved
+    }
 }
 
 /// The outcome of one `USE_INTENT`: its disposition and, only when it committed a transition,

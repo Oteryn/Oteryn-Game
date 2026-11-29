@@ -4,7 +4,7 @@ use super::super::super as transport;
 use super::super::{
     AdmittedSession, CAPABILITY_ITEM_USE_V1, ContainerObservation, ContainerViewOutcome,
     ContainerViewState, ExactActorRef, FreshAdmissionAuthority, ItemKey, OpenDecision, PendingOpen,
-    SessionItemView, SessionVisibility, UseCommand, UseIntent, UseOutcome, UseTarget,
+    CommandFailure, SessionItemView, SessionVisibility, UseCommand, UseIntent, UseOutcome, UseOwnerError, UseTarget,
     decode_use_intent_target,
 };
 use super::Dispatch;
@@ -18,7 +18,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     item_view: &mut Option<SessionItemView>,
     container_views: &mut Option<ContainerViewState>,
     visibility: &Option<SessionVisibility>,
-) -> Option<Dispatch> {
+) -> Result<Dispatch, CommandFailure> {
     let decoded = decode_use_intent_target(
         admitted.continuity.selected_capabilities.as_slice(),
         command.payload,
@@ -27,9 +27,12 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     let reference = crate::foundation::CommandId::new(command.command_id)
         .ok()
         .map(|id| crate::foundation::CommandRef::new(admitted.game_session_id, id));
-    if decoded.is_ok() && let (Some(ledger), Some(reference)) = (ledger, reference) {
-        ledger.remember_use_wire(reference, command.payload)?;
-    }
+    let fresh = if decoded.is_ok() && let (Some(ledger), Some(reference)) = (ledger, reference) {
+        ledger.remember_use_wire(reference, command.payload)
+            .ok_or_else(|| CommandFailure::new("use_ingress", "CommandBindingMismatch"))?
+    } else {
+        false
+    };
     // A harvest can have sent its durable write before an opaque error or timeout.
     if let Ok(UseIntent {
         target: UseTarget::WorldObject(target),
@@ -37,7 +40,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         use_with_map_item: None,
         use_with_position: None,
     }) = &decoded
-        && let Some(outcome) = tokio::time::timeout(
+        && let Some(outcome) = owner_outcome("event_world_object", fresh, tokio::time::timeout(
             std::time::Duration::from_secs(10),
             authority.use_event_world_object(
                 actor,
@@ -49,11 +52,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 target.clone(),
             ),
         )
-        .await
-        .ok()?
-        .ok()?
+        .await)?
     {
-        return Some(Dispatch::Use(outcome));
+        return Ok(Dispatch::Use(outcome));
     }
     if admitted
         .continuity
@@ -93,17 +94,15 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         )
         .await
         {
-            Ok(Ok(Some(outcome))) => return Some(Dispatch::Use(outcome)),
+            Ok(Ok(Some(outcome))) => return Ok(Dispatch::Use(outcome)),
             Ok(Ok(None)) => {
                 if let Some((ledger, reference)) = receipt {
                     ledger.set_use_receipt(reference, None);
                 }
             }
-            Ok(Err(())) | Err(_) => {
-                transport::operator_event("drome_cube_use failed: owner_unavailable_or_deadline");
-                // The receipt read may have failed before identifying its owner.
-                return None;
-            }
+            // The receipt read may have failed before identifying its owner.
+            Ok(Err(())) => return Err(CommandFailure::new("drome_cube", "OwnerOutcomeUnavailable")),
+            Err(_) => return Err(CommandFailure::new("drome_cube", "TimedOut")),
         }
     }
     if let Ok(intent) = &decoded {
@@ -128,7 +127,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 .await
                 .unwrap_or(false)
         {
-            return Some(Dispatch::Use(UseOutcome::rejected()));
+            return Ok(Dispatch::Use(UseOutcome::rejected()));
         }
     }
     if let Ok(intent) = &decoded
@@ -148,7 +147,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             _ => None,
         };
         if let Some(outcome) = authority.server_modal_offer_bed(*admitted, intent.target.clone(), resolved).await {
-            return Some(Dispatch::Use(outcome));
+            return Ok(Dispatch::Use(outcome));
         }
     }
     // A map handle reaches only its explicit world owner. It never widens the
@@ -179,9 +178,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             ),
         )
         .await
-        .ok()?
+        .map_err(|_| CommandFailure::new("map_item", "TimedOut"))?
     {
-        return Some(Dispatch::Use(outcome));
+        return Ok(Dispatch::Use(outcome));
     }
     // The shared item-action owner also admits equipped hats and player-targeted toys.
     // Map and position uses must reach their own receipt probes before an unrelated
@@ -208,7 +207,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     {
         let source = item_view.as_ref().and_then(|view| view.resolve(handle));
         // Event-item commits may have been sent before the owner returns an opaque error.
-        if let Some(outcome) = tokio::time::timeout(
+        if let Some(outcome) = owner_outcome("event_item", fresh, tokio::time::timeout(
             std::time::Duration::from_secs(10),
             authority.use_event_item(
                 actor,
@@ -224,11 +223,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 }),
             ),
         )
-        .await
-        .ok()?
-        .ok()?
+        .await)?
         {
-            return Some(Dispatch::Use(outcome));
+            return Ok(Dispatch::Use(outcome));
         }
     }
     if let Ok(intent) = &decoded {
@@ -243,7 +240,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             _ => None,
         };
         // Soul War source consumption may already be committing on an opaque failure.
-        if let Some(outcome) = tokio::time::timeout(
+        if let Some(outcome) = owner_outcome("soul_war_source", fresh, tokio::time::timeout(
             std::time::Duration::from_secs(10),
             authority.use_soul_war_source_items(
                 actor,
@@ -257,11 +254,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 target,
             ),
         )
-        .await
-        .ok()?
-        .ok()?
+        .await)?
         {
-            return Some(Dispatch::Use(outcome));
+            return Ok(Dispatch::Use(outcome));
         }
     }
     if let Ok(intent) = &decoded
@@ -284,7 +279,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         // committed sample remains replayable after either handle disappears.
         // An opaque failure can follow a sent quest-tool commit.
         if transport::cosmetic_item_use::quest_targets::probes(intent)
-            && let Some(outcome) = tokio::time::timeout(
+            && let Some(outcome) = owner_outcome("quest_tool", fresh, tokio::time::timeout(
                 std::time::Duration::from_secs(10),
                 authority.use_quest_tool(
                     actor,
@@ -298,11 +293,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     item_target,
                 ),
             )
-            .await
-            .ok()?
-            .ok()?
+            .await)?
         {
-            return Some(Dispatch::Use(outcome));
+            return Ok(Dispatch::Use(outcome));
         }
         match tokio::time::timeout(
             std::time::Duration::from_secs(10),
@@ -323,9 +316,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         )
         .await
         {
-            Ok(Ok(Some(outcome))) => return Some(Dispatch::Use(outcome)),
+            Ok(Ok(Some(outcome))) => return Ok(Dispatch::Use(outcome)),
             Ok(Ok(None)) => {}
-            Ok(Err(()))
+            Ok(Err(UseOwnerError::Unresolved))
                 if matches!(
                     intent.use_with_map_item,
                     Some(oteryn_protocol_oteryn::world_object::MapUseTarget::Object(_))
@@ -333,14 +326,15 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             {
                 // Base-object USE cannot reach the taming write or the two-carried-item
                 // quest write. The base-object callback reports its pending write separately.
-                return Some(Dispatch::Use(UseOutcome::rejected()));
+                return Ok(Dispatch::Use(UseOutcome::rejected()));
             }
             // Other target arms can lose a taming or quest commit acknowledgement,
             // and a timeout can interrupt the base-object callback while it commits.
-            Ok(Err(())) | Err(_) => return None,
+            Ok(Err(error)) => return owner_refusal("tame_mount", fresh, error).map(Dispatch::Use),
+            Err(_) => return Err(CommandFailure::new("tame_mount", "TimedOut")),
         }
     }
-    Some({
+    Ok({
         match decoded {
             Ok(intent) if intent.use_with_map_item.is_some() => {
                 let source = match intent.target {
@@ -356,16 +350,16 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 // The dispenser mutation can have been sent before an opaque failure.
                 if admitted.item_fence.is_some_and(|fence| matches!(fence.runtime_scope,
                     crate::foundation::RuntimeScopeRefV1::Instance{..}))
-                    && let Some(outcome)=tokio::time::timeout(std::time::Duration::from_secs(10),
+                    && let Some(outcome)=owner_outcome("dispenser", fresh, tokio::time::timeout(std::time::Duration::from_secs(10),
                         authority.use_dispenser_action(actor,UseCommand{game_session_id:admitted.game_session_id,
                             command_id:command.command_id,item_fence:admitted.item_fence},intent.clone(),source,target))
-                        .await.ok()?.ok()? {
-                    return Some(Dispatch::Use(outcome));
+                        .await)? {
+                    return Ok(Dispatch::Use(outcome));
                 }
                 // Carried targets otherwise enter the pick owner directly. Probe W07
                 // here, including historical receipts whose source handle was retired.
                 // An opaque failure can follow a sent Soulpit entry or soul-core commit.
-                if let Some(outcome) = tokio::time::timeout(
+                if let Some(outcome) = owner_outcome("soulpit_items", fresh, tokio::time::timeout(
                     std::time::Duration::from_secs(10),
                     authority.use_soulpit_items(
                         actor,
@@ -373,21 +367,21 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                             command_id: command.command_id, item_fence: admitted.item_fence },
                         intent.clone(), source, target,
                     ),
-                ).await.ok()?.ok()? {
-                    return Some(Dispatch::Use(outcome));
+                ).await)? {
+                    return Ok(Dispatch::Use(outcome));
                 }
                 // Converter and catalyst failures can hide a sent, unacknowledged commit.
                 if let (Some(source), Some(target)) = (source, target)
-                    && let Some(outcome) = authority.use_coin_converter(actor, UseCommand { game_session_id: admitted.game_session_id, command_id: command.command_id, item_fence: admitted.item_fence }, source, target).await.ok()?
-                { return Some(Dispatch::Use(outcome)); }
+                    && let Some(outcome) = authority.use_coin_converter(actor, UseCommand { game_session_id: admitted.game_session_id, command_id: command.command_id, item_fence: admitted.item_fence }, source, target).await.map_err(|()| CommandFailure::new("coin_converter", "OwnerOutcomeUnavailable"))?
+                { return Ok(Dispatch::Use(outcome)); }
                 if let Some(outcome) = authority.use_consume_transform(
                     actor,
                     UseCommand { game_session_id: admitted.game_session_id, command_id: command.command_id, item_fence: admitted.item_fence },
                     intent.clone(), source, target,
-                ).await { return Some(Dispatch::Use(outcome)); }
+                ).await { return Ok(Dispatch::Use(outcome)); }
                 if let (Some(source), Some(target)) = (source, target)
-                    && let Some(outcome) = authority.use_proficiency_catalyst(actor, UseCommand { game_session_id: admitted.game_session_id, command_id: command.command_id, item_fence: admitted.item_fence }, source, target).await.ok()?
-                { return Some(Dispatch::Use(outcome)); }
+                    && let Some(outcome) = authority.use_proficiency_catalyst(actor, UseCommand { game_session_id: admitted.game_session_id, command_id: command.command_id, item_fence: admitted.item_fence }, source, target).await.map_err(|()| CommandFailure::new("proficiency_catalyst", "OwnerOutcomeUnavailable"))?
+                { return Ok(Dispatch::Use(outcome)); }
                 if let (Some(source), Some(target)) = (source, target)
                     && let Some(outcome) = authority
                         .use_fluid_container(
@@ -402,7 +396,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                         )
                         .await
                 {
-                    return Some(Dispatch::Use(outcome));
+                    return Ok(Dispatch::Use(outcome));
                 }
                 if let Some(outcome) = authority
                     .use_imbuement_item(
@@ -418,7 +412,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     )
                     .await
                 {
-                    return Some(Dispatch::Use(outcome));
+                    return Ok(Dispatch::Use(outcome));
                 }
                 if let (
                     Some(source),
@@ -437,7 +431,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                         )
                         .await
                 {
-                    return Some(Dispatch::Use(outcome));
+                    return Ok(Dispatch::Use(outcome));
                 }
                 if let (
                     Some(source),
@@ -456,14 +450,14 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                         )
                         .await
                 {
-                    return Some(Dispatch::Use(outcome));
+                    return Ok(Dispatch::Use(outcome));
                 }
                 if let Some(outcome) = transport::house_destroy::dispatch_map_use(authority, actor, UseCommand {
                     game_session_id: admitted.game_session_id,
                     command_id: command.command_id,
                     item_fence: admitted.item_fence,
                 }, intent.clone(), item_view.as_ref()).await {
-                    return Some(Dispatch::Use(outcome));
+                    return Ok(Dispatch::Use(outcome));
                 }
                 match transport::mining::dispatch_map_use(authority, actor, UseCommand {
                     game_session_id: admitted.game_session_id,
@@ -472,7 +466,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 }, intent, item_view.as_ref()).await {
                     Some(outcome) => Dispatch::Use(outcome),
                     // A map-tool or craft owner can lose the acknowledgement after sending COMMIT.
-                    None => return None,
+                    None => return Err(CommandFailure::new("map_use", "OwnerOutcomeUnavailable")),
                 }
             }
             Ok(intent) if transport::rune_use_bridge::routes(
@@ -490,12 +484,12 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 Some(outcome) => {
                     // Plain carried USE can fall through this bridge to a scroll.
                     if authority.item_use_pending(actor, admitted.game_session_id).await {
-                        return None;
+                        return Err(CommandFailure::new("rune_use", "CommitOutcomeUnknown"));
                     }
                     Dispatch::Use(outcome)
                 },
                 // A rune charge or spell commit may still be pending.
-                None => return None,
+                None => return Err(CommandFailure::new("rune_use", "OwnerOutcomeUnavailable")),
             },
             // ITEM-USE-WIRE-1: fields 4 and 5 decode only under capability 15.
             // Creature and unrouted position targets still fail closed here.
@@ -525,7 +519,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     item_fence: admitted.item_fence,
                 }, definition).await;
                 // A retained native item write must reconcile before acknowledging USE.
-                if authority.item_use_pending(actor, admitted.game_session_id).await { return None; }
+                if authority.item_use_pending(actor, admitted.game_session_id).await {
+                    return Err(CommandFailure::new("item_by_definition", "CommitOutcomeUnknown"));
+                }
                 Dispatch::Use(outcome)
             },
             // ITEM-VIEW-1b §4.3: a handle that is not live is STALE before any authority
@@ -582,17 +578,20 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                                 },
                                 key,
                             ),
-                        ).await.ok().flatten()?;
-                        if authority.item_use_pending(actor, admitted.game_session_id).await { return None; }
+                        ).await
+                            .map_err(|_| CommandFailure::new("consumable", "TimedOut"))?
+                            .ok_or_else(|| CommandFailure::new("consumable", "OwnerOutcomeUnavailable"))?;
+                        if authority.item_use_pending(actor, admitted.game_session_id).await {
+                            return Err(CommandFailure::new("consumable", "CommitOutcomeUnknown"));
+                        }
                         Dispatch::Use(outcome)
                     },
                     (Some(view), Some(key), _) if container.is_some() => {
-                        let views = container_views.as_mut()?;
+                        let views = container_views.as_mut().ok_or_else(|| CommandFailure::new("container_open", "MissingView"))?;
                         let opened = views.apply(view, PendingOpen::new_view(key), container);
                         admitted.continuity.item_view = view.continuity();
-                        let Ok((outcome, delta)) = opened else {
-                            return None;
-                        };
+                        let (outcome, delta) = opened
+                            .map_err(|error| CommandFailure::coded("container_open", error))?;
                         Dispatch::UseItem(
                             match outcome {
                                 ContainerViewOutcome::Opened => OpenDecision::Open,
@@ -611,9 +610,8 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     (Some(view), Some(key), Some(observation)) => {
                         let opened = view.open(key, observation);
                         admitted.continuity.item_view = view.continuity();
-                        let Ok((decision, delta)) = opened else {
-                            return None;
-                        };
+                        let (decision, delta) = opened
+                            .map_err(|error| CommandFailure::coded("item_open", error))?;
                         Dispatch::UseItem(decision, delta)
                     }
                     _ => Dispatch::UseItem(OpenDecision::StaleState, None),
@@ -640,6 +638,27 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             Err(_) => Dispatch::Use(UseOutcome::rejected()),
         }
     })
+}
+
+fn owner_outcome(
+    stage: &'static str,
+    fresh: bool,
+    result: Result<Result<Option<UseOutcome>, impl Into<UseOwnerError>>, tokio::time::error::Elapsed>,
+) -> Result<Option<UseOutcome>, CommandFailure> {
+    match result {
+        Ok(Ok(outcome)) => Ok(outcome),
+        Ok(Err(error)) => owner_refusal(stage, fresh, error.into()).map(Some),
+        Err(_) => Err(CommandFailure::new(stage, "TimedOut")),
+    }
+}
+
+fn owner_refusal(stage: &'static str, fresh: bool, error: UseOwnerError) -> Result<UseOutcome, CommandFailure> {
+    if fresh && error.retryable_read() {
+        // No USE owner has previously run for this reservation.
+        Ok(UseOutcome::rejected())
+    } else {
+        Err(error.failure(stage))
+    }
 }
 
 #[cfg(test)]

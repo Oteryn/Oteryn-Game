@@ -81,7 +81,7 @@ where
         })
         .is_none()
     {
-        return Err(ServeEnd::Disconnected);
+        return Err(CommandFailure::new("command_terminalize", "CommandLedgerUnavailable").into());
     }
     session.admitted.continuity.next_command_id = session.commands.next_command_id();
     if matches!(dispatch, Dispatch::Depot(_))

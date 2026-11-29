@@ -3,7 +3,7 @@ pub(super) mod capture_commit;
 pub(super) mod quest_targets;
 
 use super::ComposedFreshAdmission;
-use super::connection::{UseCommand, UseOutcome};
+use super::connection::{UseCommand, UseOutcome, UseOwnerError};
 use super::item_ref_admission::NativeItemWeights;
 use super::item_view::ItemKey;
 use super::spell_premium_coordinator::RegisteredSpellAccessOwner;
@@ -28,7 +28,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         intent: UseIntent,
         source: Option<ItemKey>,
-    ) -> Result<Option<UseOutcome>, ()> {
+    ) -> Result<Option<UseOutcome>, UseOwnerError> {
         // Named-House actions belong to the existing House item owner. In particular,
         // do not run a Channel-only receipt probe before that owner can see the command.
         if matches!(
@@ -83,33 +83,40 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let permit = self.spell_lane_permit().await.ok_or(())?;
         let content = NativeItemWeights(native);
-        let replay = self
-            .root
-            .consume_transform_detailed(
-                &permit,
-                self.character,
-                self.holder,
-                fence,
-                request.clone(),
-                native,
-                &content,
-                true,
-            )
-            .await
-            .map_err(|_| ())?;
+        // Probing a past command only reads its receipt. Retry a cancelled read
+        // before qualifying and preparing any consumption or account unlock.
+        let replay = UseOwnerError::read(self.root, async || {
+            self.root
+                .consume_transform_detailed(
+                    &permit,
+                    self.character,
+                    self.holder,
+                    fence,
+                    request.clone(),
+                    native,
+                    &content,
+                    true,
+                )
+                .await
+                .map_err(UseOwnerError::CosmeticReceipt)
+        })
+        .await?;
         if let Some(receipt) = replay.as_ref()
             && receipt.effects.get("cosmetic").is_some()
         {
             return self
                 .finish_cosmetic_item(actor, &request, replay.ok_or(())?)
                 .await
-                .map(Some);
+                .map(Some)
+                .map_err(Into::into);
         }
-        let inventory = self
-            .root
-            .read_item_use_inventory(self.character, self.holder, fence)
-            .await
-            .map_err(|_| ())?;
+        let inventory = UseOwnerError::read(self.root, async || {
+            self.root
+                .read_item_use_inventory(self.character, self.holder, fence)
+                .await
+                .map_err(UseOwnerError::CosmeticInventory)
+        })
+        .await?;
         let item = inventory
             .backpack
             .iter()
@@ -288,19 +295,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
                 .await
         }
-        .map_err(|error| {
-            super::operator_event(&format!(
-                "event=command_unavailable stage=cosmetic_consume command_type={} command_id={} source={}:{} error={error:?}",
-                oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
-                command.command_id,
-                file!(),
-                line!(),
-            ));
-        })?
-        .ok_or(())?;
+        .map_err(UseOwnerError::CosmeticCommit)?
+        .ok_or(UseOwnerError::Unresolved)?;
         self.finish_cosmetic_item(actor, &request, receipt)
             .await
             .map(Some)
+            .map_err(Into::into)
     }
 
     pub(in crate::gameplay_transport) async fn finish_cosmetic_item(

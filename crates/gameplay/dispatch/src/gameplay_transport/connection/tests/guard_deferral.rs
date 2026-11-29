@@ -492,9 +492,18 @@ fn selected_expert_mode_guard_deferral_returns_retryable_refusal() -> Result<(),
 
 #[test]
 fn close_site_logs_underlying_error() -> Result<(), Box<dyn Error>> {
+    assert_invalid_guard_close(false)
+}
+
+#[test]
+fn serve_close_logs_originating_error_kind() -> Result<(), Box<dyn Error>> {
+    assert_invalid_guard_close(true)
+}
+
+fn assert_invalid_guard_close(structured: bool) -> Result<(), Box<dyn Error>> {
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(|| {
+        .spawn(move || {
             let mut outcome = Ok(());
             let logs = oteryn_error_codes::capture(|| {
                 outcome = run(async {
@@ -534,6 +543,23 @@ fn close_site_logs_underlying_error() -> Result<(), Box<dyn Error>> {
                 });
             });
             outcome.map_err(|error| error.to_string())?;
+            if structured {
+                let close: Vec<_> = logs
+                    .iter()
+                    .filter(|line| line.contains("event=serve_command_close"))
+                    .collect();
+                assert_eq!(close.len(), 1, "{logs:#?}");
+                let step = COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT;
+                for field in [
+                    "stage=activity_transfer_input",
+                    "kind=InvalidStoredState",
+                    "next_command_id=2",
+                    &format!("command={step}"),
+                ] {
+                    assert!(close[0].contains(field), "missing {field}: {close:?}");
+                }
+                return Ok(());
+            }
             assert!(
                 logs.iter()
                     .any(|line| line.contains("event=serve_command_end")

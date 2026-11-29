@@ -95,9 +95,9 @@ fn autowalk_use_redispatch_keeps_the_original_reservation() -> Result<(), Box<dy
     ));
     let command = crate::foundation::CommandRef::new(admitted.game_session_id, CommandId::new(1)?);
     let wire = [3, 7];
-    assert_eq!(owner.remember_use_wire(command, &wire), Some(()));
+    assert_eq!(owner.remember_use_wire(command, &wire), Some(true));
     owner.set_use_receipt(command, Some(UseReceipt::Terrain));
-    assert_eq!(owner.remember_use_wire(command, &wire), Some(()));
+    assert_eq!(owner.remember_use_wire(command, &wire), Some(false));
     assert_eq!(owner.remember_use_wire(command, &[3, 8]), None);
     drop(stream);
     assert!(matches!(
