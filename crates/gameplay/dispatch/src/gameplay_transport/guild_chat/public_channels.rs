@@ -560,6 +560,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await;
         }
         let now = self.owner_now();
+        #[cfg(feature = "qualification-clock")]
+        super::super::operator_event(&format!(
+            "event=qualification_chat_rate session={} command_id={command_id} owner_micros={}",
+            super::super::format_connection_trace(*session.as_bytes()),
+            now.get(),
+        ));
         if let Some(refused) = self.states.chat.public_send_gate(&admitted, room, now) {
             return self
                 .public_help_refusal(fence, command_id, moderation, refused)

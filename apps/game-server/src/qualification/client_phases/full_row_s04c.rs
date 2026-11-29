@@ -1,5 +1,8 @@
 use super::*;
+#[path = "s04c_rate.rs"]
+pub(super) mod rate;
 use oteryn_dev_client::{ChatDisposition, ChatIntent, ChatLine, ChatRoom, DevClientSession};
+use rate::{GateCapture, RateOracle};
 
 const ROOMS: [ChatRoom; 4] = [
     ChatRoom::World,
@@ -77,6 +80,7 @@ pub(super) enum Action {
     Open(ChatRoom),
     Close(ChatRoom),
     Speak(ChatRoom, &'static str, ChatDisposition, u32),
+    Burst(&'static str),
 }
 
 impl Action {
@@ -84,6 +88,10 @@ impl Action {
         match self {
             Self::Open(room) => ChatIntent::OpenRoom(room),
             Self::Close(room) => ChatIntent::CloseRoom(room),
+            Self::Burst(text) => ChatIntent::Room {
+                room: ChatRoom::World,
+                text: text.into(),
+            },
             Self::Speak(room, text, ..) => ChatIntent::Room {
                 room,
                 text: text.into(),
@@ -91,12 +99,18 @@ impl Action {
         }
     }
 
-    pub(super) fn validate(self, reply: &ChatOutcome) -> TestResult {
-        let (disposition, wait) = match self {
-            Self::Speak(_, _, disposition, wait) => (disposition, wait),
-            _ => (ChatDisposition::Ok, 0),
-        };
-        evidence(&format!("S04C_REPLY intent={:?} {reply:?}", self.intent()));
+    pub(super) fn validate(
+        self,
+        reply: &ChatOutcome,
+        now: Option<u64>,
+        rates: &mut RateOracle,
+    ) -> TestResult<Self> {
+        let (disposition, wait) = rates.expects(self, now)?;
+        if let Self::Speak(_, _, expected, _) = self
+            && expected != disposition
+        {
+            return Err(format!("S04c {:?}: reference gate expected {disposition:?} instead of required {expected:?}; observed {reply:?}", self.intent()).into());
+        }
         if (reply.status, reply.disposition, reply.wait_seconds)
             != (CommandStatus::Accepted, disposition, wait)
         {
@@ -106,11 +120,19 @@ impl Action {
             )
             .into());
         }
-        Ok(())
+        Ok(match self {
+            Self::Speak(room, text, ..) => Self::Speak(room, text, disposition, wait),
+            Self::Burst(text) => Self::Speak(ChatRoom::World, text, disposition, wait),
+            _ => self,
+        })
+    }
+
+    pub(super) fn speaks(self) -> bool {
+        matches!(self, Self::Speak(..) | Self::Burst(_))
     }
 }
 
-use Action::{Close, Open, Speak};
+use Action::{Burst, Close, Open, Speak};
 use ChatDisposition::{Exhausted, Muted, RoomNotOpen};
 use ChatRoom::{Advertising, English, Help, World};
 
@@ -129,7 +151,22 @@ pub(super) const FIRST: &[Action] = &[
     Close(World),
     Speak(World, "S04c closed", RoomNotOpen, 0),
     Open(World),
-    Speak(World, "S04c spam onset", Muted, 5),
+    Burst("S04c burst 1"),
+    Burst("S04c burst 2"),
+    Burst("S04c burst 3"),
+    Burst("S04c burst 4"),
+    Burst("S04c burst 5"),
+    Burst("S04c burst 6"),
+    Burst("S04c burst 7"),
+    Burst("S04c burst 8"),
+    Burst("S04c burst 9"),
+    Burst("S04c burst 10"),
+    Burst("S04c burst 11"),
+    Burst("S04c burst 12"),
+    Burst("S04c burst 13"),
+    Burst("S04c burst 14"),
+    Burst("S04c burst 15"),
+    Burst("S04c burst 16"),
     Speak(English, "S04c cross-room mute", Muted, 5),
 ];
 pub(super) const RELOG: &[Action] = &[Open(World), Speak(World, "S04c relog mute probe", Muted, 5)];
@@ -249,12 +286,28 @@ impl ChatAssertions {
         client: &mut DevClientSession,
         action: Action,
         speaker: &str,
-    ) -> TestResult {
+        rates: &mut RateOracle,
+        gates: &mut GateCapture,
+    ) -> TestResult<Action> {
         self.settle(client.session_mut()).await?;
         let reply = client.chat(&action.intent()).await?;
-        action.validate(&reply)?;
-        self.expect(action, speaker)?;
-        self.settle(client.session_mut()).await
+        evidence(&format!(
+            "S04C_REPLY intent={:?} {reply:?}",
+            action.intent()
+        ));
+        let now = if action.speaks() {
+            Some(
+                gates
+                    .observe(client.join_snapshot().game_session_id, reply.command_id)
+                    .await?,
+            )
+        } else {
+            None
+        };
+        let observed = action.validate(&reply, now, rates)?;
+        self.expect(observed, speaker)?;
+        self.settle(client.session_mut()).await?;
+        Ok(observed)
     }
 }
 
@@ -291,17 +344,25 @@ pub(super) async fn journey(clients: &SeamClients<'_>, row: &str) -> TestResult 
     }
     let mut sender = ChatAssertions::default();
     let mut subscriber = ChatAssertions::default();
+    let mut rates = RateOracle::default();
+    let mut first_gates = GateCapture::default();
+    let mut relog_gates = GateCapture::default();
     for room in ROOMS {
-        subscriber.command(&mut peer, Open(room), "").await?;
+        subscriber
+            .command(&mut peer, Open(room), "", &mut rates, &mut first_gates)
+            .await?;
     }
     for &action in FIRST {
-        if matches!(action, Speak(_, _, ChatDisposition::Ok, _)) {
-            subscriber.expect(action, &speaker)?;
+        if rates.skip(action) {
+            continue;
         }
-        sender
-            .command(&mut client, action, &speaker)
+        let outcome = sender
+            .command(&mut client, action, &speaker, &mut rates, &mut first_gates)
             .await
             .map_err(|error| format!("{:?} sender: {error}", action.intent()))?;
+        if outcome.speaks() {
+            subscriber.expect(outcome, &speaker)?;
+        }
         subscriber
             .settle(peer.session_mut())
             .await
@@ -324,13 +385,21 @@ pub(super) async fn journey(clients: &SeamClients<'_>, row: &str) -> TestResult 
     }
     let mut fresh = ChatAssertions::default();
     for &action in RELOG {
-        fresh.command(&mut client, action, &speaker).await?;
+        fresh
+            .command(&mut client, action, &speaker, &mut rates, &mut relog_gates)
+            .await?;
         subscriber.settle(peer.session_mut()).await?;
     }
     logout(&mut client, &mut fresh, clients).await?;
     logout(&mut peer, &mut subscriber, clients).await?;
     drop(client);
-    super::client_row_s04c::save(first, relog, row, clients.characters[0]).await
+    super::client_row_s04c::save(
+        (first, first_gates),
+        (relog, relog_gates),
+        row,
+        clients.characters[0],
+    )
+    .await
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
