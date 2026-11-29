@@ -6,11 +6,13 @@ use super::item_ref_admission::{NativeItemWeights, definition_ref};
 use super::item_view::ItemKey;
 use crate::durability::item_loop_move::{DepotMove, LoopMoveRefusal, LoopMoveReplay};
 use crate::foundation::{CommandId, CommandRef, ExactActorRef};
+use crate::map::boot::BundleMap;
 use crate::map::overlay::TilePos;
 use oteryn_protocol_oteryn::depot::{
     DepotAction, DepotEntry, DepotIntent, DepotOutcome, DepotReply, DepotRequest,
     encode_depot_request,
 };
+use oteryn_protocol_oteryn::world_spatial::ActorPosition;
 use sha2::{Digest, Sha256};
 
 fn empty(intent: DepotIntent, outcome: DepotOutcome) -> DepotObservation {
@@ -29,24 +31,28 @@ fn empty(intent: DepotIntent, outcome: DepotOutcome) -> DepotObservation {
 
 /// The nearest visible authored locker, with deterministic position/ordinal tie-breaking.
 pub(super) fn locker(at: &super::bundle_map_position::BundleMapPosition<'_>) -> Option<u16> {
+    locker_within(at.map, at.at, 1)
+}
+
+pub(super) fn locker_within(map: &BundleMap, center: ActorPosition, radius: i32) -> Option<u16> {
     let mut found = Vec::new();
-    for dy in -1..=1 {
-        for dx in -1..=1 {
+    for dy in -radius..=radius {
+        for dx in -radius..=radius {
             let pos = TilePos {
-                x: match at.at.x.checked_add(dx).and_then(|x| u16::try_from(x).ok()) {
+                x: match center.x.checked_add(dx).and_then(|x| u16::try_from(x).ok()) {
                     Some(x) => x,
                     None => continue,
                 },
-                y: match at.at.y.checked_add(dy).and_then(|y| u16::try_from(y).ok()) {
+                y: match center.y.checked_add(dy).and_then(|y| u16::try_from(y).ok()) {
                     Some(y) => y,
                     None => continue,
                 },
-                floor: i8::try_from(at.at.floor).ok()?,
+                floor: i8::try_from(center.floor).ok()?,
             };
-            let Some(tile) = at.map.overlay.base().tile(pos.x, pos.y, pos.floor) else {
+            let Some(tile) = map.overlay.base().tile(pos.x, pos.y, pos.floor) else {
                 continue;
             };
-            let overlay = at.map.overlay.tile(pos);
+            let overlay = map.overlay.tile(pos);
             for (ordinal, _) in tile
                 .depths()
                 .iter()
@@ -62,7 +68,7 @@ pub(super) fn locker(at: &super::bundle_map_position::BundleMapPosition<'_>) -> 
                 {
                     continue;
                 }
-                if let Some(town) = at.map.facts.depot_at(pos, ordinal) {
+                if let Some(town) = map.facts.depot_at(pos, ordinal) {
                     found.push((dx.abs().max(dy.abs()), pos.x, pos.y, ordinal, town));
                 }
             }
