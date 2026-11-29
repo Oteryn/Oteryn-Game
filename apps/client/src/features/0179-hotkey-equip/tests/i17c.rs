@@ -13,7 +13,7 @@ use std::{
     pin::Pin,
     sync::{
         Arc,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     task::{Context, Poll},
     time::Duration,
@@ -38,6 +38,7 @@ struct Transcript {
     read_offset: usize,
     write_buffer: Vec<u8>,
     commands: Arc<AtomicUsize>,
+    at_command: Arc<AtomicBool>,
 }
 
 impl AsyncRead for Transcript {
@@ -55,6 +56,10 @@ impl AsyncRead for Transcript {
         out.put_slice(&frame[self.read_offset..self.read_offset + count]);
         if self.read_offset + count == frame.len() {
             self.frames.pop_front();
+            self.at_command.store(
+                self.frames.front().is_some_and(|(client, _)| *client),
+                Ordering::Release,
+            );
             self.read_offset = 0;
         } else {
             self.read_offset += count;
@@ -94,6 +99,7 @@ impl AsyncWrite for Transcript {
                 )));
             }
             self.frames.pop_front();
+            self.at_command.store(false, Ordering::Release);
             self.commands.fetch_add(1, Ordering::Release);
         }
         Poll::Ready(Ok(()))
@@ -102,6 +108,20 @@ impl AsyncWrite for Transcript {
     fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
         Poll::Ready(Ok(()))
     }
+}
+
+async fn read_to_command(
+    session: &mut Session<Transcript>,
+    at_command: &AtomicBool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    while !at_command.load(Ordering::Acquire) {
+        if tokio::time::Instant::now() >= deadline {
+            return Err("I17c captured command boundary not reached".into());
+        }
+        session.service_liveness(Duration::from_millis(1)).await?;
+    }
+    Ok(())
 }
 
 async fn load_session(
@@ -120,11 +140,13 @@ async fn load_session(
         (command.command_id, command.command_type, command.payload),
         (receipt.command_id, 348, receipt.request.as_slice())
     );
+    let at_command = Arc::new(AtomicBool::new(false));
     let wire = Transcript {
         frames: receipt.wire.clone().into(),
         read_offset: 0,
         write_buffer: Vec::new(),
         commands,
+        at_command: Arc::clone(&at_command),
     };
     // The local bootstrap write is ignored. All server admission messages and
     // gameplay frames come from the live transcript, including the response.
@@ -144,7 +166,7 @@ async fn load_session(
     )
     .await?;
     for body in &outgoing {
-        session.service_liveness(Duration::from_millis(1)).await?;
+        read_to_command(&mut session, &at_command).await?;
         let envelope = decode_wire_envelope(body)?;
         let command = envelope.client_command(envelope.connection_generation())?;
         assert_eq!(session.next_command_id(), command.command_id);
@@ -159,12 +181,9 @@ async fn load_session(
             .await?;
         session.take_events();
     }
-    session.service_liveness(Duration::from_millis(1)).await?;
+    read_to_command(&mut session, &at_command).await?;
     assert_eq!(session.next_command_id(), receipt.command_id);
-    assert_eq!(
-        session.last_server_sequence() < receipt.server_sequence,
-        true
-    );
+    assert!(session.last_server_sequence() < receipt.server_sequence);
     Ok((session, outgoing.len()))
 }
 
