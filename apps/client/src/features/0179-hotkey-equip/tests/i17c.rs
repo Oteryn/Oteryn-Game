@@ -1,7 +1,6 @@
 #![cfg(bevy_shell)]
 
 use crate::play::{Stepper, play_channel, run_session};
-use oteryn_input_actions::{ButtonState, KeyCode, Modifiers, NormalizedInputEvent};
 use oteryn_protocol_oteryn::{
     CharacterId, MessageType, capability_tables::GATED, container_tree, decode_wire_envelope,
     item_view,
@@ -21,6 +20,7 @@ use std::{
     time::Duration,
 };
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use winit::keyboard::KeyCode;
 
 #[derive(Clone, serde::Deserialize)]
 struct Receipt {
@@ -404,16 +404,6 @@ fn replays_i17c_native_hotkeys_from_live_capture() -> Result<(), Box<dyn std::er
     assert_eq!(receipts.len(), 10);
     let mut previous = (0, 0);
     let runtime = oteryn_client_runtime::ClientRuntime::new()?;
-    let key = |code| -> Result<NormalizedInputEvent, Box<dyn std::error::Error>> {
-        Ok(NormalizedInputEvent::Key {
-            code: KeyCode::new(code)?,
-            state: ButtonState::Pressed,
-            modifiers: Modifiers::NONE,
-            repeat: false,
-        })
-    };
-    let event = key(58)?;
-    let wrong_key = key(59)?;
     let mut session = String::new();
     for (index, receipt) in receipts.into_iter().enumerate() {
         if index == 0 || index == 3 {
@@ -541,10 +531,10 @@ fn replays_i17c_native_hotkeys_from_live_capture() -> Result<(), Box<dyn std::er
             "step {index}: the live hotkey must change custody exactly when it moves an item"
         );
         let mut shell = crate::bevy_shell::I17cReplayShell::new(link)?;
-        shell.route_input(&wrong_key);
+        shell.press_key(KeyCode::F2)?;
         assert!(!shell.link().hotkey_equip_panel().pending);
         assert_eq!(dispatched.load(Ordering::Acquire), setup_commands);
-        shell.route_input(&event);
+        shell.press_key(KeyCode::F1)?;
         let link = shell.link();
         let deadline = std::time::Instant::now() + Duration::from_secs(3);
         loop {

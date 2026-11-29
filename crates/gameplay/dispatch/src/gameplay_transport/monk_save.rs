@@ -14,10 +14,7 @@ use oteryn_simulation_determinism::SemanticTimeMicros;
 
 use super::connection::AdmittedSession;
 use super::logout::LogoutFenceWait;
-use super::{
-    AdmissionRetryBudget, ComposedFreshAdmission, RECONCILE_ATTEMPTS,
-    SecureIdentifiers,
-};
+use super::{AdmissionRetryBudget, ComposedFreshAdmission, RECONCILE_ATTEMPTS, SecureIdentifiers};
 use crate::domain::CharacterId;
 use crate::durability::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence,

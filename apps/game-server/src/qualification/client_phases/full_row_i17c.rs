@@ -87,7 +87,9 @@ pub(super) async fn run_client_replay(capture: Option<Vec<HotkeyReceipt>>) -> Te
 
 fn replay_capture(capture: &[HotkeyReceipt]) -> Result<(), String> {
     let id = crate::node::operator_files::uuid_v7().map_err(|error| error.to_string())?;
-    let root = std::env::temp_dir().join(format!("i17c-{}", uuid_text(&id)));
+    let parent = std::env::var_os("E2E_ALL_CAPTURE_DIR")
+        .map_or_else(std::env::temp_dir, std::path::PathBuf::from);
+    let root = parent.join(format!("i17c-{}", uuid_text(&id)));
     use std::os::unix::fs::DirBuilderExt;
     std::fs::DirBuilder::new()
         .mode(0o700)
@@ -116,6 +118,15 @@ fn replay_capture(capture: &[HotkeyReceipt]) -> Result<(), String> {
             .env(CAPTURE_ENV, &path)
             .output()
             .map_err(|error| error.to_string())?;
+        let log = root.join("replay.log");
+        let mut transcript = output.stdout.clone();
+        transcript.extend_from_slice(&output.stderr);
+        std::fs::write(&log, transcript).map_err(|error| error.to_string())?;
+        evidence(&format!(
+            "I17C_REPLAY test={REPLAY_TEST} capture={} log={}",
+            path.display(),
+            log.display()
+        ));
         let stdout = String::from_utf8_lossy(&output.stdout);
         if !output.status.success()
             || !stdout
@@ -129,8 +140,6 @@ fn replay_capture(capture: &[HotkeyReceipt]) -> Result<(), String> {
         }
         Ok(())
     })();
-    let _ = std::fs::remove_file(path);
-    let _ = std::fs::remove_dir(root);
     result
 }
 

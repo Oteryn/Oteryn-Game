@@ -25,8 +25,13 @@ pub(super) fn snapshot<A: FreshAdmissionAuthority>(
         .find(|row| row.domain_id == wire::STATE_DOMAIN_ACTOR_COOLDOWNS)
         .ok_or_else(|| command::disconnected("cooldowns.snapshot.domain", "none"))?;
     row.revision = admitted.continuity.cooldown_revision;
-    row.payload = owner::payload(&deadlines, authority.cooldown_clock_us(), true, None)
-        .map_err(|error| command::disconnected("cooldowns.snapshot.encode_payload", format_args!("{error:?}")))?;
+    row.payload =
+        owner::payload(&deadlines, authority.cooldown_clock_us(), true, None).map_err(|error| {
+            command::disconnected(
+                "cooldowns.snapshot.encode_payload",
+                format_args!("{error:?}"),
+            )
+        })?;
     Ok(())
 }
 
@@ -71,7 +76,9 @@ pub(super) fn frames<A: FreshAdmissionAuthority>(
             })
             .unwrap_or(now_us);
         let payload = owner::payload(&deadlines, now_us, !sparse, Some(&committed.started))
-            .map_err(|error| command::disconnected("cooldowns.frames.encode_payload", format_args!("{error:?}")))?;
+            .map_err(|error| {
+                command::disconnected("cooldowns.frames.encode_payload", format_args!("{error:?}"))
+            })?;
         frames.push(
             encode_state_delta(
                 generation,

@@ -39,13 +39,13 @@ impl InputPlatformAdapter {
                 event,
                 is_synthetic,
                 ..
-            } => self.process_platform_event(PlatformEvent::Key {
-                code: physical_key_code(event.physical_key),
-                state: button_state(event.state),
-                repeat: event.repeat,
-                text: event.text.as_deref(),
-                synthetic: *is_synthetic,
-            }),
+            } => self.process_winit_key(
+                event.physical_key,
+                event.state,
+                event.repeat,
+                event.text.as_deref(),
+                *is_synthetic,
+            ),
             WindowEvent::ModifiersChanged(modifiers) => {
                 self.process_platform_event(PlatformEvent::Modifiers {
                     bits: modifier_bits(modifiers.state()),
@@ -92,6 +92,27 @@ impl InputPlatformAdapter {
             }
             _ => Ok(Vec::new()),
         }
+    }
+
+    /// Normalize the public fields of a winit keyboard event.
+    ///
+    /// # Errors
+    /// Returns an error when the event exceeds the merged input bounds.
+    pub fn process_winit_key(
+        &mut self,
+        physical_key: PhysicalKey,
+        state: ElementState,
+        repeat: bool,
+        text: Option<&str>,
+        synthetic: bool,
+    ) -> Result<Vec<NormalizedInputEvent>, InputPlatformError> {
+        self.process_platform_event(PlatformEvent::Key {
+            code: physical_key_code(physical_key),
+            state: button_state(state),
+            repeat,
+            text,
+            synthetic,
+        })
     }
 
     /// Normalize supported winit device lifecycle and relative-motion events.

@@ -33,7 +33,7 @@ use bevy::{asset::AssetPlugin, image::ImagePlugin, prelude::*, window::PrimaryWi
 use owner::HostOwner;
 
 #[cfg(test)]
-pub(crate) struct I17cReplayShell(HostOwner);
+pub(crate) struct I17cReplayShell(HostOwner, oteryn_input_platform::InputPlatformAdapter);
 
 #[cfg(test)]
 impl I17cReplayShell {
@@ -45,11 +45,26 @@ impl I17cReplayShell {
         link.use_shared_frontend();
         owner.play = Some(owner::ActivePlay { view, link });
         owner.phase = owner::Phase::Playing;
-        Ok(Self(owner))
+        let mut adapter = oteryn_input_platform::InputPlatformAdapter::new();
+        adapter.process_window_event(&winit::event::WindowEvent::Focused(true))?;
+        Ok(Self(owner, adapter))
     }
 
-    pub(crate) fn route_input(&mut self, event: &oteryn_input_actions::NormalizedInputEvent) {
-        self.0.route_input(std::slice::from_ref(event), false);
+    pub(crate) fn press_key(
+        &mut self,
+        key: winit::keyboard::KeyCode,
+    ) -> Result<(), oteryn_input_platform::InputPlatformError> {
+        let events = self.1.process_winit_key(
+            winit::keyboard::PhysicalKey::Code(key),
+            winit::event::ElementState::Pressed,
+            false,
+            None,
+            false,
+        )?;
+        for event in events {
+            input::route_keyboard(&mut self.0, event, !self.1.focused(), None);
+        }
+        Ok(())
     }
 
     pub(crate) fn link(&self) -> &crate::play::PlayLink {
