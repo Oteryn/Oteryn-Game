@@ -15,9 +15,10 @@ use super::full_row_p15::{
 use oteryn_dev_client::client_runtime::raw_feature::GatedCommandResult;
 use std::io::Write;
 
-// Five public-dummy charges represent exactly 36 regular Sword Fighting hits.
+// The retained Global comparison leaves integer accumulation open.
+// LOOP-TRAIN-1 uses seven integer tries per charge on the public dummy.
 const PUBLIC_CHARGES_USED: u32 = 5;
-const PUBLIC_SWORD_GAIN: u64 = 36;
+const PUBLIC_SWORD_GAIN: u64 = 35;
 const CADENCE_US: u64 = 2_000_000;
 
 fn capture(root: &Path, name: &str, bytes: &[u8]) -> TestResult {
@@ -135,8 +136,7 @@ async fn skills(client: &mut DevClientSession) -> TestResult<SkillProgressSnapsh
 }
 
 fn verify_sword_gain(before: SkillProgressSnapshot, after: SkillProgressSnapshot) -> TestResult {
-    // Tibia Fandom / Exercise Weapons: one charge represents 7.2 melee hits.
-    // Five charges on a public dummy make this an exact integral comparison.
+    // The accepted integer fallback yields exactly 35 tries across five charges.
     let mut expected = before;
     let sword = &mut expected.skills[3];
     sword.progress = sword
@@ -153,7 +153,7 @@ fn verify_sword_gain(before: SkillProgressSnapshot, after: SkillProgressSnapshot
             / u128::from(sword.required),
     )?;
     if after != expected {
-        return Err(format!("five public-dummy charges must advance Sword Fighting by exactly 36 tries: before={before:?} after={after:?} expected={expected:?}").into());
+        return Err(format!("five public-dummy charges must advance Sword Fighting by exactly 35 tries: before={before:?} after={after:?} expected={expected:?}").into());
     }
     Ok(())
 }
@@ -371,7 +371,7 @@ async fn durable_training(
     Ok(weapon.clone())
 }
 
-fn verify_charge_cadence(session: &[u8; 16], weapon: &str, command_id: u64) -> TestResult {
+fn verify_charge_cadence(session: &[u8; 16], weapon: &str, command_id: u64) -> TestResult<u64> {
     let log = std::fs::read_to_string(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
     let session = format!("session={}", uuid_text(session));
     let weapon = format!("weapon={weapon}");
@@ -422,36 +422,46 @@ fn verify_charge_cadence(session: &[u8; 16], weapon: &str, command_id: u64) -> T
         }
         evidence(&format!("P15_CADENCE {tick}"));
     }
+    Ok(started)
+}
+
+fn verify_restart_cooldown(started: u64, resumed: u64) -> TestResult {
+    // EXERCISE0-RL-02 measures the same-dummy cooldown from the admitted START.
+    if resumed
+        .checked_sub(started)
+        .is_none_or(|elapsed| elapsed < 30_000_000)
+    {
+        return Err(
+            format!("same-dummy START admitted during cooldown: {started} -> {resumed}").into(),
+        );
+    }
     Ok(())
 }
 
-async fn observe_charges(
-    client: &mut DevClientSession,
-    full: u32,
-) -> TestResult<wire::TrainingResult> {
+async fn observe_autonomous_charges(client: &mut DevClientSession) -> TestResult {
+    let session = format!(
+        "session={}",
+        uuid_text(client.join_snapshot().game_session_id.as_bytes())
+    );
+    let path = required("NODE_BOOT_CAST_EVIDENCE_LOG")?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(14);
-    let mut remaining = full;
     loop {
-        client.service_liveness(Duration::from_millis(200)).await?;
-        let (_, status) = exercise(
-            client,
-            wire::ExerciseIntent::Status,
-            CommandStatus::Accepted,
-        )
-        .await?;
-        if status.disposition != 1
-            || status.charges > remaining
-            || remaining - status.charges > 1
-            || tokio::time::Instant::now() >= deadline
-        {
-            return Err(
-                format!("unexpected exercise charge transition {remaining} -> {status:?}").into(),
-            );
+        let log = tokio::fs::read_to_string(&path).await?;
+        let ticks = log
+            .lines()
+            .filter(|line| {
+                let fields = || line.split(|ch: char| ch.is_ascii_whitespace() || ch == '"');
+                fields().any(|field| field == "event=exercise_charge_due")
+                    && fields().any(|field| field == session)
+            })
+            .count();
+        if ticks == PUBLIC_CHARGES_USED as usize {
+            return Ok(());
         }
-        remaining = status.charges;
-        if full - remaining == PUBLIC_CHARGES_USED {
-            return Ok(status);
+        if ticks > PUBLIC_CHARGES_USED as usize || tokio::time::Instant::now() >= deadline {
+            return Err(format!("P15 observed {ticks} autonomous ticks before STOP").into());
         }
+        client.service_liveness(Duration::from_millis(50)).await?;
     }
 }
 
@@ -520,11 +530,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
 
     let (weapon, full, range) = carried_weapon(&client)?;
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let outside_zone_tile = TilePos {
-        x: 32346,
-        y: 32240,
-        floor: -7,
-    };
     if !dummy_positions(&bytes)?.contains(&target) {
         return Err("P15's authored public dummy is missing".into());
     }
@@ -543,8 +548,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             && clear_public_sight(world, at, target)
     };
     let boundary_probe = |at| {
-        at == outside_zone_tile
-            && dummy_distance(at, target) == Some(range)
+        dummy_distance(at, target) == Some(range)
             && !in_protection_zone(world, at)
             && clear_public_sight(world, at, target)
     };
@@ -555,6 +559,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     })?;
     let outside_zone = route(world, nearby, boundary_probe)
         .ok_or("P15 fixture has no reachable clear-sight protection boundary probe")?;
+    let outside_zone_tile = outside_zone.iter().try_fold(nearby, |at, &direction| {
+        destination(world, at, direction).ok_or("P15 boundary route has no landing")
+    })?;
     let back_from_boundary = route(world, outside_zone_tile, |at| at == nearby)
         .ok_or("P15 fixture has no return route from the protection boundary probe")?;
     walk_to_probe(&mut client, world, &path, &mut view).await?;
@@ -612,14 +619,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err(format!("START reply={running:?}").into());
     }
     capture(root, "p15-running.json", &running_bytes)?;
-    let ticked = observe_charges(&mut client, full).await?;
+    observe_autonomous_charges(&mut client).await?;
     let (stopped_bytes, stopped) =
         exercise(&mut client, wire::ExerciseIntent::Stop, Accepted).await?;
     if stopped.disposition != 2
-        || stopped.charges != ticked.charges
-        || stopped.revision < ticked.revision
+        || stopped.charges != full - PUBLIC_CHARGES_USED
+        || stopped.revision < running.revision
     {
-        return Err(format!("STOP reply={stopped:?} after {ticked:?}").into());
+        return Err(format!("STOP reply={stopped:?} after {running:?}").into());
     }
     capture(root, "p15-stopped.json", &stopped_bytes)?;
     // Query STATUS before Skill Progress. A different command can itself interrupt training.
@@ -651,7 +658,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if durable_inventory(clients).await? != durable_before {
         return Err("exercise changed durable carried items or container placement".into());
     }
-    verify_charge_cadence(session.as_bytes(), weapon_identity, start_command_id)?;
+    let first_start_us =
+        verify_charge_cadence(session.as_bytes(), weapon_identity, start_command_id)?;
     let durable_weapon = durable_training(clients, session.as_bytes(), gained).await?;
     if &durable_weapon != weapon_identity {
         return Err(format!(
@@ -660,7 +668,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .into());
     }
     verify_sword_gain(before_gain, gained)?;
-    let (_, relogged) = exercise(&mut client, wire::ExerciseIntent::Status, Accepted).await?;
+    let (relogged_bytes, relogged) =
+        exercise(&mut client, wire::ExerciseIntent::Status, Accepted).await?;
     if relogged.disposition != 2
         || relogged.charges != 0
         || relogged.revision < stopped.revision
@@ -671,12 +680,31 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let (weapon, _, _) = carried_weapon(&client)?;
     let mut view = DummyView::admitted(&mut client, target)?;
     let dummy = view.handle(&mut client).await?;
-    let (_, resumed) = exercise(
+    let resume_command = client.next_command_id();
+    let (resumed_bytes, resumed) = exercise(
         &mut client,
         wire::ExerciseIntent::Start { weapon, dummy },
         Accepted,
     )
     .await?;
+    let resumed_session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+    let log = std::fs::read_to_string(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
+    let resume_line = log
+        .lines()
+        .find(|line| {
+            let fields = || line.split(|ch: char| ch.is_ascii_whitespace() || ch == '"');
+            fields().any(|field| field == "event=exercise_started")
+                && fields().any(|field| field == format!("session={resumed_session}"))
+                && fields().any(|field| field == format!("command_id={resume_command}"))
+        })
+        .ok_or("missing server timestamp for resumed exercise")?;
+    let resumed_us: u64 = resume_line
+        .split_ascii_whitespace()
+        .find_map(|field| field.strip_prefix("started_us="))
+        .ok_or("missing resumed exercise timestamp")?
+        .trim_end_matches('"')
+        .parse()?;
+    verify_restart_cooldown(first_start_us, resumed_us)?;
     if resumed.disposition != 1
         || resumed.charges != stopped.charges
         || resumed.revision < stopped.revision
@@ -695,7 +723,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     })
     .ok_or("no distinct one-step destination still inside the dummy's range and protection zone")?;
     walk_to_probe(&mut client, world, &[interrupt], &mut view).await?;
-    let (_, interrupted) = exercise(&mut client, wire::ExerciseIntent::Status, Accepted).await?;
+    let (interrupted_bytes, interrupted) =
+        exercise(&mut client, wire::ExerciseIntent::Status, Accepted).await?;
     if interrupted.disposition != 2 || interrupted.charges != resumed.charges {
         return Err(format!("in-range protection-zone movement did not interrupt exercise without spending another charge: START={resumed:?} STATUS={interrupted:?}").into());
     }
@@ -722,6 +751,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             "the movement interruption or second logout altered the settled exercise state".into(),
         );
     }
+    capture(root, "p15-relogged.json", &relogged_bytes)?;
+    capture(root, "p15-resumed.json", &resumed_bytes)?;
+    capture(root, "p15-interrupted.json", &interrupted_bytes)?;
     use sha2::{Digest, Sha256};
     let digest_hex = |bytes: &[u8]| -> String {
         Sha256::digest(bytes)
@@ -737,6 +769,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         "p15-protection-refused.json",
         "p15-running.json",
         "p15-stopped.json",
+        "p15-relogged.json",
+        "p15-resumed.json",
+        "p15-interrupted.json",
     ] {
         let bytes = std::fs::read(root.join(name))?;
         manifest.push_str(&format!("{}  {name}\n", digest_hex(&bytes)));
@@ -785,6 +820,13 @@ mod tests {
     }
 
     #[test]
+    fn same_dummy_restart_requires_full_cooldown() -> TestResult {
+        assert!(verify_restart_cooldown(500, 30_000_499).is_err());
+        assert!(verify_restart_cooldown(500, 499).is_err());
+        verify_restart_cooldown(500, 30_000_500)
+    }
+
+    #[test]
     fn sword_gain_rejects_no_gain_wrong_family_and_wrong_amount() -> TestResult {
         let before = SkillProgressSnapshot {
             skills: [SkillProgress {
@@ -796,15 +838,15 @@ mod tests {
         };
         assert!(verify_sword_gain(before, before).is_err());
         let mut expected = before;
-        expected.skills[3].progress = 36;
-        expected.skills[3].percent = 7_200;
+        expected.skills[3].progress = 35;
+        expected.skills[3].percent = 7_000;
         verify_sword_gain(before, expected)?;
         let mut wrong_family = expected;
         wrong_family.skills.swap(2, 3);
         assert!(verify_sword_gain(before, wrong_family).is_err());
         let mut wrong_amount = expected;
-        wrong_amount.skills[3].progress = 35;
-        wrong_amount.skills[3].percent = 7_000;
+        wrong_amount.skills[3].progress = 36;
+        wrong_amount.skills[3].percent = 7_200;
         assert!(verify_sword_gain(before, wrong_amount).is_err());
         Ok(())
     }

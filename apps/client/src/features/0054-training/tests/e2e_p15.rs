@@ -208,9 +208,34 @@ fn e2e_p15_replays_exercise_training_replies() -> Result<(), Box<dyn std::error:
             495,
             "Exercise training stopped or settled",
         ),
+        (
+            "p15-relogged.json",
+            Intent::Status,
+            CommandStatus::Accepted,
+            0,
+            "Exercise training stopped or settled",
+        ),
+        (
+            "p15-resumed.json",
+            Intent::Start,
+            CommandStatus::Accepted,
+            495,
+            "Exercise training is running",
+        ),
+        (
+            "p15-interrupted.json",
+            Intent::Status,
+            CommandStatus::Accepted,
+            495,
+            "Exercise training stopped or settled",
+        ),
     ] {
         let (id, request, reply) = captured_result(root, file)?;
         assert_ne!(id, [0; 16]);
+        if file == "p15-relogged.json" {
+            assert_ne!(session.replace(id), Some(id));
+            previous = (0, 0);
+        }
         assert_eq!(*session.get_or_insert(id), id);
         assert!(reply.command_id > previous.0 && reply.server_sequence > previous.1);
         previous = (reply.command_id, reply.server_sequence);

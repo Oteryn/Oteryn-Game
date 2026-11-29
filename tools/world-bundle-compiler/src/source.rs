@@ -203,51 +203,7 @@ pub fn project_town_qualification(root: &Path, selected: &[(u16, u16)]) -> Resul
             project.families.teleports.insert(at, LANDING);
         }
     }
-    if std::env::var("OTERYN_QUALIFICATION_P15_BOUNDARY").is_ok_and(|value| value == "1") {
-        open_p15_probe_tile(&mut project, &mut budget)?;
-    }
     Ok(project)
-}
-
-// Open one non-protection tile on the disposable town map, adjacent to the
-// authored public dummy. Keep the original ground, zone and dummy placement.
-fn open_p15_probe_tile(project: &mut Project, budget: &mut sector::Budget) -> Result<(), Error> {
-    const X: u16 = 32346;
-    const Y: u16 = 32240;
-    const WALL: &str = "oteryn:item.tibia.i1737";
-    let error = |what| Error::Format(format!("P15 qualification boundary: {what}"));
-    let palette = project.index["palette"]
-        .as_array()
-        .and_then(|entries| entries.iter().position(|entry| entry["key"] == WALL))
-        .and_then(|index| u32::try_from(index).ok())
-        .ok_or_else(|| error("missing wall palette entry"))?;
-    let [rx_lo, rx_hi] = (X / 256).to_le_bytes();
-    let [ry_lo, ry_hi] = (Y / 256).to_le_bytes();
-    let header = [7, rx_lo, rx_hi, ry_lo, ry_hi];
-    let bytes = project
-        .regions
-        .iter_mut()
-        .find(|bytes| bytes.get(5..10) == Some(header.as_slice()))
-        .ok_or_else(|| error("missing region"))?;
-    let mut region = b3::decode_region(bytes, bundle::TILE_LIMITS, budget)?;
-    let tile = region
-        .sectors
-        .iter_mut()
-        .flat_map(|(_, _, tiles)| tiles)
-        .find(|tile| (tile.x, tile.y) == (X, Y))
-        .ok_or_else(|| error("missing probe tile"))?;
-    if tile.house != 0 || tile.flags & compile::FLAG_PROTECTION_ZONE != 0 {
-        return Err(error("probe tile must be public and outside protection"));
-    }
-    let [ground, wall] = tile.items.as_slice() else {
-        return Err(error("expected exactly ground and wall"));
-    };
-    if ground.depth != 0 || wall.depth != 0 || wall.palette != palette {
-        return Err(error("unexpected probe tile stack"));
-    }
-    tile.items.pop();
-    *bytes = crate::authored_props::encode(&region)?;
-    Ok(())
 }
 
 fn project_selected(root: &Path, selected: Option<&[(u16, u16)]>) -> Result<Project, Error> {

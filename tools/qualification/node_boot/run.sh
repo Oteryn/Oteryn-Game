@@ -700,45 +700,13 @@ PY_STAGE
   "${as_operator[@]}" chmod -R a+rX "$BASE/gameplay"
   evidence "spell_input=full_manifest manifest_sha256=$(sha256sum "$NODE_BOOT_SPELL_MANIFEST" | cut -d ' ' -f 1) activation_wait_seconds=$NODE_ACTIVATION_WAIT_SECONDS"
 fi
-selected_p15_replay() {
-  local groups=",${NODE_BOOT_E2E_ONLY:-}," batch=${OTERYN_E2E_ROW_BATCH-0:15}
-  groups=${groups//[[:space:]]/}
-  [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_D150_LEGACY" == 0 ]] &&
-    [[ "$groups" == ,, || "$groups" == *,rows,* ]] || return 1
-  # Match Rust's usize parser, including a leading plus and leading zeroes.
-  python3 - "$batch" "${@:-171}" <<'PY_P15'
-import re
-import struct
-import sys
-
-batch = sys.argv[1]
-if batch == "all":
-    sys.exit(0)
-parts = re.fullmatch(r"\+?([0-9]+):\+?([0-9]+)", batch)
-if not parts:
-    sys.exit(1)
-digits = [part.lstrip("0") or "0" for part in parts.groups()]
-limit = (1 << (8 * struct.calcsize("P"))) - 1
-if any(len(part) > len(str(limit)) for part in digits):
-    sys.exit(1)
-start, length = map(int, digits)
-sys.exit(not (max(start, length) <= limit and
-              any(0 <= int(index) - start < length for index in sys.argv[2:])))
-PY_P15
-}
-
 MAP_REVISION=map-s3b-1
 NODE_NPC_ARGS=()
 if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
   evidence "world_profile=$NODE_BOOT_WORLD_PROFILE regions=$WORLD_REGIONS"
   compile_world=compile-regions
   if [[ "$NODE_BOOT_WORLD_PROFILE" == town ]]; then compile_world=compile-town-qualification; fi
-  p15_boundary=0
-  if [[ "$NODE_BOOT_WORLD_PROFILE" == town ]] && selected_p15_replay 49 171; then
-    p15_boundary=1
-    evidence "FIXTURE_PLACEMENT row=P15 tile=32346,32240,7 removed=oteryn:item.tibia.i1737"
-  fi
-  OTERYN_QUALIFICATION_P15_BOUNDARY="$p15_boundary" "${WORLD_COMPILER[@]}" "$compile_world" "$GAME_SOURCE" "$GAME_SOURCE/content/world/pins/oteryn.identity.json" "$WORK/world.otwb" "$WORLD_REGIONS" > "$WORK/world-compile.json"
+  "${WORLD_COMPILER[@]}" "$compile_world" "$GAME_SOURCE" "$GAME_SOURCE/content/world/pins/oteryn.identity.json" "$WORK/world.otwb" "$WORLD_REGIONS" > "$WORK/world-compile.json"
   PIN="$WORK/world.json"
   python3 - "$GAME_SOURCE/content/world/pins/oteryn.json" "$WORK/world-compile.json" "$PIN" <<'PY_REGION_PIN'
 import json, sys
@@ -1177,6 +1145,33 @@ PY_RUNTIME_DIAGNOSTICS
 stage_rows() { grep -oE "e2e_all scenario=[^ ]+ status=$2( |$)" "$1" | sed -E 's/e2e_all scenario=([^ ]+) .*/\1/' | sort -u || true; }
 # Row ids listed in the known-failure file (first field, comments skipped); a missing file lists none.
 known_rows() { [[ -f $1 ]] && grep -vE '^[[:space:]]*(#|$)' "$1" | awk '{print $1}' || true; }
+
+selected_p15_replay() {
+  local groups=",${NODE_BOOT_E2E_ONLY:-}," batch=${OTERYN_E2E_ROW_BATCH-0:15}
+  groups=${groups//[[:space:]]/}
+  [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_D150_LEGACY" == 0 ]] &&
+    [[ "$groups" == ,, || "$groups" == *,rows,* ]] || return 1
+  # Match Rust's usize parser, including a leading plus and leading zeroes.
+  python3 - "$batch" "${@:-171}" <<'PY_P15'
+import re
+import struct
+import sys
+
+batch = sys.argv[1]
+if batch == "all":
+    sys.exit(0)
+parts = re.fullmatch(r"\+?([0-9]+):\+?([0-9]+)", batch)
+if not parts:
+    sys.exit(1)
+digits = [part.lstrip("0") or "0" for part in parts.groups()]
+limit = (1 << (8 * struct.calcsize("P"))) - 1
+if any(len(part) > len(str(limit)) for part in digits):
+    sys.exit(1)
+start, length = map(int, digits)
+sys.exit(not (max(start, length) <= limit and
+              any(0 <= int(index) - start < length for index in sys.argv[2:])))
+PY_P15
+}
 
 replay_p15_capture() {
   local log=$1 capture_dir=$2 replay_log=$3 status=$4
