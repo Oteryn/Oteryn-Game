@@ -19,7 +19,7 @@
 //!    and neutral shields and skulls in both directions.
 
 use super::*;
-use oteryn_dev_client::{DevClientSession, EntityRef, SessionEvent};
+use oteryn_dev_client::{DevClientSession, EntityKind, EntityRef, SessionEvent, StepOutcome};
 use oteryn_protocol_oteryn::{CommandStatus, party_skull};
 use std::collections::{BTreeSet, VecDeque};
 
@@ -264,14 +264,14 @@ fn distance(a: TilePos, b: TilePos) -> u16 {
     }
 }
 
-async fn wait_for_creature_to_clear(
+async fn wait_for_actor_to_clear(
     client: &mut DevClientSession,
-    creature: EntityRef,
+    actor: EntityRef,
     landing: TilePos,
 ) -> TestResult {
     let budget = Duration::from_secs(5);
     evidence(&format!(
-        "S02_MOVE wait creature={creature:?} landing={landing:?} budget_ms=5000"
+        "S02_MOVE wait actor={actor:?} landing={landing:?} budget_ms=5000"
     ));
 
     tokio::time::timeout(budget, async {
@@ -281,34 +281,39 @@ async fn wait_for_creature_to_clear(
             let Some(view) = client.world_entities() else {
                 return Err("S02 visibility lost while observing blocked landing".into());
             };
-            let Some(observed) = view.iter().find(|entry| entry.entity == creature) else {
-                return Err(format!(
-                    "S02 lost exact blocker {creature:?} before observing movement"
-                )
-                .into());
+            let Some(observed) = view.iter().find(|entry| entry.entity == actor) else {
+                return Err(
+                    format!("S02 lost exact blocker {actor:?} before observing movement").into(),
+                );
             };
             let position = tile(observed.position)?;
             if position != landing
-                && !view
-                    .iter()
-                    .any(|entry| tile(entry.position).ok() == Some(landing))
+                && !view.others().any(|entry| {
+                    occupies_movement_tile(entry.kind) && tile(entry.position).ok() == Some(landing)
+                })
             {
                 evidence(&format!(
-                    "S02_MOVE clear creature={creature:?} landing={landing:?} now={position:?}"
+                    "S02_MOVE clear actor={actor:?} landing={landing:?} now={position:?}"
                 ));
                 return Ok(());
             }
         }
     })
     .await
-    .map_err(|_| format!("S02 blocker {creature:?} did not clear {landing:?} within {budget:?}"))?
+    .map_err(|_| format!("S02 blocker {actor:?} did not clear {landing:?} within {budget:?}"))?
 }
 
-fn visible_creature_at(client: &DevClientSession, landing: TilePos) -> Option<EntityRef> {
-    client.world_entities()?.iter().find_map(|entry| {
-        (entry.kind == oteryn_dev_client::EntityKind::Creature
-            && tile(entry.position).ok() == Some(landing))
-        .then_some(entry.entity)
+fn occupies_movement_tile(kind: EntityKind) -> bool {
+    matches!(
+        kind,
+        EntityKind::Creature | EntityKind::Npc | EntityKind::Player
+    )
+}
+
+fn visible_actor_at(client: &DevClientSession, landing: TilePos) -> Option<EntityRef> {
+    client.world_entities()?.others().find_map(|entry| {
+        (occupies_movement_tile(entry.kind) && tile(entry.position).ok() == Some(landing))
+            .then_some(entry.entity)
     })
 }
 
@@ -316,28 +321,31 @@ pub(super) async fn walk_s02(
     client: &mut DevClientSession,
     world: &BundleWorld,
     path: &[StepDirection],
-) -> TestResult {
-    const MAX_CREATURE_RECOVERIES: usize = 3;
+) -> TestResult<Vec<StepOutcome>> {
+    const MAX_MOVEMENT_RECOVERIES: usize = 3;
     const MAX_EXTRA_STEPS: usize = 8;
 
     let mut remaining = VecDeque::from_iter(path.iter().copied());
     let mut recoveries = 0;
+    let mut blocked_tiles = BTreeSet::new();
+    let mut attempts = Vec::new();
     while let Some(direction) = remaining.pop_front() {
         let from = tile(client.world_spatial().actor_position)?;
         let expected = destination(world, from, direction).ok_or("S02 step has no landing")?;
         client.service_liveness(Duration::from_millis(25)).await?;
         check_pending_events(client)?;
-        let blocker = if let Some(creature) = visible_creature_at(client, expected) {
-            creature
+        let blocker = if let Some(actor) = visible_actor_at(client, expected) {
+            Some(actor)
         } else {
             let reply = client.step(direction).await?;
             let actual = tile(client.world_spatial().actor_position)?;
-            check_pending_events(client)?;
+            attempts.push(reply.clone());
             if reply.status == CommandStatus::Accepted
                 && reply.disposition == StepDisposition::Moved
                 && reply.world_spatial_delta.is_some()
                 && actual == expected
             {
+                check_pending_events(client)?;
                 verdict::Harness::global().progress("walk");
                 tokio::time::sleep(Duration::from_millis(u64::from(reply.step_wait_ms))).await;
                 continue;
@@ -346,6 +354,7 @@ pub(super) async fn walk_s02(
             evidence(&format!(
                 "S02_MOVE refusal direction={direction:?} from={from:?} landing={expected:?} reply={reply:?}"
             ));
+            check_pending_events(client)?;
             if reply.status != CommandStatus::Accepted
                 || reply.disposition != StepDisposition::Blocked
                 || actual != from
@@ -359,46 +368,55 @@ pub(super) async fn walk_s02(
             }
             client.service_liveness(Duration::from_millis(100)).await?;
             check_pending_events(client)?;
-            visible_creature_at(client, expected).ok_or_else(|| {
-                format!("S02 blocked step had no identifiable creature at {expected:?}: {reply:?}")
-            })?
+            let observed = visible_actor_at(client, expected);
+            if observed.is_none() {
+                // BLOCKED also covers static collisions. Keep the failed landing out of this
+                // walk's route and preserve the receipt without attributing it to an actor.
+                blocked_tiles.insert(expected);
+            }
+            observed
         };
 
         recoveries += 1;
-        if recoveries > MAX_CREATURE_RECOVERIES {
+        if recoveries > MAX_MOVEMENT_RECOVERIES {
             return Err(format!(
-                "S02 movement recovery budget exhausted at {expected:?} creature={blocker:?}"
+                "S02 movement recovery budget exhausted at {expected:?} actor={blocker:?}"
             )
             .into());
         }
         let occupied: BTreeSet<_> = client
             .world_entities()
             .into_iter()
-            .flat_map(|view| view.iter())
+            .flat_map(|view| view.others())
+            .filter(|entry| occupies_movement_tile(entry.kind))
             .filter_map(|entry| tile(entry.position).ok())
             .collect();
         let detour = route_around_occupant(
             from,
             expected,
             &remaining,
-            |at| !occupied.contains(&at),
+            |at| !occupied.contains(&at) && !blocked_tiles.contains(&at),
             |at, step| destination(world, at, step),
         );
         if let Some(detour) = detour.filter(|path| path.len() <= remaining.len() + MAX_EXTRA_STEPS)
         {
             evidence(&format!(
-                "S02_MOVE detour creature={blocker:?} landing={expected:?} recovery={recoveries}/{MAX_CREATURE_RECOVERIES} path={detour:?}"
+                "S02_MOVE detour actor={blocker:?} landing={expected:?} recovery={recoveries}/{MAX_MOVEMENT_RECOVERIES} path={detour:?}"
             ));
             remaining = detour.into();
-        } else {
-            wait_for_creature_to_clear(client, blocker, expected).await?;
+        } else if let Some(actor) = blocker {
+            wait_for_actor_to_clear(client, actor, expected).await?;
             if tile(client.world_spatial().actor_position)? != from {
-                return Err("S02 player moved while waiting for the creature".into());
+                return Err("S02 player moved while waiting for the blocker".into());
             }
             remaining.push_front(direction);
+        } else {
+            return Err(
+                format!("S02 no bounded detour around refused landing {expected:?}").into(),
+            );
         }
     }
-    Ok(())
+    Ok(attempts)
 }
 
 async fn place_pair(
