@@ -708,17 +708,37 @@ async fn prepare_nested_basket(
     if reply.outcome != ItemMoveOutcome::Moved || reply.detail.is_some() {
         return Err(format!("C20c nested rope move refused: {reply:?}").into());
     }
+    verdict::Harness::global().progress("nested-container-reopen");
+    // A background refresh can defer while the durable holder is busy.
+    // Reopen once to observe the committed setup through the ordinary container command.
+    let closed = client
+        .session_mut()
+        .container_view(ContainerViewIntent::Close {
+            view_id: view.view_id,
+        })
+        .await?;
+    if closed != Some(ContainerViewOutcome::Closed) {
+        return Err(format!("C20c basket close refused: {closed:?}").into());
+    }
     tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            let observed = basket_view(client, view.container_handle)?;
-            if item_contents(&observed.entries) == [(rope.get(), 1, 0)] {
-                return Ok(observed.clone());
-            }
+        while basket_view(client, view.container_handle).is_ok() {
             client.service_liveness(Duration::from_millis(25)).await?;
         }
+        TestResult::Ok(())
     })
     .await
-    .map_err(|_| "C20c rope never appeared in the basket")?
+    .map_err(|_| "C20c basket close did not publish its view change")??;
+    let observed = open_container(client, view.container_handle).await?;
+    if observed.parent_handle != view.parent_handle
+        || item_contents(&observed.entries) != [(rope.get(), 1, 0)]
+    {
+        return Err(format!(
+            "C20c reopened basket did not contain the committed rope: {observed:?}"
+        )
+        .into());
+    }
+    evidence("C20c_CHECK nested-container-setup PASS");
+    Ok(observed)
 }
 
 async fn open_nested_basket(
@@ -738,31 +758,38 @@ async fn open_nested_basket(
     if baskets.next().is_some() {
         return Err("C20c inventory contains multiple baskets".into());
     }
-    for handle in [root, child] {
-        let outcome = client
-            .session_mut()
-            .container_view(ContainerViewIntent::Open {
-                handle,
-                replace_view: None,
-            })
-            .await?;
-        if outcome != Some(ContainerViewOutcome::Opened) {
-            return Err(format!("C20c container {handle} refused open: {outcome:?}").into());
-        }
-        tokio::time::timeout(Duration::from_secs(5), async {
-            while basket_view(client, handle).is_err() {
-                client.service_liveness(Duration::from_millis(25)).await?;
-            }
-            TestResult::Ok(())
-        })
-        .await
-        .map_err(|_| "C20c opened container view did not arrive")??;
-    }
-    let view = basket_view(client, child)?;
+    open_container(client, root).await?;
+    let view = open_container(client, child).await?;
     if view.parent_handle != Some(root) {
         return Err("C20c basket was not presented beneath the main backpack".into());
     }
-    Ok(view.clone())
+    Ok(view)
+}
+
+async fn open_container(
+    client: &mut DevClientSession,
+    handle: ItemHandle,
+) -> TestResult<ContainerView> {
+    let outcome = client
+        .session_mut()
+        .container_view(ContainerViewIntent::Open {
+            handle,
+            replace_view: None,
+        })
+        .await?;
+    if outcome != Some(ContainerViewOutcome::Opened) {
+        return Err(format!("C20c container {handle} refused open: {outcome:?}").into());
+    }
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Ok(view) = basket_view(client, handle) {
+                return Ok(view.clone());
+            }
+            client.service_liveness(Duration::from_millis(25)).await?;
+        }
+    })
+    .await
+    .map_err(|_| "C20c opened container view did not arrive")?
 }
 
 fn basket_view(client: &mut DevClientSession, handle: ItemHandle) -> TestResult<&ContainerView> {
