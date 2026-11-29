@@ -38,3 +38,28 @@ fn m39_legacy_offers_keep_exact_topic_matching() -> Result<(), Box<dyn std::erro
     }
     Ok(())
 }
+
+#[test]
+fn djinn_mission_repeats_the_lamp_prompt_at_confirmation() -> Result<(), String> {
+    let offers = offers::embedded().ok_or("registered offers")?;
+    let callbacks = reward_callbacks::load()?;
+    let phrase = "yes, tell me about the mission";
+    for (npc, faction) in [
+        ("oteryn:npc.malor", "efreet"),
+        ("oteryn:npc.gabel", "marid"),
+    ] {
+        for (topic, action) in [(1, "lamp-mission"), (2, "finish")] {
+            let key = format!("oteryn:quest-reward/l2-{faction}-{action}");
+            let callback = callbacks.iter().find(|row| row.key == key).ok_or(key)?;
+            assert!(!matches_reward_keyword(callback, phrase));
+            assert!(matches_reward_keyword(callback, "yes please"));
+            assert!(offers.offers.iter().any(|offer| {
+                offer.npc == npc
+                    && offer.next_topic == topic
+                    && offer.matches_topic(topic)
+                    && offer.matches_keyword(phrase)
+            }));
+        }
+    }
+    Ok(())
+}
