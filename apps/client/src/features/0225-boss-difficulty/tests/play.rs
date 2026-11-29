@@ -181,3 +181,198 @@ fn difficulty_dropdown_uses_the_server_confirmed_maximum() {
     }
     assert_eq!(native::difficulty_levels(None).collect::<Vec<_>>(), vec![0]);
 }
+
+#[test]
+#[ignore = "requires W21 live capture from the current node-boot invocation"]
+fn w21_live_boss_difficulty_replay() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::combat_input::PlayCommand;
+    use crate::play::{feature_0225_boss_difficulty::view::form, mailbox::lock, play_channel};
+
+    const BOSS: &str = "oteryn:boss.mimar_haffar";
+    let path = std::path::PathBuf::from(
+        std::env::var_os("OTERYN_W21_CAPTURE_DIR").ok_or("missing W21 capture directory")?,
+    );
+    assert!(path.join("complete").is_file());
+    let capture = std::fs::read_to_string(path.join("commands.txt"))?;
+    let steps = [
+        ("open", 0, "1"),
+        ("preview", 1, "2"),
+        ("cancel", 3, "2"),
+        ("open-locked", 0, "1"),
+        ("start-locked", 2, "2"),
+        ("relog-open", 0, "1"),
+        ("start-unlocked", 2, "1"),
+    ];
+    assert_eq!(capture.lines().count(), steps.len());
+    let (mut link, mut commands, mut outbox) = play_channel();
+    let mut session = "";
+    let mut pity = false;
+    let mut previous = (0, 0);
+    let mut closed_context = None;
+    let mut refused_context = None;
+    let mut fresh_context = None;
+    for (line, (step, action, choice)) in capture.lines().zip(steps) {
+        let fields: Vec<_> = line.split_ascii_whitespace().collect();
+        let [
+            actual_step,
+            captured_session,
+            captured_pity,
+            command_id,
+            sequence,
+            request,
+            reply,
+        ] = fields.as_slice()
+        else {
+            return Err("invalid W21 capture record".into());
+        };
+        assert_eq!(*actual_step, step);
+        assert_eq!(captured_session.len(), 36);
+        let captured_pity = captured_pity.parse::<bool>()?;
+        if step == "relog-open" {
+            assert_ne!(*captured_session, session);
+            (link, commands, outbox) = play_channel();
+            previous = (0, 0);
+        } else if step != "open" {
+            assert_eq!(*captured_session, session);
+            assert_eq!(captured_pity, pity);
+        }
+        if matches!(step, "open" | "relog-open") {
+            session = captured_session;
+            pity = captured_pity;
+            outbox.boss_difficulty_initialize(true, pity);
+        }
+        let result = GatedCommandResult {
+            command_id: command_id.parse()?,
+            status: CommandStatus::Accepted,
+            server_sequence: sequence.parse()?,
+            payload: w21_decode_hex(reply)?,
+        };
+        assert!(result.command_id > previous.0 && result.server_sequence > previous.1);
+        previous = (result.command_id, result.server_sequence);
+
+        let form = form(&link);
+        (form.set_open)(&mut lock(&link.mailbox), true);
+        if action == 0 {
+            use oteryn_client_ui::boss_encounter::Intent as BossIntent;
+            use oteryn_protocol_oteryn::boss_encounter as wire;
+            outbox.boss_encounter_initialize(true);
+            link.boss_encounter_edit(0, BOSS.to_owned());
+            link.boss_encounter_request(BossIntent::Enter);
+            let PlayCommand::Feature(command) = commands.try_recv()? else {
+                return Err("W21 lever control emitted a non-feature command".into());
+            };
+            assert_eq!(
+                (command.capability, command.kind),
+                (
+                    wire::CAPABILITY_BOSS_ENCOUNTER_V1,
+                    wire::COMMAND_TYPE_BOSS_LEVER
+                )
+            );
+            assert_eq!(command.payload, w21_decode_hex(request)?);
+            assert!(commands.try_recv().is_err());
+            outbox.boss_encounter_result(&result);
+        } else {
+            let mut mailbox = lock(&link.mailbox);
+            let (_, pending, mut values, _) = (form.snapshot)(&mailbox);
+            assert!(!pending);
+            values[2] = choice.to_owned();
+            (form.submit)(&mut mailbox, &link.commands, action, values);
+            assert!((form.snapshot)(&mailbox).1);
+            drop(mailbox);
+
+            let PlayCommand::Feature(command) = commands.try_recv()? else {
+                return Err("W21 form emitted a non-feature command".into());
+            };
+            assert_eq!((command.capability, command.kind), (225, 431));
+            assert_eq!(command.payload, w21_decode_hex(request)?);
+            assert!(commands.try_recv().is_err());
+            outbox.boss_difficulty_result(&result);
+        }
+
+        let (open, pending, fields, rendered) = (form.snapshot)(&lock(&link.mailbox));
+        assert!(open && !pending);
+        let panel = link.boss_difficulty_panel();
+        match (step, panel.reply) {
+            ("cancel" | "start-unlocked", Some(Reply::Closed { context })) => {
+                assert_eq!(
+                    Some(context),
+                    if step == "cancel" {
+                        closed_context
+                    } else {
+                        fresh_context
+                    }
+                );
+                assert!(fields[1].is_empty());
+                assert!(
+                    rendered
+                        .lines()
+                        .any(|line| line == "Difficulty window closed by server")
+                );
+            }
+            ("start-locked", Some(Reply::Refused { context, reason })) => {
+                assert_eq!(context, refused_context);
+                assert_eq!(
+                    reason,
+                    oteryn_client_runtime::boss_difficulty::Refusal::DifficultyLocked
+                );
+                assert!(fields[1].is_empty());
+                assert!(
+                    rendered
+                        .lines()
+                        .any(|line| line == "Server refusal: DifficultyLocked")
+                );
+            }
+            (
+                _,
+                Some(Reply::Window {
+                    context,
+                    boss_key,
+                    boss_creature_key,
+                    selected_difficulty,
+                    personal_highest: 0,
+                    unlocked_max: 1,
+                    maximum_difficulty: 25,
+                    ..
+                }),
+            ) if matches!(step, "open" | "preview" | "open-locked" | "relog-open") => {
+                assert_eq!(boss_key, BOSS);
+                assert_eq!(boss_creature_key, "oteryn:creature.mimar_haffar");
+                assert_eq!(selected_difficulty.to_string(), choice);
+                assert_eq!(fields[2], choice);
+                assert_eq!(
+                    rendered
+                        .lines()
+                        .filter(|line| line.starts_with("Selected difficulty:"))
+                        .collect::<Vec<_>>(),
+                    [format!("Selected difficulty: {choice}")]
+                );
+                match step {
+                    "open" => closed_context = Some(context),
+                    "preview" => assert_eq!(Some(context), closed_context),
+                    "open-locked" => {
+                        assert_ne!(Some(context), closed_context);
+                        refused_context = Some(context);
+                    }
+                    _ => {
+                        assert_ne!(Some(context), closed_context);
+                        assert_ne!(Some(context), refused_context);
+                        fresh_context = Some(context);
+                    }
+                }
+            }
+            other => return Err(format!("unexpected rendered W21 outcome {other:?}").into()),
+        }
+    }
+    Ok(())
+}
+
+fn w21_decode_hex(text: &str) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    let (pairs, remainder) = text.as_bytes().as_chunks::<2>();
+    if !remainder.is_empty() {
+        return Err("incomplete hex byte in W21 capture".into());
+    }
+    pairs
+        .iter()
+        .map(|pair| Ok(u8::from_str_radix(std::str::from_utf8(pair)?, 16)?))
+        .collect()
+}

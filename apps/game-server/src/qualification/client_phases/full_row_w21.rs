@@ -11,6 +11,7 @@ use oteryn_dev_client::client_ui::boss_difficulty::{
     BossDifficultyPanel, Intent, apply_result, request,
 };
 use oteryn_protocol_oteryn::boss_difficulty::CAPABILITY_BOSS_DIFFICULTY_V1;
+use std::io::Write;
 
 const BOSS: &str = "oteryn:boss.mimar_haffar";
 const CREATURE: &str = "oteryn:creature.mimar_haffar";
@@ -23,12 +24,12 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let result =
         verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await;
     let (status, detail) = match result {
-        Ok(Ok(())) => ("FAIL", "step=client-replay-required".to_owned()),
+        Ok(Ok(())) => return,
         Ok(Err(error)) => ("FAIL", compact(&error.to_string())),
         Err(_) => ("FAIL", "step=journey-observed=timeout".to_owned()),
     };
     evidence(&format!(
-        "e2e_all scenario=W21.full status={status} seconds={:.3} evidence={detail}",
+        "W21 journey={status} seconds={:.3} evidence={detail}",
         started.elapsed().as_secs_f64()
     ));
 }
@@ -54,10 +55,28 @@ async fn act(
     panel: &mut BossDifficultyPanel,
     intent: Intent,
     step: &str,
+    capture: &mut std::fs::File,
 ) -> TestResult<Reply> {
-    let command = request(panel, intent)
-        .ok_or_else(|| format!("step={step} observed=client-panel-built-no-command"))?;
-    let result = raw_feature::send(client.session_mut(), &command).await?;
+    let source = client.join_snapshot().game_session_id;
+    let (payload, result) = if matches!(intent, Intent::Open) {
+        use oteryn_protocol_oteryn::boss_encounter as wire;
+        let payload =
+            wire::encode_boss_key(BOSS).map_err(|error| format!("W21 lever: {error:?}"))?;
+        let result = client
+            .session_mut()
+            .gated_command(
+                wire::CAPABILITY_BOSS_ENCOUNTER_V1,
+                wire::COMMAND_TYPE_BOSS_LEVER,
+                &payload,
+            )
+            .await?;
+        (payload, result)
+    } else {
+        let command = request(panel, intent)
+            .ok_or_else(|| format!("step={step} observed=client-panel-built-no-command"))?;
+        let result = raw_feature::send(client.session_mut(), &command).await?;
+        (command.payload, result)
+    };
     evidence(&format!(
         "W21 step={step} command_id={} server_sequence={} status={:?}",
         result.command_id, result.server_sequence, result.status
@@ -72,6 +91,16 @@ async fn act(
         )
         .into());
     }
+    writeln!(
+        capture,
+        "{step} {} {} {} {} {} {}",
+        uuid_text(source.as_bytes()),
+        panel.pity_selected,
+        result.command_id,
+        result.server_sequence,
+        hex(&payload),
+        hex(&result.payload),
+    )?;
     let reply = panel
         .reply
         .clone()
@@ -98,7 +127,15 @@ async fn context_row(
     Ok(row)
 }
 
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
+    let dir = std::env::var_os("OTERYN_W21_CAPTURE_DIR")
+        .ok_or("W21 replay capture directory required")?;
+    let dir = std::path::PathBuf::from(dir);
+    let mut capture = std::fs::File::create_new(dir.join("commands.txt"))?;
     let mut client = connect_world(clients, 0xd1).await?;
     if !client
         .selected_capabilities()
@@ -115,12 +152,19 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         ..Default::default()
     };
     let context = expect_window(
-        act(&mut client, &mut panel, Intent::Open, "open").await?,
+        act(&mut client, &mut panel, Intent::Open, "open", &mut capture).await?,
         OPENING,
     )?;
     panel.difficulty = PREVIEW;
     let preview_context = expect_window(
-        act(&mut client, &mut panel, Intent::Preview, "preview").await?,
+        act(
+            &mut client,
+            &mut panel,
+            Intent::Preview,
+            "preview",
+            &mut capture,
+        )
+        .await?,
         PREVIEW,
     )?;
     let open_preview = Some((Some(i32::from(PREVIEW)), false));
@@ -128,7 +172,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("step=preview observed=wrong-context-or-durable-preview".into());
     }
 
-    match act(&mut client, &mut panel, Intent::Cancel, "cancel").await? {
+    match act(
+        &mut client,
+        &mut panel,
+        Intent::Cancel,
+        "cancel",
+        &mut capture,
+    )
+    .await?
+    {
         Reply::Closed { context: closed } if closed == context => {}
         other => return Err(format!("step=cancel observed={other:?}").into()),
     }
@@ -138,14 +190,29 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
 
     let locked_context = expect_window(
-        act(&mut client, &mut panel, Intent::Open, "open-locked").await?,
+        act(
+            &mut client,
+            &mut panel,
+            Intent::Open,
+            "open-locked",
+            &mut capture,
+        )
+        .await?,
         OPENING,
     )?;
     if locked_context == context {
         return Err("step=open-locked observed=reused-context".into());
     }
     panel.difficulty = PREVIEW;
-    match act(&mut client, &mut panel, Intent::Start, "start-locked").await? {
+    match act(
+        &mut client,
+        &mut panel,
+        Intent::Start,
+        "start-locked",
+        &mut capture,
+    )
+    .await?
+    {
         Reply::Refused {
             context: Some(replied),
             reason: Refusal::DifficultyLocked,
@@ -170,12 +237,56 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     panel.boss_key = BOSS.to_owned();
     let fresh = expect_window(
-        act(&mut relog, &mut panel, Intent::Open, "relog-open").await?,
+        act(
+            &mut relog,
+            &mut panel,
+            Intent::Open,
+            "relog-open",
+            &mut capture,
+        )
+        .await?,
         OPENING,
     )?;
     if fresh == context || fresh == locked_context {
         return Err("step=relog-open observed=reused-context".into());
     }
+    let source = relog.join_snapshot().game_session_id;
+    panel.difficulty = OPENING;
+    match act(
+        &mut relog,
+        &mut panel,
+        Intent::Start,
+        "start-unlocked",
+        &mut capture,
+    )
+    .await?
+    {
+        Reply::Closed { context } if context == fresh => {}
+        other => return Err(format!("step=start-unlocked observed={other:?}").into()),
+    }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while relog.join_snapshot().game_session_id == source {
+        if tokio::time::Instant::now() >= deadline {
+            return Err("step=start-unlocked missing=instance-admission".into());
+        }
+        relog.service_liveness(Duration::from_millis(25)).await?;
+    }
+    let destination = relog.join_snapshot().game_session_id;
+    let scope = relog
+        .session_mut()
+        .activity_scope()
+        .ok_or("missing W21 activity scope")?;
+    if scope.source_session != *source.as_bytes()
+        || scope.session != *destination.as_bytes()
+        || !matches!(
+            scope.scope,
+            oteryn_protocol_oteryn::activity_scope::ActivityScope::Instance { .. }
+        )
+    {
+        return Err("step=start-unlocked observed=wrong-instance-scope".into());
+    }
+    capture.sync_all()?;
+    std::fs::File::create_new(dir.join("complete"))?;
     Ok(())
 }
 

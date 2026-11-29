@@ -1579,6 +1579,16 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   for knob in NODE_BOOT_E2E_ONLY NODE_BOOT_NO_FAILFAST NODE_BOOT_NO_PROGRESS_S; do
     [[ -z "${!knob+x}" ]] || test_env+=("$knob=${!knob}")
   done
+  local w21_capture="" batch="${OTERYN_E2E_ROW_BATCH:-0:15}"
+  if [[ ",${NODE_BOOT_E2E_ONLY:-rows}," == *,rows,* ]] && {
+    [[ "$batch" == all ]] || {
+      [[ "$batch" =~ ^([0-9]{1,9}):([0-9]{1,9})$ ]] &&
+        (( 303 >= 10#${BASH_REMATCH[1]} && 303 - 10#${BASH_REMATCH[1]} < 10#${BASH_REMATCH[2]} ))
+    }
+  }; then
+    w21_capture="$(mktemp -d "$WORK/w21-replay.XXXXXX")"
+    test_env+=("OTERYN_W21_CAPTURE_DIR=$w21_capture")
+  fi
   local staged_manifest="${NODE_GAMEPLAY_ENV[0]:-}"
   staged_manifest="${staged_manifest#OTERYN_NATIVE_GAMEPLAY_MANIFEST=}"
   local test_dir="$PWD"
@@ -1589,6 +1599,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     test_dir="$GAME_SOURCE/apps/game-server"
     test_command=("$NODE_BOOT_LIBTEST" "qualification::$qualification" --ignored --exact --nocapture)
   fi
+  local seam_status=0
   (
     cd "$test_dir"
     env "${NODE_GAMEPLAY_ENV[@]}" "${test_env[@]}" \
@@ -1606,7 +1617,27 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
       WP5_S3B_FRESH_KEY_ID="$FRESH_KEY_ID" WP5_S3B_FRESH_KEY_SEED="$FRESH_SEED_HEX" \
       WP5_S3B_RECOVERY_KEY_ID="$RECOVERY_KEY_ID" WP5_S3B_RECOVERY_KEY_SEED="$RECOVERY_SEED_HEX" \
       "${test_command[@]}"
-  )
+  ) || seam_status=$?
+  if [[ -n "$w21_capture" ]]; then
+    local replay_log="$w21_capture/replay.log" capture_sum
+    if [[ "$seam_status" == 0 && -f "$w21_capture/complete" && -s "$w21_capture/commands.txt" ]] &&
+      capture_sum="$(sha256sum "$w21_capture/commands.txt")" &&
+      OTERYN_W21_CAPTURE_DIR="$w21_capture" cargo +1.100.0 test --locked -p oteryn-client --lib \
+        play::tests::feature_0225_boss_difficulty::w21_live_boss_difficulty_replay -- --exact --ignored --nocapture >"$replay_log" 2>&1 &&
+      grep -Eq '^test [^ ]*::w21_live_boss_difficulty_replay \.\.\. ok$' "$replay_log" &&
+      grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay_log" &&
+      [[ "$(sha256sum "$w21_capture/commands.txt")" == "$capture_sum" ]]; then
+      grep -E '^test .*w21_live_boss_difficulty_replay|^test result:' "$replay_log"
+      echo "SEAM_EVIDENCE e2e_all scenario=W21.full status=PASS evidence=verified-instance-admission-and-client-replay"
+      echo "SEAM_EVIDENCE e2e_all scenario=W21.client status=PASS capture=$w21_capture replay=$replay_log"
+    else
+      [[ ! -f "$replay_log" ]] || tail -n 25 "$replay_log"
+      echo "SEAM_EVIDENCE e2e_all scenario=W21.full status=FAIL evidence=missing-successful-journey-or-replay"
+      echo "SEAM_EVIDENCE e2e_all scenario=W21.client status=FAIL capture=$w21_capture replay=$replay_log"
+      return 1
+    fi
+  fi
+  return "$seam_status"
 }
 
 graceful_shutdown() { # ready=false first, socket removed
