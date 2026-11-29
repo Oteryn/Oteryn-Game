@@ -1563,7 +1563,15 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
       failed=1
       continue
     fi
-    ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" || { failed=1; continue; }
+    if [[ "$NODE_BOOT_WORLD/$NODE_BOOT_SPELLS/$index" == 0/0/1 ]]; then
+      python3 "$GAME_SOURCE/tools/qualification/node_boot/bootstrap_intent_transport_recovers.py" \
+        "$GP_PG_CONTAINER" "$WORK/portal-report.json" \
+        "${as_operator[@]}" env "${NODE_GAMEPLAY_ENV[@]}" "$BASE/bin/oteryn-game-ops" --config "$BASE/ops/ops.toml" \
+        character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" \
+        || fail bootstrap_intent_transport_recovers
+    else
+      ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" || { failed=1; continue; }
+    fi
     # An exact retry of the same operation id is idempotent.
     ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" || failed=1
   done

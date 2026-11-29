@@ -42,6 +42,10 @@ pub enum SourceError {
     InvalidInput,
     Unauthorized,
     Unavailable,
+    /// The bootstrap intent exchange exceeded a transport deadline.
+    TimedOut,
+    /// The authenticated bootstrap intent endpoint returned HTTP 503.
+    ServiceUnavailable,
     /// A `200` whose body exceeds the bound, where the caller asked to tell it
     /// apart from any other over-capacity response.
     OversizedOk,
@@ -56,6 +60,8 @@ impl fmt::Display for SourceError {
             Self::InvalidInput => "invalid native source input",
             Self::Unauthorized => "native source unauthorized",
             Self::Unavailable => "native source unavailable",
+            Self::TimedOut => "native source timed out",
+            Self::ServiceUnavailable => "native source service unavailable",
             Self::OversizedOk => "native source success body over its bound",
             Self::Io(_) => "native source I/O unavailable",
             Self::Tls(_) => "native source TLS unavailable",
@@ -190,8 +196,8 @@ const CHARACTER_BOOTSTRAP_INTENT_RESPONSE_BYTES: usize = 4096;
 /// Narrow `CHARACTER_AUTHENTICATED_BOOTSTRAP_INTENT_V1` reconciliation read over
 /// the purpose-separated TLS 1.3 mTLS producer. Transport only: the exact
 /// bounded body is returned for the Game intent decoder. Every non-200 producer
-/// outcome (malformed, unauthorized, unknown or expired, unavailable) is bounded
-/// unavailability and never a fallback authorization.
+/// outcome fails closed. Preserve HTTP 503 and transport timeouts so the node
+/// can retry those without retrying missing or rejected intents.
 pub async fn read_character_bootstrap_intent(
     descriptor: &descriptor::ProducerDescriptor,
     request_body: &str,
@@ -205,18 +211,28 @@ pub async fn read_character_bootstrap_intent(
         return Err(SourceError::InvalidInput);
     }
     let started = tokio::time::Instant::now();
-    let raw = http1_mtls::exchange(
+    let (status, raw) = http1_mtls::exchange_with_status(
         descriptor,
         descriptor::Operation::ReadCharacterBootstrapIntentV1,
         request_body,
         permit,
     )
-    .await?;
+    .await
+    .map_err(|error| match error {
+        // Status-aware exchanges use Unavailable for connect, handshake or exchange deadlines.
+        SourceError::Unavailable => SourceError::TimedOut,
+        error => error,
+    })?;
+    match status {
+        200 => {}
+        503 => return Err(SourceError::ServiceUnavailable),
+        _ => return Err(SourceError::Unavailable),
+    }
     if raw.is_empty() || raw.len() > CHARACTER_BOOTSTRAP_INTENT_RESPONSE_BYTES {
         return Err(SourceError::InvalidInput);
     }
     if started.elapsed() >= std::time::Duration::from_millis(EXCHANGE_DEADLINE_MS) {
-        return Err(SourceError::Unavailable);
+        return Err(SourceError::TimedOut);
     }
     Ok(raw)
 }

@@ -29,6 +29,7 @@ use super::operator_files::{
 };
 use super::secure_file::{FileClass, effective_uid};
 use super::{StartupError, connect_root, read_file, uuid_text};
+use crate::character_bootstrap_intent::{IntentReadError, read_authenticated_intent};
 use crate::character_recovery_fence::CharacterRecoveryStore;
 use crate::content::{
     ContentActivationController, NativeEntryActivationError, NativeEntryActivationIssuance,
@@ -72,7 +73,9 @@ use crate::native_admission_source::public_projections::{
     self, MtlsPublicSink, PublicProjectionDescriptor,
 };
 use crate::native_admission_source::runtime_status::{RuntimeStatusDescriptor, SystemClock};
-use crate::native_admission_source::{CHARACTER_BOOTSTRAP_INTENT_ISSUER, TransientCapacity};
+use crate::native_admission_source::{
+    CHARACTER_BOOTSTRAP_INTENT_ISSUER, SourceError, TransientCapacity,
+};
 use crate::{GameplayListenerConfig, GameplaySeamOwners};
 use oteryn_foundation::CancellationToken;
 use oteryn_gameplay_entities::carrier::ActivationSpawnPoint;
@@ -2873,27 +2876,35 @@ async fn bootstrap_one(
         Ok(None) => {}
         Err(_) => return bootstrap_unavailable("reconcile", "durability"),
     }
-    let intent = {
-        let Ok(mut permit) = capacity.try_queue() else {
-            return bootstrap_unavailable("intent_queue", "capacity");
+    let mut attempt = 0;
+    let intent = loop {
+        let read = {
+            let Ok(mut permit) = capacity.try_queue() else {
+                return bootstrap_unavailable("intent_queue", "capacity");
+            };
+            if permit.try_activate().is_err() {
+                return bootstrap_unavailable("intent_activation", "capacity");
+            }
+            tokio::time::timeout_at(
+                budget,
+                read_authenticated_intent(intents, operation_id, &mut permit),
+            )
+            .await
         };
-        if permit.try_activate().is_err() {
-            return bootstrap_unavailable("intent_activation", "capacity");
+        let (reason, retryable) = match read {
+            Ok(Ok(intent)) => break intent,
+            Ok(Err(IntentReadError::Source(error))) => bootstrap_intent_source_failure(&error),
+            Ok(Err(IntentReadError::Invalid(_))) => ("invalid_intent", false),
+            Err(_) => ("bootstrap_deadline", false),
+        };
+        if !retryable {
+            return bootstrap_unavailable("intent_read", reason);
         }
-        match crate::character_bootstrap_intent::read_authenticated_intent(
-            intents,
-            operation_id,
-            &mut permit,
-        )
-        .await
-        {
-            Ok(intent) => intent,
-            Err(crate::character_bootstrap_intent::IntentReadError::Source(_)) => {
-                return bootstrap_unavailable("intent_read", "source");
-            }
-            Err(crate::character_bootstrap_intent::IntentReadError::Invalid(_)) => {
-                return bootstrap_unavailable("intent_read", "invalid_intent");
-            }
+        // The intent read is side-effect free. Retry only a known transient failure,
+        // after releasing its capacity permit and within the original bootstrap budget.
+        backoff_within(&mut attempt, Some(budget)).await;
+        if tokio::time::Instant::now() >= budget {
+            return bootstrap_unavailable("intent_read", reason);
         }
     };
     let account = uuid_text(intent.account_id().as_bytes());
@@ -2931,6 +2942,28 @@ async fn bootstrap_one(
             | crate::durability::character_authority::CharacterAuthorityError::NameUnavailable,
         ) => "rejected",
         Err(_) => bootstrap_unavailable("commit", "durability"),
+    }
+}
+
+fn bootstrap_intent_source_failure(error: &SourceError) -> (&'static str, bool) {
+    use std::io::ErrorKind;
+    match error {
+        SourceError::ServiceUnavailable => ("platform_unavailable", true),
+        SourceError::TimedOut => ("transport_timeout", true),
+        SourceError::Io(error) => match error.kind() {
+            ErrorKind::ConnectionRefused => ("connection_refused", true),
+            ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted | ErrorKind::BrokenPipe => {
+                ("connection_lost", true)
+            }
+            ErrorKind::TimedOut => ("transport_timeout", true),
+            _ => ("transport_io", false),
+        },
+        SourceError::Tls(_) => ("tls", false),
+        SourceError::Unavailable => ("producer_refusal", false),
+        SourceError::Unauthorized => ("unauthorized", false),
+        SourceError::InvalidDescriptor => ("invalid_descriptor", false),
+        SourceError::InvalidInput => ("invalid_response", false),
+        SourceError::CapacityExceeded | SourceError::OversizedOk => ("response_capacity", false),
     }
 }
 

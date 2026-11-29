@@ -132,6 +132,8 @@ fn source_cause(error: &SourceError) -> &'static str {
         SourceError::InvalidInput => "invalid_input",
         SourceError::Unauthorized => "unauthorized",
         SourceError::Unavailable => "unavailable",
+        SourceError::TimedOut => "timeout",
+        SourceError::ServiceUnavailable => "service_unavailable",
         SourceError::OversizedOk => "oversized_ok",
         SourceError::Io(error) if error.kind() == std::io::ErrorKind::TimedOut => "io_timeout",
         SourceError::Io(_) => "io",
