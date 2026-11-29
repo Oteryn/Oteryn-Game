@@ -234,6 +234,7 @@ pub(in crate::qualification) struct CapacityChange {
     after_sequence: u64,
     weight_delta: i64,
     command_id: Option<u64>,
+    replacement: Option<(InventoryCapacity, u64)>,
 }
 
 #[allow(dead_code)] // Row migrations are separate from the shared harness lane.
@@ -259,6 +260,7 @@ impl CapacityChange {
             after_sequence: envelope.server_sequence(),
             weight_delta,
             command_id: Some(command_id),
+            replacement: None,
         })
     }
 
@@ -277,7 +279,29 @@ impl CapacityChange {
             after_sequence,
             weight_delta,
             command_id: None,
+            replacement: None,
         })
+    }
+}
+
+/// The capacity already applied by the production session.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct CapacityCheckpoint(Option<InventoryCapacity>);
+
+impl CapacityCheckpoint {
+    pub(super) fn read(client: &mut DevClientSession) -> Self {
+        Self(client.session_mut().received_inventory_capacity())
+    }
+
+    pub(super) fn changed_sequence(self, event: &oteryn_dev_client::SessionEvent) -> Option<u64> {
+        match event {
+            oteryn_dev_client::SessionEvent::InventoryCapacity(delta)
+                if Some(delta.value) != self.0 =>
+            {
+                Some(delta.server_sequence)
+            }
+            _ => None,
+        }
     }
 }
 
@@ -313,6 +337,47 @@ impl CapacityAssertions {
         })
     }
 
+    /// Continue an already checked admission baseline through a discrete action.
+    pub(super) fn after_baseline(baseline: CapacityCheckpoint) -> TestResult<Self> {
+        let baseline = baseline.0.ok_or("missing checked admission capacity")?;
+        let carried = u64::from(
+            baseline
+                .capacity
+                .checked_sub(baseline.free)
+                .ok_or("capacity baseline has more free than total weight")?,
+        );
+        let mut assertions = Self::new(&[], baseline, carried, 0)?;
+        assertions.last = Some(baseline);
+        Ok(assertions)
+    }
+
+    pub(super) fn expect_committed(
+        after_sequence: u64,
+        capacity: u64,
+        carried: u64,
+    ) -> TestResult<CapacityChange> {
+        let replacement = InventoryCapacity::from_carried(capacity, carried)
+            .ok_or("committed capacity outside wire range")?;
+        Ok(CapacityChange {
+            after_sequence,
+            weight_delta: 0,
+            command_id: None,
+            replacement: Some((replacement, carried)),
+        })
+    }
+
+    pub(super) fn check_snapshot(&self, current: CapacityCheckpoint) -> TestResult {
+        let current = current.0;
+        if current != self.last {
+            return Err(format!(
+                "capacity snapshot {current:?} differs from checked wire state {:?}",
+                self.last
+            )
+            .into());
+        }
+        Ok(())
+    }
+
     /// The row supplies the committed result of an asserted command as a
     /// one-use explanation. It cannot explain the admission publication.
     pub(in crate::qualification) fn observe_delta(
@@ -334,6 +399,19 @@ impl CapacityAssertions {
             return Ok(());
         };
         self.observe_capacity(current, sequence, expected_change)
+    }
+
+    /// Consume a capacity event from the already decoded production stream.
+    pub(super) fn observe_event(
+        &mut self,
+        event: &oteryn_dev_client::SessionEvent,
+        expected_change: &mut Option<CapacityChange>,
+    ) -> TestResult<bool> {
+        let oteryn_dev_client::SessionEvent::InventoryCapacity(delta) = event else {
+            return Ok(false);
+        };
+        self.observe_capacity(delta.value, delta.server_sequence, expected_change)?;
+        Ok(true)
     }
 
     pub(super) fn observe_capacity(
@@ -365,13 +443,19 @@ impl CapacityAssertions {
                             "unexplained capacity change {previous:?} -> {current:?} at {sequence}"
                         )
                     })?;
-                let carried = self
-                    .carried
-                    .checked_add_signed(change.weight_delta)
-                    .ok_or("capacity weight delta overflow")?;
-                let expected =
-                    InventoryCapacity::from_carried(u64::from(previous.capacity), carried)
-                        .ok_or("capacity expected value out of range")?;
+                let (expected, carried) = match change.replacement {
+                    Some(replacement) => replacement,
+                    None => {
+                        let carried = self
+                            .carried
+                            .checked_add_signed(change.weight_delta)
+                            .ok_or("capacity weight delta overflow")?;
+                        let expected =
+                            InventoryCapacity::from_carried(u64::from(previous.capacity), carried)
+                                .ok_or("capacity expected value out of range")?;
+                        (expected, carried)
+                    }
+                };
                 if current != expected {
                     return Err(format!("capacity command={:?} after_sequence={} expected {expected:?}, got {current:?}", change.command_id, change.after_sequence).into());
                 }

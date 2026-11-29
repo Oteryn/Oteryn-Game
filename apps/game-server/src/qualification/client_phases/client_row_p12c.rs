@@ -397,18 +397,17 @@ async fn prepare_encounter(clients: &SeamClients<'_>) -> TestResult<Encounter> {
     .await?;
     let (capacity, weight, _) = committed_inventory(clients.url, target).await?;
     if (capacity, weight) != (60_000, 22_280) {
-        return Err(format!("P12c foreign gold fixture capacity={capacity} carried={weight}").into());
+        return Err(
+            format!("P12c foreign gold fixture capacity={capacity} carried={weight}").into(),
+        );
     }
-    let fixture_capacity =
-        oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity::from_carried(capacity, weight)
-            .ok_or("P12c foreign gold capacity out of range")?;
     let peer_values = expected_summary(&peer, clients.url, target).await?;
     if peer_values != "values=1,0,0,0,16,0,0,0" {
         return Err(format!("P12c foreign target fixture: observed {peer_values}").into());
     }
     // This out-of-band fixture may reach the advisory refresh after logout.
     // The new admission checks its first capacity frame against the committed weight.
-    full_row_p12c::logout_with_capacity(&mut peer, clients.url, Some(fixture_capacity)).await?;
+    full_row_p12c::logout_with_capacity(&mut peer, clients.url, Some((capacity, weight))).await?;
     evidence(&format!(
         "P12C_FIXTURE scope=foreign-character-info phase=target-admitted-and-logged-out {peer_values}"
     ));
