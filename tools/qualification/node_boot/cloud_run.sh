@@ -55,9 +55,33 @@ summarize() {
       if (tolower(reason) ~ /password|postgres:\/\/|postgresql:\/\/|secret|token|key=/) reason = ""
       gsub(/\|/, "_", reason)
       printf "%s|%s|%s\n", row, verdict, reason
+    }
+    $1 == "SEAM_EVIDENCE" && $3 ~ /^scenario=[[:alnum:]_.-]+\.client$/ {
+      row = substr($3, 10)
+      if (($2 == "e2e_all" || $2 == "e2e_server" || $2 == "e2e_capture") &&
+          $4 ~ /^status=/ && !(row in seen)) {
+        seen[row] = 1
+        order[++total] = row
+      }
+      if ($2 == "e2e_all" && $4 ~ /^status=(PASS|FAIL)$/ && $5 ~ /^seconds=/ &&
+          $6 ~ /^evidence=replay:[[:alnum:]_]+$/) {
+        count[row]++
+        status[row] = substr($4, 8)
+        client_reason[row] = ($7 ~ /^cause=(capture-missing|capture-stale|replay-not-run|replay-failed|server-failed)$/ ? substr($7, 7) : "")
+      }
+    }
+    END {
+      for (i = 1; i <= total; i++) {
+        row = order[i]
+        if (count[row] == 1) printf "%s|%s|%s\n", row, status[row], client_reason[row]
+        else printf "%s|FAIL|replay-not-run\n", row
+      }
     }' < "$log") || return 1
 
   grep -aE '^NODE_BOOT_PORTS ([A-Z_]+=[0-9]+ ?)+$' "$log" | sort -u || true
+  if [[ "$result" == NODE_BOOT_PASS ]] && grep -qE '^[^|]+\.client\|FAIL\|' <<< "$rows"; then
+    result=NODE_BOOT_FAIL
+  fi
   printf 'CLOUD_RUN group=%s result=%s seconds=%s\nROWS-BEGIN\n' "$group" "$result" "$seconds"
   [[ -z "$rows" ]] || printf '%s\n' "$rows"
   printf 'ROWS-END\n'
@@ -124,8 +148,7 @@ for group in "$@"; do
   capture_environment=()
   if [[ "$group" == rows && "${OTERYN_E2E_ROW_BATCH:-}" == 128:1 ]]; then
     capture_dir=$(mktemp -d "$work_dir/m01-capture.XXXXXX") || blocked capture_dir_unavailable
-    game_head=$(git rev-parse HEAD) || blocked game_head_unavailable
-    capture_environment=("E2E_ALL_CAPTURE_DIR=$capture_dir" "M01_CAPTURE_RUN=$game_head-${work_dir##*/}-$index")
+    capture_environment=("E2E_ALL_CAPTURE_DIR=$capture_dir")
   fi
   NODE_BOOT_UNPRIVILEGED=1 NODE_BOOT_E2E_ONLY="$group" \
     env "${capture_environment[@]}" bash tools/qualification/node_boot/run.sh > "$log" 2>&1 &

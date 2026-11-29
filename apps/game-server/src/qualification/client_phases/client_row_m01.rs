@@ -1,6 +1,8 @@
 //! Capture the real capability-64 receipts consumed by the native M01 client adapter.
 use super::*;
-use oteryn_dev_client::client_runtime::target_move::{WalkDisposition, WalkResponse, project};
+use oteryn_dev_client::client_runtime::target_move::{
+    WalkDisposition, WalkResponse, project, send,
+};
 use oteryn_dev_client::native_session::GatedCommandResult;
 use oteryn_protocol_oteryn::target_move::*;
 
@@ -9,7 +11,7 @@ mod m01_replay;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     match verdict::observe(journey(clients)).await {
-        Ok(()) => evidence("M01_CAPTURE_READY"),
+        Ok(()) => evidence("e2e_capture scenario=M01.client status=CAPTURED"),
         Err(error) => {
             evidence(&format!("M01_CLIENT_CAPTURE_GAP {error}"));
             evidence(
@@ -76,25 +78,26 @@ impl Capture {
         intent: TargetMoveIntent,
     ) -> TestResult<u64> {
         client.session_mut().capture_command_result();
-        let result = match intent {
-            TargetMoveIntent::Walk(position) => client.session_mut().target_walk(position).await?,
+        let response = match intent {
+            TargetMoveIntent::Walk(position) => send(client.session_mut(), position).await?,
             intent => {
                 let payload = encode_target_move_intent(intent)
                     .map_err(|error| format!("M01 {name} encode: {error:?}"))?;
-                client
-                    .session_mut()
-                    .gated_command(
-                        CAPABILITY_TARGET_MOVE_V1,
-                        COMMAND_TYPE_TARGET_MOVE_INTENT,
-                        &payload,
-                    )
-                    .await?
+                project(
+                    &client
+                        .session_mut()
+                        .gated_command(
+                            CAPABILITY_TARGET_MOVE_V1,
+                            COMMAND_TYPE_TARGET_MOVE_INTENT,
+                            &payload,
+                        )
+                        .await?,
+                )?
             }
         };
         if !client.session_mut().take_duplicate_outcomes().is_empty() {
             return Err(format!("M01 {name}: duplicate command reply").into());
         }
-        let response = project(&result)?;
         let expected = WalkResponse {
             status: CommandStatus::Accepted,
             disposition: Some(WalkDisposition::Accepted),
@@ -106,10 +109,11 @@ impl Capture {
             .session_mut()
             .take_command_result_capture()
             .ok_or("M01 command result frame was not retained")?;
+        let (_, receipt) = GatedCommandResult::decode_wire_frame(&frame)?;
         let mut bytes = format!("{}\n", self.session).into_bytes();
         bytes.extend(frame);
         self.write(name, &bytes)?;
-        Ok(result.server_sequence)
+        Ok(receipt.server_sequence)
     }
 }
 
@@ -292,7 +296,7 @@ fn checked_events(
     label: &str,
 ) -> TestResult<Vec<oteryn_dev_client::native_session::SessionEvent>> {
     use oteryn_dev_client::native_session::SessionEvent;
-    use oteryn_protocol_oteryn::{container_tree, item_view, npc_service, quest_log};
+    use oteryn_protocol_oteryn::npc_service;
     if !client.session_mut().take_duplicate_outcomes().is_empty() {
         return Err(format!("M01 {label}: duplicate command reply").into());
     }
@@ -301,16 +305,15 @@ fn checked_events(
         if is_no_way(event) {
             return Err(format!("M01 {label}: There is no way.").into());
         }
-        match event.domain_id() {
-            item_view::STATE_DOMAIN_CHARACTER_INVENTORY
-            | item_view::STATE_DOMAIN_OPEN_CONTAINER
-            | container_tree::STATE_DOMAIN_CONTAINER_VIEWS
-            | quest_log::STATE_DOMAIN_QUEST_LOG
-            | npc_service::STATE_DOMAIN_NPC_CONVERSATION
-            | npc_service::STATE_DOMAIN_NPC_TRADE_WINDOW => {
-                return Err(format!("M01 {label}: unexpected domain {}", event.domain_id()).into());
-            }
-            _ => {}
+        let domain = event.domain_id();
+        if harness_support::is_custody_domain(domain)
+            || matches!(
+                domain,
+                npc_service::STATE_DOMAIN_NPC_CONVERSATION
+                    | npc_service::STATE_DOMAIN_NPC_TRADE_WINDOW
+            )
+        {
+            return Err(format!("M01 {label}: unexpected domain {domain}").into());
         }
         if matches!(
             event,

@@ -191,6 +191,38 @@ fn scenario_with_rat_decay(drag: bool, successor: bool) -> TestResult {
         (None, None, None),
         false,
         None,
+    )
+}
+
+#[derive(Clone, Copy)]
+enum CorpseDecayCheck {
+    RatTransform { drag: bool, successor: bool },
+    Retirement(bool),
+}
+
+pub(super) fn scenario_with_rat_transform() -> TestResult {
+    scenario_with_rat_decay(false, false)
+}
+
+pub(super) fn scenario_with_rat_drag() -> TestResult {
+    scenario_with_rat_decay(true, false)
+}
+
+pub(super) fn scenario_with_rat_successor() -> TestResult {
+    scenario_with_rat_decay(true, true)
+}
+
+fn scenario_with_rat_decay(drag: bool, successor: bool) -> TestResult {
+    scenario_with_creature_observed(
+        Some(CorpseDecayCheck::RatTransform { drag, successor }),
+        false,
+        None,
+        false,
+        false,
+        false,
+        (None, None, None),
+        false,
+        None,
         false,
     )
 }
