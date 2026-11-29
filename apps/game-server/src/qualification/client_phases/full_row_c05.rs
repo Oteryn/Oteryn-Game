@@ -99,7 +99,7 @@ pub(super) async fn cast(
     client: &mut DevClientSession,
     target: &str,
 ) -> TestResult<(oteryn_dev_client::ChatOutcome, Vec<String>)> {
-    check_quiet(client, false)?;
+    check_quiet(client)?;
     let before = client
         .actor_vitals()
         .copied()
@@ -176,7 +176,7 @@ async fn prepare_caster(clients: &SeamClients<'_>) -> TestResult<DevClientSessio
         "c05-exiva".into(),
     )
     .await?;
-    logout_checked(&mut initial, true).await?;
+    logout(&mut initial).await?;
     drop(initial);
     let mut caster = connect_character(clients, 0xc5, 0)
         .await
@@ -209,29 +209,16 @@ async fn prepare_caster(clients: &SeamClients<'_>) -> TestResult<DevClientSessio
 /// Validate every queued publication up to the correlated logout result. The
 /// session validates envelope sequence and rejects mismatched command results.
 pub(super) async fn logout(client: &mut DevClientSession) -> TestResult {
-    logout_checked(client, false).await
-}
-
-async fn logout_checked(client: &mut DevClientSession, preparing: bool) -> TestResult {
     let reply = client.session_mut().logout().await?;
-    check_quiet(client, preparing)?;
+    check_quiet(client)?;
     if reply.status != CommandStatus::Accepted || reply.result != Some(LogoutResult::Accepted) {
         return Err(format!("C05 expected accepted logout, got {reply:?}").into());
     }
     Ok(())
 }
 
-fn check_quiet(client: &mut DevClientSession, preparing: bool) -> TestResult {
-    let mut capacity_published = false;
+fn check_quiet(client: &mut DevClientSession) -> TestResult {
     for event in client.take_events() {
-        if preparing
-            && let SessionEvent::InventoryCapacity(delta) = &event
-            && delta.value.capacity == 67_000
-            && !capacity_published
-        {
-            capacity_published = true;
-            continue;
-        }
         check_collateral(&event)?;
         if matches!(event, SessionEvent::ChatLine(delta)
             if matches!(&delta.value, ChatLine::Private { speaker_name, .. } if speaker_name == "Game"))
@@ -255,6 +242,16 @@ fn check_collateral(event: &SessionEvent) -> TestResult {
         container_tree::STATE_DOMAIN_CONTAINER_VIEWS,
         item_view::{STATE_DOMAIN_CHARACTER_INVENTORY, STATE_DOMAIN_OPEN_CONTAINER},
     };
+    // Profile admission can publish the old or new level's capacity asynchronously.
+    // Both projections must retain the exact weight of the unchanged starter loadout.
+    if let SessionEvent::InventoryCapacity(delta) = event
+        && matches!(
+            (delta.value.capacity, delta.value.free),
+            (60_000, 37_730) | (67_000, 44_730)
+        )
+    {
+        return Ok(());
+    }
     if matches!(
         event.domain_id(),
         STATE_DOMAIN_CHARACTER_INVENTORY
