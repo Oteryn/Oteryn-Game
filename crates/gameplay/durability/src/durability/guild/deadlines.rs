@@ -9,7 +9,72 @@ pub enum GuildDeadlineOutcome {
     NoLongerDue,
 }
 
+pub struct GuildPremiumCandidate {
+    guild: GuildId,
+    pub accounts: Vec<[u8; 16]>,
+}
+
+const PREMIUM_OBSERVATION_DAY_MS: i64 = 86_400_000;
+const PREMIUM_DEFICIT_GRACE_MS: i64 = 14 * PREMIUM_OBSERVATION_DAY_MS;
+
 impl DurabilityRoot {
+    pub async fn guild_premium_candidates(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        world: crate::foundation::WorldId,
+    ) -> Result<Vec<GuildPremiumCandidate>> {
+        let recovery = authority.record_for(self).map_err(|_| GuildError::NotCurrent)?;
+        let node = node.clone();
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| {
+            Box::pin(async move {
+                let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                assert_recovery_fence(&mut tx, &recovery).await?;
+                lock_admission_relations(&mut tx).await?;
+                if let Err(error) = assert_guild_job_world(&mut tx, &node, world).await {
+                    return Ok(Err(error));
+                }
+                let rows: Vec<(String, Vec<String>)> = sqlx::query_as(
+                    "SELECT g.guild_id::text, ARRAY(SELECT account_id::text FROM game_account_guild_leadership
+                       WHERE guild_id=g.guild_id ORDER BY account_id)
+                     FROM game_guilds g WHERE world_id=encode($1,'hex')::uuid AND state=2
+                       AND (premium_checked_on IS NULL OR premium_checked_on < floor(extract(epoch FROM transaction_timestamp())*1000)::bigint/$3)
+                     ORDER BY premium_checked_on NULLS FIRST,guild_id LIMIT $2")
+                    .bind(world.as_bytes().as_slice()).bind(GUILD_JOB_PASS_MAX)
+                    .bind(PREMIUM_OBSERVATION_DAY_MS).fetch_all(&mut *tx).await?;
+                let candidates = rows.into_iter().map(|(guild, accounts)| {
+                    Ok(GuildPremiumCandidate {
+                        guild: GuildId::from_bytes(uuid_text(&guild)?).map_err(|_| DurabilityError::InvalidStoredState)?,
+                        accounts: accounts.iter().map(|account| uuid_text(account)).collect::<std::result::Result<_,_>>()?,
+                    })
+                }).collect();
+                commit_semantic_read(tx, deadline).await?;
+                Ok(candidates)
+            })
+        }).await?
+    }
+
+    /// Resolve Premium before taking the Guild lock. Recheck the observed account set
+    /// under that lock, so ranks changed during a Platform pull get a fresh observation.
+    pub async fn observe_guild_premium(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        world: crate::foundation::WorldId,
+        candidate: &GuildPremiumCandidate,
+        premium: &impl PremiumGateOwner,
+    ) -> Result<()> {
+        let count = premium.with_premium_batch_gate(&candidate.accounts, |statuses, tx| {
+            Box::pin(async move {
+                tx.is_none().then(|| statuses.iter().filter(|status| matches!(status, PremiumStatus::Current)).count())
+            })
+        }).await?;
+        if let Some(count) = count {
+            self.run_guild_deadline(authority, node, world, candidate.guild, Some((&candidate.accounts, count))).await?;
+        }
+        Ok(())
+    }
+
     /// Candidate discovery takes no Guild locks. The worker must recheck under the Guild lock.
     pub async fn guild_deadline_candidates(
         &self,
@@ -51,6 +116,18 @@ impl DurabilityRoot {
         world: crate::foundation::WorldId,
         guild: GuildId,
     ) -> Result<GuildDeadlineOutcome> {
+        self.run_guild_deadline(authority, node, world, guild, None).await
+    }
+
+    async fn run_guild_deadline(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        world: crate::foundation::WorldId,
+        guild: GuildId,
+        premium: Option<(&[[u8; 16]], usize)>,
+    ) -> Result<GuildDeadlineOutcome> {
+        let premium = premium.map(|(accounts, count)| (accounts.to_vec(), count));
         let recovery = authority
             .record_for(self)
             .map_err(|_| GuildError::NotCurrent)?;
@@ -68,7 +145,7 @@ impl DurabilityRoot {
                     {
                         return Err(DurabilityError::Unavailable);
                     }
-                    let outcome = start_deadline_disband(&mut tx, &node, world, guild).await;
+                    let outcome = start_deadline_disband(&mut tx, &node, world, guild, premium).await;
                     match outcome {
                         Ok(outcome) => {
                             commit_semantic_transaction(tx, deadline).await?;
@@ -127,11 +204,12 @@ impl DurabilityRoot {
     }
 }
 
-pub(super) async fn start_deadline_disband(
+async fn start_deadline_disband(
     tx: &mut Transaction<'_, Postgres>,
     node: &NodeIncarnationProof,
     world: crate::foundation::WorldId,
     guild: GuildId,
+    premium: Option<(Vec<[u8; 16]>, usize)>,
 ) -> Result<GuildDeadlineOutcome> {
     // Occurrence first, Guild second. Separate candidate transactions preserve the full order.
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('guild-disband-start:'||encode($1,'hex'),0))")
@@ -158,23 +236,45 @@ pub(super) async fn start_deadline_disband(
         4 => return Ok(GuildDeadlineOutcome::NoLongerDue),
         _ => return Err(invalid()),
     };
-    let job = if state == GuildState::Forming {
-        oteryn_gameplay_social_rules::guild::GuildDeadlineJob::Formation
-    } else {
-        oteryn_gameplay_social_rules::guild::GuildDeadlineJob::ViceDeficit
-    };
     let now: i64 = row.try_get("now")?;
-    if !job.due(
-        state,
-        row.try_get("formation_deadline")?,
-        row.try_get("vice_deficit_since")?,
-        now,
-    ) {
-        return Ok(GuildDeadlineOutcome::NoLongerDue);
-    }
-    // A live process may inspect/replay a checkpoint; a new World mutation additionally
-    // requires the current World assignment, as every cleanup step already does.
-    assert_guild_job_world(tx, node, world).await?;
+    let reason = if let Some((accounts, count)) = premium {
+        if state != GuildState::Active {
+            return Ok(GuildDeadlineOutcome::NoLongerDue);
+        }
+        let current: Vec<String> = sqlx::query_scalar("SELECT account_id::text FROM game_account_guild_leadership WHERE guild_id=encode($1,'hex')::uuid ORDER BY account_id")
+            .bind(guild.as_bytes().as_slice()).fetch_all(&mut **tx).await?;
+        let current = current.iter().map(|id| uuid_text(id)).collect::<std::result::Result<Vec<_>,_>>()?;
+        if current != accounts {
+            return Ok(GuildDeadlineOutcome::NoLongerDue);
+        }
+        assert_guild_job_world(tx, node, world).await?;
+        let since: Option<Option<i64>> = sqlx::query_scalar(
+            "UPDATE game_guilds SET premium_checked_on=$2::bigint/$4::bigint,
+                premium_deficit_since=CASE WHEN $3 THEN NULL ELSE coalesce(premium_deficit_since,$2) END
+             WHERE guild_id=encode($1,'hex')::uuid AND (premium_checked_on IS NULL OR premium_checked_on<$2/$4)
+             RETURNING premium_deficit_since")
+            .bind(guild.as_bytes().as_slice()).bind(now).bind(count >= 5)
+            .bind(PREMIUM_OBSERVATION_DAY_MS).fetch_optional(&mut **tx).await?;
+        if !since.flatten().is_some_and(|since| i128::from(now) - i128::from(since)
+            > i128::from(PREMIUM_DEFICIT_GRACE_MS))
+        {
+            return Ok(GuildDeadlineOutcome::NoLongerDue);
+        }
+        4
+    } else {
+        use oteryn_gameplay_social_rules::guild::GuildDeadlineJob;
+        let job = if state == GuildState::Forming {
+            GuildDeadlineJob::Formation
+        } else {
+            GuildDeadlineJob::ViceDeficit
+        };
+        if !job.due(state, row.try_get("formation_deadline")?, row.try_get("vice_deficit_since")?, now) {
+            return Ok(GuildDeadlineOutcome::NoLongerDue);
+        }
+        // New World mutations require the current assignment; replay only requires a live node.
+        assert_guild_job_world(tx, node, world).await?;
+        job.code()
+    };
     let previous = numeric_u64(&row, "revision")?;
     let revision = previous.checked_add(1).ok_or_else(invalid)?;
     let audit = crate::durability::guild_audit::GuildJobAuditProposal {
@@ -182,7 +282,7 @@ pub(super) async fn start_deadline_disband(
         guild_id: *guild.as_bytes(),
         world_id: *world.as_bytes(),
         step: 1,
-        reason: job.code(),
+        reason,
         previous_revision: previous,
         revision,
         occurred_at_unix_ms: now,
@@ -190,7 +290,7 @@ pub(super) async fn start_deadline_disband(
     .checked_bytes()
     .ok_or_else(invalid)?;
     sqlx::query("INSERT INTO game_guild_job_checkpoints(guild_id,step,world_id,reason,previous_revision,revision,occurred_at) VALUES(encode($1,'hex')::uuid,1,encode($2,'hex')::uuid,$3,$4::text::numeric,$5::text::numeric,$6)")
-        .bind(guild.as_bytes().as_slice()).bind(world.as_bytes().as_slice()).bind(job.code())
+        .bind(guild.as_bytes().as_slice()).bind(world.as_bytes().as_slice()).bind(reason)
         .bind(previous.to_string()).bind(revision.to_string()).bind(now).execute(&mut **tx).await?;
     sqlx::query("UPDATE game_guilds SET state=3,revision=$2::text::numeric WHERE guild_id=encode($1,'hex')::uuid")
         .bind(guild.as_bytes().as_slice()).bind(revision.to_string()).execute(&mut **tx).await?;

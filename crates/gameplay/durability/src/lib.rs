@@ -66,6 +66,17 @@ fn migration_numbers_are_unique_and_match_embedded_migrator()
     Ok(())
 }
 
+#[cfg(test)]
+#[test]
+fn guild_premium_deficit_uses_allocated_migration() {
+    let versions: Vec<_> = GAME_MIGRATOR
+        .iter()
+        .filter(|migration| migration.description == "guild premium deficit")
+        .map(|migration| migration.version)
+        .collect();
+    assert_eq!(versions, [3831]);
+}
+
 /// `SHOW server_version_num` of the one PostgreSQL release every native
 /// qualification runs against (18.6). CI service images, the qualification
 /// scripts and this constant move together.

@@ -124,6 +124,17 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
             .ok()
             .and_then(|value| value.as_ref().and_then(|value| value.audit_key_id.clone())),
     };
+    let guild_premium = super::super::guild_jobs::GuildPremiumJob {
+        gate: production_premium_reads(root, config.premium_activation.as_ref()),
+        client: crate::premium::client::PremiumClientConfig::from_env()
+            .and_then(|config| {
+                config
+                    .map(|config| crate::premium::client::PremiumSnapshotClient::new(&config))
+                    .transpose()
+            })
+            .ok()
+            .flatten(),
+    };
     let mut projection = Box::pin(both(
         both(
             both(
@@ -131,12 +142,22 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
                     highscores_loop(root, material.world, achievements, &loops_stop),
                     both(
                         both(
-                            super::super::guild_scheduler::run(
-                                root,
-                                authority,
-                                proof,
-                                material.world,
-                                &loops_stop,
+                            both(
+                                super::super::guild_scheduler::run(
+                                    root,
+                                    authority,
+                                    proof,
+                                    material.world,
+                                    &loops_stop,
+                                ),
+                                Box::pin(super::super::guild_scheduler::run_premium(
+                                    root,
+                                    authority,
+                                    proof,
+                                    material.world,
+                                    &guild_premium,
+                                    &loops_stop,
+                                )),
                             ),
                             super::super::house_rent_scheduler::run(
                                 root,

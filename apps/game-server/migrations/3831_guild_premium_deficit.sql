@@ -23,3 +23,35 @@ BEGIN
   RAISE EXCEPTION 'Guild job requires its due locked Guild and exact database time' USING ERRCODE='23514';END IF;
  RETURN NEW;
 END $$;
+
+-- Record at most one observation per UTC day. NULL also schedules existing active Guilds.
+ALTER TABLE game_guilds ADD COLUMN premium_checked_on BIGINT;
+CREATE INDEX game_guild_premium_due ON game_guilds(world_id,premium_checked_on NULLS FIRST,guild_id) WHERE state=2;
+
+-- Extend the existing command guard without duplicating its other mutation branches.
+DO $$
+DECLARE
+ body TEXT := pg_get_functiondef('game_guild_command_mutation()'::regprocedure);
+ anchor TEXT := ' SELECT * INTO o FROM game_guild_operations WHERE created_xact_id=pg_current_xact_id() AND result=0;';
+BEGIN
+ IF strpos(body,anchor)=0 THEN
+  RAISE EXCEPTION 'Missing Guild command guard anchor';
+ END IF;
+ EXECUTE replace(body,anchor,$guard$
+ IF TG_TABLE_NAME='game_guilds' AND TG_OP='UPDATE' THEN
+  IF OLD.premium_checked_on IS DISTINCT FROM NEW.premium_checked_on THEN
+   n=floor(extract(epoch FROM transaction_timestamp())*1000)::bigint;
+   IF OLD.state<>2 OR NEW.premium_checked_on IS DISTINCT FROM n/86400000
+      OR OLD.premium_checked_on>=NEW.premium_checked_on
+      OR (NEW.premium_deficit_since IS NOT NULL
+          AND NEW.premium_deficit_since<>coalesce(OLD.premium_deficit_since,n))
+      OR (to_jsonb(OLD)-'premium_checked_on'-'premium_deficit_since'-'name_key')
+          IS DISTINCT FROM (to_jsonb(NEW)-'premium_checked_on'-'premium_deficit_since'-'name_key')
+      OR EXISTS(SELECT 1 FROM game_guild_operations WHERE created_xact_id=pg_current_xact_id()) THEN
+    RAISE EXCEPTION 'Guild Premium observation must update only the active Guild daily deficit' USING ERRCODE='23514';
+   END IF;
+   RETURN NEW;
+  END IF;
+ END IF;
+$guard$ || anchor);
+END $$;
