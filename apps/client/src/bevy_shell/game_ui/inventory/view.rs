@@ -130,6 +130,8 @@ pub(super) fn project(
             && old.inventory.inventory == snapshot.inventory.inventory
             && old.inventory.capacity == snapshot.inventory.capacity
             && old.containers.views == snapshot.containers.views
+            && old.containers.same_pages(&snapshot.containers)
+            && old.containers.corpse() == snapshot.containers.corpse()
             && old.containers.feedback == snapshot.containers.feedback
             && old.slots == snapshot.slots
             && old.movement == snapshot.movement
@@ -212,6 +214,7 @@ pub(super) fn project(
             );
         }
     }
+    slots::corpse(&mut commands, &skins, regions.containers, &snapshot);
     if let Some(message) = snapshot.containers.feedback.or(snapshot.movement.feedback) {
         label(&mut commands, &skins, equipment, message);
     }

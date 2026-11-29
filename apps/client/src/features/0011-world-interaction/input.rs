@@ -157,6 +157,9 @@ impl PlayView {
                                 .chain(inventory.equipment.iter().map(|equipped| &equipped.item))
                                 .any(|item| item.handle == handle)
                         })
+                        || mailbox.containers.corpse().is_some_and(|corpse| {
+                            corpse.entries.iter().any(|item| item.handle == handle)
+                        })
                         || mailbox.containers.views.as_ref().is_some_and(|containers| {
                             containers.views.iter().any(|view| {
                                 view.container_handle == handle

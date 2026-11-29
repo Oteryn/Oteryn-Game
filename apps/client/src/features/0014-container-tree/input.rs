@@ -106,6 +106,33 @@ impl PlayLink {
             }
         }
     }
+    #[cfg(bevy_shell)]
+    pub(crate) fn container_page_seek(
+        &self,
+        view_id: u8,
+        handle: ItemHandle,
+        current: oteryn_session::container_tree::ContainerPage,
+        action: oteryn_client_ui::container_tree::pages::PageAction,
+    ) -> bool {
+        let mut mailbox = lock(&self.mailbox);
+        if mailbox.world_input_blocked() || mailbox.inventory_shutdown {
+            return false;
+        }
+        let Some(seek) = mailbox.containers.request_page(view_id, handle, current, action) else {
+            return false;
+        };
+        if let Some(command) = oteryn_client_ui::container_tree::pages::seek_command(seek)
+            && self.commands.send(PlayCommand::Feature(command)).is_ok()
+        {
+            return true;
+        }
+        mailbox.containers.apply_page_result(seek, None);
+        false
+    }
+    #[cfg(bevy_shell)]
+    pub(crate) fn corpse_dismiss(&self, handle: ItemHandle) {
+        lock(&self.mailbox).containers.dismiss_corpse(handle);
+    }
     pub fn container_open_selected(&self) -> bool {
         self.container_request(|panel| panel.open_selected())
     }

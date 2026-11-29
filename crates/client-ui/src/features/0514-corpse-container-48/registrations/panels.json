@@ -1,0 +1,7 @@
+{
+  "mechanic": "0514-corpse-container-48",
+  "kind": "panels",
+  "id": "0514-corpse-container-48-panel",
+  "status": "supported",
+  "entry": "state.rs::current"
+}
