@@ -2,8 +2,7 @@
 
 use super::client_row_e02::{backpack_coins, coin_refs};
 use super::full_row_c11::{
-    admitted_vocation, talk, talk_with_receipt, walk_asserted, wheel_command,
-    wheel_command_with_receipt,
+    admitted_vocation, talk, talk_with_receipt, wheel_command, wheel_command_with_receipt,
 };
 use super::*;
 use oteryn_dev_client::DevClientSession;
@@ -209,46 +208,182 @@ async fn stage_position(clients: &SeamClients<'_>, from: TilePos, to: TilePos) -
     Ok(())
 }
 
-fn combat_staging_tile(world: &BundleWorld) -> TestResult<TilePos> {
-    let usable = |pos: TilePos| {
-        world.enterable(pos)
-            && world
-                .base()
-                .tile(pos.x, pos.y, pos.floor)
-                .is_some_and(|tile| !tile.protection_zone() && !tile.no_logout())
-    };
-    world
-        .base()
-        .tiles()
-        .filter(|(floor, x, y, _)| {
-            *floor == TOWN.floor && x.abs_diff(TOWN.x).max(y.abs_diff(TOWN.y)) <= 40
-        })
-        .map(|(floor, x, y, _)| TilePos { x, y, floor })
-        .filter(|pos| {
-            usable(*pos)
-                && (-1..=1).all(|dx| {
-                    (-1..=1).all(|dy| {
-                        pos.x
-                            .checked_add_signed(dx)
-                            .zip(pos.y.checked_add_signed(dy))
-                            .is_some_and(|(x, y)| {
-                                usable(TilePos {
-                                    x,
-                                    y,
-                                    floor: pos.floor,
-                                })
-                            })
-                    })
+const CASTLE_EXIT: TilePos = TilePos {
+    x: 32313,
+    y: 32180,
+    floor: -7,
+};
+const COMBAT_STAGING: TilePos = TilePos {
+    y: 32182,
+    ..CASTLE_EXIT
+};
+
+async fn combat_route(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    throne: TilePos,
+    capacity: &mut harness_support::CapacityAssertions,
+) -> TestResult {
+    use StepDirection::{East, South};
+
+    for dx in -1..=1 {
+        for dy in -1..=1 {
+            let at = TilePos {
+                x: COMBAT_STAGING
+                    .x
+                    .checked_add_signed(dx)
+                    .ok_or("C11 staging x")?,
+                y: COMBAT_STAGING
+                    .y
+                    .checked_add_signed(dy)
+                    .ok_or("C11 staging y")?,
+                ..COMBAT_STAGING
+            };
+            if !world.enterable(at)
+                || !world.base().tile(at.x, at.y, at.floor).is_some_and(|tile| {
+                    tile.walkable() && !tile.protection_zone() && !tile.no_logout()
                 })
+            {
+                return Err(format!("C11 combat staging neighborhood obstructed at {at:?}").into());
+            }
+        }
+    }
+
+    // The throne's stairs descend into a walled PZ vestibule. STEP alone cannot
+    // leave it. Open the authored south door and restore its pose after crossing.
+    let mut before = throne;
+    for (direction, x, y, floor) in [
+        (East, 32312, 32173, -6),
+        (South, 32312, 32174, -6),
+        (South, 32312, 32175, -6),
+        (South, 32312, 32176, -6),
+        (South, 32312, 32178, -7),
+        (East, 32313, 32178, -7),
+        (South, 32313, 32179, -7),
+        (South, CASTLE_EXIT.x, CASTLE_EXIT.y, CASTLE_EXIT.floor),
+        (South, 32313, 32181, -7),
+        (
+            South,
+            COMBAT_STAGING.x,
+            COMBAT_STAGING.y,
+            COMBAT_STAGING.floor,
+        ),
+    ] {
+        let expected = TilePos { x, y, floor };
+        if tile(client.world_spatial().actor_position)? != before {
+            return Err(format!("C11 castle route lost its position at {before:?}").into());
+        }
+        if expected == CASTLE_EXIT {
+            toggle_castle_exit(client, capacity, 1632, 1633, 0).await?;
+        }
+        let reply =
+            harness_support::route_step(client, direction, before, expected, "C11 castle exit")
+                .await?;
+        evidence(&format!(
+            "C11_ROUTE command={} server_sequence={} from={before:?} to={expected:?}",
+            reply.command_id, reply.result_server_sequence
+        ));
+        if reply.step_wait_ms != 0 {
+            client
+                .service_liveness(Duration::from_millis(u64::from(reply.step_wait_ms)))
+                .await?;
+        }
+        require_stable_combat_publications(client, capacity)?;
+        if expected.y == 32181 {
+            toggle_castle_exit(client, capacity, 1633, 1632, 1).await?;
+        }
+        before = expected;
+    }
+    Ok(())
+}
+
+async fn toggle_castle_exit(
+    client: &mut DevClientSession,
+    capacity: &mut harness_support::CapacityAssertions,
+    before_appearance: u16,
+    after_appearance: u16,
+    revision: u64,
+) -> TestResult {
+    use oteryn_protocol_oteryn::{world_map::MapOrigin, world_object::UseDisposition};
+
+    let position = spatial_basis::current(client)?.position(CASTLE_EXIT);
+    let map = client
+        .session_mut()
+        .world_map_snapshot()
+        .ok_or("C11 castle map unavailable")?;
+    let door = map
+        .tiles
+        .iter()
+        .find(|tile| tile.position == position)
+        .and_then(|tile| {
+            tile.items
+                .iter()
+                .find(|item| item.appearance_id == before_appearance)
         })
-        .min_by_key(|pos| {
-            (
-                pos.x.abs_diff(TOWN.x).max(pos.y.abs_diff(TOWN.y)),
-                pos.y,
-                pos.x,
-            )
-        })
-        .ok_or_else(|| "C11 no authored non-PZ combat staging tile near Thais".into())
+        .ok_or("C11 castle exit appearance unavailable")?;
+    let MapOrigin::BaseOrdinal {
+        ordinal,
+        object_revision,
+    } = door.origin
+    else {
+        return Err("C11 castle exit lacks a base placement".into());
+    };
+    if object_revision != revision {
+        return Err(
+            format!("C11 castle exit revision {object_revision}, expected {revision}").into(),
+        );
+    }
+    let key = crate::map::view::placement_key(CASTLE_EXIT, ordinal).ok_or("C11 castle exit key")?;
+    let mut placement = map.header.bundle_digest.to_vec();
+    placement.extend_from_slice(&key.to_be_bytes());
+    let reply = client.use_object(&placement, revision).await?;
+    if reply.status != CommandStatus::Accepted || reply.disposition != UseDisposition::Committed {
+        return Err(format!("C11 castle exit USE at {CASTLE_EXIT:?}: {reply:?}").into());
+    }
+    // The map owner publishes this change on its normal 250 ms update.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    loop {
+        let events = client.take_events();
+        let mut observed = false;
+        for event in &events {
+            if let oteryn_dev_client::SessionEvent::WorldMap(delta) = event
+                && delta.server_sequence > reply.result_server_sequence
+                && let Some(tile) = delta
+                    .value
+                    .tiles
+                    .iter()
+                    .find(|tile| tile.position == position)
+            {
+                if observed
+                    || !tile.items.iter().any(|item| {
+                        item.appearance_id == after_appearance
+                            && item.origin
+                                == (MapOrigin::BaseOrdinal {
+                                    ordinal,
+                                    object_revision: revision + 1,
+                                })
+                    })
+                {
+                    return Err(format!("C11 unexpected castle exit publication: {delta:?}").into());
+                }
+                observed = true;
+            }
+        }
+        check_stable_combat_events(events, capacity)?;
+        if observed {
+            evidence(&format!(
+                "C11_ROUTE door={key} command={} server_sequence={} appearance={after_appearance} revision={}",
+                reply.command_id,
+                reply.result_server_sequence,
+                revision + 1
+            ));
+            return Ok(());
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!("C11 castle exit publication absent after {reply:?}").into());
+        }
+        client.service_liveness(Duration::from_millis(25)).await?;
+    }
 }
 
 fn adjacent_creatures(
@@ -522,22 +657,14 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         shielding: 0,
     };
     query(&mut client, eligible).await?;
-    let combat = combat_staging_tile(world)?;
     require_stable_combat_publications(&mut client, &mut promotion_capacity)?;
-    walk_asserted(
-        &mut client,
-        world,
-        "C11 combat staging",
-        |at| at == combat,
-        |client| require_stable_combat_publications(client, &mut promotion_capacity),
-    )
-    .await?;
+    combat_route(&mut client, world, throne, &mut promotion_capacity).await?;
     // The 50-point dedication slice adds 5 ounces per point.
     let (mut capacity, admission_events) = relog(
         &mut client,
         clients,
         "combat",
-        combat,
+        COMBAT_STAGING,
         false,
         KNIGHT_CAPACITY + 25_000,
     )
@@ -912,7 +1039,13 @@ fn require_stable_combat_publications(
     client: &mut DevClientSession,
     capacity: &mut harness_support::CapacityAssertions,
 ) -> TestResult {
-    let events = client.take_events();
+    check_stable_combat_events(client.take_events(), capacity)
+}
+
+fn check_stable_combat_events(
+    events: Vec<oteryn_dev_client::SessionEvent>,
+    capacity: &mut harness_support::CapacityAssertions,
+) -> TestResult {
     for event in &events {
         if let oteryn_dev_client::SessionEvent::InventoryCapacity(delta) = event {
             capacity.observe_capacity(delta.value, delta.server_sequence, &mut None)?;
