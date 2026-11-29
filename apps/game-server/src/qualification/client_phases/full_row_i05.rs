@@ -5,7 +5,10 @@
 //! Refusal probes cross a wire barrier before checking all inventory state.
 //! Equipment moves assert exclusive custody in both directions. The first
 //! move is also replayed through the native client using this run's capture.
-use super::client_row_i05::{ring_custody, verify_move_custody};
+use super::client_row_i05::{
+    check_durable_move, committed_capacity, durable_inventory, durable_ring, ring_custody,
+    verify_move_custody, without_handle,
+};
 use super::*;
 use oteryn_protocol_oteryn::{item_view as items, timed_item as timed};
 use std::num::NonZeroU32;
@@ -40,7 +43,7 @@ impl Journey {
         evidence(&format!(
             "e2e_all scenario=I05.full status={} seconds={:.3}",
             if result.is_ok() && self.step == 8 {
-                "PASS"
+                "CAPTURED"
             } else {
                 "FAIL"
             },
@@ -52,13 +55,13 @@ impl Journey {
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let mut row = Journey::new();
     let result = verdict::indexed_timeout(
-        Duration::from_secs(700),
+        Duration::from_secs(900),
         verdict::observe(journey(&mut row, clients)),
     )
     .await;
     row.finish(match result {
         Ok(result) => result,
-        Err(_) => Err("journey-timeout:no-server-reply-within-700s".into()),
+        Err(_) => Err("journey-timeout:no-server-reply-within-900s".into()),
     });
 }
 
@@ -98,8 +101,10 @@ async fn timed_command(
         )
         .into());
     }
-    if action == timed::TimedAction::Inspect && target.get() == u64::MAX {
-        evidence(&format!("I05_UNKNOWN_HANDLE envelope={reply:?}"));
+    if result.disposition != timed::TimedDisposition::Ok {
+        evidence(&format!(
+            "I05_REFUSAL target={target} action={action:?} envelope={reply:?}"
+        ));
     }
     Ok(result)
 }
@@ -123,7 +128,8 @@ async fn refusal_probe(
 ) -> TestResult<timed::TimedItemResult> {
     let before = inventory(client)?.clone();
     let containers = client.session_mut().container_views().cloned();
-    client.take_events();
+    let open_container = client.session_mut().open_container().cloned();
+    reject_item_events(client)?;
     let refused = timed_command(client, action, target, revision).await?;
     // The server writes command effects before it can answer this next command.
     let barrier_target = if action == timed::TimedAction::Inspect {
@@ -137,18 +143,27 @@ async fn refusal_probe(
             event,
             oteryn_dev_client::SessionEvent::Inventory(_)
                 | oteryn_dev_client::SessionEvent::ContainerViews(_)
+                | oteryn_dev_client::SessionEvent::OpenContainer(_)
         )
     });
     if refused != timed::TimedItemResult::refused(timed::TimedDisposition::Stale)
         || !rollback_unchanged(&before, inventory(client)?, inventory_delta)
         || client.session_mut().container_views() != containers.as_ref()
+        || client.session_mut().open_container() != open_container.as_ref()
     {
         return Err(format!(
             "i05-refusal-not-rollback-safe:reply={refused:?}:inventory-delta={inventory_delta}"
         )
         .into());
     }
+    if action == timed::TimedAction::Inspect && barrier != refused {
+        return Err(format!("i05-unknown-barrier-mismatch: {barrier:?}").into());
+    }
     Ok(barrier)
+}
+
+fn reject_item_events(client: &mut oteryn_dev_client::DevClientSession) -> TestResult {
+    super::client_row_i05::check_item_events(client.take_events(), None)
 }
 
 fn rollback_unchanged(
@@ -181,11 +196,37 @@ async fn server_ms(database: &mut sqlx::PgConnection) -> TestResult<u64> {
     Ok(u64::try_from(time)?)
 }
 
-fn bounded_countdown(previous: u64, observed: u64, min_elapsed: u64, max_elapsed: u64) -> bool {
-    observed > 0
-        && observed <= previous
-        && (min_elapsed.saturating_sub(OWNER_TICK_MS)..=max_elapsed.saturating_add(OWNER_TICK_MS))
-            .contains(&(previous - observed))
+fn owner_clock(
+    session: oteryn_protocol_oteryn::GameSessionId,
+    instance: &str,
+    retired: bool,
+) -> TestResult<(u64, u64)> {
+    let log = std::fs::read_to_string(required("NODE_BOOT_ASSERTED_LOGOUT_LOG")?)?;
+    let prefix = format!(
+        "I05_OWNER_CLOCK session={} item={instance} ",
+        uuid_text(session.as_bytes())
+    );
+    let mut start = None;
+    let mut checkpoint = None;
+    for line in log.lines().filter_map(|line| line.strip_prefix(&prefix)) {
+        if let Some(time) = line.strip_prefix("start_ms=") {
+            if start.replace(time.parse()?).is_some() {
+                return Err("i05-owner-clock-restarted-in-session".into());
+            }
+        } else if let Some((time, outcome)) = line
+            .strip_prefix("checkpoint_ms=")
+            .and_then(|line| line.split_once(" retired="))
+            && outcome == retired.to_string()
+        {
+            if checkpoint.replace(time.parse()?).is_some() && !retired {
+                return Err("i05-unexpected-extra-logout-checkpoint".into());
+            }
+        }
+    }
+    Ok((
+        start.ok_or("i05-owner-clock-start-missing")?,
+        checkpoint.ok_or("i05-owner-checkpoint-missing")?,
+    ))
 }
 
 fn budget(result: timed::TimedItemResult) -> TestResult<u64> {
@@ -195,22 +236,101 @@ fn budget(result: timed::TimedItemResult) -> TestResult<u64> {
     }
 }
 
-fn shield_absorbed(
+fn verify_timer_readback(
+    item: &super::client_row_i05::DurableItem,
+    wire: timed::TimedItemResult,
+) -> TestResult {
+    let remaining = i64::try_from(budget(wire)?)?;
+    if item.remaining_ms != Some(remaining)
+        || item.timer_revision.as_deref() != Some(wire.revision.to_string().as_str())
+        || wire.charges.is_some()
+        || wire.fee_gold != 0
+    {
+        return Err(format!("i05-timer-readback-disagrees:durable={item:?}:wire={wire:?}").into());
+    }
+    Ok(())
+}
+
+async fn asserted_logout(
+    client: &mut oteryn_dev_client::DevClientSession,
+    url: &str,
+) -> TestResult {
+    reject_item_events(client)?;
+    harness_support::asserted_logout(client, url).await?;
+    reject_item_events(client)
+}
+
+fn check_shield_hit(
+    session: oteryn_protocol_oteryn::GameSessionId,
+    attacker: oteryn_dev_client::EntityRef,
     before: oteryn_protocol_oteryn::actor_spell::ActorVitals,
-    after: oteryn_protocol_oteryn::actor_spell::ActorVitals,
-) -> bool {
-    before.health == after.health
-        && after.mana > 0
-        && before
-            .mana
-            .checked_sub(after.mana)
-            .is_some_and(|spent| spent > 0 && spent.is_multiple_of(2))
+    hit: &oteryn_dev_client::AppliedDelta<oteryn_protocol_oteryn::actor_spell::ActorVitals>,
+) -> TestResult {
+    use harness_support::{DamageKey, DamageValue, ServerDamageEvidence, server_damage_oracle};
+
+    let log = std::fs::read_to_string(required("NODE_BOOT_ASSERTED_LOGOUT_LOG")?)?;
+    let prefix = format!(
+        "I05_OWNER_HIT session={} source={} ",
+        uuid_text(session.as_bytes()),
+        uuid_text(&attacker.identity)
+    );
+    let mut evidence_rows = Vec::new();
+    for fields in log.lines().filter_map(|line| line.strip_prefix(&prefix)) {
+        let mut fields = fields.split_ascii_whitespace();
+        let swing: u64 = fields
+            .next()
+            .and_then(|field| field.strip_prefix("swing="))
+            .ok_or("i05-swing-missing")?
+            .parse()?;
+        let revision: u64 = fields
+            .next()
+            .and_then(|field| field.strip_prefix("vitals_revision="))
+            .ok_or("i05-hit-revision-missing")?
+            .parse()?;
+        let damage: u64 = fields
+            .next()
+            .and_then(|field| field.strip_prefix("damage="))
+            .ok_or("i05-damage-missing")?
+            .parse()?;
+        if revision == hit.new_revision {
+            evidence_rows.push(ServerDamageEvidence {
+                key: DamageKey {
+                    target: attacker,
+                    command_id: swing,
+                    server_sequence: hit.server_sequence,
+                },
+                value: DamageValue::Hit(damage),
+            });
+        }
+    }
+    let [record] = evidence_rows.as_slice() else {
+        return Err(format!(
+            "i05-hit-identity-mismatch:attacker={attacker:?}:revision={}:records={evidence_rows:?}",
+            hit.new_revision
+        )
+        .into());
+    };
+    let after = hit.value;
+    let mana = before
+        .mana
+        .checked_sub(after.mana)
+        .filter(|cost| *cost > 0 && cost.is_multiple_of(2))
+        .ok_or("i05-invalid-shield-mana-debit")?;
+    if before.health != after.health || after.mana == 0 {
+        return Err(format!("i05-hit-leaked-to-health:before={before:?}:after={after:?}").into());
+    }
+    server_damage_oracle(
+        record.key,
+        DamageValue::Hit(u64::from(mana / 2)),
+        &evidence_rows,
+    )
 }
 
 async fn walk_once(
     client: &mut oteryn_dev_client::DevClientSession,
     world: &BundleWorld,
     path: &[StepDirection],
+    database: &mut sqlx::PgConnection,
 ) -> TestResult {
     for direction in path {
         let from = tile(client.world_spatial().actor_position)?;
@@ -218,20 +338,22 @@ async fn walk_once(
         // Pace the ordinary walking input before sending each step exactly once.
         client.service_liveness(Duration::from_millis(750)).await?;
         let outcome = client.step(*direction).await?;
-        if outcome.disposition != StepDisposition::Moved
-            || outcome.world_spatial_delta.is_none()
-            || tile(client.world_spatial().actor_position)? != expected
-        {
-            let occupant = client
-                .world_entities()
-                .and_then(|entities| {
-                    entities
-                        .iter()
-                        .find(|entity| tile(entity.position).ok() == Some(expected))
-                })
-                .map(|entity| entity.entity);
-            return Err(format!("i05-first-step-failed:from={from:?}:expected={expected:?}:occupant={occupant:?}:result={outcome:?}").into());
-        }
+        let occupants = client.world_entities().into_iter().flat_map(|entities| {
+            entities
+                .iter()
+                .filter(|entity| tile(entity.position).ok() == Some(expected))
+                .map(|entity| entity.entity)
+        });
+        let observed_at = server_ms(database).await?;
+        harness_support::route_step(
+            &outcome,
+            from,
+            expected,
+            tile(client.world_spatial().actor_position)?,
+            occupants,
+            observed_at,
+        )?;
+        reject_item_events(client)?;
         verdict::Harness::global().progress("i05-shield-route");
     }
     Ok(())
@@ -240,6 +362,7 @@ async fn walk_once(
 async fn verify_shield(
     client: &mut oteryn_dev_client::DevClientSession,
     clients: &SeamClients<'_>,
+    database: &mut sqlx::PgConnection,
 ) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
@@ -256,7 +379,7 @@ async fn verify_shield(
             .ok_or("i05-no-protected-expiry-observation-tile".into())
     })
     .await?;
-    walk_once(client, world, &path).await?;
+    walk_once(client, world, &path, database).await?;
     let safe = tile(client.world_spatial().actor_position)?;
     if !is_logout_rest_tile(world, safe) {
         return Err("i05-expiry-observation-tile-not-protected".into());
@@ -285,16 +408,23 @@ async fn verify_shield(
         .ok_or("i05-no-shield-test-ground".into())
     })
     .await?;
-    walk_once(client, world, &path).await?;
+    walk_once(client, world, &path, database).await?;
     let combat_tile = tile(client.world_spatial().actor_position)?;
     let before = *client.actor_vitals().ok_or("i05-shield-prestate-missing")?;
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
-    client.take_events();
-    let spawned = request_spawn(session, "oteryn:creature.rat".into()).await?;
+    reject_item_events(client)?;
+    let spawned = request_spawn(session.clone(), "oteryn:creature.rat".into()).await?;
     let target = parse_spawned_entity(&spawned)?;
+    evidence(&format!(
+        "FIXTURE_PLACEMENT row=I05.full creature=rat entity={target:?} session={session}"
+    ));
+    let session = client.join_snapshot().game_session_id;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
     loop {
-        client.service_liveness(Duration::from_millis(50)).await?;
+        client
+            .session_mut()
+            .service_one_frame(Duration::from_millis(50))
+            .await?;
         let entities = client
             .world_entities()
             .ok_or("i05-shield-entities-missing")?;
@@ -303,23 +433,34 @@ async fn verify_shield(
         }) {
             return Err("i05-shield-damage-source-ambiguous".into());
         }
-        let after = *client
-            .actor_vitals()
-            .ok_or("i05-shield-poststate-missing")?;
-        if (after.health, after.mana) != (before.health, before.mana) {
-            if entities.get(&target).is_none() || !shield_absorbed(before, after) {
-                return Err(format!("i05-shield-damage-not-absorbed:target={target:?}:before={before:?}:after={after:?}").into());
-            }
+        let events = client.take_events();
+        let hit = events
+            .iter()
+            .find_map(|event| match event {
+                oteryn_dev_client::SessionEvent::ActorVitals(delta) => Some(delta),
+                _ => None,
+            })
+            .cloned();
+        super::client_row_i05::check_item_events(events, None)?;
+        if let Some(hit) = hit {
+            harness_support::exact_visible_actor(
+                client
+                    .world_entities()
+                    .ok_or("i05-hit-entities-missing")?
+                    .iter(),
+                target,
+                "Rat",
+            )?;
+            check_shield_hit(session, target, before, &hit)?;
             evidence(&format!(
-                "I05_SHIELD target={target:?} hp={} mana_before={} mana_after={}",
-                after.health, before.mana, after.mana
+                "I05_SHIELD source={target:?} sequence={} hp={} mana_before={} mana_after={}",
+                hit.server_sequence, hit.value.health, before.mana, hit.value.mana
             ));
             break;
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(format!("i05-shield-hit-missing:target={target:?}").into());
         }
-        client.take_events();
     }
     let snapshot = world.clone();
     let path = route_work(client, move || {
@@ -327,7 +468,7 @@ async fn verify_shield(
             .ok_or("i05-no-return-to-protection-zone".into())
     })
     .await?;
-    walk_once(client, world, &path).await?;
+    walk_once(client, world, &path, database).await?;
     if tile(client.world_spatial().actor_position)? != safe {
         return Err("i05-protection-zone-return-mismatch".into());
     }
@@ -339,10 +480,13 @@ async fn wait_for_expiry(
     database: &mut sqlx::PgConnection,
     base: NonZeroU32,
     active: NonZeroU32,
-    equipped_before: u64,
     equipped_after: u64,
+    instance: &str,
     remaining: u64,
 ) -> TestResult {
+    let original = inventory(client)?.clone();
+    let expired_handle = ring_custody(&original, base, active, true)?;
+    let expected = without_handle(&original, expired_handle);
     let mut next_progress = equipped_after + 10_000;
     while server_ms(database).await? <= equipped_after + remaining + OWNER_TICK_MS {
         client.service_liveness(Duration::from_millis(200)).await?;
@@ -351,22 +495,37 @@ async fn wait_for_expiry(
             verdict::Harness::global().progress("i05-expiry-live-observation");
             next_progress = observed + 10_000;
         }
-        for event in client.take_events() {
-            if let oteryn_dev_client::SessionEvent::Inventory(delta) = event
-                && ring_custody(&delta.value, base, active, true).is_err()
-            {
-                if observed + OWNER_TICK_MS < equipped_before + remaining
-                    || observed > equipped_after + remaining + OWNER_TICK_MS
-                    || !ring_absent(&delta.value, base, active)
+        let events = client.take_events();
+        let publications = events
+            .iter()
+            .filter_map(|event| match event {
+                oteryn_dev_client::SessionEvent::Inventory(delta) => Some(delta),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        match publications.as_slice() {
+            [] => super::client_row_i05::check_item_events(events, None)?,
+            [delta] => {
+                let (start, expired) =
+                    owner_clock(client.join_snapshot().game_session_id, instance, true)?;
+                let due_at = start
+                    .checked_add(remaining)
+                    .ok_or("i05-expiry-deadline-overflow")?;
+                if !(due_at..due_at + OWNER_TICK_MS).contains(&expired)
+                    || delta.value != expected
+                    || inventory(client)? != &expected
                 {
-                    return Err(format!("i05-invalid-expiry:observed={observed}:equip={equipped_before}..={equipped_after}:budget={remaining}:delta={delta:?}").into());
+                    return Err(format!("i05-invalid-expiry:observed={observed}:start={start}:expired={expired}:due={due_at}:budget={remaining}:delta={delta:?}").into());
                 }
                 evidence(&format!(
-                    "I05_EXPIRY observed_ms={observed} equipped_before_ms={equipped_before} equipped_after_ms={equipped_after} duration_ms={remaining} sequence={}",
+                    "I05_EXPIRY observed_ms={observed} start_ms={start} retired_ms={expired} due_ms={due_at} duration_ms={remaining} sequence={}",
                     delta.server_sequence
                 ));
+                let sequence = delta.server_sequence;
+                super::client_row_i05::check_item_events(events, Some(sequence))?;
                 return Ok(());
             }
+            _ => return Err("i05-duplicate-expiry-publications".into()),
         }
     }
     Err("i05-no-expiry-inventory-delta".into())
@@ -405,157 +564,121 @@ async fn journey(row: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
 
         let base = reference(ENERGY_RING)?;
         let active = reference(ACTIVE_ENERGY_RING)?;
-        if inventory(&client)?.entries.iter().any(|item| item.item_definition_ref == base || item.item_definition_ref == active) {
-            return Err("i05-ring-preexists-fixture".into());
-        }
-        character_prep::declare_seeded(
-            "I05.full",
-            "one carried inactive Energy Ring",
-            "timed-item lifecycle",
-        );
-        character_prep::grant_item(&client, ENERGY_RING, 1).await?;
-        if client.session_mut().logout().await?.result
-            != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-        {
-            return Err("i05-fixture-logout-refused".into());
-        }
+        super::client_row_i05::acquire_ring(&mut client, clients, base, active).await?;
+        asserted_logout(&mut client, clients.url).await?;
+        let carried_inventory = durable_inventory(&mut database, clients.characters[0]).await?;
+        let instance = durable_ring(&carried_inventory, ENERGY_RING, false)?.id.clone();
         let slot = items::ItemMoveDestination::Equipment(items::EquipmentSlot::Ring);
-        let (live, frames) = oteryn_dev_client::native_session::test_support::capture_inbound(async {
+        let (live, frames, commands) = oteryn_dev_client::native_session::test_support::capture_exchange(async {
             let mut joined = connect_character(clients, 0xaf, 0).await?;
+            let first_capacity_sequence = joined.last_server_sequence() + 1;
             let carried = ring_custody(inventory(&joined)?, base, active, false)?;
             row.passed(2, "fresh-admission+one-inactive-ring+empty-ring-slot");
-            let equip_start = server_ms(&mut database).await?;
             let delta = super::client_row_i05::move_ring(joined.session_mut(), carried, slot).await?;
-            let equip_end = server_ms(&mut database).await?;
             let handle = verify_move_custody(&delta.value, base, active, true, carried)?;
-            Ok::<_, Box<dyn std::error::Error>>((joined, handle, delta.server_sequence, equip_start, equip_end))
+            Ok::<_, Box<dyn std::error::Error>>((joined, handle, first_capacity_sequence))
         }).await;
-        let (joined, handle, sequence, equip_start, equip_end) = live?;
+        let (joined, handle, first_capacity_sequence) = live?;
         client = joined;
+        let (capacity, carried) = committed_capacity(&mut database, clients.characters[0], &carried_inventory).await?;
+        harness_support::capacity_baseline(&frames, client.selected_capabilities(), capacity, carried, first_capacity_sequence)?;
         let capture_session = client.join_snapshot().game_session_id;
         row.passed(3, "item-move-moved+exclusive-3051-to-3088-equipment-custody");
 
-        let first_start = server_ms(&mut database).await?;
-        let inspected = timed_command(&mut client, timed::TimedAction::Inspect, handle, 0).await?;
-        let first_end = server_ms(&mut database).await?;
-        let remaining = budget(inspected)?;
-        if !bounded_countdown(FULL_DURATION_MS, remaining, first_start - equip_end, first_end - equip_start) {
-            return Err(format!("i05-first-budget-out-of-bounds:reply={inspected:?}").into());
+        let first = timed_command(&mut client, timed::TimedAction::Inspect, handle, 0).await?;
+        if budget(first)? != FULL_DURATION_MS || first.revision != 0 || first.charges.is_some() || first.fee_gold != 0 {
+            return Err(format!("i05-initial-timer:{first:?}").into());
         }
-        client.service_liveness(Duration::from_secs(3)).await?;
-        let current_start = server_ms(&mut database).await?;
-        let current = refusal_probe(&mut client, STALE_PROBE_ACTION, handle, u64::MAX).await?;
-        let current_end = server_ms(&mut database).await?;
-        let current_ms = budget(current)?;
-        if current_ms >= remaining
-            || !bounded_countdown(remaining, current_ms, current_start - first_end, current_end - first_start)
-        {
-            return Err(format!("i05-live-countdown-invalid:previous={remaining}:observed={current_ms}:elapsed={}..={}", current_start-first_end, current_end-first_start).into());
+        let equipped = durable_inventory(&mut database, clients.characters[0]).await?;
+        check_durable_move(&carried_inventory, &equipped, &instance, ENERGY_RING, true)?;
+        let barrier = refusal_probe(&mut client, STALE_PROBE_ACTION, handle, u64::MAX).await?;
+        if barrier != first || durable_inventory(&mut database, clients.characters[0]).await? != equipped {
+            return Err("i05-stale-use-changed-durable-inventory-or-timer".into());
         }
-        evidence(&format!("I05_TIMER initial_ms={remaining} equipped_ms={current_ms} elapsed_min_ms={} elapsed_max_ms={}", current_start-first_end, current_end-first_start));
-        row.passed(4, "ten-minute-initial-budget+bounded-live-countdown+stale-use-rollback");
+        row.passed(4, "exact-ten-minute-initial-budget+typed-stale-use-no-write");
         client.service_liveness(Duration::from_secs(3)).await?;
         let old_session = client.join_snapshot().game_session_id;
-        if client.session_mut().logout().await?.result
-            != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-        {
-            return Err("logout-refused-before-persistence-check".into());
+        asserted_logout(&mut client, clients.url).await?;
+        let stopped = durable_inventory(&mut database, clients.characters[0]).await?;
+        check_durable_move(&equipped, &stopped, &instance, ENERGY_RING, true)?;
+        let stopped_ring = durable_ring(&stopped, ENERGY_RING, true)?;
+        let last_equipped_ms = u64::try_from(stopped_ring.remaining_ms.ok_or("i05-logout-checkpoint-missing")?)?;
+        let (started_at, stopped_at) = owner_clock(old_session, &instance, false)?;
+        let elapsed = stopped_at.checked_sub(started_at).ok_or("i05-clock-moved-backward")?;
+        if elapsed < 3_000 || FULL_DURATION_MS.checked_sub(elapsed) != Some(last_equipped_ms) {
+            return Err(format!("i05-logout-checkpoint:elapsed={elapsed}:remaining={last_equipped_ms}").into());
         }
         client = connect_character(clients, 0xb1, 0).await?;
         if client.join_snapshot().game_session_id == old_session {
             return Err("fresh-admission-reused-session".into());
         }
         let durable_handle = ring_custody(inventory(&client)?, base, active, true)?;
-        let durable_start = server_ms(&mut database).await?;
-        let durable = timed_command(
-            &mut client,
-            timed::TimedAction::Inspect,
-            durable_handle,
-            current.revision,
-        )
-        .await?;
-        let durable_end = server_ms(&mut database).await?;
-        let last_equipped_ms = budget(durable)?;
-        if last_equipped_ms >= current_ms
-            || !bounded_countdown(current_ms, last_equipped_ms, 3_000, durable_end-current_start)
-        {
-            return Err(format!("i05-relog-countdown-invalid:previous={current_ms}:reply={durable:?}").into());
+        let durable = timed_command(&mut client, timed::TimedAction::Inspect, durable_handle, 0).await?;
+        verify_timer_readback(stopped_ring, durable)?;
+        if durable_inventory(&mut database, clients.characters[0]).await? != stopped {
+            return Err("i05-equipped-durable-inventory-changed-on-relog".into());
         }
-        row.passed(5, "fresh-session+exclusive-active-custody+bounded-durable-countdown");
+        row.passed(5, "fresh-session+same-durable-uuid+exact-committed-budget");
         let moved = super::client_row_i05::move_ring(
             client.session_mut(), durable_handle, items::ItemMoveDestination::MainBackpack,
         ).await?;
-        let unequip_end = server_ms(&mut database).await?;
         let paused_handle = verify_move_custody(&moved.value, base, active, false, durable_handle)?;
-        let paused =
-            timed_command(&mut client, timed::TimedAction::Inspect, paused_handle, 0).await?;
+        let paused = timed_command(&mut client, timed::TimedAction::Inspect, paused_handle, 0).await?;
+        let stored_pause = durable_inventory(&mut database, clients.characters[0]).await?;
+        check_durable_move(&stopped, &stored_pause, &instance, ENERGY_RING, false)?;
+        verify_timer_readback(durable_ring(&stored_pause, ENERGY_RING, false)?, paused)?;
         client.service_liveness(Duration::from_secs(2)).await?;
-        let later = timed_command(
-            &mut client,
-            timed::TimedAction::Inspect,
-            paused_handle,
-            paused.revision,
-        )
-        .await?;
-        if !has_paused_budget(&paused, &later, last_equipped_ms)
-            || !bounded_countdown(last_equipped_ms, budget(paused)?, 0, unequip_end - durable_start)
-        {
-            return Err(
-                format!("step=unequip-pause observed=initial:{paused:?}/later:{later:?}").into(),
-            );
+        let later = timed_command(&mut client, timed::TimedAction::Inspect, paused_handle, paused.revision).await?;
+        if !has_paused_budget(&paused, &later, last_equipped_ms) {
+            return Err(format!("i05-paused-budget-changed:before={paused:?}:after={later:?}").into());
         }
         let paused_session = client.join_snapshot().game_session_id;
-        if client.session_mut().logout().await?.result
-            != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-        {
-            return Err("i05-paused-logout-refused".into());
-        }
+        asserted_logout(&mut client, clients.url).await?;
         client = connect_character(clients, 0xb6, 0).await?;
         if client.join_snapshot().game_session_id == paused_session {
             return Err("i05-paused-admission-reused-session".into());
         }
         let durable_base = ring_custody(inventory(&client)?, base, active, false)?;
         let durable_pause = timed_command(&mut client, timed::TimedAction::Inspect, durable_base, paused.revision).await?;
-        if durable_pause != paused {
-            return Err(format!("i05-paused-budget-changed-on-relog:before={paused:?}:after={durable_pause:?}").into());
+        if durable_pause != paused || durable_inventory(&mut database, clients.characters[0]).await? != stored_pause {
+            return Err(format!("i05-paused-state-changed-on-relog:before={paused:?}:after={durable_pause:?}").into());
         }
         super::client_row_i05::replay_equip(
-            clients.characters[0], capture_session, sequence, frames, base, active,
+            "full", clients.characters[0], capture_session, frames, commands, base, active,
         ).await?;
         evidence(&format!("I05_TIMER durable_equipped_ms={last_equipped_ms} durable_paused_ms={}", budget(durable_pause)?));
         row.passed(6, "exclusive-base-custody+paused-duration-exact-after-relog+fresh-replay");
-        client.take_events();
-        let expiry_start = server_ms(&mut database).await?;
+        reject_item_events(&mut client)?;
         let reequipped = super::client_row_i05::move_ring(client.session_mut(), durable_base, slot).await?;
         let expiry_end = server_ms(&mut database).await?;
         verify_move_custody(&reequipped.value, base, active, true, durable_base)?;
-        verify_shield(&mut client, clients).await?;
+        verify_shield(&mut client, clients, &mut database).await?;
         row.passed(7, "incoming-rat-damage-debited-mana-and-preserved-hp");
-        wait_for_expiry(&mut client, &mut database, base, active, expiry_start, expiry_end, budget(paused)?).await?;
+        wait_for_expiry(&mut client, &mut database, base, active, expiry_end, &instance, budget(paused)?).await?;
         if !client.session_mut().combat_state().is_some_and(|state| !state.in_fight) {
             return Err("i05-combat-lock-still-active-at-expiry".into());
         }
         let expired_session = client.join_snapshot().game_session_id;
-        if client.session_mut().logout().await?.result
-            != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-        {
-            return Err("i05-expiry-logout-refused".into());
-        }
+        asserted_logout(&mut client, clients.url).await?;
         client = connect_character(clients, 0xb7, 0).await?;
         if client.join_snapshot().game_session_id == expired_session || !ring_absent(inventory(&client)?, base, active) {
             return Err("i05-expired-ring-present-after-relog".into());
+        }
+        let expired = durable_inventory(&mut database, clients.characters[0]).await?;
+        let retired: Option<(i16, Option<i64>)> = sqlx::query_as(
+            "SELECT i.lifecycle, t.remaining_ms FROM game_item_instances i
+             LEFT JOIN game_item_timed_states t USING(item_instance_id)
+             WHERE i.item_instance_id=$1::text::uuid",
+        ).bind(&instance).fetch_optional(&mut database).await?;
+        if retired != Some((2, None)) || !stored_pause.iter().filter(|item| item.id != instance).eq(expired.iter()) {
+            return Err(format!("i05-durable-expiry-mismatch:instance={instance}:retired={retired:?}:inventory={expired:?}").into());
         }
         row.passed(8, "bounded-expiry-delta+empty-ring-slot+expired-item-absent-after-relog");
         Ok(())
     }
     .await;
     result?;
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("final-logout-refused".into());
-    }
-    Ok(())
+    asserted_logout(&mut client, clients.url).await
 }
 
 #[cfg(test)]
@@ -630,42 +753,6 @@ mod tests {
         assert!(has_paused_budget(&paused, &paused, 60));
         assert!(!has_paused_budget(&paused, &countdown, 60));
         assert!(!has_paused_budget(&paused, &paused, 40));
-    }
-
-    #[test]
-    fn elapsed_budget_rejects_frozen_and_shortened_timers() {
-        assert!(bounded_countdown(600_000, 599_500, 0, 500));
-        assert!(!bounded_countdown(600_000, 590_000, 0, 500));
-        assert!(bounded_countdown(599_500, 596_500, 3_000, 3_200));
-        assert!(!bounded_countdown(599_500, 599_500, 3_000, 3_200));
-        assert!(!bounded_countdown(599_500, 590_000, 3_000, 3_200));
-    }
-
-    #[test]
-    fn shield_rejects_a_noop_and_health_damage() {
-        use oteryn_protocol_oteryn::actor_spell::ActorVitals;
-        let before = ActorVitals {
-            health: 100,
-            mana: 50,
-            ..Default::default()
-        };
-        let absorbed = ActorVitals { mana: 40, ..before };
-        assert!(shield_absorbed(before, absorbed));
-        assert!(!shield_absorbed(before, before));
-        assert!(!shield_absorbed(
-            before,
-            ActorVitals {
-                health: 95,
-                ..before
-            }
-        ));
-        assert!(!shield_absorbed(
-            before,
-            ActorVitals {
-                health: 95,
-                ..absorbed
-            }
-        ));
     }
 
     #[test]

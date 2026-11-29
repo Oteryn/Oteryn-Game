@@ -17,6 +17,7 @@ mod full_e2ef3_e2ei_b;
 
 #[path = "full_e2ef3_e2ei-d.rs"]
 mod full_e2ef3_e2ei_d;
+pub(super) use full_e2ef3_e2ei_d::hunt_for_energy_ring;
 
 struct Row {
     id: &'static str,

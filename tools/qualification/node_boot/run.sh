@@ -1544,6 +1544,51 @@ SQL
   evidence "d150_starter_history=registered historical=nb-starter-1 current=${INTERPRETATION[3]}"
 }
 
+i05_selected_rows() {
+  python3 - "${NODE_BOOT_E2E_ONLY:-}" "${OTERYN_E2E_ROW_BATCH-0:15}" <<'PY_I05'
+import re
+import sys
+
+groups, batch = sys.argv[1:]
+if groups.strip() and "rows" not in (group.strip() for group in groups.split(",")):
+    sys.exit(0)
+if batch == "all":
+    start, count = 0, 117
+else:
+    match = re.fullmatch(r"\+?([0-9]+):\+?([0-9]+)", batch)
+    if not match:
+        sys.exit(0)
+    start, count = map(int, match.groups())
+for index, row in ((69, "full"), (116, "client")):
+    if start <= index < start + count:
+        print(row)
+PY_I05
+}
+
+i05_client_replay() {
+  local row=$1 capture_dir=$2 seam_log=$3
+  local capture="$capture_dir/i05-$row.wire" replay_log="$capture_dir/i05-$row-replay.log"
+  local digest recorded
+  recorded=$(sed -nE "s/^SEAM_EVIDENCE I05_CAPTURE row=$row frames=[0-9]+ session=[^ ]+ digest=([0-9a-f]{64}) path=.*/\1/p" "$seam_log")
+  if [[ $(grep -cE "^SEAM_EVIDENCE e2e_capture scenario=I05\.$row status=CAPTURED( |$)" "$seam_log") != 1 ||
+        ! -s "$capture" || -L "$capture" ]] ||
+     grep -qE "^SEAM_EVIDENCE e2e_all scenario=I05\.$row status=FAIL( |$)" "$seam_log" ||
+     ! digest=$(sha256sum "$capture") || [[ "$recorded" != "${digest%% *}" ]] ||
+     ! I05_REPLAY_CAPTURE="$capture" cargo +1.100.0 test --locked -p oteryn-client \
+          --test qualification_i05 i05_replays_live_equipment_drag -- --ignored --exact --nocapture \
+          > "$replay_log" 2>&1 ||
+     [[ $(grep -c '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay_log") != 1 ||
+        $(grep -c '^I05_REPLAY status=PASS ' "$replay_log") != 1 ]] ||
+     [[ $(sha256sum "$capture") != "$digest" ]]; then
+    [[ ! -f "$replay_log" ]] || cat "$replay_log"
+    printf 'SEAM_EVIDENCE e2e_all scenario=I05.%s status=FAIL seconds=0.000 evidence=mandatory-native-replay\n' "$row"
+    return 1
+  fi
+  cat "$replay_log"
+  evidence "i05_replay row=$row capture=$capture log=$replay_log digest=${digest%% *}"
+  printf 'SEAM_EVIDENCE e2e_all scenario=I05.%s status=PASS seconds=0.000 evidence=i05_replays_live_equipment_drag\n' "$row"
+}
+
 seam_stages() { # §4.6 every #823 stage against the node's own port
   if [[ "${NODE_BOOT_D150_LEGACY:-0}" == 0 ]] &&
     [[ -z "${NODE_BOOT_LIBTEST:-}" || "${NODE_BOOT_LIFECYCLE:-}" == native_reference ]]; then
@@ -1620,6 +1665,16 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     test_dir="$GAME_SOURCE/apps/game-server"
     test_command=("$NODE_BOOT_LIBTEST" "qualification::$qualification" --ignored --exact --nocapture)
   fi
+  local -a i05_rows=()
+  local i05_capture="" i05_seam_log="" row
+  if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
+    mapfile -t i05_rows < <(i05_selected_rows)
+  fi
+  if (( ${#i05_rows[@]} )); then
+    i05_capture="$(row_capture_directory "${E2E_ALL_CAPTURE_DIR:-}")" || return 1
+    i05_seam_log="$WORK/i05-seam.log"
+    test_env+=("E2E_ALL_CAPTURE_DIR=$i05_capture")
+  fi
   (
     cd "$test_dir"
     env "${NODE_GAMEPLAY_ENV[@]}" "${test_env[@]}" \
@@ -1638,7 +1693,12 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
       WP5_S3B_FRESH_KEY_ID="$FRESH_KEY_ID" WP5_S3B_FRESH_KEY_SEED="$FRESH_SEED_HEX" \
       WP5_S3B_RECOVERY_KEY_ID="$RECOVERY_KEY_ID" WP5_S3B_RECOVERY_KEY_SEED="$RECOVERY_SEED_HEX" \
       "${test_command[@]}"
-  )
+  ) | tee "${i05_seam_log:-/dev/null}"
+  local replay_failed=0
+  for row in "${i05_rows[@]}"; do
+    i05_client_replay "$row" "$i05_capture" "$i05_seam_log" || replay_failed=1
+  done
+  return "$replay_failed"
 }
 
 graceful_shutdown() { # ready=false first, socket removed

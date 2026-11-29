@@ -568,6 +568,7 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
     let guards = input_guards(authority, admitted, command);
     if logout {
         crate::gameplay_transport::logout::with_logout_command(
+            *admitted.game_session_id.as_bytes(),
             generation,
             command.command_id,
             guards,

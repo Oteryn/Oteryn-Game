@@ -219,6 +219,8 @@
       "level": "warn",
       "span": false,
       "fields": [
+        "session",
+        "server_ts_ms",
         "command_id",
         "stage",
         "attempt",
@@ -303,6 +305,8 @@
       "level": "warn",
       "span": false,
       "fields": [
+        "session",
+        "server_ts_ms",
         "session_gen",
         "command_id",
         "stage",
@@ -319,6 +323,8 @@
       "level": "warn",
       "span": false,
       "fields": [
+        "session",
+        "server_ts_ms",
         "session_gen",
         "command_id",
         "stage",

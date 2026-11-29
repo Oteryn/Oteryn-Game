@@ -341,13 +341,20 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             if definition.full.remaining_ms().is_none() {
                 continue;
             }
-            let lane = clock
-                .items
-                .entry(item.item_instance_id)
-                .or_insert(ItemClock {
+            let lane = clock.items.entry(item.item_instance_id).or_insert_with(|| {
+                #[cfg(feature = "qualification-clock")]
+                if item.definition.production_key == "oteryn:item.tibia.i3051" {
+                    eprintln!(
+                        "I05_OWNER_CLOCK session={} item={} start_ms={now}",
+                        super::format_connection_trace(*session.as_bytes()),
+                        super::format_connection_trace(item.item_instance_id),
+                    );
+                }
+                ItemClock {
                     at_ms: now,
                     pending: None,
-                });
+                }
+            });
             if lane.pending.is_none() {
                 let elapsed = now.saturating_sub(lane.at_ms);
                 if elapsed == 0 {
@@ -432,6 +439,15 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                     if result.disposition
                         == oteryn_protocol_oteryn::timed_item::TimedDisposition::Ok =>
                 {
+                    #[cfg(feature = "qualification-clock")]
+                    if item.definition.production_key == "oteryn:item.tibia.i3051" {
+                        eprintln!(
+                            "I05_OWNER_CLOCK session={} item={} checkpoint_ms={at} retired={}",
+                            super::format_connection_trace(*session.as_bytes()),
+                            super::format_connection_trace(item.item_instance_id),
+                            result.retired,
+                        );
+                    }
                     retired_equipment |= result.retired;
                     clock.refresh_equipment |= result.retired;
                     lane.at_ms = at;

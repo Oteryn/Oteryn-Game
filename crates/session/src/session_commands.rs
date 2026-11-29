@@ -304,6 +304,44 @@ impl<S: SessionStream> Session<S> {
         self.poison_on_error(outcome)
     }
 
+    /// Wait for the authenticated TLS EOF after an accepted logout. A byte after
+    /// the reply is a protocol failure, and transport truncation remains an I/O error.
+    #[cfg(feature = "test-support")]
+    pub async fn drain_through_logout(
+        &mut self,
+        outcome: LogoutOutcome,
+    ) -> Result<(), SessionError> {
+        use tokio::io::AsyncReadExt as _;
+
+        if outcome.result != Some(LogoutResult::Accepted)
+            || outcome.status != CommandStatus::Accepted
+            || outcome.result_server_sequence != self.last_server_sequence
+            || !self.unusable
+        {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "expected current accepted logout",
+            )
+            .into());
+        }
+        let mut trailing = [0];
+        if bounded(
+            self.deadline,
+            "logout close_notify",
+            self.stream.read(&mut trailing),
+        )
+        .await?
+            != 0
+        {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "trailing bytes after logout",
+            )
+            .into());
+        }
+        Ok(())
+    }
+
     pub(super) async fn exchange_logout(&mut self) -> Result<LogoutOutcome, SessionError> {
         let result = self
             .send_and_read_result(

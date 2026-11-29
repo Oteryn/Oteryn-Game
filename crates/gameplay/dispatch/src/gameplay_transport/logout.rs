@@ -14,15 +14,16 @@ use super::{
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::{ExactActorRef, GameSessionId, GameSessionState};
 tokio::task_local! {
-    static LOGOUT_COMMAND: (u64, u64);
+    static LOGOUT_COMMAND: ([u8; 16], u64, u64);
 }
 
 pub(super) fn with_logout_command<F: std::future::Future>(
+    session_id: [u8; 16],
     session_gen: u64,
     command_id: u64,
     future: F,
 ) -> impl std::future::Future<Output = F::Output> {
-    LOGOUT_COMMAND.scope((session_gen, command_id), future)
+    LOGOUT_COMMAND.scope((session_id, session_gen, command_id), future)
 }
 
 /// What the connection does after one logout command.
@@ -539,6 +540,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 /// One stage of the wire command, even if its deadline is shared with earlier stages.
 pub(super) struct LogoutFenceWait {
     stage: &'static str,
+    session_id: [u8; 16],
     session_gen: u64,
     command_id: u64,
     bound_ms: u128,
@@ -569,9 +571,11 @@ impl LogoutFenceWait {
     }
 
     fn new(stage: &'static str, bound: impl FnOnce() -> Duration) -> Option<Self> {
-        let (session_gen, command_id) = LOGOUT_COMMAND.try_with(|command| *command).ok()?;
+        let (session_id, session_gen, command_id) =
+            LOGOUT_COMMAND.try_with(|command| *command).ok()?;
         Some(Self {
             stage,
+            session_id,
             session_gen,
             command_id,
             bound_ms: bound().as_nanos().div_ceil(1_000_000),
@@ -672,6 +676,14 @@ impl LogoutFenceWait {
         );
         let line = Line::new(Level::Warn, "gameplay_transport", "holder_checkout_retry")
             .trace(trace.as_deref().unwrap_or("unknown"))
+            .field(
+                "session",
+                FieldValue::Owned(super::format_connection_trace(self.session_id)),
+            )
+            .field(
+                "server_ts_ms",
+                FieldValue::U64(super::npc_trade_command::unix_ms_now().unsigned_abs()),
+            )
             .field("command_id", FieldValue::U64(self.command_id))
             .field("stage", FieldValue::Token("logout.rs-retry_durability"))
             .field("attempt", FieldValue::U64(self.attempts))
@@ -715,6 +727,14 @@ impl LogoutFenceWait {
         let line = line
             .trace(trace.as_deref().unwrap_or("unknown"))
             .session_gen(self.session_gen)
+            .field(
+                "session",
+                FieldValue::Owned(super::format_connection_trace(self.session_id)),
+            )
+            .field(
+                "server_ts_ms",
+                FieldValue::U64(super::npc_trade_command::unix_ms_now().unsigned_abs()),
+            )
             .field("command_id", FieldValue::U64(self.command_id))
             .field("stage", FieldValue::Token(self.stage))
             .field("waited_ms", FieldValue::U64(self.waited.as_millis() as u64))
@@ -760,7 +780,9 @@ impl AdmissionRetryBudget<'_> {
                         continue;
                     }
                     let kind = match &error {
-                        DurabilityError::RootUnavailable => "holder_busy",
+                        DurabilityError::RootUnavailable | DurabilityError::HolderBusy => {
+                            "holder_busy"
+                        }
                         DurabilityError::Database(_)
                         | DurabilityError::Migration(_)
                         | DurabilityError::SchemaIncompatible(_) => "storage",

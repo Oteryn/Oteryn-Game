@@ -23,23 +23,24 @@ pub mod test_support {
 
     tokio::task_local! {
         pub(crate) static INBOUND_FRAMES: std::cell::RefCell<Vec<Vec<u8>>>;
+        pub(crate) static OUTBOUND_COMMANDS: std::cell::RefCell<Vec<Vec<u8>>>;
     }
 
-    /// Number of complete envelopes in the current qualification capture.
-    pub fn captured_frame_count() -> usize {
-        INBOUND_FRAMES.with(|frames| frames.borrow().len())
-    }
-
-    /// Record complete inbound envelopes for one qualification exchange.
-    pub async fn capture_inbound<T>(
+    /// Record complete server envelopes and post-admission client commands.
+    /// Bootstrap admission material and liveness acknowledgements are excluded.
+    pub async fn capture_exchange<T>(
         exchange: impl std::future::Future<Output = T>,
-    ) -> (T, Vec<Vec<u8>>) {
+    ) -> (T, Vec<Vec<u8>>, Vec<Vec<u8>>) {
         INBOUND_FRAMES
-            .scope(Default::default(), async {
-                let result = exchange.await;
-                let frames = INBOUND_FRAMES.with(|frames| frames.take());
-                (result, frames)
-            })
+            .scope(
+                Default::default(),
+                OUTBOUND_COMMANDS.scope(Default::default(), async {
+                    let result = exchange.await;
+                    let inbound = INBOUND_FRAMES.with(|frames| frames.take());
+                    let outbound = OUTBOUND_COMMANDS.with(|frames| frames.take());
+                    (result, inbound, outbound)
+                }),
+            )
             .await
     }
 }

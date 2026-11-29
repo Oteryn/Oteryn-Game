@@ -117,6 +117,7 @@ where
                 .iter()
                 .any(|(frame, _, _)| is_logout_command(frame, session.generation));
             let mut logout = std::pin::pin!(super::super::super::logout::with_logout_command(
+                *session.admitted.game_session_id.as_bytes(),
                 session.generation,
                 command.command_id,
                 authority.logout_command(session.admitted, command.command_id),

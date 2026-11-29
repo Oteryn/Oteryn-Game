@@ -396,6 +396,32 @@ class ReuseTests(unittest.TestCase):
 
 
 class SeamPassThroughTests(unittest.TestCase):
+    def test_i05_selectors_require_native_replay(self):
+        select = function("i05_selected_rows")
+        for batch, expected in [("69:1", "full\n"), ("116:1", "client\n"), ("all", "full\nclient\n"), ("68:1", "")]:
+            with self.subTest(batch=batch):
+                result = bash(select + "\ni05_selected_rows", env={
+                    "NODE_BOOT_E2E_ONLY": "rows", "OTERYN_E2E_ROW_BATCH": batch,
+                })
+                self.assertEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, expected)
+
+    def test_i05_rejects_a_skipped_native_replay(self):
+        script = function("i05_client_replay") + """
+set -Eeuo pipefail
+echo 'SEAM_EVIDENCE e2e_capture scenario=I05.client status=CAPTURED' > seam.log
+echo wire > i05-client.wire
+digest="$(sha256sum i05-client.wire)"
+printf 'SEAM_EVIDENCE I05_CAPTURE row=client frames=5 session=session digest=%s path=i05-client.wire\n' "${digest%% *}" >> seam.log
+cargo() { echo 'test result: ok. 0 passed; 0 failed; 0 ignored;'; }
+i05_client_replay client . seam.log
+"""
+        with tempfile.TemporaryDirectory() as root:
+            result = bash(script, cwd=root)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("scenario=I05.client status=FAIL", result.stdout)
+
+
     def test_seam_runs_spawn_fence_regression_with_database_url(self):
         seam = function('seam_stages')
         self.assertIn('OTERYN_TEST_POSTGRES_ADMIN_URL="$ADMIN_URL"', seam)

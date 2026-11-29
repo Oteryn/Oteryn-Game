@@ -305,6 +305,16 @@ impl<S: SessionStream> Session<S> {
         self.service_idle(duration, false).await
     }
 
+    /// Service at most one complete frame while waiting for a qualification publication.
+    #[cfg(feature = "test-support")]
+    pub async fn service_one_frame(&mut self, duration: Duration) -> Result<(), SessionError> {
+        self.ensure_usable()?;
+        let outcome = self
+            .serve_liveness_until(tokio::time::Instant::now() + duration, false, true)
+            .await;
+        self.poison_on_error(outcome)
+    }
+
     /// Keeps an idle session alive and applies state without retaining event notifications.
     /// Use this when the caller observes the updated domain stores directly.
     pub async fn service_liveness_discarding_events(
@@ -321,7 +331,9 @@ impl<S: SessionStream> Session<S> {
     ) -> Result<(), SessionError> {
         self.ensure_usable()?;
         let until = tokio::time::Instant::now() + duration;
-        let outcome = self.serve_liveness_until(until, discard_events).await;
+        let outcome = self
+            .serve_liveness_until(until, discard_events, false)
+            .await;
         self.poison_on_error(outcome)
     }
 
@@ -329,6 +341,7 @@ impl<S: SessionStream> Session<S> {
         &mut self,
         until: tokio::time::Instant,
         discard_events: bool,
+        one_frame: bool,
     ) -> Result<(), SessionError> {
         loop {
             if discard_events {
@@ -385,6 +398,9 @@ impl<S: SessionStream> Session<S> {
                         actual,
                     });
                 }
+            }
+            if one_frame {
+                return Ok(());
             }
         }
     }

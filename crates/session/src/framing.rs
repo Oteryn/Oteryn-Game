@@ -98,6 +98,13 @@ pub async fn write_frame<S: AsyncWrite + Unpin>(
     stream.write_all(&length.to_prefix()).await?;
     stream.write_all(body).await?;
     stream.flush().await?;
+    #[cfg(feature = "test-support")]
+    if decode_wire_envelope(body)
+        .is_ok_and(|frame| frame.message_type() == MessageType::ClientCommand)
+    {
+        let _ = crate::test_support::OUTBOUND_COMMANDS
+            .try_with(|frames| frames.borrow_mut().push(body.to_vec()));
+    }
     Ok(())
 }
 

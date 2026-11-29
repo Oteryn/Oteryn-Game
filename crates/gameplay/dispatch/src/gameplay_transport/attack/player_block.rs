@@ -281,6 +281,16 @@ impl CreatureBiteVitals for PlayerBiteVitals<'_> {
                     stream: b"bite",
                 }),
             )?;
+            #[cfg(feature = "qualification-clock")]
+            if magnitude > 0 {
+                eprintln!(
+                    "I05_OWNER_HIT session={} source={} swing={} vitals_revision={} damage={magnitude}",
+                    super::super::format_connection_trace(*target_session.as_bytes()),
+                    super::super::format_connection_trace(charm.source.placement_identity()),
+                    charm.sequence,
+                    receipt.vitals_revision,
+                );
+            }
             return Some(CreatureHit {
                 damage: crate::ability::creature_bite::CreatureDamage {
                     applied: receipt.applied,
