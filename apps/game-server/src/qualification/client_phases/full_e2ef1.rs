@@ -3,6 +3,7 @@
 use super::*;
 #[path = "provision.rs"]
 mod original;
+pub(super) use original::provision_profile;
 
 pub(super) async fn with_peer_liveness<T>(
     client: &mut oteryn_dev_client::DevClientSession,
@@ -948,7 +949,7 @@ mod e2ef1 {
         })
         .await?;
         let saved = peer.world_spatial().actor_position;
-        let (result, logout, attempts, busy_timed_out) = super::logout_retrying_busy(peer).await?;
+        let (result, logout, attempts, busy_timed_out) = super::logout_once(peer).await?;
         if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
             return Err(format!("pushed peer logout refused: {logout}; attempts={attempts}; busy_timed_out={busy_timed_out}").into());
         }

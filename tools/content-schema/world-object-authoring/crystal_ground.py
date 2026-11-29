@@ -14,6 +14,11 @@ from build_source_world import fields, policies
 
 SHARD = ROOT / "content/world/terrain/terrain-09000-09492.json"
 PLACEMENTS = ROOT / "content/world/placements/index.json"
+# The specialized Blood Vestibule and summer ground shards own these records.
+SPECIALIZED = {
+    40198, 40232, 45317, 45470, 45471, 45472, 45473, 45474, 45475, 45476,
+    48568, 48569, 48570, 48571, 48572, 48573,
+}
 
 
 def regenerate(source, check):
@@ -33,18 +38,20 @@ def regenerate(source, check):
         record["provenance"]["source_item_id"]
         for record in json.loads(SHARD.read_bytes())["records"]
     } if SHARD.exists() else set()
+    previous.update(SPECIALIZED)
     index = json.loads(PLACEMENTS.read_bytes())
     # The scoped overlay owns these IDs and restricts their placements.
     scoped = {
         row["source_item_id"] for row in index["palette"] if row.get("scoped_spawn_ground")
     }
     existing = {
-        record["identity"]["key"]
+        record["identity"]["key"]: record
         for shard in SHARD.parent.glob("terrain-*.json")
         if shard != SHARD
         for record in json.loads(shard.read_bytes())["records"]
     }
     records = []
+    specialized = set()
     for row in index["palette"]:
         identifier = row["source_item_id"]
         if identifier in scoped:
@@ -63,10 +70,17 @@ def regenerate(source, check):
             continue
         record = ground_record(ROOT, artifact, appearance, identifier)
         row.update(key=record["identity"]["key"], provisional=False)
-        if record["identity"]["key"] not in existing:
+        if identifier in SPECIALIZED:
+            if existing.get(record["identity"]["key"]) != record:
+                raise ValueError(f"Specialized Crystal ground record differs: {identifier}")
+            specialized.add(identifier)
+        elif record["identity"]["key"] not in existing:
             records.append(record)
-    if len(records) != 493 or not any(r["provenance"]["source_item_id"] == 53066 for r in records):
-        raise ValueError(f"Crystal ground catalogue coverage changed: {len(records)}")
+    if specialized != SPECIALIZED:
+        raise ValueError(f"Missing specialized Crystal ground: {SPECIALIZED - specialized}")
+    coverage = len(records) + len(specialized)
+    if coverage != 493 or not any(r["provenance"]["source_item_id"] == 53066 for r in records):
+        raise ValueError(f"Crystal ground catalogue coverage changed: {coverage}")
     for path, document in (
         (SHARD, {"family": "Terrain", "records": records}),
         (PLACEMENTS, index),

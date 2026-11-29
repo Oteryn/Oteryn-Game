@@ -12,7 +12,7 @@ const I04: &str = "I04";
 const I09: &str = "I09";
 pub(super) const COVERED_ROWS: &[&str] = &[I04, I09];
 
-const CHAIR: TilePos = TilePos {
+pub(in crate::qualification::client_world) const CHAIR: TilePos = TilePos {
     x: 32355,
     y: 32206,
     floor: -7,
@@ -591,7 +591,7 @@ async fn documents(
     let admission = async {
         approach(client, world, TOWN, |at| at == TOWN).await?;
         let session = client.join_snapshot().game_session_id;
-        let (outcome, detail, attempts, busy) = super::logout_retrying_busy(client).await?;
+        let (outcome, detail, attempts, busy) = super::logout_once(client).await?;
         if outcome != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
             return Err(format!(
                 "logout observed {outcome:?} {detail}; attempts={attempts}, busy={busy}"
