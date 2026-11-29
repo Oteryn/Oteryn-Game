@@ -199,6 +199,7 @@ fn scenario_with_rat_decay(drag: bool, successor: bool) -> TestResult {
         (None, None, None),
         false,
         None,
+        false,
     )
 }
 
