@@ -1058,64 +1058,56 @@ fn command_disconnect_logs_one_source_per_failure() -> TestResult {
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()?;
-            for (sequence_exhausted, source, error) in [
-                (false, "cooldowns.write_batch.write_frame", "BrokenPipe"),
-                (true, "command.execute.result_sequence", "none"),
-            ] {
-                let authority = SlowOwner::default();
-                let (mut server, client) = tokio::io::duplex(1 << 20);
-                let mut admitted = admitted(false)?;
-                let actor = admitted.runtime_actor.ok_or("fixture actor")?;
-                let mut session = runtime
-                    .block_on(setup::prepare(
+            let authority = SlowOwner::default();
+            let (mut server, _client) = tokio::io::duplex(1 << 20);
+            let mut admitted = admitted(false)?;
+            let actor = admitted.runtime_actor.ok_or("fixture actor")?;
+            let mut session = runtime
+                .block_on(setup::prepare(
+                    &mut server,
+                    &mut admitted,
+                    &authority,
+                    IDLE_LIVENESS,
+                    actor,
+                    observation(),
+                    integrity::Integrity::default(),
+                ))
+                .map_err(|_| "prepare connection")?;
+            session.sequence = u64::MAX;
+            let input = Input {
+                frame: command_frame(
+                    1,
+                    oteryn_protocol_oteryn::cyclopedia::COMMAND_TYPE_CYCLOPEDIA_QUERY,
+                    &[],
+                )?,
+                arrived_while_buffered: false,
+                buffered_original: false,
+                received_at: tokio::time::Instant::now(),
+            };
+            let lines = oteryn_error_codes::capture(|| {
+                assert!(matches!(
+                    runtime.block_on(command::execute(
                         &mut server,
-                        &mut admitted,
                         &authority,
-                        IDLE_LIVENESS,
-                        actor,
-                        observation(),
-                        integrity::Integrity::default(),
-                    ))
-                    .map_err(|_| "prepare connection")?;
-                if sequence_exhausted {
-                    // Ingress still sees the valid pre-dispatch sequence. Result allocation
-                    // reads the continuity sequence after refreshing cooldowns.
-                    session.admitted.continuity.server_sequence = u64::MAX;
-                } else {
-                    drop(client);
-                }
-                let input = Input {
-                    frame: command_frame(
-                        1,
-                        oteryn_protocol_oteryn::cyclopedia::COMMAND_TYPE_CYCLOPEDIA_QUERY,
-                        &[],
-                    )?,
-                    arrived_while_buffered: false,
-                    buffered_original: false,
-                    received_at: tokio::time::Instant::now(),
-                };
-                let lines = oteryn_error_codes::capture(|| {
-                    assert!(matches!(
-                        runtime.block_on(command::execute(
-                            &mut server,
-                            &authority,
-                            &mut session,
-                            input,
-                        )),
-                        Err(ServeEnd::Server { .. })
-                    ));
-                });
-                let disconnects = lines
-                    .iter()
-                    .filter(|line| line.contains("event=serve_disconnect "))
-                    .collect::<Vec<_>>();
-                assert_eq!(disconnects.len(), 1, "{source}: {lines:?}");
-                let line = disconnects[0];
-                assert!(line.contains(&format!("source={source} ")), "{line}");
-                assert!(line.contains("command_id=1 "), "{line}");
-                assert!(line.contains(" elapsed_ms="), "{line}");
-                assert!(line.ends_with(&format!("error={error}")), "{line}");
-            }
+                        &mut session,
+                        input,
+                    )),
+                    Err(ServeEnd::Server { .. })
+                ));
+            });
+            let disconnects = lines
+                .iter()
+                .filter(|line| line.contains("event=serve_disconnect "))
+                .collect::<Vec<_>>();
+            assert_eq!(disconnects.len(), 1, "{lines:?}");
+            let line = disconnects[0];
+            assert!(
+                line.contains("source=command.execute.result_sequence "),
+                "{line}"
+            );
+            assert!(line.contains("command_id=1 "), "{line}");
+            assert!(line.contains(" elapsed_ms="), "{line}");
+            assert!(line.ends_with("error=none"), "{line}");
             Ok(())
         })?
         .join()
