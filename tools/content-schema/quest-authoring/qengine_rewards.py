@@ -458,7 +458,11 @@ def build():
         if set(sexes) != {"0", "1"}:
             raise ValueError("unpaired donor outfit: " + name)
         female, male = sexes["0"], sexes["1"]
-        if any(int(s["looktype"]) not in looks for s in (female, male)):
+        female_look, male_look = int(female["looktype"]), int(male["looktype"])
+        if name == "Beastmaster":
+            # Global Beastmaster Outfits gives female 637 and male 636.
+            female_look, male_look = 637, 636
+        if female_look not in looks or male_look not in looks:
             continue  # Newer looks need a later admitted appearance corpus; never fabricate one.
         key = "oteryn:outfit." + name.lower().replace(" ", "_").replace("-", "_")
         # Monk is explicitly addon-unavailable; all other admitted quest looks use bits 1/2.
@@ -467,8 +471,8 @@ def build():
             if name == "Monk"
             else min(
                 2,
-                addon_patterns[int(female["looktype"])],
-                addon_patterns[int(male["looktype"])],
+                addon_patterns[female_look],
+                addon_patterns[male_look],
             )
         )
         outfits.append(
@@ -476,12 +480,12 @@ def build():
                 "key": key,
                 "revision": "crystal-9f5a72c-r1",
                 "female": {
-                    "id": int(female["looktype"]),
-                    "source_record_sha256": looks[int(female["looktype"])],
+                    "id": female_look,
+                    "source_record_sha256": looks[female_look],
                 },
                 "male": {
-                    "id": int(male["looktype"]),
-                    "source_record_sha256": looks[int(male["looktype"])],
+                    "id": male_look,
+                    "source_record_sha256": looks[male_look],
                 },
                 "addon_count": addons,
                 "starter_female": female["unlocked"] == "yes",
@@ -534,6 +538,7 @@ def build():
         },
     )
     qengine_mounts.append_pegasus_feather(item_packet)
+    qengine_mounts.append_world_items(item_packet)
     earned_outfit_catalogue.append_consumptive_outfit_grants(item_packet, outfits)
     # Retain every source row, but bind construction costs to the existing atomic
     # pieces owner. The ordinary one-item taming path cannot execute these rows.
@@ -920,7 +925,14 @@ def build():
         ["yes"],
         [storage(prefix + "u7_5/sams_old_backpack/sams_old_backpack_npc", -1, 1, 0)],
         take=[(3244, 1)],
-        topic=1,
+        topic=2,
+    )
+    callbacks[-1]["reply"] = [
+        "Thank you very much! This brings back good old memories! Please, as a reward, travel to Kazordoon and ask my old friend Kroox to provide you a special dwarven armor. ...",
+        "I will mail him about you immediately. Just tell him, his old buddy Sam is sending you.",
+    ]
+    callbacks[-1]["sources"].append(
+        "https://tibia.fandom.com/wiki/Sam%27s_Old_Backpack_Quest/Spoiler#Transcripts"
     )
     # Offers bind confirmation to this NPC and the common conversation topic.
     offers = [
@@ -945,7 +957,17 @@ def build():
             "keywords": ["old backpack", "backpack"],
             "topic": 0,
             "next_topic": 1,
-            "reply": ["Did you find my old backpack?"],
+            "reply": ["What? Are you telling me you found my old adventurer's backpack that I lost years ago??"],
+            "storage": callbacks[-1]["storage"],
+        },
+        {
+            "npc": "oteryn:npc.sam",
+            "keywords": ["yes"],
+            "topic": 1,
+            "next_topic": 2,
+            "reply": [
+                "Is it in pristine condition? I'll throw away any items I find inside. Did you check if there's anything left in there you want to keep?"
+            ],
             "storage": callbacks[-1]["storage"],
         },
     ]

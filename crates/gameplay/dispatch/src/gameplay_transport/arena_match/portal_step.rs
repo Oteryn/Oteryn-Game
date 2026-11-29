@@ -131,7 +131,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else if self.arena_pit_ready(&runtime, before.rank, before.pit + 1, session) {
                 after.pit += 1;
                 after.phase = 1;
-                after.deadline_ms = read.now_ms + i64::from(donor::PIT_SECONDS) * 1000;
+                after.deadline_ms = read.now_ms + self.states.arena_matches.pit_millis();
                 D::Applied
             } else {
                 D::Busy

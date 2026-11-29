@@ -140,13 +140,31 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
     if not package or not server:
         return "replay-not-run"
 
+    replay_env = os.environ.copy()
+
     def c20a_capture_matches():
         if row.lower() != "c20a":
             return True
-        hashes = re.findall(r"^SEAM_EVIDENCE C20A_CAPTURE .* sha256=([a-f0-9]{64})$",
-                            log.read_text(errors="replace"), re.MULTILINE)
         path = captures / "c20a-general-stats.json"
-        return len(hashes) == 1 and hashlib.sha256(path.read_bytes()).hexdigest() == hashes[0]
+        records = re.findall(
+            rf"^SEAM_EVIDENCE C20A_CAPTURE path={re.escape(str(path))} "
+            r"session=([a-f0-9-]{36}) file_id=(\d+:\d+) ctime=(\d+:\d+) sha256=([a-f0-9]{64})$",
+            log.read_text(errors="replace"), re.MULTILINE,
+        )
+        if len(records) != 1:
+            return False
+        session, file_id, ctime, digest = records[0]
+        info = path.lstat()
+        seconds, nanoseconds = divmod(info.st_ctime_ns, 1_000_000_000)
+        if (file_id != f"{info.st_dev}:{info.st_ino}" or ctime != f"{seconds}:{nanoseconds}"
+                or hashlib.sha256(path.read_bytes()).hexdigest() != digest):
+            return False
+        replay_env["C20A_CAPTURE_STARTED_NS"] = str(started_ns)
+        replay_env["C20A_CAPTURE_SHA256"] = digest
+        replay_env["C20A_CAPTURE_SESSION"] = session
+        replay_env["C20A_CAPTURE_FILE_ID"] = file_id
+        replay_env["C20A_CAPTURE_CTIME"] = ctime
+        return True
 
     if not c20a_capture_matches():
         return "capture-altered"
@@ -155,7 +173,7 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
         result = subprocess.run(
             [os.environ.get("CARGO", "cargo"), "test", "--locked", "-p", package,
              "--lib", *replay_features, test, "--", "--nocapture"],
-            cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            cwd=ROOT, env=replay_env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
     except OSError:
         return "replay-not-run"
