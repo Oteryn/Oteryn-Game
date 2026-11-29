@@ -199,6 +199,12 @@ pub(super) async fn observe_capacity(
             Ok(())
         })?;
         if let Some(value) = observed {
+            evidence(&format!(
+                "S02_CAPACITY player={player} boundary={boundary} session={session} capacity={} free={} server_sequence={}",
+                value.capacity,
+                value.free,
+                client.last_server_sequence(),
+            ));
             return Ok(value);
         }
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
@@ -852,17 +858,26 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     .bind(clients.characters[1].as_slice())
     .fetch_one(&mut database)
     .await?;
-    let after = b
-        .actor_vitals()
-        .ok_or("step 3 final victim vitals absent")?
-        .health;
-    if i64::from(before.health) - i64::from(after) != damage || damage <= 0 {
-        return Err(format!(
-            "step 3 harm receipt damage={damage} before={} after={}",
-            before.health, after
-        )
-        .into());
-    }
+    // The attacker has acknowledged stopping, but the last committed hit may
+    // still be queued on the separate victim connection.
+    let after = loop {
+        let health = b
+            .actor_vitals()
+            .ok_or("step 3 final victim vitals absent")?
+            .health;
+        let observed = i64::from(before.health) - i64::from(health);
+        if damage > 0 && observed == damage {
+            break health;
+        }
+        if damage <= 0 || observed > damage || tokio::time::Instant::now() >= deadline {
+            return Err(format!(
+                "step 3 harm receipt damage={damage} before={} after={health}",
+                before.health,
+            )
+            .into());
+        }
+        pump(&mut a, &mut b).await?;
+    };
     let observed = icon(&mut b, a_ref).await?;
     if observed.1 != 3 {
         return Err(format!("step 3 expected white skull observed={observed:?}").into());
