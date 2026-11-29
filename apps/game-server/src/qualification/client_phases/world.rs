@@ -172,6 +172,8 @@ include!("full_row_c09_mount.rs");
 include!("full_row_c06_mount.rs");
 include!("full_row_c02_mount.rs");
 include!("full_row_c01_mount.rs");
+#[path = "harness_support.rs"]
+mod harness_support;
 include!("full_row_w22b_mount.rs");
 include!("full_row_c05_mount.rs");
 include!("full_row_c04_mount.rs");

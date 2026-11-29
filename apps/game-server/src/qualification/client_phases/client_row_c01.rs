@@ -120,7 +120,15 @@ async fn capture_wire(clients: &SeamClients<'_>, index: usize) -> TestResult<Obs
     file.write_all(&bytes.lock().map_err(|_| "C01 capture lock poisoned")?)?;
     drop(file);
 
-    let replay = replay_live_combat_stream(&path, admission, live.logout_offset).await?;
+    let captured = std::fs::read(&path)?;
+    verify_transcript_consumed(
+        bytes
+            .lock()
+            .map_err(|_| "C01 capture lock poisoned")?
+            .as_slice(),
+        &captured,
+    )?;
+    let replay = replay_live_combat_stream(&captured, admission, live.logout_offset).await?;
     if replay != live {
         return Err(
             "C01 replay session, admission bytes or combat sequence differ from live".into(),
@@ -213,12 +221,14 @@ async fn observe<S: SessionStream>(
         return Err("C01 unexpected duplicate command outcome".into());
     }
     verify_logout_combat(session.take_events(), session.combat_state(), expected)?;
+    let logout_sequence = logout.result_server_sequence;
+    session.drain_through_logout(logout).await?;
     Ok(Observation {
         session: session.join_snapshot().game_session_id,
         snapshot,
         result_sequence: reply.result_server_sequence,
         delta_sequence,
-        logout_sequence: logout.result_server_sequence,
+        logout_sequence,
         logout_offset,
     })
 }
@@ -252,10 +262,9 @@ fn verify_combat_batch(
     let mut first = None;
     for event in events {
         verify_no_collateral(&event)?;
-        if let SessionEvent::ActorCombatState(delta) = event
-            && delta.server_sequence > result_sequence
-        {
-            if delta.value != expected
+        if let SessionEvent::ActorCombatState(delta) = event {
+            if delta.server_sequence <= result_sequence
+                || delta.value != expected
                 || (first.is_none() && delta.base_revision != admission_revision)
             {
                 return Err(format!("C01 conflicting post-result combat delta: {delta:?}").into());
@@ -277,20 +286,25 @@ fn verify_no_collateral(event: &SessionEvent) -> TestResult {
 
     if matches!(
         event.domain_id(),
-        STATE_DOMAIN_CHARACTER_INVENTORY | STATE_DOMAIN_OPEN_CONTAINER | STATE_DOMAIN_CONTAINER_VIEWS
+        STATE_DOMAIN_CHARACTER_INVENTORY
+            | STATE_DOMAIN_OPEN_CONTAINER
+            | STATE_DOMAIN_CONTAINER_VIEWS
     ) || matches!(event, SessionEvent::AchievementEarned(_))
     {
-        return Err(format!("C01 unexpected collateral update in domain {}", event.domain_id()).into());
+        return Err(format!(
+            "C01 unexpected collateral update in domain {}",
+            event.domain_id()
+        )
+        .into());
     }
     Ok(())
 }
 
 async fn replay_live_combat_stream(
-    path: &Path,
+    bytes: &[u8],
     admission: Admission<'_>,
     logout_offset: usize,
 ) -> TestResult<Observation> {
-    let bytes = std::fs::read(path)?;
     if bytes.is_empty() || bytes.len() > MAX_CAPTURE_BYTES {
         return Err("C01 replay transcript outside capture bounds".into());
     }
@@ -313,23 +327,32 @@ async fn replay_live_combat_stream(
         || {
             verify_transcript_consumed(
                 before_logout,
-                consumed.lock().map_err(|_| "C01 replay lock poisoned")?.as_slice(),
+                consumed
+                    .lock()
+                    .map_err(|_| "C01 replay lock poisoned")?
+                    .as_slice(),
             )?;
-            ready.send(()).map_err(|_| "C01 replay lost logout writer")?;
+            ready
+                .send(())
+                .map_err(|_| "C01 replay lost logout writer")?;
             Ok(logout_offset)
         },
     );
-    let logout_writer = async {
-        start_logout.await.map_err(|_| "C01 replay did not reach logout")?;
+    let logout_writer = async move {
+        start_logout
+            .await
+            .map_err(|_| "C01 replay did not reach logout")?;
         peer.write_all(after_logout).await?;
         Ok::<_, Box<dyn std::error::Error>>(())
     };
     let (result, ()) = tokio::try_join!(replay, logout_writer)?;
     verify_transcript_consumed(
-        &bytes,
-        consumed.lock().map_err(|_| "C01 replay lock poisoned")?.as_slice(),
+        bytes,
+        consumed
+            .lock()
+            .map_err(|_| "C01 replay lock poisoned")?
+            .as_slice(),
     )?;
-    drop(peer);
     Ok(result)
 }
 
@@ -450,6 +473,16 @@ mod tests {
         );
         assert!(
             verify_combat_batch([event(3, 1, expected)], Some(&initial), 1, 1, expected).is_err()
+        );
+        assert!(
+            verify_combat_batch(
+                [event(1, 1, initial), event(3, 2, expected)],
+                Some(&expected),
+                2,
+                2,
+                expected,
+            )
+            .is_err()
         );
         Ok(())
     }
