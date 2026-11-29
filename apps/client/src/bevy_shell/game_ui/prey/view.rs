@@ -5,6 +5,7 @@ pub(super) fn project(
     owner: NonSend<HostOwner>,
     skin: Res<Skins>,
     mut state: ResMut<State>,
+    clock: Res<RerollClock>,
 ) {
     let panel = owner
         .play
@@ -27,12 +28,12 @@ pub(super) fn project(
         state.confirmation = None;
         state.wildcard = None;
     }
-    let now = now_seconds();
+    let now = (clock.0)();
     let reroll_price = state.confirmation.and_then(|slot| {
         owner
             .play
             .as_ref()
-            .map(|play| RerollPrice::for_slot(&panel, slot, &play.link))
+            .map(|play| RerollPrice::for_slot(&panel, slot, &play.link, now))
     });
     let seen = (
         generation,
