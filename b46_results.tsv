@@ -116,16 +116,13 @@ b46-soc-044	-	NOT-ACTIONABLE	no-diff
 b46-soc-046	-	NOT-ACTIONABLE	no-diff
 b46-soc-049	-	NOT-ACTIONABLE	no-diff
 b46-soc-055	-	NOT-ACTIONABLE	no-diff
-b46-soc-056	-	TURN_STATUS_FAILED	
 b46-soc-061	-	NOT-ACTIONABLE	no-diff
 b46-soc-065	-	NOT-ACTIONABLE	no-diff
-b46-soc-069	-	TURN_STATUS_FAILED	
 b46-soc-073	-	NOT-ACTIONABLE	no-diff
 b46-wld-012	-	NOT-ACTIONABLE	no-diff
 b46-wld-016	-	NOT-ACTIONABLE	no-diff
 b46-wld-021	-	DONE-ALREADY	no-diff
 b46-wld-029	-	NOT-ACTIONABLE	no-diff
-b46-wld-032	-	TURN_STATUS_FAILED	
 b46-wld-036	-	NOT-ACTIONABLE	no-diff
 b46-wld-038	-	NOT-ACTIONABLE	no-diff
 b46-wld-044	-	NOT-ACTIONABLE	no-diff
@@ -364,3 +361,15 @@ b46-soc-063	-	IMPLEMENT	no-diff
 b46-wld-005	d49464359ec433c7bef8813b70474e530fdfa394	IMPLEMENT	md5ok files=6
 b46-wld-015	6890759eb01ebaf785c7d851e67c1e2c965a3873	IMPLEMENT	md5ok files=3
 b46-wld-023	5f9573f9d65c267c4438fac31505f4d2e3c05978	IMPLEMENT	md5ok files=4
+b46-cmb-011r2	-	IMPLEMENT	no-diff
+b46-cmb-046	0e55cd680f46b427d4edcd666cf37993a4dca9e9	IMPLEMENT	md5ok files=5
+b46-cmb-047	f9d814bd68c921bc7e1ba7f321c0727445d53005	IMPLEMENT	md5ok files=6
+b46-cmb-064	f527b0a1b7ba255555eca7dc032f54eee24bf5f8	IMPLEMENT	md5ok files=0
+b46-cmb-071	-	IMPLEMENT	no-diff
+b46-itm-025	39a74453a9d9bf6ead6b9c4d179bdfb0c48c2dcd	IMPLEMENT	md5ok files=4
+b46-itm-039r2	ca72667cd16feb5a0b0b49fdee59e0a692505a90	IMPLEMENT	md5ok files=5
+b46-itm-059	875cf7b624ccacc318a6c02dbe201b098a6a2d1c	IMPLEMENT	md5ok files=8
+b46-prg-018r2	dcb61acad0e4cdee868a49d229a3fbf29ba72b5e	IMPLEMENT	md5ok files=6
+b46-qst-008	6deea19c75b7cc9977a4856c1856ad38a92b6f5c	IMPLEMENT	md5ok files=7
+b46-qst-039r2	-	IMPLEMENT	no-diff
+b46-soc-060r2	-	IMPLEMENT	HOLD md5mismatch 
