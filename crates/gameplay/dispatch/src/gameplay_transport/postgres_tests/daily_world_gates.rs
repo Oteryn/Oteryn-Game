@@ -1,5 +1,5 @@
 //! W05b selected native attributes reach the production step event and sealed movement owner.
-use super::daily_world_gates_fixtures::{scenario};
+use super::daily_world_gates_fixtures::scenario;
 
 use super::TestResult;
 
@@ -82,16 +82,26 @@ fn w05b_daily_gate_real_step_uses_selected_native_ids_and_refuses_unqualified_fu
                 floor: 7,
             },
             false,
-        )?;
+        )
+    })
+}
+
+#[test]
+fn fury_gate_entry_postgres_boundary() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("fury-gate-entry-boundary", || {
+        // The qualified fixture supplies Premium, promotion and level 60.
         scenario(
             Some(9710),
             None,
             "fury_gates/thais",
             true,
             MovementLocalPosition {
-                x: 33290,
-                y: 31786,
-                floor: 13,
+                x: 100,
+                y: 100,
+                floor: 7,
             },
             true,
         )
