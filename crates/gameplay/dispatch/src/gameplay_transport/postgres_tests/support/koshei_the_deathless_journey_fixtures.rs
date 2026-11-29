@@ -9,6 +9,7 @@ use crate::gameplay_transport::connection::{
     ControllerBinding, FreshAdmissionAuthority, LogoutReply, SessionContinuity,
 };
 use crate::gameplay_transport::last_position::AdmissionPosition;
+use oteryn_gameplay_quests::quest::log::QuestLogQuest;
 use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Offering, Position};
 use oteryn_gameplay_world::map::view::MapFacts;
 use oteryn_protocol_oteryn::logout::LogoutResult;
@@ -504,7 +505,7 @@ pub(super) async fn exercise(
     );
     let mut expected = State::default();
     assert_eq!(State::read(h).await?, expected);
-    assert_hidden_log(owner, admitted, journal_index).await?;
+    assert_hidden_log(owner, admitted, listed).await?;
 
     let fence = owner
         .current_quest_fence(admitted.game_session_id)
@@ -563,11 +564,11 @@ pub(super) async fn exercise(
         );
         expected.items[index] = 1;
         assert_eq!(State::read(h).await?, expected);
-        assert_hidden_log(owner, admitted, journal_index).await?;
+        assert_hidden_log(owner, admitted, listed).await?;
     }
 
     commission(owner, admitted, h, &mut expected).await?;
-    assert_hidden_log(owner, admitted, journal_index).await?;
+    assert_hidden_log(owner, admitted, listed).await?;
     // The fragments and forge already existed before the tomb journey shipped.
     // Resume the same durable state under the exact pre-journey definition pin.
     let previous = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state_with_bindings(
@@ -642,7 +643,7 @@ pub(super) async fn exercise(
     );
     expected.mission[2] = 1;
     assert_eq!(State::read(h).await?, expected);
-    assert_hidden_log(owner, admitted, journal_index).await?;
+    assert_hidden_log(owner, admitted, listed).await?;
     let boss = {
         let runtime = owner.runtime.lock().await;
         runtime
@@ -671,7 +672,7 @@ pub(super) async fn exercise(
     .await?;
     expected.mission[3] = 1;
     assert_eq!(State::read(h).await?, expected);
-    assert_hidden_log(owner, admitted, journal_index).await?;
+    assert_hidden_log(owner, admitted, listed).await?;
 
     let corpse = seal(owner, admitted).await?;
     let sample: bool = sqlx::query_scalar(
@@ -690,7 +691,7 @@ pub(super) async fn exercise(
     expected.mission[4] = 1;
     expected.items[4] = 0;
     assert_eq!(State::read(h).await?, expected);
-    assert_hidden_log(owner, admitted, journal_index).await?;
+    assert_hidden_log(owner, admitted, listed).await?;
 
     move_to(owner, admitted, at(DOOR.x + 1, DOOR.y, DOOR.floor)).await?;
     let door = target(owner, DOOR, 1)?;
@@ -720,7 +721,7 @@ pub(super) async fn exercise(
             UseDisposition::Committed
         );
         assert_eq!(State::read(h).await?, expected);
-        assert_hidden_log(owner, admitted, journal_index).await?;
+        assert_hidden_log(owner, admitted, listed).await?;
     }
 
     let previous = *admitted;
@@ -750,7 +751,7 @@ pub(super) async fn exercise(
     );
     assert_eq!(State::read(h).await?, expected);
 
-    assert_hidden_log(owner, admitted, journal_index).await?;
+    assert_hidden_log(owner, admitted, listed).await?;
     assert_claims(h).await?;
 
     let xp = super::rottin_rewards_fixtures::experience(h).await?;
@@ -763,7 +764,7 @@ pub(super) async fn exercise(
         parked,
     );
     assert_eq!(State::read(h).await?, expected);
-    assert_hidden_log(owner, admitted, journal_index).await?;
+    assert_hidden_log(owner, admitted, listed).await?;
     assert_claims(h).await?;
     let chest = target(owner, PLATINUM, 1)?;
     assert_eq!(
@@ -779,7 +780,7 @@ pub(super) async fn exercise(
 async fn assert_hidden_log(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
-    index: Option<usize>,
+    listed: &[QuestLogQuest],
 ) -> TestResult {
     use crate::gameplay_transport::quest_log::QUEST_LOG_QUERY_WINDOW;
 
@@ -809,11 +810,11 @@ async fn assert_hidden_log(
     let Some(QuestLogView::List(entries)) = log.view else {
         return Err("quest log list".into());
     };
-    assert!(
-        entries
-            .iter()
-            .all(|entry| Some(entry.quest_index as usize) != index)
-    );
+    assert!(entries.iter().all(|entry| {
+        listed
+            .get(entry.quest_index as usize)
+            .is_some_and(|quest| quest.key != QUEST)
+    }));
     Ok(())
 }
 
