@@ -127,7 +127,7 @@ def replay_targets():
     )]
     targets["e2e_i09"] = [(
         "oteryn-session", "furniture_rotation_real_payload_replays_and_malformed_delta_is_atomic",
-        {"i09-original-frames.bin", "i09-binding.txt", "i09-expected.txt",
+        {"i09-original-frames.bin", "i09-original-commands.bin", "i09-binding.txt", "i09-expected.txt",
          "i09-envelopes.json",
          "i09-relog-frames.bin", "i09-relog-envelopes.json",
          "i09-observer-frames.bin", "i09-observer-envelopes.json"},

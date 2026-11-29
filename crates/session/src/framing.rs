@@ -92,13 +92,30 @@ pub async fn write_frame<S: AsyncWrite + Unpin>(
     stream: &mut S,
     body: &[u8],
 ) -> Result<(), SessionError> {
-    let length = FrameLength::new(
+    write_framed_bytes(stream, body).await.map(|_| ())
+}
+
+pub(super) async fn write_client_command_frame<S: AsyncWrite + Unpin>(
+    stream: &mut S,
+    body: &[u8],
+) -> Result<(), SessionError> {
+    let prefix = write_framed_bytes(stream, body).await?;
+    record_qualification_command(&prefix, body);
+    Ok(())
+}
+
+async fn write_framed_bytes<S: AsyncWrite + Unpin>(
+    stream: &mut S,
+    body: &[u8],
+) -> Result<[u8; 4], SessionError> {
+    let prefix = FrameLength::new(
         u32::try_from(body.len()).map_err(|_error| FoundationProtocolError::FrameTooLarge)?,
-    )?;
-    stream.write_all(&length.to_prefix()).await?;
+    )?
+    .to_prefix();
+    stream.write_all(&prefix).await?;
     stream.write_all(body).await?;
     stream.flush().await?;
-    Ok(())
+    Ok(prefix)
 }
 
 /// Record post-admission client frame metadata for opt-in qualification diagnostics.
@@ -181,6 +198,39 @@ pub fn take_qualification_transcript() -> Option<Vec<u8>> {
         .try_with(|capture| capture.borrow_mut().take())
         .ok()
         .flatten()
+}
+
+tokio::task_local! {
+    static QUALIFICATION_COMMANDS: std::cell::RefCell<Option<Vec<u8>>>;
+}
+
+/// Retain original written ClientCommand frames, excluding admission and liveness frames.
+pub async fn with_qualification_command_transcript<T>(journey: impl Future<Output = T>) -> T {
+    QUALIFICATION_COMMANDS
+        .scope(std::cell::RefCell::new(Some(Vec::new())), journey)
+        .await
+}
+
+/// Finish the current written-command capture. Absence or overflow denies qualification.
+pub fn take_qualification_command_transcript() -> Option<Vec<u8>> {
+    QUALIFICATION_COMMANDS
+        .try_with(|capture| capture.borrow_mut().take())
+        .ok()
+        .flatten()
+}
+
+fn record_qualification_command(prefix: &[u8; 4], body: &[u8]) {
+    let _ = QUALIFICATION_COMMANDS.try_with(|capture| {
+        let mut capture = capture.borrow_mut();
+        if let Some(bytes) = capture.as_mut() {
+            if bytes.len() + prefix.len() + body.len() > QUALIFICATION_TRANSCRIPT_LIMIT {
+                *capture = None;
+            } else {
+                bytes.extend_from_slice(prefix);
+                bytes.extend_from_slice(body);
+            }
+        }
+    });
 }
 
 /// Reads one length-prefixed frame body (bounded by `FrameLength`).

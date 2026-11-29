@@ -204,7 +204,7 @@ impl<S: SessionStream> Session<S> {
         bounded(
             self.deadline,
             "ClientCommand write",
-            write_frame(&mut self.stream, &frame),
+            framing::write_client_command_frame(&mut self.stream, &frame),
         )
         .await?;
         crate::framing::trace_client_frame(

@@ -19,9 +19,9 @@ const BEFORE: &str = "oteryn:item.tibia.i2358";
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let result = verdict::indexed_timeout(
         Duration::from_secs(360),
-        verdict::observe(oteryn_dev_client::with_qualification_transcript(journey(
-            clients,
-        ))),
+        verdict::observe(oteryn_dev_client::with_qualification_transcript(
+            oteryn_dev_client::with_qualification_command_transcript(journey(clients)),
+        )),
     )
     .await;
     match result {
@@ -285,9 +285,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .into());
     }
     require_unique_chair(&delta.value.tiles, target, item)?;
-    if use_command_id.checked_add(1) != Some(client.session_mut().next_command_id()) {
-        return Err("I09 old Rotate menu allocated a wire command".into());
-    }
     assert_chair(&mut client, target, item)?;
     probe_chair_collision(&mut client, world, approach, at).await?;
     assert_chair(&mut client, target, item)?;
@@ -306,6 +303,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     evidence("I09_POSTGRES_ASSERTION clean_logout_release=verified");
     let transcript = oteryn_dev_client::take_qualification_transcript()
         .ok_or("I09 original received frames unavailable")?;
+    let commands = oteryn_dev_client::take_qualification_command_transcript()
+        .ok_or("I09 original written commands unavailable")?;
     drop(client);
     let (relog_id, relog_transcript) = oteryn_dev_client::with_qualification_transcript(async {
         let mut relogged = connect_world(clients, 0xca).await?;
@@ -373,6 +372,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         logout.result_server_sequence
     );
     capture(capture_root, "i09-original-frames.bin", &transcript)?;
+    capture(capture_root, "i09-original-commands.bin", &commands)?;
     capture(capture_root, "i09-relog-frames.bin", &relog_transcript)?;
     capture_envelopes(capture_root, "i09-envelopes.json", &transcript, &initial_id)?;
     capture_envelopes(

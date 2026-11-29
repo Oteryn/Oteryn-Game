@@ -10,9 +10,9 @@
 //! The live replay consumes the original received frames from the first admission through the
 //! chair update. Node Boot supplies the session, command and reply/delta sequences from the live
 //! log. The transcript must agree with that binding, the exact chair, and the original map
-//! revision chain. The two movement receipts between rotation and logout prove the locally
-//! refused old menu allocated no command ID.
-//! - `i09-{original,relog,observer}-frames.bin`: original length-prefixed frames.
+//! revision chain. Original written commands distinguish background client queries from Rotate.
+//! - `i09-{original,relog,observer}-frames.bin`: original received frames.
+//! - `i09-original-commands.bin`: original written client command frames.
 //! - `i09-envelopes.json` and `i09-{relog,observer}-envelopes.json`: one #3521 envelope per frame.
 //! - `i09-binding.txt`: session UUID, pre-USE sequence, USE command and reply/delta sequences,
 //!   logout command and reply sequence, and distinct relog and public observer UUIDs.
@@ -61,6 +61,26 @@ fn furniture_rotation_transcript_retains_original_framed_bytes() -> Result<(), B
         .await?;
         assert!(take_qualification_transcript().is_none());
         Ok::<_, BoxError>(())
+    })?
+}
+
+#[test]
+fn furniture_rotation_command_capture_keeps_bytes_written_to_peer() -> Result<(), BoxError> {
+    block_on(async {
+        let (mut writer, mut reader) = tokio::io::duplex(64);
+        with_qualification_command_transcript(async {
+            write_frame(&mut writer, &[0x11]).await?;
+            framing::write_client_command_frame(&mut writer, &[0xab, 0xcd, 0xef]).await?;
+            assert_eq!(read_frame(&mut reader).await?, [0x11]);
+            let mut sent = [0_u8; 7];
+            reader.read_exact(&mut sent).await?;
+            assert_eq!(
+                take_qualification_command_transcript().as_deref(),
+                Some(sent.as_slice())
+            );
+            Ok::<_, BoxError>(())
+        })
+        .await
     })?
 }
 
@@ -319,7 +339,7 @@ async fn replay_original(root: &Path) -> Result<(), BoxError> {
         || *session_id == *observer_id
         || *relog_id == *observer_id
         || *session_id == *relog_id
-        || command.checked_add(3) != Some(logout_command)
+        || command >= logout_command
         || logout_sequence <= delta_sequence
         || before_use_sequence >= reply_sequence
     {
@@ -342,9 +362,15 @@ async fn replay_original(root: &Path) -> Result<(), BoxError> {
     let frames = validate_envelopes(root, "i09-envelopes.json", &bytes, session_id)?;
     let (mut session, joined) = admit_original(&bytes, &frames, session_id).await?;
     let generation = frames[1].connection_generation();
+    let command_bytes = std::fs::read(root.join("i09-original-commands.bin"))?;
+    let commands = decode_original_commands(&command_bytes, generation)?;
+    let rotation_command = commands
+        .get(&command)
+        .ok_or("I09 original Rotate command missing")?;
+    let mut step_directions = [StepDirection::West, StepDirection::East].into_iter();
+    let mut next_command = commands.range(command..).map(|(_, command)| command);
     let mut last_sequence = session.last_server_sequence();
     let mut committed = false;
-    let mut next_command = command;
     let mut logged_out = false;
     let mut rotated_item = None;
     for frame in &frames[joined..] {
@@ -372,18 +398,28 @@ async fn replay_original(root: &Path) -> Result<(), BoxError> {
         }
         if frame.message_type() == MessageType::CommandResult {
             let result = decode_command_result(frame.payload())?;
-            if sequence >= reply_sequence {
-                if result.command_id != next_command {
+            let sent = if sequence >= reply_sequence {
+                let sent = next_command.next().ok_or("I09 extra command reply")?;
+                if result.command_id != sent.command_id {
                     return Err(format!(
-                        "I09 unexpected reply for command {} at sequence {sequence}, expected {next_command}",
-                        result.command_id
-                    ).into());
+                        "I09 unexpected reply for command {} at sequence {sequence}, expected {}",
+                        result.command_id, sent.command_id,
+                    )
+                    .into());
                 }
-                next_command += 1;
-            } else if result.command_id >= command {
-                return Err("I09 received an early rotation or post-rotation reply".into());
-            }
+                Some(sent)
+            } else {
+                if result.command_id >= command {
+                    return Err("I09 received an early rotation or post-rotation reply".into());
+                }
+                None
+            };
             if sequence == logout_sequence {
+                if sent.map(|command| command.command_type)
+                    != Some(oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT)
+                {
+                    return Err("I09 logout receipt was not for a written logout command".into());
+                }
                 assert_logout_receipt(logout_command, result)?;
                 logged_out = true;
             }
@@ -395,22 +431,34 @@ async fn replay_original(root: &Path) -> Result<(), BoxError> {
                     return Err("I09 original USE result did not match".into());
                 }
                 committed = true;
-            } else if (delta_sequence..logout_sequence).contains(&sequence) {
-                let (payload, detail) = session.item_result_payload(result.payload)?;
-                let step = decode_step_result_profile(
-                    payload,
-                    session.is_selected(CAPABILITY_PACED_MOVEMENT_V1),
-                    session.is_selected(CAPABILITY_DIAGONAL_MOVEMENT_V1),
-                )
-                .map_err(SessionError::from)?;
-                if result.status != CommandStatus::Accepted
-                    || step.disposition != StepDisposition::Moved
-                    || detail.is_some()
-                {
-                    return Err("I09 original collision probe did not move".into());
+            } else if let Some(sent) = sent.filter(|_| sequence < logout_sequence) {
+                match sent.command_type {
+                    world_spatial::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => {
+                        let direction = world_spatial::decode_step_intent(sent.payload)
+                            .map_err(SessionError::from)?;
+                        if sequence <= delta_sequence || step_directions.next() != Some(direction) {
+                            return Err("I09 original collision probe sent an unexpected step".into());
+                        }
+                        let (payload, detail) = session.item_result_payload(result.payload)?;
+                        let step = decode_step_result_profile(
+                            payload,
+                            session.is_selected(CAPABILITY_PACED_MOVEMENT_V1),
+                            session.is_selected(CAPABILITY_DIAGONAL_MOVEMENT_V1),
+                        )
+                        .map_err(SessionError::from)?;
+                        if result.status != CommandStatus::Accepted
+                            || step.disposition != StepDisposition::Moved
+                            || detail.is_some()
+                        {
+                            return Err("I09 original collision probe did not move".into());
+                        }
+                    }
+                    oteryn_protocol_oteryn::personal_map_marks::COMMAND_TYPE_PERSONAL_MAP_MARKS_QUERY
+                    | oteryn_protocol_oteryn::server_info::COMMAND_TYPE_SERVER_INFO_QUERY
+                    | oteryn_protocol_oteryn::cyclopedia_character::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB
+                    | oteryn_protocol_oteryn::daily_reward::returner::QUERY => {}
+                    other => return Err(format!("I09 unexpected post-Rotate command type {other}").into()),
                 }
-            } else if (reply_sequence..delta_sequence).contains(&sequence) {
-                return Err("I09 unexpected reply before the rotation delta".into());
             }
         }
         if frame.message_type() != MessageType::StateDelta {
@@ -448,6 +496,22 @@ async fn replay_original(root: &Path) -> Result<(), BoxError> {
             let before = session
                 .world_map_snapshot()
                 .ok_or("I09 replayed map absent")?;
+            let mut placement = before.header.bundle_digest.to_vec();
+            let key = (u64::try_from(target.x)? << 32)
+                | (u64::try_from(target.y)? << 16)
+                | (u64::try_from(target.floor)? << 8)
+                | u64::from(ordinal);
+            placement.extend(key.to_be_bytes());
+            let target_sent =
+                oteryn_protocol_oteryn::world_object::decode_use_intent(rotation_command.payload)
+                    .map_err(|error| format!("I09 original Rotate payload: {error:?}"))?;
+            if rotation_command.command_type
+                != oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
+                || target_sent.expected_revision != 0
+                || target_sent.placement != placement
+            {
+                return Err("I09 original written Rotate named the wrong chair or revision".into());
+            }
             let original = before
                 .tiles
                 .iter()
@@ -499,6 +563,8 @@ async fn replay_original(root: &Path) -> Result<(), BoxError> {
     let expected_chair =
         |tiles: &[MapTile]| has_unique_chair(tiles, target, ordinal, &rotated_item);
     if !logged_out
+        || next_command.next().is_some()
+        || step_directions.next().is_some()
         || !session
             .world_map_snapshot()
             .is_some_and(|map| expected_chair(&map.tiles))
@@ -555,6 +621,37 @@ async fn replay_original(root: &Path) -> Result<(), BoxError> {
         return Err("I09 distinct observer did not see the exact public chair rotation".into());
     }
     Ok(())
+}
+
+fn decode_original_commands(
+    mut transcript: &[u8],
+    generation: u64,
+) -> Result<std::collections::BTreeMap<u64, oteryn_protocol_oteryn::ClientCommandView<'_>>, BoxError>
+{
+    use oteryn_protocol_oteryn::{FrameLength, world_object::COMMAND_TYPE_USE_INTENT};
+
+    let mut commands = std::collections::BTreeMap::new();
+    let mut previous: Option<u64> = None;
+    let mut uses = 0;
+    while !transcript.is_empty() {
+        let length =
+            FrameLength::from_prefix(transcript.get(..4).ok_or("short I09 command prefix")?)?;
+        let end = 4 + length.get() as usize;
+        let wire =
+            decode_wire_envelope(transcript.get(4..end).ok_or("short I09 written command")?)?;
+        let command = wire.client_command(generation)?;
+        if previous.is_some_and(|previous| previous.checked_add(1) != Some(command.command_id)) {
+            return Err("I09 original written command sequence is discontinuous".into());
+        }
+        previous = Some(command.command_id);
+        uses += usize::from(command.command_type == COMMAND_TYPE_USE_INTENT);
+        commands.insert(command.command_id, command);
+        transcript = &transcript[end..];
+    }
+    if uses != 1 {
+        return Err(format!("I09 expected one written Rotate, found {uses} USE commands").into());
+    }
+    Ok(commands)
 }
 
 fn has_unique_chair(

@@ -1206,6 +1206,13 @@ stage() { # name prerequisite... -- function
       elif ! python3 "$replay" "$stage_log"; then
         STATUS[$name]="FAIL(replay)"
       fi
+      if [[ -n "$capture_output" ]]; then
+        local replay_log
+        for replay_log in "$WORK/stage-$name-"*.replay.log; do
+          [[ -f "$replay_log" ]] || continue
+          cp -- "$replay_log" "$capture_output/" || STATUS[$name]="FAIL(replay evidence)"
+        done
+      fi
     fi
     # A FAIL row fails its stage even when the stage process exits 0, unless the row is
     # listed in known_fail_rows.txt (debt that every run prints).
