@@ -470,7 +470,16 @@ where
         (cooldown_frames, result),
         outcome,
     )
-    .await?;
+    .await
+    .map_err(|error| {
+        if matches!(error, ServeEnd::Disconnected) {
+            operator_event(&format!(
+                "event=command_publication_failed command_type={} command_id={} source={}:{}",
+                command.command_type, command.command_id, file!(), line!()
+            ));
+        }
+        error
+    })?;
     if no_path {
         use oteryn_protocol_oteryn::tutorial_notices::TutorialNotice;
         tutorial_notices_transport::emit_notice(

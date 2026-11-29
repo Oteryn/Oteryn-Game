@@ -100,7 +100,14 @@ pub(super) async fn observe(
     // The view reads the same Ground owner as field casts, retirement and
     // expiry. Resolve an uncertain writer and serialize cache rebuilds before
     // borrowing runtime or issuing the bounded durable read.
-    let _permit = admission.spell_lane_permit().await?;
+    let Some(_permit) = admission.spell_lane_permit().await else {
+        operator_event(&format!(
+            "event=world_map_observation_failed stage=spell_lane source={}:{}",
+            file!(),
+            line!()
+        ));
+        return None;
+    };
     let (at, index) = {
         let mut runtime = admission.runtime.lock().await;
         let index = item_ref_admission::pinned_index(&runtime, admission.active_generation);
@@ -110,7 +117,13 @@ pub(super) async fn observe(
         )
     };
     // ITEM-LOOP-1: the dropped items, read after the runtime lock is released.
-    let ground = loop_move::loop_ground(admission, at.map.overlay.base(), index).await?;
+    let Some(ground) = loop_move::loop_ground(admission, at.map.overlay.base(), index).await else {
+        operator_event(&format!(
+            "event=world_map_observation_failed stage=ground position={:?} source={}:{}",
+            at.at, file!(), line!()
+        ));
+        return None;
+    };
     let training_statues = if view.training_statues_enabled() {
         index
             .zip(admission.states.training.config.as_deref())

@@ -1047,7 +1047,12 @@ pub(super) async fn walk_first_attempt(
                 continue;
             }
         }
-        let outcome = client.step(direction).await?;
+        let outcome = client.step(direction).await.map_err(|error| {
+            verdict::context(
+                format!("P12c walk from={from:?} expected={expected:?} direction={direction:?}"),
+                error,
+            )
+        })?;
         let actual = tile(client.world_spatial().actor_position)?;
         if outcome.status != CommandStatus::Accepted
             || outcome.disposition != StepDisposition::Moved
