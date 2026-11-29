@@ -136,7 +136,7 @@ async fn walk_to_rat(
         at == RAT_LANDING
     })
     .ok_or("step=route;observed=no-reachable-rat-landing")?;
-    let (rat, attempts) = walk_path(client, world, path).await?;
+    let (rat, attempts) = walk_path(client, world, path, false).await?;
     let rat = rat.ok_or("step=hunt;observed=planned-spawn-empty")?;
     let landing = tile(client.world_spatial().actor_position)?;
     let target_position = tile(rat.position)?;
@@ -265,6 +265,7 @@ async fn walk_path(
     client: &mut DevClientSession,
     world: &BundleWorld,
     path: Vec<StepDirection>,
+    sanctuary: bool,
 ) -> TestResult<(
     Option<oteryn_dev_client::WorldSpatialEntity>,
     Vec<oteryn_dev_client::StepOutcome>,
@@ -278,7 +279,9 @@ async fn walk_path(
     let mut target = None;
     let mut attempts = Vec::new();
     let mut last_offset = None;
-    for direction in path {
+    let mut remaining_steps = VecDeque::from(path);
+    let mut detours = std::collections::BTreeSet::new();
+    'route: while let Some(direction) = remaining_steps.pop_front() {
         let view = client.world_entities().ok_or("missing approach view")?;
         if target.is_none() {
             let mut rats = view.iter().filter(|entity| matches_rat_spawn(entity));
@@ -398,6 +401,30 @@ async fn walk_path(
                     outcome.command_id
                 ));
                 return Ok((Some(rat), attempts));
+            }
+            if sanctuary {
+                expect(
+                    detours.len() < 8 && detours.insert(expected),
+                    "sanctuary-detour-bound",
+                    (blocker, expected, blocked_ts),
+                )?;
+                if let Some(path) = route_around_occupant(
+                    before,
+                    before,
+                    expected,
+                    &remaining_steps,
+                    |at| !detours.contains(&at),
+                    |at, step| destination(world, at, step),
+                ) {
+                    evidence(&format!(
+                        "p22d detour entity={blocker:?} command={} server_sequence={} server_ts_ms={blocked_ts} steps={}",
+                        outcome.command_id,
+                        outcome.result_server_sequence,
+                        path.len()
+                    ));
+                    remaining_steps = path.into();
+                    continue 'route;
+                }
             }
             expect(
                 resends_left > 0,
@@ -1032,7 +1059,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         "p22d sanctuary-route from={from:?} steps={}",
         path.len()
     ));
-    walk_path(&mut client, world, path).await?;
+    walk_path(&mut client, world, path, true).await?;
     let sanctuary = tile(client.world_spatial().actor_position)?;
     expect(
         is_logout_rest_tile(world, sanctuary),

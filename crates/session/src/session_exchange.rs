@@ -208,6 +208,13 @@ impl<S: SessionStream> Session<S> {
         )
         .await?;
 
+        if std::env::var_os("NODE_BOOT_CAST_EVIDENCE_LOG").is_some() {
+            let session = u128::from_be_bytes(*self.join_snapshot.game_session_id.as_bytes());
+            eprintln!(
+                "SEAM_EVIDENCE client_send session={session:032x} command_id={command_id} command_type={command_type}"
+            );
+        }
+
         loop {
             let (message_type, server_sequence, result_payload) =
                 self.read_sequenced_push("CommandResult").await?;
