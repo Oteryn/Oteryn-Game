@@ -42,6 +42,12 @@ const RAT_LANDING: TilePos = TilePos {
     y: 32169,
     floor: -7,
 };
+// The staging tile is still within reach of the authored wolf spawns.
+const REST_TILE: TilePos = TilePos {
+    x: 32463,
+    y: 32169,
+    floor: -7,
+};
 
 fn selected(client: &DevClientSession) -> TestResult {
     expect(
@@ -1117,19 +1123,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
             .await?;
     }
     let from = tile(client.world_spatial().actor_position)?;
-    let path = route(world, from, |at| at == STAGING_TILE)
-        .ok_or("no return route from the rat spawn to the staging road")?;
+    let path = route(world, from, |at| at == REST_TILE)
+        .ok_or("no return route from the rat spawn to the west road rest tile")?;
     evidence(&format!(
-        "p22d return-route from={from:?} to={STAGING_TILE:?} steps={}",
+        "p22d return-route from={from:?} to={REST_TILE:?} steps={}",
         path.len()
     ));
     walk_path(&mut client, world, path, true).await?;
     let rest_tile = tile(client.world_spatial().actor_position)?;
-    expect(
-        rest_tile == STAGING_TILE,
-        "post-combat-rest-tile",
-        rest_tile,
-    )?;
+    expect(rest_tile == REST_TILE, "post-combat-rest-tile", rest_tile)?;
     // Require a creature-free view before measuring the idle combat expiry.
     let visible_creatures: Vec<_> = client
         .world_entities()
