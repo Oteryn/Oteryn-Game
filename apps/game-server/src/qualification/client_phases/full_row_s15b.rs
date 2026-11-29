@@ -410,7 +410,7 @@ async fn require_owner_protection_evidence(
 }
 
 fn evidence_tile(value: &str) -> TestResult<TilePos> {
-    let mut fields = value.split(',');
+    let mut fields = value.split('_');
     let x = fields.next().ok_or("missing x")?.parse()?;
     let y = fields.next().ok_or("missing y")?.parse()?;
     let z: i8 = fields.next().ok_or("missing floor")?.parse()?;
@@ -878,14 +878,14 @@ fn pinned_rat_step_budget_uses_donor_speed_and_destination_ground() {
 
 #[test]
 fn pinned_rat_adjacency_is_chebyshev_on_the_same_floor() {
-    let player = evidence_tile("100,100,7").unwrap();
+    let player = evidence_tile("100_100_7").unwrap();
     assert_eq!(
-        rat_distance(player, evidence_tile("101,101,7").unwrap()).unwrap(),
+        rat_distance(player, evidence_tile("101_101_7").unwrap()).unwrap(),
         1
     );
     assert_eq!(
-        rat_distance(player, evidence_tile("102,101,7").unwrap()).unwrap(),
+        rat_distance(player, evidence_tile("102_101_7").unwrap()).unwrap(),
         2
     );
-    assert!(rat_distance(player, evidence_tile("101,101,6").unwrap()).is_err());
+    assert!(rat_distance(player, evidence_tile("101_101_6").unwrap()).is_err());
 }

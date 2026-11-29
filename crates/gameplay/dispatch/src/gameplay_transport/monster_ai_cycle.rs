@@ -1186,16 +1186,20 @@ fn trace_rat_owner_frame(
         let generation = rat.actor_local_generation();
         let at = rat_position.position();
         let translated = rat_position.last_translation_revision();
-        let target = states
-            .monster_melee
-            .creature_ai
-            .state(rat)
-            .and_then(|state| state.target());
+        let Some(ai) = states.monster_melee.creature_ai.state(rat) else {
+            continue;
+        };
+        let target = ai.target();
         for &(player, session) in players {
             let Ok(position) = runtime.read_actor_position(player) else {
                 continue;
             };
             let position = position.position();
+            if at.floor != position.floor
+                || at.x.abs_diff(position.x).max(at.y.abs_diff(position.y)) > 16
+            {
+                continue;
+            }
             let session = super::format_connection_trace(*session.as_bytes());
             let target = match target {
                 Some(target) if target == player => "player",
@@ -1203,7 +1207,7 @@ fn trace_rat_owner_frame(
                 None => "none",
             };
             super::operator_event(&format!(
-                "event=rat_owner_frame session={session} attacker={attacker} generation={generation} owner_us={owner_us} player={},{},{} rat={},{},{} translation={translated} target={target} source={}:{}",
+                "event=rat_owner_frame session={session} attacker={attacker} generation={generation} owner_us={owner_us} player={}_{}_{} rat={}_{}_{} translation={translated} target={target} source={}:{}",
                 position.x,
                 position.y,
                 position.floor,
