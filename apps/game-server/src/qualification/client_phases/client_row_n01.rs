@@ -156,7 +156,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let mut page_cursor = None;
     let mut preceding_pages = Vec::new();
     // Six wire pages bound the search to at most 120 catalogue records.
-    'pages: for page_index in 0..6 {
+    for page_index in 0..6 {
+        let mut candidates = Vec::new();
         for row in page.rows {
             if row.kind != wire::HouseKind::PrivateHouse as u64 || row.state != 1 || row.owned {
                 evidence(&format!(
@@ -175,20 +176,39 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
                     continue;
                 }
             };
-            let approach = |candidate: TilePos| {
-                candidate.floor == at.floor
-                    && u32::from(candidate.x.abs_diff(at.x)) + u32::from(candidate.y.abs_diff(at.y))
-                        == 1
-            };
-            if let Some(path) = route(world, from, approach) {
-                evidence(&format!(
-                    "N01_CANDIDATE house={} status=selected entrance={at:?} steps={}",
-                    row.house,
-                    path.len()
-                ));
-                chosen = Some((row, path));
-                break 'pages;
-            }
+            candidates.push((row, at));
+        }
+        // Search the page together so an unreachable page cannot hold the
+        // live connection idle for one traversal per house.
+        let adjacent = |tile: TilePos, entrance: TilePos| {
+            tile.floor == entrance.floor
+                && u32::from(tile.x.abs_diff(entrance.x)) + u32::from(tile.y.abs_diff(entrance.y))
+                    == 1
+        };
+        if !candidates.is_empty()
+            && let Some(path) = route(world, from, |tile| {
+                candidates
+                    .iter()
+                    .any(|(_, entrance)| adjacent(tile, *entrance))
+            })
+        {
+            let landing = path
+                .iter()
+                .try_fold(from, |tile, &direction| destination(world, tile, direction))
+                .ok_or("planned house route has no landing")?;
+            let (row, at) = candidates
+                .into_iter()
+                .find(|(_, entrance)| adjacent(landing, *entrance))
+                .ok_or("planned house route has no catalogue entrance")?;
+            evidence(&format!(
+                "N01_CANDIDATE house={} status=selected entrance={at:?} steps={}",
+                row.house,
+                path.len()
+            ));
+            chosen = Some((row, path));
+            break;
+        }
+        for (row, at) in candidates {
             evidence(&format!(
                 "N01_CANDIDATE house={} status=rejected reason=no_walkable_approach from={from:?} entrance={at:?}",
                 row.house
