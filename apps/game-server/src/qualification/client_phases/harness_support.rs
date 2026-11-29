@@ -313,6 +313,31 @@ pub(in crate::qualification) struct CapacityAssertions {
     initial_sequence: u64,
 }
 
+/// Check the admission publication against a committed baseline supplied by the row.
+pub(super) fn capacity_baseline(
+    client: &DevClientSession,
+    capacity: u64,
+    carried: u64,
+) -> TestResult<CapacityAssertions> {
+    use oteryn_protocol_oteryn::inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1;
+    if !client
+        .selected_capabilities()
+        .contains(&CAPABILITY_INVENTORY_CAPACITY_V1)
+    {
+        return Err("inventory capacity capability was not selected".into());
+    }
+    CapacityAssertions::new(
+        client.selected_capabilities(),
+        InventoryCapacity::from_carried(capacity, carried)
+            .ok_or("capacity baseline out of range")?,
+        carried,
+        client
+            .last_server_sequence()
+            .checked_add(1)
+            .ok_or("capacity sequence overflow")?,
+    )
+}
+
 #[allow(dead_code)] // Row migrations are separate from the shared harness lane.
 impl CapacityAssertions {
     pub(in crate::qualification) fn new(
@@ -355,6 +380,15 @@ impl CapacityAssertions {
         let Some(DeltaSidecar::InventoryCapacity(current)) = sidecar else {
             return Ok(());
         };
+        self.observe_capacity(current, sequence, expected_change)
+    }
+
+    pub(super) fn observe_capacity(
+        &mut self,
+        current: InventoryCapacity,
+        sequence: u64,
+        expected_change: &mut Option<CapacityChange>,
+    ) -> TestResult<()> {
         match self.last {
             None => {
                 if current != self.committed_at_admission || sequence != self.initial_sequence {
@@ -394,6 +428,13 @@ impl CapacityAssertions {
             _ => {}
         }
         self.last = Some(current);
+        Ok(())
+    }
+
+    pub(super) fn require_publication(&self) -> TestResult {
+        if self.fields.inventory_capacity && self.last.is_none() {
+            return Err("missing admission capacity frame before logout".into());
+        }
         Ok(())
     }
 }
@@ -454,9 +495,7 @@ pub(in crate::qualification) async fn drain_through_logout(
                     {
                         return Err("logout was not accepted".into());
                     }
-                    if capacity.fields.inventory_capacity && capacity.last.is_none() {
-                        return Err("missing admission capacity frame before logout".into());
-                    }
+                    capacity.require_publication()?;
                     frames.push(frame);
                     return Ok(frames);
                 }

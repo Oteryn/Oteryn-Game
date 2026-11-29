@@ -12,6 +12,9 @@ type Fixture = (
     Outbox,
 );
 fn fixture() -> Result<Fixture, Box<dyn std::error::Error>> {
+    fixture_with_store(false)
+}
+fn fixture_with_store(store: bool) -> Result<Fixture, Box<dyn std::error::Error>> {
     let (link, commands, outbox) = play_channel();
     link.use_shared_frontend();
     let mut owner = HostOwner::new(None)?;
@@ -28,6 +31,9 @@ fn fixture() -> Result<Fixture, Box<dyn std::error::Error>> {
         .add_systems(Startup, crate::bevy_shell::ui::setup);
     super::super::modal::install(&mut app);
     install(&mut app);
+    if store {
+        super::super::store::install(&mut app);
+    }
     app.update();
     Ok((app, commands, outbox))
 }
@@ -424,74 +430,120 @@ fn reward_store_send_refusal_keeps_the_wall_open() -> TestResult {
 #[test]
 #[ignore = "requires fresh G16 live captures"]
 fn e2e_g16_replays_live_shrine_claim() -> TestResult {
-    use oteryn_client_runtime::daily_reward::{
-        DailyRewardCommand, DailyRewardResponse, decode_reply,
-    };
+    tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()?
+        .block_on(replay_g16())
+}
+
+async fn replay_g16() -> TestResult {
+    use crate::play::Stepper;
+    use oteryn_client_runtime::{daily_reward as native, raw_feature};
     use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
-    use oteryn_session::{CommandStatus, GatedCommandResult};
-
-    let Some(dir) = std::env::var_os("G16_CAPTURE_DIR") else {
-        return Err("G16 requires a live capture directory".into());
+    use oteryn_protocol_oteryn::{
+        CharacterId, MessageType, decode_server_accepted, decode_wire_envelope,
+        store::{browse, cosmetic_tokens},
+        world_spatial::{self, StepDisposition},
     };
-    use std::io::Read;
+    use oteryn_session::{
+        Admission, CLIENT_SUPPORTED_CAPABILITIES, CommandStatus, Session, read_frame,
+    };
 
-    fn read<const N: usize>(input: &mut &[u8]) -> std::io::Result<[u8; N]> {
-        let mut bytes = [0; N];
-        input.read_exact(&mut bytes)?;
-        Ok(bytes)
+    let dir = std::env::var_os("G16_CAPTURE_DIR").ok_or("G16 requires a live capture")?;
+    let bytes = std::fs::read(std::path::PathBuf::from(dir).join("journey.bin"))?;
+    let run = std::env::var("G16_CAPTURE_RUN")?;
+    let input = bytes
+        .strip_prefix(format!("{run}\n").as_bytes())
+        .ok_or("G16 run mismatch")?;
+    let (session, input) = input.split_first_chunk::<16>().ok_or("missing session")?;
+    let (character, input) = input.split_first_chunk::<16>().ok_or("missing character")?;
+    let (size, input) = input
+        .split_first_chunk::<4>()
+        .ok_or("missing wire length")?;
+    let (mut incoming, captured_commands) = input
+        .split_at_checked(usize::try_from(u32::from_le_bytes(*size))?)
+        .ok_or("truncated server wire")?;
+    let uuid_hex = |id: &[u8; 16]| id.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    assert_eq!(
+        uuid_hex(session),
+        std::env::var("G16_LIVE_SESSION")?.replace('-', "")
+    );
+    assert_eq!(
+        uuid_hex(character),
+        std::env::var("G16_LIVE_CHARACTER")?.replace('-', "")
+    );
+
+    let mut start = incoming;
+    let first = read_frame(&mut start).await?;
+    let envelope = decode_wire_envelope(&first)?;
+    assert_eq!(envelope.message_type(), MessageType::ServerAccepted);
+    let accepted = decode_server_accepted(envelope.payload())?;
+    assert_eq!(accepted.game_session_id.as_bytes(), session);
+
+    // Recover the setup route from the actual client wire. The replay compares
+    // every byte it sends, including probe acknowledgements, at the end.
+    let mut setup = captured_commands;
+    let mut route = Vec::new();
+    while !setup.is_empty() {
+        let frame = read_frame(&mut setup).await?;
+        let envelope = decode_wire_envelope(&frame)?;
+        if envelope.message_type() == MessageType::ClientCommand {
+            let command = envelope.client_command(accepted.connection_generation)?;
+            if command.command_type == world_spatial::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT {
+                route.push(
+                    world_spatial::decode_step_intent_selected(
+                        &accepted.selected_capabilities,
+                        command.payload,
+                    )
+                    .map_err(|error| format!("captured route: {error:?}"))?,
+                );
+            }
+        }
     }
 
-    let bytes = std::fs::read(std::path::PathBuf::from(dir).join("journey.bin"))?;
-    let mut input = bytes.as_slice();
-    let run_id = std::env::var("G16_CAPTURE_RUN")?;
+    let mut outgoing = Vec::new();
+    let mut session = Session::admit(
+        tokio::io::join(&mut incoming, &mut outgoing),
+        Admission {
+            appearance_items: None,
+            schema_revision: accepted.schema_revision,
+            character_id: CharacterId::decode(character)?,
+            // Session needs a nonempty bootstrap value offline. The live credential
+            // is never retained and the bootstrap is excluded from comparison.
+            admission_material: b"offline-replay",
+            client_build_id: "oteryn-dev-client/world-qualification",
+            supported_capabilities: CLIENT_SUPPORTED_CAPABILITIES,
+            deadline: std::time::Duration::from_secs(5),
+        },
+    )
+    .await?;
+    let capability = daily_reward::CAPABILITY_DAILY_REWARD_V2;
+    let query = daily_reward::COMMAND_TYPE_DAILY_REWARD_QUERY;
+    let details = daily_reward::details::COMMAND_TYPE;
+    let claim = daily_reward::COMMAND_TYPE_DAILY_REWARD_CLAIM;
     assert_eq!(
-        usize::try_from(u32::from_le_bytes(read(&mut input)?))?,
-        run_id.len()
+        session
+            .gated_command(capability, details, &[])
+            .await?
+            .status,
+        CommandStatus::Accepted
     );
-    assert!(input.starts_with(run_id.as_bytes()));
-    input = &input[run_id.len()..];
-    let session_id = read::<16>(&mut input)?;
-    assert_ne!(session_id, [0; 16]);
-    let mut previous_command = 0;
-    let mut previous_sequence = 0;
-    let mut result = |kind| -> Result<GatedCommandResult, Box<dyn std::error::Error>> {
-        assert_eq!(u32::from_le_bytes(read(&mut input)?), kind);
-        let command_id = u64::from_le_bytes(read(&mut input)?);
-        let preceding_sequence = u64::from_le_bytes(read(&mut input)?);
-        let server_sequence = u64::from_le_bytes(read(&mut input)?);
-        let status = u32::from_le_bytes(read(&mut input)?);
-        assert_eq!(status, CommandStatus::Accepted as u32);
-        let len = usize::try_from(u32::from_le_bytes(read(&mut input)?))?;
-        assert!(len > 0 && len <= input.len());
-        if previous_command != 0 {
-            let expected_offset = if kind == daily_reward::COMMAND_TYPE_DAILY_REWARD_CLAIM {
-                2 // The packet journey reads the pre-claim cosmetic balance.
-            } else {
-                1
-            };
-            assert_eq!(command_id - previous_command, expected_offset);
-        } else {
-            assert!(command_id > 0);
-        }
-        assert!(preceding_sequence >= previous_sequence && server_sequence > preceding_sequence);
-        let (payload, remaining) = input.split_at(len);
-        input = remaining;
-        previous_command = command_id;
-        previous_sequence = server_sequence;
-        Ok(GatedCommandResult {
-            command_id,
-            server_sequence,
-            status: CommandStatus::Accepted,
-            payload: payload.to_vec(),
-        })
-    };
-    let wall = result(daily_reward::COMMAND_TYPE_DAILY_REWARD_QUERY)?;
-    let details = result(daily_reward::details::COMMAND_TYPE)?;
-    let claim = result(daily_reward::COMMAND_TYPE_DAILY_REWARD_CLAIM)?;
-    assert!(input.is_empty());
-
-    let (mut app, mut commands, outbox) = fixture()?;
-    outbox.daily_reward_initialize(true);
+    assert_eq!(
+        session.gated_command(capability, query, &[]).await?.status,
+        CommandStatus::Accepted
+    );
+    for direction in route {
+        assert_eq!(
+            session.step(direction).await?.disposition,
+            StepDisposition::Moved
+        );
+        session.take_events();
+    }
+    let (mut app, mut commands, outbox) = fixture_with_store(true)?;
+    outbox.store_initialize(session.is_selected(154), false);
+    outbox.store_tokens_initialize(session.is_selected(cosmetic_tokens::CAPABILITY));
+    read_g16_balance(&mut app, &mut commands, &outbox, &mut session, 0).await?;
+    outbox.daily_reward_initialize(session.is_selected(capability));
     app.world_mut().non_send_mut::<HostOwner>().route_input(
         &[NormalizedInputEvent::Key {
             code: KeyCode::new(7)?,
@@ -501,54 +553,207 @@ fn e2e_g16_replays_live_shrine_claim() -> TestResult {
         }],
         false,
     );
-    assert!(matches!(
-        commands.try_recv()?,
-        PlayCommand::DailyReward(DailyRewardCommand::Query)
-    ));
-    outbox.daily_reward_result(&DailyRewardResponse {
-        status: wall.status,
-        reply: Some(decode_reply(DailyRewardCommand::Query, &wall.payload)?),
-    });
-    app.update();
-    assert!(matches!(commands.try_recv()?, PlayCommand::Feature(command)
-        if command.capability == 182 && command.kind == 738 && command.payload.is_empty()));
-    outbox.daily_reward_details_result(&details);
-    app.update();
-    let before = texts(&mut app);
-    assert!(before.contains("2 Cosmetic Tokens") && before.contains("4 Cosmetic Tokens"));
-    assert!(before.contains("Streak: 0"));
-    assert!(!before.contains("Bounty Reroll Token"));
+    for after_claim in [false, true] {
+        if after_claim {
+            click(&mut app, Kind::Refresh)?;
+        }
+        let PlayCommand::DailyReward(intent @ native::DailyRewardCommand::Query) =
+            commands.try_recv()?
+        else {
+            return Err("G16 wall did not send native Query".into());
+        };
+        let response = native::send(&mut session, &intent).await?;
+        assert_eq!(response.status, CommandStatus::Accepted);
+        let Some(native::DailyRewardReply::Wall(wall)) = response.reply else {
+            return Err("G16 query did not deliver the wall".into());
+        };
+        assert_eq!(
+            (wall.lane_day, wall.streak, wall.claimed, wall.claim_enabled),
+            if after_claim {
+                (2, 1, true, false)
+            } else {
+                (1, 0, false, true)
+            }
+        );
+        outbox.daily_reward_result(&response);
+        app.update();
+
+        let PlayCommand::Feature(command) = commands.try_recv()? else {
+            return Err("G16 wall did not request details".into());
+        };
+        assert_eq!((command.capability, command.kind), (capability, details));
+        assert!(command.payload.is_empty());
+        let response = raw_feature::send(&mut session, &command).await?;
+        assert_eq!(response.status, CommandStatus::Accepted);
+        outbox.daily_reward_details_result(&response);
+        app.update();
+
+        if !after_claim {
+            let labels = texts(&mut app);
+            assert_eq!(
+                labels
+                    .lines()
+                    .filter(|label| *label == "2 Cosmetic Tokens")
+                    .count(),
+                1
+            );
+            assert_eq!(
+                labels
+                    .lines()
+                    .filter(|label| *label == "4 Cosmetic Tokens")
+                    .count(),
+                1
+            );
+            assert!(labels.contains("Streak: 0"));
+            assert!(!labels.contains("Bounty Reroll Token"));
+            assert_eq!(
+                app.world_mut()
+                    .query::<&DayCell>()
+                    .iter(app.world())
+                    .count(),
+                7
+            );
+
+            click(&mut app, Kind::Collect)?;
+            let PlayCommand::DailyReward(intent @ native::DailyRewardCommand::Claim) =
+                commands.try_recv()?
+            else {
+                return Err("G16 collect did not send native Claim".into());
+            };
+            let response = native::send(&mut session, &intent).await?;
+            assert_eq!(response.status, CommandStatus::Accepted);
+            let Some(native::DailyRewardReply::Result(result)) = response.reply else {
+                return Err("G16 claim reply missing".into());
+            };
+            assert_eq!(result.disposition, 1);
+            assert!(result.transaction_id.is_some());
+            outbox.daily_reward_result(&response);
+            app.update();
+            assert_eq!(
+                texts(&mut app)
+                    .lines()
+                    .filter(|label| *label == "Daily reward claimed")
+                    .count(),
+                1
+            );
+            assert!(commands.try_recv().is_err());
+            read_g16_balance(&mut app, &mut commands, &outbox, &mut session, 2).await?;
+        }
+    }
+
+    assert!(texts(&mut app).contains("Streak: 1"));
     assert_eq!(
         app.world_mut()
-            .query::<&DayCell>()
+            .query::<(
+                &Control,
+                bevy::ecs::query::Has<bevy::ui::InteractionDisabled>
+            )>()
             .iter(app.world())
+            .filter(|(control, disabled)| control.kind == Kind::Collect && *disabled)
             .count(),
-        7
+        1,
     );
     click(&mut app, Kind::Collect)?;
-    assert!(matches!(
-        commands.try_recv()?,
-        PlayCommand::DailyReward(DailyRewardCommand::Claim)
-    ));
-    outbox.daily_reward_result(&DailyRewardResponse {
-        status: claim.status,
-        reply: Some(decode_reply(DailyRewardCommand::Claim, &claim.payload)?),
-    });
-    app.update();
-    assert!(texts(&mut app).contains("Daily reward claimed"));
-    let panel = app
-        .world()
+    assert!(commands.try_recv().is_err());
+    click(&mut app, Kind::History)?;
+    let rendered = texts(&mut app);
+    assert_eq!(
+        rendered
+            .matches(": day 1, streak 1, jokers spent 0 — this character")
+            .count(),
+        1
+    );
+    assert_eq!(rendered.matches("jokers spent").count(), 1);
+    assert!(!rendered.contains("No recorded claims"));
+    assert!(commands.try_recv().is_err());
+
+    let duplicate = session.gated_command(capability, claim, &[]).await?;
+    let native::DailyRewardReply::Result(duplicate) =
+        native::decode_reply(native::DailyRewardCommand::Claim, &duplicate.payload)?
+    else {
+        return Err("G16 duplicate disposition missing".into());
+    };
+    assert_eq!((duplicate.disposition, duplicate.transaction_id), (2, None));
+    read_g16_balance(&mut app, &mut commands, &outbox, &mut session, 2).await?;
+    assert_eq!(
+        session.gated_command(capability, query, &[]).await?.status,
+        CommandStatus::Accepted
+    );
+    assert_eq!(
+        session
+            .gated_command(capability, details, &[])
+            .await?
+            .status,
+        CommandStatus::Accepted
+    );
+    click(&mut app, Kind::Close)?;
+    app.world()
         .non_send::<HostOwner>()
         .play
         .as_ref()
         .ok_or("play")?
         .link
-        .daily_reward_panel();
-    assert!(
-        panel
-            .wall
-            .is_some_and(|wall| wall.claimed && !wall.claim_enabled)
+        .store_open_products();
+    let PlayCommand::ServerMechanic(command) = commands.try_recv()? else {
+        return Err("G16 store did not open through the native command".into());
+    };
+    assert_eq!(
+        (command.capability, command.command_type),
+        (154, browse::COMMAND_TYPE)
     );
+    let catalogue = session.server_mechanic(&command).await?;
+    assert_eq!(catalogue.status, CommandStatus::Accepted);
+    assert!(!catalogue.payload.is_empty());
+    outbox.store_result(&catalogue);
+    app.update();
+    let store = texts(&mut app);
+    assert_eq!(
+        store
+            .lines()
+            .filter(|label| *label == "Cosmetic Tokens (this character): 2")
+            .count(),
+        1
+    );
+    assert!(!store.contains("Cosmetic Tokens (this character): 0"));
     assert!(commands.try_recv().is_err());
+
+    let logout = session.logout().await?;
+    session.drain_through_logout(logout).await?;
+    drop(session);
+    assert!(incoming.is_empty());
+    let mut sent = outgoing.as_slice();
+    read_frame(&mut sent).await?; // Exclude the offline bootstrap.
+    assert_eq!(
+        sent, captured_commands,
+        "commands differ from the live journey"
+    );
+    Ok(())
+}
+
+async fn read_g16_balance(
+    app: &mut App,
+    commands: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
+    outbox: &Outbox,
+    session: &mut impl crate::play::Stepper,
+    expected: u64,
+) -> TestResult {
+    use oteryn_protocol_oteryn::store::cosmetic_tokens as tokens;
+    use oteryn_session::CommandStatus;
+    let owner = app.world().non_send::<HostOwner>();
+    let link = &owner.play.as_ref().ok_or("play")?.link;
+    link.store_request(tokens::BALANCE, Vec::new());
+    let PlayCommand::ServerMechanic(command) = commands.try_recv()? else {
+        return Err("G16 balance did not use the native Store command".into());
+    };
+    assert_eq!(
+        (command.capability, command.command_type),
+        (tokens::CAPABILITY, tokens::BALANCE)
+    );
+    assert!(command.payload.is_empty());
+    let reply = session.server_mechanic(&command).await?;
+    assert_eq!(reply.status, CommandStatus::Accepted);
+    assert_eq!(tokens::decode_balance(&reply.payload), Ok(expected));
+    outbox.store_result(&reply);
+    assert_eq!(link.store_panel().cosmetic_tokens, Some(expected));
     Ok(())
 }

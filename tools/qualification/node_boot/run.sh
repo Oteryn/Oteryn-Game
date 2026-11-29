@@ -1519,7 +1519,7 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
     fi
     index=$((index + 1))
     requested_vocation="$vocation"
-    [[ "$account" != "$LIGHT_ACCOUNT_ID" && "$account" != "$C16C_ACCOUNT_ID" ]] || requested_vocation=Sorcerer
+    [[ "$account" != "$LIGHT_ACCOUNT_ID" && "$account" != "$C16C_ACCOUNT_ID" && "$account" != "$G16_ACCOUNT" ]] || requested_vocation=Sorcerer
     [[ "$account" != "$W10_ACCOUNT_ID" && "$account" != "$W11_ACCOUNT_ID" ]] || requested_vocation=Knight
     if ! python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
       "$WORK" "$account" "$WORLD_ID" "$operation" "${INTERPRETATION[@]}" "$name" "$requested_vocation"; then

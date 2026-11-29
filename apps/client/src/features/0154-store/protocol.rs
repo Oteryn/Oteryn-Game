@@ -11,7 +11,7 @@ impl Outbox {
             mailbox.store.feedback = None;
         }
     }
-    pub(in crate::play) fn store_initialize(&self, selected: bool, hireling_modal_selected: bool) {
+    pub(crate) fn store_initialize(&self, selected: bool, hireling_modal_selected: bool) {
         let mut mailbox = lock(&self.0);
         mailbox.store.selected = selected;
         mailbox.store_inbox_query_queued = false;
@@ -28,7 +28,7 @@ impl Outbox {
         mailbox.store.gift_reviewed = None;
         mailbox.store.gift = Default::default();
     }
-    pub(in crate::play) fn store_tokens_initialize(&self, selected: bool) {
+    pub(crate) fn store_tokens_initialize(&self, selected: bool) {
         let mut mailbox = lock(&self.0);
         mailbox.store.token_supported = selected && mailbox.store.selected;
         mailbox.store.token_balance_refresh = mailbox.store.token_supported;
@@ -51,7 +51,7 @@ impl Outbox {
         }
     }
 
-    pub(in crate::play) fn store_result(
+    pub(crate) fn store_result(
         &self,
         response: &oteryn_client_runtime::server_mechanic::ServerMechanicResponse,
     ) {

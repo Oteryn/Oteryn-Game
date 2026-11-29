@@ -13,13 +13,38 @@ mkdir "$SERVER_CAPTURES" "$CLIENT_CAPTURES" || exit 1
 readonly CARGO="${CARGO:-cargo}"
 node_status=0
 client_status=0
+g16_selected="$(PYTHONPATH="$ROOT/tools/qualification/node_boot" python3 -c     'from row_selection import selected_rows; print(int("G16.full" in selected_rows()))')" || exit 1
+if [[ "$g16_selected" == 1 ]]; then
+    mkdir -p "$RUN/g16/capture" || exit 1
+    export G16_CAPTURE_DIR="$RUN/g16/capture" G16_CAPTURE_RUN="${RUN##*/}"
+    source "$ROOT/tools/qualification/e2e_all/g16.sh"
+fi
 
 # Keep the fixture pass that node_boot composes before its real-world pass.
 # Neither database bootstrap nor node lifecycle is duplicated here.
 (
     export E2E_ALL_CAPTURE_DIR="$SERVER_CAPTURES"
     NODE_BOOT_WORLD=1 NODE_BOOT_SPELLS=0 bash tools/qualification/node_boot/run.sh
-) 2>&1 | tee "$RUN/node.log" || node_status=$?
+) 2>&1 | tee "$RUN/node.log" |
+    awk '!/^SEAM_EVIDENCE e2e_all scenario=G16[.]full status=PASS /' || node_status=$?
+
+report_log="$RUN/node.log"
+if [[ "$g16_selected" == 1 ]]; then
+    report_log="$RUN/qualified.log"
+    awk '!/^SEAM_EVIDENCE e2e_all scenario=G16[.]full status=PASS /' "$RUN/node.log" > "$report_log"
+    if [[ "$node_status" == 0 ]] && g16_replay "$RUN/node.log" "$RUN/g16"; then
+        for row in G16.full G16.client; do
+            printf 'SEAM_EVIDENCE e2e_all scenario=%s status=PASS seconds=0 evidence=live-shrine-replay\n' "$row" |
+                tee -a "$report_log"
+        done
+    else
+        client_status=1
+        for row in G16.full G16.client; do
+            printf 'SEAM_EVIDENCE e2e_all scenario=%s status=FAIL seconds=0 evidence=live-shrine-replay-required\n' "$row" |
+                tee -a "$report_log"
+        done
+    fi
+fi
 
 replay_suite() {
     local test_list="$RUN/$2.tests" ignored="$RUN/$2.ignored" output="$RUN/$2.log"
@@ -66,7 +91,7 @@ replay_suite() {
 
 python3 tools/qualification/e2e_all/report.py \
     --matrix apps/game-server/src/qualification/SCENARIO_MATRIX.md \
-    --log "$RUN/node.log" --node-status "$node_status" --client-status "$client_status"
+    --log "$report_log" --node-status "$node_status" --client-status "$client_status"
 result=$?
 printf 'Evidence: %s\n' "$RUN"
 exit "$result"

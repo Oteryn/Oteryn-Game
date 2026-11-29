@@ -14,7 +14,7 @@ class JourneyEvidenceTests(unittest.TestCase):
         self.assertIn('decode_reply(DailyRewardCommand::Claim', source)
         self.assertIn('game_character_daily_reward_claims', source)
         self.assertIn('game_character_cosmetic_tokens', source)
-        self.assertIn('claim_count(clients, table.epoch)', source)
+        self.assertIn('claim_count(clients)', source)
         self.assertIn('delivery(clients, data)', source)
 
     def test_g16_verifies_global_cycle_and_client_visible_credit_after_fresh_login(self):
@@ -22,7 +22,7 @@ class JourneyEvidenceTests(unittest.TestCase):
         self.assertIn('const GLOBAL_CYCLE: [details::Day; 7]', source)
         self.assertIn('verify_catalogue(&table)?;', source)
         self.assertIn('cosmetic_tokens::decode_balance', source)
-        self.assertIn('verdict::observe(verify(&mut fresh, clients, &data))', source)
+        self.assertIn('verdict::observe(verify(&mut fresh, clients, &data, false))', source)
         self.assertIn('harness_support::asserted_logout', source)
 
     def test_m10_bounded_drowning_does_not_qualify_whole_matrix_row(self):

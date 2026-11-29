@@ -104,52 +104,46 @@ async fn wall(client: &mut DevClientSession) -> TestResult<daily::DailyRewardWal
     decode_wall(&payload)
 }
 
-struct ReplayCapture {
-    file: std::fs::File,
-    session_id: [u8; 16],
-}
-
-impl ReplayCapture {
-    fn start(client: &DevClientSession) -> TestResult<Self> {
-        use std::io::Write;
-
-        let dir = required("G16_CAPTURE_DIR")?;
-        let run_id = required("G16_CAPTURE_RUN")?;
-        let session_id = *client.join_snapshot().game_session_id.as_bytes();
-        let mut file = std::fs::File::create_new(Path::new(&dir).join("journey.bin"))?;
-        let run_id = run_id.as_bytes();
-        file.write_all(&u32::try_from(run_id.len())?.to_le_bytes())?;
-        file.write_all(run_id)?;
-        file.write_all(&session_id)?;
-        Ok(Self { file, session_id })
+fn write_capture(
+    client: &DevClientSession,
+    character: &[u8; 16],
+    capture: &oteryn_dev_client::WireCapture,
+) -> TestResult {
+    use sha2::{Digest, Sha256};
+    use std::io::Write;
+    if capture.overflowed || capture.server.is_empty() || capture.client.is_empty() {
+        return Err("G16 missing or oversized wire transcript".into());
     }
-
-    async fn reply(&mut self, client: &mut DevClientSession, kind: u32) -> TestResult<Vec<u8>> {
-        use std::io::Write;
-
-        if client.join_snapshot().game_session_id.as_bytes() != &self.session_id {
-            return Err("G16 capture session changed".into());
-        }
-        let preceding_sequence = client.last_server_sequence();
-        let command_id = client.next_command_id();
-        let reply = send(client, CAPABILITY, kind, &[]).await?;
-        if reply.status != CommandStatus::Accepted
-            || reply.payload.is_empty()
-            || reply.command_id != command_id
-            || reply.server_sequence <= preceding_sequence
-        {
-            return Err(format!("step=replay command={kind} reply={reply:?}").into());
-        }
-        self.file.write_all(&kind.to_le_bytes())?;
-        self.file.write_all(&command_id.to_le_bytes())?;
-        self.file.write_all(&preceding_sequence.to_le_bytes())?;
-        self.file.write_all(&reply.server_sequence.to_le_bytes())?;
-        self.file.write_all(&(reply.status as u32).to_le_bytes())?;
-        self.file.write_all(&u32::try_from(reply.payload.len())?.to_le_bytes())?;
-        self.file.write_all(&reply.payload)?;
-        self.file.sync_all()?;
-        Ok(reply.payload)
+    let dir = required("G16_CAPTURE_DIR")?;
+    let run_id = required("G16_CAPTURE_RUN")?;
+    let session_id = client.join_snapshot().game_session_id;
+    let mut file = std::fs::File::create_new(Path::new(&dir).join("journey.bin"))?;
+    let header = format!("{run_id}\n");
+    let size = u32::try_from(capture.server.len())?.to_le_bytes();
+    let mut digest = Sha256::new();
+    for bytes in [
+        header.as_bytes(),
+        session_id.as_bytes(),
+        character,
+        &size,
+        &capture.server,
+        &capture.client,
+    ] {
+        file.write_all(bytes)?;
+        digest.update(bytes);
     }
+    file.sync_all()?;
+    evidence(&format!(
+        "G16_CAPTURE run={run_id} session={} character={} sha256={}",
+        uuid_text(session_id.as_bytes()),
+        uuid_text(character),
+        digest
+            .finalize()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>(),
+    ));
+    Ok(())
 }
 
 type RewardLine = (String, i32, Option<i16>, bool);
@@ -237,12 +231,12 @@ fn expected_lines(tier: details::Tier) -> Vec<RewardLine> {
     .collect()
 }
 
-async fn claim_count(clients: &SeamClients<'_>, epoch: u64) -> TestResult<i64> {
+async fn claim_count(clients: &SeamClients<'_>) -> TestResult<i64> {
     let mut connection = sqlx::PgConnection::connect(clients.url).await?;
     Ok(sqlx::query_scalar(
-        "SELECT count(*) FROM game_character_daily_reward_claims WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid AND reset_epoch=$3::text::numeric",
+        "SELECT count(*) FROM game_character_daily_reward_claims WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid",
     ).bind(clients.characters[0].as_slice()).bind(clients.world.as_slice())
-        .bind(epoch.to_string()).fetch_one(&mut connection).await?)
+        .fetch_one(&mut connection).await?)
 }
 
 async fn delivery(clients: &SeamClients<'_>, data: &ClaimEvidence) -> TestResult<Vec<RewardLine>> {
@@ -274,11 +268,41 @@ async fn balances(clients: &SeamClients<'_>) -> TestResult<(i64, i64)> {
     .fetch_one(&mut connection).await?)
 }
 
-async fn claim_tier(clients: &SeamClients<'_>, transaction: &[u8; 16]) -> TestResult<bool> {
+async fn verify_receipt(
+    clients: &SeamClients<'_>,
+    data: &ClaimEvidence,
+    wall: &daily::DailyRewardWall,
+    receipt: &details::Receipt,
+) -> TestResult<bool> {
     let mut connection = sqlx::PgConnection::connect(clients.url).await?;
     Ok(sqlx::query_scalar(
-        "SELECT premium FROM game_character_daily_reward_claims WHERE transaction_id=encode($1,'hex')::uuid",
-    ).bind(transaction.as_slice()).fetch_one(&mut connection).await?)
+        "SELECT EXISTS (
+            SELECT 1
+              FROM game_character_daily_rewards s
+              JOIN game_character_daily_reward_claims c USING (character_id, world_id)
+              JOIN game_character_cosmetic_tokens b USING (character_id, world_id)
+              JOIN game_character_cosmetic_token_entries e USING (character_id, world_id)
+             WHERE s.character_id=encode($1,'hex')::uuid AND s.world_id=encode($2,'hex')::uuid
+               AND c.transaction_id=encode($3,'hex')::uuid AND c.reset_epoch=$4::text::numeric
+               AND c.reset_day=$5 AND c.lane_day=1 AND c.streak_before=0 AND c.streak_after=1
+               AND c.jokers_spent=0 AND NOT c.premium AND c.reward_version=2
+               AND s.last_claim_epoch=c.reset_epoch AND s.last_claim_day=c.reset_day
+               AND s.lane_day=$6 AND s.streak=$7
+               AND b.balance=$8 AND b.last_claim_id=c.transaction_id
+               AND e.claim_id=c.transaction_id AND e.previous_claim_id IS NULL
+               AND e.amount=$8 AND e.balance_before=0 AND e.balance_after=$8
+         )",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(clients.world.as_slice())
+    .bind(data.transaction.as_slice())
+    .bind(data.epoch.to_string())
+    .bind(receipt.reset_day)
+    .bind(i16::from(wall.lane_day))
+    .bind(i32::try_from(wall.streak)?)
+    .bind(i64::from(FREE_TIER.cosmetic_tokens))
+    .fetch_one(&mut connection)
+    .await?)
 }
 
 fn claim_result(payload: &[u8]) -> TestResult<daily::DailyRewardResult> {
@@ -322,11 +346,13 @@ async fn walk_once(
     client: &mut DevClientSession,
     world: &BundleWorld,
     path: &[StepDirection],
+    capacity: &mut harness_support::CapacityAssertions,
 ) -> TestResult {
     for &direction in path {
         let from = tile(client.world_spatial().actor_position)?;
         let expected = destination(world, from, direction).ok_or("G16 invalid route step")?;
         let step_wait_ms = harness_support::route_step(client, direction, expected).await?;
+        check_publications(client, capacity)?;
         verdict::Harness::global().progress("walk");
         if step_wait_ms > 0 {
             tokio::time::sleep(Duration::from_millis(u64::from(step_wait_ms))).await;
@@ -335,13 +361,29 @@ async fn walk_once(
     Ok(())
 }
 
+async fn use_shrine(client: &mut DevClientSession) -> TestResult {
+    let opened = client
+        .session_mut()
+        .use_object(b"oteryn:placement/daily-reward-shrine", 0)
+        .await?;
+    if opened.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed {
+        evidence(&format!("G16_REFUSAL shrine={opened:?}"));
+        return Err(format!("step=shrine observed={opened:?}").into());
+    }
+    Ok(())
+}
+
 async fn body(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
     world: &BundleWorld,
+    capacity: &mut harness_support::CapacityAssertions,
+    baseline: &Collateral,
 ) -> TestResult<(ClaimEvidence, (daily::DailyRewardWall, details::Details))> {
     let table = accepted(client, CAPABILITY, details::COMMAND_TYPE, &[]).await?;
     let table = details::Details::decode(&table)?;
+    check_publications(client, capacity)?;
+    capacity.require_publication()?;
     verify_catalogue(&table)?;
     let initial = wall(client).await?;
     if initial.claimed
@@ -362,32 +404,29 @@ async fn body(
         at.floor == shrine.floor && at.x.abs_diff(shrine.x).max(at.y.abs_diff(shrine.y)) <= 1
     })
     .ok_or("step=shrine observed=no-route-to-selected-shrine")?;
-    walk_once(client, world, &path).await?;
-    let opened = client
-        .session_mut()
-        .use_object(b"oteryn:placement/daily-reward-shrine", 0)
-        .await?;
-    if opened.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed {
-        return Err(format!("step=shrine observed={opened:?}").into());
+    walk_once(client, world, &path, capacity).await?;
+    if claim_count(clients).await? != 0
+        || balances(clients).await? != (0, 0)
+        || visible_balance(client).await? != 0
+    {
+        return Err("step=claim observed=preexisting-epoch-receipt-or-balance".into());
     }
-    let mut capture = ReplayCapture::start(client)?;
-    let ready = decode_wall(
-        &capture.reply(client, daily::COMMAND_TYPE_DAILY_REWARD_QUERY).await?,
-    )?;
-    let ready_table = capture.reply(client, details::COMMAND_TYPE).await?;
+    use_shrine(client).await?;
+    let ready = wall(client).await?;
+    let ready_table = accepted(client, CAPABILITY, details::COMMAND_TYPE, &[]).await?;
     if details::Details::decode(&ready_table)? != table {
         return Err("step=shrine observed=catalogue-changed-before-claim".into());
     }
     if !ready.claim_enabled || ready.claimed || ready.lane_day != DAY {
         return Err(format!("step=shrine observed=wall:{ready:?}").into());
     }
-    if claim_count(clients, table.epoch).await? != 0
-        || balances(clients).await? != (0, 0)
-        || visible_balance(client).await? != 0
-    {
-        return Err("step=claim observed=preexisting-epoch-receipt".into());
-    }
-    let reply = capture.reply(client, daily::COMMAND_TYPE_DAILY_REWARD_CLAIM).await?;
+    let reply = accepted(
+        client,
+        CAPABILITY,
+        daily::COMMAND_TYPE_DAILY_REWARD_CLAIM,
+        &[],
+    )
+    .await?;
     let result = claim_result(&reply)?;
     if result.disposition != 1 {
         return Err(format!("step=claim observed={result:?} needed=new-disposition").into());
@@ -400,21 +439,46 @@ async fn body(
         epoch: table.epoch,
         day: DAY,
     };
-    let claimed = verify(client, clients, &data).await?;
-    let reply = accepted(
+    let claimed = verify(client, clients, &data, true).await?;
+    if &collateral(clients).await? != baseline {
+        return Err("G16 collateral changed after first claim".into());
+    }
+    check_publications(client, capacity)?;
+    let reply = send(
         client,
         CAPABILITY,
         daily::COMMAND_TYPE_DAILY_REWARD_CLAIM,
         &[],
     )
     .await?;
-    let duplicate = claim_result(&reply)?;
-    if duplicate.disposition != 2 || duplicate.transaction_id.is_some() {
+    let duplicate = claim_result(&reply.payload)?;
+    evidence(&format!(
+        "G16_REFUSAL duplicate={duplicate:?} command_id={} server_sequence={}",
+        reply.command_id, reply.server_sequence
+    ));
+    if reply.status != CommandStatus::Accepted
+        || duplicate.disposition != 2
+        || duplicate.transaction_id.is_some()
+    {
         return Err(format!("step=duplicate observed={duplicate:?}").into());
     }
-    let after_duplicate = verify(client, clients, &data).await?;
-    if after_duplicate != claimed {
+    let after_duplicate = verify(client, clients, &data, false).await?;
+    if after_duplicate != claimed || &collateral(clients).await? != baseline {
         return Err("step=duplicate observed=reward-state-changed".into());
+    }
+    // Open the normal Store surface so replay renders the credited balance.
+    use oteryn_protocol_oteryn::store::browse;
+    let request = browse::Query {
+        category: "featured".into(),
+        search: String::new(),
+        sort: 0,
+        cursor: String::new(),
+    }
+    .encode()
+    .map_err(|error| format!("G16 Store browse: {error:?}"))?;
+    let result = accepted(client, 154, browse::COMMAND_TYPE, &request).await?;
+    if result.is_empty() {
+        return Err("G16 Store browse returned an empty result".into());
     }
     Ok((data, claimed))
 }
@@ -435,31 +499,31 @@ async fn verify(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
     data: &ClaimEvidence,
+    refresh: bool,
 ) -> TestResult<(daily::DailyRewardWall, details::Details)> {
+    // The balance command is the first read after each claim disposition.
+    let credit = visible_balance(client).await?;
+    if refresh {
+        use_shrine(client).await?;
+    }
     let wall = wall(client).await?;
     let table =
         details::Details::decode(&accepted(client, CAPABILITY, details::COMMAND_TYPE, &[]).await?)?;
     verify_catalogue(&table)?;
-    let credit = visible_balance(client).await?;
-    let history_matches = table.history.iter().flatten().count() == 1
-        && table
-            .history
-            .iter()
-            .flatten()
-            .filter(|receipt| {
-                receipt.epoch == data.epoch
-                    && receipt.lane_day == data.day
-                    && receipt.streak == 1
-                    && receipt.jokers_spent == 0
-                    && receipt.own_character
-            })
-            .count()
-            == 1;
+    let mut history = table.history.iter().flatten();
+    let receipt = history.next().ok_or("G16 first history reply is empty")?;
+    let history_matches = history.next().is_none()
+        && table.history[0] == Some(*receipt)
+        && receipt.epoch == data.epoch
+        && receipt.lane_day == data.day
+        && receipt.streak == 1
+        && receipt.jokers_spent == 0
+        && receipt.own_character;
     let lines = delivery(clients, data).await?;
     let expected = expected_lines(FREE_TIER);
     let delivered = balances(clients).await?;
-    let premium = claim_tier(clients, &data.transaction).await?;
-    if claim_count(clients, data.epoch).await? != 1
+    let durable = verify_receipt(clients, data, &wall, receipt).await?;
+    if claim_count(clients).await? != 1
         || credit != u64::from(FREE_TIER.cosmetic_tokens)
         || !history_matches
         || table.epoch != data.epoch
@@ -467,22 +531,146 @@ async fn verify(
         || wall.streak != 1
         || !wall.claimed
         || wall.claim_enabled
-        || !matches_free_delivery(&lines, premium, delivered)
+        || !durable
+        || !matches_free_delivery(&lines, false, delivered)
     {
-        return Err(format!("step=verify observed=wall:{wall:?},history:{history_matches},lines:{lines:?},premium:{premium},balances:{delivered:?},client_credit:{credit} needed={expected:?}").into());
+        return Err(format!("step=verify observed=wall:{wall:?},history:{history_matches},lines:{lines:?},durable:{durable},balances:{delivered:?},client_credit:{credit} needed={expected:?}").into());
     }
     evidence("G16_CHECK pg=receipt-lines-and-delivered-balances status=PASS");
     Ok((wall, table))
 }
 
-async fn close_and_check(client: &mut DevClientSession, database: &str) -> TestResult {
+// Include every nested descendant and its canonical location, including Inbox custody.
+#[derive(Debug, PartialEq)]
+struct Collateral {
+    items: Vec<(String, i64, bool, serde_json::Value)>,
+    bank_and_prey: serde_json::Value,
+}
+
+async fn collateral(clients: &SeamClients<'_>) -> TestResult<Collateral> {
+    let mut connection = sqlx::PgConnection::connect(clients.url).await?;
+    let character = clients.characters[0].as_slice();
+    let items = sqlx::query_as(
+        "WITH RECURSIVE own AS (SELECT encode($1,'hex')::uuid AS id),
+         roots AS (
+             SELECT item_instance_id, true AS carried, 'backpack' AS kind, to_jsonb(t) AS location
+                 FROM game_item_container_slots t, own WHERE t.character_id=own.id
+             UNION ALL
+             SELECT item_instance_id, true, 'equipment', to_jsonb(t)
+                 FROM game_character_equipment_slots t, own WHERE t.character_id=own.id
+             UNION ALL
+             SELECT item_instance_id, false, 'inbox', to_jsonb(t)
+                 FROM game_item_character_inbox_locations t, own WHERE t.character_id=own.id
+         ), edges AS (
+             SELECT item_instance_id, parent_item_instance_id, to_jsonb(t) AS location
+                 FROM game_item_container_entries t
+             UNION ALL
+             SELECT item_instance_id, parent_item_instance_id, to_jsonb(t)
+                 FROM game_item_nested_entries t
+         ), tree AS (
+             SELECT *, ARRAY[item_instance_id] AS path FROM roots
+             UNION ALL
+             SELECT e.item_instance_id, t.carried, 'child', e.location, t.path || e.item_instance_id
+                 FROM tree t JOIN edges e ON e.parent_item_instance_id=t.item_instance_id
+                 WHERE NOT e.item_instance_id=ANY(t.path)
+         )
+         SELECT i.definition_production_key, i.quantity::bigint, t.carried,
+                jsonb_build_array(t.kind,t.location,to_jsonb(i))
+           FROM tree t JOIN game_item_instances i USING (item_instance_id)
+          ORDER BY i.item_instance_id LIMIT 501",
+    )
+    .bind(character)
+    .fetch_all(&mut connection)
+    .await?;
+    let bank_and_prey = sqlx::query_scalar(
+        "SELECT jsonb_build_array(
+             (SELECT to_jsonb(b) FROM game_account_bank_balances b
+                WHERE b.account_id=r.account_id AND b.world_id=r.world_id),
+             (SELECT to_jsonb(p) FROM game_account_prey_wildcards p
+                WHERE p.account_id=r.account_id AND p.world_id=r.world_id))
+         FROM game_character_roots r WHERE r.character_id=encode($1,'hex')::uuid",
+    )
+    .bind(character)
+    .fetch_one(&mut connection)
+    .await?;
+    let result = Collateral {
+        items,
+        bank_and_prey,
+    };
+    if result.items.len() > 500 {
+        return Err("G16 inventory collateral exceeds the inspection bound".into());
+    }
+    Ok(result)
+}
+
+impl Collateral {
+    fn carried(&self) -> TestResult<u64> {
+        self.items
+            .iter()
+            .try_fold(0, |total, (key, quantity, carried, _)| {
+                if !carried {
+                    return Ok(total);
+                }
+                // Centi-ounce item weights from the starter-kit item reference
+                // at CrystalServer 201189f8, data/items/items.xml.
+                let weight = match key.strip_prefix("oteryn:item.tibia.i") {
+                    Some("266" | "268") => 270,
+                    Some("2854" | "3003" | "3059" | "3559") => 1800,
+                    Some("3031") => 1,
+                    Some("3074") => 1900,
+                    Some("3355") => 2200,
+                    Some("3362") => 2600,
+                    Some("3457") => 3500,
+                    Some("3552" | "7992") => 900,
+                    Some("3561") => 2400,
+                    Some("3572") => 200,
+                    Some("3578") => 520,
+                    Some("5710" | "21348") => 1500,
+                    Some("7991") => 2500,
+                    Some("21351") => 210,
+                    Some("21400") => 1400,
+                    Some("34017") => 500,
+                    _ => return Err(format!("G16 missing reference weight for {key}").into()),
+                };
+                Ok(total + weight * u64::try_from(*quantity)?)
+            })
+    }
+}
+
+async fn capacity_at_admission(
+    client: &DevClientSession,
+    clients: &SeamClients<'_>,
+    baseline: &Collateral,
+) -> TestResult<harness_support::CapacityAssertions> {
+    let mut connection = sqlx::PgConnection::connect(clients.url).await?;
+    let (level, vocation): (i64, String) = sqlx::query_as(
+        "SELECT p.level, COALESCE(b.vocation,'none')
+           FROM game_character_progression_state p LEFT JOIN game_character_build_state b USING (character_id)
+          WHERE p.character_id=encode($1,'hex')::uuid",
+    ).bind(clients.characters[0].as_slice()).fetch_one(&mut connection).await?;
+    let level = u64::try_from(level)?;
+    // TibiaWiki Formulae, plus Newhaven's Global base capacity (D1199/D1230l).
+    let capacity = match vocation.as_str() {
+        "sorcerer" => 59_000 + 1_000 * level,
+        "none" => 56_000 + 2_000 * level,
+        _ => return Err(format!("G16 unexpected starter vocation {vocation}").into()),
+    };
+    harness_support::capacity_baseline(client, capacity, baseline.carried()?)
+}
+
+fn check_publications(
+    client: &mut DevClientSession,
+    capacity: &mut harness_support::CapacityAssertions,
+) -> TestResult {
     use oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS;
     use oteryn_protocol_oteryn::item_view::{
         STATE_DOMAIN_CHARACTER_INVENTORY, STATE_DOMAIN_OPEN_CONTAINER,
     };
 
-    harness_support::asserted_logout(client, database).await?;
     for event in client.take_events() {
+        if let oteryn_dev_client::SessionEvent::InventoryCapacity(delta) = &event {
+            capacity.observe_capacity(delta.value, delta.server_sequence, &mut None)?;
+        }
         if matches!(
             event.domain_id(),
             STATE_DOMAIN_CHARACTER_INVENTORY
@@ -495,10 +683,22 @@ async fn close_and_check(client: &mut DevClientSession, database: &str) -> TestR
     Ok(())
 }
 
+async fn close_and_check(
+    client: &mut DevClientSession,
+    database: &str,
+    mut capacity: harness_support::CapacityAssertions,
+) -> TestResult {
+    harness_support::asserted_logout(client, database).await?;
+    check_publications(client, &mut capacity)?;
+    capacity.require_publication()
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let fixture = character_prep::dedicated_character(clients, "NODE_BOOT_G16_ACCOUNT").await?;
     let clients = &fixture.clients(clients);
-    evidence("FIXTURE row=G16 account=dedicated character=Daily-Shrine-Player source=platform-bootstrap");
+    evidence(
+        "FIXTURE row=G16 account=dedicated character=Daily-Shrine-Player source=platform-bootstrap",
+    );
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
@@ -507,18 +707,36 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
-    let mut client = connect_character(clients, 0x7a, 0).await?;
+    let capture = std::sync::Arc::new(std::sync::Mutex::new(
+        oteryn_dev_client::WireCapture::default(),
+    ));
+    let mut client = connect_character_recorded(clients, 0x7a, 0, Some(capture.clone())).await?;
     let session_id = client.join_snapshot().game_session_id;
-    let outcome = verdict::observe(body(&mut client, clients, world)).await;
-    let closed = verdict::observe(close_and_check(&mut client, clients.url)).await;
+    let baseline = collateral(clients).await?;
+    let mut capacity = capacity_at_admission(&client, clients, &baseline).await?;
+    let outcome =
+        verdict::observe(body(&mut client, clients, world, &mut capacity, &baseline)).await;
+    let closed = verdict::observe(close_and_check(&mut client, clients.url, capacity)).await;
     let (data, claimed) = outcome?;
     closed?;
+    {
+        let capture = capture.lock().map_err(|_| "G16 capture lock poisoned")?;
+        write_capture(&client, &clients.characters[0], &capture)?;
+    }
     let mut fresh = connect_character(clients, 0x7b, 0).await?;
-    let checked = verdict::observe(verify(&mut fresh, clients, &data)).await;
-    let closed = verdict::observe(close_and_check(&mut fresh, clients.url)).await;
+    let fresh_baseline = collateral(clients).await?;
+    if fresh_baseline != baseline {
+        return Err("G16 durable inventory, bank, or prey state changed".into());
+    }
+    let capacity = capacity_at_admission(&fresh, clients, &fresh_baseline).await?;
+    let checked = verdict::observe(verify(&mut fresh, clients, &data, false)).await;
+    let closed = verdict::observe(close_and_check(&mut fresh, clients.url, capacity)).await;
     let persisted = checked?;
     closed?;
-    if fresh.join_snapshot().game_session_id == session_id || persisted != claimed {
+    if fresh.join_snapshot().game_session_id == session_id
+        || persisted != claimed
+        || collateral(clients).await? != baseline
+    {
         return Err("step=relog observed=session-not-fresh-or-reward-state-changed".into());
     }
     Ok(())
