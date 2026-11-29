@@ -451,14 +451,13 @@ where
             oteryn_protocol_oteryn::pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT => {
                 Dispatch::Attack(oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected)
             }
-            oteryn_protocol_oteryn::daily_boost::COMMAND_TYPE_DAILY_BOOST_QUERY
-            | oteryn_protocol_oteryn::party_skull::COMMAND_TYPE_PARTY_SKULL_QUERY => {
-                Dispatch::Reply(
-                    crate::foundation::CommandStatus::Rejected,
-                    oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
-                )
+            oteryn_protocol_oteryn::appearance::COMMAND_TYPE_APPEARANCE_CHANGE
+            | oteryn_protocol_oteryn::house_transfer::COMMAND_TYPE_HOUSE_TRANSFER => {
+                Dispatch::Unregistered
             }
-            _ => Dispatch::Unregistered,
+            _ => busy_guard_reply(command).map_or(Dispatch::Unregistered, |(status, payload)| {
+                Dispatch::Reply(status, payload)
+            }),
         };
         result::encode(session, command, &mut refusal)?
     } else {
@@ -526,6 +525,43 @@ where
     )
 }
 
+/// Query and command bodies with no dedicated Busy outcome use Foundation's
+/// retryable refusal, without returning a fabricated game-state projection.
+pub(super) fn busy_guard_reply(
+    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+) -> Option<(CommandStatus, Vec<u8>)> {
+    if let Some(payload) = routing::arena_match::guard_busy(command) {
+        return Some((CommandStatus::Accepted, payload));
+    }
+    if command.command_type == oteryn_protocol_oteryn::boss_encounter::COMMAND_TYPE_BOSS_LEVER {
+        use oteryn_protocol_oteryn::boss_encounter as wire;
+        return wire::encode_boss_activity_reply(&wire::BossActivityReply::Refused(
+            wire::BossActivityRefusal::ContentUnavailable,
+        ))
+        .ok()
+        .map(|payload| (CommandStatus::Rejected, payload));
+    }
+    let core = matches!(
+        command.command_type,
+        oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
+            | oteryn_protocol_oteryn::actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT
+            | oteryn_protocol_oteryn::account_achievements::COMMAND_TYPE_ACCOUNT_ACHIEVEMENTS_QUERY
+            | oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT
+            | oteryn_protocol_oteryn::attack::COMMAND_TYPE_ATTACK_TARGET_INTENT
+            | oteryn_protocol_oteryn::attack::COMMAND_TYPE_FIGHT_MODES_INTENT
+    );
+    (core
+        || oteryn_protocol_oteryn::capability_tables::GATED
+            .iter()
+            .any(|(_, commands, _)| commands.contains(&command.command_type)))
+    .then(|| {
+        (
+            CommandStatus::Rejected,
+            oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
+        )
+    })
+}
+
 /// Keep holder contention distinct from lost authority in both command loops.
 pub(super) async fn guards<A: FreshAdmissionAuthority>(
     authority: &A,
@@ -581,16 +617,17 @@ async fn input_guards<A: FreshAdmissionAuthority>(
     let kind = match error {
         crate::durability::DurabilityError::RootUnavailable => "holder_busy",
         crate::durability::DurabilityError::RootPassDeadlineExceeded => "deadline",
+        ref other if crate::gameplay_transport::transient_preparation(other) => "database_busy",
         _ => {
             operator_event(&format!(
-                "event=command_guard_failed guard={guard} command_type={} command_id={}",
+                "event=command_guard_failed phase=input_guard guard={guard} error={error:?} command_type={} command_id={}",
                 command.command_type, command.command_id,
             ));
             return Err(ServeEnd::Disconnected);
         }
     };
     operator_event(&format!(
-        "event=command_guard_deferred guard={guard} kind={kind} command_type={} command_id={}",
+        "event=command_guard_deferred phase=input_guard guard={guard} kind={kind} error={error:?} command_type={} command_id={}",
         command.command_type, command.command_id,
     ));
     Ok(false)

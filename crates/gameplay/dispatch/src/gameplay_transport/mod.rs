@@ -1742,6 +1742,23 @@ impl<'r> AdmissionRetryBudget<'r> {
         }
     }
 
+    /// Retry a read or idempotent prepare step while its owner still has time.
+    async fn retry_preparation<T>(
+        &self,
+        mut step: impl AsyncFnMut() -> Result<T, crate::durability::DurabilityError>,
+    ) -> Result<T, crate::durability::DurabilityError> {
+        loop {
+            let result = step().await;
+            if !result.as_ref().is_err_and(transient_preparation)
+                || !self
+                    .retries_unavailable(AdmissionRefusal::Unavailable)
+                    .await
+            {
+                return result;
+            }
+        }
+    }
+
     /// Repeats an admission `step` that reports any failure as `false` under
     /// [`Self::retries_unavailable`] (NODEBOOT-1). Only for a step that is a read, or an
     /// idempotent fenced write, followed by a runtime install: the step is repeated whole.
@@ -1769,10 +1786,23 @@ impl<'r> AdmissionRetryBudget<'r> {
     }
 }
 
+/// These failures occur before a successful semantic commit. Read-only and
+/// replay-safe preparation can try again under the owning operation's budget.
+fn transient_preparation(error: &crate::durability::DurabilityError) -> bool {
+    use crate::durability::{DurabilityError, SqlxFailureClass};
+    matches!(
+        error,
+        DurabilityError::RootUnavailable
+            | DurabilityError::RootPassDeadlineExceeded
+            | DurabilityError::Database(SqlxFailureClass::RetryableStatement)
+    )
+}
+
 fn post_entry_checkout_refusal(error: crate::durability::DurabilityError) -> AdmissionRefusal {
-    match error {
-        crate::durability::DurabilityError::RootUnavailable => AdmissionRefusal::Unavailable,
-        _ => AdmissionRefusal::Rejected,
+    if transient_preparation(&error) {
+        AdmissionRefusal::Unavailable
+    } else {
+        AdmissionRefusal::Rejected
     }
 }
 

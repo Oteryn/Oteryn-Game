@@ -163,25 +163,17 @@ where
         .contains(oteryn_protocol_oteryn::player_trade::CAPABILITY_PLAYER_TRADE_V1)
     {
         record_join_progress("trade_open", admitted.first_entry);
-        authority
-            .player_trade_open(*admitted)
+        retry_projection(async || authority.player_trade_open(*admitted).await)
             .await
-            .ok_or_else(|| {
-                failed(
-                    "event=join_prepare_failed phase=trade_open",
-                    ServeEnd::Disconnected,
-                )
-            })?;
+            .ok_or_else(|| unavailable("trade_open", admitted))?;
         record_join_progress("trade_observation", admitted.first_entry);
-        let (revision, state, _) = authority
-            .player_trade_observation(admitted.game_session_id)
-            .await
-            .ok_or_else(|| {
-                failed(
-                    "event=join_prepare_failed phase=trade_observation",
-                    ServeEnd::Disconnected,
-                )
-            })?;
+        let (revision, state, _) = retry_projection(async || {
+            authority
+                .player_trade_observation(admitted.game_session_id)
+                .await
+        })
+        .await
+        .ok_or_else(|| unavailable("trade_observation", admitted))?;
         payloads.push(
             crate::gameplay_transport::item_view::ItemViewSnapshotDomain {
                 domain_id: oteryn_protocol_oteryn::player_trade::STATE_DOMAIN_PLAYER_TRADE,
@@ -240,7 +232,12 @@ where
     };
     record_join_progress("snapshot_write", admitted.first_entry);
     for frame in &snapshot {
-        if write_frame(stream, frame).await.is_err() {
+        if let Err(error) = write_frame(stream, frame).await {
+            operator_event(&format!(
+                "event=join_prepare_failed phase=snapshot_write error={:?} command_id={}",
+                error.kind(),
+                admitted.continuity.next_command_id,
+            ));
             return Err(JoinFailure::Transport);
         }
     }
@@ -282,6 +279,36 @@ where
     )
     .await
     .map_err(JoinFailure::Delivered)
+}
+
+/// Read a required projection again before any of it is published. Trade opening
+/// is also replay-safe for the same connection generation.
+pub(super) async fn retry_projection<T>(mut observe: impl AsyncFnMut() -> Option<T>) -> Option<T> {
+    let deadline = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
+    tokio::time::timeout_at(deadline, async {
+        let mut value = observe().await;
+        for _ in 0..2 {
+            if value.is_some() {
+                break;
+            }
+            tokio::time::sleep(crate::gameplay_transport::RECONCILE_BACKOFF).await;
+            value = observe().await;
+        }
+        value
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+pub(super) fn unavailable(phase: &'static str, admitted: &AdmittedSession) -> ServeEnd {
+    let error = FoundationProtocolError::SessionJoinUnavailable;
+    operator_event(&format!(
+        "event=join_prepare_failed phase={phase} error=ProjectionUnavailable command_id={} code={}",
+        admitted.continuity.next_command_id,
+        error.code(),
+    ));
+    ServeEnd::Closed(error)
 }
 
 /// Logs the failed join phase with the code the client is sent.
