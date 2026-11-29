@@ -7,10 +7,16 @@ use crate::foundation::{
     ChannelId, ChannelRuntimeV1, GameSessionId, MovementLocalPosition, NodeId, WorldId,
 };
 use crate::spell::Vocation;
+use oteryn_gameplay_combat_rules::resolution::{
+    equipped_offence::{CRITICAL_ROLL_MAX, CRITICAL_ROLL_MIN, EquippedOffence, FATAL_ROLL_MAX},
+    swing_draw,
+};
 use oteryn_gameplay_content::content::channel_content_pin::ChannelContentPin;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
+use oteryn_simulation_determinism::GameplayDecisionRoot;
+use sha2::{Digest, Sha256};
 use std::time::Duration;
 use tokio::sync::Mutex;
 const OPEN_RAT: MovementLocalPosition = MovementLocalPosition {
@@ -163,6 +169,7 @@ fn ranged_scenario(
     (projectile, black): (u32, bool),
 ) -> TestResult {
     let scripted = projectile != 3447;
+    let area = matches!(projectile, 3449 | 35901) && !black;
     let starter_element = match weapon {
         21348 => Some(("fire", ProjectV2RangedElement::Fire)),
         21350 => Some(("ice", ProjectV2RangedElement::Ice)),
@@ -363,6 +370,10 @@ fn ranged_scenario(
             } else {
                 rat.damage_immunities.push("physical".into());
             }
+            if area {
+                rat.armor = Some(0);
+                rat.defense = Some(0);
+            }
             if let Some((element, _)) = starter_element {
                 // The kill must come from the starter's own element.
                 rat.damage_immunities.extend(
@@ -551,6 +562,7 @@ fn ranged_scenario(
             );
         }
 
+        let mut command = 1;
         {
             let runtime = owner.runtime.lock().await;
             let mut states = owner.states.spell_states.lock().await;
@@ -565,6 +577,50 @@ fn ranged_scenario(
             state
                 .enable_owned_training(&build, native.training_formula().ok_or("training formula")?)
                 .map_err(debug)?;
+            if area {
+                let offence = EquippedOffence {
+                    weapon_tier: 10,
+                    ..EquippedOffence::default()
+                };
+                let (_, neighbour) = splash.ok_or("area targets")?;
+                let digest = runtime.content_pin().server_artifact_digest();
+                let root = GameplayDecisionRoot::from_bytes(digest);
+                let neighbour_root = GameplayDecisionRoot::from_bytes(
+                    Sha256::new()
+                        .chain_update(digest)
+                        .chain_update(neighbour.placement_identity())
+                        .finalize()
+                        .into(),
+                );
+                // Pick a direct hit that crits and is fatal, with a nonfatal draw
+                // under the neighbour's mitigation root.
+                command = (1..=2_000_000)
+                    .find(|&command| {
+                        let actor = actor.placement_identity();
+                        let lineage = (*session.as_bytes(), command);
+                        let draw = |root, tag: &[u8], key: &str, min, max| {
+                            swing_draw(root, actor, lineage, 0, tag, key, min, max)
+                        };
+                        let fatal = |root| {
+                            draw(root, b"fatal-hit", "attack.fatal-hit", 0, FATAL_ROLL_MAX)
+                                .and_then(|roll| u64::try_from(roll).ok())
+                                .map(|roll| offence.fatal(100, roll))
+                        };
+                        draw(&root, b"hit-chance", "attack.hit-chance", 0, 99) == Some(0)
+                            && draw(
+                                &root,
+                                b"critical-hit",
+                                "attack.critical-hit",
+                                CRITICAL_ROLL_MIN as i64,
+                                CRITICAL_ROLL_MAX as i64,
+                            )
+                            .is_some_and(|roll| roll <= i64::from(offence.player_critical().0))
+                            && fatal(&root) == Some(160)
+                            && fatal(&neighbour_root) == Some(100)
+                    })
+                    .ok_or("shared critical and fatal blast command")?;
+                state.install_equipped_offence(offence);
+            }
         }
         if quiver_slot.is_some() || starter {
             use crate::gameplay_transport::connection::{
@@ -644,7 +700,7 @@ fn ranged_scenario(
                     session,
                     owner.owner_now(),
                     Some(rat),
-                    1
+                    command
                 ),
                 AttackIntentDisposition::Ok
             );
@@ -699,7 +755,7 @@ fn ranged_scenario(
             for _ in 0..8 {
                 owner.refresh_attack_weapon(actor, session).await;
                 owner.drain_auto_attacks().await;
-                if black
+                if area || black
                     || runtime
                         .lock()
                         .await
@@ -777,9 +833,10 @@ fn ranged_scenario(
                         assert_eq!(result.health_before - result.health_after, expected);
                     }
                 } else {
-                    assert!(
-                        runtime.companion_snapshot(other).map_err(debug)?.health < initial,
-                        "scripted arrow {projectile} damaged its splash target"
+                    assert_eq!(
+                        runtime.companion_snapshot(other).map_err(debug)?.health,
+                        runtime.companion_snapshot(primary).map_err(debug)?.health,
+                        "scripted arrow {projectile} shares critical and fatal damage"
                     );
                 }
             }

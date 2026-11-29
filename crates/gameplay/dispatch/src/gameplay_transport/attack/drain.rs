@@ -635,11 +635,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .and_then(|roll| u64::try_from(roll).ok()) else {
                 continue;
             };
+            let attack_root = &root;
             for (index, target) in targets.into_iter().enumerate() {
                 let extension = target != primary;
+                let cleave = extension && !has_area;
                 let train = !has_area || index == 0;
                 selected.target = target;
-                // Independent tagged draws for each cleave target; the primary draw is unchanged.
+                // Off-target mitigation and charm draws retain their target-specific roots.
                 let root = if extension {
                     GameplayDecisionRoot::from_bytes(
                         sha2::Sha256::new()
@@ -761,7 +763,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     );
                     continue;
                 }
-                if extension && !has_area {
+                if cleave {
                     damage =
                         i64::try_from(i128::from(damage) * i128::from(offence.cleave) / 10_000)
                             .unwrap_or(i64::MAX);
@@ -776,7 +778,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     continue;
                 };
                 let extend_component = |value| {
-                    if extension {
+                    if cleave {
                         // Cleave may use assigned critical charms, but cannot roll fatal.
                         if charm_critical && value > 0 {
                             u32::try_from(value)
@@ -786,9 +788,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             Some(value)
                         }
                     } else {
+                        // Fatal Hit uses the attack's roll for every blast target.
                         equipped_offence::critical_swing(
                             &offence,
-                            &root,
+                            attack_root,
                             entry.actor,
                             swing.lineage,
                             ordinal,
