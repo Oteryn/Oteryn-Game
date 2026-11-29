@@ -44,13 +44,13 @@ fn t080_bestiary_catalogue_caller_keeps_confirmed_art_combat_and_loot()
         next: Some(9),
         categories: vec!["Forest dwellers".into()],
         cards: vec![
-            wire::Card { echo_warden_completed: None,
+            wire::Card { echo_warden_completed: None, tracker_key: None,
                 race: 7, outfit_look_type: 128, object_look_type: None,
                 name: "Grove watcher".into(),
                 category: "Forest dwellers".into(),
                 detail: String::new(),
             },
-            wire::Card { echo_warden_completed: None,
+            wire::Card { echo_warden_completed: None, tracker_key: None,
                 race: 9, outfit_look_type: 0, object_look_type: Some(3058),
                 name: "Moss keeper".into(),
                 category: "Forest dwellers".into(),
@@ -111,7 +111,7 @@ fn t080_bestiary_catalogue_caller_keeps_confirmed_art_combat_and_loot()
             .race,
         7
     );
-    let page = wire::Page { next: None, categories: page.categories, cards: vec![wire::Card { echo_warden_completed: None,
+    let page = wire::Page { next: None, categories: page.categories, cards: vec![wire::Card { echo_warden_completed: None, tracker_key: None,
         race: 7, outfit_look_type: 128, object_look_type: None, name: "Grove watcher".into(), category: "Forest dwellers".into(),
         detail: "Health: 90\r\nExperience: 25\r\nResistance fire: 20/1%\r\nLoot:\r\nTwig: 1-2, 250000 ppm".into(),
     }] };

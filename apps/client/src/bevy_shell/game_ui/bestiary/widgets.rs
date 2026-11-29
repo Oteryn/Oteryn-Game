@@ -10,6 +10,7 @@ pub(super) fn build(
     control: Control,
     panel: &Panel,
     confirm: Option<Pending>,
+    tracking: Option<Tracking>,
 ) -> Entity {
     let root = commands
         .spawn((
@@ -227,6 +228,35 @@ pub(super) fn build(
             .filter(|detail| detail.race == card.race)
         {
             text(commands, skin, body, detail.detail.as_str());
+            if let Some(tracking) = tracking {
+                let entity = commands
+                    .spawn((
+                        source::checkbox(source::checkbox_row(false)),
+                        Control {
+                            kind: Kind::TrackKills,
+                            ..control
+                        },
+                    ))
+                    .observe(super::toggle_tracking)
+                    .id();
+                if tracking.checked {
+                    commands.entity(entity).insert(bevy::ui::Checked);
+                }
+                if tracking.busy || panel.pending {
+                    commands.entity(entity).insert(InteractionDisabled);
+                }
+                let image = if tracking.checked {
+                    &skin.checked
+                } else {
+                    &skin.unchecked
+                };
+                let indicator = commands
+                    .spawn(source::checkbox_indicator(image.clone()))
+                    .id();
+                commands.entity(entity).add_child(indicator);
+                text(commands, skin, entity, "Track Kills");
+                commands.entity(body).add_child(entity);
+            }
         }
     }
     charms(commands, skin, body, control, panel, confirm);

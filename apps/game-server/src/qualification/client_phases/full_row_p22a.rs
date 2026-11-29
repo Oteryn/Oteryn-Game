@@ -9,6 +9,7 @@ use sha2::{Digest, Sha256};
 use sqlx::{Connection, PgConnection};
 use std::io::Write;
 
+const RAT_KILLS: u32 = 1;
 const RAT: &str = "oteryn:creature.rat";
 const UNKNOWN: &str = "oteryn:creature.no-such-race-p22a";
 const BEST: u32 = tr::COMMAND_TYPE_BESTIARY_TRACKER;
@@ -23,7 +24,7 @@ fn tracker(boss: bool, rat: bool) -> tr::TrackerSnapshot {
         entries: rat
             .then(|| tr::TrackerEntry {
                 creature_key: RAT.into(),
-                kill_count: 0,
+                kill_count: RAT_KILLS,
                 thresholds: [10, 100, 250],
                 completed: false,
             })
@@ -69,7 +70,11 @@ async fn committed(db: &mut PgConnection, character: &str, rat: bool) -> TestRes
     .bind(RAT)
     .fetch_optional(db)
     .await?;
-    expect(kills.is_none(), "postgres-rat-kills", kills)
+    expect(
+        kills == Some(i64::from(RAT_KILLS)),
+        "postgres-rat-kills",
+        kills,
+    )
 }
 
 type Custody = Vec<(String, i64, String, String)>;
@@ -363,6 +368,193 @@ async fn save_session(
     Ok(failures)
 }
 
+fn rat_race_ref() -> TestResult<std::num::NonZeroU32> {
+    let index = full_row_p05::canonical_races()?
+        .iter()
+        .position(|(race, _)| race.key() == RAT)
+        .ok_or("Rat missing from the canonical Bestiary catalogue")?;
+    std::num::NonZeroU32::new(u32::try_from(index)? + 1).ok_or_else(|| "invalid Rat race ID".into())
+}
+
+async fn discover_rat(clients: &SeamClients<'_>) -> TestResult {
+    use oteryn_dev_client::SessionEvent;
+    use oteryn_protocol_oteryn::{analyser::AnalyserFact, attack::AttackIntentDisposition};
+    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
+    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
+    let world = load_world(
+        bytes,
+        &pin,
+        WorldId::decode(&clients.world)?,
+        ChannelId::decode(&clients.channel)?,
+    )?;
+    let mut client = connect_character(clients, 0xd2, 1).await?;
+    let rat = full_row_p05::wait_for_spawn(&mut client, world, &metadata.spawns, RAT).await?;
+    expect(
+        rat.display_name
+            .as_ref()
+            .and_then(|name| name.as_str().ok())
+            == Some("Rat"),
+        "discover-rat-identity",
+        rat,
+    )?;
+    check_events(&mut client)?;
+    let attack = client
+        .session_mut()
+        .attack_target(Some(&rat.entity))
+        .await?;
+    expect(
+        attack.disposition == AttackIntentDisposition::Ok,
+        "discover-rat-attack",
+        attack,
+    )?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(90);
+    let race_ref = rat_race_ref()?;
+    let mut credited = false;
+    loop {
+        for event in client.take_events() {
+            let facts = match event {
+                SessionEvent::AnalyserFacts(delta) => delta.value,
+                SessionEvent::AnalyserAttributedFacts(delta) => {
+                    delta.value.into_iter().map(|fact| fact.fact).collect()
+                }
+                _ => continue,
+            };
+            for fact in facts {
+                if let AnalyserFact::Kill { race } = fact {
+                    expect(
+                        race == Some(race_ref) && !credited,
+                        "discover-rat-exact-credit",
+                        race,
+                    )?;
+                    credited = true;
+                }
+            }
+        }
+        let target_is_gone = client
+            .world_entities()
+            .is_some_and(|entities| entities.get(&rat.entity).is_none());
+        if credited
+            && target_is_gone
+            && client
+                .session_mut()
+                .combat_state()
+                .is_some_and(|combat| !combat.in_fight)
+        {
+            break;
+        }
+        expect(
+            tokio::time::Instant::now() < deadline,
+            "discover-rat-credit-and-combat-expiry",
+            credited,
+        )?;
+        client.service_liveness(Duration::from_millis(100)).await?;
+    }
+    harness_support::asserted_logout(&mut client, clients.url).await?;
+    Ok(())
+}
+
+async fn open_rat_detail(client: &mut DevClientSession) -> TestResult {
+    use oteryn_protocol_oteryn::charm_progression as wire;
+    use wire::catalogue::{self, Request};
+    let call = async |client: &mut DevClientSession, payload: Vec<u8>| -> TestResult<Vec<u8>> {
+        let reply = client
+            .session_mut()
+            .gated_command(
+                wire::CAPABILITY_BESTIARY_CHARM_PROGRESSION_V1,
+                wire::COMMAND_TYPE_CHARM_PROGRESSION,
+                &payload,
+            )
+            .await?;
+        evidence(&format!(
+            "P22a Bestiary command_id={} server_sequence={} status={:?}",
+            reply.command_id, reply.server_sequence, reply.status
+        ));
+        expect(
+            reply.status == CommandStatus::Accepted,
+            "bestiary-reply",
+            &reply,
+        )?;
+        check_events(client)?;
+        Ok(reply.payload)
+    };
+    let result = call(
+        client,
+        wire::encode_charm_progression_request(&wire::CharmProgressionAction::Query)
+            .map_err(|error| format!("{error:?}"))?,
+    )
+    .await?;
+    let progress =
+        wire::decode_charm_progression_reply(&result).map_err(|error| format!("{error:?}"))?;
+    let race = rat_race_ref()?;
+    let expected = [oteryn_protocol_oteryn::bestiary::BestiaryRaceProgress {
+        race,
+        kill_count: RAT_KILLS,
+        kill_thresholds: [10, 100, 250],
+    }];
+    expect(
+        progress.bestiary == expected,
+        "unfinished-rat-progress",
+        progress.bestiary,
+    )?;
+    let page = async |client: &mut DevClientSession, payload| -> TestResult<catalogue::Page> {
+        let reply = call(client, payload).await?;
+        catalogue::decode_page(&reply).map_err(|error| format!("{error:?}").into())
+    };
+    let mut request = Request {
+        after: 0,
+        race: 0,
+        category: 0,
+    };
+    let mut creatures = page(
+        client,
+        catalogue::encode_echo_request(request).map_err(|error| format!("{error:?}"))?,
+    )
+    .await?;
+    let mut cursor = 0;
+    loop {
+        let charms = page(
+            client,
+            catalogue::encode_charm_request(cursor).map_err(|error| format!("{error:?}"))?,
+        )
+        .await?;
+        let Some(next) = charms.next else { break };
+        expect(next > cursor, "charm-catalogue-cursor", next)?;
+        cursor = next;
+    }
+    let race = u16::try_from(race.get())?;
+    while !creatures
+        .cards
+        .iter()
+        .any(|card| card.race == race && card.name == "Rat")
+    {
+        let next = creatures.next.ok_or("Rat absent from Bestiary catalogue")?;
+        expect(next > request.after, "bestiary-catalogue-cursor", next)?;
+        request.after = next;
+        creatures = page(
+            client,
+            catalogue::encode_echo_request(request).map_err(|error| format!("{error:?}"))?,
+        )
+        .await?;
+    }
+    let request = Request {
+        race,
+        after: 0,
+        category: 0,
+    };
+    let detail = page(
+        client,
+        catalogue::encode_tracker_detail_request(request).map_err(|error| format!("{error:?}"))?,
+    )
+    .await?;
+    expect(
+        matches!(detail.cards.as_slice(), [card]
+            if card.race == race && card.name == "Rat" && card.tracker_key.as_deref() == Some(RAT)),
+        "rat-detail-identity",
+        detail,
+    )
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     let directory = std::env::var_os("OTERYN_P22A_CAPTURE_DIR")
         .ok_or("P22a requires a fresh capture directory")?;
@@ -381,6 +573,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     )?;
     let mut db = PgConnection::connect(clients.url).await?;
     let character = uuid_text(&clients.characters[1]);
+    discover_rat(clients).await?;
     committed(&mut db, &character, false).await?;
 
     let mut client = enter(clients, 0xd1, false, &capture).await?;
@@ -391,6 +584,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     let capacity = capacity_assertions(&mut client, initial_capacity)?;
     read(&mut client, "baseline-bestiary", BEST, false).await?;
     read(&mut client, "baseline-bosstiary", BOSS, false).await?;
+    open_rat_detail(&mut client).await?;
     call(
         &mut client,
         Exchange {

@@ -91,7 +91,19 @@ pub(super) async fn dispatch(
         return catalogue.and_then(|catalogue| quick_loot::Page { catalogue, references }.encode().ok())
             .map_or(GuildReply::Rejected, GuildReply::Payload);
     }
-    let Some(page) = project(native, request) else { return GuildReply::Rejected; };
+    let Some(mut page) = project(native, request) else { return GuildReply::Rejected; };
+    let tracker_detail = wire::requests_tracker_detail(payload);
+    if tracker_detail {
+        let Some(race) = super::canonical_races()
+            .and_then(|races| races.get(usize::from(request.race - 1)))
+        else {
+            return GuildReply::Rejected;
+        };
+        let [card] = page.cards.as_mut_slice() else {
+            return GuildReply::Rejected;
+        };
+        card.tracker_key = Some(race.key().into());
+    }
     if include_animus_xp {
         let Ok(masteries) = owner.root.read_current_animus_masteries(
             owner.character, owner.holder, current.item_fence(),
@@ -109,7 +121,7 @@ pub(super) async fn dispatch(
             .and_then(|bonuses| wire::encode_animus_xp_page(&page, &bonuses).ok())
             .map_or(GuildReply::Rejected, GuildReply::Payload);
     }
-    if payload.len() == 8 {
+    if payload.len() == 8 || tracker_detail {
         owner.echo_warden_bestiary_page(admitted, page).await
     } else {
         wire::encode_page(&page).map_or(GuildReply::Rejected, GuildReply::Payload)
@@ -136,7 +148,7 @@ fn card(native: &NativeGameplayState, race: &BestiaryRace, ordinal: u16) -> Opti
         .policies()
         .iter()
         .find(|p| p.definition_key == race.key())?;
-    Some(Card { echo_warden_completed: None,
+    Some(Card { echo_warden_completed: None, tracker_key: None,
         outfit_look_type: policy.outfit_look_type,
         object_look_type: policy.object_look_type,
         race: ordinal,

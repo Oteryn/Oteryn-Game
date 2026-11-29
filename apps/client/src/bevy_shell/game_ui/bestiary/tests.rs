@@ -53,6 +53,7 @@ fn charm_page(after: u16) -> wire::Page {
         object_look_type: None,
         detail: detail.into(),
         echo_warden_completed: None,
+        tracker_key: None,
     };
     if after == 0 {
         wire::Page {
@@ -79,6 +80,21 @@ fn bestiary_catalogue_selection_details_and_close_use_retained_owner() -> Result
     let (link, mut receiver, outbox) = play_channel();
     link.use_shared_frontend();
     outbox.bevy_bestiary_initialize();
+    outbox.bevy_cyclopedia_tracker_initialize();
+    use oteryn_client_runtime::cyclopedia_tracker as tracker;
+    outbox.bevy_cyclopedia_tracker_push(
+        tracker::encode_domain_snapshot(
+            &tracker::TrackerSnapshot {
+                boss: false,
+                entries: vec![],
+            },
+            &tracker::TrackerSnapshot {
+                boss: true,
+                entries: vec![],
+            },
+        )
+        .ok_or("empty tracker snapshot")?,
+    );
     let mut view = PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
     view.use_shared_frontend();
     owner.play = Some(crate::bevy_shell::owner::ActivePlay { view, link });
@@ -147,6 +163,7 @@ fn bestiary_catalogue_selection_details_and_close_use_retained_owner() -> Result
                 object_look_type: None,
                 detail: String::new(),
                 echo_warden_completed: None,
+                tracker_key: None,
             },
             wire::Card {
                 race: 9,
@@ -156,6 +173,7 @@ fn bestiary_catalogue_selection_details_and_close_use_retained_owner() -> Result
                 object_look_type: None,
                 detail: String::new(),
                 echo_warden_completed: None,
+                tracker_key: None,
             },
         ],
     };
@@ -245,6 +263,7 @@ fn bestiary_catalogue_selection_details_and_close_use_retained_owner() -> Result
         9
     );
     page.cards.remove(0);
+    page.cards[0].tracker_key = Some("oteryn:creature.frog".into());
     page.cards[0].detail = "Health: 20\r\nLoot:\r\nGold coin".into();
     page.next = Some(1);
     publish(&detail, &page)?;
@@ -252,6 +271,32 @@ fn bestiary_catalogue_selection_details_and_close_use_retained_owner() -> Result
     assert!(labels(&mut app).contains("Health: 20"));
     assert!(labels(&mut app).contains("Stage 1: 10/10 complete"));
     assert!(labels(&mut app).contains("Stage 2: 12/20 in progress"));
+    assert!(labels(&mut app).lines().any(|label| label == "Track Kills"));
+    let checkbox = app
+        .world_mut()
+        .query::<(Entity, &Control)>()
+        .iter(app.world())
+        .find_map(|(entity, control)| (control.kind == Kind::TrackKills).then_some(entity))
+        .ok_or("missing Track Kills checkbox")?;
+    assert!(
+        app.world()
+            .get::<bevy::ui_widgets::Checkbox>(checkbox)
+            .is_some()
+    );
+    app.world_mut().trigger(bevy::ui_widgets::ValueChange {
+        source: checkbox,
+        value: true,
+        is_final: true,
+    });
+    let track = command(&mut receiver)?;
+    assert_eq!((track.capability, track.kind), (197, 383));
+    assert_eq!(
+        tracker::decode_request(&track.payload),
+        Some(tracker::TrackerRequest::Change {
+            action: tracker::TrackerAction::Add,
+            creature_key: "oteryn:creature.frog".into(),
+        })
+    );
     assert!(!labels(&mut app).contains("Gold coin"));
     assert!(
         app.world()
@@ -282,6 +327,7 @@ fn bestiary_catalogue_selection_details_and_close_use_retained_owner() -> Result
     publish(&completed, &page)?;
     app.update();
     assert!(labels(&mut app).contains("Gold coin"));
+    assert!(!labels(&mut app).lines().any(|label| label == "Track Kills"));
     click(&mut app, Kind::Catalogue(3))?;
     let loot = command(&mut receiver).map_err(|error| format!("loot: {error}"))?;
     let request = wire::decode_request(&loot.payload).map_err(|e| format!("{e:?}"))?;
@@ -435,6 +481,7 @@ fn bestiary_charms_unlock_assign_remove_and_reset_through_the_progression_owner(
             object_look_type: None,
             detail: String::new(),
             echo_warden_completed: None,
+            tracker_key: None,
         }],
     };
     publish(

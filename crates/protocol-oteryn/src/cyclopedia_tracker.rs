@@ -72,7 +72,7 @@ pub struct TrackerSnapshot {
     pub entries: Vec<TrackerEntry>,
 }
 
-fn valid_key(key: &[u8]) -> bool {
+pub(crate) fn valid_key(key: &[u8]) -> bool {
     !key.is_empty()
         && key.len() <= MAX_KEY_BYTES
         && key

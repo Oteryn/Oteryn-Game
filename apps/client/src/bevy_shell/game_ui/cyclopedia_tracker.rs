@@ -17,7 +17,9 @@ use bevy::{
     ui::InteractionDisabled,
     ui_widgets::{Activate, TextInput},
 };
-use oteryn_client_ui::cyclopedia_tracker::{CyclopediaTrackerPanel, Intent, TrackerSort, widget_rows};
+use oteryn_client_ui::cyclopedia_tracker::{
+    CyclopediaTrackerPanel, Intent, TrackerSort, widget_rows,
+};
 use oteryn_client_ui_bevy as source;
 
 #[derive(Clone, PartialEq, Eq)]
@@ -269,8 +271,7 @@ fn build(commands: &mut Commands, skins: &Skins, boss: bool, view: View) -> Show
         })
         .id();
     commands.entity(root).add_child(rows);
-    // Bosses are tracked from their Bosstiary entry. The Bestiary catalogue does not carry
-    // the creature key yet, so the Bestiary tracker still takes it typed.
+    // Bestiary entries also expose the Track Kills control in their detail view.
     if !boss {
         text(commands, skins, root, "Creature key");
         let mut editable = EditableText::new("");

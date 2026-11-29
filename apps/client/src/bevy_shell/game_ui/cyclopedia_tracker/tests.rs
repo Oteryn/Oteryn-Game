@@ -485,34 +485,6 @@ fn open_tracker_windows_are_saved_in_the_layout_and_reopen_next_session() -> Tes
     Ok(())
 }
 
-fn keyboard_app() -> App {
-    use bevy::{
-        asset::AssetPlugin,
-        input::InputPlugin,
-        input_focus::{InputDispatchPlugin, InputFocusPlugin, tab_navigation::TabNavigationPlugin},
-        text::{RemSize, TextPlugin},
-        ui_widgets::{ButtonPlugin, TextInputPlugin},
-        window::WindowPlugin,
-    };
-    let mut app = App::new();
-    app.add_plugins((
-        MinimalPlugins,
-        AssetPlugin::default(),
-        InputPlugin,
-        InputFocusPlugin,
-        InputDispatchPlugin,
-        TabNavigationPlugin,
-        WindowPlugin::default(),
-        TextPlugin,
-        TextInputPlugin,
-        ButtonPlugin,
-    ))
-    .init_resource::<UiScale>()
-    .init_resource::<RemSize>()
-    .add_systems(PostUpdate, bevy::ui::widget::update_editable_text_styles);
-    app
-}
-
 fn install_keyboard_font(app: &mut App) {
     let font = app
         .world_mut()
@@ -543,10 +515,12 @@ fn type_key(app: &mut App, creature: &str) -> TestResult {
     let window = world
         .query_filtered::<Entity, With<PrimaryWindow>>()
         .single(world)?;
-    world.trigger(AcquireFocus {
-        focused_entity: field,
-        window,
-    });
+    if world.resource::<InputFocus>().get() != Some(field) {
+        world.trigger(AcquireFocus {
+            focused_entity: field,
+            window,
+        });
+    }
     assert_eq!(world.resource::<InputFocus>().get(), Some(field));
     for (key_code, logical_key, state) in [
         (KeyCode::ControlLeft, Key::Control, ButtonState::Pressed),
@@ -594,7 +568,7 @@ fn type_key(app: &mut App, creature: &str) -> TestResult {
 
 #[test]
 fn acquired_bestiary_field_accepts_typed_creature_key_and_tracks_it() -> TestResult {
-    let (mut app, mut commands, outbox) = fixture_app(|_| {}, keyboard_app())?;
+    let (mut app, mut commands, outbox) = fixture_app(|_| {}, replay_app())?;
     install_keyboard_font(&mut app);
     toolbar(&mut app, "bestiary_tracker")?;
     assert_eq!(command(&mut commands)?.kind, 383);
@@ -717,60 +691,250 @@ fn rejected_tracked_boss_request_preserves_feedback_on_next_frame() {
 }
 
 fn press_tracker_button(app: &mut App, boss: bool, action: &Action) -> TestResult {
-    use bevy::{
-        camera::NormalizedRenderTarget,
-        picking::{
-            backend::HitData,
-            events::{Pointer, PointerClick, PointerPress, PointerRelease},
-            pointer::{Location, PointerButton, PointerId},
-        },
-        ui_widgets::Button,
-    };
     let world = app.world_mut();
     let (entity, _) = world
-        .query_filtered::<(Entity, &Control), With<Button>>()
+        .query_filtered::<(Entity, &Control), With<bevy::ui_widgets::Button>>()
         .iter(world)
         .find(|(_, control)| control.boss == boss && control.action == *action)
         .ok_or("tracker button absent")?;
-    let pointer = Pointer::new(
-        PointerId::Mouse,
-        Location {
-            target: NormalizedRenderTarget::None {
-                width: 100,
-                height: 100,
-            },
-            position: Vec2::ZERO,
+    press_control(app, entity)
+}
+
+fn replay_app() -> App {
+    use bevy::{
+        input::InputPlugin,
+        input_focus::{
+            InputDispatchPlugin, InputFocusPlugin, pointer_focus::PointerFocusPlugin,
+            tab_navigation::TabNavigationPlugin,
         },
-    );
-    let button = PointerButton::Primary;
-    let hit = HitData::new(Entity::PLACEHOLDER, 0., None, None);
-    world.trigger(PointerPress {
-        entity,
-        pointer: pointer.clone(),
-        button,
-        hit: hit.clone(),
-        count: 1,
-    });
-    world.flush();
-    assert!(world.get::<bevy::ui::Pressed>(entity).is_some());
-    world.trigger(PointerClick {
-        entity,
-        pointer: pointer.clone(),
-        button,
-        hit: hit.clone(),
-        duration: std::time::Duration::ZERO,
-        count: 1,
-    });
-    world.flush();
-    world.trigger(PointerRelease {
-        entity,
-        pointer,
-        button,
-        hit,
-    });
-    app.update();
+        picking::{InteractionPlugin, PickingPlugin, input::PointerInputPlugin},
+        ui_widgets::{ButtonPlugin, CheckboxPlugin, ScrollAreaPlugin, TextInputPlugin},
+    };
+    let mut app = App::new();
+    super::super::pointer_layout::install(&mut app, UVec2::new(1600, 1000));
+    app.add_message::<bevy::window::Ime>()
+        .add_message::<bevy::window::WindowEvent>()
+        .add_message::<bevy::window::WindowFocused>()
+        .add_plugins((
+            InputPlugin,
+            InputFocusPlugin,
+            InputDispatchPlugin,
+            PointerFocusPlugin,
+            TabNavigationPlugin,
+            bevy::mesh::MeshPlugin,
+            bevy::camera::visibility::VisibilityPlugin,
+            PickingPlugin,
+            PointerInputPlugin,
+            InteractionPlugin,
+            ButtonPlugin,
+            CheckboxPlugin,
+            ScrollAreaPlugin,
+            TextInputPlugin,
+            oteryn_client_ui_bevy::GlobalUiPlugin,
+        ));
+    app
+}
+
+fn press_control(app: &mut App, entity: Entity) -> TestResult {
+    use bevy::{
+        camera::RenderTarget,
+        picking::pointer::{Location, PointerAction, PointerButton, PointerId, PointerInput},
+        window::PrimaryWindow,
+    };
+    let window = app
+        .world_mut()
+        .query_filtered::<Entity, With<PrimaryWindow>>()
+        .single(app.world())?;
+    let location = Location {
+        target: RenderTarget::default()
+            .normalize(Some(window))
+            .ok_or("primary target")?,
+        position: super::super::pointer_layout::center(app, entity)?,
+    };
+    for action in [
+        PointerAction::Move { delta: Vec2::ZERO },
+        PointerAction::Press(PointerButton::Primary),
+        PointerAction::Release(PointerButton::Primary),
+    ] {
+        app.world_mut().write_message(PointerInput::new(
+            PointerId::Mouse,
+            location.clone(),
+            action,
+        ));
+        app.update();
+        if matches!(action, PointerAction::Press(PointerButton::Primary)) {
+            assert!(
+                app.world().get::<bevy::ui::Pressed>(entity).is_some(),
+                "pointer did not reach the intended control {entity}"
+            );
+        }
+    }
     app.update();
     Ok(())
+}
+
+fn press_toolbar(app: &mut App, key: &str) -> TestResult {
+    use crate::bevy_shell::ui::toolbar::grid::ControlButton;
+    let world = app.world_mut();
+    let entity = world
+        .query::<(Entity, &ControlButton)>()
+        .iter(world)
+        .find_map(|(entity, button)| match button {
+            ControlButton::Grid(ToolbarControl::Panel(id) | ToolbarControl::Shortcut(id))
+                if *id == key =>
+            {
+                Some(entity)
+            }
+            _ => None,
+        })
+        .ok_or("missing gameplay toolbar control")?;
+    press_control(app, entity)
+}
+
+fn press_key(
+    app: &mut App,
+    key_code: KeyCode,
+    logical_key: bevy::input::keyboard::Key,
+) -> TestResult {
+    use bevy::{
+        input::{ButtonState, keyboard::KeyboardInput},
+        window::PrimaryWindow,
+    };
+    let world = app.world_mut();
+    let window = world
+        .query_filtered::<Entity, With<PrimaryWindow>>()
+        .single(world)?;
+    for state in [ButtonState::Pressed, ButtonState::Released] {
+        app.world_mut().write_message(KeyboardInput {
+            key_code,
+            logical_key: logical_key.clone(),
+            state,
+            text: None,
+            repeat: false,
+            window,
+        });
+        app.update();
+    }
+    Ok(())
+}
+
+fn focus_with_tab(app: &mut App, target: Entity) -> TestResult {
+    use bevy::{input::keyboard::Key, input_focus::tab_navigation::TabIndex};
+    let world = app.world_mut();
+    let count = world.query::<&TabIndex>().iter(world).count();
+    for _ in 0..=count {
+        if app.world().resource::<InputFocus>().get() == Some(target) {
+            return Ok(());
+        }
+        press_key(app, KeyCode::Tab, Key::Tab)?;
+    }
+    Err(format!("Tab navigation did not reach {target}").into())
+}
+
+fn install_tracker_checkbox_art(app: &mut App) -> TestResult {
+    use bevy::image::{CompressedImageFormats, ImageFormat, ImageSampler, ImageType};
+    let load = |bytes: &[u8]| {
+        Image::from_buffer(
+            bytes,
+            ImageType::Format(ImageFormat::Png),
+            CompressedImageFormats::NONE,
+            true,
+            ImageSampler::Default,
+            bevy::asset::RenderAssetUsages::MAIN_WORLD,
+        )
+    };
+    let checked = load(include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/installer/ui-assets/images/skin/classic/checkbox-checked.png"
+    )))?;
+    let unchecked = load(include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/installer/ui-assets/images/skin/classic/checkbox-unchecked.png"
+    )))?;
+    let mut images = app.world_mut().resource_mut::<Assets<Image>>();
+    let checked = images.add(checked);
+    let unchecked = images.add(unchecked);
+    let mut skins = app.world_mut().resource_mut::<Skins>();
+    skins.checked = checked;
+    skins.unchecked = unchecked;
+    Ok(())
+}
+
+fn assert_checkbox(app: &App, entity: Entity, checked: bool) -> TestResult {
+    let world = app.world();
+    assert!(world.get::<bevy::ui_widgets::Checkbox>(entity).is_some());
+    assert_eq!(world.get::<bevy::ui::Checked>(entity).is_some(), checked);
+    let skin = world.resource::<Skins>();
+    let expected = if checked {
+        &skin.checked
+    } else {
+        &skin.unchecked
+    };
+    let images: Vec<_> = world
+        .get::<Children>(entity)
+        .ok_or("missing checkbox children")?
+        .iter()
+        .filter_map(|child| world.get::<ImageNode>(child))
+        .collect();
+    let [image] = images.as_slice() else {
+        return Err("Track Kills requires one rendered checkbox indicator".into());
+    };
+    assert_eq!(&image.image, expected);
+    Ok(())
+}
+
+async fn open_live_rat_detail(
+    app: &mut App,
+    commands: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
+    session: &mut impl crate::play::Stepper,
+    outbox: &Outbox,
+    held: &mut Vec<oteryn_session::WorldSpatialEntity>,
+) -> TestResult {
+    use super::super::bestiary::replay_control;
+    use crate::play::publish_replay_play;
+    use oteryn_client_runtime::charm_progression::catalogue as wire;
+    press_toolbar(app, "bestiary")?;
+    for _ in 0..64 {
+        while let Ok(command) = commands.try_recv() {
+            let PlayCommand::Feature(command) = command else {
+                return Err("unexpected command opening Bestiary".into());
+            };
+            assert_eq!((command.capability, command.kind), (67, 84));
+            let reply = session.feature(&command).await?;
+            assert_eq!(reply.status, CommandStatus::Accepted);
+            if wire::requests_tracker_detail(&command.payload) {
+                let page =
+                    wire::decode_page(&reply.payload).map_err(|error| format!("{error:?}"))?;
+                assert!(matches!(page.cards.as_slice(), [card]
+                    if card.name == "Rat" && card.tracker_key.as_deref() == Some("oteryn:creature.rat")));
+            }
+            outbox.bevy_bestiary_result(&command, &reply);
+            publish_replay_play(session, outbox, held);
+            app.update();
+        }
+        if let Some(checkbox) = replay_control(app, "Track Kills") {
+            assert!(shows(app, "Stage 1: 1/10 in progress"));
+            assert!(
+                app.world()
+                    .get::<bevy::ui_widgets::Checkbox>(checkbox)
+                    .is_some()
+            );
+            assert!(app.world().get::<bevy::ui::Checked>(checkbox).is_none());
+            focus_with_tab(app, checkbox)?;
+            return press_key(app, KeyCode::Enter, bevy::input::keyboard::Key::Enter);
+        }
+        let expected = "Rat [Mammal] — 1 kills | Stage 0/3";
+        if let Some(rat) =
+            replay_control(app, expected).or_else(|| replay_control(app, &format!("> {expected}")))
+        {
+            focus_with_tab(app, rat)?;
+            press_key(app, KeyCode::Enter, bevy::input::keyboard::Key::Enter)?;
+        } else {
+            let next = replay_control(app, "Next page").ok_or("missing Bestiary pagination")?;
+            press_control(app, next)?;
+        }
+    }
+    Err("Rat detail never rendered a Track Kills checkbox".into())
 }
 
 #[test]
@@ -840,7 +1004,7 @@ fn e2e_p22a_replays_live_tracker_controls() -> Result<(), Box<dyn std::error::Er
                 let (link, mut commands, outbox) = play_channel();
                 let mut held = Vec::new();
                 publish_replay_play(session, &outbox, &mut held);
-                let mut app = keyboard_app();
+                let mut app = replay_app();
                 let position = session.world_spatial().actor_position;
                 let view = PlayView::new(
                     oteryn_renderer::TileCoord::new(position.x, position.y),
@@ -849,6 +1013,11 @@ fn e2e_p22a_replays_live_tracker_controls() -> Result<(), Box<dyn std::error::Er
                 )?;
                 install_window(|_| {}, &mut app, ActivePlay { view, link })?;
                 install_keyboard_font(&mut app);
+                install_tracker_checkbox_art(&mut app)?;
+                super::super::modal::install(&mut app);
+                super::super::bestiary::install(&mut app);
+                app.init_resource::<super::super::hud_panes::SidebarWidgets>();
+                crate::bevy_shell::ui::init_toolbar_test_state(&mut app);
                 {
                     let mut owner = app.world_mut().non_send_mut::<HostOwner>();
                     let play = owner.play.as_mut().ok_or("missing active play")?;
@@ -866,7 +1035,7 @@ fn e2e_p22a_replays_live_tracker_controls() -> Result<(), Box<dyn std::error::Er
                         "P22a replay phase={phase} index={index} boss={boss} intent={intent:?}"
                     );
                     if index < 2 {
-                        toolbar(
+                        press_toolbar(
                             &mut app,
                             if boss {
                                 "bosstiary_tracker"
@@ -874,11 +1043,16 @@ fn e2e_p22a_replays_live_tracker_controls() -> Result<(), Box<dyn std::error::Er
                                 "bestiary_tracker"
                             },
                         )?;
+                    } else if intent == Intent::Add && key == RAT {
+                        open_live_rat_detail(&mut app, &mut commands, session, &outbox, &mut held).await?;
                     } else {
                         let action = match intent {
                             Intent::Read => Action::Refresh,
                             Intent::Remove => Action::Stop(key.into()),
                             Intent::Add => {
+                                let field = app.world_mut().query_filtered::<Entity, With<KeyField>>()
+                                    .single(app.world())?;
+                                focus_with_tab(&mut app, field)?;
                                 type_key(&mut app, key)?;
                                 Action::Track
                             }
@@ -918,7 +1092,7 @@ fn e2e_p22a_replays_live_tracker_controls() -> Result<(), Box<dyn std::error::Er
                             entries: (!boss && rat)
                                 .then(|| TrackerEntry {
                                     creature_key: RAT.into(),
-                                    kill_count: 0,
+                                    kill_count: 1,
                                     thresholds: [10, 100, 250],
                                     completed: false,
                                 })
@@ -933,7 +1107,22 @@ fn e2e_p22a_replays_live_tracker_controls() -> Result<(), Box<dyn std::error::Er
                         );
                     }
                     app.update();
+                    if intent == Intent::Add && key == RAT {
+                        use super::super::bestiary::replay_control;
+                        let checkbox = replay_control(&mut app, "Track Kills")
+                            .ok_or("Track Kills disappeared after the accepted Add")?;
+                        assert_checkbox(&app, checkbox, true)?;
+                        let close = replay_control(&mut app, "Close").ok_or("Bestiary close missing")?;
+                        press_control(&mut app, close)?;
+                        assert!(replay_control(&mut app, "Track Kills").is_none());
+                    }
                     assert_window(&mut app, false, rat, refused, false);
+                    if index == 0 {
+                        assert!(
+                            !shows(&mut app, "Bosstiary Tracker"),
+                            "the first Bestiary reply opened the Bosstiary tracker"
+                        );
+                    }
                     visible_rat = rat;
                     if index > 0 {
                         assert_window(&mut app, true, false, false, false);
@@ -997,7 +1186,7 @@ fn assert_window(app: &mut App, boss: bool, rat: bool, refused: bool, pending: b
         .iter()
         .filter(|text| text.contains(" kills"))
         .collect();
-    let expected: &[&str] = if rat { &["rat: 0/250 kills"] } else { &[] };
+    let expected: &[&str] = if rat { &["rat: 1/250 kills"] } else { &[] };
     assert_eq!(rows, expected);
 
     assert_eq!(count("Track"), usize::from(!boss));

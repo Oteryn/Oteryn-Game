@@ -582,6 +582,11 @@ pub(super) fn keyboard(
 mod toolbar_tests;
 
 #[cfg(test)]
+pub(super) fn init_toolbar_test_state(app: &mut App) {
+    app.init_resource::<toolbar::Manager>();
+}
+
+#[cfg(test)]
 pub(super) fn assert_editor_acquires_focus(world: &mut World, field: Entity) {
     use bevy::input_focus::{AcquireFocus, InputFocus, tab_navigation::acquire_focus_tab_index};
     world.add_observer(acquire_focus_tab_index);

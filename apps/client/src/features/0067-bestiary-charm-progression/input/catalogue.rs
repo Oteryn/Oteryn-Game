@@ -194,7 +194,12 @@ pub(in crate::play) fn submit(
         }
         _ => return,
     }
-    let Ok(payload) = wire::encode_echo_request(request) else {
+    let payload = if request.race == 0 {
+        wire::encode_echo_request(request)
+    } else {
+        wire::encode_tracker_detail_request(request)
+    };
+    let Ok(payload) = payload else {
         panel.feedback = "Invalid creature catalogue request".into();
         return;
     };
