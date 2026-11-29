@@ -257,7 +257,7 @@ fn guard_case(
                                 assert_eq!(
                                     decode_chat_intent_result(results[0].payload),
                                     Ok(ChatIntentResult {
-                                        disposition: ChatDisposition::Rejected,
+                                        disposition: ChatDisposition::ChatUnavailable,
                                         wait_seconds: 0,
                                     })
                                 );

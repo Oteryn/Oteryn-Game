@@ -2,7 +2,9 @@
 
 use super::*;
 use crate::gameplay_transport::hotkey_equip::RejectionStage;
-use oteryn_protocol_oteryn::chat::{COMMAND_TYPE_CHAT_INTENT, ChatDisposition};
+use oteryn_protocol_oteryn::chat::{
+    COMMAND_TYPE_CHAT_INTENT, ChatDisposition, encode_chat_intent_result,
+};
 
 pub(super) struct CommandOutcome {
     pub(super) second_logout: bool,
@@ -441,12 +443,13 @@ where
     {
         let mut refusal = match command.command_type {
             COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => Dispatch::Step(StepOutcome::rejected(), 0),
-            COMMAND_TYPE_CHAT_INTENT => Dispatch::Chat(
-                ChatIntentResult {
-                    disposition: ChatDisposition::Rejected,
+            COMMAND_TYPE_CHAT_INTENT => Dispatch::Reply(
+                crate::foundation::CommandStatus::Rejected,
+                encode_chat_intent_result(&ChatIntentResult {
+                    disposition: ChatDisposition::ChatUnavailable,
                     wait_seconds: 0,
-                },
-                None,
+                })
+                .map_err(|_| ServeEnd::Disconnected)?,
             ),
             oteryn_protocol_oteryn::pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT => {
                 Dispatch::Attack(oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected)
