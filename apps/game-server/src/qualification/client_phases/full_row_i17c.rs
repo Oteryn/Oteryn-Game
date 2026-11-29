@@ -205,6 +205,7 @@ pub(super) struct HotkeyReceipt {
     wire: Vec<(bool, Vec<u8>)>,
     equipment: Vec<(u32, u32, u32)>,
     full_quiver: Option<Vec<(u32, u32)>>,
+    displayed_ammo: Option<(u32, u32, u32)>,
     displayed_equipment: Option<Vec<(u32, u32, u32)>>,
     command_id: u64,
     server_sequence: u64,
@@ -273,6 +274,7 @@ async fn hotkey(
         equipment,
         full_quiver: None,
         displayed_equipment: None,
+        displayed_ammo: None,
         command_id: response.command_id,
         server_sequence: response.server_sequence,
         status: response.status as u32,
@@ -1514,6 +1516,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
         &[(arrow, Quiver)],
         Some(QuiverFrames::Arrow(quiver_handle, arrow, &[0, ARROWS])),
     )?;
+    let receipt = capture.last_mut().ok_or("missing arrow receipt")?;
+    receipt.displayed_ammo = Some((quiver.get(), arrow.get(), ARROWS));
+    receipt.wire = oteryn_dev_client::native_session::QUALIFICATION_WIRE
+        .try_with(|trace| trace.borrow().clone())?;
     move_quiver_filler(&mut client, quiver_handle, arrow, false).await?;
     if quiver_arrows(clients).await? != 0 {
         return Err("I17c pre-relog arrow handle did not remove the durable stack".into());

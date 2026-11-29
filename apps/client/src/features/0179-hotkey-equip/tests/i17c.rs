@@ -27,6 +27,7 @@ struct Receipt {
     wire: Vec<(bool, Vec<u8>)>,
     equipment: Vec<(u32, u32, u32)>,
     full_quiver: Option<Vec<(u32, u32)>>,
+    displayed_ammo: Option<(u32, u32, u32)>,
     displayed_equipment: Option<Vec<(u32, u32, u32)>>,
     command_id: u64,
     server_sequence: u64,
@@ -183,13 +184,20 @@ async fn load_session(
                     },
                 )
                 .map_err(oteryn_session::SessionError::ItemView)?;
-                session
+                let response = session
                     .move_item_counted(oteryn_session::item_movement::MoveRequest {
                         source: intent.source,
                         destination: intent.destination,
                         count: count.map(u32::from),
                     })
                     .await?;
+                if response.outcome != ItemMoveOutcome::Moved {
+                    return Err(format!(
+                        "I17c setup move command {}: expected Moved, got {:?}",
+                        command.command_id, response.outcome
+                    )
+                    .into());
+                }
             }
             container_tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT => {
                 let intent = container_tree::decode_container_view_intent(command.payload)
@@ -444,6 +452,44 @@ fn replays_i17c_native_hotkeys_from_live_capture() -> Result<(), Box<dyn std::er
                 slots
             })
         };
+        assert_eq!(receipt.displayed_ammo.is_some(), index == 8);
+        let ammo_visible = || {
+            receipt.displayed_ammo.is_none_or(|(quiver, arrow, count)| {
+                let Some(inventory) = link.inventory_panel().inventory else {
+                    return false;
+                };
+                let Some(worn) = inventory.equipment.iter().find(|entry| {
+                    entry.slot == item_view::EquipmentSlot::LeftHand
+                        && entry.item.item_definition_ref.get() == quiver
+                }) else {
+                    return false;
+                };
+                if inventory
+                    .entries
+                    .iter()
+                    .any(|item| item.item_definition_ref.get() == arrow)
+                {
+                    return false;
+                }
+                link.container_panel().views.is_some_and(|views| {
+                    let [view] = views.views.as_slice() else {
+                        return false;
+                    };
+                    let [stack] = view.entries.as_slice() else {
+                        return false;
+                    };
+                    view.container_handle == worn.item.handle
+                        && stack.item_definition_ref.get() == arrow
+                        && stack.count.get() == count
+                })
+            })
+        };
+        if receipt.displayed_ammo.is_some() {
+            assert!(
+                !ammo_visible(),
+                "stale quiver and inventory must fail the ammo oracle"
+            );
+        }
         let mut expected_display = receipt.displayed_equipment;
         assert_eq!(expected_display.is_some(), index == 2);
         if let Some(expected) = expected_display.as_mut() {
@@ -462,6 +508,7 @@ fn replays_i17c_native_hotkeys_from_live_capture() -> Result<(), Box<dyn std::er
             let panel = link.hotkey_equip_panel();
             if !panel.pending
                 && dispatched.load(Ordering::Acquire) == setup_commands + 1
+                && ammo_visible()
                 && expected_display
                     .as_ref()
                     .is_none_or(|expected| displayed_equipment().as_ref() == Some(expected))
