@@ -463,6 +463,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_P15_ACCOUNT").await?;
     let clients = &dedicated.clients(clients);
     let mut client = exercise_character(clients, "P15.client", 0x41).await?;
+    let target = TilePos {
+        x: 32347,
+        y: 32240,
+        floor: -7,
+    };
+    let mut view = DummyView::admitted(&mut client, target)?;
     let durable_before = durable_inventory(clients).await?;
     let mut weapons = durable_before
         .iter()
@@ -514,7 +520,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
 
     let (weapon, full, range) = carried_weapon(&client)?;
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let mut positions = dummy_positions(&bytes)?;
+    let outside_zone_tile = TilePos {
+        x: 32346,
+        y: 32240,
+        floor: -7,
+    };
+    if !dummy_positions(&bytes)?.contains(&target) {
+        return Err("P15's authored public dummy is missing".into());
+    }
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         bytes,
@@ -529,41 +542,21 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             && in_protection_zone(world, target)
             && clear_public_sight(world, at, target)
     };
-    // Keep a single authored target capable of exercising both boundary probes.
-    positions.retain(|&target| {
-        let around = |distance: u16, protected| {
-            let min_x = target.x.saturating_sub(distance);
-            let max_x = target.x.saturating_add(distance);
-            let min_y = target.y.saturating_sub(distance);
-            let max_y = target.y.saturating_add(distance);
-            (min_x..=max_x).any(|x| {
-                (min_y..=max_y).any(|y| {
-                    let at = TilePos {
-                        x,
-                        y,
-                        floor: target.floor,
-                    };
-                    dummy_distance(at, target) == Some(distance)
-                        && world.base().tile(x, y, target.floor).is_some()
-                        && in_protection_zone(world, at) == protected
-                        && clear_public_sight(world, at, target)
-                })
-            })
-        };
-        in_protection_zone(world, target) && around(range + 1, true) && around(range, false)
-    });
-    let path = route(world, from, |at| {
-        positions.iter().any(|&target| legal(at, target))
-    })
-    .ok_or("no player-walkable route to an authored exercise dummy")?;
+    let boundary_probe = |at| {
+        at == outside_zone_tile
+            && dummy_distance(at, target) == Some(range)
+            && !in_protection_zone(world, at)
+            && clear_public_sight(world, at, target)
+    };
+    let path = route(world, from, |at| legal(at, target))
+        .ok_or("no player-walkable route to the P15 exercise dummy")?;
     let nearby = path.iter().try_fold(from, |at, &direction| {
         destination(world, at, direction).ok_or("planned exercise route has no landing")
     })?;
-    let target = positions
-        .into_iter()
-        .find(|&target| legal(nearby, target))
-        .ok_or("planned destination has no adjacent exercise dummy")?;
-    let mut view = DummyView::admitted(&mut client, target)?;
+    let outside_zone = route(world, nearby, boundary_probe)
+        .ok_or("P15 fixture has no reachable clear-sight protection boundary probe")?;
+    let back_from_boundary = route(world, outside_zone_tile, |at| at == nearby)
+        .ok_or("P15 fixture has no return route from the protection boundary probe")?;
     walk_to_probe(&mut client, world, &path, &mut view).await?;
     let in_range_dummy = view.handle(&mut client).await?;
     let outside = route(world, nearby, |at| {
@@ -588,14 +581,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let back = route(world, outside, |at| at == nearby)
         .ok_or("cannot return to the selected legal exercise tile")?;
     walk_to_probe(&mut client, world, &back, &mut view).await?;
-    let outside_zone = route(world, nearby, |at| {
-        dummy_distance(at, target) == Some(range)
-            && !in_protection_zone(world, at)
-            && clear_public_sight(world, at, target)
-    })
-    .ok_or(
-        "selected dummy needs a reachable clear-sight in-range tile outside the protection zone",
-    )?;
     walk_to_probe(&mut client, world, &outside_zone, &mut view).await?;
     let position = tile(client.world_spatial().actor_position)?;
     let dummy = view.handle(&mut client).await?;
@@ -607,9 +592,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     evidence(&format!(
         "P15_CLIENT_CHECK protection_refused distance={range} position={position:?} dummy={target:?}"
     ));
-    let back = route(world, position, |at| at == nearby)
-        .ok_or("cannot return to the selected protection-zone tile")?;
-    walk_to_probe(&mut client, world, &back, &mut view).await?;
+    if position != outside_zone_tile {
+        return Err("protection probe did not land on the planned fixture tile".into());
+    }
+    walk_to_probe(&mut client, world, &back_from_boundary, &mut view).await?;
     let before_gain = skills(&mut client).await?;
     let dummy = view.handle(&mut client).await?;
     if dummy != in_range_dummy {
@@ -654,6 +640,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let session = client.join_snapshot().game_session_id;
     let position = client.world_spatial().actor_position;
     harness_support::asserted_logout(&mut client, clients.url).await?;
+    view.finish(&mut client)?;
     drop(client);
     let mut client = connect_character(clients, 0x42, 0).await?;
     if client.join_snapshot().game_session_id == session
@@ -682,9 +669,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err(format!("exercise relog did not preserve stopped state and exact Sword Fighting progress: {relogged:?}").into());
     }
     let (weapon, _, _) = carried_weapon(&client)?;
-    let dummy = DummyView::admitted(&mut client, target)?
-        .handle(&mut client)
-        .await?;
+    let mut view = DummyView::admitted(&mut client, target)?;
+    let dummy = view.handle(&mut client).await?;
     let (_, resumed) = exercise(
         &mut client,
         wire::ExerciseIntent::Start { weapon, dummy },
@@ -708,7 +694,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         destination(world, nearby, direction).is_some_and(|at| at != nearby && legal(at, target))
     })
     .ok_or("no distinct one-step destination still inside the dummy's range and protection zone")?;
-    let mut view = DummyView::admitted(&mut client, target)?;
     walk_to_probe(&mut client, world, &[interrupt], &mut view).await?;
     let (_, interrupted) = exercise(&mut client, wire::ExerciseIntent::Status, Accepted).await?;
     if interrupted.disposition != 2 || interrupted.charges != resumed.charges {
@@ -729,6 +714,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         );
     }
     harness_support::asserted_logout(&mut client, clients.url).await?;
+    view.finish(&mut client)?;
     if durable_inventory(clients).await? != durable_before
         || durable_training(clients, session.as_bytes(), gained).await? != durable_weapon
     {

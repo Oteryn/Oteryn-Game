@@ -2,7 +2,8 @@
 use super::*;
 use oteryn_dev_client::{DevClientSession, SessionEvent};
 use oteryn_protocol_oteryn::{
-    item_view::ItemHandle,
+    inventory_capacity::InventoryCapacity,
+    item_view::{CharacterInventory, ItemHandle},
     world_map::{MapDefinition, MapOrigin, MapTile},
 };
 
@@ -12,11 +13,16 @@ pub(super) fn carried_weapon(client: &DevClientSession) -> TestResult<(ItemHandl
     let index = provisioning::item_index()?;
     let reference = provisioning::item_reference(&index, EXERCISE_SWORD)?;
     let inventory = client.inventory().ok_or("inventory frame missing")?;
-    let item = inventory
+    let mut swords = inventory
         .entries
         .iter()
-        .find(|item| item.item_definition_ref == reference)
+        .filter(|item| item.item_definition_ref == reference);
+    let item = swords
+        .next()
         .ok_or("fixture exercise sword missing from the main backpack")?;
+    if swords.next().is_some() {
+        return Err("multiple exercise swords were visible in the main backpack".into());
+    }
     Ok((item.handle, 500, weapon_range(EXERCISE_SWORD)))
 }
 
@@ -36,6 +42,9 @@ pub(super) struct DummyView {
     target: ActorPosition,
     origin: ActorPosition,
     tile: Option<MapTile>,
+    inventory: CharacterInventory,
+    capacity: Option<InventoryCapacity>,
+    initial_capacity_sequence: u64,
 }
 
 impl DummyView {
@@ -53,10 +62,20 @@ impl DummyView {
             target,
             origin: map.header.origin,
             tile: map.tiles.into_iter().find(|tile| tile.position == target),
+            inventory: client
+                .inventory()
+                .cloned()
+                .ok_or("P15 admission inventory missing")?,
+            capacity: None,
+            initial_capacity_sequence: client
+                .session_mut()
+                .last_server_sequence()
+                .checked_add(1)
+                .ok_or("P15 admission sequence overflow")?,
         })
     }
 
-    fn observe(&mut self, client: &mut DevClientSession) {
+    pub(super) fn observe(&mut self, client: &mut DevClientSession) -> TestResult {
         for event in client.take_events() {
             match event {
                 SessionEvent::WorldMap(delta) => {
@@ -81,15 +100,51 @@ impl DummyView {
                         .into_iter()
                         .find(|tile| tile.position == self.target);
                 }
+                SessionEvent::Inventory(delta) if delta.value != self.inventory => {
+                    return Err(format!(
+                        "unexpected P15 inventory change at {}",
+                        delta.server_sequence
+                    )
+                    .into());
+                }
+                SessionEvent::ContainerViews(_) | SessionEvent::OpenContainer(_) => {
+                    return Err(format!("unexpected P15 container publication: {event:?}").into());
+                }
+                SessionEvent::InventoryCapacity(delta) => {
+                    if self.capacity.is_none()
+                        && delta.server_sequence != self.initial_capacity_sequence
+                    {
+                        return Err(format!(
+                            "first P15 capacity frame arrived at {}, expected {}",
+                            delta.server_sequence, self.initial_capacity_sequence
+                        )
+                        .into());
+                    }
+                    if *self.capacity.get_or_insert(delta.value) != delta.value {
+                        return Err(format!(
+                            "unexpected P15 capacity change at {}",
+                            delta.server_sequence
+                        )
+                        .into());
+                    }
+                }
                 _ => {}
             }
         }
+        Ok(())
+    }
+
+    pub(super) fn finish(&mut self, client: &mut DevClientSession) -> TestResult {
+        self.observe(client)?;
+        self.capacity
+            .ok_or("P15 admission capacity publication missing")?;
+        Ok(())
     }
 
     pub(super) async fn handle(&mut self, client: &mut DevClientSession) -> TestResult<ItemHandle> {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         loop {
-            self.observe(client);
+            self.observe(client)?;
             if self.origin == client.world_spatial().actor_position {
                 break;
             }
@@ -103,14 +158,21 @@ impl DummyView {
             client.service_liveness(Duration::from_millis(50)).await?;
         }
         let index = provisioning::item_index()?;
-        let refs = (28558..=28565)
-            .map(|id| provisioning::item_reference(&index, id))
-            .collect::<TestResult<Vec<_>>>()?;
-        let item = self.tile.as_ref().and_then(|tile| {
-            tile.items.iter().find(|item| {
-                matches!(item.definition, MapDefinition::Item(reference) if refs.contains(&reference))
-            })
-        }).ok_or_else(|| format!("live map missing authored exercise dummy at {:?}", self.target))?;
+        let reference = provisioning::item_reference(&index, 28565)?;
+        let tile = self
+            .tile
+            .as_ref()
+            .ok_or("P15 dummy tile missing from live map")?;
+        let mut matches = tile
+            .items
+            .iter()
+            .filter(|item| item.definition == MapDefinition::Item(reference));
+        let item = matches
+            .next()
+            .ok_or("P15 public dummy i28565 missing from live tile")?;
+        if matches.next().is_some() {
+            return Err("P15 public dummy i28565 appeared more than once".into());
+        }
         match item.origin {
             MapOrigin::Handle(handle) => Ok(handle),
             origin => Err(format!("exercise dummy at {:?} has live map origin {origin:?}; need a handle for EXERCISE_TRAINING", self.target).into()),
@@ -143,7 +205,7 @@ pub(super) async fn walk_to_probe(
                 .await?;
         }
         verdict::Harness::global().progress("walk");
-        dummy.observe(client);
+        dummy.observe(client)?;
     }
     Ok(())
 }
@@ -180,6 +242,10 @@ pub(super) async fn exercise_character(
     );
     let setup = connect_character(clients, 0xb4, 0).await?;
     character_prep::grant_item(&setup, EXERCISE_SWORD, 1).await?;
+    evidence(&format!(
+        "FIXTURE row={row} item=i{EXERCISE_SWORD} quantity=1 session={:?}",
+        setup.join_snapshot().game_session_id
+    ));
     let setup_session = setup.join_snapshot().game_session_id;
     // Admit only after the fixture session has committed logout.
     let mut setup = setup;
