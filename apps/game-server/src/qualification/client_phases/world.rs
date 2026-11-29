@@ -1182,6 +1182,11 @@ async fn extra_world_fixtures(
         .map_err(|_| "dedicated World fixture count".into())
 }
 
+async fn run_c20c(clients: &SeamClients<'_>) -> TestResult {
+    client_row_c20c::run_packet(clients).await;
+    release_row_characters(clients).await
+}
+
 pub(super) async fn journeys(
     clients: &SeamClients<'_>,
     packet_clients: &SeamClients<'_>,
@@ -1203,6 +1208,12 @@ pub(super) async fn journeys(
         started.elapsed().as_millis()
     ));
     let groups = verdict::Groups::from_env()?;
+    let batch = std::env::var("OTERYN_E2E_ROW_BATCH").ok();
+    if groups.only("rows") && e2e_row_batch(batch.as_deref()) == Some((111, 1)) {
+        // C20c admits its own two characters in the separate Open PvP World.
+        verdict::indexed("C20c.client", run_c20c(packet_clients)).await;
+        return Ok(());
+    }
     // The required core keeps its ordinary pair; packet journeys own a separate pair.
     let mut client = connect_world(clients, 0x70).await?;
     let entered_at = tile(client.world_spatial().actor_position)?;
@@ -2010,11 +2021,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(111) {
-                verdict::indexed("C20c.client", async {
-                    client_row_c20c::run_packet(clients).await;
-                    release_row_characters(clients).await
-                })
-                .await;
+                verdict::indexed("C20c.client", run_c20c(clients)).await;
             }
             if e2e_row_selected(229) {
                 verdict::indexed("C20d.client", async {
