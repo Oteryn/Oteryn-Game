@@ -442,15 +442,27 @@ async fn c03_replays_live_session_and_drag() -> TestResult {
 fn check_events(
     events: Vec<oteryn_dev_client::SessionEvent>,
     capacity: &mut harness_support::CapacityAssertions,
-    expected_move: Option<u64>,
+    expected_move: Option<(u64, items::ItemEntry)>,
 ) -> TestResult<bool> {
     use oteryn_dev_client::SessionEvent;
     let mut moved = false;
     for event in events {
         match event {
             SessionEvent::Inventory(delta)
-                if !moved && Some(delta.server_sequence) == expected_move =>
+                if !moved
+                    && expected_move
+                        .is_some_and(|(sequence, _)| delta.server_sequence == sequence) =>
             {
+                let (_, jacket) = expected_move.ok_or("C03 move witness missing")?;
+                check_original_jacket(&delta.value.entries, jacket)?;
+                if delta
+                    .value
+                    .equipment
+                    .iter()
+                    .any(|entry| entry.slot == items::EquipmentSlot::Armor)
+                {
+                    return Err("C03 inventory publication kept the armor slot occupied".into());
+                }
                 moved = true;
             }
             SessionEvent::InventoryCapacity(delta) => {
@@ -475,19 +487,33 @@ async fn await_move_publication(
     client: &mut oteryn_dev_client::DevClientSession,
     capacity: &mut harness_support::CapacityAssertions,
     sequence: u64,
+    jacket: items::ItemEntry,
 ) -> TestResult<()> {
     let expected = sequence
         .checked_add(1)
         .ok_or("C03 move sequence overflow")?;
-    let events = client.wait_for_events(Duration::from_secs(10)).await?;
-    if !check_events(events, capacity, Some(expected))? {
-        return Err(format!(
-            "C03 inventory publication missing at sequence {expected}, last sequence {}",
-            client.last_server_sequence()
-        )
-        .into());
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return Err(format!(
+                "C03 inventory publication missing at sequence {expected}, last sequence {}",
+                client.last_server_sequence()
+            )
+            .into());
+        }
+        let events = client.wait_for_events(remaining).await?;
+        if check_events(events, capacity, Some((expected, jacket)))? {
+            return Ok(());
+        }
+        if client.last_server_sequence() >= expected {
+            return Err(format!(
+                "C03 expected inventory at sequence {expected}, consumed through {}",
+                client.last_server_sequence()
+            )
+            .into());
+        }
     }
-    Ok(())
 }
 
 async fn release(
@@ -643,7 +669,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     check_events(client.take_events(), &mut capacity, None)?;
     drag_jacket(client.session_mut(), chest).await?;
     let move_sequence = client.session_mut().last_server_sequence();
-    await_move_publication(&mut client, &mut capacity, move_sequence).await?;
+    await_move_publication(&mut client, &mut capacity, move_sequence, chest).await?;
     expected
         .equipment
         .retain(|entry| entry.0 != items::EquipmentSlot::Armor);
