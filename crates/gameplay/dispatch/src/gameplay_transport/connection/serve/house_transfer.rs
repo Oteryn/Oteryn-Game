@@ -409,7 +409,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     if decode_logout_intent(command.payload).is_err() {
                         Dispatch::Unregistered
                     } else {
-                        let outcome = queue.logout(stream, authority, admitted).await?;
+                        let outcome = queue
+                            .logout(stream, authority, admitted, command.command_id)
+                            .await?;
                         second_logout = outcome.second;
                         lost_while_logging_out = outcome.lost;
                         outcome.dispatch
