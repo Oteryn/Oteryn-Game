@@ -14,6 +14,9 @@ use oteryn_client_runtime::{
 };
 use oteryn_client_ui::weapon_proficiency::Intent;
 use oteryn_session::CommandStatus;
+#[path = "rank_max_tests.rs"]
+mod rank_max;
+
 type Result = std::result::Result<(), Box<dyn std::error::Error>>;
 type Fixture = (
     App,
@@ -74,30 +77,32 @@ fn command(
     Ok(command)
 }
 fn app() -> std::result::Result<Fixture, Box<dyn std::error::Error>> {
-    let mut owner = HostOwner::new(None)?;
     let (link, mut commands, outbox) = play_channel();
     link.use_shared_frontend();
     outbox.bevy_proficiency_initialize();
+    open(&link)?;
+    assert_eq!(command(&mut commands)?.kind, 660);
+    publish(&outbox, &catalogue(150))?;
+    let mut app = shell(link)?;
+    app.update();
+    Ok((app, commands, outbox))
+}
+fn open(link: &crate::play::PlayLink) -> Result {
+    link.weapon_proficiency_input(&[oteryn_input_actions::NormalizedInputEvent::Key {
+        code: oteryn_input_actions::KeyCode::new(19)?,
+        state: oteryn_input_actions::ButtonState::Pressed,
+        modifiers: oteryn_input_actions::Modifiers::one(oteryn_input_actions::Modifier::Control)
+            .with(oteryn_input_actions::Modifier::Shift),
+        repeat: false,
+    }]);
+    Ok(())
+}
+fn shell(link: crate::play::PlayLink) -> std::result::Result<App, Box<dyn std::error::Error>> {
+    let mut owner = HostOwner::new(None)?;
     let mut view = PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
     view.use_shared_frontend();
     owner.play = Some(crate::bevy_shell::owner::ActivePlay { view, link });
     owner.phase = crate::bevy_shell::owner::Phase::Playing;
-    owner
-        .play
-        .as_ref()
-        .ok_or("play")?
-        .link
-        .weapon_proficiency_input(&[oteryn_input_actions::NormalizedInputEvent::Key {
-            code: oteryn_input_actions::KeyCode::new(19)?,
-            state: oteryn_input_actions::ButtonState::Pressed,
-            modifiers: oteryn_input_actions::Modifiers::one(
-                oteryn_input_actions::Modifier::Control,
-            )
-            .with(oteryn_input_actions::Modifier::Shift),
-            repeat: false,
-        }]);
-    assert_eq!(command(&mut commands)?.kind, 660);
-    publish(&outbox, &catalogue(150))?;
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
@@ -111,8 +116,7 @@ fn app() -> std::result::Result<Fixture, Box<dyn std::error::Error>> {
     .add_systems(Startup, crate::bevy_shell::ui::setup);
     super::super::modal::install(&mut app);
     install(&mut app);
-    app.update();
-    Ok((app, commands, outbox))
+    Ok(app)
 }
 fn click(app: &mut App, kind: impl Fn(Kind) -> bool) -> Result {
     let entity = app
