@@ -130,6 +130,13 @@ fn stable(before: &wire::MapResult, after: &wire::MapResult) -> bool {
         && before.improved == after.improved
 }
 
+fn matches_relog(expected: &wire::MapResult, actual: &wire::MapResult) -> bool {
+    actual.code == 0
+        && actual.revision >= expected.revision
+        && stable(expected, actual)
+        && actual.visible == expected.visible
+}
+
 async fn logout(
     client: &mut CheckedClient,
     clients: &SeamClients<'_>,
@@ -637,11 +644,7 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
         paced_probe(&mut fresh, step, fresh_basis.position(at), 7).await?;
     }
     let fresh_map = query(&mut fresh, 7).await?;
-    if fresh_map.code != 0
-        || fresh_map.revision < goal.revision
-        || !stable(&goal, &fresh_map)
-        || fresh_map.visible != goal.visible
-    {
+    if !matches_relog(&goal, &fresh_map) {
         return Err(Failure::new(
             7,
             format!("Boss Lairs relog reply changed: expected={goal:?}; actual={fresh_map:?}"),
@@ -747,5 +750,37 @@ mod tests {
         assert!(stable(&state, &refusal));
         refusal.pool = 1;
         assert!(!stable(&state, &refusal));
+    }
+
+    #[test]
+    fn relog_rejects_each_wrong_discovery_or_funding_field() {
+        let expected = wire::MapResult {
+            code: 0,
+            revision: 12,
+            discovered: true,
+            found: 7,
+            area_percent: 100,
+            pool: 10_000_001,
+            epoch: 5,
+            improved: false,
+            visible: Vec::new(),
+        };
+        assert!(matches_relog(&expected, &expected));
+        let corruptions: [fn(&mut wire::MapResult); 9] = [
+            |value| value.code = 3,
+            |value| value.revision -= 1,
+            |value| value.discovered = false,
+            |value| value.found -= 1,
+            |value| value.area_percent -= 1,
+            |value| value.pool -= 1,
+            |value| value.epoch += 1,
+            |value| value.improved = true,
+            |value| value.visible.push((33713, 31185, 7)),
+        ];
+        for corrupt in corruptions {
+            let mut observed = expected.clone();
+            corrupt(&mut observed);
+            assert!(!matches_relog(&expected, &observed), "{observed:?}");
+        }
     }
 }
