@@ -11,6 +11,7 @@ pub struct ItemSummary {
     pub search: String,
     pub names: std::collections::BTreeMap<String, String>,
     pub pending_offset: Option<u16>,
+    pending_filters: Option<(String, Option<Location>)>,
 }
 impl ItemSummary {
     pub fn display_name<'a>(&'a self, row: &'a Row) -> &'a str {
@@ -34,6 +35,14 @@ impl ItemSummary {
     }
 }
 pub(super) fn request(p: &mut CyclopediaCharacterPanel, intent: Intent) -> Option<FeatureCommand> {
+    request_with_filters(p, intent, None)
+}
+
+fn request_with_filters(
+    p: &mut CyclopediaCharacterPanel,
+    intent: Intent,
+    filters: Option<(&str, Option<Location>)>,
+) -> Option<FeatureCommand> {
     if p.target.is_some() {
         p.feedback = Some("The item summary is available for your own character");
         return None;
@@ -57,10 +66,11 @@ pub(super) fn request(p: &mut CyclopediaCharacterPanel, intent: Intent) -> Optio
         _ => 0,
     };
     let payload = if p.holdings_selected {
+        let (search, location) = filters.unwrap_or((&p.items.search, p.items.location));
         wire::filtered::Query {
             offset,
-            location: p.items.location,
-            search: p.items.search.trim().into(),
+            location,
+            search: search.trim().into(),
         }
         .encode()
         .ok()?
@@ -71,6 +81,7 @@ pub(super) fn request(p: &mut CyclopediaCharacterPanel, intent: Intent) -> Optio
     p.command_kind = 388;
     p.feedback = None;
     p.items.pending_offset = Some(offset);
+    p.items.pending_filters = filters.map(|(search, location)| (search.into(), location));
     Some(FeatureCommand {
         capability: 199,
         kind: 388,
@@ -79,6 +90,7 @@ pub(super) fn request(p: &mut CyclopediaCharacterPanel, intent: Intent) -> Optio
 }
 pub(super) fn apply(p: &mut CyclopediaCharacterPanel, result: &GatedCommandResult) -> bool {
     let wanted = p.items.pending_offset.take();
+    let filters = p.items.pending_filters.take();
     if !p.pending {
         return false;
     }
@@ -110,6 +122,10 @@ pub(super) fn apply(p: &mut CyclopediaCharacterPanel, result: &GatedCommandResul
         .map(|(row, name)| (row.definition.clone(), name))
         .collect();
     p.items.page = Some(page);
+    if let Some((search, location)) = filters {
+        p.items.search = search;
+        p.items.location = location;
+    }
     p.feedback = None;
     true
 }
@@ -133,7 +149,5 @@ pub fn filter(
     }
     .encode()
     .ok()?;
-    p.items.search = search.into();
-    p.items.location = location;
-    request(p, Intent::Items)
+    request_with_filters(p, Intent::Items, Some((search, location)))
 }
