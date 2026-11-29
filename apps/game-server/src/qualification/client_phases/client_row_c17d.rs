@@ -103,7 +103,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         profile: "f5-c17d",
         reason: "Challenge tests retargeting rather than leveling",
     }.connect(clients, 0xd5, 0).await?;
-    character_prep::grant_premium(&caster).await?;
     let mut victim = connect_character(clients, 0xd4, 1).await?;
     full_e2ef5::with_observer_liveness(&mut caster, prepare_unarmored_victim(&mut victim)).await?;
     let open = |at: TilePos| {

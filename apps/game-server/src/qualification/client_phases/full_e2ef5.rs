@@ -2719,7 +2719,6 @@ async fn challenge(
             spell.vocations
         ).into());
     }
-    character_prep::grant_premium(client).await?;
     row.pass(
         "player-challenge-access",
         combat_access(client, world, book, words).await?,

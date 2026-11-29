@@ -45,6 +45,12 @@ impl Seeded {
         )
         .await
         .map_err(|error| format!("character preparation {} refused: {error}", self.profile))?;
+        if self.profile == "f5-c17d" {
+            evidence("FIXTURE profile=f5-c17d vocation=knight level=20");
+            // Fresh admission installs the Premium fact used by the initial spell catalogue.
+            grant_premium(&client).await?;
+            evidence("FIXTURE profile=f5-c17d premium=active");
+        }
         if let Some((dx, dy)) = match self.profile {
             "f5-c17a" => Some((-1, -1)),
             "f5-c17c" => Some((0, -1)),
