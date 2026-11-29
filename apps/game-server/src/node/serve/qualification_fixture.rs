@@ -57,6 +57,7 @@ const C06_CASTER_ACCOUNT: &str = "01934f10-7c00-7000-8000-00000000001c";
 #[cfg(feature = "qualification-spawn")]
 const W12_DONATION_ITEMS: (u32, u32) = (3043, 1_000);
 
+#[cfg(feature = "qualification-spawn")]
 const C10_FULL_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000024";
 #[cfg(feature = "qualification-spawn")]
 const C10_CLIENT_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000025";
@@ -843,7 +844,6 @@ fn refusal_warning(
 }
 
 #[allow(clippy::too_many_arguments)] // Fixture inputs plus the live Premium owner.
-#[allow(clippy::too_many_arguments)] // The operator command borrows the node-owned services.
 async fn prepare_build(
     root: &DurabilityRoot,
     authority: &ReconciledCharacterAuthority<'_, '_>,
