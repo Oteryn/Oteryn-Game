@@ -240,7 +240,9 @@ async fn require_admission_capacity(
     client: &mut DevClientSession,
     expected: (u32, u32),
 ) -> TestResult {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    // Visibility can defer the first observation. Observe the next scheduled
+    // five-second refreshes without sending a retry or changing the expected frame.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(12);
     loop {
         if check_quiet(client, None, Some(expected))? {
             return Ok(());
