@@ -101,6 +101,9 @@ RUNNER_TEMP="$(select_work_parent /tmp /var/tmp /dev/shm "${RUNNER_TEMP:-}" /wor
   || blocked work_dir_unavailable
 export RUNNER_TEMP
 docker info >/dev/null 2>&1 || blocked docker_unavailable
+if [[ -n "${NODE_BOOT_FAILURE_LOG_DIR:-}" ]]; then
+  mkdir -p -- "$NODE_BOOT_FAILURE_LOG_DIR" || blocked failure_log_dir_unavailable
+fi
 
 script_dir=$(dirname -- "${BASH_SOURCE[0]}")
 cd -- "$script_dir/../../.." 2>/dev/null || blocked checkout_unavailable

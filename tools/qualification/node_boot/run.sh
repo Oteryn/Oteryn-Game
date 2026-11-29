@@ -964,8 +964,19 @@ launch_node() { # PID variable, config, log
   printf -v "$1" '%s' "$!"
 }
 start_node() { launch_node NODE_PID "$BASE/node/node.toml" "$node_log"; }
+poll_node_event() { # log pid pattern seconds
+  local log="$1" pid="$2" pattern="$3" deadline=$((SECONDS + $4))
+  while :; do
+    grep -q "$pattern" "$log" && return 0
+    if ! kill -0 "$pid" 2>/dev/null || (( SECONDS >= deadline )); then
+      return 1
+    fi
+    sleep 1
+  done
+}
 await_log() { # pattern seconds
-  for _ in $(seq 1 "$2"); do grep -q "$1" "$node_log" && return 0; sleep 1; done
+  poll_node_event "$node_log" "$NODE_PID" "$1" "$2" && return 0
+  grep ' event=boot_failed ' "$node_log" 2>/dev/null | tail -n 1 || true
   fail "missing node event: $1"
 }
 
