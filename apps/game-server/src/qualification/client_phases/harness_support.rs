@@ -2,6 +2,8 @@
 
 use super::TestResult;
 use oteryn_dev_client::DevClientSession;
+#[allow(unused_imports)]
+pub(in crate::qualification) use oteryn_dev_client::native_session::test_support::replay_production_path;
 use oteryn_dev_client::native_session::{LogoutOutcome, SessionError, read_frame};
 use oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS;
 use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
@@ -410,30 +412,30 @@ pub(super) async fn capacity_baseline<S: oteryn_dev_client::native_session::Sess
     use crate::content::ReferenceItemField::Known;
     use sqlx::Connection;
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
-    let (level, vocation, coin_pouch): (i64, String, bool) = sqlx::query_as(
-        "SELECT p.level, b.vocation, EXISTS(
-            SELECT 1 FROM game_item_character_inbox_locations c
-            JOIN game_item_instances i USING (item_instance_id, world_id)
-            JOIN game_item_nested_entries n ON n.parent_item_instance_id=c.item_instance_id
-            WHERE c.character_id=p.character_id
-              AND i.definition_production_key='oteryn:item.tibia.i23721')
+    let (level, vocation): (i64, String) = sqlx::query_as(
+        "SELECT p.level, b.vocation
          FROM game_character_progression_state p JOIN game_character_build_state b USING (character_id)
          WHERE p.character_id=encode($1,'hex')::uuid",
     )
     .bind(clients.characters[index].as_slice())
     .fetch_one(&mut db)
     .await?;
-    if coin_pouch {
-        return Err("qualification capacity baseline needs an empty loot pouch".into());
-    }
     let capacity = oteryn_gameplay_items::item_capacity::project_global_capacity_centi_oz(
         u32::try_from(level)?,
         &vocation,
     )
     .map_err(|error| format!("capacity reference: {error:?}"))?;
+    let session = client.join_snapshot().game_session_id;
     let rows: Vec<(serde_json::Value, serde_json::Value)> = serde_json::from_str(custody)?;
     let mut carried = 0_u64;
-    for (_, item) in rows {
+    let mut seen = std::collections::BTreeSet::new();
+    for (_, item) in &rows {
+        let instance = item["item_instance_id"]
+            .as_str()
+            .ok_or("carried instance absent")?;
+        if !seen.insert(instance) || item["lifecycle"].as_i64() != Some(1) {
+            return Err(format!("invalid carried custody for {instance}").into());
+        }
         let key = item["definition_production_key"]
             .as_str()
             .ok_or("carried item key absent")?;
@@ -454,6 +456,12 @@ pub(super) async fn capacity_baseline<S: oteryn_dev_client::native_session::Sess
         let stack = quantity
             .checked_mul(u64::from(*weight))
             .ok_or("carried stack weight overflow")?;
+        if key == "oteryn:item.tibia.i3031" && *weight != 1 {
+            return Err(format!("Global gold coin weight is 1 centi-oz, got {weight}").into());
+        }
+        super::evidence(&format!(
+            "CAPACITY_CUSTODY session={session:?} instance={instance} item={key} revision={revision} quantity={quantity} unit_centi_oz={weight} stack_centi_oz={stack}"
+        ));
         carried = carried
             .checked_add(stack)
             .ok_or("carried weight overflow")?;
@@ -467,6 +475,9 @@ pub(super) async fn capacity_baseline<S: oteryn_dev_client::native_session::Sess
     if !client.selected_capabilities().contains(&508) {
         return Err("capacity negotiation missing for qualification".into());
     }
+    super::evidence(&format!(
+        "CAPACITY_COMMITTED session={session:?} carried_centi_oz={carried} capacity={committed:?} first_server_sequence={first_sequence}"
+    ));
     CapacityAssertions::new(
         client.selected_capabilities(),
         committed,
@@ -664,46 +675,4 @@ pub(in crate::qualification) fn server_damage_oracle(
         .into());
     }
     Ok(())
-}
-
-#[allow(dead_code)]
-pub(in crate::qualification) type ReplaySession<'a, 'wire> =
-    oteryn_dev_client::native_session::Session<
-        tokio::io::Join<&'a mut &'wire [u8], &'a mut Vec<u8>>,
-    >;
-
-/// Admit over the captured wire bytes using the production decoder and Session. The row
-/// supplies the shipped UI driver and its rendered result. Use original capture admission
-/// parameters and exclude the sensitive ClientBootstrap bytes from `expected_commands`.
-#[allow(dead_code)]
-pub(in crate::qualification) async fn replay_production_path<R>(
-    server_wire: &[u8],
-    expected_commands: &[u8],
-    admission: oteryn_dev_client::native_session::Admission<'_>,
-    drive_ui: impl AsyncFnOnce(&mut ReplaySession<'_, '_>) -> TestResult<R>,
-) -> TestResult<R> {
-    if server_wire.is_empty() || expected_commands.is_empty() {
-        return Err("production replay requires captured server frames and client commands".into());
-    }
-    let mut unread = server_wire;
-    let mut outgoing = Vec::new();
-    let rendered = {
-        let transport = tokio::io::join(&mut unread, &mut outgoing);
-        let mut session =
-            oteryn_dev_client::native_session::Session::admit(transport, admission).await?;
-        drive_ui(&mut session).await?
-    };
-    if !unread.is_empty() {
-        return Err(format!(
-            "production replay left {} unread server bytes",
-            unread.len()
-        )
-        .into());
-    }
-    let mut sent = outgoing.as_slice();
-    read_frame(&mut sent).await?; // Session's ClientBootstrap.
-    if sent != expected_commands {
-        return Err("production replay client commands differ from the capture".into());
-    }
-    Ok(rendered)
 }

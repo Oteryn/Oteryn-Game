@@ -57,6 +57,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     let query = daily_command(&mut client, wire::COMMAND_TYPE_DAILY_REWARD_QUERY).await?;
     require_fresh_unopened_wall(query.status, &query.payload)?;
+    require_unchanged_inventory(&mut client, &inventory, Some(&mut capacity))?;
+    capacity.require_admission_capacity()?;
     let details = daily_command(&mut client, wire::details::COMMAND_TYPE).await?;
     if details.status != CommandStatus::Accepted || details.server_sequence <= query.server_sequence
     {
@@ -82,13 +84,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     daily_command(&mut client, wire::returner::QUERY).await?;
     use oteryn_dev_client::client_runtime::daily_reward::send_frame;
     let (shrine_use, ready) = send_frame(client.session_mut(), &DailyRewardCommand::Query).await?;
+    log_shrine_use(shrine_use.as_ref());
     require_shrine_commit(shrine_use.as_ref())?;
-    if let Some(use_reply) = &shrine_use {
-        evidence(&format!(
-            "P09_SHRINE command_id={} server_sequence={} disposition={:?}",
-            use_reply.command_id, use_reply.result_server_sequence, use_reply.disposition
-        ));
-    }
     let refreshed_details = daily_command(&mut client, wire::details::COMMAND_TYPE).await?;
     let (out, back, outside) = shrine_exit(world, refusal_position, shrine)
         .ok_or("no exact single-step route out of shrine reach and back")?;
@@ -99,16 +96,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let (outside_use, outside_wall) =
         send_frame(client.session_mut(), &DailyRewardCommand::Query).await?;
     let outside_use = outside_use.ok_or("outside query omitted shrine use")?;
+    log_shrine_use(Some(&outside_use));
     use oteryn_protocol_oteryn::world_object::UseDisposition;
     if outside_use.status != CommandStatus::Accepted
         || outside_use.disposition != UseDisposition::TooFar
     {
         return Err(format!("expected a typed TooFar shrine use, got {outside_use:?}").into());
     }
-    evidence(&format!(
-        "P09_SHRINE command_id={} server_sequence={} disposition={:?}",
-        outside_use.command_id, outside_use.result_server_sequence, outside_use.disposition
-    ));
     require_fresh_unopened_wall(outside_wall.status, &outside_wall.payload)?;
     let outside_details = daily_command(&mut client, wire::details::COMMAND_TYPE).await?;
     if outside_details.status != CommandStatus::Accepted
@@ -119,13 +113,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     harness_support::route_step(&mut client, world, back).await?;
     let (shrine_use, refresh) =
         send_frame(client.session_mut(), &DailyRewardCommand::Query).await?;
+    log_shrine_use(shrine_use.as_ref());
     require_shrine_commit(shrine_use.as_ref())?;
-    if let Some(use_reply) = &shrine_use {
-        evidence(&format!(
-            "P09_SHRINE command_id={} server_sequence={} disposition={:?}",
-            use_reply.command_id, use_reply.result_server_sequence, use_reply.disposition
-        ));
-    }
     let refresh_catalogue = daily_command(&mut client, wire::details::COMMAND_TYPE).await?;
     let expected_ready = wire::DailyRewardWall {
         lane_day: 1,
@@ -167,9 +156,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         Tap(stream, Transcript::default())
     })
     .await?;
-    let mut capacity =
-        harness_support::capacity_baseline(clients, &client, &generation.native, 1, &before.6)
-            .await?;
+    let relog_durable = reward_state(clients).await?;
+    unchanged_rewards(&before, &relog_durable)?;
+    let mut capacity = harness_support::capacity_baseline(
+        clients,
+        &client,
+        &generation.native,
+        1,
+        &relog_durable.6,
+    )
+    .await?;
     if client.join_snapshot().game_session_id == session {
         return Err("daily relog reused the original session".into());
     }
@@ -266,6 +262,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             .join(" | ")
     ));
     Ok(())
+}
+
+pub(super) fn log_shrine_use(result: Option<&oteryn_dev_client::native_session::UseOutcome>) {
+    if let Some(reply) = result {
+        evidence(&format!(
+            "P09_SHRINE command_id={} server_sequence={} status={:?} disposition={:?}",
+            reply.command_id, reply.result_server_sequence, reply.status, reply.disposition
+        ));
+    }
 }
 
 fn require_shrine_commit(
@@ -368,7 +373,37 @@ pub(super) async fn reward_state(clients: &SeamClients<'_>) -> TestResult<Reward
     use sqlx::Connection;
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
     Ok(sqlx::query_as(
-        "SELECT
+        "WITH RECURSIVE roots AS (
+          SELECT item_instance_id, to_jsonb(b) AS location
+            FROM game_item_container_slots b
+            WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid
+          UNION ALL
+          SELECT item_instance_id, to_jsonb(e) FROM game_character_equipment_slots e
+            WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid
+          UNION ALL
+          SELECT n.item_instance_id, to_jsonb(n)
+            FROM game_item_character_inbox_locations p
+            JOIN game_item_instances i USING (item_instance_id, world_id)
+            JOIN game_item_nested_entries n ON n.parent_item_instance_id=p.item_instance_id
+              AND n.world_id=p.world_id
+            WHERE p.character_id=encode($1,'hex')::uuid AND p.world_id=encode($2,'hex')::uuid
+              AND i.definition_production_key='oteryn:item.tibia.i23721'
+        ), edges AS (
+          SELECT item_instance_id, parent_item_instance_id, to_jsonb(c) AS location
+            FROM game_item_container_entries c WHERE world_id=encode($2,'hex')::uuid
+          UNION ALL
+          SELECT item_instance_id, parent_item_instance_id, to_jsonb(n)
+            FROM game_item_nested_entries n WHERE world_id=encode($2,'hex')::uuid
+        ), carried AS (
+          SELECT item_instance_id, location, ARRAY[item_instance_id] AS path, false AS cycle
+            FROM roots
+          UNION ALL
+          SELECT e.item_instance_id, e.location, c.path || e.item_instance_id,
+                 e.item_instance_id = ANY(c.path)
+            FROM carried c JOIN edges e ON e.parent_item_instance_id=c.item_instance_id
+            WHERE NOT c.cycle
+        )
+        SELECT
           coalesce((SELECT balance FROM game_character_cosmetic_tokens WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid),0),
           coalesce((SELECT balance FROM game_character_bounty_reroll_tokens WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid),0),
           coalesce((SELECT balance FROM game_account_prey_wildcards WHERE account_id=$3::text::uuid AND world_id=encode($2,'hex')::uuid),0::smallint),
@@ -378,10 +413,10 @@ pub(super) async fn reward_state(clients: &SeamClients<'_>) -> TestResult<Reward
           (SELECT jsonb_agg(to_jsonb(e) ORDER BY entry_id)::text
              FROM game_account_daily_reward_joker_entries e
              WHERE account_id=$3::text::uuid AND world_id=encode($2,'hex')::uuid),
-          (SELECT coalesce(jsonb_agg(jsonb_build_array(to_jsonb(c), to_jsonb(i))
+          (SELECT coalesce(jsonb_agg(jsonb_build_array(c.location, to_jsonb(i))
                     ORDER BY c.item_instance_id), '[]'::jsonb)::text
-             FROM game_item_container_entries c JOIN game_item_instances i USING(item_instance_id, world_id)
-             WHERE c.character_id=encode($1,'hex')::uuid AND c.world_id=encode($2,'hex')::uuid)",
+             FROM carried c JOIN game_item_instances i USING(item_instance_id)
+             WHERE i.world_id=encode($2,'hex')::uuid)",
     )
     .bind(clients.characters[1].as_slice())
     .bind(clients.world.as_slice())

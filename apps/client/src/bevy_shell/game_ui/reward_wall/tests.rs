@@ -523,7 +523,6 @@ fn p09_step(app: &mut App, direction: u8, expected: [i32; 3]) -> TestResult {
 #[ignore = "requires the live P09 TLS transcript"]
 fn p09_live_reward_wall_replay() -> TestResult {
     use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     let path = std::env::var_os("P09_LIVE_CAPTURE").ok_or("missing P09 TLS transcript")?;
     let file = std::fs::File::open(path)?;
@@ -559,29 +558,11 @@ fn p09_live_reward_wall_replay() -> TestResult {
     let (finish, finished) = tokio::sync::oneshot::channel();
     let peer_caps = capture.capabilities.clone();
     let replay = runtime.spawn(async move {
-        let result = async {
-            let bootstrap = oteryn_session::read_frame(&mut peer).await?;
-            let envelope = oteryn_session::test_support::wire::decode_wire_envelope(&bootstrap)?;
-            if envelope.client_bootstrap()?.supported_capabilities != peer_caps {
-                return Err("P09 replay changed the offered capabilities".into());
-            }
-            for (outgoing, bytes) in capture.transcript {
-                if outgoing {
-                    let mut sent = vec![0; bytes.len()];
-                    peer.read_exact(&mut sent).await?;
-                    if sent != bytes {
-                        return Err(format!(
-                            "P09 native command differs from capture at {} bytes",
-                            bytes.len()
-                        )
-                        .into());
-                    }
-                } else {
-                    peer.write_all(&bytes).await?;
-                }
-            }
-            Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
-        }
+        let result = oteryn_session::test_support::replay_production_path(
+            &mut peer,
+            &peer_caps,
+            capture.transcript,
+        )
         .await;
         let succeeded = result.is_ok();
         let _ = complete.send(result);

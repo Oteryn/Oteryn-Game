@@ -544,29 +544,17 @@ fn damage_oracle_requires_exact_correlation_and_value() -> TestResult {
 mod audit_inventory;
 
 #[tokio::test]
-async fn production_replay_rejects_empty_or_malformed_capture_before_ui() -> TestResult {
-    use oteryn_dev_client::native_session::{Admission, CharacterId};
-    // Unit-test metadata only. The replay helper takes the live admission parameters
-    // from its caller and never generates an identity.
-    let character = [1, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, 16];
-    let admission = Admission {
-        appearance_items: None,
-        schema_revision: 1,
-        character_id: CharacterId::decode(&character)?,
-        admission_material: b"unit-test",
-        client_build_id: "unit-test",
-        supported_capabilities: &[],
-        deadline: Duration::from_secs(1),
-    };
-    let mut calls = 0;
-    for wire in [&[][..], &[0, 0, 0, 0][..]] {
-        let result = replay_production_path(wire, &[1], admission, async |_| {
-            calls += 1;
-            Ok(())
-        })
-        .await;
-        assert!(result.is_err());
+async fn production_replay_rejects_empty_or_malformed_capture() {
+    for transcript in [
+        vec![],
+        vec![(true, vec![1])],
+        vec![(false, vec![1]), (true, vec![])],
+    ] {
+        let (mut peer, _client) = tokio::io::duplex(64);
+        assert!(
+            replay_production_path(&mut peer, &[], transcript)
+                .await
+                .is_err()
+        );
     }
-    assert_eq!(calls, 0);
-    Ok(())
 }

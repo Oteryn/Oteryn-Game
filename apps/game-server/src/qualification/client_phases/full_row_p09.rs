@@ -292,7 +292,17 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         &initial_durable.6,
     )
     .await?;
+    let initial_inventory = client
+        .inventory()
+        .ok_or("P09 full admission custody missing")?
+        .clone();
     let initial = wall(&mut client).await?;
+    super::client_row_p09::require_unchanged_inventory(
+        &mut client,
+        &initial_inventory,
+        Some(&mut capacity),
+    )?;
+    capacity.require_admission_capacity()?;
     let initial_epoch = daily_details(&mut client).await?.epoch;
     if initial.claimed || initial.claim_enabled {
         return Err(format!("step-1 needs fresh unopened day observed={initial:?}").into());
@@ -346,7 +356,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .session_mut()
         .use_object(b"oteryn:placement/daily-reward-shrine", 0)
         .await?;
-    if opened.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed {
+    super::client_row_p09::log_shrine_use(Some(&opened));
+    if opened.status != CommandStatus::Accepted
+        || opened.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
+    {
         return Err(format!("step-3 shrine USE observed={opened:?}").into());
     }
     let ready = wall(&mut client).await?;
@@ -482,12 +495,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     )?;
     capacity.require_admission_capacity()?;
     client = connect_world(clients, 0xca).await?;
+    let relog_durable = super::client_row_p09::reward_state(clients).await?;
     let mut capacity = harness_support::capacity_baseline(
         clients,
         &client,
         &generation.native,
         1,
-        &after_rewards.6,
+        &relog_durable.6,
     )
     .await?;
     let relog_inventory = client

@@ -18,9 +18,7 @@
 
 /// Real wire codecs for downstream transport fixtures; no session mutation helpers.
 #[cfg(feature = "test-support")]
-pub mod test_support {
-    pub use oteryn_protocol_oteryn as wire;
-}
+pub mod test_support;
 
 /// Account achievement query and typed result.
 pub mod account_achievements;
