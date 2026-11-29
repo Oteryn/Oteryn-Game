@@ -4426,6 +4426,7 @@ async fn c16d_publications<T>(
     let mut observed = None;
     loop {
         for event in client.take_events() {
+            let publication = effect(&event)?;
             if let Some(sequence) = c16d_custody_sequence(&event).filter(|sequence| *sequence > after) {
                 match (&event, inventory) {
                     (SessionEvent::Inventory(delta), Some(expected))
@@ -4433,12 +4434,13 @@ async fn c16d_publications<T>(
                     {
                         inventory_seen = true;
                     }
+                    (SessionEvent::Inventory(_), None) if publication.is_some() => {}
                     _ => return Err(format!(
                         "C16d unexpected custody publication at sequence {sequence}: {event:?}"
                     ).into()),
                 }
             }
-            if let Some(value) = effect(&event)? {
+            if let Some(value) = publication {
                 if observed.replace(value).is_some() {
                     return Err("C16d duplicate effect publication".into());
                 }
@@ -4593,7 +4595,8 @@ pub(super) async fn tile_item_client_capture(
         return Err("C16d Energy Wall training has the wrong mana or soul cost".into());
     }
     for remaining_casts in (0..8).rev() {
-        spell_ready(&mut client, training).await?;
+        c16d_spell_ready(&mut client, training).await?;
+        let before = client.inventory().cloned().ok_or("C16d training inventory absent")?;
         let cast = player_spell(
             &mut client,
             book,
@@ -4602,10 +4605,34 @@ pub(super) async fn tile_item_client_capture(
             false,
         )
         .await?;
-        let receipt = inventory_quantity(&mut client, product, products - 4 * remaining_casts).await?;
-        if receipt <= cast.result_server_sequence || rune_quantity(&client, blank)? != blanks + remaining_casts {
-            return Err(format!("C16d training cast {} lacks exact live item exchange at sequence {receipt}", cast.command_id).into());
-        }
+        c16d_publications(
+            &mut client,
+            cast.result_server_sequence,
+            None,
+            tokio::time::Instant::now() + Duration::from_secs(5),
+            |event| match event {
+                SessionEvent::Inventory(delta) if delta.server_sequence > cast.result_server_sequence => {
+                    let quantity = |reference| delta.value.entries.iter()
+                        .filter(|entry| entry.item_definition_ref == reference)
+                        .map(|entry| u64::from(entry.count.get()))
+                        .sum::<u64>();
+                    let unrelated = |inventory: &oteryn_dev_client::CharacterInventory| {
+                        let mut inventory = inventory.clone();
+                        inventory.entries.retain(|entry| entry.item_definition_ref != blank
+                            && entry.item_definition_ref != product);
+                        inventory
+                    };
+                    if quantity(blank) != blanks + remaining_casts
+                        || quantity(product) != products - 4 * remaining_casts
+                        || unrelated(&delta.value) != unrelated(&before)
+                    {
+                        return Err(format!("C16d training cast {} has an incorrect first inventory publication at sequence {}", cast.command_id, delta.server_sequence).into());
+                    }
+                    Ok(Some(delta.server_sequence))
+                }
+                _ => Ok(None),
+            },
+        ).await?;
     }
     let drop_wire = oteryn_dev_client::ServerCapture::default();
     strict_tile_rejoin(
@@ -4670,15 +4697,35 @@ async fn c16d_fixture_logout(
 
 /// Keep the shared logout fence and TLS checks, then inspect publications read
 /// while the client's terminal request was in flight.
+async fn c16d_spell_ready(
+    client: &mut DevClientSession,
+    spell: &crate::spell::SpellDefinition,
+) -> TestResult {
+    let cooldown = spell
+        .groups
+        .iter()
+        .map(|group| group.cooldown_micros)
+        .fold(spell.cooldown_micros, u64::max);
+    let deadline = tokio::time::Instant::now() + Duration::from_micros(cooldown);
+    loop {
+        c16d_check_quiet(client)?;
+        if tokio::time::Instant::now() >= deadline {
+            return Ok(());
+        }
+        client.service_liveness(Duration::from_millis(25)).await?;
+    }
+}
+
 async fn c16d_logout(client: &mut DevClientSession, url: &str) -> TestResult {
-    let before = client.last_server_sequence();
+    c16d_check_quiet(client)?;
     harness_support::asserted_logout(client, url).await?;
+    c16d_check_quiet(client)
+}
+
+fn c16d_check_quiet(client: &mut DevClientSession) -> TestResult {
     for event in client.take_events() {
-        let Some(changed_at) = c16d_custody_sequence(&event) else {
-            continue;
-        };
-        if changed_at > before {
-            return Err(format!("C16d late custody publication at sequence {changed_at}: {event:?}").into());
+        if let Some(sequence) = c16d_custody_sequence(&event) {
+            return Err(format!("C16d unexpected custody publication at sequence {sequence}: {event:?}").into());
         }
     }
     Ok(())
@@ -5132,7 +5179,7 @@ async fn tile_items(
         (disintegrate_ref, rune_quantity(client, disintegrate_ref)?),
         (target_ref, target_count - 1),
     ], Some(&chameleon_wire)).await?;
-    spell_ready(client, chameleon).await?;
+    c16d_spell_ready(client, chameleon).await?;
     let before = client
         .actor_vitals()
         .copied()
@@ -5201,7 +5248,7 @@ async fn tile_items(
     );
     let removal_wire = oteryn_dev_client::ServerCapture::default();
     strict_tile_rejoin(client, clients, 0xe7, &quantities, Some(&removal_wire)).await?;
-    spell_ready(client, disintegrate).await?;
+    c16d_spell_ready(client, disintegrate).await?;
     let before = client
         .actor_vitals()
         .copied()
@@ -5221,7 +5268,7 @@ async fn tile_items(
         return Err("C16d Disintegrate changed items beyond its one rune debit".into());
     }
     row.pass("disintegrate-payment-removal", sequence);
-    spell_ready(client, disintegrate).await?;
+    c16d_spell_ready(client, disintegrate).await?;
     let before = client
         .actor_vitals()
         .copied()
