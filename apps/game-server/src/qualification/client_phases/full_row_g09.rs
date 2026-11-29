@@ -104,11 +104,16 @@ fn server_evidence(
 }
 
 fn server_utc_ms(line: &str) -> TestResult<u64> {
-    Ok(line
+    let mut timestamps = line
         .split_whitespace()
-        .find_map(|field| field.strip_prefix("utc_ms="))
-        .ok_or("missing utc_ms in clock evidence")?
-        .parse()?)
+        .filter_map(|field| field.strip_prefix("utc_ms="));
+    let timestamp = timestamps
+        .next()
+        .ok_or("missing utc_ms in clock evidence")?;
+    if timestamps.next().is_some() {
+        return Err("ambiguous utc_ms in clock evidence".into());
+    }
+    Ok(timestamp.parse()?)
 }
 
 fn check_world_clock(
@@ -1359,6 +1364,15 @@ mod tests {
             home,
             wander
         ));
+    }
+
+    #[test]
+    fn clock_evidence_requires_one_unambiguous_timestamp() -> TestResult {
+        assert_eq!(server_utc_ms("event=clock utc_ms=12500")?, 12500);
+        assert!(server_utc_ms("event=clock").is_err());
+        assert!(server_utc_ms("event=clock utc_ms=12500 utc_ms=15000").is_err());
+        assert!(server_utc_ms("event=clock utc_ms=12500 utc_ms=12500").is_err());
+        Ok(())
     }
 
     #[test]
