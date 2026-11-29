@@ -20,6 +20,8 @@ const SOURCES: &[&str] = &[
     include_str!("../../../../../../../content/quests/npc-offers/m09-rookie.json"),
     include_str!("../../../../../../../content/quests/npc-offers/m16-targuna-marker.json"),
     include_str!("../../../../../../../content/quests/npc-offers/make-believe.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/qc-programmes.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/qc-twenty-miles.json"),
     include_str!("../../../../../../../content/quests/npc-offers/nomads-land.json"),
     include_str!("../../../../../../../content/quests/npc-offers/qd-steal-from-thieves.json"),
     include_str!("../../../../../../../content/quests/npc-offers/qnpcfx-koshei.json"),
@@ -31,7 +33,9 @@ const SOURCES: &[&str] = &[
     include_str!("../../../../../../../content/quests/npc-offers/quest-contacts.json"),
     include_str!("../../../../../../../content/quests/npc-offers/tibia-tales.json"),
     include_str!("../../../../../../../content/quests/npc-offers/too-hot-to-handle.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/top-of-the-city.json"),
     include_str!("../../../../../../../content/quests/npc-offers/tower-defence.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/travora-tickets.json"),
     include_str!("../../../../../../../content/quests/npc-offers/vampire-hunter.json"),
 ];
 
@@ -152,6 +156,45 @@ fn pirate_and_oriental_offers_accept_the_named_source_materials()
             })
             .ok_or_else(|| format!("source offer for {npc}"))?;
         assert_eq!(offer.keywords, keywords, "{npc}");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn twenty_miles_assist_is_offered_only_at_the_confirmation_stage()
+-> Result<(), Box<dyn std::error::Error>> {
+    let offers = embedded().ok_or("embedded quest reward offers")?;
+    let state = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let mut tracks = std::collections::BTreeMap::new();
+    for (stage, brandon, guardian) in [
+        (None, true, false),
+        (Some(1), false, true),
+        (Some(2), false, false),
+    ] {
+        if let Some(stage) = stage {
+            tracks.insert(
+                "oteryn:quest-progress/qc/twenty_miles/stage".to_owned(),
+                stage,
+            );
+        }
+        for (npc, expected) in [
+            ("oteryn:npc.mr_brandon", brandon),
+            ("oteryn:npc.guardian_of_the_deep_seas", guardian),
+        ] {
+            assert_eq!(
+                offers.offers.iter().any(|offer| offer.admits(
+                    npc,
+                    0,
+                    "assist",
+                    state.catalogue(),
+                    &tracks
+                )),
+                expected,
+                "{npc} at stage {stage:?}"
+            );
+        }
     }
     Ok(())
 }
