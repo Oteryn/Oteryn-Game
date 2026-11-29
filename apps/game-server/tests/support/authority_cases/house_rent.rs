@@ -105,8 +105,15 @@ fn rent_payment_warning_and_seventh_warning_eviction_moves_items_to_inbox() -> T
         h.root.drain_house_dispositions(&permit,&authority,&h.node,scope()?,1).await.map_err(debug)?;
         assert_eq!(sqlx::query_scalar::<_,i16>("SELECT state FROM game_house_dispositions WHERE operation_id=$1::uuid").bind(&operation).fetch_one(&h.pool).await?,2,"the first pass freezes the census without delivery");
         assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_house_disposition_steps WHERE operation_id=$1::uuid").bind(&operation).fetch_one(&h.pool).await?,0);
+        assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_account_house_bans WHERE account_id=$1::uuid").bind(&account).fetch_one(&h.pool).await?,0,"the freeze does not yet release the house or ban the account");
+        let earliest_expiry: String = sqlx::query_scalar("SELECT (clock_timestamp() + interval '30 days')::text").fetch_one(&h.pool).await?;
         h.root.drain_house_dispositions(&permit,&authority,&h.node,scope()?,1).await.map_err(debug)?;
         assert_eq!(sqlx::query_scalar::<_,i16>("SELECT state FROM game_house_dispositions WHERE operation_id=$1::uuid").bind(&operation).fetch_one(&h.pool).await?,3);
+        let bans: (i64, Option<bool>) = sqlx::query_as(
+            "SELECT count(*), bool_and(world_id=$2::uuid AND banned_until BETWEEN $3::timestamptz AND clock_timestamp() + interval '30 days') \
+             FROM game_account_house_bans WHERE account_id=$1::uuid",
+        ).bind(&account).bind(&world).bind(&earliest_expiry).fetch_one(&h.pool).await?;
+        assert_eq!(bans, (1, Some(true)), "release writes one 30-day ban for the evicted account on that World");
         assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_house_disposition_steps WHERE operation_id=$1::uuid AND step_number=1").bind(&operation).fetch_one(&h.pool).await?,1);
         assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_item_character_inbox_locations WHERE item_instance_id=$1::uuid AND character_id=$2::uuid").bind(&item).bind(&character).fetch_one(&h.pool).await?,1);
 
