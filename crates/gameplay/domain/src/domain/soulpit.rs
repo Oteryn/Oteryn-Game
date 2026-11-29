@@ -92,6 +92,15 @@ pub struct EntryParticipant {
     pub game_master: bool,
 }
 
+impl EntryParticipant {
+    pub fn validate_soulseal_level(&self) -> Result<(), SoulpitError> {
+        if !self.game_master && self.level < REQUIRED_LEVEL {
+            return Err(SoulpitError::LevelTooLow);
+        }
+        Ok(())
+    }
+}
+
 /// Native floors use `-source_z` (ADR-0021); staging order is donor playerPositions order.
 pub fn entry_slot(position: TilePos) -> Option<u8> {
     if position.x == 32375 && position.floor == -8 && (31158..=31162).contains(&position.y) {
@@ -120,6 +129,7 @@ pub fn is_arena_position(position: TilePos) -> bool {
 
 /// soulpit_fight.lua:37-77 checks all occupants before consuming one core. Generic use-with
 /// adds adjacency (actions.hpp:137; actions.cpp:269-280,601,688-690), so only slot zero starts it.
+/// CipSoft's "Into the Soulpit" forum clarification (post 39462555) allows Soul Core entry at any level.
 pub fn validate_entry(
     actor_slot: u8,
     participants: &[EntryParticipant],
@@ -142,9 +152,6 @@ pub fn validate_entry(
             return Err(SoulpitError::InvalidParticipants);
         }
         slots |= 1 << participant.slot;
-        if !participant.game_master && participant.level < REQUIRED_LEVEL {
-            return Err(SoulpitError::LevelTooLow);
-        }
     }
     if actor_slot != 0 || slots & 1 == 0 {
         return Err(SoulpitError::NotOnEntryTile);

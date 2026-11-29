@@ -88,6 +88,7 @@ pub(super) async fn write(
     let mut entry_facts = Vec::with_capacity(participants.len());
     let mut members = Vec::with_capacity(participants.len());
     let mut actor_slot = None;
+    let seal_payment = matches!(&request.funding, SoulpitFunding::Soulseals { .. });
     for participant in participants {
         let character = uuid_text(participant.try_get("character_id")?)?;
         let facts: Vec<_> = request
@@ -115,17 +116,17 @@ pub(super) async fn write(
         let slot = entry_slot(position).ok_or(SoulpitError::NotOnEntryTile)?;
         let level = u32::try_from(participant.try_get::<i64, _>("level")?)
             .map_err(|_| DurabilityError::InvalidStoredState)?;
-        entry_facts.push(EntryParticipant {
+        let entry_fact = EntryParticipant {
             slot,
             level,
-            // Crystal 201189f soulpit_fight.lua:54-61 exempts current GMs. Resolve
-            // the trusted projection in this transaction; a captured hint cannot
-            // grant an exemption or survive roster/activation revocation.
-            game_master: root
-                .staff_group_in_transaction(tx, facts[0].character)
-                .await?
-                >= 4,
-        });
+            // The Soulseal exception uses current staff authority in this transaction.
+            game_master: seal_payment
+                && root.staff_group_in_transaction(tx, facts[0].character).await? >= 4,
+        };
+        if seal_payment {
+            entry_fact.validate_soulseal_level()?;
+        }
+        entry_facts.push(entry_fact);
         if character == *fence.character_id.as_bytes() {
             if uuid_text(participant.try_get("source_game_session_id")?)?
                 != *fence.game_session_id.as_bytes()
@@ -148,7 +149,6 @@ pub(super) async fn write(
         request.started_at_micros,
         &entry_facts.iter().map(|fact| fact.slot).collect::<Vec<_>>(),
     )?;
-    let seal_payment=matches!(&request.funding,SoulpitFunding::Soulseals {..});
     let debit=match &request.funding {
         SoulpitFunding::Core {..}=>burn_entry_core(tx,fence,request,native).await?,
         SoulpitFunding::Soulseals {species}=>{

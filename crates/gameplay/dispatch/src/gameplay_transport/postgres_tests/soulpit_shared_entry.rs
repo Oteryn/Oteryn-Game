@@ -27,6 +27,13 @@ fn soulpit_shared_entry_debits_core_and_commits_real_instance_session_postgres()
             let h = Harness::create_with_admission_seed(admin, "soulpit_shared_entry", true, false)
                 .await?;
             super::reset();
+            let level = i64::from(crate::domain::soulpit::REQUIRED_LEVEL - 1);
+            let updated = sqlx::query("UPDATE game_character_progression_state SET level=$2 WHERE character_id=encode($1,'hex')::uuid")
+                .bind(id(41).as_slice())
+                .bind(level)
+                .execute(&h.pool)
+                .await?;
+            assert_eq!(updated.rows_affected(), 1);
             let evidence = prepare_source(&h).await?;
             let deps = Dependencies::new()?;
             admit(&h, &deps, &evidence).await?;
