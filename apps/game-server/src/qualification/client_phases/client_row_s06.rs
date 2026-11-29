@@ -227,9 +227,25 @@ async fn commit_observed(
         for event in client.take_events() {
             require_no_item_publications(std::iter::once(&event))?;
             if let SessionEvent::Appearance(delta) = event {
-                if let AppearanceUpdate::Catalogue(catalogue) = &delta.value
-                    && catalogue.root_revision == committed
-                {
+                if let AppearanceUpdate::Catalogue(catalogue) = &delta.value {
+                    if catalogue.root_revision != committed
+                        || catalogue
+                            .selected
+                            .as_ref()
+                            .map(|selected| (&selected.selection, selected.revision))
+                            != Some((&request.selection, committed))
+                    {
+                        return Err(
+                            "step=select first catalogue publication differs from commit".into(),
+                        );
+                    }
+                    if catalogue.context != state.catalogue.context
+                        || catalogue.outfits != state.catalogue.outfits
+                        || catalogue.mounts != state.catalogue.mounts
+                        || catalogue.palette != state.catalogue.palette
+                    {
+                        return Err("step=select changed unrelated catalogue fields".into());
+                    }
                     if observed_update.is_some() {
                         return Err("step=select duplicate committed catalogue event".into());
                     }

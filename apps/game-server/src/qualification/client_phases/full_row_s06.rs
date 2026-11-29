@@ -406,6 +406,67 @@ fn inventory_after_consumption(
     Ok((consumed.handle, expected))
 }
 
+fn observe_item_consumption(
+    event: &SessionEvent,
+    expected: &oteryn_protocol_oteryn::item_view::CharacterInventory,
+    published: &mut bool,
+) -> TestResult {
+    match event {
+        SessionEvent::Inventory(delta) => {
+            if *published || &delta.value != expected {
+                return Err(format!(
+                    "unexpected consumption inventory publication at sequence {}",
+                    delta.server_sequence
+                )
+                .into());
+            }
+            *published = true;
+        }
+        SessionEvent::OpenContainer(_) | SessionEvent::ContainerViews(_) => {
+            return Err("consumption changed an open or nested container view".into());
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+async fn assert_no_durable_consumables(clients: &SeamClients<'_>) -> TestResult {
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let keys =
+        [SLINGSHOT, OUTFIT_PARTS[0], OUTFIT_PARTS[1]].map(|id| format!("oteryn:item.tibia.i{id}"));
+    let remaining: Option<(String, String, i64)> = sqlx::query_as(
+        "WITH RECURSIVE carried(item) AS (
+            SELECT item_instance_id FROM game_item_container_slots
+             WHERE character_id = encode($1,'hex')::uuid
+            UNION
+            SELECT item_instance_id FROM game_character_equipment_slots
+             WHERE character_id = encode($1,'hex')::uuid
+            UNION
+            SELECT item_instance_id FROM game_item_container_entries
+             WHERE character_id = encode($1,'hex')::uuid
+        ), custody(item) AS (
+            SELECT item FROM carried
+            UNION
+            SELECT e.item_instance_id FROM custody c
+             JOIN game_item_nested_entries e ON e.parent_item_instance_id = c.item
+        )
+        SELECT i.item_instance_id::text, i.definition_production_key, i.quantity
+          FROM custody c JOIN game_item_instances i ON i.item_instance_id = c.item
+         WHERE i.lifecycle = 1 AND i.definition_production_key = ANY($2)
+         LIMIT 1",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(keys.as_slice())
+    .fetch_optional(&mut database)
+    .await?;
+    if let Some((instance, key, quantity)) = remaining {
+        return Err(format!(
+            "step=fresh-admission character still owns consumed item {instance} {key} quantity={quantity}"
+        ).into());
+    }
+    Ok(())
+}
+
 async fn walk_bear_route(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -555,8 +616,10 @@ async fn earn_addon(
             .into());
         }
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        let mut published = false;
         loop {
             for event in client.take_events() {
+                observe_item_consumption(&event, &expected_inventory, &mut published)?;
                 if let SessionEvent::Appearance(delta) = event {
                     apply_appearance(state, delta.value);
                 }
@@ -568,6 +631,7 @@ async fn earn_addon(
                 .find(|outfit| outfit.key == OUTFIT)
                 .map(|outfit| outfit.permitted_addons);
             if let Some(inventory) = client.inventory()
+                && published
                 && inventory == &expected_inventory
                 && actual_mask == Some(expected_mask)
                 && client.open_container() == container_before.as_ref()
@@ -679,8 +743,10 @@ async fn tame_war_bear(
         .contains(&oteryn_protocol_oteryn::chat::CAPABILITY_CHAT_SYSTEM_MESSAGE_V1);
     let mut outcome = None;
     let mut observed_feedback = None;
+    let mut published = false;
     loop {
         for event in client.take_events() {
+            observe_item_consumption(&event, &expected_inventory, &mut published)?;
             match event {
                 SessionEvent::Appearance(delta) => apply_appearance(state, delta.value),
                 SessionEvent::ChatLine(delta) => {
@@ -717,6 +783,7 @@ async fn tame_war_bear(
         if let Some((success, expect_removed, consumed)) = outcome
             && (unlocked, removed, carried(client, reference)?)
                 == (success, expect_removed, funded - u64::from(consumed))
+            && published == consumed
             && (!consumed || client.inventory() == Some(&expected_inventory))
             && client.open_container() == container_before.as_ref()
         {
@@ -754,6 +821,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         (OUTFIT_PARTS[1], 1),
     ] {
         character_prep::grant_item(&client, item, count).await?;
+        evidence(&format!(
+            "FIXTURE row=S06.full input=item item={item} count={count}"
+        ));
     }
     let original = client.join_snapshot().game_session_id;
     harness_support::asserted_logout(&mut client, clients.url).await?;
@@ -780,6 +850,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     character_prep::grant_premium(&client)
         .await
         .map_err(|error| format!("step=premium-prerequisite observed={error}"))?;
+    evidence("FIXTURE row=S06.full input=premium status=granted");
     let earned_outfit = earn_addon(row, &mut client, &mut state).await?;
     let remaining_slingshots = tame_war_bear(row, &mut client, clients, &mut state).await?;
 
@@ -849,6 +920,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     )?;
     let mut fresh = connect_character(clients, 0xb7, 0).await?;
     let durable_root = assert_stored_selection(clients, 0, &request, committed).await?;
+    assert_no_durable_consumables(clients).await?;
     let persisted = snapshot(&mut fresh)?;
     let persisted_binding = own_binding(&fresh, &persisted)?;
     let item_index = provisioning::item_index()?;
@@ -868,10 +940,20 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     if fresh.join_snapshot().game_session_id == previous
         || persisted.catalogue.selected.as_ref().map(|s| &s.selection) != Some(&mounted)
-        || !persisted.catalogue.mounts.contains(&mount)
-        || !persisted.catalogue.outfits.iter().any(|outfit| {
-            outfit.key == mounted.outfit_key && outfit.permitted_addons == mounted.addons
-        })
+        || persisted
+            .catalogue
+            .mounts
+            .iter()
+            .filter(|key| *key == &mount)
+            .count()
+            != 1
+        || persisted
+            .catalogue
+            .outfits
+            .iter()
+            .filter(|outfit| outfit.key == mounted.outfit_key)
+            .map(|outfit| outfit.permitted_addons)
+            .ne([mounted.addons])
         || !exact_relog_root(
             durable_root,
             persisted.catalogue.root_revision,
