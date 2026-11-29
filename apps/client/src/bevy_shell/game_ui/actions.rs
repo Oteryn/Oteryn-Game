@@ -517,7 +517,7 @@ fn configure(link: &crate::play::PlayLink, bar: usize, hide: bool, lock: bool) {
             link.bar_gesture(BarGesture::Configure {
                 bar: index,
                 dock: other.dock,
-                enabled: other.enabled != (index == bar && hide),
+                enabled: other.enabled && !(index == bar && hide),
                 locked: row.locked != lock,
             });
         }

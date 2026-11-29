@@ -99,7 +99,7 @@ pub(in crate::play) fn reduce(
                 for fact in &delta.value {
                     mailbox.combat_capture.observe(
                         fact,
-                        &mut mailbox.capture_attackers,
+                        &mut mailbox.capture_player_hits,
                         None,
                     );
                 }
@@ -109,7 +109,7 @@ pub(in crate::play) fn reduce(
                 for fact in &delta.value {
                     mailbox.combat_capture.observe(
                         &fact.fact,
-                        &mut mailbox.capture_attackers,
+                        &mut mailbox.capture_player_hits,
                         fact.attacker,
                     );
                 }
