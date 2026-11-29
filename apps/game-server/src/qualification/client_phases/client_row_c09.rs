@@ -41,27 +41,83 @@ async fn replay_capture(
     sequences: (u64, u64, u64),
     expected: (ActorVitals, ActorVitals),
 ) -> TestResult {
-    use oteryn_dev_client::native_session::{Admission, Session};
-    use std::io::Write as _;
-    let root = if let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-        std::path::PathBuf::from(root)
-    } else {
-        let log = std::path::PathBuf::from(required("NODE_BOOT_CAST_EVIDENCE_LOG")?);
-        log.parent()
-            .ok_or("node log directory missing")?
-            .to_path_buf()
-    };
-    let path = root.join("c09-inbound.frames");
+    use oteryn_protocol_oteryn::actor_spell::encode_actor_vitals;
+    use sha2::{Digest, Sha256};
+
+    let log = std::path::PathBuf::from(required("NODE_BOOT_CAST_EVIDENCE_LOG")?);
+    let root = log
+        .parent()
+        .ok_or("node log directory missing")?
+        .join("c09-replay");
+    std::fs::create_dir(&root)?;
     let bytes = capture.bytes().ok_or("C09 inbound transcript overflow")?;
-    std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&path)?
-        .write_all(&bytes)?;
-    let transport = tokio::io::join(
-        std::io::Cursor::new(std::fs::read(path)?),
-        tokio::io::sink(),
+    if bytes.is_empty() {
+        return Err("C09 inbound transcript empty".into());
+    }
+    std::fs::write(root.join("inbound.frames"), &bytes)?;
+    let binding = serde_json::to_string(&(
+        character_id.as_bytes(),
+        session_id.as_bytes(),
+        sequences,
+        encode_actor_vitals(&expected.0).map_err(|e| format!("C09 baseline: {e:?}"))?,
+        encode_actor_vitals(&expected.1).map_err(|e| format!("C09 regeneration: {e:?}"))?,
+        Sha256::digest(&bytes).to_vec(),
+    ))?;
+    let (_, module) = module_path!()
+        .split_once("::")
+        .ok_or("C09 replay module missing")?;
+    let test = format!("{module}::c09_live_food_capture_replay");
+    let mut command = std::process::Command::new(std::env::current_exe()?);
+    command
+        .args(["--ignored", "--exact", &test, "--nocapture"])
+        .env("C09_REPLAY_BINDING", binding)
+        .env("C09_REPLAY_DIRECTORY", &root);
+    let output = tokio::task::spawn_blocking(move || command.output()).await??;
+    let log = root.join("replay.log");
+    std::fs::write(&log, [&output.stdout[..], &output.stderr[..]].concat())?;
+    let stdout = std::str::from_utf8(&output.stdout)?;
+    if !output.status.success()
+        || !stdout
+            .lines()
+            .any(|line| line.starts_with("test result: ok. 1 passed; 0 failed;"))
+    {
+        return Err(format!("C09 named replay failed: {}", log.display()).into());
+    }
+    evidence(&format!(
+        "C09_REPLAY test={test} capture={} log={} verdict=PASS",
+        root.display(),
+        log.display()
+    ));
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires the capture and binding produced by a live C09 invocation"]
+async fn c09_live_food_capture_replay() -> TestResult {
+    use oteryn_dev_client::native_session::{Admission, Session};
+    use oteryn_protocol_oteryn::{CharacterId, GameSessionId, actor_spell::decode_actor_vitals};
+    use sha2::{Digest, Sha256};
+
+    let root = Path::new(&required("C09_REPLAY_DIRECTORY")?).to_path_buf();
+    let (character, session, sequences, before, after, digest): (
+        Vec<u8>,
+        Vec<u8>,
+        (u64, u64, u64),
+        Vec<u8>,
+        Vec<u8>,
+        Vec<u8>,
+    ) = serde_json::from_str(&required("C09_REPLAY_BINDING")?)?;
+    let character_id = CharacterId::decode(&character)?;
+    let session_id = GameSessionId::decode(&session)?;
+    let expected = (
+        decode_actor_vitals(&before).map_err(|e| format!("C09 baseline: {e:?}"))?,
+        decode_actor_vitals(&after).map_err(|e| format!("C09 regeneration: {e:?}"))?,
     );
+    let bytes = std::fs::read(root.join("inbound.frames"))?;
+    if bytes.is_empty() || Sha256::digest(&bytes).to_vec() != digest {
+        return Err("C09 live transcript digest mismatch".into());
+    }
+    let transport = tokio::io::join(std::io::Cursor::new(bytes), tokio::io::sink());
     let mut replay = Session::admit(
         transport,
         Admission {
@@ -75,7 +131,7 @@ async fn replay_capture(
         },
     )
     .await?;
-    if &replay.join_snapshot().game_session_id != session_id
+    if replay.join_snapshot().game_session_id != session_id
         || replay
             .replay_food_vitals(sequences.0, sequences.1, sequences.2)
             .await?
@@ -92,6 +148,7 @@ async fn replay_capture(
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
+    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         bytes,
@@ -101,7 +158,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     )?;
     const ACCOUNT: &str = "NODE_BOOT_C09_ACCOUNT";
     const MEAT: u32 = 3577;
-    const LEVEL: u32 = 20;
     if !requires_platform_grant(&required(ACCOUNT)?) {
         return Err("C09 dedicated account lacks Platform admission".into());
     }
@@ -114,11 +170,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if quantity(&preparation, meat) != 0 || preparation.inventory().is_none() {
         return Err("C09 initial fixture inventory did not prove zero meat".into());
     }
-    character_prep::declare_seeded(
-        "C09.client",
-        "level=20,meat=1",
-        "inputs for live regeneration",
-    );
+    character_prep::declare_seeded("C09.client", "level=20", "inputs for live regeneration");
     let before_session = preparation.join_snapshot().game_session_id;
     request_fixture_control(
         uuid_text(before_session.as_bytes()),
@@ -126,32 +178,30 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         "c09-sorcerer".into(),
     )
     .await?;
-    character_prep::grant_item(&preparation, MEAT, 1).await?;
-    logout_once(&mut preparation).await?;
+    super::full_row_c09::accepted_logout(&mut preparation).await?;
     drop(preparation);
     let limit = std::num::NonZeroUsize::MIN.saturating_add(32 * 1024 * 1024 - 1);
     let (mut client, capture) =
         connect_character_with_capture(&clients, 0xc9, 0, Some(limit)).await?;
     let capture = capture.ok_or("C09 capture disabled")?;
     let actual = client.actor_vitals().ok_or("C09 seeded vitals absent")?;
-    let (hp, mp, _) = oteryn_gameplay_characters::vitals::maxima(
-        "sorcerer",
-        LEVEL,
-        oteryn_protocol_oteryn::actor_spell::MAX_VITAL_POOL,
-        oteryn_protocol_oteryn::actor_spell::MAX_SOUL,
-    )
-    .ok_or("C09 seeded maxima absent")?;
+    let (hp, mp) = (245, 450);
     let food_session = client.join_snapshot().game_session_id;
     if food_session == before_session
-        || quantity(&client, meat) != 1
+        || quantity(&client, meat) != 0
         || (actual.max_health, actual.max_mana) != (hp, mp)
     {
         return Err(
-            "C09 fresh fixture admission did not prove level-derived vitals and one meat".into(),
+            "C09 fresh fixture admission did not prove level-derived vitals and zero meat".into(),
         );
     }
     if super::full_row_c09::food_remaining(&mut client, None).await? != 0 {
         return Err("C09 fresh fixture started fed".into());
+    }
+    super::full_row_c02::earn_gold(&mut client, world, &metadata.spawns, 5).await?;
+    super::full_row_c09::buy_meat(&mut client, world, meat, 1).await?;
+    if quantity(&client, meat) != 1 {
+        return Err("C09 purchase did not deliver exactly one meat".into());
     }
     verdict::Harness::global().progress("c09-combat");
     let (health_before, _, mana_before, _) =
@@ -198,22 +248,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
                 if !(1..=180_000).contains(&remaining) {
                     return Err(format!("C09 invalid live meat credit {remaining}").into());
                 }
-                let lock_deadline = tokio::time::Instant::now() + Duration::from_secs(60);
-                loop {
-                    let combat = client
-                        .session_mut()
-                        .combat_state()
-                        .ok_or("C09 combat state absent")?;
-                    if !combat.in_fight && combat.target.is_none() {
-                        break;
-                    }
-                    if tokio::time::Instant::now() >= lock_deadline {
-                        return Err("C09 combat lock did not clear before one-shot logout".into());
-                    }
-                    client.service_liveness(Duration::from_millis(50)).await?;
-                    client.take_events();
-                }
-                logout_once(&mut client).await?;
+                super::full_row_c09::accepted_logout(&mut client).await?;
                 drop(client);
                 let mut fresh = connect_character(&clients, 0xca, 0).await?;
                 if fresh.join_snapshot().game_session_id == food_session
@@ -228,7 +263,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
                         format!("C09 durable food credit invalid {remaining}->{restored}").into(),
                     );
                 }
-                logout_once(&mut fresh).await?;
+                super::full_row_c09::accepted_logout(&mut fresh).await?;
                 replay_capture(
                     character_id,
                     &capture,
@@ -252,14 +287,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             .into());
         }
     }
-}
-
-async fn logout_once(client: &mut DevClientSession) -> TestResult {
-    let reply = client.session_mut().logout().await?;
-    if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("C09 logout first request refused: {reply:?}").into());
-    }
-    Ok(())
 }
 
 #[test]

@@ -8,7 +8,7 @@
 //! 4. Immediately send USE for the remaining meat as the refusal path; require `Exhausted` and
 //!    no inventory or vitals change.
 //! 5. While fed, require positive server `ActorVitals` deltas for both health and mana.
-//! 6. Logout (retrying only an observed `InFight` refusal), make a fresh admission, require a new
+//! 6. Wait for combat to clear and send one logout, make a fresh admission, require a new
 //!    session plus the durable one-unit meat debit, and require further positive HP or mana
 //!    regeneration after admission, proving that the food-funded regeneration state survived.
 //! 7. Eat up to the donor stomach cap, require Full on the next use, and preserve that unit.
@@ -109,9 +109,17 @@ async fn wait_quantity(
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
         for event in client.take_events() {
-            if matches!(event, SessionEvent::Inventory(_))
-                && quantity(client, reference)? == expected
-            {
+            if let SessionEvent::Inventory(delta) = event {
+                let observed: u64 = delta
+                    .value
+                    .entries
+                    .iter()
+                    .filter(|item| item.item_definition_ref == reference)
+                    .map(|item| u64::from(item.count.get()))
+                    .sum();
+                if observed != expected {
+                    return Err(format!("first inventory publication: expected={expected} observed={observed} sequence={}", delta.server_sequence).into());
+                }
                 return Ok(());
             }
         }
@@ -134,11 +142,17 @@ fn is_frodo(
     placements: &[oteryn_world_bundle::npc::Placement],
 ) -> bool {
     entity.kind == oteryn_dev_client::EntityKind::Npc
-        && entity.display_name.is_none_or(|name| name.as_str().is_ok_and(|name| name == "Frodo"))
+        && entity
+            .display_name
+            .is_some_and(|name| name.as_str().is_ok_and(|name| name == "Frodo"))
         && placements.iter().any(|p| {
             entity.position.floor == -i16::from(p.floor)
-                && entity.position.x.abs_diff(i32::from(p.x))
-                    .max(entity.position.y.abs_diff(i32::from(p.y))) <= u32::from(FRODO_WANDER_RADIUS)
+                && entity
+                    .position
+                    .x
+                    .abs_diff(i32::from(p.x))
+                    .max(entity.position.y.abs_diff(i32::from(p.y)))
+                    <= u32::from(FRODO_WANDER_RADIUS)
         })
 }
 
@@ -149,7 +163,11 @@ fn meat_seller_at(
 ) -> bool {
     is_frodo(entity, placements)
         && entity.position.floor == player.floor
-        && entity.position.x.abs_diff(player.x).max(entity.position.y.abs_diff(player.y))
+        && entity
+            .position
+            .x
+            .abs_diff(player.x)
+            .max(entity.position.y.abs_diff(player.y))
             <= oteryn_protocol_oteryn::npc_service::TALK_RANGE_TILES
 }
 
@@ -234,15 +252,16 @@ pub(super) async fn buy_meat(
         .ok_or("Frodo absent from compiled World bundle")?;
     let closest = wire::TALK_RANGE_TILES.saturating_sub(u32::from(FRODO_WANDER_RADIUS));
     let farthest = wire::TALK_RANGE_TILES + u32::from(FRODO_WANDER_RADIUS);
-    let path = (closest..=farthest).find_map(|radius| {
-        route(world, here, |at| {
-            npc.placements.iter().any(|p| {
-                p.floor == at.floor
-                    && u32::from(at.x.abs_diff(p.x).max(at.y.abs_diff(p.y))) <= radius
+    let path = (closest..=farthest)
+        .find_map(|radius| {
+            route(world, here, |at| {
+                npc.placements.iter().any(|p| {
+                    p.floor == at.floor
+                        && u32::from(at.x.abs_diff(p.x).max(at.y.abs_diff(p.y))) <= radius
+                })
             })
         })
-    })
-    .ok_or("no walk route to Frodo within talk range")?;
+        .ok_or("no walk route to Frodo within talk range")?;
     walk(client, world, &path).await?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let actor = loop {
@@ -263,11 +282,16 @@ pub(super) async fn buy_meat(
         if let Some(position) = frodo {
             let target = tile(position)?;
             let from = tile(client.world_spatial().actor_position)?;
-            let approach = route_avoiding(world, from, |at| {
-                at.floor == target.floor
-                    && u32::from(at.x.abs_diff(target.x).max(at.y.abs_diff(target.y)))
-                        <= wire::TALK_RANGE_TILES
-            }, |at| at != target);
+            let approach = route_avoiding(
+                world,
+                from,
+                |at| {
+                    at.floor == target.floor
+                        && u32::from(at.x.abs_diff(target.x).max(at.y.abs_diff(target.y)))
+                            <= wire::TALK_RANGE_TILES
+                },
+                |at| at != target,
+            );
             if let Some(direction) = approach.and_then(|steps| steps.first().copied()) {
                 walk(client, world, &[direction]).await?;
             }
@@ -292,19 +316,23 @@ pub(super) async fn buy_meat(
         .session_mut()
         .read_gated_delta(wire::STATE_DOMAIN_NPC_TRADE_WINDOW, 1)
         .await?;
-    let details = client.selected_capabilities().contains(
-        &oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1,
-    );
+    let details = client
+        .selected_capabilities()
+        .contains(&oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1);
     let window = wire::decode_npc_trade_window_for(&delta.payload, details)
         .map_err(|e| format!("trade window reply={e:?}"))?;
-    let (index, offer) = window
-        .offers
-        .iter()
-        .enumerate()
-        .find(|(_, offer)| {
-            offer.side == wire::NpcTradeSide::Buy && offer.item_definition_ref == reference.get()
-        })
-        .ok_or("seller omitted meat offer")?;
+    let mut offers = window.offers.iter().enumerate().filter(|(_, offer)| {
+        offer.side == wire::NpcTradeSide::Buy && offer.item_definition_ref == reference.get()
+    });
+    let (index, offer) = offers.next().ok_or("seller omitted meat offer")?;
+    // Global reference: https://tibia.fandom.com/wiki/Meat
+    const FRODO_MEAT_PRICE: u64 = 5;
+    if offers.next().is_some()
+        || u64::from(offer.unit_price) != FRODO_MEAT_PRICE
+        || offer.count != 1
+    {
+        return Err(format!("unexpected Frodo meat offer: {offer:?}").into());
+    }
     let before = quantity(client, reference)?;
     client.take_events();
     let reply = runtime::buy(
@@ -438,21 +466,39 @@ async fn wait_regeneration(
     }
 }
 
-async fn accepted_logout(client: &mut DevClientSession) -> TestResult {
+pub(super) async fn accepted_logout(client: &mut DevClientSession) -> TestResult {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(70);
-    loop {
-        let reply = client.session_mut().logout().await?;
-        match reply.result {
-            Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) => return Ok(()),
-            Some(oteryn_protocol_oteryn::logout::LogoutResult::InFight { .. }) => {}
-            _ => return Err(format!("logout reply={reply:?}").into()),
-        }
+    while client
+        .session_mut()
+        .combat_state()
+        .is_some_and(|state| state.in_fight || state.target.is_some())
+    {
         if tokio::time::Instant::now() >= deadline {
-            return Err(format!("logout remained refused; last={reply:?}").into());
+            return Err("C09 combat did not clear before logout".into());
         }
-        client.service_liveness(Duration::from_millis(250)).await?;
-        client.take_events();
+        client.service_liveness(Duration::from_millis(50)).await?;
     }
+    use sqlx::Connection as _;
+    let mut database = sqlx::PgConnection::connect(&required("NODE_BOOT_DATABASE_URL")?).await?;
+    let session = client.join_snapshot().game_session_id;
+    let reply = client.session_mut().logout().await?;
+    if reply.status != CommandStatus::Accepted
+        || reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
+    {
+        return Err(format!("C09 first logout refused: {reply:?}").into());
+    }
+    let released: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions
+         WHERE game_session_id=encode($1,'hex')::uuid AND session_state=3
+           AND current_transport_ref IS NULL)",
+    )
+    .bind(session.as_bytes().as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    if !released {
+        return Err(format!("C09 release absent at Accepted logout: {reply:?}").into());
+    }
+    Ok(())
 }
 
 pub(super) async fn food_remaining(
@@ -510,17 +556,6 @@ async fn prove_full_stomach(client: &mut DevClientSession, meat: NonZeroU32) -> 
                 return Ok(before);
             }
             UseDisposition::Committed => wait_quantity(client, meat, before - 1).await?,
-            UseDisposition::Exhausted => {
-                food_remaining(client, Some(used.result_server_sequence)).await?;
-                let after = quantity(client, meat)?;
-                if after != before {
-                    return Err(
-                        format!("Exhausted refusal changed meat count {before}->{after}").into(),
-                    );
-                }
-                client.service_liveness(Duration::from_millis(250)).await?;
-                client.take_events();
-            }
             _ => return Err(format!("need=Full-without-debit;observed={used:?}").into()),
         }
         if tokio::time::Instant::now() >= deadline {
@@ -534,13 +569,17 @@ async fn verify_use_window(
     first: &oteryn_dev_client::UseOutcome,
     second: &oteryn_dev_client::UseOutcome,
 ) -> TestResult<u64> {
-    use std::io::BufRead as _;
     use oteryn_protocol_oteryn::{decode_server_accepted, decode_wire_envelope};
+    use std::io::BufRead as _;
 
     let transcript = capture.bytes().ok_or("C09 USE capture overflow")?;
     let frame = oteryn_dev_client::native_session::read_frame(&mut transcript.as_slice()).await?;
     let accepted = decode_server_accepted(decode_wire_envelope(&frame)?.payload())?;
-    let trace = uuid_text(&accepted.connection_trace.ok_or("C09 USE connection trace absent")?);
+    let trace = uuid_text(
+        &accepted
+            .connection_trace
+            .ok_or("C09 USE connection trace absent")?,
+    );
     let log = std::fs::File::open(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
     let mut timestamps = [None, None];
     for line in std::io::BufReader::new(log).lines() {
@@ -558,7 +597,9 @@ async fn verify_use_window(
                 && field("server_sequence").and_then(|value| value.parse().ok())
                     == Some(reply.result_server_sequence)
             {
-                let ts: u64 = field("ts").ok_or("C09 USE log timestamp missing")?.parse()?;
+                let ts: u64 = field("ts")
+                    .ok_or("C09 USE log timestamp missing")?
+                    .parse()?;
                 if timestamp.replace(ts).is_some() {
                     return Err("C09 ambiguous server timestamps for USE".into());
                 }
@@ -588,7 +629,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     )?;
     let meat = provisioning::item_reference(&provisioning::item_index()?, 3577)?;
     let limit = std::num::NonZeroUsize::MIN.saturating_add(32 * 1024 * 1024 - 1);
-    let (mut client, capture) = connect_character_with_capture(clients, 0xc9, 1, Some(limit)).await?;
+    let (mut client, capture) =
+        connect_character_with_capture(clients, 0xc9, 1, Some(limit)).await?;
     let capture = capture.ok_or("C09 USE capture disabled")?;
     // Seven meats can fill the 20-minute stomach. Keep an additional unit
     // available to exercise the refusal after allowing the regeneration ticks.
