@@ -690,10 +690,6 @@ class CloudRunSummaryTests(unittest.TestCase):
         failure = 'SEAM_EVIDENCE e2e_all scenario=P17.client status=FAIL evidence=row-error\n'
         command = helper + textwrap.dedent(r'''
             cargo() {
-              if [[ "$7" == *::exiva_rejects_out_of_range_and_truncated_list_replies ]]; then
-                printf 'test %s ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n' "$7"
-                return
-              fi
               [[ "$E2E_ALL_CAPTURE_DIR" == "$EXPECTED_CAPTURE" ]] || return 1
               [[ "$E2E_P17_BINDING" == 01934f10-7c00-7000-8000-000000000020:1:2:3:01934f10-7c00-7000-8000-000000000021:1:2:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ]] || return 1
               [[ "$5" == oteryn-client && "$7" == play::tests::feature_0147_exiva_settings::e2e_p17_replays_live_exiva_results ]] || return 1
@@ -728,6 +724,22 @@ class CloudRunSummaryTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0 if passed else 1)
                 self.assertEqual('scenario=P17.client status=PASS ' in log.read_text(), passed)
 
+    def test_exiva_summary_omits_server_only_passes_for_both_rows(self):
+        with tempfile.TemporaryDirectory() as temp:
+            log = Path(temp, "node.log")
+            log.write_text(
+                "NODE_BOOT_RESULT=NODE_BOOT_PASS mode=unprivileged\n"
+                "SEAM_EVIDENCE e2e_all scenario=P17.full status=PASS seconds=1 evidence=server-only\n"
+                "SEAM_EVIDENCE e2e_all scenario=P17.client status=PASS seconds=1 evidence=server-only\n"
+                "SEAM_EVIDENCE e2e_all scenario=P17.client status=FAIL seconds=1 evidence=client-replay-failed\n"
+            )
+            result = subprocess.run(
+                ["bash", str(HERE / "cloud_run.sh"), "--summarize", str(log), "rows"],
+                capture_output=True, text=True, check=True,
+            )
+            self.assertNotIn("|PASS|", result.stdout)
+            self.assertIn("P17.client|FAIL|client-replay-failed", result.stdout)
+
     def test_exiva_full_batch_requires_its_own_successful_replay(self):
         cloud = (HERE / "cloud_run.sh").read_text()
         wrapper = cloud[cloud.index("summarize()"):cloud.index("if [[ ${1:-} == --summarize ]]")]
@@ -751,13 +763,10 @@ class CloudRunSummaryTests(unittest.TestCase):
             elif [[ "$CAPTURE_ROW" != absent ]]; then
               printf 'SEAM_EVIDENCE e2e_capture scenario=P17.%s status=CAPTURED evidence=%s\n' "$CAPTURE_ROW" "$BINDING"
             fi
+            exit "${NODE_STATUS:-0}"
             ''')
         stub = textwrap.dedent(r'''
             cargo() {
-              if [[ "$7" == *::exiva_rejects_out_of_range_and_truncated_list_replies ]]; then
-                printf 'test %s ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n' "$7"
-                return
-              fi
               [[ "$E2E_ALL_CAPTURE_DIR" == "$(cat "$WORK_PATH/capture")" ]] || return 1
               [[ -f "$E2E_ALL_CAPTURE_DIR/live" && "$E2E_P17_BINDING" == "$BINDING" ]] || return 1
               echo call >> "$WORK_PATH/replay-count"
@@ -770,13 +779,14 @@ class CloudRunSummaryTests(unittest.TestCase):
             work_dir=$WORK_PATH
             export OTERYN_E2E_ROW_BATCH=48:1
             ''')
-        for capture_row, replay_result, expected_calls, passed in [
-            ("full", "pass", 1, True),
-            ("full", "unmatched", 1, False),
-            ("full", "fail", 1, False),
-            ("client", "pass", 0, False),
-            ("absent", "pass", 0, False),
-            ("early-pass", "pass", 0, False),
+        for capture_row, replay_result, node_status, expected_calls, passed in [
+            ("full", "pass", 0, 1, True),
+            ("full", "pass", 1, 1, True),
+            ("full", "unmatched", 0, 1, False),
+            ("full", "fail", 0, 1, False),
+            ("client", "pass", 0, 0, False),
+            ("absent", "pass", 0, 0, False),
+            ("early-pass", "pass", 0, 0, False),
         ]:
             with self.subTest(row=capture_row, result=replay_result), tempfile.TemporaryDirectory() as temp:
                 work = Path(temp)
@@ -790,15 +800,17 @@ class CloudRunSummaryTests(unittest.TestCase):
                         "PATH": f"{temp}:{os.environ['PATH']}",
                         "WORK_PATH": temp,
                         "CAPTURE_ROW": capture_row,
+                        "NODE_STATUS": str(node_status),
                         "REPLAY_RESULT": replay_result,
                         "BINDING": "01934f10-7c00-7000-8000-000000000020:1:2:3:01934f10-7c00-7000-8000-000000000021:1:2:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                     },
                     capture_output=True,
                     text=True,
                 )
-                self.assertEqual(result.returncode, 0 if passed else 1, result.stderr)
+                group_passed = passed and node_status == 0
+                self.assertEqual(result.returncode, 0 if group_passed else 1, result.stderr)
                 self.assertEqual("P17|PASS|" in result.stdout, passed)
-                self.assertEqual("result=NODE_BOOT_PASS" in result.stdout, passed)
+                self.assertEqual("result=NODE_BOOT_PASS" in result.stdout, group_passed)
                 count = work / "replay-count"
                 self.assertEqual(len(count.read_text().splitlines()) if count.exists() else 0, expected_calls)
 

@@ -635,9 +635,14 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult<String>
         if list(&mut target).await? != allowed {
             return Err("step 5 malformed refusal changed the allow-list".into());
         }
+        client_row_p17::assert_persisted(clients, 2, &[*caster_id], initial_revision + 3).await?;
         row.pass("malformed-refusal", CommandStatus::Rejected);
 
         let previous_session = target.join_snapshot().game_session_id;
+        evidence(&format!(
+            "E2E_P17_TARGET_LOGOUT phase=after-malformed-refusal session={}",
+            uuid_text(previous_session.as_bytes())
+        ));
         harness_support::asserted_logout(&mut target, clients.url).await?;
         drop(target);
         let mut target = connect_character(clients, 0xd6, 0).await?;

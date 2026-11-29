@@ -141,6 +141,7 @@ fn exiva_native_input_runs_edits_and_server_refresh_through_the_session_queue() 
 #[test]
 #[ignore = "requires the current P17 node capture"]
 fn e2e_p17_replays_live_exiva_results() -> Result<(), Error> {
+    use crate::play::feature_0115_mail::view::form::FeatureForm;
     use oteryn_session::CommandStatus;
 
     let root = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("P17 capture directory absent")?;
@@ -232,6 +233,9 @@ fn e2e_p17_replays_live_exiva_results() -> Result<(), Error> {
     assert_eq!(refused.payload, [0]);
     let retained = result("retained", CommandStatus::Accepted, retain)?;
     let removed = result("removed", CommandStatus::Accepted, remove)?;
+    assert!(denied.command_id < allowed.command_id && allowed.command_id < refused.command_id);
+    assert!(retained.command_id < removed.command_id);
+    let allowed_bytes = allowed.payload.clone();
 
     std::thread::Builder::new()
         .stack_size(64 << 20)
@@ -254,7 +258,17 @@ fn e2e_p17_replays_live_exiva_results() -> Result<(), Error> {
                 ready(&link, None).await?;
                 assert!(link.exiva_input(std::slice::from_ref(&open)));
                 ready(&link, Some(0)).await?;
-                assert!(link.exiva_panel().open);
+                let form = FeatureForm::all()
+                    .iter()
+                    .copied()
+                    .find(|form| form.title(&link) == "Exiva permissions")
+                    .ok_or("native Exiva form is unregistered")?;
+                let view = link.feature_form_view(form);
+                assert!(view.open && !view.pending);
+                assert_eq!(
+                    view.text,
+                    "[ ] Allow everyone\n[ ] Allow player list\n[ ] Allow own guild\n[ ] Allow own party\n[ ] Allow VIP list\nExiva allow list (0/100)\r\n"
+                );
                 assert_eq!(
                     link.exiva_panel().list,
                     Some(PlayerList {
@@ -267,7 +281,7 @@ fn e2e_p17_replays_live_exiva_results() -> Result<(), Error> {
                     "Exiva allow list (0/100)\r\n"
                 );
 
-                assert!(link.exiva_input(std::slice::from_ref(&open)));
+                link.feature_form_submit(form, 0, Vec::new());
                 ready(&link, Some(1)).await?;
                 assert_eq!(link.exiva_panel().list.as_ref(), Some(&listed));
                 assert_eq!(
@@ -275,6 +289,26 @@ fn e2e_p17_replays_live_exiva_results() -> Result<(), Error> {
                     format!("Exiva allow list (1/100)\r\n{}", listed.players[0].1)
                 );
                 assert_eq!(link.exiva_panel().error, None);
+                let listed_text = format!(
+                    "1. {}\n[ ] Allow everyone\n[x] Allow player list\n[ ] Allow own guild\n[ ] Allow own party\n[ ] Allow VIP list\nExiva allow list (1/100)\r\n{}",
+                    listed.players[0].1, listed.players[0].1
+                );
+                assert_eq!(link.feature_form_view(form).text, listed_text);
+
+                // Exercise the decoder on a copy of the live panel. Keep malformed
+                // bytes outside the session so every replayed reply is from the capture.
+                let authoritative = link.exiva_panel();
+                let mut bad_mode = allowed_bytes.clone();
+                bad_mode[1] = 32;
+                for (case, bytes) in [
+                    ("out-of-range mode", bad_mode.as_slice()),
+                    ("truncated allow list", &allowed_bytes[..allowed_bytes.len() - 1]),
+                ] {
+                    let mut panel = authoritative.clone();
+                    assert!(!panel.apply(bytes), "{case} was accepted");
+                    assert_eq!(panel.list, authoritative.list, "{case} changed the list");
+                    assert_eq!(panel.error, Some("Exiva request refused; refresh the list"));
+                }
 
                 link.exiva_request(vec![0, 32]);
                 let panel = link.exiva_panel();
@@ -301,9 +335,14 @@ fn e2e_p17_replays_live_exiva_results() -> Result<(), Error> {
                 ready(&link, Some(1)).await?;
                 assert_eq!(link.exiva_panel().list.as_ref(), Some(&listed));
                 assert_eq!(link.exiva_panel().error, None);
+                assert_eq!(link.feature_form_view(form).text, listed_text);
 
-                assert!(link.exiva_input(&[open]));
+                link.feature_form_submit(form, 0, Vec::new());
                 ready(&link, Some(0)).await?;
+                assert_eq!(
+                    link.feature_form_view(form).text,
+                    "[ ] Allow everyone\n[x] Allow player list\n[ ] Allow own guild\n[ ] Allow own party\n[ ] Allow VIP list\nExiva allow list (0/100)\r\n"
+                );
                 assert_eq!(
                     link.exiva_panel().list,
                     Some(PlayerList {
@@ -331,7 +370,9 @@ fn exiva_rejects_out_of_range_and_truncated_list_replies() -> Result<(), Error> 
         players: vec![([3; 16], "Al".into())],
     };
     let encoded = listed.encode().ok_or("fixture list is valid")?;
-    for payload in [&[0, 32][..], &encoded[..encoded.len() - 1]] {
+    let mut bad_mode = encoded.clone();
+    bad_mode[1] = 32;
+    for payload in [bad_mode.as_slice(), &encoded[..encoded.len() - 1]] {
         let (link, _, outbox) = play_channel();
         outbox.exiva_result(&GatedCommandResult {
             command_id: 1,
