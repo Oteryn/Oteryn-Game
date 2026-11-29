@@ -702,7 +702,7 @@ class KnownFailRowsTests(unittest.TestCase):
         known = SOURCE.with_name("known_fail_rows.txt").read_text()
         self.assertEqual(self.rows(log, "FAIL", known), ("W19a.client,W19a.full", ""))
 
-    def test_w19a_shards_require_the_expected_live_verdict(self):
+    def test_selected_shards_require_the_expected_live_verdict(self):
         helpers = "\n".join(
             re.search(rf"(?m)^{name}\(\).*$", TEXT).group(0)
             for name in ("stage_rows", "known_rows")
@@ -726,6 +726,8 @@ class KnownFailRowsTests(unittest.TestCase):
         )
         full = "e2e_all scenario=W19a.full status=PASS"
         client = "e2e_all scenario=W19a.client status=CAPTURED"
+        g17 = "e2e_all scenario=G17.full status=PASS"
+        all_pass = "\n".join((full, client, g17))
         cases = (
             ("12:1", full, "PASS"),
             ("12:1", client, "FAIL(rows)"),
@@ -735,10 +737,14 @@ class KnownFailRowsTests(unittest.TestCase):
             ("+12:+1", full, "PASS"),
             ("0:18446744073709551615", "", "FAIL(rows)"),
             ("0:18446744073709551615", full, "FAIL(rows)"),
-            ("0:18446744073709551615", full + "\n" + client, "PASS"),
+            ("0:18446744073709551615", all_pass, "PASS"),
             ("18446744073709551628:1", "", "PASS"),
             ("0:18446744073709551616", "", "PASS"),
-            ("all", full + "\n" + client, "PASS"),
+            ("all", all_pass, "PASS"),
+            ("all", full + "\n" + client, "FAIL(rows)"),
+            ("249:1", g17, "PASS"),
+            ("249:1", "", "FAIL(rows)"),
+            ("249:1", g17 + "\n" + g17, "FAIL(rows)"),
             ("all", full, "FAIL(rows)"),
             ("13:1", "", "PASS"),
         )
