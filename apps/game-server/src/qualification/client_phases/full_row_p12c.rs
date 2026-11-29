@@ -355,20 +355,40 @@ async fn buy_pvp_axe(
     use oteryn_protocol_oteryn::npc_service as npc;
 
     let entry = tile(client.world_spatial().actor_position)?;
-    let sam = full_e2ef4::approach_sam(client, world, npcs).await?;
+    let sam = full_e2ef4::approach_sam(client, world, npcs, true).await?;
     if served_name(client, &sam.identity)? != "Sam" {
         return Err("P12c expected the exact Sam actor before purchase".into());
     }
-    let greeting = super::client_row_e01::talk(client, sam, "hi", None).await?;
+    let greeting = tokio::time::timeout(
+        Duration::from_secs(10),
+        super::client_row_e01::talk(client, sam, "hi", None),
+    )
+    .await
+    .map_err(|_| "P12c Sam greeting conversation timed out")??;
     if greeting.open.map(|(actor, _)| actor) != Some(sam) {
         return Err("P12c Sam did not open the conversation".into());
     }
-    super::client_row_e01::talk(client, sam, "trade", None).await?;
-    let delta = client
-        .session_mut()
-        .read_gated_delta(npc::STATE_DOMAIN_NPC_TRADE_WINDOW, 1)
-        .await?;
-    let window = npc::decode_npc_trade_window(&delta.payload)
+    let result = npc_shop::talk(
+        client.session_mut(),
+        &npc::NpcTalkIntent {
+            npc_actor: sam,
+            text: "trade".into(),
+        },
+    )
+    .await?;
+    if result != npc::NpcIntentDisposition::Ok {
+        return Err(format!("P12c Sam trade refused: {result:?}").into());
+    }
+    let session = client.session_mut();
+    let details = session
+        .is_selected(oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1);
+    let delta = tokio::time::timeout(
+        Duration::from_secs(10),
+        session.read_gated_delta(npc::STATE_DOMAIN_NPC_TRADE_WINDOW, 1),
+    )
+    .await
+    .map_err(|_| "P12c Sam trade window timed out")??;
+    let window = npc::decode_npc_trade_window_for(&delta.payload, details)
         .map_err(|error| format!("P12c Sam window: {error:?}"))?;
     let (owner, revision) = window.open.ok_or("P12c Sam did not open a trade window")?;
     if owner != sam {
@@ -917,7 +937,7 @@ async fn earn_pvp_kill(
     Ok((attacker, kills))
 }
 
-async fn walk_first_attempt(
+pub(super) async fn walk_first_attempt(
     client: &mut DevClientSession,
     world: &BundleWorld,
     path: &[StepDirection],

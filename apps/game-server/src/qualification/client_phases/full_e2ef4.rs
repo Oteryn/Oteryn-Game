@@ -320,7 +320,7 @@ async fn shop_row(
         .travel(
             "E01 walk to Sam stalled;remaining-assertions-unproven",
             async {
-                let actor = approach_sam(client, world, npcs).await;
+                let actor = approach_sam(client, world, npcs, false).await;
                 arrived = true;
                 actor
             },
@@ -377,6 +377,7 @@ pub(super) async fn approach_sam(
     client: &mut DevClientSession,
     world: &BundleWorld,
     npcs: &oteryn_world_bundle::npc::Table,
+    first_attempt: bool,
 ) -> TestResult<EntityRef> {
     let basis = spatial_basis::current(client)?;
     let npc = npcs
@@ -391,7 +392,11 @@ pub(super) async fn approach_sam(
             .any(|p| p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 1)
     })
     .ok_or("content:oteryn:npc.sam unreachable")?;
-    walk(client, world, &path).await?;
+    if first_attempt {
+        full_row_p12c::walk_first_attempt(client, world, &path).await?;
+    } else {
+        walk(client, world, &path).await?;
+    }
     let entities = client.world_entities().ok_or("native entities absent")?;
     let near: Vec<_> = entities
         .iter()
