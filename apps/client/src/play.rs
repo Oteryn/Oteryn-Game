@@ -173,3 +173,45 @@ mod screenshots_live_tests;
 pub(crate) fn audit_step_reply(outbox: &Outbox, outcome: oteryn_session::StepOutcome) {
     outbox.stepped(outcome);
 }
+
+// Shared routing for the feature-form windows, in native shell priority order.
+#[cfg(any(test, bevy_shell))]
+pub(crate) fn route_feature_forms(
+    link: &PlayLink,
+    events: &[oteryn_input_actions::NormalizedInputEvent],
+) -> bool {
+    link.achievement_notices_input(events)
+        || link.achievements_input(events)
+        || link.cast_control_input(events)
+        || link.cast_chat_input(events)
+        || (oteryn_client_ui::boss_encounter::cooldowns_key(events)
+            && link.boss_encounter_input(events))
+        || link.animus_input(events)
+        || link.arena_input(events)
+        || link.exiva_input(events)
+        || link.party_effects_input(events)
+        || link.guild_input(events)
+        || link.boss_difficulty_input(events)
+        || link.boss_rewards_input(events)
+        || link.chat_party_room_input(events)
+        || link.cyclopedia_tracker_input(events)
+        || link.world_event_input(events)
+        || link.daily_boost_input(events)
+        || link.mail_input(events)
+        || link.house_podium_input(events)
+        || link.house_rotation_input(events)
+        || link.house_furniture_input(events)
+        || link.training_input(events)
+        || link.guild_bank_input(events)
+        || link.timed_item_input(events)
+        || link.premium_overview_input(events)
+        || link.character_info_input(events)
+        || link.raid_schedule_input(events)
+        || link.guild_war_input(events)
+        || link.guildhall_input(events)
+        || link.house_move_out_input(events)
+        || link.house_transfer_input(events)
+        || link.hireling_input(events)
+        || link.hotkey_equip_input(events)
+        || link.potion_durations_input(events)
+}

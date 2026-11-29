@@ -433,7 +433,10 @@ fn replays_i17c_native_hotkeys_from_live_capture() -> Result<(), Box<dyn std::er
             "production tier selection differs from wire"
         );
         assert!(link.hotkey_equip_assign(0, definition));
-        assert!(!link.hotkey_equip_input(std::slice::from_ref(&wrong_key)));
+        assert!(!crate::play::route_feature_forms(
+            &link,
+            std::slice::from_ref(&wrong_key)
+        ));
         assert!(!link.hotkey_equip_panel().pending);
         let displayed_equipment = || {
             link.inventory_panel().inventory.map(|inventory| {
@@ -502,7 +505,10 @@ fn replays_i17c_native_hotkeys_from_live_capture() -> Result<(), Box<dyn std::er
                 "stale equipment must fail the display oracle"
             );
         }
-        assert!(link.hotkey_equip_input(std::slice::from_ref(&event)));
+        assert!(crate::play::route_feature_forms(
+            &link,
+            std::slice::from_ref(&event)
+        ));
         let deadline = std::time::Instant::now() + Duration::from_secs(3);
         loop {
             let panel = link.hotkey_equip_panel();
