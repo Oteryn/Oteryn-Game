@@ -530,7 +530,10 @@ mod tests {
                     "modifier {id}, grade {grade}"
                 );
                 if id == 97 {
-                    assert_eq!(effects.gem_value_milli("momentum_chance", ""), 0);
+                    assert_eq!(
+                        effects.gem_value_milli("momentum_chance", ""),
+                        if grade == 3 { 1_000 } else { 0 }
+                    );
                 }
             }
         }

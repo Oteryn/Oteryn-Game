@@ -42,6 +42,13 @@ def extend_supreme_pool(gems):
                       'unit': row['unit'], 'target': target}
             effects = [effect]
             text = f'{value:+g}{"s" if cooldown else "%"} {label}'
+            if grade == 3:
+                for extra in row['planner_grade_iv_crosscheck'].get('additional_effects', []):
+                    if extra['effect'] != 'momentum_chance' or extra['unit'] != 'percent_points':
+                        raise ValueError(f'TESTSERVER_SUPREME_ADDITIONAL_EFFECT:{identifier}')
+                    effects.append({'kind': extra['effect'], 'value': extra['value'],
+                                    'unit': extra['unit'], 'target': target})
+                    text += f", {extra['value']:+g}% Momentum"
             grades.append({'grade': grade, 'reference_text': text, 'numeric_effects': effects})
         gems['catalogue']['supreme_mods'].append({
             'source_id': identifier, 'name': target, 'summary_name': target,
