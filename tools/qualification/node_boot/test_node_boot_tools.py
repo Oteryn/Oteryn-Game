@@ -753,7 +753,22 @@ class CloudRunSummaryTests(unittest.TestCase):
                                     check=True, capture_output=True, text=True)
             self.assertEqual(result.stdout.strip(), str(work.resolve()))
 
-    def test_summary_uses_full_row_verdicts_and_limits_filtered_diagnostics(self):
+    def test_n07a_replay_selection_includes_index_in_a_range(self):
+        cloud = (HERE / "cloud_run.sh").read_text()
+        helper = cloud[cloud.index("includes_n07a()"):cloud.index("failed=0")]
+        for batch, included in (
+            ("all", True), ("223:1", True), ("222:2", True), ("+000222:+0002", True),
+            ("0:18446744073709551615", True), ("222:1", False), ("224:1", False),
+            ("223:0", False), ("invalid", False),
+        ):
+            with self.subTest(batch=batch):
+                result = subprocess.run(
+                    ["bash", "-c", helper + 'OTERYN_E2E_ROW_BATCH="$1" includes_n07a', "test", batch],
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(result.returncode, 0 if included else 1, result.stderr)
+
+    def test_summary_uses_full_and_client_row_verdicts_and_limits_filtered_diagnostics(self):
         result = subprocess.run(
             ['bash', str(HERE / 'cloud_run.sh'), '--summarize',
              str(HERE / 'cloud_run_fixture.log'), 'core'],
@@ -763,9 +778,10 @@ class CloudRunSummaryTests(unittest.TestCase):
         self.assertEqual(result.stdout, textwrap.dedent('''\
             CLOUD_RUN group=core result=NODE_BOOT_FAIL seconds=0
             ROWS-BEGIN
-            P16|PASS|
-            P17|FAIL|precondition
-            CS.rat|FAIL|expected-loot
+            P16.full|PASS|
+            P17.client|FAIL|
+            P17.full|FAIL|precondition
+            CS.rat.full|FAIL|expected-loot
             ROWS-END
             SEAM_EVIDENCE E2EF1_GAP row=P17 expected rat route
             Error: P17 timed out

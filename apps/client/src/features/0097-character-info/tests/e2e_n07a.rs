@@ -179,72 +179,210 @@ fn character_info_title_selector_fixture() -> Result<(), Error> {
     Ok(())
 }
 
+type LiveFrame = (String, u64, u64, u8, Vec<u8>);
+type LiveError = Box<dyn std::error::Error + Send + Sync>;
+
+struct CapturedTitleSession {
+    replies: std::collections::VecDeque<(Vec<u8>, GatedCommandResult)>,
+    delivered: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl crate::play::Stepper for CapturedTitleSession {
+    fn feature_selected(&self, capability: u32) -> bool {
+        capability == wire::CAPABILITY_CHARACTER_INFO_V1
+    }
+
+    async fn feature(
+        &mut self,
+        command: &FeatureCommand,
+    ) -> Result<GatedCommandResult, oteryn_session::SessionError> {
+        let (request, result) = self
+            .replies
+            .pop_front()
+            .ok_or(oteryn_session::SessionError::SessionUnusable)?;
+        assert_eq!(command.capability, wire::CAPABILITY_CHARACTER_INFO_V1);
+        assert_eq!(command.kind, wire::COMMAND_TYPE_CHARACTER_INFO);
+        assert_eq!(command.payload, request);
+        self.delivered.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Ok(result)
+    }
+
+    async fn serve(
+        &mut self,
+        duration: std::time::Duration,
+    ) -> Result<(), oteryn_session::SessionError> {
+        tokio::time::sleep(duration).await;
+        Ok(())
+    }
+
+    fn drain(&mut self) -> Vec<oteryn_session::SessionEvent> {
+        Vec::new()
+    }
+
+    async fn step(
+        &mut self,
+        _: oteryn_session::StepDirection,
+    ) -> Result<oteryn_session::StepOutcome, oteryn_session::SessionError> {
+        Err(oteryn_session::SessionError::SessionUnusable)
+    }
+
+    async fn combat(
+        &mut self,
+        _: crate::combat_input::CombatCommand,
+    ) -> Result<crate::combat_input::CombatReport, oteryn_session::SessionError> {
+        Err(oteryn_session::SessionError::SessionUnusable)
+    }
+
+    async fn logout(
+        &mut self,
+    ) -> Result<Option<oteryn_session::LogoutResult>, oteryn_session::SessionError> {
+        Err(oteryn_session::SessionError::SessionUnusable)
+    }
+}
+
+async fn replay_title_session(frames: &[LiveFrame], fresh: bool) -> Result<(), LiveError> {
+    use crate::play::feature_0115_mail::view::form::FeatureForm;
+    use crate::play::{play_channel, run_session};
+    use std::time::Duration;
+
+    let replies = frames
+        .iter()
+        .enumerate()
+        .map(|(index, (_, id, sequence, captured_status, payload))| {
+            let status = if index == 3 {
+                CommandStatus::Rejected
+            } else {
+                CommandStatus::Accepted
+            };
+            assert_eq!(*captured_status, status as u8);
+            let request = match index {
+                1 => vec![3, 42],
+                3 => vec![3, 1],
+                _ => vec![0, 0, 0, 1],
+            };
+            (
+                request,
+                GatedCommandResult {
+                    command_id: *id,
+                    server_sequence: *sequence,
+                    status,
+                    payload: payload.clone(),
+                },
+            )
+        })
+        .collect();
+    let (link, commands, outbox) = play_channel();
+    let titles = *FeatureForm::all()
+        .iter()
+        .find(|form| form.title(&link).starts_with("Character titles"))
+        .ok_or("missing shipped Character titles form")?;
+    let info = *FeatureForm::all()
+        .iter()
+        .find(|form| form.title(&link) == "Character information")
+        .ok_or("missing shipped Character information form")?;
+    let delivered = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let task = tokio::spawn(run_session(
+        CapturedTitleSession { replies, delivered: delivered.clone() },
+        commands,
+        outbox,
+    ));
+
+    let result = tokio::time::timeout(Duration::from_secs(5), async {
+        while !link.character_info_panel().selected {
+            tokio::task::yield_now().await;
+        }
+        assert!(!link.feature_form_view(titles).open);
+        for index in 0..frames.len() {
+            match index {
+                0 => link.character_titles_open(),
+                1 => {
+                    link.feature_form_submit(titles, 3, vec![String::new(), "2".into(), "1".into()])
+                }
+                3 => {
+                    // The titles window prevents choosing a locked title. The shipped generic
+                    // Character information form also exposes Select by title id.
+                    link.character_info_open();
+                    link.feature_form_submit(
+                        info,
+                        4,
+                        vec!["0".into(), "1".into(), String::new(), "1".into()],
+                    );
+                }
+                _ => link.feature_form_submit(titles, 1, vec![String::new(), "2".into()]),
+            }
+            while link.feature_form_view(titles).pending {
+                tokio::task::yield_now().await;
+            }
+            assert_eq!(delivered.load(std::sync::atomic::Ordering::Relaxed), index + 1);
+            let view = link.feature_form_view(titles);
+            assert!(view.open && !view.pending);
+            let feedback = if index == 3 {
+                "The server refused the request"
+            } else {
+                "Character information updated"
+            };
+            link.feature_form_submit(titles, 0, vec![String::new(), "2".into()]);
+            let expected = if index == 0 && !fresh {
+                format!("None\n{feedback}\n1. Trolltrasher — Earned")
+            } else {
+                format!("Trolltrasher\n{feedback}\n1. Trolltrasher — Earned — Selected")
+            };
+            assert_eq!(link.feature_form_view(titles).text, expected);
+            let own = link
+                .character_info_panel()
+                .own_titles
+                .ok_or("missing live title list")?;
+            assert_eq!(own.earned, [wire::CharacterTitle::Trolltrasher]);
+        }
+        Ok::<_, LiveError>(())
+    })
+    .await;
+    task.abort();
+    let stopped = task.await;
+    if let Err(error) = stopped {
+        if !error.is_cancelled() {
+            return Err(error.into());
+        }
+    }
+    result?
+}
+
 #[test]
 #[ignore = "requires a fresh, session-bound node-boot capture"]
-fn e2e_n07a_live_replays_captured_title_change() -> Result<(), Error> {
-    type Capture = (String, u64, u64, u8, Vec<u8>);
-    let directory = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("missing live capture directory")?;
+fn e2e_n07a_live_replays_captured_title_change() -> Result<(), LiveError> {
+    use sha2::{Digest, Sha256};
+
+    let directory =
+        std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("missing live capture directory")?;
     let sessions = std::env::var("N07A_LIVE_SESSIONS")?;
-    let (session, relog) = sessions.split_once(' ').ok_or("missing captured session pair")?;
+    let digest = std::env::var("N07A_CAPTURE_SHA256")?;
+    let (session, relog) = sessions
+        .split_once(' ')
+        .ok_or("missing captured session pair")?;
     assert_ne!(session, relog);
-    let frames: [Capture; 6] = serde_json::from_reader(std::fs::File::open(
-        std::path::Path::new(&directory).join("n07a-wire.json"),
-    )?)?;
-    let mut panel = Panel {
-        selected: true,
-        fields: ["0".into(), "1".into(), String::new(), String::new()],
-        ..Panel::default()
-    };
-    let chosen = wire::CharacterTitle::Trolltrasher;
-    let unearned = wire::CharacterTitle::AdeptArmorer;
-    let mut previous = (0u64, 0u64);
-    let mut ownership = None;
-    for (index, (owner, command_id, server_sequence, captured_status, payload)) in frames.into_iter().enumerate() {
+    let bytes = std::fs::read(std::path::Path::new(&directory).join("n07a-wire.json"))?;
+    let actual: String = Sha256::digest(&bytes).iter().map(|byte| format!("{byte:02x}")).collect();
+    assert_eq!(actual, digest);
+    let frames: [LiveFrame; 6] = serde_json::from_slice(&bytes)?;
+    for (index, (owner, command_id, sequence, _, _)) in frames.iter().enumerate() {
         assert_eq!(owner, if index == 5 { relog } else { session });
-        assert!(command_id != 0 && server_sequence != 0);
+        assert!(*command_id != 0 && *sequence != 0);
         if (1..5).contains(&index) {
-            assert_eq!(previous.0.checked_add(1), Some(command_id));
-            assert!(server_sequence > previous.1);
+            assert_eq!(frames[index - 1].1.checked_add(1), Some(*command_id));
+            assert!(*sequence > frames[index - 1].2);
         }
-        previous = (command_id, server_sequence);
-        let status = if index == 3 { CommandStatus::Rejected } else { CommandStatus::Accepted };
-        // Read status from the capture and require the response expected for this action.
-        assert_eq!(captured_status, status as u8);
-        let intent = match index {
-            1 => {
-                panel.fields[3] = chosen.id().to_string();
-                Intent::Select
-            }
-            3 => {
-                panel.fields[3] = unearned.id().to_string();
-                Intent::Select
-            }
-            _ => Intent::Query,
-        };
-        let command = pend(&mut panel, intent)?;
-        assert_eq!(command.payload, match index {
-            1 => vec![3, chosen.id()],
-            3 => vec![3, unearned.id()],
-            _ => vec![0, 0, 0, 1],
-        });
-        let summary = panel.summary.clone();
-        apply(&mut panel, &command, &GatedCommandResult { command_id, server_sequence, status, payload });
-        assert!(!panel.pending);
-        assert_eq!(panel.feedback, if index == 3 { "The server refused the request" } else { "Character information updated" });
-        let titles = panel.own_titles.as_ref().ok_or("missing replayed title list")?;
-        assert_eq!(titles.selected, if index == 0 { None } else { Some(chosen) });
-        if index == 0 {
-            assert!(titles.earned.contains(&chosen));
-            assert!(!titles.earned.contains(&unearned));
-            ownership = Some(titles.earned.clone());
-        }
-        assert_eq!(ownership.as_ref(), Some(&titles.earned));
-        if index == 3 {
-            assert_eq!(panel.summary, summary);
-        }
-        panel.title_filter = TitleFilter::Earned;
-        assert_eq!(title_rows(&panel).iter().filter(|row| row.selected).count(), usize::from(index != 0));
     }
-    eprintln!("N07A_LIVE_REPLAY session={session} relog={relog}");
-    Ok(())
+
+    std::thread::Builder::new().stack_size(64 << 20)
+        .spawn(move || -> Result<(), LiveError> {
+            tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(async {
+                replay_title_session(&frames[..5], false).await?;
+                replay_title_session(&frames[5..], true).await?;
+                let (_, command_id, sequence, _, payload) = &frames[3];
+                // The server integration must supply a typed unearned-title result
+                // before the replay can emit an accepted marker.
+                Err(format!("BLOCKER-SERVER missing typed unearned-title result command_id={command_id} server_sequence={sequence} payload={payload:?}").into())
+            })
+        })?
+        .join().map_err(|_| "native title replay panicked")?
 }

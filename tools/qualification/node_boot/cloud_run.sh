@@ -41,10 +41,9 @@ summarize() {
 
   rows=$(awk '
     $1 == "SEAM_EVIDENCE" && $2 == "e2e_all" &&
-      $3 ~ /^scenario=[[:alnum:]_.-]+\.full$/ && $4 ~ /^status=(PASS|FAIL)$/ {
+      $3 ~ /^scenario=[[:alnum:]_.-]+\.(full|client)$/ && $4 ~ /^status=(PASS|FAIL)$/ {
       row = $3
       sub(/^scenario=/, "", row)
-      sub(/\.full$/, "", row)
       verdict = substr($4, 8)
       cause = evidence = ""
       for (i = 5; i <= NF; i++) {
@@ -63,9 +62,9 @@ summarize() {
   printf 'ROWS-END\n'
 
   while IFS= read -r row; do
-    grep -aFw -- "$row" "$log" | grep -Ei 'GAP|Error|refus|DIAG' \
+    grep -aFw -e "$row" -e "${row%.*}" "$log" | grep -Ei 'GAP|Error|refus|DIAG' \
       | grep -vEi 'password|postgres://|postgresql://|secret|token|key=' | head -n 6
-  done < <(awk -F '|' '$2 == "FAIL" && !seen[$1]++ { print $1 }' <<< "$rows")
+  done < <(awk -F '|' '$2 == "FAIL" { base = $1; sub(/\.(full|client)$/, "", base); if (!seen[base]++) print $1 }' <<< "$rows")
 }
 
 if [[ ${1:-} == --summarize ]]; then
@@ -111,14 +110,33 @@ trap 'interrupt_run 130' INT
 trap 'interrupt_run 143' TERM
 
 replay_n07a() {
-  local log=$1 capture=$2 sessions replay_log="$2/replay.log"
-  sessions=$(sed -nE 's/^SEAM_EVIDENCE e2e_(capture|all) scenario=N07a\.client status=CAPTURED evidence=session=([0-9a-f-]{36}) relog=([0-9a-f-]{36}) .*/\2 \3/p' "$log")
-  [[ "$sessions" =~ ^[0-9a-f-]{36}\ [0-9a-f-]{36}$ ]] || return 1
-  N07A_LIVE_SESSIONS="$sessions" E2E_ALL_CAPTURE_DIR="$capture" \
+  local log=$1 capture=$2 sessions digest actual replay_log="$2/replay.log"
+  local marker
+  marker=$(sed -nE 's/^SEAM_EVIDENCE e2e_capture scenario=N07a\.client status=CAPTURED evidence=session=([0-9a-f-]{36}) relog=([0-9a-f-]{36}) sha256=([0-9a-f]{64})$/\1 \2 \3/p' "$log")
+  [[ "$marker" =~ ^[0-9a-f-]{36}\ [0-9a-f-]{36}\ [0-9a-f]{64}$ ]] || return 1
+  sessions=${marker% *}
+  digest=${marker##* }
+  [[ -f "$capture/n07a-wire.json" && ! -L "$capture/n07a-wire.json" ]] || return 1
+  actual=$(sha256sum -- "$capture/n07a-wire.json") || return 1
+  [[ "${actual%% *}" == "$digest" ]] || return 1
+  N07A_LIVE_SESSIONS="$sessions" N07A_CAPTURE_SHA256="$digest" E2E_ALL_CAPTURE_DIR="$capture" \
     cargo test --locked -p oteryn-client --lib \
     play::feature_0097_character_info::protocol::e2e_n07a::e2e_n07a_live_replays_captured_title_change \
     -- --exact --ignored --nocapture > "$replay_log" 2>&1 || return 1
-  grep -Fxq "N07A_LIVE_REPLAY session=${sessions% *} relog=${sessions#* }" "$replay_log"
+  [[ $(grep -c '^test result:' "$replay_log") == 1 ]] &&
+    grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay_log" &&
+    grep -Fxq "N07A_LIVE_REPLAY session=${sessions% *} relog=${sessions#* } sha256=$digest" "$replay_log"
+}
+
+includes_n07a() {
+  local batch=${OTERYN_E2E_ROW_BATCH-0:15}
+  [[ $batch == all ]] && return 0
+  # Strip decimal padding before arithmetic. A count over three digits covers 223
+  # whenever the start is at most 223; Rust still validates its usize bound.
+  [[ $batch =~ ^[+]?0*([0-9]{1,3}):[+]?0*([0-9]+)$ ]] || return 1
+  local start=$((10#${BASH_REMATCH[1]})) count=${BASH_REMATCH[2]}
+  (( start <= 223 )) || return 1
+  (( ${#count} > 3 || 223 - start < 10#$count ))
 }
 
 failed=0
@@ -130,7 +148,7 @@ for group in "$@"; do
   status=0
   n07a_capture=
   capture_env=()
-  if [[ "$group/${OTERYN_E2E_ROW_BATCH:-}" == rows/223:1 ]]; then
+  if [[ "$group" == rows ]] && includes_n07a; then
     n07a_capture="$work_dir/$index-n07a"
     mkdir "$n07a_capture" || blocked work_dir_unavailable
     capture_env+=("E2E_ALL_CAPTURE_DIR=$n07a_capture")
