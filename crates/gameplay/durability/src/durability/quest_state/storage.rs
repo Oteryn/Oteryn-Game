@@ -1,6 +1,44 @@
 use super::super::db::commit_semantic_read;
 use super::*;
 
+/// A later visit on another server replaces the live track value. Each fenced
+/// visit also retains its run marker at the same index as its key in the receipt.
+pub(super) async fn restore_spike_visits(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character: CharacterId,
+    tracks: &mut BTreeMap<String, i64>,
+) -> StoredResult<()> {
+    use oteryn_gameplay_quests::quest::spike_visits::{is_visit, run_marker};
+
+    let marker = run_marker();
+    let candidates: Vec<&str> = tracks
+        .iter()
+        .filter(|(key, value)| **value > 1 && **value != marker && is_visit(key))
+        .map(|(key, _)| key.as_str())
+        .collect();
+    if candidates.is_empty() {
+        return Ok(());
+    }
+    let visited = sqlx::query_scalar::<_, String>(
+        "SELECT DISTINCT visit.site
+         FROM game_character_quest_receipts r
+         CROSS JOIN LATERAL unnest(r.track_keys, r.values_after) AS visit(site, marker)
+         WHERE r.character_id = encode($1,'hex')::uuid
+           AND r.quest_key = 'oteryn:quest.spike_task'
+           AND $3 = ANY(r.values_after)
+           AND visit.site = ANY($2::text[]) AND visit.marker = $3",
+    )
+    .bind(character.as_bytes().as_slice())
+    .bind(candidates)
+    .bind(marker)
+    .fetch_all(&mut **tx)
+    .await?;
+    for key in visited {
+        tracks.insert(key, marker);
+    }
+    Ok(())
+}
+
 impl DurabilityRoot {
     /// Historical carried USE is answered only by the immutable consumed-instance
     /// proof and its exact ingress; this never reacquires gameplay authority.
@@ -253,7 +291,6 @@ impl DurabilityRoot {
                     .bind(id)
                     .fetch_one(&mut *tx)
                     .await?;
-                    commit_semantic_read(tx, deadline).await?;
                     if over(&tracks, QUESTSTATE0_RL_01.min(QUESTSTATE0_RL_08_TRACKS))
                         || over(&states, QUESTSTATE0_RL_05.min(QUESTSTATE0_RL_08_STATES))
                         || over(&counter_progress, counter_progress_limit)
@@ -281,6 +318,8 @@ impl DurabilityRoot {
                         copy.tracks
                             .insert(row.try_get("track_key")?, row.try_get("value")?);
                     }
+                    restore_spike_visits(&mut tx, character, &mut copy.tracks).await?;
+                    commit_semantic_read(tx, deadline).await?;
                     if primal_killed {
                         let first_kill = copy
                             .tracks
@@ -670,6 +709,59 @@ impl oteryn_gameplay_quests::quest::log::QuestLogFacts for QuestStateCopy {
 mod tests {
     use super::*;
     use oteryn_gameplay_quests::quest::log::QuestLogFacts;
+
+    #[test]
+    fn spike_visits_survive_another_process_crediting_the_same_site()
+    -> std::result::Result<(), Box<dyn std::error::Error>> {
+        use oteryn_gameplay_quests::quest::spike_visits::run_marker;
+        use sqlx::Connection;
+
+        let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+            return Ok(());
+        };
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(async {
+                let mut conn = sqlx::PgConnection::connect(&admin).await?;
+                let mut tx = conn.begin().await?;
+                sqlx::query(
+                    "CREATE TEMP TABLE game_character_quest_receipts (
+                        character_id uuid, quest_key text, track_keys text[], values_after bigint[])",
+                )
+                .execute(&mut *tx)
+                .await?;
+
+                let character = CharacterId::from_bytes([
+                    0, 0, 0, 0, 0, 0, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 1,
+                ])?;
+                let prefix = "oteryn:quest-progress/quest/u10_20/spike_task_quest/";
+                let sites = [
+                    format!("{prefix}undercover/a_wyrm"),
+                    format!("{prefix}middle_mushroom/32163-32711-11"),
+                    format!("{prefix}undercover/a_drillworm"),
+                ];
+                let current = run_marker();
+                let other = if current == 2 { 3 } else { 2 };
+                for (keys, marker) in [(&sites[..2], current), (&sites[..], other)] {
+                    sqlx::query(
+                        "INSERT INTO game_character_quest_receipts VALUES
+                         (encode($1,'hex')::uuid,'oteryn:quest.spike_task',$2,$3)",
+                    )
+                    .bind(character.as_bytes().as_slice())
+                    .bind(keys)
+                    .bind(vec![marker; keys.len()])
+                    .execute(&mut *tx)
+                    .await?;
+                }
+                let mut tracks = sites.iter().map(|key| (key.clone(), other)).collect();
+                restore_spike_visits(&mut tx, character, &mut tracks).await?;
+                assert_eq!(tracks[&sites[0]], current);
+                assert_eq!(tracks[&sites[1]], current);
+                assert_eq!(tracks[&sites[2]], other);
+                Ok(())
+            })
+    }
 
     #[test]
     fn hive_checkpoint_shows_the_unfinished_personal_journal() -> std::result::Result<(), String> {

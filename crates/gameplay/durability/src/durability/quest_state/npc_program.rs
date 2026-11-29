@@ -463,6 +463,9 @@ impl DurabilityRoot {
                 .bind(id).bind((QUESTSTATE0_RL_08_STATES+1) as i64).fetch_all(&mut **tx).await?;
             if states.len()>QUESTSTATE0_RL_08_STATES {return Err(DurabilityError::InvalidStoredState);}
             let mut effective_tracks=tracks.clone();
+            if request.transition_key.starts_with("oteryn:quest-npc/spike/") {
+                super::storage::restore_spike_visits(&mut tx, character, &mut effective_tracks).await?;
+            }
             for state in states {
                 let quest:String=state.try_get("quest_key")?;
                 let stored:[u8;32]=state.try_get::<Vec<u8>,_>("definition_hash")?.try_into().map_err(|_|DurabilityError::InvalidStoredState)?;

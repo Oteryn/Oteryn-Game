@@ -11,10 +11,15 @@ static RUN: LazyLock<i64> = LazyLock::new(|| {
     ((nonce >> 1) as i64).max(2)
 });
 
-pub(super) fn is_visit(track: &str) -> bool {
+pub fn is_visit(track: &str) -> bool {
     track.strip_prefix(PREFIX).is_some_and(|suffix| {
         suffix.starts_with("middle_mushroom/") || suffix.starts_with("undercover/")
     })
+}
+
+/// Identifies this process in the immutable receipt of a committed visit.
+pub fn run_marker() -> i64 {
+    *RUN
 }
 
 /// Value seen by the donor's boolean visit guard.
