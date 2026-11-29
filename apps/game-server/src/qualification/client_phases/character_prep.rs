@@ -2,16 +2,6 @@
 //! Seeded rows re-admit to read durable state through the ordinary player path.
 use super::*;
 
-pub(super) async fn grant_premium(client: &oteryn_dev_client::DevClientSession) -> TestResult {
-    request_fixture_control(
-        uuid_text(client.join_snapshot().game_session_id.as_bytes()),
-        "--profile",
-        "premium".to_owned(),
-    )
-    .await?;
-    Ok(())
-}
-
 pub(super) fn declare_seeded(row: &str, prerequisites: &str, reason: &str) {
     evidence(&format!(
         "row={row} mode=seeded prerequisites={prerequisites} reason={reason:?}"
@@ -147,7 +137,7 @@ pub(super) async fn connect_c08(
     let clients = account.clients(scope);
     let mut initial = connect_character(&clients, tag, 0).await?;
     let session = initial.join_snapshot().game_session_id;
-    request_fixture_control(uuid_text(session.as_bytes()), "--profile", PROFILE.into()).await?;
+    request_fixture_control(uuid_text(session.as_bytes()), "--profile", PROFILE.to_owned()).await?;
     evidence(&format!(
         "FIXTURE profile={PROFILE} level={LEVEL} session={}",
         uuid_text(session.as_bytes())
@@ -307,7 +297,7 @@ pub(super) async fn grant_premium(client: &oteryn_dev_client::DevClientSession) 
     request_fixture_control(
         uuid_text(client.join_snapshot().game_session_id.as_bytes()),
         "--profile",
-        "premium".into(),
+        "premium".to_owned(),
     )
     .await?;
     Ok(())

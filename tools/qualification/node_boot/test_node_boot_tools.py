@@ -335,7 +335,7 @@ WORK=.
     def test_fresh_world_has_disjoint_core_packet_mp_and_sweep_fixtures(self):
         fixtures = section('readonly ACCOUNT_ID=', 'readonly FRESH_KEY_ID=')
         fixtures += section('BOOTSTRAP_ACCOUNTS=(', 'source "$GAME_SOURCE/tools/qualification/node_boot/activation_wait.sh"')
-        for w11_rows, count in (('', 15), ('W11.full', 16)):
+        for w11_rows, count in (('', 16), ('W11.full', 17)):
             with self.subTest(w11_rows=w11_rows):
                 result = bash(f'set -Eeuo pipefail\nNODE_BOOT_WORLD=1\nw11_rows="{w11_rows}"\n'
                               + fixtures + 'printf "%s\\n" "${BOOTSTRAP_ACCOUNTS[@]}"\n')
@@ -741,6 +741,7 @@ class CloudRunSummaryTests(unittest.TestCase):
             P16|PASS|
             P17|FAIL|precondition
             CS.rat|FAIL|expected-loot
+            P17.client|FAIL|replay-not-run
             ROWS-END
             SEAM_EVIDENCE E2EF1_GAP row=P17 expected rat route
             Error: P17 timed out

@@ -136,7 +136,7 @@ fn verify_tick_receipts(
         .map(|byte| format!("{byte:02x}"))
         .collect::<String>();
     let source = format!("source=creature:{identity}");
-    let applied_us = super::full_row_c08::spider_poison_application(client, spider, &source)?;
+    let applied_us = super::full_row_c08::spider_poison_application(client, spider, &source, 0)?;
     let mut ticks = Vec::new();
     for line in c08_timing_receipts(client, "qualification_poison_tick")? {
         if let Some(receipt) = read_tick_receipt(&line, &session_field, &source)? {

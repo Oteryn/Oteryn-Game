@@ -101,8 +101,6 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
             room: spawn_room,
         }),
         premium,
-        #[cfg(feature = "qualification-spawn")]
-        premium,
         shutdown,
     ));
     let mut expiry = Box::pin(both(

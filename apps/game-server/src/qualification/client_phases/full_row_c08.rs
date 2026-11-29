@@ -571,6 +571,7 @@ async fn poison(
     client: &mut DevClientSession,
     spider: oteryn_dev_client::EntityRef,
     stage: &str,
+    before_exposure: (usize, usize),
 ) -> TestResult<(u64, u64)> {
     require_poison_attribution(client)?;
     let session = client.join_snapshot().game_session_id;
@@ -598,7 +599,7 @@ async fn poison(
             first = false;
         }
         if remaining.is_some() && direct_damage_sequence.is_some() {
-            return wait_poison_tick(client, stage, spider).await;
+            return wait_poison_tick(client, stage, spider, before_exposure).await;
         }
         if expired {
             return Err(format!("step={stage} observed=no-creature-poison-condition server_sequence={sequence} direct_damage_sequence={direct_damage_sequence:?}").into());
@@ -663,9 +664,10 @@ pub(super) fn spider_poison_application(
     client: &DevClientSession,
     spider: oteryn_dev_client::EntityRef,
     source: &str,
+    prior_applications: usize,
 ) -> TestResult<u64> {
     let applications = c08_timing_receipts(client, "qualification_poison_applied")?;
-    let [application] = applications.as_slice() else {
+    let Some([application]) = applications.get(prior_applications..) else {
         return Err(
             format!("C08 requires one authoritative poison application: {applications:?}").into(),
         );
@@ -695,6 +697,7 @@ fn reconcile_poison_batch(
         return Err("C08 observed a poison fact without an owner receipt".into());
     }
     let mut records = Vec::with_capacity(receipts.len());
+    let mut prior_amount = 2;
     for (index, receipt) in receipts.iter().enumerate() {
         if !receipt.split_whitespace().any(|field| field == source) {
             return Err(format!("C08 poison came from a different creature: {receipt}").into());
@@ -706,9 +709,14 @@ fn reconcile_poison_batch(
         if deadline != Some(due_us) || timing_field(receipt, "processed_us")? != due_us {
             return Err(format!("C08 poison tick disagreed with the exact cadence: {receipt}").into());
         }
+        let amount = timing_field(receipt, "amount")?;
+        if !(1..=prior_amount).contains(&amount) {
+            return Err(format!("C08 poison damage exceeded its preceding tick or the Spider limit: {receipt}").into());
+        }
+        prior_amount = amount;
         records.push(ServerDamageEvidence {
             key: DamageKey::ConditionTick { session, due_us },
-            value: DamageValue::Hit(timing_field(receipt, "amount")?),
+            value: DamageValue::Hit(amount),
         });
     }
     for ((_, amount), recorded) in wire.iter().zip(&records) {
@@ -723,6 +731,7 @@ async fn wait_poison_tick(
     client: &mut DevClientSession,
     stage: &str,
     spider: oteryn_dev_client::EntityRef,
+    (prior_applications, prior_ticks): (usize, usize),
 ) -> TestResult<(u64, u64)> {
     use oteryn_protocol_oteryn::analyser::AnalyserFact;
 
@@ -735,7 +744,7 @@ async fn wait_poison_tick(
     let mut damage = 0_u64;
     let spider_id = spider.identity.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
     let source = format!("source=creature:{spider_id}");
-    let applied_us = spider_poison_application(client, spider, &source)?;
+    let applied_us = spider_poison_application(client, spider, &source, prior_applications)?;
     let prior_heals = c08_timing_receipts(client, "qualification_health_regeneration")?.len();
     let session = client.join_snapshot().game_session_id;
     loop {
@@ -761,7 +770,8 @@ async fn wait_poison_tick(
         }
         if let Some(&(sequence, _)) = wire.last() {
             let receipts = c08_timing_receipts(client, "qualification_poison_tick")?;
-            if reconcile_poison_batch(session, &source, applied_us, &receipts, &wire)? {
+            let receipts = receipts.get(prior_ticks..).ok_or("C08 poison tick receipts disappeared")?;
+            if reconcile_poison_batch(session, &source, applied_us, receipts, &wire)? {
                 let heals = c08_timing_receipts(client, "qualification_health_regeneration")?;
                 let recovered = heals[prior_heals..].iter()
                     .try_fold(0_u64, |total, line| -> TestResult<u64> {
@@ -774,7 +784,7 @@ async fn wait_poison_tick(
                 if u64::from(before_hp).checked_add(recovered).and_then(|health| health.checked_sub(damage))
                     == Some(u64::from(after_hp))
                 {
-                    for receipt in &receipts {
+                    for receipt in receipts {
                         evidence(&format!("C08_POISON_TICK stage={stage} condition_server_sequence={after} wire={wire:?} hp={before_hp}->{after_hp} {receipt}"));
                     }
                     return Ok((after, sequence));
@@ -944,8 +954,12 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     if poison_status(&mut client).await? {
         return Err("C08 first exposure started with pre-existing poison".into());
     }
+    let before_exposure = (
+        c08_timing_receipts(&client, "qualification_poison_applied")?.len(),
+        c08_timing_receipts(&client, "qualification_poison_tick")?.len(),
+    );
     let spider = travel_to_poison_spider(&mut client, world, &metadata.spawns, None).await?;
-    let damage = poison(&mut client, spider, "first-exposure").await?;
+    let damage = poison(&mut client, spider, "first-exposure", before_exposure).await?;
     row.pass(damage);
 
     let before_refusal = client
@@ -1050,8 +1064,12 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     if poison_status(&mut client).await? {
         return Err("C08 second exposure started with pre-existing poison".into());
     }
+    let before_exposure = (
+        c08_timing_receipts(&client, "qualification_poison_applied")?.len(),
+        c08_timing_receipts(&client, "qualification_poison_tick")?.len(),
+    );
     let aggressor = travel_to_poison_spider(&mut client, world, &metadata.spawns, None).await?;
-    let second = poison(&mut client, aggressor, "second-exposure").await?;
+    let second = poison(&mut client, aggressor, "second-exposure", before_exposure).await?;
     // Keep the real condition live through the combat timer and logout by
     // taking a short outdoor retreat, where the logout route is still legal.
     let persistence_site = walk_to_c08_isolated_site(
