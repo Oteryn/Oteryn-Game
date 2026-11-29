@@ -647,7 +647,7 @@ impl NpcTalkBook {
                 )
             } else if matches!(
                 reference.key.as_str(),
-                "oteryn:npc.frodo" | MORDECAI | "oteryn:npc.sinatuki"
+                "oteryn:npc.frodo" | MORDECAI | "oteryn:npc.sinatuki" | "oteryn:npc.xodet"
             ) {
                 // Use the pinned focus messages where supplied, with Crystal's defaults
                 // for Sinatuki. Only literal, single-line keywords are supported here.
@@ -1440,7 +1440,7 @@ mod tests {
     }
 
     #[test]
-    fn frodo_and_mordecai_trade_offers_reach_production_talk_book() -> Result<(), String> {
+    fn dialogue_merchants_reach_production_talk_book() -> Result<(), String> {
         let catalogue = crate::content::NpcDataCatalogue::load(
             std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../content")),
             std::ffi::OsStr::new("world"),
@@ -1471,6 +1471,30 @@ mod tests {
                     "{key}: {item_key}"
                 );
             }
+        }
+        let xodet = book.get("oteryn:npc.xodet").ok_or("Xodet missing")?;
+        let position = ChatPosition {
+            x: 0,
+            y: 0,
+            floor: 0,
+        };
+        let merchants = [TalkNpc {
+            id: 1u8,
+            position,
+            entry: xodet,
+        }];
+        let mut engaged = None;
+        assert!(talk(position, "hi", &merchants, &mut engaged).is_some());
+        assert_eq!(engaged, Some(1));
+        assert!(!xodet.dialogue_keyword_preempts_trade("oteryn:npc.xodet", "trade"));
+        for (item, price) in [(3147, 10), (3152, 95), (3174, 4)] {
+            let key = format!("oteryn:item.tibia.i{item}");
+            assert!(xodet.offers().iter().any(|offer| {
+                offer.item.key == key
+                    && offer.unit_price == price
+                    && offer.direction
+                        == crate::content::ProjectV2ServiceOfferDirection::SellToPlayer
+            }));
         }
         Ok(())
     }
