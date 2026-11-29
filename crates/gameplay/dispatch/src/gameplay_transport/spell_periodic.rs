@@ -327,7 +327,7 @@ impl ChannelSpellStates {
         let state = self.get_mut(runtime, actor, session)?;
         let before = std::mem::replace(state, next);
         let state = self.get(runtime, actor, session)?;
-        self.committed_cooldowns(runtime, actor, session, &before, state);
+        self.committed_cooldowns(runtime, actor, session, &before, state, None);
         publish.then(|| (state.revision(), state.vitals()))
     }
 }

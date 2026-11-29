@@ -24,11 +24,21 @@ pub struct CooldownFeed {
     snapshot: BTreeMap<Key, u64>,
     pending: Arc<Mutex<Option<CommittedCooldowns>>>,
     connection_generation: u64,
+    pub(super) game_session_id: GameSessionId,
+}
+
+/// The semantic owner clock used by the committed cooldown change.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct CooldownCommit {
+    pub(super) command_id: u64,
+    pub(super) clock_us: u64,
 }
 
 #[derive(Debug, Default)]
 pub(super) struct CommittedCooldowns {
     pub(super) deadlines: Option<BTreeMap<Key, u64>>,
+    // Keep provenance per slot so coalesced changes retain their own command.
+    pub(super) commits: BTreeMap<Key, CooldownCommit>,
     pub(super) started: BTreeSet<Key>,
     pub(super) rescued: Option<Vitals>,
 }
@@ -249,6 +259,7 @@ impl ChannelSpellStates {
             snapshot,
             pending,
             connection_generation: fence.connection_generation.get(),
+            game_session_id: session,
         })
     }
 
@@ -259,6 +270,7 @@ impl ChannelSpellStates {
         session: GameSessionId,
         before: &PlayerSpellState,
         after: &PlayerSpellState,
+        commit: Option<CooldownCommit>,
     ) {
         let activation = after.wheel_gift_activation();
         let rescued = activation
@@ -271,9 +283,14 @@ impl ChannelSpellStates {
             &before.cooldowns,
             &after.cooldowns,
             rescued,
+            commit,
         );
     }
 
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "Keep the cooldown change and its provenance in one mailbox update"
+    )]
     pub(super) fn record_cooldown_changes(
         &self,
         runtime: &ChannelRuntimeV1,
@@ -282,6 +299,7 @@ impl ChannelSpellStates {
         before: &Cooldowns,
         after: &Cooldowns,
         rescued: Option<Vitals>,
+        commit: Option<CooldownCommit>,
     ) {
         if before == after {
             return;
@@ -309,17 +327,26 @@ impl ChannelSpellStates {
             return;
         };
         if before != after {
-            if subscriber.sparse {
-                let changes = pending.deadlines.get_or_insert_with(BTreeMap::new);
-                for (key, deadline) in &after {
-                    if before.get(key) != Some(deadline) {
+            let changes = pending.deadlines.get_or_insert_with(BTreeMap::new);
+            for (key, deadline) in &after {
+                if before.get(key) != Some(deadline) {
+                    if subscriber.sparse {
                         changes.insert(*key, *deadline);
                     }
+                    if let Some(commit) = commit {
+                        pending.commits.insert(*key, commit);
+                    } else {
+                        pending.commits.remove(key);
+                    }
                 }
-                for key in before.keys().filter(|key| !after.contains_key(key)) {
+            }
+            for key in before.keys().filter(|key| !after.contains_key(key)) {
+                if subscriber.sparse {
                     changes.insert(*key, 0);
                 }
-            } else {
+                pending.commits.remove(key);
+            }
+            if !subscriber.sparse {
                 pending
                     .started
                     .extend(after.iter().filter_map(|(key, deadline)| {
@@ -403,6 +430,7 @@ impl TestReceipt {
             snapshot: BTreeMap::new(),
             pending: Arc::clone(&self.pending),
             connection_generation: admitted.continuity.connection_generation,
+            game_session_id: admitted.game_session_id,
         }
     }
 

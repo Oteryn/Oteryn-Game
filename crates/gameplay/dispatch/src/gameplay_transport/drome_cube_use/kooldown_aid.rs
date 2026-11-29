@@ -423,6 +423,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             &before,
             &states.actors[actor_index].2.cooldowns,
             None,
+            Some(crate::gameplay_transport::spell_cooldowns::CooldownCommit {
+                command_id: command,
+                clock_us: committed_at.get(),
+            }),
         );
         states.owner_wake.notify_one();
         Ok(true)

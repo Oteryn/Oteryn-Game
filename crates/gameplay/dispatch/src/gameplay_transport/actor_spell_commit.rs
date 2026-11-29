@@ -6,6 +6,7 @@
 use super::{ChannelSpellStates, SpellCastDisposition};
 use crate::foundation::StagedSpellBatch;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
+use crate::gameplay_transport::spell_cooldowns::CooldownCommit;
 use crate::spell::cast::PlayerSpellState;
 use crate::spell::combat_batch::{CombatBatchReceipt, Error, OwnerCombatBatch, OwnerCombatChange};
 use oteryn_protocol_oteryn::damage_element::DamageElement;
@@ -467,12 +468,23 @@ impl PlayerBatchPreflight {
             }
         }
         for replacement in self.replacements {
+            let commit = (self.batch.anchor.is_some()
+                && replacement.actor == self.batch.caster
+                && replacement.session == self.batch.command.game_session_id())
+            .then(|| CooldownCommit {
+                command_id: self.batch.command.command_id().get(),
+                clock_us: self
+                    .batch
+                    .now_us
+                    .map_or_else(|| self.batch.now_ms.saturating_mul(1000), |now| now.get()),
+            });
             states.committed_cooldowns(
                 runtime,
                 replacement.actor,
                 replacement.session,
                 &replacement.before,
                 &states.actors[replacement.index].2,
+                commit,
             );
         }
         self.batch
