@@ -218,6 +218,89 @@ async fn retire_count(h: &Harness) -> TestResult<i64> {
     )
 }
 
+pub(super) async fn qualify_transform_timing(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    held_at_due: bool,
+) -> TestResult {
+    use std::sync::atomic::Ordering::Relaxed;
+
+    let item = owner
+        .runtime
+        .lock()
+        .await
+        .visible_corpses()
+        .into_iter()
+        .next()
+        .ok_or("committed Rat corpse")?
+        .item
+        .item_instance_id;
+    let fresh = "oteryn:item.tibia.i5964";
+    let target = "oteryn:item.tibia.i3994";
+    let tick = Duration::from_millis(50);
+
+    super::journal_inventory::runtime_role(owner.root).await?;
+    set_corpse_age(h, item, 0).await?;
+    assert_eq!(current_definition(h, item).await?, fresh);
+    assert_eq!(transform_count(h, item).await?, 0);
+
+    let clock = &owner.states.test_owner_time;
+    let initial = 100_000_001;
+    clock.store(initial, Relaxed);
+    if held_at_due {
+        // First complete an ordinary sweep while the corpse is still fresh.
+        DurabilityRoot::with_background_holder(owner.drain_source_item_deadlines()).await;
+        assert_eq!(transform_count(h, item).await?, 0);
+        clock.store(initial + 1_000_000, Relaxed);
+        set_corpse_age(h, item, 10_000).await?;
+    }
+
+    let held = h.root.try_issue_semantic_pass()?;
+    DurabilityRoot::with_background_holder(owner.drain_source_item_deadlines()).await;
+    assert_eq!(current_definition(h, item).await?, fresh);
+    assert_eq!(transform_count(h, item).await?, 0);
+    assert!(owner.runtime.try_lock().is_ok());
+
+    // The fixture controls the monotonic owner clock independently of PostgreSQL's
+    // clock. Advance one owner tick with Tokio paused and rebase only the SQL
+    // fixture if this tick marks the authored deadline.
+    tokio::time::pause();
+    let started = tokio::time::Instant::now();
+    tokio::time::advance(tick).await;
+    let elapsed = tokio::time::Instant::now() - started;
+    clock.fetch_add(elapsed.as_micros().try_into()?, Relaxed);
+    tokio::time::resume();
+    held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    if !held_at_due {
+        set_corpse_age(h, item, 10_000).await?;
+    }
+    DurabilityRoot::with_background_holder(owner.drain_source_item_deadlines()).await;
+    assert_eq!(
+        current_definition(h, item).await?,
+        target,
+        "Rat must transform {}",
+        if held_at_due {
+            "within one tick of its deadline"
+        } else {
+            "on its due tick"
+        }
+    );
+    assert_eq!(transform_count(h, item).await?, 1);
+
+    clock.fetch_add(1_000_000, Relaxed);
+    DurabilityRoot::with_background_holder(owner.drain_source_item_deadlines()).await;
+    assert_eq!(current_definition(h, item).await?, target);
+    assert_eq!(
+        transform_count(h, item).await?,
+        1,
+        "replay must not duplicate the stage"
+    );
+    eprintln!(
+        "POSTGRES_CASE_EXECUTED corpse_decay_transform held_at_due={held_at_due} elapsed={elapsed:?} receipts=1"
+    );
+    Ok(())
+}
+
 pub(super) async fn qualify_first_transform(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     h: &Harness,

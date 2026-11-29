@@ -163,25 +163,39 @@ pub(super) fn dwarf_letter_scenario(creature: &str) -> TestResult {
 
 #[derive(Clone, Copy)]
 enum CorpseDecayCheck {
+    RatTiming { held_at_due: bool },
     RatTransform { drag: bool, successor: bool },
     Retirement(bool),
 }
 
 pub(super) fn scenario_with_rat_transform() -> TestResult {
-    scenario_with_rat_decay(false, false)
+    scenario_with_rat_decay(CorpseDecayCheck::RatTransform {
+        drag: false,
+        successor: false,
+    })
 }
 
 pub(super) fn scenario_with_rat_drag() -> TestResult {
-    scenario_with_rat_decay(true, false)
+    scenario_with_rat_decay(CorpseDecayCheck::RatTransform {
+        drag: true,
+        successor: false,
+    })
 }
 
 pub(super) fn scenario_with_rat_successor() -> TestResult {
-    scenario_with_rat_decay(true, true)
+    scenario_with_rat_decay(CorpseDecayCheck::RatTransform {
+        drag: true,
+        successor: true,
+    })
 }
 
-fn scenario_with_rat_decay(drag: bool, successor: bool) -> TestResult {
+pub(super) fn scenario_with_rat_decay_timing(held_at_due: bool) -> TestResult {
+    scenario_with_rat_decay(CorpseDecayCheck::RatTiming { held_at_due })
+}
+
+fn scenario_with_rat_decay(check: CorpseDecayCheck) -> TestResult {
     scenario_with_creature_observed(
-        Some(CorpseDecayCheck::RatTransform { drag, successor }),
+        Some(check),
         false,
         None,
         false,
@@ -208,7 +222,10 @@ fn scenario_with_creature_observed(
     analyser: bool,
     letter_creature: Option<&str>,
 ) -> TestResult {
-    let rat_bundle = matches!(decay_check, Some(CorpseDecayCheck::RatTransform { .. }));
+    let rat_bundle = matches!(
+        decay_check,
+        Some(CorpseDecayCheck::RatTransform { .. } | CorpseDecayCheck::RatTiming { .. })
+    );
     let in_fixture_frame = |position: MovementLocalPosition| MovementLocalPosition {
         floor: if rat_bundle { -position.floor } else { position.floor },
         ..position
@@ -1719,6 +1736,10 @@ fn scenario_with_creature_observed(
             children
         };
         let decay = match decay_check.filter(|_| !settle_radiant) {
+            Some(CorpseDecayCheck::RatTiming { held_at_due }) => {
+                super::corpse_decay_fixtures::qualify_transform_timing(&owner, &harness, held_at_due)
+                    .await
+            }
             Some(CorpseDecayCheck::RatTransform { drag, successor }) => {
                 let (current, _) = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
                     harness.root.clone(),

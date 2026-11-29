@@ -1,9 +1,13 @@
 //! Bounded source-owned world deadlines in the actual Channel owner cycle.
 use super::ComposedFreshAdmission;
+use crate::durability::{DurabilityError, spell_item_transaction::SpellItemError};
 
 use std::future::{Future, poll_fn};
 use std::pin::pin;
 use std::task::Poll;
+
+const SOURCE_ITEM_SWEEP_INTERVAL_US: u64 = 1_000_000;
+const SOURCE_ITEM_HOLDER_RETRY_US: u64 = 50_000;
 
 #[cfg(test)]
 tokio::task_local! {
@@ -40,7 +44,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return;
                 }
                 let now = self.owner_now().get();
-                states
+                let delay_until = |due: u64| match due.saturating_sub(now) {
+                    // An unavailable due producer cannot cause a busy loop.
+                    0 => 50_000,
+                    remaining => remaining.min(1_000_000),
+                };
+                let other_delay = states
                     .spell_timers
                     .as_ref()
                     .and_then(|timer| timer.next_due_time())
@@ -65,16 +74,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             .and_then(super::npc_voice::NpcVoiceCycle::next_due_us),
                     )
                     .min()
-                    .map_or(1_000_000, |due| {
-                        // An unavailable due producer cannot cause a busy loop.
-                        // A newly committed schedule wakes this pass immediately.
-                        let remaining = due.saturating_sub(now);
-                        if remaining == 0 {
-                            50_000
-                        } else {
-                            remaining.min(1_000_000)
-                        }
-                    })
+                    .map_or(1_000_000, delay_until);
+                let next_item_pass = states.next_item_deadline_pass_us;
+                if next_item_pass == 0 {
+                    other_delay
+                } else {
+                    other_delay.min(delay_until(next_item_pass))
+                }
             };
             let mut stopping = pin!(shutdown.cancelled());
             let mut delay = pin!(tokio::time::sleep(std::time::Duration::from_micros(
@@ -403,18 +409,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(permit) = self.spell_lane_permit().await else {
             return;
         };
-        let runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
         let now = self.owner_now().get();
-        if now < states.next_item_deadline_pass_us
-            || runtime.owner_fence().is_err()
+        let next = {
+            let states = self.states.spell_states.lock().await;
+            states.next_item_deadline_pass_us
+        };
+        if now < next {
+            return;
+        }
+        let runtime = self.runtime.lock().await;
+        if runtime.owner_fence().is_err()
             || source.source_digest() != runtime.content_pin().server_artifact_digest()
         {
             return;
         }
-        // Failed or uncertain commits also retry on the next bounded owner
-        // pass. Immutable SQL deadlines reconcile them without another cause.
-        states.next_item_deadline_pass_us = now.saturating_add(1_000_000);
         let scope = runtime.binding().runtime_scope();
         let mut change = DeadlineChange {
             ground: super::loop_move::GroundChange(Some(&self.states.loop_ground)),
@@ -430,10 +438,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 runtime.binding().scope_generation().get(),
             )
             .await;
-        if matches!(result, Ok(0)) {
+        let holder_unavailable = matches!(
+            result,
+            Err(SpellItemError::Durability(DurabilityError::RootUnavailable))
+        );
+        if matches!(result, Ok(0)) || holder_unavailable {
             change.ground.0 = None;
             change.inventory = None;
         }
+        drop(change);
+        drop(runtime);
+
+        // A refused checkout did no work. Retry on a short owner wake, with fresh
+        // scope and lane checks. Other outcomes keep the ordinary sweep cadence,
+        // including unknown commits, which reconcile from the immutable schedule.
+        let delay = if holder_unavailable {
+            SOURCE_ITEM_HOLDER_RETRY_US
+        } else {
+            SOURCE_ITEM_SWEEP_INTERVAL_US
+        };
+        let mut states = self.states.spell_states.lock().await;
+        states.next_item_deadline_pass_us = now.saturating_add(delay);
     }
 }
 
