@@ -792,6 +792,21 @@ impl Liveness {
         Ok(next)
     }
 
+    fn ack_applied<A: FreshAdmissionAuthority>(
+        &mut self,
+        authority: &A,
+        admitted: &AdmittedSession,
+        ack: oteryn_protocol_oteryn::LivenessAckView,
+    ) -> Result<(), FoundationProtocolError> {
+        self.ack(ack.probe_id)?;
+        if let Some(applied) = ack.last_applied_server_sequence
+            && applied <= admitted.continuity.server_sequence
+        {
+            authority.npc_replies_acknowledged(admitted.game_session_id, applied);
+        }
+        Ok(())
+    }
+
     /// An ack of a probe never sent is a protocol violation.
     fn ack(&mut self, probe_id: u64) -> Result<(), FoundationProtocolError> {
         if probe_id == 0 || probe_id > self.last_sent {
@@ -1406,15 +1421,26 @@ fn item_view_delta(
     delta: &ItemViewDelta,
 ) -> Option<(u64, Vec<u8>)> {
     let delta_sequence = sequence.checked_add(1)?;
-    let frame = encode_state_delta(
-        generation,
-        delta_sequence,
-        delta.domain_id,
-        delta.from,
-        delta.to,
-        delta.delta_type,
-        &delta.payload,
-    )
+    let frame = if delta.npc_purchase_command_ids.is_empty() {
+        encode_state_delta(
+            generation,
+            delta_sequence,
+            delta.domain_id,
+            delta.from,
+            delta.to,
+            delta.delta_type,
+            &delta.payload,
+        )
+    } else {
+        oteryn_protocol_oteryn::encode_npc_purchase_inventory_delta(
+            generation,
+            delta_sequence,
+            delta.from,
+            delta.to,
+            &delta.payload,
+            &delta.npc_purchase_command_ids,
+        )
+    }
     .ok()?;
     Some((delta_sequence, frame))
 }

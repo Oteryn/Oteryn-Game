@@ -11,9 +11,6 @@ mod full_e2ef3;
 #[path = "general_stats.rs"]
 mod general_stats;
 
-pub(super) mod harness_support;
-pub(super) use harness_support::logout_retrying_busy;
-
 #[path = "creature_sweep.rs"]
 mod creature_sweep;
 #[path = "mp/mount.rs"]
@@ -22,8 +19,6 @@ pub(in crate::qualification) use mp::legacy_d150;
 
 include!("character_core.rs");
 include!("character_release.rs");
-#[path = "character_prep.rs"]
-mod character_prep;
 include!("e2e_row_batch.rs");
 include!("floor_journey.rs");
 include!("full_e2ef7_mount.rs");
@@ -333,6 +328,8 @@ include!("full_e2ef5_mount.rs");
 #[path = "map_journey.rs"]
 mod map_journey;
 include!("native_content.rs");
+#[path = "character_prep.rs"]
+mod character_prep;
 #[path = "full_e2ef1.rs"]
 mod provisioning;
 include!("quest_journal.rs");
@@ -626,6 +623,15 @@ fn near_locker(world: &BundleWorld, at: TilePos) -> bool {
     })
 }
 
+fn town_route_retry_delay(
+    disposition: StepDisposition,
+    stationary: bool,
+    attempt: u8,
+) -> Option<Duration> {
+    (disposition == StepDisposition::Rejected && stationary && attempt <= 5)
+        .then_some(Duration::from_millis(500))
+}
+
 struct HuntDeath {
     actor: crate::foundation::ExactActorRef,
     stamina: u16,
@@ -732,7 +738,7 @@ async fn committed_hunt_death(
     .map_err(|_| "no committed death receipt for the spawned creature")?
 }
 
-fn parse_spawned_entity(answer: &str) -> TestResult<oteryn_dev_client::EntityRef> {
+pub(crate) fn parse_spawned_entity(answer: &str) -> TestResult<oteryn_dev_client::EntityRef> {
     let fields: Vec<_> = answer.split_ascii_whitespace().collect();
     let ["spawned", identity, generation] = fields.as_slice() else {
         return Err(format!("invalid hunt spawn response: {answer}").into());
@@ -752,10 +758,10 @@ async fn request_spawn(session: String, key: String) -> Result<String, String> {
     request_fixture_control(session, "--spawn", key).await
 }
 
-async fn request_fixture_control(
+pub(crate) async fn request_fixture_control(
     session: String,
     operation: &'static str,
-    argument: String,
+    argument: impl Into<Option<String>>,
 ) -> Result<String, String> {
     request_fixture_control_at("NODE_BOOT_CONTROL_SOCKET", session, operation, argument).await
 }
@@ -764,22 +770,17 @@ async fn request_fixture_control_at(
     socket_env: &str,
     session: String,
     operation: &'static str,
-    argument: String,
+    argument: impl Into<Option<String>>,
 ) -> Result<String, String> {
+    let argument = argument.into();
     let socket = required(socket_env).map_err(|error| error.to_string())?;
     let script = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tools/qualification/node_boot/provision.py");
     let output = tokio::task::spawn_blocking(move || {
         crate::qualification::provision_python()
             .arg(script)
-            .args([
-                "--socket",
-                &socket,
-                "--session",
-                &session,
-                operation,
-                &argument,
-            ])
+            .args(["--socket", &socket, "--session", &session, operation])
+            .args(argument)
             .output()
     })
     .await
@@ -840,7 +841,31 @@ async fn walk_with_landing_budget(
     let mut blocked = std::collections::BTreeSet::new();
     while let Some(direction) = path.pop_front() {
         let before = client.world_spatial().actor_position;
-        let movement = async { TestResult::Ok(client.step(direction).await?) };
+        let movement = async {
+            let mut outcome = client.step_retrying(direction).await?;
+            for attempt in 1..=6 {
+                if outcome.disposition != StepDisposition::Rejected
+                    || client.world_spatial().actor_position != before
+                {
+                    break;
+                }
+                evidence(&format!(
+                    "town_route step_rejected attempt={attempt} direction={direction:?} from={before:?} expected={:?} actual={:?}",
+                    landing(tile(before)?, direction),
+                    client.world_spatial().actor_position,
+                ));
+                let Some(delay) = town_route_retry_delay(
+                    outcome.disposition,
+                    client.world_spatial().actor_position == before,
+                    attempt,
+                ) else {
+                    break;
+                };
+                tokio::time::sleep(delay).await;
+                outcome = client.step_retrying(direction).await?;
+            }
+            TestResult::Ok(outcome)
+        };
         let outcome = match step_budget {
             Some(budget) => tokio::time::timeout(budget, movement).await.map_err(|_| {
                 format!("town route step deadline direction={direction:?} from={before:?}")
@@ -849,17 +874,13 @@ async fn walk_with_landing_budget(
         }?;
         let from = tile(before)?;
         let expected = landing(from, direction);
-        if outcome.disposition != StepDisposition::Moved {
-            evidence(&format!(
-                "ROUTE_STEP from={before:?} expected={expected:?} reply={outcome:?}"
-            ));
-        }
         if outcome.disposition == StepDisposition::Blocked
+            && client.world_spatial().actor_position == before
             && let Some(occupied) = expected
             && let Some(entities) = client.world_entities()
         {
             use oteryn_dev_client::EntityKind;
-            let blockers = entities
+            let visible_blockers: std::collections::BTreeSet<_> = entities
                 .iter()
                 .filter(|entity| {
                     &entity.entity.identity != entities.own_identity()
@@ -868,17 +889,10 @@ async fn walk_with_landing_budget(
                             EntityKind::Creature | EntityKind::Npc | EntityKind::Player
                         )
                 })
-                .filter_map(|entity| Some((tile(entity.position).ok()?, entity.entity)))
-                .collect::<Vec<_>>();
-            let occupant = harness_support::route_occupant(
-                client.world_spatial().actor_position == before,
-                blockers
-                    .iter()
-                    .filter_map(|&(at, id)| (at == occupied).then_some(id)),
-            )?;
-            let visible_blockers: std::collections::BTreeSet<_> =
-                blockers.into_iter().map(|(at, _)| at).collect();
-            if blocked.len() < 8
+                .filter_map(|entity| tile(entity.position).ok())
+                .collect();
+            if visible_blockers.contains(&occupied)
+                && blocked.len() < 8
                 && blocked.insert(occupied)
                 && let Some(detour) = route_around_occupant(
                     from,
@@ -889,9 +903,6 @@ async fn walk_with_landing_budget(
                     &landing,
                 )
             {
-                evidence(&format!(
-                    "ROUTE_DETOUR occupant={occupant:?} tile={occupied:?}"
-                ));
                 path = detour.into();
                 continue;
             }
@@ -924,7 +935,7 @@ pub(super) fn is_logout_rest_tile(world: &BundleWorld, at: TilePos) -> bool {
         .is_some_and(|tile| tile.protection_zone() && !tile.no_logout())
 }
 
-async fn fixture_logout_retrying_busy(
+pub(super) async fn logout_retrying_busy(
     client: &mut oteryn_dev_client::DevClientSession,
 ) -> TestResult<(
     Option<oteryn_protocol_oteryn::logout::LogoutResult>,
@@ -1081,7 +1092,7 @@ pub(super) async fn journeys(
         )
         .into());
     }
-    let (result, logout, attempts, busy_timed_out) = fixture_logout_retrying_busy(&mut client).await?;
+    let (result, logout, attempts, busy_timed_out) = logout_retrying_busy(&mut client).await?;
     if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("first town entry logout refused: {logout}; attempts={attempts}; busy_timed_out={busy_timed_out}").into());
     }
@@ -1101,6 +1112,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(2) {
+                // Requires current Premium.
                 verdict::indexed("C12.full", async {
                     full_row_c12::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1290,6 +1302,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(29) {
+                // Requires current Premium.
                 verdict::indexed("S07.full", async {
                     full_row_s07::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1304,6 +1317,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(31) {
+                // Requires current Premium.
                 verdict::indexed("S05.full", async {
                     full_row_s05::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1339,6 +1353,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(36) {
+                // Requires current Premium.
                 verdict::indexed("W12.full", async {
                     full_row_w12::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1374,6 +1389,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(41) {
+                // Requires current Premium.
                 verdict::indexed("S13c.full", async {
                     full_row_s13c::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1409,6 +1425,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(46) {
+                // Requires current Premium.
                 verdict::indexed("P20.full", async {
                     full_row_p20::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1437,6 +1454,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(50) {
+                // Requires current Premium.
                 verdict::indexed("P14.full", async {
                     full_row_p14::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1486,6 +1504,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(57) {
+                // Requires current Premium.
                 verdict::indexed("P06.full", async {
                     full_row_p06::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1549,6 +1568,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(66) {
+                // Requires current Premium.
                 verdict::indexed("E06.full", async {
                     full_row_e06::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1922,6 +1942,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(118) {
+                // Requires current Premium.
                 verdict::indexed("I07.client", async {
                     client_row_i07::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -2322,7 +2343,7 @@ pub(super) async fn journeys(
             }
             if e2e_row_selected(175) {
                 verdict::indexed("P19.client", async {
-                    client_row_p19::run_packet(clients).await;
+                    client_row_p19::run_packet(clients, world).await;
                     release_row_characters(clients).await
                 })
                 .await;
@@ -2489,6 +2510,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(199) {
+                // Requires current Premium.
                 verdict::indexed("S13c.client", async {
                     client_row_s13c::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -2496,6 +2518,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(200) {
+                // Requires current Premium.
                 verdict::indexed("S13b.client", async {
                     client_row_s13b::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -2503,6 +2526,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(201) {
+                // Requires current Premium.
                 verdict::indexed("S13a.client", async {
                     client_row_s13a::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -3161,6 +3185,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(298) {
+                // Requires current Premium.
                 verdict::indexed("W15c.full", async {
                     full_row_w15c::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -3443,7 +3468,7 @@ async fn profile_journey(
     })
     .ok_or("profile journey has no return route")?;
     walk(&mut client, world, &back).await?;
-    let (result, logout, attempts, busy_timed_out) = fixture_logout_retrying_busy(&mut client).await?;
+    let (result, logout, attempts, busy_timed_out) = logout_retrying_busy(&mut client).await?;
     if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("profile journey logout refused: {logout}; attempts={attempts}; busy_timed_out={busy_timed_out}").into());
     }
@@ -3451,6 +3476,9 @@ async fn profile_journey(
     combat?;
     spells
 }
+
+const C16C_CHARACTER: usize = 4;
+const W10_CHARACTER: usize = 3;
 
 async fn connect_world(
     clients: &SeamClients<'_>,
@@ -3460,20 +3488,10 @@ async fn connect_world(
 }
 
 fn fresh_grant_material(tag: u8) -> TestResult<([u8; 32], [u8; 16])> {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(1);
-    let sequence = NEXT_CONNECTION
-        .try_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
-            value.checked_add(1)
-        })
-        .map_err(|_| "qualification connection counter exhausted")?;
-    let mut nonce = [tag; 32];
-    nonce[24..].copy_from_slice(&sequence.to_be_bytes());
-    let mut attempt = v7(tag, 0x05);
-    attempt[8..].copy_from_slice(&sequence.to_be_bytes());
-    // Preserve all 64 counter bits around the UUIDv7 version and RFC variant.
-    attempt[6] |= (sequence >> 62) as u8;
-    attempt[8] = (attempt[8] & 0x3f) | 0x80;
+    let mut nonce = crate::node::operator_files::random_bytes::<32>()?;
+    nonce[0] = tag;
+    let mut attempt = crate::node::operator_files::uuid_v7()?;
+    attempt[7] = tag;
     Ok((nonce, attempt))
 }
 
@@ -3510,6 +3528,21 @@ pub(super) async fn connect_character(
     tag: u8,
     index: usize,
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
+    connect_character_with_capabilities(
+        clients,
+        tag,
+        index,
+        oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES,
+    )
+    .await
+}
+
+async fn connect_character_with_capabilities(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    index: usize,
+    supported_capabilities: &[u32],
+) -> TestResult<oteryn_dev_client::DevClientSession> {
     wait_character_released(clients, index).await?;
     let token = if requires_platform_grant(&clients.accounts[index]) {
         platform_row_grant(clients, index).await?
@@ -3530,16 +3563,19 @@ pub(super) async fn connect_character(
         };
         sign_grant(&grant, now_seconds()?)
     };
-    let client = oteryn_dev_client::connect_session(oteryn_dev_client::JoinRequest {
-        address: clients.address,
-        server_name: "localhost",
-        root_certificate: clients.certificate,
-        schema_revision: 1,
-        character_id: crate::foundation::CharacterId::decode(&clients.characters[index])?,
-        admission_material: token.as_bytes(),
-        client_build_id: "oteryn-dev-client/world-qualification",
-        deadline: Duration::from_secs(20),
-    })
+    let client = oteryn_dev_client::connect_session_with_capabilities(
+        oteryn_dev_client::JoinRequest {
+            address: clients.address,
+            server_name: "localhost",
+            root_certificate: clients.certificate,
+            schema_revision: 1,
+            character_id: crate::foundation::CharacterId::decode(&clients.characters[index])?,
+            admission_material: token.as_bytes(),
+            client_build_id: "oteryn-dev-client/world-qualification",
+            deadline: Duration::from_secs(20),
+        },
+        supported_capabilities,
+    )
     .await?;
     verdict::Harness::global().progress("admission");
     Ok(client)
@@ -3778,6 +3814,40 @@ fn qualification_nbtown_checks_first_entry_before_mutating_packets() -> TestResu
     Ok(())
 }
 
+#[test]
+fn qualification_fresh_grants_do_not_repeat_in_new_processes() -> TestResult {
+    const CHILD: &str = "OTERYN_TEST_FRESH_GRANT_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        println!("GRANT_MATERIAL={:?}", fresh_grant_material(0xe0)?);
+        return Ok(());
+    }
+    let material = || -> TestResult<String> {
+        let output = std::process::Command::new(std::env::current_exe()?)
+            .args([
+                "qualification_fresh_grants_do_not_repeat_in_new_processes",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .output()?;
+        assert!(output.status.success());
+        String::from_utf8(output.stdout)?
+            .lines()
+            .find_map(|line| {
+                line.split_once("GRANT_MATERIAL=")
+                    .map(|(_, material)| material)
+            })
+            .map(str::to_owned)
+            .ok_or_else(|| "child did not issue a grant".into())
+    };
+    let first = material()?;
+    let second = material()?;
+    let first = first.split_once("], [").ok_or("malformed first grant")?;
+    let second = second.split_once("], [").ok_or("malformed second grant")?;
+    assert_ne!(first.0, second.0, "grant nonce reused across processes");
+    assert_ne!(first.1, second.1, "attempt ID reused across processes");
+    Ok(())
+}
+
 #[cfg(test)]
 #[test]
 fn qualification_nbfix_fresh_grants_for_reconnects_and_colliding_tags() -> TestResult {
@@ -3793,6 +3863,27 @@ fn qualification_nbfix_fresh_grants_for_reconnects_and_colliding_tags() -> TestR
         assert_eq!(attempt[8] >> 6, 2);
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn qualification_nbroute_retries_only_stationary_rejections_with_a_bound() {
+    for attempt in 1..=6 {
+        assert_eq!(
+            town_route_retry_delay(StepDisposition::Rejected, true, attempt),
+            (attempt <= 5).then_some(Duration::from_millis(500)),
+        );
+        for disposition in [StepDisposition::Moved, StepDisposition::Blocked] {
+            assert_eq!(town_route_retry_delay(disposition, true, attempt), None);
+        }
+        for disposition in [
+            StepDisposition::Moved,
+            StepDisposition::Blocked,
+            StepDisposition::Rejected,
+        ] {
+            assert_eq!(town_route_retry_delay(disposition, false, attempt), None);
+        }
+    }
 }
 
 #[cfg(test)]

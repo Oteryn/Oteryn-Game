@@ -1351,7 +1351,7 @@ pub fn decoded_placement(row: &sqlx::postgres::PgRow) -> Result<GroundPlacement>
 // mutable ItemInstances without requiring UPDATE on immutable locations.
 // WP3 permits at most 32 result columns, including for an empty tile.
 // Pack the four current corpse scope values together; keep every proof below.
-const TILE_ROWS: &str = "SELECT ARRAY[r.world_id::text,r.channel_id::text,r.creature_actor_generation::text,r.creature_definition_key,r.creature_definition_revision,r.spell_production_key,r.spell_revision,r.character_id::text,r.game_session_id::text,r.command_id::text,r.ownership_generation::text,r.caster_lease_generation::text] AS origin_text,i.item_instance_id::text,i.definition_family,i.definition_production_key,i.definition_revision_ref,i.quantity,i.state_revision::text,i.minted_transaction_id::text,g.stack_ordinal::text,g.runtime_scope_ownership_generation::text AS ground_scope_generation,g.spatial_position,g.corpse_ref,g.map_revision,g.content_revision,g.native_room_placement_context,ARRAY[COALESCE(fc.blocks_movement,l.blocks_movement,nm.blocks_movement,CASE WHEN ef.transaction_id IS NOT NULL THEN false END),COALESCE(fc.blocks_projectile,l.blocks_projectile,nm.blocks_projectile,CASE WHEN ef.transaction_id IS NOT NULL THEN false END),COALESCE(fc.immovable_block_solid,l.immovable_block_solid,nm.immovable_block_solid,CASE WHEN ef.transaction_id IS NOT NULL THEN false END),(nm.transaction_id IS NOT NULL),(ef.transaction_id IS NOT NULL)] AS collision_flags,cm.envelope AS corpse_mint_envelope,ARRAY[g.world_id::text,g.channel_id::text,g.instance_id::text,g.scope_kind::text] AS corpse_current_scope,l.expires_at_unix_ms,l.definition_production_key AS origin_item_key,r.cause_kind AS origin_cause_kind,r.creature_placement AS creature_origin_placement,r.creature_occurrence AS creature_origin_occurrence,r.creature_map_digest AS creature_origin_map,r.creature_frame_digest AS creature_origin_frame,r.creature_source_body_digest AS creature_origin_body,r.creature_cast_digest AS creature_origin_cast,r.occurred_at_unix_ms AS origin_created_unix_ms,r.caster_placement_digest AS origin_placement,r.catalog_digest AS origin_catalog,l.content_generation_digest AS origin_content, EXISTS (SELECT 1 FROM game_item_mint_receipts m WHERE m.item_instance_id=i.item_instance_id AND m.loot_purpose_key='CORPSE_MATERIALIZATION') AS corpse FROM game_item_ground_locations g JOIN game_item_instances i ON i.item_instance_id=g.item_instance_id LEFT JOIN LATERAL (SELECT v.envelope FROM game_item_mint_receipts m JOIN game_item_mint_reservations v ON v.transaction_id=m.transaction_id AND v.item_instance_id=m.item_instance_id AND v.event_id=m.event_id AND v.intent_binding=m.intent_binding AND sha256(v.envelope)=m.envelope_sha256 JOIN game_item_audit_outbox a ON a.transaction_id=m.transaction_id AND a.item_instance_id=m.item_instance_id AND a.event_id=m.event_id AND a.envelope=v.envelope AND a.envelope_sha256=m.envelope_sha256 AND a.occurred_at=m.occurred_at WHERE m.item_instance_id=i.item_instance_id AND m.transaction_id=i.minted_transaction_id AND m.loot_purpose_key='CORPSE_MATERIALIZATION' AND m.draw_ordinal=0 AND m.materialized_at IS NOT NULL AND m.loot_table_family='Item' AND i.quantity=1 AND i.world_id=g.world_id AND m.death_world_id=g.world_id AND m.death_scope_kind=g.scope_kind AND m.death_channel_id IS NOT DISTINCT FROM g.channel_id AND m.death_instance_id IS NOT DISTINCT FROM g.instance_id AND m.death_scope_ownership_generation<=g.runtime_scope_ownership_generation) cm ON true LEFT JOIN game_spell_item_lines l ON l.item_instance_id=i.item_instance_id AND l.operation_kind=1 AND l.transaction_id=i.minted_transaction_id LEFT JOIN game_spell_item_receipts r ON r.transaction_id=l.transaction_id LEFT JOIN game_spell_field_temporal_schedules fc ON fc.item_instance_id=i.item_instance_id AND fc.source_transaction_id=i.minted_transaction_id AND (fc.definition_family,fc.definition_production_key,fc.definition_revision)=(i.definition_family,i.definition_production_key,i.definition_revision_ref) AND fc.content_digest=l.content_generation_digest LEFT JOIN game_elemental_energy_field_receipts ef ON ef.item_instance_id=i.item_instance_id AND game_elemental_energy_field_source(i.item_instance_id) LEFT JOIN game_native_map_item_receipts nm ON nm.item_instance_id=i.item_instance_id AND nm.transaction_id=i.minted_transaction_id AND nm.reset_epoch=coalesce((SELECT reset_epoch FROM game_world_reset_active WHERE world_id=g.world_id),0) AND (nm.definition_family,nm.definition_key,nm.definition_revision)=(i.definition_family,i.definition_production_key,i.definition_revision_ref) AND nm.quantity=i.quantity AND i.state_revision=1 AND i.last_transaction_id IS NULL AND (nm.world_id,nm.channel_id,nm.spatial_position,nm.map_revision,nm.content_revision,nm.placement_context)=(g.world_id,g.channel_id,g.spatial_position,g.map_revision,g.content_revision,g.native_room_placement_context) AND (nm.scope_generation=g.runtime_scope_ownership_generation OR EXISTS(SELECT 1 FROM game_native_map_scope_adoptions ad WHERE ad.source_transaction_id=nm.transaction_id AND ad.ownership_generation=g.runtime_scope_ownership_generation)) AND nm.content_revision='sha256:'||encode(nm.content_digest,'hex') AND nm.map_revision='sha256:'||encode(nm.map_digest,'hex') AND nm.placement_context=nm.frame_digest AND (nm.owner_kind IS NULL OR nm.owner_kind IN('container','door')) AND EXISTS(SELECT 1 FROM game_native_map_item_audit na WHERE na.transaction_id=nm.transaction_id AND na.item_instance_id=nm.item_instance_id AND na.event_id=nm.event_id AND na.envelope=nm.source_intent AND na.envelope_digest=nm.binding AND na.created_xact_id=nm.created_xact_id) WHERE g.world_id=encode($1,'hex')::uuid AND g.scope_kind=$7 AND g.channel_id IS NOT DISTINCT FROM encode($2,'hex')::uuid AND g.instance_id IS NOT DISTINCT FROM encode($8,'hex')::uuid AND g.spatial_position=$3 AND g.map_revision=$4 AND g.content_revision=$5 AND g.native_room_placement_context=$6 AND i.lifecycle=1 ORDER BY g.stack_ordinal DESC NULLS FIRST LIMIT 501 FOR UPDATE OF i";
+const TILE_ROWS: &str = "SELECT ARRAY[r.world_id::text,r.channel_id::text,r.creature_actor_generation::text,r.creature_definition_key,r.creature_definition_revision,r.spell_production_key,r.spell_revision,r.character_id::text,r.game_session_id::text,r.command_id::text,r.ownership_generation::text,r.caster_lease_generation::text] AS origin_text,i.item_instance_id::text,i.definition_family,i.definition_production_key,i.definition_revision_ref,i.quantity,i.state_revision::text,i.minted_transaction_id::text,g.stack_ordinal::text,(g.runtime_scope_ownership_generation=$9::text::numeric OR COALESCE(game_dragged_rat_ground_current(i.item_instance_id,g.world_id,g.channel_id,$9::text::numeric,g.stack_ordinal),false)) AS ground_custody_current,g.spatial_position,g.corpse_ref,g.map_revision,g.content_revision,g.native_room_placement_context,ARRAY[COALESCE(fc.blocks_movement,l.blocks_movement,nm.blocks_movement,CASE WHEN ef.transaction_id IS NOT NULL THEN false END),COALESCE(fc.blocks_projectile,l.blocks_projectile,nm.blocks_projectile,CASE WHEN ef.transaction_id IS NOT NULL THEN false END),COALESCE(fc.immovable_block_solid,l.immovable_block_solid,nm.immovable_block_solid,CASE WHEN ef.transaction_id IS NOT NULL THEN false END),(nm.transaction_id IS NOT NULL),(ef.transaction_id IS NOT NULL)] AS collision_flags,cm.envelope AS corpse_mint_envelope,ARRAY[g.world_id::text,g.channel_id::text,g.instance_id::text,g.scope_kind::text] AS corpse_current_scope,l.expires_at_unix_ms,l.definition_production_key AS origin_item_key,r.cause_kind AS origin_cause_kind,r.creature_placement AS creature_origin_placement,r.creature_occurrence AS creature_origin_occurrence,r.creature_map_digest AS creature_origin_map,r.creature_frame_digest AS creature_origin_frame,r.creature_source_body_digest AS creature_origin_body,r.creature_cast_digest AS creature_origin_cast,r.occurred_at_unix_ms AS origin_created_unix_ms,r.caster_placement_digest AS origin_placement,r.catalog_digest AS origin_catalog,l.content_generation_digest AS origin_content, EXISTS (SELECT 1 FROM game_item_mint_receipts m WHERE m.item_instance_id=i.item_instance_id AND m.loot_purpose_key='CORPSE_MATERIALIZATION') AS corpse FROM game_item_ground_locations g JOIN game_item_instances i ON i.item_instance_id=g.item_instance_id LEFT JOIN LATERAL (SELECT v.envelope FROM game_item_mint_receipts m JOIN game_item_mint_reservations v ON v.transaction_id=m.transaction_id AND v.item_instance_id=m.item_instance_id AND v.event_id=m.event_id AND v.intent_binding=m.intent_binding AND sha256(v.envelope)=m.envelope_sha256 JOIN game_item_audit_outbox a ON a.transaction_id=m.transaction_id AND a.item_instance_id=m.item_instance_id AND a.event_id=m.event_id AND a.envelope=v.envelope AND a.envelope_sha256=m.envelope_sha256 AND a.occurred_at=m.occurred_at WHERE m.item_instance_id=i.item_instance_id AND m.transaction_id=i.minted_transaction_id AND m.loot_purpose_key='CORPSE_MATERIALIZATION' AND m.draw_ordinal=0 AND m.materialized_at IS NOT NULL AND m.loot_table_family='Item' AND i.quantity=1 AND i.world_id=g.world_id AND m.death_world_id=g.world_id AND m.death_scope_kind=g.scope_kind AND m.death_channel_id IS NOT DISTINCT FROM g.channel_id AND m.death_instance_id IS NOT DISTINCT FROM g.instance_id AND m.death_scope_ownership_generation<=g.runtime_scope_ownership_generation) cm ON true LEFT JOIN game_spell_item_lines l ON l.item_instance_id=i.item_instance_id AND l.operation_kind=1 AND l.transaction_id=i.minted_transaction_id LEFT JOIN game_spell_item_receipts r ON r.transaction_id=l.transaction_id LEFT JOIN game_spell_field_temporal_schedules fc ON fc.item_instance_id=i.item_instance_id AND fc.source_transaction_id=i.minted_transaction_id AND (fc.definition_family,fc.definition_production_key,fc.definition_revision)=(i.definition_family,i.definition_production_key,i.definition_revision_ref) AND fc.content_digest=l.content_generation_digest LEFT JOIN game_elemental_energy_field_receipts ef ON ef.item_instance_id=i.item_instance_id AND game_elemental_energy_field_source(i.item_instance_id) LEFT JOIN game_native_map_item_receipts nm ON nm.item_instance_id=i.item_instance_id AND nm.transaction_id=i.minted_transaction_id AND nm.reset_epoch=coalesce((SELECT reset_epoch FROM game_world_reset_active WHERE world_id=g.world_id),0) AND (nm.definition_family,nm.definition_key,nm.definition_revision)=(i.definition_family,i.definition_production_key,i.definition_revision_ref) AND nm.quantity=i.quantity AND i.state_revision=1 AND i.last_transaction_id IS NULL AND (nm.world_id,nm.channel_id,nm.spatial_position,nm.map_revision,nm.content_revision,nm.placement_context)=(g.world_id,g.channel_id,g.spatial_position,g.map_revision,g.content_revision,g.native_room_placement_context) AND (nm.scope_generation=g.runtime_scope_ownership_generation OR EXISTS(SELECT 1 FROM game_native_map_scope_adoptions ad WHERE ad.source_transaction_id=nm.transaction_id AND ad.ownership_generation=g.runtime_scope_ownership_generation)) AND nm.content_revision='sha256:'||encode(nm.content_digest,'hex') AND nm.map_revision='sha256:'||encode(nm.map_digest,'hex') AND nm.placement_context=nm.frame_digest AND (nm.owner_kind IS NULL OR nm.owner_kind IN('container','door')) AND EXISTS(SELECT 1 FROM game_native_map_item_audit na WHERE na.transaction_id=nm.transaction_id AND na.item_instance_id=nm.item_instance_id AND na.event_id=nm.event_id AND na.envelope=nm.source_intent AND na.envelope_digest=nm.binding AND na.created_xact_id=nm.created_xact_id) WHERE g.world_id=encode($1,'hex')::uuid AND g.scope_kind=$7 AND g.channel_id IS NOT DISTINCT FROM encode($2,'hex')::uuid AND g.instance_id IS NOT DISTINCT FROM encode($8,'hex')::uuid AND g.spatial_position=$3 AND g.map_revision=$4 AND g.content_revision=$5 AND g.native_room_placement_context=$6 AND i.lifecycle=1 ORDER BY g.stack_ordinal DESC NULLS FIRST LIMIT 501 FOR UPDATE OF i";
 
 async fn locked_tile_rows(
     tx: &mut Transaction<'_, Postgres>,
@@ -1400,6 +1400,7 @@ pub async fn locked_tile_rows_for_scope(
         .bind(&target.placement_context)
         .bind(scope_kind)
         .bind(instance.map(|id| id.to_vec()))
+        .bind(authority.ownership_generation.to_string())
         .fetch_all(&mut **tx)
         .await?;
     if rows.len() > 500 {
@@ -1408,7 +1409,7 @@ pub async fn locked_tile_rows_for_scope(
         ));
     }
     for row in &rows {
-        if integer(row.try_get("ground_scope_generation")?)? != authority.ownership_generation {
+        if !row.try_get::<bool, _>("ground_custody_current")? {
             return Err(SpellItemError::Rejected(
                 "Ground custody belongs to an unreconciled scope generation",
             ));
@@ -3244,8 +3245,52 @@ pub async fn prepare_rune_instance_consumption_in_transaction(
     caster_ground: &GroundPlacement,
     qualify_parent: &(dyn Fn(&TypedDefinitionRef) -> Option<QualifiedItemDefinition> + Send + Sync),
 ) -> Result<DurableRuneUseReservation> {
+    resolve_rune_instance(
+        tx,
+        authority,
+        qualified,
+        item_instance_id,
+        Some(expected_state_revision),
+        caster_ground,
+        qualify_parent,
+    )
+    .await
+}
+
+/// Snapshot the revision using the exact same custody proof as the eventual debit.
+pub async fn current_rune_instance_revision(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &SpellItemAuthority,
+    qualified: &QualifiedRuneDefinition,
+    item_instance_id: [u8; 16],
+    caster_ground: &GroundPlacement,
+    qualify_parent: &(dyn Fn(&TypedDefinitionRef) -> Option<QualifiedItemDefinition> + Send + Sync),
+) -> Result<u64> {
+    Ok(resolve_rune_instance(
+        tx,
+        authority,
+        qualified,
+        item_instance_id,
+        None,
+        caster_ground,
+        qualify_parent,
+    )
+    .await?
+    .source
+    .state_revision)
+}
+
+async fn resolve_rune_instance(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &SpellItemAuthority,
+    qualified: &QualifiedRuneDefinition,
+    item_instance_id: [u8; 16],
+    expected_state_revision: Option<u64>,
+    caster_ground: &GroundPlacement,
+    qualify_parent: &(dyn Fn(&TypedDefinitionRef) -> Option<QualifiedItemDefinition> + Send + Sync),
+) -> Result<DurableRuneUseReservation> {
     check_transaction(tx, authority).await?;
-    if expected_state_revision == 0
+    if expected_state_revision == Some(0)
         || item_instance_id[6] >> 4 != 7
         || item_instance_id[8] & 192 != 128
         || qualified.source_item_id == 0
@@ -3262,7 +3307,14 @@ pub async fn prepare_rune_instance_consumption_in_transaction(
             "unqualified Rune source definition",
         ));
     }
-    let row=sqlx::query("SELECT i.item_instance_id::text,i.quantity,i.state_revision::text,e.parent_item_instance_id::text AS parent,e.placement_ordinal::text AS ordinal,s.slot,es.revision::text AS equipment_revision FROM game_item_instances i LEFT JOIN game_item_container_entries e ON e.item_instance_id=i.item_instance_id LEFT JOIN game_character_equipment_slots s ON s.item_instance_id=i.item_instance_id LEFT JOIN game_character_equipment_state es ON es.character_id=s.character_id WHERE i.item_instance_id=encode($1,'hex')::uuid AND i.world_id=encode($2,'hex')::uuid AND i.lifecycle=1 AND (i.definition_family,i.definition_production_key,i.definition_revision_ref)=($3,$4,$5) AND i.quantity>=1 AND ((e.character_id=encode($6,'hex')::uuid AND e.world_id=i.world_id) OR (s.character_id=encode($6,'hex')::uuid AND s.world_id=i.world_id)) FOR UPDATE OF i")
+    let row=sqlx::query("SELECT i.item_instance_id::text,i.quantity,i.state_revision::text,e.parent_item_instance_id::text AS parent,e.placement_ordinal::text AS ordinal,s.slot,es.revision::text AS equipment_revision FROM game_item_instances i LEFT JOIN LATERAL (
+        SELECT parent_item_instance_id, placement_ordinal, character_id, world_id
+        FROM game_item_container_entries WHERE item_instance_id=i.item_instance_id
+        UNION ALL
+        SELECT n.parent_item_instance_id, n.placement_ordinal, o.owner_character, n.world_id
+        FROM game_item_nested_entries n CROSS JOIN LATERAL game_item_loop_owner(n.parent_item_instance_id) o
+        WHERE n.item_instance_id=i.item_instance_id AND o.depth BETWEEN 1 AND 7
+    ) e ON true LEFT JOIN game_character_equipment_slots s ON s.item_instance_id=i.item_instance_id LEFT JOIN game_character_equipment_state es ON es.character_id=s.character_id WHERE i.item_instance_id=encode($1,'hex')::uuid AND i.world_id=encode($2,'hex')::uuid AND i.lifecycle=1 AND (i.definition_family,i.definition_production_key,i.definition_revision_ref)=($3,$4,$5) AND i.quantity>=1 AND ((e.character_id=encode($6,'hex')::uuid AND e.world_id=i.world_id) OR (s.character_id=encode($6,'hex')::uuid AND s.world_id=i.world_id)) FOR UPDATE OF i")
         .bind(item_instance_id.as_slice()).bind(authority.world.as_slice()).bind(&q.definition.family)
         .bind(&q.definition.production_key).bind(&q.definition.revision_ref).bind(authority.character.as_slice())
         .fetch_optional(&mut **tx).await?.ok_or(SpellItemError::Rejected("exact carried Rune absent"))?;
@@ -3303,7 +3355,7 @@ pub async fn prepare_rune_instance_consumption_in_transaction(
         custody,
         caster_ground: caster_ground.clone(),
     };
-    if source.state_revision != expected_state_revision {
+    if expected_state_revision.is_some_and(|expected| source.state_revision != expected) {
         return Err(SpellItemError::Rejected(
             "Rune source state revision changed",
         ));
@@ -3345,7 +3397,14 @@ async fn verify_rune_container_chain(
         if !visited.insert(parent) {
             return Err(SpellItemError::Rejected("Rune container ancestry cycle"));
         }
-        let row=sqlx::query("SELECT i.definition_family,i.definition_production_key,i.definition_revision_ref,bag.item_instance_id::text AS root,e.parent_item_instance_id::text AS parent,(SELECT count(*) FROM game_item_container_entries children WHERE children.parent_item_instance_id=i.item_instance_id) AS children FROM game_item_instances i LEFT JOIN game_item_container_slots bag ON bag.item_instance_id=i.item_instance_id AND bag.character_id=encode($3,'hex')::uuid AND bag.world_id=i.world_id LEFT JOIN game_item_container_entries e ON e.item_instance_id=i.item_instance_id AND e.character_id=encode($3,'hex')::uuid AND e.world_id=i.world_id WHERE i.item_instance_id=encode($1,'hex')::uuid AND i.world_id=encode($2,'hex')::uuid AND i.lifecycle=1 AND i.quantity=1 FOR UPDATE OF i")
+        let row=sqlx::query("SELECT i.definition_family,i.definition_production_key,i.definition_revision_ref,bag.item_instance_id::text AS root,e.parent_item_instance_id::text AS parent,((SELECT count(*) FROM game_item_container_entries WHERE parent_item_instance_id=i.item_instance_id)
+        + (SELECT count(*) FROM game_item_nested_entries WHERE parent_item_instance_id=i.item_instance_id)) AS children FROM game_item_instances i LEFT JOIN game_item_container_slots bag ON bag.item_instance_id=i.item_instance_id AND bag.character_id=encode($3,'hex')::uuid AND bag.world_id=i.world_id LEFT JOIN LATERAL (
+        SELECT parent_item_instance_id FROM game_item_container_entries
+        WHERE item_instance_id=i.item_instance_id AND character_id=encode($3,'hex')::uuid AND world_id=i.world_id
+        UNION ALL
+        SELECT parent_item_instance_id FROM game_item_nested_entries
+        WHERE item_instance_id=i.item_instance_id AND world_id=i.world_id
+    ) e ON true WHERE i.item_instance_id=encode($1,'hex')::uuid AND i.world_id=encode($2,'hex')::uuid AND i.lifecycle=1 AND i.quantity=1 FOR UPDATE OF i")
             .bind(parent.as_slice()).bind(authority.world.as_slice()).bind(authority.character.as_slice())
             .fetch_optional(&mut **tx).await?.ok_or(SpellItemError::Rejected("Rune ancestor Item not live/current"))?;
         let definition = decoded_definition(&row)?;

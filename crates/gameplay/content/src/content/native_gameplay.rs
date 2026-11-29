@@ -1421,6 +1421,23 @@ pub fn decode(bytes: &[u8]) -> Result<DecodedNativeGameplay<'_>, ContentError> {
         {
             return Err(invalid("ITEMHOLD-Q Wiki identity collision"));
         }
+        // S06's Global identity is qualified by the Golden Box proof, independently
+        // of the older Crystal and candidate binding inventories.
+        let golden_box_proof: serde_json::Value = serde_json::from_slice(include_bytes!(
+            "../../../../../tools/content-schema/native-gameplay/s06-golden-box-profile.json"
+        ))
+        .map_err(|_| invalid("S06 Golden Box proof"))?;
+        let golden_box_binding: super::project::ProjectV2SourceIdentityBinding =
+            serde_json::from_value(golden_box_proof["records"][0]["production_binding"].clone())
+                .map_err(|_| invalid("S06 Golden Box binding"))?;
+        if golden_box_binding.external_id != "50063"
+            || golden_box_binding.target.key != "oteryn:item.tibia.i50063"
+            || admitted
+                .insert(golden_box_binding.external_id.clone(), golden_box_binding)
+                .is_some()
+        {
+            return Err(invalid("S06 Golden Box exact identity"));
+        }
         let loot_bindings: Vec<super::project::ProjectV2SourceIdentityBinding> =
             serde_json::from_slice(include_bytes!(
                 "../../../../../tools/content-schema/native-gameplay/cloot2-wiki-item-bindings.json"
@@ -4417,6 +4434,50 @@ mod tests {
         supplied.item_profiles = Some(pinned(&serde_json::to_vec(&profiles).unwrap()));
         assert!(compile_native_gameplay(baseline.compiled(), &supplied).is_err());
     }
+    #[test]
+    fn twenty_miles_overlays_reject_rehashed_invalid_records()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let baseline = qualify_native_entry_room(test_source(1)?.world_id)?;
+        let mut supplied = input();
+        let items =
+            include_bytes!("../../../../../content/items/definitions/spell-native-profiles.json");
+        let appearances =
+            include_bytes!("../../../../../content/presentations/bindings/spell-appearances.json");
+        supplied.item_profiles = Some(pinned(items));
+        compile_native_gameplay(baseline.compiled(), &supplied)?;
+
+        let mut profiles: Value = serde_json::from_slice(items)?;
+        let slab = profiles["records"]
+            .as_array_mut()
+            .ok_or("item records")?
+            .iter_mut()
+            .find(|row| {
+                row["production_definition"]["production_key"] == "oteryn:item.tibia.i21753"
+            })
+            .ok_or("nacre slab profile")?;
+        slab["unknown_field"] = true.into();
+        supplied.item_profiles = Some(pinned(&serde_json::to_vec(&profiles)?));
+        assert!(compile_native_gameplay(baseline.compiled(), &supplied).is_err());
+
+        let compile_appearance = |bytes: &[u8]| {
+            super::super::native_spell_appearances::compile(
+                bytes,
+                super::super::digest::sha256(bytes),
+            )
+        };
+        compile_appearance(appearances)?;
+        let mut poses: Value = serde_json::from_slice(appearances)?;
+        let swimming = poses["records"]
+            .as_array_mut()
+            .ok_or("appearance records")?
+            .iter_mut()
+            .find(|row| row["outfit_key"] == "oteryn:outfit.source.crystal.look267")
+            .ok_or("swimming appearance")?;
+        swimming["look_type"] = 268.into();
+        assert!(compile_appearance(&serde_json::to_vec(&poses)?).is_err());
+        Ok(())
+    }
+
     /// Explicit local qualification of the real composed input, without runtime activation.
     #[test]
     #[ignore = "requires OTERYN_FULL_SPELL_TEST_MANIFEST from the explicit source producer"]

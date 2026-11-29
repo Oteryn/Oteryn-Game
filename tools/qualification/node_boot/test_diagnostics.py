@@ -486,7 +486,6 @@ class RuntimeEvidenceTests(unittest.TestCase):
                     "pg_observability_dump",
                     "interrupted",
                     "cleanup",
-                    "row_capture_directory",
                     "stage",
                 ]
             )
@@ -715,7 +714,7 @@ class KnownFailRowsTests(unittest.TestCase):
                 "NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0",
                 "declare -A STATUS=(); ORDER=()",
                 "evidence() { :; }; start_runtime_diagnostics() { :; }",
-                "cargo() { [[ -d \"$NODE_BOOT_G17_CAPTURE_DIR\" ]] || return 1; if grep -qx REPLAY_ZERO \"$WORK/stage-seam_stages.log\"; then echo 'test result: ok. 0 passed; 0 failed; 0 ignored;'; return; fi; printf '%s\\n' 'test play::tests::feature_0182_daily_reward::returner::e2e_g17_returner_live_replay ... ok' 'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured;'; }",
+                "cargo() { [[ -d \"$NODE_BOOT_G17_CAPTURE_DIR\" ]] || return 1; if grep -qx REPLAY_ZERO \"$WORK/stage-seam_stages.log\"; then echo 'test result: ok. 0 passed; 0 failed; 0 ignored;'; return; fi; printf '%s\\n' 'test bevy_shell::game_ui::feature_forms::tests::g17_replay::e2e_g17_returner_live_replay ... ok' 'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured;'; }",
                 "stop_runtime_diagnostics() { :; }; pg_observability_dump() { :; }",
                 helpers,
                 function("node_boot_row_selection"),
@@ -803,13 +802,8 @@ BASE=/x; MAP_REVISION=m; WP5_PKI=/x; ADMIN_URL=u; WORLD_ID=w; CHANNEL_ID=c; WP5_
 ACCOUNT_ID=a; SECOND_ACCOUNT_ID=b; FRESH_KEY_ID=f; FRESH_SEED_HEX=s
 RECOVERY_KEY_ID=r; RECOVERY_SEED_HEX=t
 PACKET_ACCOUNT_ID=p; SECOND_PACKET_ACCOUNT_ID=q; LIGHT_ACCOUNT_ID=l
-EXIVA_ACCOUNT_ID=x; F5_C17A_ACCOUNT=f17a; F5_C17C_ACCOUNT=f17c; F5_C13_ACCOUNT=f13
-F5_C18A_ACCOUNT=f18a; F5_C17D_ACCOUNT=f17d; C11_UNASSIGNED_ACCOUNT=c11u
-C11_KNIGHT_ACCOUNT=c11k; C12_MONK_ACCOUNT=c12m; S13_ACCOUNT=s13; W19A_ACCOUNT=w19a
-C05_TARGET_ACCOUNT=c05; S13_PEER_ACCOUNT=s13p; C06_CASTER_ACCOUNT=c06c; C06_PEER_ACCOUNT=c06p
-W18_ACCOUNT=w18; C01_ACCOUNT=c01; C20D_ACCOUNT=c20d; C19B_ACCOUNT=c19b
-C10_FULL_ACCOUNT=c10f; C10_CLIENT_ACCOUNT=c10c; G17_ACCOUNT=g17; G01_ACCOUNT=g01
-WORK=$PWD; node_log=$PWD/node.log
+W10_ACCOUNT_ID=w10; C16C_ACCOUNT_ID=c16c; G17_ACCOUNT=g17; G01_ACCOUNT=g01
+w11_rows=""
 EXTRA_WORLD_ACCOUNTS=(e); NODE_GAMEPLAY_ENV=(); NODE_CLOCK_FEATURES=(); NODE_SPAWN_FEATURES=()
 declare -A STATUS=()
 sleep() { :; }

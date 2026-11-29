@@ -108,6 +108,9 @@ async fn accepted(
 }
 
 const CAPABILITY: u32 = daily::CAPABILITY_DAILY_REWARD_V2;
+// The returner contract fixes the Game gift because the Global manual gives no item or amount.
+const HEALTH_POTION: &str = "oteryn:item.tibia.i266";
+
 const BOGUS: [u8; 16] = [
     0x01, 0x93, 0x5f, 0x3b, 0x2c, 0x4d, 0x7a, 0x11, 0x8b, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88,
 ];
@@ -115,6 +118,39 @@ const BOGUS: [u8; 16] = [
 async fn state(client: &mut DevClientSession) -> TestResult<returner::Reply> {
     let payload = accepted(client, CAPABILITY, returner::QUERY, &[]).await?;
     Ok(returner::Reply::decode(&payload)?)
+}
+
+/// Read the client's own Inbox holdings on the admitted session.
+async fn inbox_page(client: &mut DevClientSession, delivered: bool) -> TestResult {
+    use oteryn_protocol_oteryn::cyclopedia_character::{self, items};
+    gate(client, items::filtered::CAPABILITY)?;
+    let query = items::filtered::Query {
+        offset: 0,
+        location: Some(items::Location::Inbox),
+        search: String::new(),
+    };
+    let payload = accepted(
+        client,
+        cyclopedia_character::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
+        cyclopedia_character::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
+        &query.encode()?,
+    )
+    .await?;
+    let page = items::filtered::Page::decode(&payload)?;
+    let holdings = &page.holdings;
+    let exact = match (delivered, holdings.rows.as_slice()) {
+        (false, []) => holdings.total == 0,
+        (true, [reward]) => {
+            holdings.total == 1
+                && reward.definition == HEALTH_POTION
+                && reward.quantities[items::Location::Inbox as usize] == 1
+        }
+        _ => false,
+    };
+    if !exact || holdings.offset != 0 {
+        return Err(format!("unexpected client Inbox holdings: {page:?}").into());
+    }
+    Ok(())
 }
 
 /// Claim reply: field 1 = disposition, field 2 (when claimed) = the 16-byte transaction id.
@@ -225,6 +261,10 @@ async fn body(
 ) -> TestResult<ClaimedReward> {
     let session = client.join_snapshot().game_session_id;
     let before = inbox(clients).await?;
+    if !before.is_empty() {
+        return Err("step=admit observed=nonempty-disposable-inbox".into());
+    }
+    inbox_page(client, false).await?;
     let before_possession = possession(clients).await?;
     client.session_mut().capture_next_command_result();
     let initial = state(client).await?;
@@ -380,6 +420,7 @@ async fn verify(
     if after.state != 0 || after.id.is_some() {
         return Err("step=relog observed=unexpected-returner-state".into());
     }
+    inbox_page(client, true).await?;
     if claimed_item(
         clients,
         &data.offer,
@@ -480,10 +521,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         binding.update(Sha256::digest(&frame));
         std::fs::File::create_new(std::path::Path::new(&root).join(name))?.write_all(&frame)?;
     }
+    use std::fmt::Write as _;
+    let mut digest = String::with_capacity(64);
+    for byte in binding.finalize() {
+        write!(digest, "{byte:02x}")?;
+    }
     evidence(&format!(
-        "G17_CAPTURE_BINDING session={} sha256={:x}",
-        session,
-        binding.finalize(),
+        "G17_CAPTURE_BINDING session={session} sha256={digest}"
     ));
     Ok(())
 }
