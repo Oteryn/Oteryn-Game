@@ -1806,7 +1806,18 @@ async fn run_journey(
         y: admitted_position.y,
         floor: admitted_position.floor,
     };
+    quick_loot_reply_barrier(&mut client).await?;
+    require_no_logout_custody(client.take_events())?;
+    let mut expected_inventory = client
+        .inventory()
+        .ok_or("I07 picker discard missing prior inventory")?
+        .clone();
     for (id, source) in picker_handles {
+        let previous_len = expected_inventory.entries.len();
+        expected_inventory.entries.retain(|entry| entry.handle != source);
+        if expected_inventory.entries.len() + 1 != previous_len {
+            return Err(format!("I07 missing exact picker discard handle {source:?}").into());
+        }
         // The counted move returns at its correlated result without another read.
         let command_id = client.session_mut().next_command_id();
         let moved = client
@@ -1820,11 +1831,36 @@ async fn run_journey(
         if moved.outcome != oteryn_dev_client::ItemMoveOutcome::Moved {
             return Err(format!("I07 first picker fixture discard refused: {moved:?}").into());
         }
+        let reply_sequence = client.session_mut().last_server_sequence();
         capture.capacity.record(
-            client.session_mut().last_server_sequence(),
+            reply_sequence,
             CapacityCause::Command(command_id),
             -i07_item_weight(id)?,
         )?;
+        quick_loot_reply_barrier(&mut client).await?;
+        let mut published = false;
+        for event in client.take_events() {
+            match event {
+                oteryn_dev_client::SessionEvent::Inventory(delta)
+                    if !published
+                        && delta.server_sequence == reply_sequence + 1
+                        && delta.value == expected_inventory =>
+                {
+                    published = true;
+                }
+                _ if logout_custody_event(&event) => {
+                    return Err(format!(
+                        "I07 picker discard command={command_id} reply={reply_sequence} unexpected custody: {event:?}"
+                    ).into());
+                }
+                _ => {}
+            }
+        }
+        if !published {
+            return Err(format!(
+                "I07 picker discard command={command_id} reply={reply_sequence} omitted exact inventory"
+            ).into());
+        }
     }
     require_placements(
         &mut database,
