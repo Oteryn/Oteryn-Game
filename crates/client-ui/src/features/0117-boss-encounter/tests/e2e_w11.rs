@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 
 type Error = Box<dyn std::error::Error>;
 type CapturedFrame = (u64, u64, String, Vec<u8>);
-type Capture = (String, [CapturedFrame; 2]);
+type Capture = (String, (u16, u16, i8), [CapturedFrame; 2]);
 const BOSS: &str = "oteryn:creature.goshnar_s_cruelty";
 
 fn result(
@@ -42,8 +42,9 @@ fn e2e_w11_replays_taint_projection_and_lever_refusal() -> Result<(), Error> {
         .map(|byte| format!("{byte:02x}"))
         .collect();
     assert_eq!(digest, run_digest);
-    let (session, [query_frame, lever_frame]): Capture = serde_json::from_slice(&bytes)?;
+    let (session, slot, [query_frame, lever_frame]): Capture = serde_json::from_slice(&bytes)?;
     assert_eq!(session, run_session);
+    assert_eq!(slot, (33854, 31854, -6));
     let [taints, lever] = [result(query_frame)?, result(lever_frame)?];
     assert_eq!((taints.command_id, lever.command_id), (1, 2));
     assert!(taints.server_sequence > 0 && taints.server_sequence < lever.server_sequence);

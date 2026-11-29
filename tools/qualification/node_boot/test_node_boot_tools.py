@@ -313,6 +313,20 @@ WORK=.
                 for region in ('130,122', '130,126'):
                     self.assertEqual(regions.count(region), int(authored))
 
+    def test_cruelty_lever_region_follows_w11_client_selection(self):
+        profile = section('NODE_BOOT_WORLD_PROFILE=', 'readonly NODE_BOOT_WORLD_PROFILE')
+        script = 'set -Eeuo pipefail\n' + profile + 'printf "%s\\n" "$WORLD_REGIONS"\n'
+        for batch, group, count in [('194:1', 'rows', 1), ('193:2', 'rows', 1),
+                                    ('all', 'rows', 1), ('193:1', 'rows', 0),
+                                    ('194:1', 'core', 0)]:
+            with self.subTest(batch=batch, group=group):
+                result = bash(script, {
+                    'GAME_SOURCE': str(HERE.parents[2]), 'NODE_BOOT_E2E_ONLY': group,
+                    'OTERYN_E2E_ROW_BATCH': batch,
+                })
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip().split(';').count('132,124'), count)
+
     def test_fresh_world_has_disjoint_core_packet_mp_and_sweep_fixtures(self):
         fixtures = section('readonly ACCOUNT_ID=', 'readonly FRESH_KEY_ID=')
         fixtures += section('BOOTSTRAP_ACCOUNTS=(', 'source "$GAME_SOURCE/tools/qualification/node_boot/activation_wait.sh"')
@@ -320,11 +334,12 @@ WORK=.
                       + 'printf "%s\\n" "${BOOTSTRAP_ACCOUNTS[@]}"\n')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         accounts = result.stdout.splitlines()
-        self.assertEqual(len(accounts), 31)
+        self.assertEqual(len(accounts), 32)
         self.assertEqual(len(set(accounts)), len(accounts))
         self.assertEqual(accounts[11], "01934f10-7c00-7000-8000-00000000000e")
         self.assertEqual(accounts[29], "01934f10-7c00-7000-8000-000000000021")
         self.assertEqual(accounts[30], "01934f10-7c00-7000-8000-000000000022")
+        self.assertEqual(accounts[31], "01934f10-7c00-7000-8000-000000000023")
 
 
 class ReuseTests(unittest.TestCase):
