@@ -57,6 +57,10 @@ summarize() {
       printf "%s|%s|%s\n", row, verdict, reason
     }
     $1 == "SEAM_EVIDENCE" && $2 == "e2e_all" &&
+      $3 == "scenario=W13.client" && $4 ~ /^status=(PASS|FAIL)$/ {
+      printf "W13.client|%s|%s\n", substr($4, 8), ($0 ~ / evidence=live-capture-replay$/ ? "live-capture-replay" : "")
+    }
+    $1 == "SEAM_EVIDENCE" && $2 == "e2e_all" &&
       $3 ~ /^scenario=[[:alnum:]_.-]+\.client$/ && $4 ~ /^replay=[[:alnum:]_]+$/ &&
       $5 ~ /^status=(PASS|FAIL)$/ {
       reason = ($6 ~ /^cause=(capture-missing|replay-not-run|replay-failed|server-failed)$/ ? substr($6, 7) : "")

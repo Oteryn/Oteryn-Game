@@ -152,11 +152,11 @@ pub(super) async fn persisted(clients: &SeamClients<'_>) -> TestResult<Selection
     Ok(selected)
 }
 
-type Custody = Vec<(String, String, i64, serde_json::Value)>;
+pub(super) type Custody = Vec<(String, String, i64, serde_json::Value)>;
 
-async fn committed_inventory(scope: &SeamClients<'_>) -> TestResult<Custody> {
+pub(super) async fn committed_inventory(url: &str, character: &[u8; 16]) -> TestResult<Custody> {
     use sqlx::Connection;
-    let mut db = sqlx::PgConnection::connect(scope.url).await?;
+    let mut db = sqlx::PgConnection::connect(url).await?;
     let records: Vec<(String, String, i64, serde_json::Value, bool)> = sqlx::query_as(
         "WITH RECURSIVE roots(item_instance_id, location) AS (
            SELECT item_instance_id,to_jsonb(b) FROM game_item_container_slots b
@@ -181,7 +181,7 @@ async fn committed_inventory(scope: &SeamClients<'_>) -> TestResult<Custody> {
          JOIN game_item_instances i USING(item_instance_id)
          ORDER BY i.item_instance_id",
     )
-    .bind(scope.characters[1].as_slice())
+    .bind(character.as_slice())
     .fetch_all(&mut db)
     .await?;
     records
@@ -311,7 +311,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             let session = client.join_snapshot().game_session_id;
             let sequence = client.session_mut().last_server_sequence();
             let capabilities = client.selected_capabilities().to_vec();
-            let custody = committed_inventory(clients).await?;
+            let custody = committed_inventory(clients.url, &clients.characters[1]).await?;
             let carried = carried_weight(&custody)?;
             let committed = committed_capacity(clients).await?;
             if baseline.get_or_insert_with(|| custody.clone()) != &custody {
@@ -337,7 +337,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             if client.inventory() != Some(&inventory)
                 || client.open_container() != open_container.as_ref()
                 || client.session_mut().container_views() != containers.as_ref()
-                || committed_inventory(clients).await? != custody
+                || committed_inventory(clients.url, &clients.characters[1]).await? != custody
             {
                 return Err("W13 read-only query altered inventory or containers".into());
             }
@@ -388,7 +388,7 @@ fn global_reference() -> serde_json::Result<serde_json::Value> {
     ))
 }
 
-fn require_global_boss(key: &str) -> TestResult {
+pub(super) fn require_global_boss(key: &str) -> TestResult {
     let id = key
         .strip_prefix("oteryn:creature.")
         .ok_or("invalid spotlight boss identity")?;
@@ -445,7 +445,7 @@ fn wrong_committed_boss_fails_even_when_its_display_label_matches() -> TestResul
     require_global_boss("oteryn:creature.eradicator")
 }
 
-fn expected_names(expected: &Selection) -> TestResult<[String; 2]> {
+pub(super) fn expected_names(expected: &Selection) -> TestResult<[String; 2]> {
     let reference = global_reference()?;
     let canonical = |group: &str, key: &str| -> TestResult<String> {
         let id = key

@@ -667,6 +667,28 @@ async fn equip_hunter_sword(client: &mut DevClientSession) -> TestResult {
     full_row_p05::wait_for_inventory(client, "w13-fixture-sword-equip", equipped).await
 }
 
+// Item handles belong to one session. Preserve every visible field and slot across relog.
+fn inventory_contents(
+    view: &oteryn_protocol_oteryn::item_view::CharacterInventory,
+) -> impl PartialEq + use<> {
+    fn item(entry: oteryn_protocol_oteryn::item_view::ItemEntry) -> (u16, u32, u32, u32) {
+        (
+            entry.appearance_id,
+            entry.item_definition_ref.get(),
+            entry.count.get(),
+            entry.sub_type,
+        )
+    }
+    (
+        view.main_backpack.map(item),
+        view.entries.iter().copied().map(item).collect::<Vec<_>>(),
+        view.equipment
+            .iter()
+            .map(|entry| (entry.slot, item(entry.item)))
+            .collect::<Vec<_>>(),
+    )
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
@@ -688,6 +710,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("step-1: admission did not offer daily-boost capability 151".into());
     }
     let committed = client_row_w13::persisted(clients).await?;
+    client_row_w13::require_global_boss(&committed.2)?;
     let selected = query(&mut client, 1).await?;
     if (
         selected.reset_epoch.to_string(),
@@ -722,7 +745,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err(format!("step-3: malformed query observed reply {refused:?}").into());
     }
-    evidence("W13_CHECK step=3 malformed-query-rejected");
+    evidence(&format!(
+        "W13_REFUSAL command_id={} server_sequence={} code=MalformedQuery",
+        refused.command_id, refused.server_sequence
+    ));
 
     if selected.creature_key != BRAINDEATH {
         return Err(format!(
@@ -742,7 +768,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .and_then(|view| view.get(&identity))
         .copied()
         .ok_or_else(|| spawn.blocked("authored actor is absent from the approach view"))?;
-    confirm_braindeath(&first, identity, tile(first.position)?)?;
+    confirm_braindeath(&first, identity, BRAINDEATH_HOME)?;
     evidence(&format!(
         "W13_SPAWN source={BRAINDEATH_SOURCE} runtime_source={} point={} interval_us={BRAINDEATH_INTERVAL_US} boosted_interval_us={BOOSTED_BRAINDEATH_INTERVAL_US} identity={identity:?} trace={}",
         spawn.source, spawn.point, spawn.trace
@@ -766,6 +792,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         enter_grave(&mut client, world).await?;
         return Err("step-6: native Grave Danger entry verified, selected boss loot and respawn evidence still required".into());
     }
+    let [_, boss_name] = client_row_w13::expected_names(&committed)?;
     travel_to_spawn(&mut client, world, &metadata.spawns, &selected.boss_key)
         .await
         .map_err(|error| {
@@ -774,7 +801,26 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
                 error,
             )
         })?;
-    let step_6_observed = required_hunt(&mut client, 6, "selected boss", None).await?;
+    let mut targets = client
+        .world_entities()
+        .into_iter()
+        .flat_map(|view| view.iter())
+        .filter(|actor| {
+            actor.kind == EntityKind::Creature
+                && actor
+                    .display_name
+                    .as_ref()
+                    .and_then(|name| name.as_str().ok())
+                    == Some(boss_name.as_str())
+        });
+    let target = *targets.next().ok_or("selected boss is not visible")?;
+    if targets.next().is_some() {
+        return Err("selected boss identity is ambiguous".into());
+    }
+    drop(targets);
+    // Use the exact server-issued actor reference, never an adjacent substitute.
+    client_hunt::hunt_target(&mut client, target, Some(Duration::from_secs(75))).await?;
+    let step_6_observed = format!("selected boss actor {:?} killed", target.entity);
 
     // The player protocol currently exposes neither the XP award nor which
     // loot rolls were bonus/unique, and it publishes no boss-respawn clock.
@@ -795,8 +841,22 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         }
         client.service_liveness(Duration::from_millis(100)).await?;
     }
+    let character = &clients.characters[0];
+    let custody = client_row_w13::committed_inventory(clients.url, character).await?;
+    let inventory = client
+        .inventory()
+        .cloned()
+        .ok_or("W13 hunter inventory absent")?;
+    let session = client.join_snapshot().game_session_id;
     harness_support::asserted_logout(&mut client, clients.url).await?;
     let mut fresh = connect_character(clients, 0xd4, 0).await?;
+    let fresh_inventory = fresh.inventory().ok_or("W13 relog inventory absent")?;
+    if fresh.join_snapshot().game_session_id == session
+        || client_row_w13::committed_inventory(clients.url, character).await? != custody
+        || inventory_contents(fresh_inventory) != inventory_contents(&inventory)
+    {
+        return Err("step-7: fresh admission changed W13 item custody or inventory".into());
+    }
     let durable = query(&mut fresh, 7).await?;
     if durable != selected || client_row_w13::persisted(clients).await? != committed {
         return Err(format!(
