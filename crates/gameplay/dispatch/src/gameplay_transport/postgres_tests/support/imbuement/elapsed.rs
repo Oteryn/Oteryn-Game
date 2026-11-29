@@ -4,7 +4,16 @@ use crate::foundation::ExactActorRef;
 
 use crate::gameplay_transport::connection::UseCommand;
 
-use crate::gameplay_transport::item_move::{EquipmentMove, EquipmentMoveResult};
+use crate::durability::item_mint::TypedDefinitionRef;
+use crate::durability::item_transfer::ItemWeightLookup;
+use crate::gameplay_transport::item_move::{
+    EquipmentMove, EquipmentMoveResult, LoopMove, LoopMoveRefusal, LoopMoveResult, LoopTarget,
+};
+use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
+use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
+use oteryn_protocol_oteryn::world_spatial_entities::{
+    DeltaSidecar, EntityFields, decode_world_spatial_entities_delta_with_sidecar,
+};
 
 use crate::gameplay_transport::item_view::ItemKey;
 
@@ -51,6 +60,39 @@ async fn equip(
     Ok(())
 }
 
+async fn capacity_frame(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult<InventoryCapacity> {
+    use oteryn_protocol_oteryn::{MessageType, decode_state_delta, decode_wire_envelope};
+    let fields = EntityFields::selected(admitted.continuity.selected_capabilities.as_slice());
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let serving = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS);
+    let reading = async {
+        loop {
+            let frame = crate::gameplay_transport::tcp_tls::read_frame(&mut client).await?;
+            let envelope = decode_wire_envelope(&frame)?;
+            if envelope.message_type() != MessageType::StateDelta {
+                continue;
+            }
+            let delta = decode_state_delta(envelope.payload())?;
+            if delta.domain_id
+                == oteryn_protocol_oteryn::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY
+                && delta.delta_type == 2
+                && let (_, _, Some(DeltaSidecar::InventoryCapacity(capacity))) =
+                    decode_world_spatial_entities_delta_with_sidecar(delta.payload, fields)
+                        .map_err(debug)?
+            {
+                return Ok(capacity);
+            }
+        }
+    };
+    tokio::select! {
+        result = tokio::time::timeout(Duration::from_secs(10), reading) => result?,
+        end = serving => Err(format!("connection ended before sending capacity: {end:?}").into()),
+    }
+}
+
 pub(super) async fn exercise(
     h: &Harness,
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
@@ -83,6 +125,10 @@ pub(super) async fn exercise(
         reply.and_then(|r| r.window).ok_or("window")?.applied[0].remaining_ms,
         1000
     );
+    let base = owner
+        .observe_inventory_capacity(admitted)
+        .await
+        .ok_or("base capacity")?;
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
@@ -151,6 +197,68 @@ pub(super) async fn exercise(
             Some(10)
         );
     }
+    let native = owner
+        .active_generation
+        .and_then(|active| active.native_gameplay())
+        .ok_or("native gameplay")?;
+    let unit = NativeItemWeights(native)
+        .weight_of(&TypedDefinitionRef {
+            family: "Item".into(),
+            production_key: GOLD_INGOT.into(),
+            revision_ref: "definition-r1".into(),
+        })
+        .map_err(debug)?;
+    // Fill to the last whole ingot below the base limit, leaving one ingot on the ground.
+    let extra = base.free / unit;
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "UPDATE game_item_instances SET quantity=$2 WHERE item_instance_id=encode($1,'hex')::uuid",
+    )
+    .bind(id(72).as_slice())
+    .bind(i64::from(2 + extra))
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    let move_ingot = async |owner: &ComposedFreshAdmission<'_, '_, '_>, command_id, target| {
+        owner
+            .move_loop_item(
+                actor,
+                UseCommand {
+                    game_session_id: admitted.game_session_id,
+                    command_id,
+                    item_fence: admitted.item_fence,
+                },
+                LoopMove {
+                    item: ItemKey::Instance(id(73)),
+                    count: None,
+                    target,
+                    slot: None,
+                },
+            )
+            .await
+    };
+    assert_eq!(
+        move_ingot(
+            owner,
+            110,
+            LoopTarget::Ground(WorldTilePosition {
+                x: 7,
+                y: 0,
+                floor: -7
+            })
+        )
+        .await,
+        LoopMoveResult::Committed
+    );
+    let active = owner
+        .observe_inventory_capacity(admitted)
+        .await
+        .ok_or("active capacity")?;
+    let free = base.free % unit;
+    assert!(free < unit && active.free >= unit);
     // Inject a real transaction failure. The unchanged request is retried, with no
     // time lost and no debit of the recovery interval.
     sqlx::raw_sql("CREATE FUNCTION imbuetime_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'checkpoint failure'; END $$; CREATE CONSTRAINT TRIGGER imbuetime_fail AFTER INSERT ON game_item_imbuement_checkpoints DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION imbuetime_fail();").execute(&h.pool).await?;
@@ -184,6 +292,19 @@ pub(super) async fn exercise(
             None
         );
     }
+    let suspended = capacity_frame(owner, admitted).await?;
+    let pickup = move_ingot(owner, 111, LoopTarget::MainBackpack).await;
+    assert_eq!(
+        (suspended, pickup),
+        (
+            InventoryCapacity {
+                capacity: base.capacity,
+                free
+            },
+            LoopMoveResult::Refused(LoopMoveRefusal::Overweight)
+        ),
+        "a suspended lifetime must be excluded from both capacity callers",
+    );
     sqlx::raw_sql("DROP TRIGGER imbuetime_fail ON game_item_imbuement_checkpoints; DROP FUNCTION imbuetime_fail();").execute(&h.pool).await?;
     // Commit the retained request without letting the owner observe its acknowledgement.
     let retained = owner
@@ -206,6 +327,10 @@ pub(super) async fn exercise(
         .await
         .map_err(debug)?;
     let committed = budget(h, 70).await?;
+    assert_eq!(
+        owner.observe_inventory_capacity(admitted).await,
+        Some(suspended)
+    );
     owner.clock_origin -= Duration::from_secs(10);
     assert!(
         owner
@@ -221,6 +346,14 @@ pub(super) async fn exercise(
     assert!(
         (1_900..3_000).contains(&(before.ok_or("before")? - recovered)),
         "failure interval is paused"
+    );
+    assert_eq!(
+        owner.observe_inventory_capacity(admitted).await,
+        Some(active)
+    );
+    assert_eq!(
+        move_ingot(owner, 112, LoopTarget::MainBackpack).await,
+        LoopMoveResult::Committed
     );
     // Enter combat using the same attack-state owner as a received hit.
     {

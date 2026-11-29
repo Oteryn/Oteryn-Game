@@ -146,13 +146,16 @@ pub(super) async fn move_map_item(
     if !pickup::within_reach(door_origin.unwrap_or(player), pos) {
         return LoopMoveResult::TooFar;
     }
+    let weights = NativeItemWeights(native)
+        .for_pickup(admission, fence.game_session_id)
+        .await;
     match admission
         .root
         .preflight_map_item_loop_pickup(
             admission.character,
             admission.holder,
             &fence,
-            &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
+            &weights,
             &mint,
             &destination,
         )
@@ -288,7 +291,6 @@ pub(super) async fn move_map_item(
         )),
         destination,
     };
-    let weights = NativeItemWeights(native).with_wheel(admission.premium_coordinator);
     // Capability 510: the picked-up entry takes the requested container slot.
     let result = match request.slot {
         Some(slot) => {

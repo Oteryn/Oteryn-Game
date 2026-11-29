@@ -129,6 +129,10 @@ pub trait ItemWeightLookup: Send + Sync {
     fn wheel_premium_current(&self, _account: [u8; 16]) -> bool {
         false
     }
+    /// Whether the runtime still has an unresolved checkpoint for this application.
+    fn imbuement_suspended(&self, _occurrence: &str) -> bool {
+        false
+    }
     fn weight_of(
         &self,
         definition: &TypedDefinitionRef,
@@ -1388,8 +1392,8 @@ async fn derived_transfer_capacity(
     };
     // The main backpack is a worn slot with its own custody table. A carried
     // backpack or a retained zero-time lifetime must not increase capacity.
-    let featherweight_tier: Option<i16> = sqlx::query_scalar(
-        "SELECT b.tier FROM game_item_container_slots s \
+    let featherweight: Option<(i16, String)> = sqlx::query_as(
+        "SELECT b.tier, b.applying_occurrence_id::text FROM game_item_container_slots s \
          JOIN game_item_instances i USING (item_instance_id, world_id) \
          JOIN game_item_imbuements b USING (item_instance_id) \
          WHERE s.character_id=encode($1,'hex')::uuid AND i.lifecycle=1 \
@@ -1398,6 +1402,9 @@ async fn derived_transfer_capacity(
     .bind(character.as_bytes().as_slice())
     .fetch_optional(&mut **tx)
     .await?;
+    let featherweight_tier = featherweight
+        .filter(|(_, occurrence)| !weights.imbuement_suspended(occurrence))
+        .map(|(tier, _)| tier);
     // Featherweight scales the level/vocation capacity. Wheel capacity is added separately.
     let percent = match featherweight_tier {
         None => 0,
