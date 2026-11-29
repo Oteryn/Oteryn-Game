@@ -959,9 +959,9 @@ project_format_version = "{pin['project_format_version']}"
 world_schema_version = "{pin['world_schema_version']}"
 content_revision = "{pin['content_revision']}"
 production = false
-start_x = 32369
-start_y = 32238
-start_floor = 7''')
+start_x = {pin['entry_start']['x']}
+start_y = {pin['entry_start']['y']}
+start_floor = {-pin['entry_start']['floor']}''')
 PY_WORLD
   fi
   if [[ "${NODE_BOOT_LIFECYCLE:-}" == game_platform || "${NODE_BOOT_LIFECYCLE:-}" == native_reference ]]; then

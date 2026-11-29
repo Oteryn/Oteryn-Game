@@ -500,6 +500,7 @@ class SeamPassThroughTests(unittest.TestCase):
             fake.chmod(0o755)
             script = """
                 set -Eeuo pipefail
+                GAME_CARGO=(cargo +1.100.0)
                 ADMIN_URL=fixture
                 NODE_BOOT_SPELLS=0; NODE_BOOT_WORLD=0; NODE_GAMEPLAY_ENV=()
                 NODE_CLOCK_FEATURES=(); NODE_SPAWN_FEATURES=()
@@ -519,6 +520,7 @@ class SeamPassThroughTests(unittest.TestCase):
             fake.chmod(0o755)
             script = textwrap.dedent(f'''\
                 set -Eeuo pipefail
+                GAME_CARGO=(cargo +1.100.0)
                 PATH={temp}:$PATH
                 sleep() {{ :; }}
                 NODE_BOOT_SPELLS=0; NODE_BOOT_WORLD=0; NODE_GAMEPLAY_ENV=(); NODE_CLOCK_FEATURES=(); NODE_SPAWN_FEATURES=()
@@ -804,6 +806,7 @@ class E02ClientReplayTests(unittest.TestCase):
             with log.open("a") as stream:
                 stream.write("SEAM_EVIDENCE E02_CAPTURE_SEAL variant=full hashes=" + ",".join(["a" * 64] * 3) + "\n")
             result = bash(helper + """
+                GAME_CARGO=(cargo +1.100.0)
                 cargo() {
                     [[ "$E02_LIVE_VARIANT" == full ]] || return 1
                     printf '%s\\n' 'test qualification::client_world::client_row_e02::shipped_replay::e02_shipped_client_replay ... ok' 'test result: ok. 1 passed; 0 failed; 0 ignored;'
@@ -832,6 +835,7 @@ class E02ClientReplayTests(unittest.TestCase):
                     seal = "SEAM_EVIDENCE E02_CAPTURE_SEAL variant=client hashes=" + ",".join(["a" * 64] * 3) + "\n"
                     Path(work, 'stage-seam_stages.log').write_text(live_log + seal)
                     result = bash(helper + '''
+                        GAME_CARGO=(cargo +1.100.0)
                         cargo() { printf '%s\\n' "$TEST_OUTPUT"; return "$TEST_EXIT"; }
                         e02_replay
                     ''', {'WORK': work, 'TEST_OUTPUT': test_output, 'TEST_EXIT': str(test_exit)})
