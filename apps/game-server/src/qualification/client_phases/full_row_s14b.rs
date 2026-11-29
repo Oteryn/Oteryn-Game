@@ -246,6 +246,25 @@ async fn pending(
     expect(rows == expected, step, rows)
 }
 
+async fn no_party_side_effect(
+    connection: &mut sqlx::PgConnection,
+    clients: &SeamClients<'_>,
+) -> TestResult {
+    let clean: bool = sqlx::query_scalar(
+        "WITH participants(character_id) AS (VALUES (encode($1,'hex')::uuid), (encode($2,'hex')::uuid))
+         SELECT NOT EXISTS (SELECT 1 FROM game_party_members JOIN participants USING (character_id))
+         AND NOT EXISTS (
+           SELECT 1 FROM game_party_invitations i JOIN game_parties p USING (party_id)
+           JOIN participants x ON x.character_id IN (i.invitee, p.leader_character_id)
+         )",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(clients.characters[1].as_slice())
+    .fetch_one(connection)
+    .await?;
+    expect(clean, "ordinary-party-unchanged", clean)
+}
+
 async fn durable_listing(
     connection: &mut sqlx::PgConnection,
     clients: &SeamClients<'_>,
@@ -312,6 +331,53 @@ async fn inventory_tree(
     .await?)
 }
 
+// Global Fandom Formulae and the named item pages in this table provide the
+// independent weight/level inputs. Apply the Newhaven response's documented
+// 200 oz base difference (ITEM-LOOP-1 D1199) before converting to hundredths.
+fn capacity_baseline(
+    profile: ApplicantProfile<'_>,
+    inventory: &serde_json::Value,
+) -> TestResult<(u64, u64)> {
+    let level = u64::from(profile.level);
+    let capacity = if profile.vocation == 1 && level >= 8 {
+        47_000 + 2_500 * level
+    } else {
+        59_000 + 1_000 * level
+    };
+    let mut carried = 0;
+    for row in inventory
+        .as_array()
+        .ok_or("S14b fixture inventory is not a tree")?
+    {
+        let item = &row[1];
+        let id = item["definition_production_key"]
+            .as_str()
+            .and_then(|key| key.strip_prefix("oteryn:item.tibia.i"))
+            .ok_or("S14b fixture item has no Global ID")?;
+        let weight = match id {
+            "266" | "268" => 270,              // Health Potion, Mana Potion
+            "2854" | "3003" | "3559" => 1_800, // Backpack, Rope, Leather Legs
+            "3031" => 1,                       // Gold Coin
+            "3272" | "21348" => 1_500,         // Rapier, The Scorcher
+            "3355" => 2_200,                   // Leather Helmet
+            "34017" => 500,                    // Lit Torch (Quest)
+            "3412" => 4_000,                   // Wooden Shield
+            "3457" => 3_500,                   // Shovel
+            "3552" => 900,                     // Leather Boots
+            "3561" => 2_400,                   // Jacket
+            "3578" => 520,                     // Fish
+            "21351" => 210,                    // Light Stone Shower Rune
+            "21400" => 1_400,                  // Spellbook of the Novice
+            _ => return Err(format!("no independent S14b fixture weight for item {id}").into()),
+        };
+        let quantity = item["quantity"]
+            .as_u64()
+            .ok_or("S14b item quantity absent")?;
+        carried += weight * quantity;
+    }
+    Ok((capacity, carried))
+}
+
 async fn listing_status(
     member: &mut Client,
     leader_name: &str,
@@ -330,8 +396,51 @@ async fn listing_status(
     Ok(listing.leader_handle)
 }
 
-async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
+async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
     const PENDING: Option<i16> = Some(1);
+    // These Platform-created accounts are explicitly allowed by the node's
+    // Premium fixture. Their distinct build profiles make swapped applicants observable.
+    let leader = character_prep::dedicated_named_character(
+        scope,
+        "NODE_BOOT_C11_KNIGHT_ACCOUNT",
+        Some("Wheel Knight"),
+    )
+    .await?;
+    let member = character_prep::dedicated_named_character(
+        scope,
+        "NODE_BOOT_F5_C17A_ACCOUNT",
+        Some("Haste Caster"),
+    )
+    .await?;
+    let leader = leader.clients(scope);
+    let member = member.clients(scope);
+    let accounts = [leader.accounts[0].clone(), member.accounts[0].clone()];
+    let characters = [leader.characters[0], member.characters[0]];
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*scope
+    };
+    for (index, tag, profile, level, vocation) in [
+        (0, 0xe0, "c11-knight", 625, "knight"),
+        (1, 0xe1, "f5-c17a", 20, "sorcerer"),
+    ] {
+        let mut wire = connect_character(clients, tag, index).await?;
+        let session = uuid_text(wire.join_snapshot().game_session_id.as_bytes());
+        evidence(&format!(
+            "FIXTURE scenario=S14b.full character={} account={} profile={profile} level={level} vocation={vocation}",
+            uuid_text(&characters[index]),
+            accounts[index],
+        ));
+        request_fixture_control(session, "--profile", profile.into()).await?;
+        evidence(&format!(
+            "FIXTURE scenario=S14b.full account={} premium=active",
+            accounts[index]
+        ));
+        character_prep::grant_premium(&wire).await?;
+        full_e2ef7::require_current_light_premium(&mut wire).await?;
+        harness_support::asserted_logout(&mut wire, clients.url).await?;
+    }
     let mut connection = sqlx::PgConnection::connect(clients.url).await?;
     let leader_id = &clients.characters[0];
     let (leader_name, level, vocation) = character_fixture(&mut connection, leader_id).await?;
@@ -347,20 +456,35 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         level,
         vocation,
     };
+    expect(
+        (
+            lead_profile.level,
+            lead_profile.vocation,
+            member_profile.level,
+            member_profile.vocation,
+        ) == (625, 1, 20, 3),
+        "fixture-builds",
+        (
+            lead_profile.level,
+            lead_profile.vocation,
+            member_profile.level,
+            member_profile.vocation,
+        ),
+    )?;
     let mut lead = Client::new(connect_character_recording(clients, 0xe2, 0, true).await?);
     let mut member = Client::new(connect_character_recording(clients, 0xe3, 1, true).await?);
-    for (client, profile) in [(&mut lead, lead_profile), (&mut member, member_profile)] {
-        evidence(&format!(
-            "FIXTURE scenario=S14b.full name={:?} level={} vocation={} premium=active",
-            profile.name, profile.level, profile.vocation
-        ));
-        character_prep::grant_premium(&client.wire).await?;
-        full_e2ef7::require_current_light_premium(&mut client.wire).await?;
-    }
+    full_e2ef7::require_current_light_premium(&mut lead.wire).await?;
+    full_e2ef7::require_current_light_premium(&mut member.wire).await?;
     let baseline = [
         inventory_tree(&mut connection, leader_id).await?,
         inventory_tree(&mut connection, &clients.characters[1]).await?,
     ];
+    let capacities = [
+        capacity_baseline(lead_profile, &baseline[0])?,
+        capacity_baseline(member_profile, &baseline[1])?,
+    ];
+    lead.set_capacity_baseline(capacities[0])?;
+    member.set_capacity_baseline(capacities[1])?;
     let client_baseline = [lead.inventory_signature()?, member.inventory_signature()?];
     capable(&lead, leader::CAPABILITY_TEAM_FINDER_LEADER_V1)?;
     capable(&lead, tf::CAPABILITY_TEAM_FINDER_MEMBERS_V1)?;
@@ -373,6 +497,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     )?;
     applicants(&mut lead, lead_profile, None, None).await?;
     pending(&mut connection, clients, None, "baseline-member").await?;
+    no_party_side_effect(&mut connection, clients).await?;
 
     let server_now: i64 =
         sqlx::query_scalar("SELECT extract(epoch FROM clock_timestamp())::bigint")
@@ -414,6 +539,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     .await?;
     applicants(&mut lead, lead_profile, Some(want), Some(member_profile)).await?;
     pending(&mut connection, clients, PENDING, "request-durable").await?;
+    no_party_side_effect(&mut connection, clients).await?;
 
     // Keep the leader online so its advertisement and the member's pending row
     // must survive the member's new session. Browse issues that session's handle.
@@ -423,6 +549,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     full_e2ef7::require_current_light_premium(&mut member.wire).await?;
     let stored = inventory_tree(&mut connection, &clients.characters[1]).await?;
     expect(stored == baseline[1], "relog-inventory-tree", stored)?;
+    member.set_capacity_baseline(capacities[1])?;
     let projected = member.inventory_signature()?;
     expect(
         projected == client_baseline[1],
@@ -460,6 +587,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     .await?;
     applicants(&mut lead, lead_profile, Some(want), None).await?;
     pending(&mut connection, clients, None, "cancel-durable").await?;
+    no_party_side_effect(&mut connection, clients).await?;
 
     logout(&mut member, clients.url, "cancel-member-logout").await?;
     let canceled = member;
@@ -467,6 +595,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     full_e2ef7::require_current_light_premium(&mut member.wire).await?;
     let stored = inventory_tree(&mut connection, &clients.characters[1]).await?;
     expect(stored == baseline[1], "relog-inventory-tree", stored)?;
+    member.set_capacity_baseline(capacities[1])?;
     let projected = member.inventory_signature()?;
     expect(
         projected == client_baseline[1],
@@ -483,6 +612,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     .await?;
     applicants(&mut lead, lead_profile, Some(want), None).await?;
     pending(&mut connection, clients, None, "cancel-relog-durable").await?;
+    no_party_side_effect(&mut connection, clients).await?;
     durable_listing(
         &mut connection,
         clients,
@@ -507,6 +637,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     full_e2ef7::require_current_light_premium(&mut lead.wire).await?;
     let stored = inventory_tree(&mut connection, &clients.characters[0]).await?;
     expect(stored == baseline[0], "relog-inventory-tree", stored)?;
+    lead.set_capacity_baseline(capacities[0])?;
     let projected = lead.inventory_signature()?;
     expect(
         projected == client_baseline[0],

@@ -1651,15 +1651,19 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     done
     local capture_digest
     capture_digest="$(sha256sum "${capture_files[@]}")"
-    if (cd "$test_dir" && S14B_CAPTURE_DIR="$capture_dir" "${replay_command[@]}") >"$replay_log" 2>&1 \
+    if (cd "$test_dir" && RUST_MIN_STACK=67108864 S14B_CAPTURE_DIR="$capture_dir" "${replay_command[@]}") >"$replay_log" 2>&1 \
       && [[ "$(grep -c '^test result:' "$replay_log")" == 1 ]] \
       && grep -q '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay_log" \
       && grep -Fxq "test $replay ... ok" "$replay_log" \
       && [[ "$(sha256sum "${capture_files[@]}")" == "$capture_digest" ]]; then
+      cat "$replay_log"
       echo "SEAM_EVIDENCE e2e_all scenario=S14b.client status=PASS seconds=0.000 evidence=replay_s14b_team_finder"
     else
       cat "$replay_log"
       echo "SEAM_EVIDENCE e2e_all scenario=S14b.client status=FAIL seconds=0.000 evidence=replay_s14b_team_finder"
+      if [[ -n "${S14B_EVIDENCE_DIR:-}" ]]; then
+        cp -R -- "$capture_dir" "$replay_log" "$S14B_EVIDENCE_DIR/"
+      fi
       return 1
     fi
     if [[ -n "${S14B_EVIDENCE_DIR:-}" ]]; then

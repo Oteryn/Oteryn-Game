@@ -1,4 +1,5 @@
 //! Replay the live Team Finder commands through the native panel entry points.
+use super::harness_support::CapacityAssertions;
 use super::{ApplicantProfile, DevClientSession, LeaderListing, TestResult, expect, tf};
 use oteryn_dev_client::native_session::SessionEvent;
 use oteryn_dev_client::{
@@ -13,7 +14,7 @@ use std::time::Duration;
 pub(super) struct Client {
     pub(super) wire: DevClientSession,
     joined_sequence: u64,
-    capacity: Option<InventoryCapacity>,
+    capacity: Option<CapacityAssertions>,
 }
 
 type Item = (u32, u32, u32, u16);
@@ -26,6 +27,18 @@ impl Client {
             wire,
             capacity: None,
         }
+    }
+
+    pub(super) fn set_capacity_baseline(&mut self, (total, carried): (u64, u64)) -> TestResult {
+        let committed = InventoryCapacity::from_carried(total, carried)
+            .ok_or("S14b fixture capacity exceeds the wire unit")?;
+        self.capacity = Some(CapacityAssertions::new(
+            self.wire.selected_capabilities(),
+            committed,
+            carried,
+            self.joined_sequence + 1,
+        )?);
+        Ok(())
     }
 
     pub(super) fn inventory_signature(&self) -> TestResult<InventorySignature> {
@@ -69,11 +82,10 @@ impl Client {
     pub(super) fn check_events(&mut self) -> TestResult {
         let events = self.wire.session_mut().take_events();
         self.inspect_events(events, None)?;
-        expect(
-            self.capacity.is_some(),
-            "capacity",
-            "missing-admission-publication",
-        )
+        self.capacity
+            .as_ref()
+            .ok_or("S14b capacity baseline missing")?
+            .require_admission_capacity()
     }
 
     fn inspect_events(
@@ -101,16 +113,10 @@ impl Client {
                     found = true;
                 }
                 SessionEvent::InventoryCapacity(delta) => {
-                    if let Some(before) = self.capacity {
-                        expect(before == delta.value, "unexpected-capacity-change", delta)?;
-                    } else {
-                        expect(
-                            delta.server_sequence == self.joined_sequence + 1,
-                            "first-capacity",
-                            &delta,
-                        )?;
-                        self.capacity = Some(delta.value);
-                    }
+                    self.capacity
+                        .as_mut()
+                        .ok_or("S14b capacity baseline missing")?
+                        .observe_capacity(delta.value, delta.server_sequence, &mut None)?;
                 }
                 SessionEvent::Inventory(_)
                 | SessionEvent::ContainerViews(_)

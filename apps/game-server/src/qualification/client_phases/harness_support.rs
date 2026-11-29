@@ -312,6 +312,16 @@ impl CapacityAssertions {
         let Some(DeltaSidecar::InventoryCapacity(current)) = sidecar else {
             return Ok(());
         };
+        self.observe_capacity(current, sequence, expected_change)
+    }
+
+    /// Apply an already decoded capacity event without rebuilding its wire frame.
+    pub(in crate::qualification) fn observe_capacity(
+        &mut self,
+        current: InventoryCapacity,
+        sequence: u64,
+        expected_change: &mut Option<CapacityChange>,
+    ) -> TestResult<()> {
         match self.last {
             None => {
                 if current != self.committed_at_admission || sequence != self.initial_sequence {
@@ -351,6 +361,13 @@ impl CapacityAssertions {
             _ => {}
         }
         self.last = Some(current);
+        Ok(())
+    }
+
+    pub(in crate::qualification) fn require_admission_capacity(&self) -> TestResult<()> {
+        if self.last.is_none() {
+            return Err("admission did not publish capacity".into());
+        }
         Ok(())
     }
 }
