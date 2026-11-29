@@ -86,6 +86,9 @@ async fn reply_badges(
             name,
         )?;
         let mut wire = clients.characters[0].to_vec();
+        wire.extend_from_slice(client.join_snapshot().game_session_id.as_bytes());
+        wire.extend_from_slice(&reply.command_id.to_be_bytes());
+        wire.extend_from_slice(&reply.server_sequence.to_be_bytes());
         wire.extend_from_slice(&u32::try_from(transcript.server.len())?.to_be_bytes());
         wire.extend_from_slice(&transcript.server);
         wire.extend_from_slice(&transcript.client);
