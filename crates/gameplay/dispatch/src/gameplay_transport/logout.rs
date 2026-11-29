@@ -289,12 +289,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         in_protection_zone: Option<bool>,
     ) -> Option<u32> {
         let fact = self.combat_lock_fact(actor, session).await;
-        in_fight_logout_retry(
-            fact.pvp == super::combat_lock_fact::PvpLockSource::LiveBlocked,
-            fact.pve_in_fight_until.map(|until| until.get()),
-            fact.sampled_at().get(),
-            in_protection_zone,
-        )
+        let pvp_blocked = fact.pvp == super::combat_lock_fact::PvpLockSource::LiveBlocked;
+        let until_us = fact.pve_in_fight_until.map(|until| until.get());
+        let owner_us = fact.sampled_at().get();
+        let retry = in_fight_logout_retry(pvp_blocked, until_us, owner_us, in_protection_zone);
+        #[cfg(feature = "qualification-cast-evidence")]
+        if let (false, Some(until_us), Some(retry_ms)) = (pvp_blocked, until_us, retry) {
+            let session = super::format_connection_trace(*session.as_bytes());
+            operator_event(&format!(
+                "event=logout_pve_lock session={session} owner_us={owner_us} until_us={until_us} retry_ms={retry_ms}"
+            ));
+        }
+        retry
     }
     /// One attempt of the release on the `Abandoned` path, with no retry: the client retries a
     /// `BUSY`. A failure before the commit reads the durable row and settles the fence

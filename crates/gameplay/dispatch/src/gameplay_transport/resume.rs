@@ -803,12 +803,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
                     .map_err(|_| Unavailable)?;
             } else {
-                let _ = runtime.restore_control_after_committed_reentry(
+                let protection = runtime.restore_control_after_committed_reentry(
                     actor,
                     session_id,
                     epoch.get(),
                     self.owner_now().get(),
                 );
+                #[cfg(feature = "qualification-cast-evidence")]
+                if let Ok(Some((start_us, expiry_us))) = protection {
+                    let session = super::format_connection_trace(*session_id.as_bytes());
+                    super::operator_event(&format!(
+                        "event=reentry_protection session={session} start_us={start_us} expiry_us={expiry_us}"
+                    ));
+                }
+                #[cfg(not(feature = "qualification-cast-evidence"))]
+                let _ = protection;
             }
             // SPELL-D8 §8.2: the Serene initialization evaluation runs in this owner step,
             // before the resumed actor's first command. An actor without spell state has none.

@@ -6,40 +6,49 @@ pub(super) async fn recover(
     clients: &SeamClients<'_>,
     expected_after_step: Option<ActorPosition>,
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
-    Ok(recover_inner(client, clients, expected_after_step, false)
-        .await?
-        .0)
+    Ok(recover_inner(
+        client,
+        clients,
+        Disconnect::PendingStep(expected_after_step),
+    )
+    .await?
+    .0)
 }
 
-pub(super) async fn recover_with_resume_bounds(
+pub(super) async fn recover_idle(
     client: oteryn_dev_client::DevClientSession,
     clients: &SeamClients<'_>,
-    expected_after_step: Option<ActorPosition>,
-) -> TestResult<(
-    oteryn_dev_client::DevClientSession,
-    tokio::time::Instant,
-    tokio::time::Instant,
-)> {
-    recover_inner(client, clients, expected_after_step, true).await
+) -> TestResult<(oteryn_dev_client::DevClientSession, tokio::time::Instant)> {
+    recover_inner(client, clients, Disconnect::Idle).await
+}
+
+#[derive(Clone, Copy)]
+enum Disconnect {
+    Idle,
+    PendingStep(Option<ActorPosition>),
 }
 
 async fn recover_inner(
     client: oteryn_dev_client::DevClientSession,
     clients: &SeamClients<'_>,
-    expected_after_step: Option<ActorPosition>,
-    replay_unconsumed_step: bool,
-) -> TestResult<(
-    oteryn_dev_client::DevClientSession,
-    tokio::time::Instant,
-    tokio::time::Instant,
-)> {
+    disconnect: Disconnect,
+) -> TestResult<(oteryn_dev_client::DevClientSession, tokio::time::Instant)> {
     let session = *client.join_snapshot().game_session_id.as_bytes();
     let position = client.world_spatial().actor_position;
     let next = client.next_command_id();
     let sequence = client.last_server_sequence();
     let admissions = committed_admissions(clients.url).await?;
-    let previous = client.disconnect_after_step(StepDirection::West).await?;
-    evidence("mechanic=disconnect_resume phase=pending_step_written_transport_dropped");
+    let previous = match disconnect {
+        Disconnect::PendingStep(_) => {
+            let state = client.disconnect_after_step(StepDirection::West).await?;
+            evidence("mechanic=disconnect_resume phase=pending_step_written_transport_dropped");
+            state
+        }
+        Disconnect::Idle => {
+            evidence("mechanic=disconnect_resume phase=idle_transport_dropped");
+            client.disconnect()
+        }
+    };
     let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
     loop {
         if matches!(
@@ -64,7 +73,6 @@ async fn recover_inner(
         now_seconds()?,
         [0x72; 32],
     );
-    let resume_sent = tokio::time::Instant::now();
     let mut resumed = oteryn_dev_client::resume_session(
         oteryn_dev_client::RecoveryTransport {
             address: clients.address,
@@ -84,21 +92,13 @@ async fn recover_inner(
     .await?;
     let resume_joined = tokio::time::Instant::now();
     evidence("mechanic=disconnect_resume phase=replacement_transport_joined");
-    if replay_unconsumed_step
-        && resumed.join_snapshot().game_session_id.as_bytes() == &session
-        && resumed.world_spatial().actor_position == position
-        && resumed.last_server_sequence() >= sequence
-        && resumed.next_command_id() == next
-    {
-        // Recovery advertises the first unconsumed command. A successful TLS write
-        // before disconnect does not guarantee the old transport dispatched it.
-        let replay = resumed.step(StepDirection::West).await?;
-        evidence(&format!(
-            "mechanic=disconnect_resume phase=unconsumed_step_retried command_id={next} disposition={:?}",
-            replay.disposition
-        ));
-    }
-    let expected_next = next.checked_add(1).ok_or("pending step id exhausted")?;
+    let (expected_next, expected_after_step) = match disconnect {
+        Disconnect::PendingStep(expected) => (
+            next.checked_add(1).ok_or("pending step id exhausted")?,
+            expected,
+        ),
+        Disconnect::Idle => (next, None),
+    };
     let after_admissions = committed_admissions(clients.url).await?;
     if resumed.join_snapshot().game_session_id.as_bytes() != &session
         || (resumed.world_spatial().actor_position != position
@@ -109,15 +109,21 @@ async fn recover_inner(
     {
         return Err(format!("dev client recovery continuity failed: same_session={} position={:?} expected={position:?}/{expected_after_step:?} next={}/{} server_sequence={}/{} admissions={after_admissions}/{admissions}", resumed.join_snapshot().game_session_id.as_bytes() == &session, resumed.world_spatial().actor_position, resumed.next_command_id(), expected_next, resumed.last_server_sequence(), sequence).into());
     }
-    client_party::party(&mut resumed).await?;
-    if resumed.next_command_id() <= next || resumed.last_server_sequence() <= sequence {
-        return Err("resumed command did not advance the original sequence".into());
+    if matches!(disconnect, Disconnect::PendingStep(_)) {
+        client_party::party(&mut resumed).await?;
+        if resumed.next_command_id() <= next || resumed.last_server_sequence() <= sequence {
+            return Err("resumed command did not advance the original sequence".into());
+        }
     }
+    let state = match disconnect {
+        Disconnect::Idle => "idle_resumed",
+        Disconnect::PendingStep(_) => "pending_step_resumed",
+    };
     evidence(&format!(
-        "mechanic=disconnect_resume state=pending_step_resumed position={:?} next_command_id={} server_sequence={} admissions={admissions}",
+        "mechanic=disconnect_resume state={state} position={:?} next_command_id={} server_sequence={} admissions={admissions}",
         resumed.world_spatial().actor_position,
         resumed.next_command_id(),
         resumed.last_server_sequence()
     ));
-    Ok((resumed, resume_sent, resume_joined))
+    Ok((resumed, resume_joined))
 }

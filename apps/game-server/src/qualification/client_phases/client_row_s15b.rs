@@ -27,7 +27,7 @@ async fn walk_s15b(
             .into());
         }
         verdict::Harness::global().progress("walk");
-        client.take_events();
+        check_collateral(client)?;
         if outcome.step_wait_ms != 0 {
             client
                 .service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms)))
@@ -47,6 +47,10 @@ async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<St
         ChannelId::decode(&clients.channel)?,
     )?;
     let mut client = connect_character(clients, 0x64, 1).await?;
+    let inventory = client
+        .inventory()
+        .ok_or("step=setup missing inventory")?
+        .clone();
     let initial_position = client.world_spatial().actor_position;
     let session_id = client.join_snapshot().game_session_id;
     let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
@@ -171,13 +175,7 @@ async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<St
     let Some(LogoutResult::InFight { retry_after_ms }) = refused.result else {
         return Err(format!("step=logout-refusal observed {refused:?}, expected InFight").into());
     };
-    // The refusal immediately follows the first served combat lock. Allow up to five
-    // seconds for command and state delivery within Global's 60-second PvE lock.
-    if !(55_000..=60_000).contains(&retry_after_ms) {
-        return Err(format!(
-            "step=logout-refusal expected 55000..=60000ms remaining on a fresh PvE lock; observed={retry_after_ms}"
-        ).into());
-    }
+    require_exact_logout_lock(session_id.as_bytes(), retry_after_ms)?;
     if client.world_spatial().actor_position != refusal_position
         || client.join_snapshot().game_session_id != session_id
         || client.session_mut().combat_state() != refusal_combat.as_ref()
@@ -222,12 +220,22 @@ async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<St
         .combat_state()
         .is_some_and(|state| state.in_fight && state.target.is_none())
     {
-        return Err("step=logout-in-protection-zone expected active combat with target cleared".into());
+        return Err(
+            "step=logout-in-protection-zone expected active combat with target cleared".into(),
+        );
     }
     let (accepted, acceptance_frame) = client.session_mut().logout_with_frame().await?;
     if accepted.result != Some(LogoutResult::Accepted) {
         return Err(format!("step=logout-in-protection-zone observed {accepted:?}").into());
     }
+    check_collateral(&mut client)?;
+    if client.inventory() != Some(&inventory) {
+        return Err("step=logout changed inventory".into());
+    }
+    client
+        .session_mut()
+        .expect_logout_transport_end(Duration::from_secs(3))
+        .await?;
     let released = observe_logout_session(&mut durability, session_id.as_bytes()).await?;
     if released != (TERMINAL, false, false) {
         return Err(format!(
@@ -242,8 +250,13 @@ async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<St
     let mut fresh = connect_character(clients, 0x65, 1).await?;
     if fresh.join_snapshot().game_session_id == session_id
         || fresh.world_spatial().actor_position != saved_position
+        || fresh
+            .inventory()
+            .is_none_or(|view| !same_inventory(view, &inventory))
     {
-        return Err("step=relog expected a new session at the exact saved position".into());
+        return Err(
+            "step=relog expected a new session with the saved position and inventory".into(),
+        );
     }
     evidence(&format!(
         "S15B_CLIENT_CHECK relog=new-session exact-saved-position={saved_position:?}"
@@ -252,6 +265,11 @@ async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<St
     if cleanup.result != Some(LogoutResult::Accepted) {
         return Err(format!("step=relog-cleanup observed {cleanup:?}").into());
     }
+    check_collateral(&mut fresh)?;
+    fresh
+        .session_mut()
+        .expect_logout_transport_end(Duration::from_secs(3))
+        .await?;
     let manifest = format!(
         "{} {} {} {} {} {}\n",
         uuid_text(session_id.as_bytes()),
@@ -274,6 +292,93 @@ async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<St
             .write_all(bytes)?;
     }
     Ok(manifest.split_whitespace().collect::<Vec<_>>().join(","))
+}
+
+fn same_inventory(
+    left: &oteryn_protocol_oteryn::item_view::CharacterInventory,
+    right: &oteryn_protocol_oteryn::item_view::CharacterInventory,
+) -> bool {
+    use oteryn_protocol_oteryn::item_view::ItemEntry;
+    // Handles are assigned anew by each admission. Compare the item data and slots.
+    let contents = |item: &ItemEntry| {
+        (
+            item.item_definition_ref,
+            item.count,
+            item.sub_type,
+            item.appearance_id,
+        )
+    };
+    left.main_backpack.as_ref().map(contents) == right.main_backpack.as_ref().map(contents)
+        && left
+            .entries
+            .iter()
+            .map(contents)
+            .eq(right.entries.iter().map(contents))
+        && left
+            .equipment
+            .iter()
+            .map(|entry| (entry.slot, contents(&entry.item)))
+            .eq(right
+                .equipment
+                .iter()
+                .map(|entry| (entry.slot, contents(&entry.item))))
+}
+
+fn check_collateral(client: &mut oteryn_dev_client::DevClientSession) -> TestResult {
+    use oteryn_dev_client::SessionEvent;
+    for event in client.take_events() {
+        if matches!(
+            event,
+            SessionEvent::Inventory(_)
+                | SessionEvent::InventoryCapacity(_)
+                | SessionEvent::ContainerViews(_)
+                | SessionEvent::OpenContainer(_)
+                | SessionEvent::AchievementEarned(_)
+        ) {
+            return Err(
+                format!("unexpected collateral change during S15b.client: {event:?}").into(),
+            );
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn require_exact_logout_lock(session_id: &[u8; 16], retry_after_ms: u32) -> TestResult {
+    let log = std::fs::read_to_string(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
+    let binding = format!("session={}", uuid_text(session_id));
+    let mut decisions = log.lines().filter(|line| {
+        let has = |token| line.split_whitespace().any(|field| field == token);
+        has("event=logout_pve_lock") && has(&binding)
+    });
+    let line = decisions
+        .next()
+        .ok_or("step=logout-refusal missing owner lock decision")?;
+    let number = |key: &str| -> TestResult<u64> {
+        let value = line
+            .split_whitespace()
+            .filter_map(|token| token.split_once('='))
+            .find_map(|(name, value)| (key == name).then_some(value))
+            .ok_or(key)?;
+        Ok(value.parse()?)
+    };
+    let remaining_us = number("until_us")?
+        .checked_sub(number("owner_us")?)
+        .ok_or("step=logout-refusal owner lock had already expired")?;
+    if decisions.next().is_some()
+        || !line
+            .split_whitespace()
+            .any(|field| field.starts_with("trace="))
+        || !(1..=60_000_000).contains(&remaining_us)
+        || remaining_us.div_ceil(1_000) != u64::from(retry_after_ms)
+        || number("retry_ms")? != u64::from(retry_after_ms)
+    {
+        return Err(format!(
+            "step=logout-refusal retry_after_ms={retry_after_ms} disagrees with {line}"
+        )
+        .into());
+    }
+    evidence(&format!("S15B_OWNER_LOGOUT {line}"));
+    Ok(())
 }
 
 // Observe the same admission before and after LOGOUT. A grace release requires a

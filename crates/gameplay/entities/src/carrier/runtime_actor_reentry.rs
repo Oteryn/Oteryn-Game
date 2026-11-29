@@ -89,13 +89,14 @@ impl ChannelRuntimeV1 {
     /// The transport invokes this only after its genuine CompleteReconnect COMMIT.
     /// A matching actual loss is required to start a window; retries retain its
     /// original deadline and cannot extend the benefit or invent another epoch.
+    /// Returns the owner-clock interval only when this call installs it.
     pub fn restore_control_after_committed_reentry(
         &mut self,
         actor: ExactActorRef,
         session: GameSessionId,
         epoch: u64,
         now_us: u64,
-    ) -> Result<(), CarrierError> {
+    ) -> Result<Option<(u64, u64)>, CarrierError> {
         let index = self
             .carrier
             .player_slot_index(&self.continuity, actor.0, session)?;
@@ -110,7 +111,7 @@ impl ChannelActorCarrier {
         index: usize,
         epoch: u64,
         now_us: u64,
-    ) -> Result<(), CarrierError> {
+    ) -> Result<Option<(u64, u64)>, CarrierError> {
         self.assert_slot_spell_unreserved(index)?;
         let until = now_us
             .checked_add(4_000_000)
@@ -130,7 +131,7 @@ impl ChannelActorCarrier {
             {
                 lifecycle.clear_control_loss()?;
                 spell_combat.reentry = Some((epoch, until));
-                Ok(())
+                Ok(Some((now_us, until)))
             }
             Slot::Occupied {
                 lifecycle,
@@ -141,7 +142,7 @@ impl ChannelActorCarrier {
                     .reentry
                     .is_some_and(|(previous, _)| previous == epoch) =>
             {
-                Ok(())
+                Ok(None)
             }
             _ => Err(CarrierError::ControlLossConflict),
         }
@@ -211,16 +212,18 @@ mod tests {
                 .restore_control_after_committed_reentry(actor, session, 2, 100)
                 .is_err()
         );
-        runtime
-            .restore_control_after_committed_reentry(actor, session, 1, 100)
-            .unwrap();
+        assert_eq!(
+            runtime.restore_control_after_committed_reentry(actor, session, 1, 100),
+            Ok(Some((100, 4_000_100)))
+        );
         assert_eq!(
             runtime.current_player_reentry_protection(actor, session, 4_000_099),
             Ok(true)
         );
-        runtime
-            .restore_control_after_committed_reentry(actor, session, 1, 3_000_000)
-            .unwrap();
+        assert_eq!(
+            runtime.restore_control_after_committed_reentry(actor, session, 1, 3_000_000),
+            Ok(None)
+        );
         assert_eq!(
             runtime.current_player_reentry_protection(actor, session, 4_000_100),
             Ok(false)

@@ -103,74 +103,56 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     .await?;
     evidence("S15B_CHECK step=1 baseline-monster-target PASS");
 
-    let expected = destination(
-        world,
-        tile(client.world_spatial().actor_position)?,
-        StepDirection::West,
-    )
-    .map(actor_position);
-    let (recovered, resume_sent, resume_joined) =
-        client_disconnect_resume::recover_with_resume_bounds(client, clients, expected)
-            .await
-            .map_err(|error| {
-                verdict::record_error(verdict::IndexedError::as_error(&error));
-                verdict::context(
-                    format!("step=2 reconnect observed={error} need=committed CompleteReconnect"),
-                    error,
-                )
-            })?;
+    let (recovered, resume_joined) = client_disconnect_resume::recover_idle(client, clients)
+        .await
+        .map_err(|error| {
+            verdict::record_error(verdict::IndexedError::as_error(&error));
+            verdict::context(
+                format!("step=2 reconnect observed={error} need=committed CompleteReconnect"),
+                error,
+            )
+        })?;
     client = recovered;
-    if resume_sent.elapsed() >= reconnect_quiet_window() {
-        return Err(
-            "step=3 reentry need=observable-recovery-commit-window-before-protection-expires"
-                .into(),
-        );
-    }
     require_attribution(&client)?;
     evidence("S15B_CHECK step=2 committed-reconnect PASS");
 
-    let hp_before_commands = health(&client)?;
     player_commands(
         &mut client,
         monster,
         AttackIntentDisposition::ReentryProtected,
     )
     .await?;
-    if health(&client)? < hp_before_commands {
-        return Err("step=3 reentry need=no-monster-damage-during-protected-commands".into());
-    }
-    let remaining = reconnect_quiet_window().saturating_sub(resume_sent.elapsed());
-    if remaining.is_zero() {
-        return Err("step=3 reentry need=protected-observation-after-native-commands".into());
-    }
-    require_quiet(
+
+    let deadline = resume_joined + reconnect_quiet_window() + EXPIRY_OBSERVATION;
+    let (actor, target) =
+        tokio::time::timeout_at(deadline, approach_exact_rat(&mut client, world, monster))
+            .await??;
+    evidence(&format!(
+        "S15B_TARGET step=4 reentry-expiry actor={actor:?} rat={target:?} distance=1"
+    ));
+    require_damage(
         &mut client,
         monster,
-        remaining,
-        "step=3 four-second protection",
-    )
-    .await?;
-    evidence("S15B_CHECK step=3 reentry-refusal-and-monster-suppression PASS");
-    require_expiry_damage(
-        &mut client,
-        world,
-        monster,
-        resume_joined + reconnect_quiet_window() + EXPIRY_OBSERVATION,
+        deadline.saturating_duration_since(tokio::time::Instant::now()),
         "step=4 reentry expiry",
     )
     .await?;
+    require_owner_reentry_evidence(&client, monster)?;
+    evidence("S15B_CHECK step=3 reentry-refusal-and-monster-suppression PASS");
 
     player_commands(&mut client, monster, AttackIntentDisposition::Ok).await?;
     let refused = client.session_mut().logout().await?;
-    if !matches!(
-        refused.result,
-        Some(oteryn_protocol_oteryn::logout::LogoutResult::InFight { .. })
-    ) {
-        return Err(format!(
-            "step=4 combat logout refusal observed={refused:?} need=Refused while in-fight"
-        )
-        .into());
-    }
+    let Some(oteryn_protocol_oteryn::logout::LogoutResult::InFight { retry_after_ms }) =
+        refused.result
+    else {
+        return Err(
+            format!("step=4 combat logout refusal observed={refused:?} need=InFight").into(),
+        );
+    };
+    client_row_s15b::require_exact_logout_lock(
+        client.join_snapshot().game_session_id.as_bytes(),
+        retry_after_ms,
+    )?;
     retreat_and_logout(&mut client, world).await?;
     evidence("S15B_CHECK step=4 expiry-damage-and-logout-refusal PASS");
     drop(client);
@@ -220,6 +202,59 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     .await?;
     evidence("S15B_CHECK step=5 fresh-admission-window-not-reentry-epoch PASS");
     retreat_and_logout(&mut fresh, world).await
+}
+
+fn require_owner_reentry_evidence(client: &DevClientSession, rat: EntityRef) -> TestResult {
+    let log = std::fs::read_to_string(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
+    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+    let attacker = uuid_text(&rat.identity);
+    let generation = rat.generation.to_string();
+    fn field<'a>(line: &'a str, name: &str) -> Option<&'a str> {
+        line.split_whitespace()
+            .filter_map(|token| token.split_once('='))
+            .find_map(|(key, value)| (key == name).then_some(value))
+    }
+    let lines = || {
+        log.lines()
+            .filter(|line| field(line, "session") == Some(session.as_str()))
+    };
+    let mut windows = lines().filter(|line| field(line, "event") == Some("reentry_protection"));
+    let window = windows
+        .next()
+        .ok_or("step=3 missing owner reentry interval")?;
+    let number = |line: &str, key| -> TestResult<u64> { Ok(field(line, key).ok_or(key)?.parse()?) };
+    let start = number(window, "start_us")?;
+    let expiry = number(window, "expiry_us")?;
+    if windows.next().is_some()
+        || field(window, "trace").is_none()
+        || expiry.checked_sub(start) != Some(4_000_000)
+    {
+        return Err(format!("step=3 invalid owner reentry interval: {window}").into());
+    }
+    let mut after_expiry = false;
+    for hit in lines().filter(|line| {
+        field(line, "event") == Some("monster_melee_damage")
+            && field(line, "attacker") == Some(attacker.as_str())
+            && field(line, "generation") == Some(generation.as_str())
+    }) {
+        let owner_us = number(hit, "owner_us")?;
+        if (start..expiry).contains(&owner_us) {
+            return Err(format!("step=3 Rat damaged protected player: {hit}").into());
+        }
+        if let Some(elapsed) = owner_us.checked_sub(expiry)
+            && u128::from(elapsed) <= EXPIRY_OBSERVATION.as_micros()
+            && number(hit, "damage")? > 0
+        {
+            after_expiry = true;
+        }
+    }
+    if !after_expiry {
+        return Err(
+            format!("step=4 no owner-timestamped Rat damage after expiry: {window}").into(),
+        );
+    }
+    evidence(&format!("S15B_OWNER_REENTRY {window}"));
+    Ok(())
 }
 
 async fn stow_equipment(client: &mut DevClientSession) -> TestResult {
@@ -406,14 +441,6 @@ async fn retreat_and_logout(client: &mut DevClientSession, world: &BundleWorld) 
     .ok_or("step=logout-lock need=walkable-protection-zone-to-break-rat-aggro")?;
     walk(client, world, &refuge).await?;
     logout_after_combat(client).await
-}
-
-fn actor_position(at: TilePos) -> ActorPosition {
-    ActorPosition {
-        x: i32::from(at.x),
-        y: i32::from(at.y),
-        floor: -i16::from(at.floor),
-    }
 }
 
 fn require_attribution(client: &DevClientSession) -> TestResult {
@@ -617,6 +644,10 @@ async fn logout_after_combat(client: &mut DevClientSession) -> TestResult {
             format!("step=logout observed={reply:?} need=Accepted after combat expiry").into(),
         );
     }
+    client
+        .session_mut()
+        .expect_logout_transport_end(Duration::from_secs(3))
+        .await?;
     Ok(())
 }
 

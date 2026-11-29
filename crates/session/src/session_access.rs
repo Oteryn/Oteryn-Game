@@ -295,6 +295,33 @@ impl<S: SessionStream> Session<S> {
         std::mem::take(&mut self.events)
     }
 
+    /// Observe the transport end after an accepted logout. Any trailing byte begins an
+    /// unexpected frame, so it fails the check before a second reply or delta can be ignored.
+    pub async fn expect_logout_transport_end(
+        &mut self,
+        deadline: Duration,
+    ) -> Result<(), SessionError> {
+        if !self.unusable {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "logout has not ended the session",
+            )
+            .into());
+        }
+        let mut first = [0_u8; 1];
+        match tokio::time::timeout(deadline, self.stream.read(&mut first)).await {
+            Ok(Ok(0)) => Ok(()),
+            Ok(Err(error)) if error.kind() == io::ErrorKind::UnexpectedEof => Ok(()),
+            Ok(Err(error)) => Err(error.into()),
+            Ok(Ok(_)) => Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "frame after accepted logout",
+            )
+            .into()),
+            Err(_) => Err(SessionError::Timeout("logout transport close")),
+        }
+    }
+
     /// Keeps an otherwise idle session alive: for up to `duration`, reads frames, answers each
     /// `LivenessProbe` with a `LivenessAck` (last applied `server_sequence`) and applies each
     /// pushed `StateDelta`, queueing it for `take_events`. Returns `Ok` when

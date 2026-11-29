@@ -1906,8 +1906,7 @@ fi
 seam_stage_name=seam_stages
 [[ "$NODE_BOOT_SPELLS" != 1 ]] || seam_stage_name=spell_scenarios
 if s15b_client_selected; then
-  # e2e_all/run.sh already owns a per-run capture directory used by its client suite.
-  OTERYN_S15B_CAPTURE_DIR="${E2E_ALL_CAPTURE_DIR:-$(mktemp -d "$WORK/s15b-capture.XXXXXX")}" \
+  OTERYN_S15B_CAPTURE_DIR="$(mktemp -d "$WORK/s15b-capture.XXXXXX")" \
     || fail "S15b capture directory creation"
   export OTERYN_S15B_CAPTURE_DIR
 fi
