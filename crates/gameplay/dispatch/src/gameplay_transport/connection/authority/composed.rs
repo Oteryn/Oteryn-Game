@@ -1736,6 +1736,11 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             None => states.get(&runtime, actor, session),
         }?;
         let now = self.owner_now().get();
+        #[cfg(feature = "qualification-cast-evidence")]
+        crate::gameplay_transport::operator_event(&format!(
+            "event=actor_cooldown_snapshot_clock session={} clock_us={now}",
+            crate::gameplay_transport::format_connection_trace(*session.as_bytes()),
+        ));
         let entries = spell_catalog::active_cooldowns(self.spells, &state.cooldowns, now);
         Some(ActorCooldowns {
             server_now_ms: now / 1000,

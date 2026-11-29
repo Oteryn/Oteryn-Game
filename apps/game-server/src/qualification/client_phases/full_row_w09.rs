@@ -10,30 +10,6 @@ use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 
 const RESET_NOTICE: &str = "Your spells are no longer on cooldown.";
-const GIFT_INPUT_MICROS: i64 = 3_600_000_000;
-
-fn is_king_greeting(lines: &[String]) -> bool {
-    lines == ["Greetings, Concoction Tester."]
-}
-
-#[cfg(test)]
-mod promotion_greeting_tests {
-    use super::is_king_greeting;
-
-    #[test]
-    fn requires_one_exact_king_greeting() {
-        let greeting = "Greetings, Concoction Tester.";
-        assert!(is_king_greeting(&[greeting.to_owned()]));
-        assert!(!is_king_greeting(&[
-            "Greetings, I am another NPC.".to_owned()
-        ]));
-        assert!(!is_king_greeting(&[
-            greeting.to_owned(),
-            greeting.to_owned()
-        ]));
-        assert!(!is_king_greeting(&[]));
-    }
-}
 
 fn aid_reuse_seconds_matches(seconds: u64, server_remaining_ms: u64) -> bool {
     server_remaining_ms > 0 && seconds == server_remaining_ms.div_ceil(1000)
@@ -46,6 +22,32 @@ fn aid_reuse_requires_exact_server_rounding() {
     assert!(!aid_reuse_seconds_matches(86_400, 86_398_001));
     assert!(aid_reuse_seconds_matches(1, 1));
     assert!(!aid_reuse_seconds_matches(0, 0));
+}
+
+fn active_support_until(aid_commit: u64, recast_commit: u64, deadline: u64) -> bool {
+    aid_commit < deadline && (aid_commit..deadline).contains(&recast_commit)
+}
+
+fn daily_remainder_matches(seconds: u64, milliseconds: u64, minimum: u64, maximum: u64) -> bool {
+    (minimum..=maximum).contains(&milliseconds) && aid_reuse_seconds_matches(seconds, milliseconds)
+}
+
+#[test]
+fn support_deadline_rejects_expiry_boundary() {
+    assert!(active_support_until(10, 19, 20));
+    assert!(!active_support_until(20, 20, 20));
+    assert!(!active_support_until(10, 20, 20));
+    assert!(!active_support_until(10, 9, 20));
+}
+
+#[test]
+fn daily_reuse_rejects_one_hour_even_with_exact_notice() {
+    assert!(daily_remainder_matches(
+        86_370, 86_369_625, 86_369_000, 86_370_000
+    ));
+    assert!(!daily_remainder_matches(
+        3_600, 3_600_000, 86_369_000, 86_370_000
+    ));
 }
 
 async fn platform_premium_evidence(
@@ -91,74 +93,73 @@ async fn platform_premium_evidence(
     }
 }
 
-async fn seed_gift_input(scope: &SeamClients<'_>) -> TestResult {
-    use sha2::{Digest, Sha256};
+async fn aid_daily_remainder(scope: &SeamClients<'_>) -> TestResult<u64> {
     use sqlx::Connection;
-
-    let character = &scope.characters[0];
-    let binding = Sha256::new()
-        .chain_update(b"w09-gift-of-life-fixture-input-v1")
-        .chain_update(character)
-        .finalize();
-    let mut occurrence: [u8; 16] = binding[..16].try_into()?;
-    occurrence[6] = (occurrence[6] & 0x0f) | 0x70;
-    occurrence[8] = (occurrence[8] & 0x3f) | 0x80;
-    let mut connection = sqlx::PgConnection::connect(scope.url).await?;
-    let mut transaction = connection.begin().await?;
-    // This dedicated input must be installed before admission loads the live timer.
-    sqlx::query(
-        "INSERT INTO game_character_wheel_gift_receipts
-         (character_id, occurrence, request_binding, before_revision, after_revision, remaining_micros)
-         VALUES (encode($1,'hex')::uuid, encode($2,'hex')::uuid, $3, 0, 1, $4)",
+    let mut db = sqlx::PgConnection::connect(scope.url).await?;
+    // Global Kooldown-Aid permits one use every 24 hours. The receipt provides
+    // the start, while this oracle independently computes the deadline.
+    let remaining: Vec<i64> = sqlx::query_scalar(
+        "SELECT ceil(extract(epoch FROM
+            (started_at + interval '24 hours' - public.game_daily_effect_now())) * 1000)::bigint
+         FROM game_character_concoction_effects
+         WHERE character_id=encode($1,'hex')::uuid AND concoction='kooldown_aid'",
     )
-    .bind(character.as_slice())
-    .bind(occurrence.as_slice())
-    .bind(binding.as_slice())
-    .bind(GIFT_INPUT_MICROS)
-    .execute(&mut *transaction)
+    .bind(scope.characters[0].as_slice())
+    .fetch_all(&mut db)
     .await?;
-    sqlx::query(
-        "INSERT INTO game_character_wheel_gift_state (character_id, revision, remaining_micros, occurrence)
-         VALUES (encode($1,'hex')::uuid, 1, $2, encode($3,'hex')::uuid)",
-    )
-    .bind(character.as_slice())
-    .bind(GIFT_INPUT_MICROS)
-    .bind(occurrence.as_slice())
-    .execute(&mut *transaction)
-    .await?;
-    transaction.commit().await?;
-    evidence("FIXTURE row=W09.full input=gift-of-life-timer");
-    Ok(())
+    let [remaining] = remaining.as_slice() else {
+        return Err("W09 requires exactly one durable Aid effect".into());
+    };
+    Ok(u64::try_from(*remaining)?)
 }
 
-// Only the dedicated, logged-out fixture character is placed. The saved
-// coordinate frame, world, vitals and lease generation remain intact.
-async fn place_fixture(scope: &SeamClients<'_>, from: TilePos, to: TilePos) -> TestResult {
-    use sqlx::Connection as _;
-    wait_character_released(scope, 0).await?;
-    let mut db = sqlx::PgConnection::connect(scope.url).await?;
-    let updated = sqlx::query(
-        "UPDATE game_character_last_positions
-         SET tile_x=$1, tile_y=$2, tile_floor=$3, write_sequence=write_sequence+1
-         WHERE character_id=encode($4,'hex')::uuid AND world_id=encode($5,'hex')::uuid
-           AND tile_x=$6 AND tile_y=$7 AND tile_floor=$8",
-    )
-    .bind(i32::from(to.x))
-    .bind(i32::from(to.y))
-    .bind(-i16::from(to.floor))
-    .bind(scope.characters[0].as_slice())
-    .bind(scope.world.as_slice())
-    .bind(i32::from(from.x))
-    .bind(i32::from(from.y))
-    .bind(-i16::from(from.floor))
-    .execute(&mut db)
-    .await?;
-    if updated.rows_affected() != 1 {
-        return Err(format!("W09 fixture placement missing saved tile {from:?}").into());
+async fn talk_once(
+    client: &mut DevClientSession,
+    npc: oteryn_dev_client::EntityRef,
+    text: &str,
+    expected: &str,
+) -> TestResult {
+    use oteryn_protocol_oteryn::npc_service as npc_wire;
+    let payload = npc_wire::encode_npc_talk_intent(&npc_wire::NpcTalkIntent {
+        npc_actor: npc,
+        text: text.into(),
+    })
+    .map_err(|error| format!("W09 NPC encode: {error:?}"))?;
+    let command_id = client.next_command_id();
+    let reply = client
+        .session_mut()
+        .gated_command(
+            npc_wire::CAPABILITY_NPC_SERVICE_V1,
+            npc_wire::COMMAND_TYPE_NPC_TALK_INTENT,
+            &payload,
+        )
+        .await?;
+    let disposition = npc_wire::decode_npc_intent_result(&reply.payload)
+        .map_err(|error| format!("W09 NPC result: {error:?} {reply:?}"))?;
+    if reply.status != CommandStatus::Accepted || disposition != npc_wire::NpcIntentDisposition::Ok
+    {
+        let detail = format!(
+            "W09 NPC first refusal command_id={command_id} server_sequence={} text={text:?} reply={reply:?} disposition={disposition:?}",
+            reply.server_sequence
+        );
+        evidence(&detail);
+        return Err(detail.into());
     }
-    evidence(&format!(
-        "FIXTURE row=W09.full input=placement from={from:?} to={to:?}"
-    ));
+    let delta = client
+        .session_mut()
+        .read_gated_delta(npc_wire::STATE_DOMAIN_NPC_CONVERSATION, 1)
+        .await?;
+    let conversation = npc_wire::decode_npc_conversation(&delta.payload)
+        .map_err(|error| format!("W09 NPC conversation: {error:?}"))?;
+    if delta.server_sequence <= reply.server_sequence
+        || conversation.open.map(|(entity, _)| entity) != Some(npc)
+        || conversation.lines != [expected]
+    {
+        return Err(format!(
+            "W09 NPC command {command_id} expected {expected:?}, got {conversation:?}"
+        )
+        .into());
+    }
     Ok(())
 }
 
@@ -169,6 +170,24 @@ async fn carried_gold(client: &mut DevClientSession) -> TestResult<u64> {
             .ok_or("W09 promotion balance absent")?
             .carried_gold,
     )
+}
+
+async fn gift_activation(client: &mut DevClientSession) -> TestResult<Option<[u8; 16]>> {
+    use oteryn_protocol_oteryn::wheel;
+    let reply = client
+        .session_mut()
+        .gated_command(
+            wire::CAPABILITY_GAMEPLAY_OCCURRENCES_V1,
+            wheel::COMMAND_TYPE_WHEEL_GIFT_ACTIVATION,
+            &[],
+        )
+        .await?;
+    if reply.status != CommandStatus::Accepted {
+        return Err(format!("W09 Gift activation query refused: {reply:?}").into());
+    }
+    Ok(wheel::GiftActivationReply::decode(&reply.payload)
+        .ok_or("W09 malformed Gift activation reply")?
+        .0)
 }
 
 async fn gift_remaining_ms(
@@ -197,20 +216,20 @@ async fn gift_remaining_ms(
         )
         .into());
     }
-    if let (Some(label), Some(dir)) = (capture_label, std::env::var_os("E2E_ALL_CAPTURE_DIR")) {
-        let dir = std::path::PathBuf::from(dir);
-        std::fs::write(
-            dir.join(format!("w09-gift-{label}-server.bin")),
-            capture.inbound,
-        )?;
-        std::fs::write(
-            dir.join(format!("w09-gift-{label}-client.bin")),
-            capture.outbound,
-        )?;
-        std::fs::write(
-            dir.join(format!("w09-gift-{label}-session.bin")),
-            client.join_snapshot().game_session_id.as_bytes(),
-        )?;
+    if let Some(label) = capture_label {
+        use std::io::Write;
+        let dir = std::path::PathBuf::from(required("E2E_ALL_CAPTURE_DIR")?);
+        for (suffix, bytes) in [
+            ("server", capture.inbound.as_slice()),
+            ("client", capture.outbound.as_slice()),
+            (
+                "session",
+                client.join_snapshot().game_session_id.as_bytes().as_slice(),
+            ),
+        ] {
+            std::fs::File::create_new(dir.join(format!("w09-gift-{label}-{suffix}.bin")))?
+                .write_all(bytes)?;
+        }
     }
     Ok(u64::from_le_bytes(reply.payload[1..].try_into()?))
 }
@@ -700,7 +719,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .collect::<TestResult<Vec<_>>>()?;
     let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_W09_ACCOUNT").await?;
     let scope = dedicated.clients(clients);
-    seed_gift_input(&scope).await?;
     let mut client = connect_character(&scope, 0xd2, 0).await?;
     let mut expected = quantities(&client)?;
     if expected.contains_key(&cube) || expected.contains_key(&aid) {
@@ -709,7 +727,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let preparation_session = client.join_snapshot().game_session_id;
     character_prep::declare_seeded(
         "W09.full",
-        "level-300 Premium Master Sorcerer, Gift of Life timer input, four Drome Cubes and two Kooldown Aids",
+        "level-300 Premium Master Sorcerer, four Drome Cubes and two Kooldown Aids",
         "ordinary leveling exceeds the row budget and the inputs have no authored acquisition route",
     );
     request_fixture_control(
@@ -730,7 +748,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     character_prep::grant_item(&client, cube_id, 4).await?;
     character_prep::grant_item(&client, aid_id, 2).await?;
     character_prep::grant_item(&client, 3043, 2).await?;
-    logout(&mut client).await?;
+    harness_support::asserted_logout(&mut client, scope.url).await?;
     let mut client = connect_character(&scope, 0xd2, 0).await?;
     if client.join_snapshot().game_session_id == preparation_session {
         return Err("W09 preparation reused its original session".into());
@@ -768,81 +786,68 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         y: placement.y,
         floor: placement.floor,
     };
-    let nearest = std::cell::Cell::new(cast_tile);
-    let goal_distance = |at: TilePos| {
-        (
-            at.floor.abs_diff(king_tile.floor),
-            at.x.abs_diff(king_tile.x).max(at.y.abs_diff(king_tile.y)),
-        )
-    };
-    let original_route = find_route(
-        cast_tile,
-        |at| goal_distance(at) <= (0, 3),
-        |at, direction| {
-            if goal_distance(at) < goal_distance(nearest.get()) {
-                nearest.set(at);
-            }
-            destination(world, at, direction).filter(|next| map_journey::in_town(*next, cast_tile))
-        },
-    );
-    let nearest = nearest.get();
-    let frontier = [
-        StepDirection::North,
-        StepDirection::East,
-        StepDirection::South,
-        StepDirection::West,
-    ]
-    .map(|direction| (direction, destination(world, nearest, direction)));
-    evidence(&format!(
-        "W09_ROUTE start={cast_tile:?} king={king_tile:?} nearest={nearest:?} frontier={frontier:?} search={:?}",
-        original_route.as_ref().map(Vec::len)
-    ));
     let castle_tile = TilePos {
         y: king_tile.y + 1,
         ..king_tile
     };
-    if !world
-        .base()
-        .tile(castle_tile.x, castle_tile.y, castle_tile.floor)
-        .is_some_and(|cell| cell.walkable())
-        || !world.enterable(castle_tile)
-    {
-        return Err(format!("W09 designated castle placement is blocked: {castle_tile:?}").into());
+    let outbound = find_route(
+        cast_tile,
+        |at| at == castle_tile,
+        |at, step| destination(world, at, step),
+    )
+    .map_err(|visited| {
+        format!("W09 no route from {cast_tile:?} to {castle_tile:?}; visited={visited}")
+    })?;
+    let inbound = find_route(
+        castle_tile,
+        |at| at == cast_tile,
+        |at, step| destination(world, at, step),
+    )
+    .map_err(|visited| {
+        format!("W09 no return route from {castle_tile:?} to {cast_tile:?}; visited={visited}")
+    })?;
+    if outbound.is_empty() || inbound.is_empty() {
+        return Err("W09 planned route was empty".into());
     }
-    logout(&mut client).await?;
-    place_fixture(&scope, cast_tile, castle_tile).await?;
-    let mut client = connect_character(&scope, 0xd2, 0).await?;
-    if tile(client.world_spatial().actor_position)? != castle_tile {
-        return Err("W09 admission did not honor castle placement".into());
+    for direction in outbound {
+        harness_support::route_step(&mut client, world, direction).await?;
     }
-    let king = full_row_p20::approach_npc(
+    let king = {
+        let entities = client.world_entities().ok_or("W09 NPC visibility absent")?;
+        let mut matches = entities.iter().filter(|entry| {
+            entry.kind == oteryn_dev_client::EntityKind::Npc
+                && entry
+                    .display_name
+                    .is_some_and(|name| name.as_str() == Ok("King Tibianus"))
+        });
+        let king = matches.next().ok_or("W09 named King Tibianus absent")?;
+        if matches.next().is_some() || tile(king.position)? != king_tile {
+            return Err("W09 King Tibianus identity or placement ambiguous".into());
+        }
+        king.entity
+    };
+    let before = carried_gold(&mut client).await?;
+    talk_once(
         &mut client,
-        world,
-        &metadata.npcs,
-        "oteryn:npc.king_tibianus",
+        king,
+        "Hail King!",
+        "Greetings, Concoction Tester.",
     )
     .await?;
-    let before = carried_gold(&mut client).await?;
-    let greeting = full_row_p20::talk(&mut client, king, "hi").await?;
-    if !is_king_greeting(&greeting) {
-        return Err(format!("W09 King Tibianus greeting mismatch: {greeting:?}").into());
-    }
-    if full_row_p20::talk(&mut client, king, "promotion").await?
-        != ["Do you want to be promoted for 20000 gold coins?"]
-        || full_row_p20::talk(&mut client, king, "yes").await? != ["You are now promoted."]
-    {
-        return Err("W09 Master Sorcerer promotion was refused".into());
-    }
+    talk_once(
+        &mut client,
+        king,
+        "promotion",
+        "Do you want to be promoted for 20000 gold coins?",
+    )
+    .await?;
+    talk_once(&mut client, king, "yes", "You are now promoted.").await?;
     let after = carried_gold(&mut client).await?;
     if before.checked_sub(after) != Some(20_000) {
         return Err(format!("W09 promotion fee mismatch: {before} -> {after}").into());
     }
-    let departure = tile(client.world_spatial().actor_position)?;
-    logout(&mut client).await?;
-    place_fixture(&scope, departure, cast_tile).await?;
-    let mut client = connect_character(&scope, 0xd2, 0).await?;
-    if tile(client.world_spatial().actor_position)? != cast_tile {
-        return Err("W09 admission did not restore the original cast tile".into());
+    for direction in inbound {
+        harness_support::route_step(&mut client, world, direction).await?;
     }
     expected.extend([(cube, 4), (aid, 2)]);
     if quantities(&client)? != expected {
@@ -888,11 +893,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err(format!("W09 Gift of Life allocation failed: {saved:?}").into());
     }
-    let gift_input = u64::try_from(GIFT_INPUT_MICROS)? / 1_000;
-    if gift_remaining_ms(&mut client, None).await? != gift_input {
-        return Err("W09 active Gift timer changed outside battle".into());
+    if gift_remaining_ms(&mut client, None).await? != 0
+        || gift_activation(&mut client).await?.is_some()
+    {
+        return Err("W09 Gift of Life must begin unactivated".into());
     }
-    evidence("FIXTURE row=W09.full input=gift-of-life-allocation-stage-1");
 
     let expected_draws = expected_cube_draws(&scope, &pool).await?;
     let committed = (CommandStatus::Accepted, wire::UseDisposition::Committed);
@@ -938,8 +943,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     .await?;
     assert_cooling_down(&mut client, spell, &expected).await?;
     let gift_before = gift_remaining_ms(&mut client, Some("before")).await?;
-    if gift_before != gift_input {
-        return Err("W09 Gift timer ticked without a battle sign before Aid".into());
+    if gift_before == 0 || gift_activation(&mut client).await?.is_none() {
+        return Err("W09 Gift of Life did not activate through live gameplay".into());
     }
     // Global: https://www.tibiawiki.com.br/wiki/Master_of_Thunder.
     // Its 30-second stance group survives the live command latency.
@@ -980,8 +985,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         if stance_commit.checked_add(2_000_000) != Some(support_deadline) {
             return Err("W09 Aid receipt Support deadline differs from cast".into());
         }
+        if commit >= support_deadline {
+            return Err("W09 Aid must clear Support strictly before its natural deadline".into());
+        }
         let expected_clear: Vec<_> = reset_prestate.iter()
-            .filter(|entry| **entry != support || support_deadline != commit)
             .map(|entry| ActorCooldown { expires_at_ms: 0, ..*entry })
             .collect();
         if commit >= first_commit.checked_add(1_800_000_000).ok_or("W09 spell expiry overflow")?
@@ -1074,6 +1081,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         use std::io::Write;
         std::fs::File::create_new(capture_dir.join(file))?.write_all(bytes)?;
     }
+    let cast_events = cast_paid(&mut client, stance, 400).await?;
+    let ([new_stance, _], stance_recast_commit) =
+        assert_cast_cooldowns(&mut client, stance, 30_000, true, cast_events).await?;
+    if !active_support_until(commit, stance_recast_commit, support_deadline) {
+        return Err(format!("W09 stance recast {stance_recast_commit} did not precede original Support deadline {support_deadline} after Aid {commit}").into());
+    }
     expected.insert(aid, 1);
     wait_inventory(&mut client, &expected).await?;
     let gift_after = gift_remaining_ms(&mut client, Some("after")).await?;
@@ -1087,17 +1100,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         "W09_CHECK aid-debit=one gift-before-ms={gift_before} gift-after-ms={gift_after}"
     ));
 
-    let cast_events = cast_paid(&mut client, stance, 400).await?;
-    let ([new_stance, _], stance_recast_commit) =
-        assert_cast_cooldowns(&mut client, stance, 30_000, true, cast_events).await?;
-    if !(stance_commit
-        ..stance_commit
-            .checked_add(30_000_000)
-            .ok_or("W09 stance deadline overflow")?)
-        .contains(&stance_recast_commit)
-    {
-        return Err("W09 Master of Thunder recast did not precede natural Stance expiry".into());
-    }
     let support_end = tokio::time::Instant::now() + Duration::from_secs(2);
     while tokio::time::Instant::now() < support_end {
         client.service_liveness(Duration::from_millis(50)).await?;
@@ -1181,12 +1183,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     fresh.take_events();
     let reuse_session = uuid_text(fresh.join_snapshot().game_session_id.as_bytes());
     let reuse_command = fresh.next_command_id();
+    let maximum_remainder = aid_daily_remainder(&scope).await?;
     let reuse_result_sequence = use_item(
         &mut fresh,
         aid,
         (CommandStatus::Accepted, wire::UseDisposition::Exhausted),
     )
     .await?;
+    let minimum_remainder = aid_daily_remainder(&scope).await?;
     if quantities(&fresh)? != settled {
         return Err("W09 refused Kooldown Aid consumed the second unit".into());
     }
@@ -1223,7 +1227,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
                 return Err("W09 duplicate Aid reuse refusal trace".into());
             }
             let remaining_ms = log_number(refusal, "remaining_ms")?;
-            if remaining_ms > 86_400_000 || !aid_reuse_seconds_matches(seconds, remaining_ms) {
+            if !daily_remainder_matches(seconds, remaining_ms, minimum_remainder, maximum_remainder)
+            {
                 return Err(format!(
                     "W09 Aid reported {seconds}s for server remainder {remaining_ms}ms"
                 )
@@ -1264,9 +1269,24 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             presentation::decode_actor_cooldowns(&snapshot.payload)
                 .map_err(|_| "W09 full relog sent malformed ACTOR_COOLDOWNS")
         })?;
+    let snapshot_session = uuid_text(verified.join_snapshot().game_session_id.as_bytes());
+    let trace = std::fs::read_to_string(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
+    let mut snapshots = trace.lines().filter(|line| {
+        log_field(line, "event") == Some("actor_cooldown_snapshot_clock")
+            && log_field(line, "session") == Some(&snapshot_session)
+    });
+    let clock_us = log_number(
+        snapshots
+            .next()
+            .ok_or("W09 admission snapshot clock evidence missing")?,
+        "clock_us",
+    )?;
+    if snapshots.next().is_some() || cooldowns.server_now_ms != clock_us / 1000 {
+        return Err("W09 admission cooldown snapshot clock disagreed with server evidence".into());
+    }
     let active: Vec<_> = durable_cooldowns
         .into_iter()
-        .filter(|entry| entry.expires_at_ms > cooldowns.server_now_ms)
+        .filter(|entry| entry.expires_at_ms > clock_us / 1000)
         .collect();
     if !active
         .iter()
@@ -1298,7 +1318,7 @@ async fn logout_with_custody(
     let views = client.session_mut().container_views().cloned();
     let open = client.session_mut().open_container().cloned();
     client.take_events();
-    logout(client).await?;
+    harness_support::asserted_logout(client, scope.url).await?;
     for event in client.take_events() {
         let (changed, sequence) = match event {
             SessionEvent::Inventory(delta) => (delta.value != inventory, delta.server_sequence),
@@ -1320,14 +1340,6 @@ async fn logout_with_custody(
             "W09 durable backpack, equipment or nested custody changed: {expected:?} -> {actual:?}"
         )
         .into());
-    }
-    Ok(())
-}
-
-async fn logout(client: &mut DevClientSession) -> TestResult {
-    let reply = client.session_mut().logout().await?;
-    if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("W09 logout refused: {reply:?}").into());
     }
     Ok(())
 }

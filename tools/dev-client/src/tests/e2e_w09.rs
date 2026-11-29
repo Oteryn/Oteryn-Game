@@ -66,7 +66,10 @@ fn e2e_w09_replays_aid_clearance() -> Result<(), Box<dyn Error>> {
     else {
         return Err("malformed Aid receipt times".into());
     };
-    let support_changed = support_deadline_us != commit_us;
+    assert!(
+        commit_us < support_deadline_us,
+        "Aid must precede Support expiry"
+    );
     assert!(publication_us >= commit_us);
     let inbound = std::fs::read(root.join("w09-aid-server.bin"))?;
     let outbound = std::fs::read(root.join("w09-aid-client.bin"))?;
@@ -119,15 +122,14 @@ fn e2e_w09_replays_aid_clearance() -> Result<(), Box<dyn Error>> {
                     let update = presentation::decode_actor_cooldowns(delta.payload)
                         .map_err(|error| format!("{error:?}"))?;
                     assert_eq!(update.server_now_ms, 0);
-                    assert_eq!(update.entries.len(), 3 + usize::from(support_changed));
+                    assert_eq!(update.entries.len(), 4);
                     assert!(update.entries.iter().all(|entry| entry.expires_at_ms == 0));
-                    assert_eq!(
+                    assert!(
                         update
                             .entries
                             .iter()
                             .any(|entry| entry.kind == presentation::ActorCooldownKind::Group
-                                && entry.id == 3),
-                        support_changed
+                                && entry.id == 3)
                     );
                     let keys = [(false, 36), (false, 144), (true, 3), (true, 9)];
                     for (group, id) in keys {
@@ -139,9 +141,7 @@ fn e2e_w09_replays_aid_clearance() -> Result<(), Box<dyn Error>> {
                         snapshot: false,
                     });
                     for (group, id) in keys {
-                        if (group, id) != (true, 3) || support_changed {
-                            assert_eq!(bar.cooldown_at(group, id, now), (0, 0));
-                        }
+                        assert_eq!(bar.cooldown_at(group, id, now), (0, 0));
                     }
                     assert!(!clear);
                     clear = true;
@@ -166,7 +166,8 @@ fn e2e_w09_replays_aid_clearance() -> Result<(), Box<dyn Error>> {
     let relog_session = std::fs::read(root.join("w09-gift-relog-session.bin"))?;
     assert_ne!(relog_session, session);
     let relog = gift(&root, "relog", &relog_session)?;
-    assert_eq!([before, after, relog], [3_600_000; 3]);
+    assert!(before > 0);
+    assert_eq!([after, relog], [before; 2]);
     Ok(())
 }
 

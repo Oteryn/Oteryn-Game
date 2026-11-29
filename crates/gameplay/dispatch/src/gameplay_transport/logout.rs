@@ -1023,7 +1023,8 @@ impl AdmissionRetryBudget<'_> {
         let result = loop {
             let result = LogoutFenceWait::attempt(&mut wait, step()).await;
             if matches!(result, Err(DurabilityError::RootUnavailable))
-                && LogoutFenceWait::retry(&mut wait, self, AdmissionRefusal::Unavailable, true).await
+                && LogoutFenceWait::retry(&mut wait, self, AdmissionRefusal::Unavailable, true)
+                    .await
             {
                 continue;
             }

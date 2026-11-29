@@ -585,3 +585,49 @@ pub(in crate::qualification) async fn replay_production_path<R>(
     }
     Ok(rendered)
 }
+
+/// Run exactly one planned step and reject any refusal or unexpected landing.
+pub(super) async fn route_step(
+    client: &mut DevClientSession,
+    world: &super::BundleWorld,
+    direction: super::StepDirection,
+) -> TestResult {
+    let before = client.world_spatial().actor_position;
+    let from = super::tile(before)?;
+    let expected = super::destination(world, from, direction)
+        .ok_or("planned route step has no static landing")?;
+    let command_id = client.next_command_id();
+    let reply = client.step(direction).await?;
+    let after = client.world_spatial().actor_position;
+    if reply.disposition == super::StepDisposition::Blocked {
+        let mut occupants = Vec::new();
+        if let Some(visible) = client.world_entities() {
+            for entry in visible.iter() {
+                if matches!(
+                    entry.kind,
+                    EntityKind::Npc | EntityKind::Creature | EntityKind::Player
+                ) && super::tile(entry.position)? == expected
+                {
+                    occupants.push(entry.entity);
+                }
+            }
+        }
+        let occupant = route_occupant(after == before, occupants);
+        let detail = format!(
+            "route step refused command_id={command_id} from={from:?} expected={expected:?} occupant={occupant:?} reply={reply:?}"
+        );
+        super::evidence(&detail);
+        return Err(detail.into());
+    }
+    if reply.disposition != super::StepDisposition::Moved
+        || reply.world_spatial_delta.is_none()
+        || super::tile(after)? != expected
+    {
+        let detail = format!(
+            "route step failed command_id={command_id} from={from:?} expected={expected:?} reply={reply:?} actual={after:?}"
+        );
+        super::evidence(&detail);
+        return Err(detail.into());
+    }
+    Ok(())
+}
