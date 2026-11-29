@@ -957,7 +957,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
             oteryn_protocol_oteryn::item_view::WorldTilePosition {
                 x: spot.x,
                 y: spot.y,
-                floor: -spot.floor,
+                floor: spot.floor,
             },
         ),
     )
