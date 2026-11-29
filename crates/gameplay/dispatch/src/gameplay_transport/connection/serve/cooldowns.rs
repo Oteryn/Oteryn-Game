@@ -19,14 +19,14 @@ pub(super) fn snapshot<A: FreshAdmissionAuthority>(
     }
     let deadlines = feed
         .and_then(CooldownFeed::take_snapshot)
-        .ok_or(ServeEnd::Disconnected)?;
+        .ok_or_else(|| command::disconnected("cooldowns.snapshot.deadlines", "none"))?;
     let row = rows
         .iter_mut()
         .find(|row| row.domain_id == wire::STATE_DOMAIN_ACTOR_COOLDOWNS)
-        .ok_or(ServeEnd::Disconnected)?;
+        .ok_or_else(|| command::disconnected("cooldowns.snapshot.domain", "none"))?;
     row.revision = admitted.continuity.cooldown_revision;
     row.payload = owner::payload(&deadlines, authority.cooldown_clock_us(), true, None)
-        .map_err(|_| ServeEnd::Disconnected)?;
+        .map_err(|error| command::disconnected("cooldowns.snapshot.encode_payload", format_args!("{error:?}")))?;
     Ok(())
 }
 
@@ -58,11 +58,11 @@ pub(super) fn frames<A: FreshAdmissionAuthority>(
         let revision = next
             .cooldown_revision
             .checked_add(1)
-            .ok_or(ServeEnd::Disconnected)?;
+            .ok_or_else(|| command::disconnected("cooldowns.frames.revision", "none"))?;
         let sequence = next
             .server_sequence
             .checked_add(1)
-            .ok_or(ServeEnd::Disconnected)?;
+            .ok_or_else(|| command::disconnected("cooldowns.frames.sequence", "none"))?;
         let now_us = authority.cooldown_clock_us();
         #[cfg(test)]
         let now_us = owner::TEST_PUBLICATION_DELAY_US
@@ -71,7 +71,7 @@ pub(super) fn frames<A: FreshAdmissionAuthority>(
             })
             .unwrap_or(now_us);
         let payload = owner::payload(&deadlines, now_us, !sparse, Some(&committed.started))
-            .map_err(|_| ServeEnd::Disconnected)?;
+            .map_err(|error| command::disconnected("cooldowns.frames.encode_payload", format_args!("{error:?}")))?;
         frames.push(
             encode_state_delta(
                 generation,
@@ -82,7 +82,9 @@ pub(super) fn frames<A: FreshAdmissionAuthority>(
                 delta_type,
                 &payload,
             )
-            .map_err(|_| ServeEnd::Disconnected)?,
+            .map_err(|error| {
+                command::disconnected("cooldowns.frames.encode_delta", format_args!("{error:?}"))
+            })?,
         );
         next.server_sequence = sequence;
         next.cooldown_revision = revision;
@@ -95,7 +97,7 @@ pub(super) fn frames<A: FreshAdmissionAuthority>(
             revision,
             &value,
         )
-        .ok_or(ServeEnd::Disconnected)?;
+        .ok_or_else(|| command::disconnected("cooldowns.frames.rescue_vitals", "none"))?;
         next.server_sequence = sequence;
         next.vitals_revision = revision;
         frames.push(frame);
@@ -110,9 +112,12 @@ pub(super) async fn write_batch<S: AsyncWrite + Unpin>(
 ) -> Result<(), ServeEnd> {
     if frames.is_empty() {
         if let Some(frame) = result {
-            write_frame(stream, frame)
-                .await
-                .map_err(|_| ServeEnd::Disconnected)?;
+            write_frame(stream, frame).await.map_err(|error| {
+                command::disconnected(
+                    "cooldowns.write_batch.write_frame",
+                    format_args!("{:?}", error.kind()),
+                )
+            })?;
         }
         return Ok(());
     }
@@ -121,18 +126,24 @@ pub(super) async fn write_batch<S: AsyncWrite + Unpin>(
         let length = u32::try_from(frame.len())
             .ok()
             .and_then(|length| crate::foundation::FrameLength::new(length).ok())
-            .ok_or(ServeEnd::Disconnected)?;
+            .ok_or_else(|| command::disconnected("cooldowns.write_batch.frame_length", "none"))?;
         bytes.extend_from_slice(&length.to_prefix());
         bytes.extend_from_slice(frame);
     }
     tokio::time::timeout(IDLE_LIVENESS.interval, async {
         use tokio::io::AsyncWriteExt;
-        stream.write_all(&bytes).await?;
-        stream.flush().await
+        stream
+            .write_all(&bytes)
+            .await
+            .map_err(|error| ("cooldowns.write_batch.write_all", error))?;
+        stream
+            .flush()
+            .await
+            .map_err(|error| ("cooldowns.write_batch.flush", error))
     })
     .await
-    .map_err(|_| ServeEnd::Disconnected)?
-    .map_err(|_| ServeEnd::Disconnected)
+    .map_err(|_| command::disconnected("cooldowns.write_batch.timeout", "elapsed"))?
+    .map_err(|(source, error)| command::disconnected(source, format_args!("{:?}", error.kind())))
 }
 
 pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(

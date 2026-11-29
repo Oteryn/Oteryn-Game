@@ -28,7 +28,9 @@ where
         return Ok(());
     }
     // The header of the last view sent, where the client holds the actor (see `sidecar`).
-    let (content_generation, actor_position) = view.published().ok_or(ServeEnd::Disconnected)?;
+    let (content_generation, actor_position) = view
+        .published()
+        .ok_or_else(|| command::disconnected("party_skull.refresh.published_view", "none"))?;
     let mut payload =
         oteryn_protocol_oteryn::world_spatial_entities::encode_world_spatial_entities_delta(
             &oteryn_protocol_oteryn::world_spatial_entities::WorldSpatialEntitiesDelta {
@@ -39,8 +41,18 @@ where
                 leave: Vec::new(),
             },
         )
-        .map_err(|_| ServeEnd::Disconnected)?;
-    let encoded = encode_party_icons(&icons).map_err(|_| ServeEnd::Disconnected)?;
+        .map_err(|error| {
+            command::disconnected(
+                "party_skull.refresh.encode_sidecar",
+                format_args!("{error:?}"),
+            )
+        })?;
+    let encoded = encode_party_icons(&icons).map_err(|error| {
+        command::disconnected(
+            "party_skull.refresh.encode_icons",
+            format_args!("{error:?}"),
+        )
+    })?;
     // Optional field 6 of the existing type-2 visibility delta; no new state domain/type.
     payload.push(0x32);
     let mut len = encoded.len();
@@ -53,11 +65,11 @@ where
     let sequence = session
         .sequence
         .checked_add(1)
-        .ok_or(ServeEnd::Disconnected)?;
+        .ok_or_else(|| command::disconnected("party_skull.refresh.sequence", "none"))?;
     let revision = session
         .revision
         .checked_add(1)
-        .ok_or(ServeEnd::Disconnected)?;
+        .ok_or_else(|| command::disconnected("party_skull.refresh.revision", "none"))?;
     let frame = encode_state_delta(
         session.generation,
         sequence,
@@ -67,10 +79,18 @@ where
         2,
         &payload,
     )
-    .map_err(|_| ServeEnd::Disconnected)?;
-    write_frame(stream, &frame)
-        .await
-        .map_err(|_| ServeEnd::Disconnected)?;
+    .map_err(|error| {
+        command::disconnected(
+            "party_skull.refresh.encode_delta",
+            format_args!("{error:?}"),
+        )
+    })?;
+    write_frame(stream, &frame).await.map_err(|error| {
+        command::disconnected(
+            "party_skull.refresh.write_delta",
+            format_args!("{:?}", error.kind()),
+        )
+    })?;
     session.sequence = sequence;
     session.revision = revision;
     session.admitted.continuity.server_sequence = sequence;
