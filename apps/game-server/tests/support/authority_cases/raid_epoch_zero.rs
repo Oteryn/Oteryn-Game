@@ -12,6 +12,15 @@ use std::time::Duration;
 
 #[test]
 fn raid_scheduler_epoch_zero_fires_at_first_slot() -> fixture::TestResult {
+    run("raid_epoch_zero", false)
+}
+
+#[test]
+fn forced_raid_fires_at_its_slot_while_a_client_waits_for_the_holder() -> fixture::TestResult {
+    run("raid_slot_client_waiter", true)
+}
+
+fn run(name: &'static str, client_waiting: bool) -> fixture::TestResult {
     let Some(admin) = fixture::configured_admin() else {
         return Ok(());
     };
@@ -21,8 +30,8 @@ fn raid_scheduler_epoch_zero_fires_at_first_slot() -> fixture::TestResult {
             fixture::runtime()
                 .map_err(fixture::debug)?
                 .block_on(async {
-                    let h = fixture::Harness::create(admin, "raid_epoch_zero", false).await?;
-                    let result = exercise(&h).await;
+                    let h = fixture::Harness::create(admin, name, false).await?;
+                    let result = exercise(&h, client_waiting).await;
                     h.cleanup().await?;
                     result
                 })
@@ -33,7 +42,7 @@ fn raid_scheduler_epoch_zero_fires_at_first_slot() -> fixture::TestResult {
         .map_err(Into::into)
 }
 
-async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
+async fn exercise(h: &fixture::Harness, client_waiting: bool) -> fixture::TestResult {
     let world = fixture::scope()?.world_id();
     let channel = ChannelId::decode(&fixture::id(fixture::CHANNEL))?;
     let generation = ScopeOwnershipGeneration::new(1).map_err(fixture::debug)?;
@@ -82,7 +91,7 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
         candidates: vec![RaidScheduleCandidate {
             key: key.clone(),
             definition: definition.clone(),
-            eligible: true,
+            eligible: !client_waiting,
             calendar: None,
             firing_id: firing,
             global_margin_ms: 0,
@@ -130,6 +139,7 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
     let at_slot = tokio::time::Instant::now().duration_since(start);
     tokio::time::resume();
     request.now_ms = boot_ms + i64::try_from(before_slot.as_millis())?;
+    request.candidates[0].eligible = true;
     assert!(
         h.root
             .check_raid_schedules(&authority, &h.node, request.clone())
@@ -138,8 +148,20 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
             .is_empty()
     );
     request.now_ms = boot_ms + i64::try_from(at_slot.as_millis())?;
+    let waiter = if client_waiting {
+        // Keep a separate connection owner's retry ticket live during the due
+        // check. The holder itself is idle and available for a background turn.
+        Some(
+            crate::durability::DurabilityRoot::with_holder_owner(async { h.root.holder_waiter() })
+                .await
+                .ok_or("client holder ticket")?,
+        )
+    } else {
+        None
+    };
     let outcome = h.root.check_raid_schedules(&authority, &h.node, request.clone()).await?;
     assert_eq!(outcome.firings, [(firing, key)]);
+    drop(waiter);
     assert!(
         h.root
             .check_raid_schedules(&authority, &h.node, request)

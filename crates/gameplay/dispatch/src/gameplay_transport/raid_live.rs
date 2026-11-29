@@ -501,7 +501,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(true);
         }
-        Ok(terminal)
+        // The final wave's placement ACK is the running projection. Leave it
+        // queryable for a poll before a due completion closes the channel run.
+        Ok(terminal
+            || matches!(
+                step.action,
+                CommittedRaidAction::Wave {
+                    boss_step: true,
+                    ..
+                }
+            ))
     }
 
     pub(super) async fn drive_raid_firing(
