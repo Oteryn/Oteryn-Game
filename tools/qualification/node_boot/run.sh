@@ -1650,7 +1650,8 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   fi
   if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
     if [[ -n "${p11_rows:-}" ]]; then
-      test_env+=("NODE_BOOT_CAST_EVIDENCE_LOG=$node_log" "NODE_BOOT_ASSERTED_LOGOUT_LOG=$node_log")
+      test_env+=("NODE_BOOT_CAST_EVIDENCE_LOG=$node_log" "NODE_BOOT_ASSERTED_LOGOUT_LOG=$node_log"
+        "NODE_BOOT_PLATFORM_GRANT_DIR=$WORK")
     fi
     test_env+=("NODE_BOOT_WORLD_BUNDLE=$BASE/world/world.otbundle" "NODE_BOOT_WORLD_PIN=$BASE/world/world.json" "NODE_BOOT_MAP_REVISION=$MAP_REVISION" "RUST_MIN_STACK=${RUST_MIN_STACK:-67108864}")
     local extra_accounts row_batch
