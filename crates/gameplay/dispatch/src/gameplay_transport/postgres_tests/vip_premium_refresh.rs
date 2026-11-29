@@ -22,10 +22,7 @@ use std::sync::{
 };
 use std::time::Duration;
 
-#[allow(dead_code, reason = "shared mTLS fixture serves other Premium cases")]
-#[path = "../../../../social/src/premium/test_producer.rs"]
-mod producer;
-use producer::{Reply, TestPki, TestProducer, snapshot};
+use super::premium_test_producer::producer::{Reply, TestPki, TestProducer, snapshot};
 
 const ISSUED: i64 = 1_790_769_600_000_000;
 const TRACE: [u8; 16] = [0xab; 16];

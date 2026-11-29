@@ -83,7 +83,8 @@ pub(in crate::gameplay_transport) struct SoulpitOwnerPassFailure {
     pub(in crate::gameplay_transport) expected_generation: u64,
     pub(in crate::gameplay_transport) actual_generation: Option<u64>,
     pub(in crate::gameplay_transport) actual_node: Option<NodeId>,
-    error: SoulpitRuntimeError,
+    // Boxed so the pass result stays small (clippy::result_large_err).
+    error: Box<SoulpitRuntimeError>,
     scope: Option<RuntimeScopeRefV1>,
 }
 
@@ -113,7 +114,7 @@ impl SoulpitOwnerPassFailure {
             expected_generation,
             actual_generation,
             actual_node,
-            error,
+            error: Box::new(error),
             scope: None,
         }
     }
@@ -131,7 +132,7 @@ impl SoulpitOwnerPassFailure {
         let Some(scope) = self.scope else { return };
         if !matches!(self.durability_error(), Some(DurabilityError::Unavailable))
             && !matches!(
-                self.error,
+                *self.error,
                 SoulpitRuntimeError::Durable(SoulpitWriteError::AuthorityRejected)
             )
         {
@@ -153,7 +154,7 @@ impl SoulpitOwnerPassFailure {
                     .holder
                     .is_some_and(|holder| holder != admission.holder.fact())
             {
-                self.error = SoulpitRuntimeError::OwnerMismatch {
+                *self.error = SoulpitRuntimeError::OwnerMismatch {
                     actual_generation: actual.ownership_generation,
                 };
             }
@@ -161,7 +162,7 @@ impl SoulpitOwnerPassFailure {
     }
 
     fn durability_error(&self) -> Option<&DurabilityError> {
-        match &self.error {
+        match &*self.error {
             SoulpitRuntimeError::Durable(SoulpitWriteError::Unavailable(error)) => Some(error),
             _ => None,
         }
@@ -176,7 +177,7 @@ impl SoulpitOwnerPassFailure {
 
     pub(in crate::gameplay_transport) fn transient(&self) -> bool {
         matches!(
-            self.error,
+            *self.error,
             SoulpitRuntimeError::AdapterUnavailable
                 | SoulpitRuntimeError::FenceNotVisible
                 | SoulpitRuntimeError::Durable(
@@ -196,7 +197,7 @@ impl SoulpitOwnerPassFailure {
 
     pub(in crate::gameplay_transport) fn error_token(&self) -> String {
         // SQL errors are already reduced to closed classes at the durability boundary.
-        match &self.error {
+        match &*self.error {
             SoulpitRuntimeError::Durable(SoulpitWriteError::Unavailable(error)) => {
                 format!("{error:?}")
             }
