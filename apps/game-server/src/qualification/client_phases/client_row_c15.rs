@@ -74,10 +74,10 @@ fn capture_stats(
     )
 }
 
-pub(super) async fn reach_rat(
+async fn reach_rat(
     client: &mut DevClientSession,
     world: &BundleWorld,
-) -> TestResult<oteryn_dev_client::WorldSpatialEntity> {
+) -> TestResult<(oteryn_dev_client::WorldSpatialEntity, BTreeSet<TilePos>)> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let mut spawn_cells = BTreeSet::new();
@@ -151,7 +151,7 @@ pub(super) async fn reach_rat(
                 "C15_RAT_APPROACH player={at:?} rat={:?}",
                 rat.position
             ));
-            return Ok(*rat);
+            return Ok((*rat, spawn_cells));
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(format!("C15 Rat absent at the selected approach tile: {at:?}").into());
@@ -229,7 +229,7 @@ pub(super) async fn hunt(
     client: &mut DevClientSession,
     world: &BundleWorld,
 ) -> TestResult<oteryn_dev_client::EntityRef> {
-    let target = reach_rat(client, world).await?;
+    let (target, spawn_cells) = reach_rat(client, world).await?;
     // The Global Rat flees at low HP, so hold the same target in chase mode.
     let modes = FightModes {
         fight_mode: FightMode::Offensive,
@@ -276,6 +276,29 @@ pub(super) async fn hunt(
             {
                 return Err(format!("C15 clear target refused: {cleared:?}").into());
             }
+            // A respawn can attack the hunter while the combat countdown runs.
+            // Walk into protection before waiting for the expiry publication.
+            let mut landing = tile(client.world_spatial().actor_position)?;
+            let retreat = route_avoiding(
+                world,
+                landing,
+                |at| {
+                    world
+                        .base()
+                        .tile(at.x, at.y, at.floor)
+                        .is_some_and(|cell| cell.protection_zone())
+                },
+                |at| !spawn_cells.contains(&at),
+            )
+            .ok_or("C15 no route from the Rat to protection outside compiled spawn cells")?;
+            for direction in retreat {
+                landing = destination(world, landing, direction)
+                    .ok_or("C15 planned retreat step has no destination")?;
+                harness_support::route_step(client, direction, landing).await?;
+                full_row_c15::check_hunt_events(client)?;
+                verdict::Harness::global().progress("retreat");
+            }
+            evidence(&format!("C15_HUNT_RETREAT position={landing:?}"));
             return Ok(target.entity);
         }
         if tokio::time::Instant::now() >= deadline {
