@@ -21,8 +21,8 @@ fn forced_fence_current(
 }
 
 /// The usual active-session tile read, with a bounded physical-push exception.
-/// The runtime owner stays borrowed across SQL and the push proof is rechecked
-/// before returning detached evidence. Existing command readers remain active-only.
+/// The physical-push proof is checked on both sides of the detached SQL read.
+/// Existing command readers remain active-only.
 #[allow(clippy::too_many_arguments)]
 pub async fn read_player_step_tile_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
@@ -33,13 +33,17 @@ pub async fn read_player_step_tile_in_transaction(
     fence: &CurrentCharacterItemFence,
     content_digest: [u8; 32],
     target: &SpellGroundTarget,
-    runtime: &ChannelRuntimeV1,
+    runtime: &tokio::sync::Mutex<ChannelRuntimeV1>,
     actor: ExactActorRef,
 ) -> Result<StandingTileRead> {
-    let forced = runtime.forced_player_step_current(actor, fence.game_session_id);
-    if forced && !forced_fence_current(runtime, actor, fence, content_digest) {
-        return Err(SpellItemError::Rejected("physical step fence mismatch"));
-    }
+    let forced = {
+        let runtime = runtime.lock().await;
+        let forced = runtime.forced_player_step_current(actor, fence.game_session_id);
+        if forced && !forced_fence_current(&runtime, actor, fence, content_digest) {
+            return Err(SpellItemError::Rejected("physical step fence mismatch"));
+        }
+        forced
+    };
     let record = recovery
         .record_for(root)
         .map_err(|_| SpellItemError::Rejected("standing read recovery authority"))?;
@@ -55,10 +59,13 @@ pub async fn read_player_step_tile_in_transaction(
         forced,
     )
     .await?;
-    if forced && !forced_fence_current(runtime, actor, fence, content_digest) {
-        return Err(SpellItemError::Rejected(
-            "physical step proof expired during read",
-        ));
+    if forced {
+        let runtime = runtime.lock().await;
+        if !forced_fence_current(&runtime, actor, fence, content_digest) {
+            return Err(SpellItemError::Rejected(
+                "physical step proof expired during read",
+            ));
+        }
     }
     Ok(read)
 }

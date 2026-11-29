@@ -390,15 +390,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// advisory and SQL row locks remain held through the synchronous physical
     /// movement commit. This read-only transaction creates no cast command.
     #[allow(clippy::too_many_arguments)]
-    pub(in crate::gameplay_transport) async fn step_with_field_ingress(
-        &self,
+    pub(in crate::gameplay_transport) async fn step_with_field_ingress<'owner>(
+        &'owner self,
         permit: &mut crate::durability::spell_owner_commit::SpellLanePermit,
         pass: Result<
             crate::durability::IssuedSemanticPass,
             crate::gameplay_transport::connection::AdmissionRefusal,
         >,
-        runtime: &mut ChannelRuntimeV1,
-        states: &mut ChannelSpellStates,
+        guards: &mut Option<super::player_field::FieldGuards<'owner>>,
+        follow: Option<(ExactActorRef, MovementPositionSnapshot)>,
         actor: ExactActorRef,
         session: GameSessionId,
         now_us: u64,
@@ -408,6 +408,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> super::actor_movement::StepInChannel {
         use super::actor_movement::step_in_channel;
         let fail = || Err(MovementError::NotQualified);
+        let Some((runtime, states)) = guards.as_mut() else {
+            return fail();
+        };
         let Some(source) = self
             .active_generation
             .and_then(|active| active.native_gameplay())
@@ -477,41 +480,63 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Transaction cleanup failure cannot turn an actual movement commit
         // into a reported rejection or trigger a second movement. Field writes
         // retain their own exact occurrence for reconciliation.
-        let mut context = (self, runtime, states, blocking, None);
+        let forced = runtime.forced_player_step_current(actor, session);
+        let legacy_blockers = if self.bundle_map().is_none()
+            && !crate::movement::source_floor_change::is_source_profile(self.movement_cells())
+        {
+            Some(self.door.lock().await.blocking_cells().clone())
+        } else {
+            None
+        };
+        drop(guards.take());
+        let mut context = (self, guards, blocking, permit, None, legacy_blockers);
         let result=pass.run_with_context(&mut context,move|holder,deadline,ctx|Box::pin(async move{
-            let(owner,runtime,states,blocking,outcome)=ctx;
+            let(owner,_,blocking,permit,outcome,legacy_blockers)=ctx;
             let mut tx=crate::durability::spell_item_transaction::begin_field_owner_transaction(holder,deadline).await?;
             let current=FreshAdmissionStore::from_root(owner.root.clone()).current_session_in_transaction(&mut tx,session).await?;
-            if current.session_state()!=GameSessionState::Active && !(current.session_state()==GameSessionState::Reconnectable && runtime.forced_player_step_current(actor,session)){return Err(crate::durability::DurabilityError::Unavailable)}
+            if current.session_state()!=GameSessionState::Active && !(current.session_state()==GameSessionState::Reconnectable && forced){return Err(crate::durability::DurabilityError::Unavailable)}
             let fence=CurrentCharacterItemFence{
                 character_id:crate::domain::CharacterId::from_bytes(*current.commit().character_id().as_bytes()).map_err(|_|crate::durability::DurabilityError::Unavailable)?,
                 game_session_id:session,connection_generation:current.current_connection_generation(),character_lease_generation:current.current_character_lease().generation(),runtime_scope:current.current_runtime_scope(),scope_ownership_generation:current.current_scope_generation(),
             };
             let source=owner.active_generation.and_then(|active|active.native_gameplay()).ok_or(crate::durability::DurabilityError::Unavailable)?;
             let room=owner.rooms().gate_field_step_ingress().ok_or(crate::durability::DurabilityError::Unavailable)?;
-            let objects=owner.door.lock().await;
             let prepared=if crate::movement::source_floor_change::is_source_profile(owner.movement_cells()) {
-                match crate::movement::source_floor_change::collect_current_source_step(&mut tx,permit,owner.root,owner.character,owner.holder,&fence,room,runtime,&objects,source,actor,session,origin,direction).await {
+                match crate::movement::source_floor_change::collect_current_source_step(&mut tx,permit,owner.root,owner.character,owner.holder,&fence,room,&owner.runtime,&owner.door,source,actor,session,origin,direction).await {
                     Ok(prepared)=>Some(prepared),
                     Err(error)=>{
                         *outcome=Some(Err(error));
-                        drop(objects);
                         tx.into_inner().rollback().await.map_err(|_|crate::durability::DurabilityError::Unavailable)?;
                         return Ok(());
                     }
                 }
             } else {None};
-            let destination=if let Some(prepared)=&prepared {prepared.destination()} else {match destination(runtime,owner.movement_cells(),actor,session,origin,direction,*blocking) {
-                Ok(destination)=>destination,
-                Err(error)=>{
-                    *outcome=Some(Err(error));
-                    drop(objects);
-                    tx.into_inner().rollback().await.map_err(|_|crate::durability::DurabilityError::Unavailable)?;
-                    return Ok(());
-                }
-            }};
-            let target=SpellGroundTarget::for_native_tile_read(room,runtime,destination).map_err(|_|crate::durability::DurabilityError::Unavailable)?;
-            let read=crate::durability::spell_item_transaction::read_player_step_tile_in_transaction(&mut tx,permit,owner.root,owner.character,owner.holder,&fence,source.source_digest(),&target,runtime,actor).await.map_err(|_|crate::durability::DurabilityError::Unavailable)?;
+            let target={
+                let runtime=owner.runtime.lock().await;
+                let destination=if let Some(prepared)=&prepared {prepared.destination()} else {match destination(&runtime,owner.movement_cells(),actor,session,origin,direction,*blocking) {
+                    Ok(destination)=>destination,
+                    Err(error)=>{
+                        *outcome=Some(Err(error));
+                        return Ok(());
+                    }
+                }};
+                let target=SpellGroundTarget::for_native_tile_read(room,&runtime,destination).map_err(|_|crate::durability::DurabilityError::Unavailable)?;
+                (destination,target)
+            };
+            let (destination,target)=target;
+            let read=crate::durability::spell_item_transaction::read_player_step_tile_in_transaction(&mut tx,permit,owner.root,owner.character,owner.holder,&fence,source.source_digest(),&target,&owner.runtime,actor).await.map_err(|_|crate::durability::DurabilityError::Unavailable)?;
+            let creator_candidate={
+                let states=owner.states.spell_states.lock().await;
+                let historical=read.items().iter().find_map(|item|{
+                    let policy=source.item_policy(&item.definition.production_key,&item.definition.revision_ref)?;
+                    let ReferenceItemField::Known(class)=&policy.record().semantics.classification else{return None};
+                    matches!(class.item_type,ReferenceItemField::Known(ReferenceItemType::MagicField)).then_some(item)
+                }).and_then(|item|item.field_origin.as_ref());
+                historical.and_then(|historical| {
+                    states.actors.iter().find(|(a,s,_)|*s.as_bytes()==historical.game_session_id&&a.placement_identity()==historical.actor_placement_digest)
+                    .map(|(a,s,state)|(*a,*s,state.character_facts().level,historical))
+                })
+            };
             let player_fields_current = if read.items().iter().any(|item| item.field_origin.is_some() && source.item_policy(&item.definition.production_key, &item.definition.revision_ref).is_none_or(|policy| {
                 !matches!(crate::durability::native_world_items::source_magic_field(policy), Ok(false))
             })) {
@@ -520,43 +545,51 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     &crate::gameplay_transport::world_required_field_guard::current_check(&owner.required_capabilities)).await?
             } else { true };
             let mut creator=None;
-            for item in read.items(){
-                let Some(policy)=source.item_policy(&item.definition.production_key,&item.definition.revision_ref)else{break};
-                let ReferenceItemField::Known(class)=&policy.record().semantics.classification else{break};
-                if matches!(class.item_type,ReferenceItemField::Known(ReferenceItemType::MagicField)){
-                    if let Some(historical)=&item.field_origin {
-                        let current_source=states.actors.iter().find(|(candidate,candidate_session,_)|*candidate_session.as_bytes()==historical.game_session_id&&candidate.placement_identity()==historical.actor_placement_digest).map(|(a,s,state)|(*a,*s,state.character_facts().level));
-                        if let Some((source_actor,source_session,level))=current_source {
-                            let fresh=FreshAdmissionStore::from_root(owner.root.clone()).current_session_in_transaction(&mut tx,source_session).await?;
-                            if fresh.session_state()==GameSessionState::Active
-                                &&fresh.commit().character_id().as_bytes()==&historical.character_id
-                                &&fresh.current_character_lease().generation()==historical.character_lease_generation
-                                &&fresh.current_runtime_scope()==fence.runtime_scope
-                                &&fresh.current_scope_generation()==fence.scope_ownership_generation
-                                &&historical.source_scope_generation==runtime.binding().scope_generation().get()
-                                &&historical.content_digest==runtime.content_pin().server_artifact_digest()
-                                &&runtime.player_control_facts(source_actor,source_session).is_ok_and(|f|f.control_loss.is_none()) {
-                                creator=Some(CurrentFieldCreator{actor:source_actor,session:source_session,lease:historical.character_lease_generation,level});
-                            }
-                        }
-                    }
-                    break;
+            if let Some((source_actor,source_session,level,historical))=creator_candidate {
+                let fresh=FreshAdmissionStore::from_root(owner.root.clone()).current_session_in_transaction(&mut tx,source_session).await?;
+                if fresh.session_state()==GameSessionState::Active
+                    &&fresh.commit().character_id().as_bytes()==&historical.character_id
+                    &&fresh.current_character_lease().generation()==historical.character_lease_generation
+                    &&fresh.current_runtime_scope()==fence.runtime_scope
+                    &&fresh.current_scope_generation()==fence.scope_ownership_generation
+                    &&historical.source_scope_generation==fence.scope_ownership_generation.get()
+                    &&historical.content_digest==source.source_digest() {
+                    creator=Some(CurrentFieldCreator{actor:source_actor,session:source_session,lease:historical.character_lease_generation,level});
                 }
             }
             let world_data=if read.items().iter().any(|item|item.field_origin.is_some()) || read.items().iter().any(|item|matches!(item.definition.production_key.as_str(),"oteryn:item.tibia.i10181"|"oteryn:item.tibia.i10182")){crate::durability::spell_field_policy::read_world_field_policy_in_transaction(&mut tx,owner.root,fence.runtime_scope,fence.scope_ownership_generation.get()).await?}else{None};
+            let mut runtime=owner.runtime.lock().await;
+            let mut states=owner.states.spell_states.lock().await;
             let world=world_data.map(|data|data.bind(&tx));
             let validation={
+                if creator.as_ref().is_some_and(|creator| !runtime.player_control_facts(creator.actor,creator.session).is_ok_and(|f|f.control_loss.is_none())
+                    || states.get(&runtime,creator.actor,creator.session).is_none_or(|state|state.character_facts().level!=creator.level)) {
+                    creator=None;
+                }
                 let ingress=StepIngressRead{_transaction:&tx,actor,session,direction,origin,destination,before,read:&read,world:world.as_ref(),creator,player_fields_current,now_us};
-                ingress.validate_current(runtime,states,room,source,actor,session,direction,prepared.as_ref(),*blocking)
+                ingress.validate_current(&runtime,&states,room,source,actor,session,direction,prepared.as_ref(),*blocking)
             };
             let remove_magic_wall=world.as_ref().is_some_and(|policy|policy.mode()==crate::durability::spell_field_policy::FieldWorldType::NoPvp);
             drop(world);
-            drop(objects);
             match validation {
                 Ok((contact,player))=>{
                     let mut player=if let Some(contact)=player {
-                        owner.stage_player_field_entry(&mut tx,permit,runtime,states,&read,actor,session,destination,now_us,contact).await?
+                        let (before,next,ticks)=super::player_field::stage_player_field_entry(&runtime,&states,actor,session,now_us,contact)?;
+                        drop((runtime,states));
+                        let (pending,locked)=owner.stage_player_field_ticks(&mut tx,permit,&read,actor,session,origin,destination,now_us,true,before,next,ticks).await?;
+                        (runtime,states)=locked;
+                        // A rejected application must leave no condition to pulse later.
+                        pending.qualified.then_some(pending)
                     }else{None};
+                    let blockers_changed = if let Some(before) = legacy_blockers.as_ref() {
+                        owner.door.lock().await.blocking_cells() != before
+                    } else { false };
+                    if blockers_changed || !super::super::paced_movement::follow_is_current(&runtime,&states,follow) {
+                        *outcome=Some(Err(MovementError::NotQualified));
+                        drop((runtime,states));
+                        tx.into_inner().rollback().await?;
+                        return Ok(());
+                    }
                     let removal = read.items().iter().find(|item| remove_magic_wall && matches!(item.definition.production_key.as_str(),"oteryn:item.tibia.i10181"|"oteryn:item.tibia.i10182")).map(|item|item.item_instance_id);
                     if let Some(item) = removal {
                         crate::durability::field_removal::remove_field_in_transaction(&mut tx,owner.root,&read,item,None,None,None).await.map_err(|_|crate::durability::DurabilityError::Unavailable)?;
@@ -567,23 +600,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         if !source.qualifies_soul_war_callbacks(source.source_digest()) || states.cloak_blood_steps.len()>=32 {return Err(crate::durability::DurabilityError::Unavailable)}
                         states.cloak_blood_steps.try_reserve(1).map_err(|_|crate::durability::DurabilityError::Unavailable)?;
                     }
-                    let proof=if let Some(prepared)=prepared {Some(crate::movement::source_floor_change::bind_current_source_step(&mut tx,runtime,prepared).await.map_err(|_|crate::durability::DurabilityError::Unavailable)?)} else {None};
-                    *outcome=Some(states.step_with_non_player_field_contact(runtime,owner.movement_cells(),actor,session,now_us,direction,*blocking,equipment_delta,proof,contact));
+                    let proof=if let Some(prepared)=prepared {Some(crate::movement::source_floor_change::bind_current_source_step(&mut tx,&runtime,prepared).await.map_err(|_|crate::durability::DurabilityError::Unavailable)?)} else {None};
+                    *outcome=Some(states.step_with_non_player_field_contact(&mut runtime,owner.movement_cells(),actor,session,now_us,direction,*blocking,equipment_delta,proof,contact));
                     if let Some(Ok((committed,_)))=outcome.as_ref() {
                         // Retain the actual translation and its actor reservation
                         // before COMMIT, rollback or pool-return can be cancelled.
                         // PlayerField installs only PlayerSpellState; its lane
                         // receipt and this fixed-slot reservation can coexist.
-                        super::super::spite_step::stage_from_current_read(owner,runtime,states,actor,session,*committed,&read)
+                        super::super::spite_step::stage_from_current_read(owner,&mut runtime,&mut states,actor,session,*committed,&read)
                             .map_err(|_|crate::durability::DurabilityError::Unavailable)?;
                         #[cfg(test)]
                         super::super::spite_step::pause_captured_step_for_test().await;
                     }
                     if blood && let Some(Ok((committed,_)))=outcome.as_ref() {
-                        super::super::soul_war_cloak_blood::step::stage(runtime,states,room,source,&read,actor,session,*committed,now_us)?;
+                        super::super::soul_war_cloak_blood::step::stage(&runtime,&mut states,room,source,&read,actor,session,*committed,now_us)?;
                     }
-                    if let Some(mut pending)=player.take() && outcome.as_ref().is_some_and(Result::is_ok) {
-                        pending.retain_step_cooldowns(runtime,states);
+                    if let Some(mut pending)=player.take() && let Some(Ok((committed,_)))=outcome.as_ref() {
+                        pending.retain_step_cooldowns(&runtime,&states,*committed);
                         let mut window=permit.open_commit_window(pending,super::player_field::park);
                         #[cfg(test)]
                         if super::super::field_removal::faults::take(super::super::field_removal::faults::PLAYER,false) {
@@ -594,8 +627,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         crate::durability::pvp_live::commit_live_pvp_transaction(tx.into_inner(),deadline,&mut window).await?;
                         #[cfg(test)]
                         if super::super::field_removal::faults::take(super::super::field_removal::faults::PLAYER,true) {return Err(crate::durability::DurabilityError::Unavailable);}
-                        if !window.attempt().matches_current(runtime,states) {return Err(crate::durability::DurabilityError::Unavailable)}
-                        window.install().install(runtime,states);
+                        if !window.attempt().matches_current(&runtime,&states) {return Err(crate::durability::DurabilityError::Unavailable)}
+                        window.install().install(&mut runtime,&mut states);
                         return Ok(());
                     }
                     if let Some(item) = removal && outcome.as_ref().is_some_and(Result::is_ok) {
@@ -617,9 +650,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 },
                 Err(error)=>*outcome=Some(Err(error)),
             }
+            drop((runtime,states));
             tx.into_inner().rollback().await.map_err(|_|crate::durability::DurabilityError::Unavailable)?;
             Ok(())
         })).await;
+        if context.1.is_none() {
+            *context.1 = Some((
+                self.runtime.lock().await,
+                self.states.spell_states.lock().await,
+            ));
+        }
         if let Some(outcome) = context.4 {
             outcome
         } else {

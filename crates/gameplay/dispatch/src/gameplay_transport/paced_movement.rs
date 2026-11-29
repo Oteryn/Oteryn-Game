@@ -151,16 +151,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // USE-AUTOWALK-1: a relocation (even away and back) invalidates the queued step.
         // Compare while holding the same owner lock as the movement commit.
-        if follow.is_some_and(|(target, expected)| {
-            states.is_dead(target)
-                || (!runtime.contains_live_creature(target)
-                    && !runtime
-                        .visible_entities()
-                        .players
-                        .iter()
-                        .any(|player| player.actor == target))
-                || runtime.borrow_movement_position().read(target) != Ok(expected)
-        }) || states.is_dead(actor)
+        if !follow_is_current(&runtime, &states, follow)
+            || states.is_dead(actor)
             || expected.is_some_and(|expected| {
                 runtime.borrow_movement_position().read(actor) != Ok(expected)
             })
@@ -337,19 +329,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 None,
             )
         } else {
-            self.step_with_field_ingress(
-                &mut permit,
-                field_pass,
-                &mut runtime,
-                &mut states,
-                actor,
-                session,
-                now,
-                cardinal,
-                blocking,
-                equipped_speed_delta,
-            )
-            .await
+            let mut guards = Some((runtime, states));
+            let outcome = self
+                .step_with_field_ingress(
+                    &mut permit,
+                    field_pass,
+                    &mut guards,
+                    follow,
+                    actor,
+                    session,
+                    now,
+                    cardinal,
+                    blocking,
+                    equipped_speed_delta,
+                )
+                .await;
+            let Some(held) = guards else {
+                return (StepOutcome::rejected(), None);
+            };
+            (runtime, states) = held;
+            outcome
         };
         if hicks
             && matches!(
@@ -526,6 +525,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
     }
+}
+
+pub(super) fn follow_is_current(
+    runtime: &crate::foundation::ChannelRuntimeV1,
+    states: &super::actor_spell::ChannelSpellStates,
+    follow: Option<(ExactActorRef, crate::foundation::MovementPositionSnapshot)>,
+) -> bool {
+    follow.is_none_or(|(target, expected)| {
+        !states.is_dead(target)
+            && (runtime.contains_live_creature(target)
+                || runtime
+                    .visible_entities()
+                    .players
+                    .iter()
+                    .any(|player| player.actor == target))
+            && runtime.read_actor_position(target) == Ok(expected)
+    })
 }
 
 #[cfg(test)]

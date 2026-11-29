@@ -1,5 +1,7 @@
 //! Current same-transaction PvP observations and write-ahead harm, shared by swings and spells.
-use super::admission_journal::party_target_binding::current_colocated_party_character_in_transaction;
+use super::admission_journal::party_target_binding::{
+    current_party_runtime, current_party_session_in_transaction,
+};
 use super::character_progression::CharacterProgressionError;
 use super::spell_field_policy::{FieldWorldType, read_world_field_policy_in_transaction};
 use super::spell_item_transaction::{SpellItemAuthority, SpellItemError, check_transaction};
@@ -70,36 +72,82 @@ pub async fn read_live_pvp_in_transaction(
     target: ExactActorRef,
     target_session: GameSessionId,
 ) -> Result<LivePvpFacts> {
+    let prepared = PreparedLivePvpRead::capture(runtime, authority, actor, target, target_session)?;
+    read_prepared_live_pvp_in_transaction(tx, root, authority, &prepared).await
+}
+
+/// Physical evidence for one PvP read. The caller must recheck it before
+/// committing a result when it releases the Channel guard for SQL.
+#[derive(PartialEq, Eq)]
+pub struct PreparedLivePvpRead {
+    scope: crate::foundation::RuntimeScopeRefV1,
+    generation: u64,
+    actor: ExactActorRef,
+    source_session: GameSessionId,
+    target: ExactActorRef,
+    target_session: GameSessionId,
+    source_lease: crate::foundation::CharacterLease,
+    target_lease: crate::foundation::CharacterLease,
+    placements: Vec<Vec<u8>>,
+}
+
+impl PreparedLivePvpRead {
+    pub fn capture(
+        runtime: &ChannelRuntimeV1,
+        authority: &SpellItemAuthority,
+        actor: ExactActorRef,
+        target: ExactActorRef,
+        target_session: GameSessionId,
+    ) -> Result<Self> {
+        let source_session = authority.game_session_id();
+        if !current_party_runtime(runtime, authority, actor, source_session)
+            || !current_party_runtime(runtime, authority, target, target_session)
+        {
+            return Err(refused());
+        }
+        let source_lease = runtime
+            .bound_attacker_lease(actor, source_session)
+            .map_err(|_| refused())?;
+        let target_lease = runtime
+            .bound_attacker_lease(target, target_session)
+            .map_err(|_| refused())?;
+        let placements = runtime
+            .visible_entities()
+            .players
+            .iter()
+            .map(|p| p.actor.placement_identity().to_vec())
+            .collect();
+        Ok(Self { scope: authority.runtime_scope(), generation: authority.scope_generation(), actor, source_session, target, target_session, source_lease, target_lease, placements })
+    }
+}
+
+pub async fn read_prepared_live_pvp_in_transaction(
+    tx: &mut Transaction<'_, Postgres>,
+    root: &DurabilityRoot,
+    authority: &SpellItemAuthority,
+    prepared: &PreparedLivePvpRead,
+) -> Result<LivePvpFacts> {
+    let &PreparedLivePvpRead {
+        scope,
+        generation,
+        actor, source_session, target, target_session, source_lease, target_lease, ref placements,
+    } = prepared;
+    if source_session != authority.game_session_id()
+        || scope != authority.runtime_scope()
+        || generation != authority.scope_generation()
+    {
+        return Err(refused());
+    }
     check_transaction(tx, authority).await?;
-    let attacker = current_colocated_party_character_in_transaction(
-        tx,
-        root,
-        authority,
-        runtime,
-        actor,
-        authority.game_session_id(),
-    )
-    .await?
-    .ok_or_else(refused)?;
-    let target_id = current_colocated_party_character_in_transaction(
-        tx,
-        root,
-        authority,
-        runtime,
-        target,
-        target_session,
-    )
-    .await?
-    .ok_or_else(refused)?;
+    let attacker = current_party_session_in_transaction(tx, root, authority, source_session)
+        .await?
+        .ok_or_else(refused)?;
+    let target_id = current_party_session_in_transaction(tx, root, authority, target_session)
+        .await?
+        .ok_or_else(refused)?;
     if attacker != authority.character_id_bytes() || attacker == target_id {
         return Err(refused());
     }
-    let source_lease = runtime
-        .bound_attacker_lease(actor, authority.game_session_id())
-        .map_err(|_| refused())?;
-    let target_lease = runtime
-        .bound_attacker_lease(target, target_session)
-        .map_err(|_| refused())?;
     let current = super::fresh_admission::FreshAdmissionStore::from_root(root.clone())
         .current_session_in_transaction(tx, target_session)
         .await?;
@@ -137,12 +185,6 @@ pub async fn read_live_pvp_in_transaction(
         .bind(attacker.as_slice()).bind(target_id.as_slice()).bind(authority.scope_generation().to_string()).bind(target.placement_identity().as_slice()).bind(actor.placement_identity().as_slice()).fetch_one(&mut **tx).await?;
     // A protected ally must still occupy its current placement in this Channel. Membership
     // comes from the same durable party/guild rows as rule 5, never a client-supplied id.
-    let placements: Vec<Vec<u8>> = runtime
-        .visible_entities()
-        .players
-        .iter()
-        .map(|p| p.actor.placement_identity().to_vec())
-        .collect();
     let group_aggressor: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM game_character_pvp_aggression ag \
          WHERE ag.attacker=encode($2,'hex')::uuid AND ag.until_at>clock_timestamp() \
@@ -157,7 +199,7 @@ pub async fn read_live_pvp_in_transaction(
     .bind(target_id.as_slice())
     .bind(authority.scope_generation().to_string())
     .bind(target.placement_identity().as_slice())
-    .bind(&placements)
+    .bind(placements)
     .fetch_one(&mut **tx)
     .await?;
     let row=sqlx::query("SELECT COALESCE((SELECT skull=2 AND skull_until>clock_timestamp() FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid),false) AS actor_black, COALESCE((SELECT skull=2 AND skull_until>clock_timestamp() FROM game_character_pvp_state WHERE character_id=encode($2,'hex')::uuid),false) AS target_black, COALESCE((SELECT (skull>0 AND skull_until>clock_timestamp()) OR white_skull_until>clock_timestamp() FROM game_character_pvp_state WHERE character_id=encode($2,'hex')::uuid),false) OR EXISTS(SELECT 1 FROM game_character_revenge_marks WHERE victim_character_id=encode($1,'hex')::uuid AND killer_character_id=encode($2,'hex')::uuid AND avenged_at IS NULL AND expires_at>clock_timestamp()) AS marked, (SELECT authorization_decided_at>floor(extract(epoch FROM clock_timestamp()))::bigint-10 FROM game_durability_fresh_admission_receipts r JOIN game_durability_reconnect_sessions s ON COALESCE(s.fresh_replay_key,s.initial_fresh_replay_key)=r.replay_key WHERE s.game_session_id=encode($3,'hex')::uuid) AS immune")

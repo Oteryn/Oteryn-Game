@@ -130,25 +130,43 @@ pub async fn current_colocated_party_character_in_transaction(
     check_transaction(tx, authority)
         .await
         .map_err(|_| DurabilityError::Unavailable)?;
-    let binding = runtime.binding();
-    if runtime.owner_fence().is_err()
-        || authority.runtime_scope() != binding.runtime_scope()
-        || authority.scope_generation() != binding.scope_generation().get()
-        || !runtime
-            .player_control_facts(actor, session)
-            .is_ok_and(|p| p.control_loss.is_none())
-    {
+    if !current_party_runtime(runtime, authority, actor, session) {
         return Ok(None);
     }
+    current_party_session_in_transaction(tx, root, authority, session).await
+}
+
+pub(in crate::durability) fn current_party_runtime(
+    runtime: &ChannelRuntimeV1,
+    authority: &SpellItemAuthority,
+    actor: ExactActorRef,
+    session: GameSessionId,
+) -> bool {
+    let binding = runtime.binding();
+    runtime.owner_fence().is_ok()
+        && authority.runtime_scope() == binding.runtime_scope()
+        && authority.scope_generation() == binding.scope_generation().get()
+        && runtime
+            .player_control_facts(actor, session)
+            .is_ok_and(|p| p.control_loss.is_none())
+}
+
+pub(in crate::durability) async fn current_party_session_in_transaction(
+    tx: &mut Transaction<'_, Postgres>,
+    root: &DurabilityRoot,
+    authority: &SpellItemAuthority,
+    session: GameSessionId,
+) -> Result<Option<[u8; 16]>, DurabilityError> {
+    let scope = authority.runtime_scope();
     let Some(row) = load_session_for_update(tx, session.as_bytes()).await? else {
         return Ok(None);
     };
     if row.try_get::<i16, _>("session_state")? != ACTIVE
-        || row.try_get::<Vec<u8>, _>("world_id")? != binding.world_id().as_bytes()
-        || row.try_get::<Vec<u8>, _>("runtime_scope_world_id")? != binding.world_id().as_bytes()
-        || !row_matches_scope(&row, binding.runtime_scope())?
+        || row.try_get::<Vec<u8>, _>("world_id")? != scope.world_id().as_bytes()
+        || row.try_get::<Vec<u8>, _>("runtime_scope_world_id")? != scope.world_id().as_bytes()
+        || !row_matches_scope(&row, scope)?
         || row.try_get::<String, _>("scope_ownership_generation")?
-            != binding.scope_generation().get().to_string()
+            != authority.scope_generation().to_string()
         || !canonical_current_party_session(tx, root, session, &row, authority.runtime_scope())
             .await?
     {

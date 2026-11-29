@@ -2188,11 +2188,11 @@ async fn field_scenario_inner(
                         &read,
                         oteryn_gameplay_domain::domain::condition::DotElement::Fire,
                         10,
-                        None::<fn() -> bool>,
+                        false,
                         cycle
                     )
                     .await?,
-                Some(5)
+                5
             );
             let error = tx
                 .into_inner()
@@ -3019,16 +3019,17 @@ async fn drive_player_field(
             "command retry budget executed"
         );
         {
-            let mut runtime = owner.runtime.lock().await;
-            let mut states = owner.states.spell_states.lock().await;
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
             let blocking = std::collections::BTreeSet::<crate::content::LogicalCell>::new();
             let now = owner.owner_now().get();
+            let mut guards = Some((runtime, states));
             let result = owner
                 .step_with_field_ingress(
                     &mut permit,
                     unavailable,
-                    &mut runtime,
-                    &mut states,
+                    &mut guards,
+                    None,
                     target,
                     session,
                     now,
@@ -3037,6 +3038,7 @@ async fn drive_player_field(
                     None,
                 )
                 .await;
+            let (runtime, _) = guards.ok_or("field owner guards")?;
             assert!(matches!(
                 result,
                 Err(crate::movement::MovementError::NotQualified)
@@ -3059,25 +3061,59 @@ async fn drive_player_field(
         assert!(owner.states.spell_states.try_lock().is_ok());
         held.run(|_, _| Box::pin(async { Ok(()) })).await?;
         let pass = pass.await.map_err(debug)?;
-        let mut runtime = owner.runtime.lock().await;
-        let mut states = owner.states.spell_states.lock().await;
-        let blocking = std::collections::BTreeSet::<crate::content::LogicalCell>::new();
-        let now = owner.owner_now().get();
-        let result = owner
-            .step_with_field_ingress(
-                &mut permit,
-                Ok(pass),
-                &mut runtime,
-                &mut states,
-                target,
-                session,
-                now,
-                crate::movement::CardinalStep::West,
-                &blocking,
-                None,
-            )
-            .await;
-        assert!(result.is_ok(), "released holder must move: {result:?}");
+        // Block the real field mitigation SELECT FOR UPDATE. A position
+        // observation on the same Channel must complete while SQL is waiting.
+        let mut hold = harness.pool.begin().await?;
+        let equipment_owner: i32 = sqlx::query_scalar(
+            "SELECT pg_backend_pid() FROM game_character_equipment_state WHERE character_id=encode($1,'hex')::uuid FOR UPDATE",
+        )
+        .bind(id(101).as_slice())
+        .fetch_one(&mut *hold)
+        .await?;
+        let observer = owner.states.spell_states.lock().await.actors.iter()
+            .find(|(_, session, _)| *session == creator_session)
+            .map(|(actor, _, _)| *actor)
+            .ok_or("position observer")?;
+        let step = async {
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            let blocking = std::collections::BTreeSet::<crate::content::LogicalCell>::new();
+            let now = owner.owner_now().get();
+            let mut guards = Some((runtime, states));
+            owner.step_with_field_ingress(
+                &mut permit, Ok(pass), &mut guards, None, target, session, now,
+                crate::movement::CardinalStep::West, &blocking, None,
+            ).await
+        };
+        let observe = async {
+            tokio::time::timeout(std::time::Duration::from_secs(2), async {
+                loop {
+                    let waiting: bool = sqlx::query_scalar(
+                        "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid)) AND query LIKE '%game_character_equipment_state%')",
+                    )
+                    .bind(equipment_owner)
+                    .fetch_one(&harness.pool)
+                    .await?;
+                    if waiting {
+                        return Ok::<_, sqlx::Error>(());
+                    }
+                    tokio::task::yield_now().await;
+                }
+            }).await??;
+            let observation = owner.observe_actor_position(observer);
+            tokio::pin!(observation);
+            let ready = std::future::poll_fn(|cx| {
+                std::task::Poll::Ready(std::future::Future::poll(observation.as_mut(), cx))
+            }).await;
+            hold.rollback().await?;
+            assert!(matches!(ready, std::task::Poll::Ready(Some(_))),
+                "the real field equipment read must leave position observations available");
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        let (result, observed) = tokio::join!(step, observe);
+        observed?;
+        assert!(result.is_ok(), "released equipment read must move: {result:?}");
+        let runtime = owner.runtime.lock().await;
         assert_ne!(runtime.read_actor_position(target).map_err(debug)?, origin);
         eprintln!("NBROUTE-3 executed persistent rejection and released-holder field STEP");
         return Ok(());
@@ -3293,7 +3329,7 @@ async fn drive_player_field(
                 "scenario={scenario:?} output={output} step={id} replay={replay}: the actual player entry owner enforces protection and World policy; replay does no extra damage"
             );
         }
-        if let Scenario::RuseEntry { mantra } = scenario {
+        if ruse_entry {
             let pulse = owner.owner_now().checked_add(11_000_000).map_err(debug)?;
             {
                 let runtime = owner.runtime.lock().await;
@@ -3313,7 +3349,7 @@ async fn drive_player_field(
             )
             .fetch_one(&harness.pool)
             .await?;
-            assert_eq!(harm, i64::from(mantra), "Mantra absorbs before the entry can roll Ruse");
+            assert_eq!(harm, 0, "a dodged entry creates no PvP harm receipt");
             {
                 let runtime = owner.runtime.lock().await;
                 let states = owner.states.spell_states.lock().await;

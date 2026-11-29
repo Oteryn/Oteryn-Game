@@ -191,76 +191,116 @@ async fn initialized_tile_in_transaction<'owner, E>(
     Option<std::borrow::Cow<'owner, crate::content::QualifiedSpellTile>>,
     NativeWorldReadError<E>,
 > {
-    use sqlx::Row;
     match tile(room, position) {
         Ok(tile) => return Ok(tile),
         Err(NativeWorldReadError::MissingTileMetadata) => {}
         Err(error) => return Err(error),
     }
-    let world = room
-        .source_world()
-        .ok_or(NativeWorldReadError::MissingTileMetadata)?;
-    let target = crate::durability::native_world_items::SpellGroundTarget::for_native_tile_read(
-        room, runtime, position,
-    )
-    .map_err(NativeWorldReadError::GroundAddress)?;
-    let channel = runtime
-        .binding()
-        .channel_id()
-        .ok_or(NativeWorldReadError::MissingTileMetadata)?;
-    let mut count = 0;
-    for placement in world
-        .pending_mutable_placements()
-        .iter()
-        .filter(|p| p.cell() == cell(position))
-    {
-        // Beds, teleports and source doors require their real interaction owner;
-        // neither a row nor a map receipt can supply that missing behavior.
-        if !matches!(
-            placement.source_kind(),
-            None | Some("door") | Some("container")
-        ) || placement.has_height()
-        {
-            return Err(NativeWorldReadError::MissingTileMetadata);
-        }
-        let key = format!(
-            "{}:cell({},{},{}):ordinal{}",
-            crate::content::native_spell_world::SOURCE_WORLD_MAP,
-            position.x,
-            position.y,
-            position.floor,
-            placement.ordinal()
-        );
-        let row=sqlx::query("SELECT r.source_binding,r.spatial_position,r.map_revision,r.content_revision,r.placement_context,COALESCE((SELECT MAX(ad.ownership_generation) FROM game_native_map_scope_adoptions ad WHERE ad.source_transaction_id=r.transaction_id),r.scope_generation)::text FROM game_native_map_item_receipts r JOIN game_native_map_item_audit a USING(transaction_id) JOIN game_item_instances i ON i.item_instance_id=r.item_instance_id WHERE r.world_id=encode($1,'hex')::uuid AND r.channel_id=encode($2,'hex')::uuid AND r.content_digest=$3 AND r.placement_key=$4 AND a.envelope=r.source_intent FOR SHARE OF i")
-            .bind(runtime.binding().world_id().as_bytes().as_slice()).bind(channel.as_bytes().as_slice()).bind(runtime.content_pin().server_artifact_digest().as_slice()).bind(key).fetch_optional(&mut **tx).await.map_err(crate::durability::spell_item_transaction::SpellItemError::from).map_err(NativeWorldReadError::Items)?
-            .ok_or(NativeWorldReadError::MissingTileMetadata)?;
-        let expected = serde_json::to_vec(placement.binding())
-            .map_err(|_| NativeWorldReadError::AuthorityMismatch)?;
-        let matches = || -> Result<bool, sqlx::Error> {
-            Ok(row.try_get::<Vec<u8>, _>(0)? == expected
-                && row.try_get::<Vec<u8>, _>(1)? == target.spatial_position
-                && row.try_get::<String, _>(2)? == target.map_revision
-                && row.try_get::<String, _>(3)? == target.content_revision
-                && row.try_get::<Vec<u8>, _>(4)? == target.placement_context
-                && row.try_get::<String, _>(5)?
-                    == runtime.binding().scope_generation().get().to_string())
-        };
-        if !matches()
-            .map_err(crate::durability::spell_item_transaction::SpellItemError::from)
-            .map_err(NativeWorldReadError::Items)?
-        {
-            return Err(NativeWorldReadError::AuthorityMismatch);
-        }
-        count += 1;
-    }
-    if count == 0 {
-        return Err(NativeWorldReadError::MissingTileMetadata);
-    }
-    world
-        .immutable_tile(world.scope(), cell(position))
+    let pending = PendingNativeTile::capture(room, runtime, position)?;
+    pending
+        .read(tx, room)
+        .await
         .map(std::borrow::Cow::Borrowed)
         .map(Some)
-        .map_err(|_| NativeWorldReadError::MissingTileMetadata)
+}
+
+#[derive(PartialEq, Eq)]
+struct PendingNativeTile {
+    binding: crate::foundation::ScopeRuntimeAssignmentBinding,
+    content: [u8; 32],
+    target: crate::durability::native_world_items::SpellGroundTarget,
+    position: MovementLocalPosition,
+}
+
+impl PendingNativeTile {
+    fn capture<E>(
+        room: &crate::content::QualifiedNativeEntryRoom,
+        runtime: &ChannelRuntimeV1,
+        position: MovementLocalPosition,
+    ) -> Result<Self, NativeWorldReadError<E>> {
+        if room.source_world().is_none() {
+            return Err(NativeWorldReadError::MissingTileMetadata);
+        }
+        let target =
+            crate::durability::native_world_items::SpellGroundTarget::for_native_tile_read(
+                room, runtime, position,
+            )
+            .map_err(NativeWorldReadError::GroundAddress)?;
+        Ok(Self {
+            binding: runtime.binding(),
+            content: runtime.content_pin().server_artifact_digest(),
+            target,
+            position,
+        })
+    }
+
+    async fn read<'owner, E>(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        room: &'owner crate::content::QualifiedNativeEntryRoom,
+    ) -> Result<&'owner crate::content::QualifiedSpellTile, NativeWorldReadError<E>> {
+        use sqlx::Row;
+        let position = self.position;
+        let world = room
+            .source_world()
+            .ok_or(NativeWorldReadError::MissingTileMetadata)?;
+        let channel = self
+            .binding
+            .channel_id()
+            .ok_or(NativeWorldReadError::MissingTileMetadata)?;
+        let target = &self.target;
+        let mut count = 0;
+        for placement in world
+            .pending_mutable_placements()
+            .iter()
+            .filter(|p| p.cell() == cell(position))
+        {
+            // Beds, teleports and source doors require their real interaction owner;
+            // neither a row nor a map receipt can supply that missing behavior.
+            if !matches!(
+                placement.source_kind(),
+                None | Some("door") | Some("container")
+            ) || placement.has_height()
+            {
+                return Err(NativeWorldReadError::MissingTileMetadata);
+            }
+            let key = format!(
+                "{}:cell({},{},{}):ordinal{}",
+                crate::content::native_spell_world::SOURCE_WORLD_MAP,
+                position.x,
+                position.y,
+                position.floor,
+                placement.ordinal()
+            );
+            let row=sqlx::query("SELECT r.source_binding,r.spatial_position,r.map_revision,r.content_revision,r.placement_context,COALESCE((SELECT MAX(ad.ownership_generation) FROM game_native_map_scope_adoptions ad WHERE ad.source_transaction_id=r.transaction_id),r.scope_generation)::text FROM game_native_map_item_receipts r JOIN game_native_map_item_audit a USING(transaction_id) JOIN game_item_instances i ON i.item_instance_id=r.item_instance_id WHERE r.world_id=encode($1,'hex')::uuid AND r.channel_id=encode($2,'hex')::uuid AND r.content_digest=$3 AND r.placement_key=$4 AND a.envelope=r.source_intent FOR SHARE OF i")
+            .bind(self.binding.world_id().as_bytes().as_slice()).bind(channel.as_bytes().as_slice()).bind(self.content.as_slice()).bind(key).fetch_optional(&mut **tx).await.map_err(crate::durability::spell_item_transaction::SpellItemError::from).map_err(NativeWorldReadError::Items)?
+            .ok_or(NativeWorldReadError::MissingTileMetadata)?;
+            let expected = serde_json::to_vec(placement.binding())
+                .map_err(|_| NativeWorldReadError::AuthorityMismatch)?;
+            let matches = || -> Result<bool, sqlx::Error> {
+                Ok(row.try_get::<Vec<u8>, _>(0)? == expected
+                    && row.try_get::<Vec<u8>, _>(1)? == target.spatial_position
+                    && row.try_get::<String, _>(2)? == target.map_revision
+                    && row.try_get::<String, _>(3)? == target.content_revision
+                    && row.try_get::<Vec<u8>, _>(4)? == target.placement_context
+                    && row.try_get::<String, _>(5)?
+                        == self.binding.scope_generation().get().to_string())
+            };
+            if !matches()
+                .map_err(crate::durability::spell_item_transaction::SpellItemError::from)
+                .map_err(NativeWorldReadError::Items)?
+            {
+                return Err(NativeWorldReadError::AuthorityMismatch);
+            }
+            count += 1;
+        }
+        if count == 0 {
+            return Err(NativeWorldReadError::MissingTileMetadata);
+        }
+        world
+            .immutable_tile(world.scope(), cell(position))
+            .map_err(|_| NativeWorldReadError::MissingTileMetadata)
+    }
 }
 
 pub async fn tile_in_transaction<'owner, E>(
@@ -377,6 +417,112 @@ pub async fn qualified_source_step_probe_in_transaction<
         _runtime: runtime,
         _objects: owner,
     })
+}
+
+/// Captures the physical tile inputs used by a field hit. SQL still proves any
+/// mutable source tile in the transaction that will settle the hit.
+#[derive(PartialEq, Eq)]
+pub struct PreparedCombatTile<'room> {
+    binding: crate::foundation::ScopeRuntimeAssignmentBinding,
+    content: [u8; 32],
+    position: MovementLocalPosition,
+    target: crate::durability::native_world_items::SpellGroundTarget,
+    tile: Result<std::borrow::Cow<'room, crate::content::QualifiedSpellTile>, PendingNativeTile>,
+}
+
+impl<'room> PreparedCombatTile<'room> {
+    pub fn capture<O: NativeWorldObjectRead + ?Sized>(
+        room: &'room crate::content::QualifiedNativeEntryRoom,
+        runtime: &ChannelRuntimeV1,
+        objects: &O,
+        position: MovementLocalPosition,
+    ) -> Result<Self, NativeWorldReadError<O::Error>> {
+        let owner = qualified_static_owner(room, runtime, objects)?;
+        if matches!(&owner, WorldStaticOwnerBorrow::Entry(_)) && owner.blocks_movement(position) {
+            return Err(NativeWorldReadError::MissingDynamicProjectileFlags);
+        }
+        let tile = match tile(room, position) {
+            Ok(Some(tile)) => Ok(tile),
+            Err(NativeWorldReadError::MissingTileMetadata) => {
+                Err(PendingNativeTile::capture(room, runtime, position)?)
+            }
+            Ok(None) => return Err(NativeWorldReadError::MissingTileMetadata),
+            Err(e) => return Err(e),
+        };
+        Ok(Self {
+            binding: runtime.binding(),
+            content: runtime.content_pin().server_artifact_digest(),
+            position,
+            target: crate::durability::native_world_items::SpellGroundTarget::for_native_tile_read(
+                room, runtime, position,
+            )
+            .map_err(NativeWorldReadError::GroundAddress)?,
+            tile,
+        })
+    }
+
+    pub fn matches_current<O: NativeWorldObjectRead + ?Sized>(
+        &self,
+        room: &'room crate::content::QualifiedNativeEntryRoom,
+        runtime: &ChannelRuntimeV1,
+        objects: &O,
+    ) -> bool {
+        Self::capture(room, runtime, objects, self.position).is_ok_and(|current| current == *self)
+    }
+
+    pub async fn read(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        authority: &crate::durability::spell_item_transaction::SpellItemAuthority,
+        room: &'room crate::content::QualifiedNativeEntryRoom,
+    ) -> Result<&crate::content::QualifiedSpellTile, NativeWorldReadError<std::convert::Infallible>>
+    {
+        if self.binding.runtime_scope() != authority.runtime_scope()
+            || self.binding.scope_generation().get() != authority.scope_generation()
+            || self.content != authority.compatible_content_digest()
+        {
+            return Err(NativeWorldReadError::AuthorityMismatch);
+        }
+        crate::durability::spell_item_transaction::check_transaction(tx, authority)
+            .await
+            .map_err(NativeWorldReadError::Items)?;
+        self.read_tile(tx, room).await
+    }
+
+    /// Source STEP can probe a solid tile while resolving a landing. This read
+    /// is bound to the same physical transaction as its exact Ground evidence.
+    pub async fn read_source_step(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        read: &crate::durability::spell_item_transaction::StandingTileRead,
+        room: &'room crate::content::QualifiedNativeEntryRoom,
+    ) -> Result<&crate::content::QualifiedSpellTile, NativeWorldReadError<std::convert::Infallible>>
+    {
+        if room.source_world().is_none()
+            || read.target() != &self.target
+            || read.fence().runtime_scope != self.binding.runtime_scope()
+            || read.fence().scope_ownership_generation != self.binding.scope_generation()
+            || read.content_digest() != self.content
+        {
+            return Err(NativeWorldReadError::AuthorityMismatch);
+        }
+        read.check_transaction(tx)
+            .await
+            .map_err(NativeWorldReadError::Items)?;
+        self.read_tile(tx, room).await
+    }
+
+    async fn read_tile(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        room: &'room crate::content::QualifiedNativeEntryRoom,
+    ) -> Result<&crate::content::QualifiedSpellTile, NativeWorldReadError<std::convert::Infallible>>
+    {
+        match &self.tile {
+            Ok(tile) => Ok(tile),
+            Err(pending) => pending.read(tx, room).await,
+        }
+    }
 }
 
 pub async fn qualified_combat_tile_in_transaction<'owner, O: NativeWorldObjectRead + ?Sized>(

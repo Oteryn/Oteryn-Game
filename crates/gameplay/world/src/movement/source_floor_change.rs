@@ -1082,8 +1082,8 @@ pub async fn collect_current_source_step<'room>(
     node: &crate::durability::runtime_scope_assignment::NodeIncarnationProof,
     fence: &crate::durability::item_transfer::CurrentCharacterItemFence,
     room: &'room crate::content::QualifiedNativeEntryRoom,
-    runtime: &ChannelRuntimeV1,
-    objects: &crate::world_runtime::LocalObjectRuntime,
+    runtime: &tokio::sync::Mutex<ChannelRuntimeV1>,
+    objects: &tokio::sync::Mutex<crate::world_runtime::LocalObjectRuntime>,
     content: &crate::content::native_gameplay::NativeGameplayState,
     actor: ExactActorRef,
     session: GameSessionId,
@@ -1091,7 +1091,11 @@ pub async fn collect_current_source_step<'room>(
     direction: CardinalStep,
 ) -> Result<PreparedCurrentSourceStep<'room>, MovementError> {
     let cells = room.movement_cells();
-    qualify_origin(runtime, cells, actor, session, expected, direction)?;
+    let content_digest = {
+        let runtime = runtime.lock().await;
+        qualify_origin(&runtime, cells, actor, session, expected, direction)?;
+        runtime.content_pin().server_artifact_digest()
+    };
     let mut tiles = std::collections::BTreeMap::new();
     for _ in 0..128 {
         let requested = std::cell::Cell::new(None);
@@ -1121,10 +1125,29 @@ pub async fn collect_current_source_step<'room>(
         let Some(position) = requested.get() else {
             return Err(result.err().unwrap_or(MovementError::NotQualified));
         };
-        let target = crate::native_world_items::SpellGroundTarget::for_native_tile_read(
-            room, runtime, position,
-        )
-        .map_err(|_| MovementError::NotQualified)?;
+        let (target, tile) = {
+            let runtime = runtime.lock().await;
+            let objects = objects.lock().await;
+            let target = crate::native_world_items::SpellGroundTarget::for_native_tile_read(
+                room, &runtime, position,
+            )
+            .map_err(|_| MovementError::NotQualified)?;
+            let logical = LogicalCell {
+                x: position.x,
+                y: position.y,
+                z: i32::from(position.floor),
+            };
+            let tile = match cells.spell_tiles().lookup(cells.scope(), logical) {
+                Err(SpellTileLookupError::Absent) => None,
+                _ => Some(
+                    crate::native_world_read::PreparedCombatTile::capture(
+                        room, &runtime, &*objects, position,
+                    )
+                    .map_err(|_| MovementError::NotQualified)?,
+                ),
+            };
+            (target, tile)
+        };
         let read = crate::durability::spell_item_transaction::read_player_step_tile_in_transaction(
             tx,
             permit,
@@ -1132,36 +1155,26 @@ pub async fn collect_current_source_step<'room>(
             recovery,
             node,
             fence,
-            runtime.content_pin().server_artifact_digest(),
+            content_digest,
             &target,
             runtime,
             actor,
         )
         .await
         .map_err(|_| MovementError::NotQualified)?;
-        let logical = LogicalCell {
-            x: position.x,
-            y: position.y,
-            z: i32::from(position.floor),
-        };
-        let tile = match cells.spell_tiles().lookup(cells.scope(), logical) {
-            Err(SpellTileLookupError::Absent) => {
-                // Genuine captured source air still needs the actual ordered
-                // owner read. A nonempty unknown stack cannot become empty air.
-                if !read.items().is_empty() {
-                    return Err(MovementError::NotQualified);
-                }
-                None
+        let tile = if let Some(tile) = tile {
+            Some(
+                tile.read_source_step(tx, &read, room)
+                    .await
+                    .map_err(|_| MovementError::NotQualified)?
+                    .clone(),
+            )
+        } else {
+            // A nonempty unknown stack cannot become empty air.
+            if !read.items().is_empty() {
+                return Err(MovementError::NotQualified);
             }
-            _ => Some(
-                crate::native_world_read::qualified_source_step_probe_in_transaction(
-                    tx, &read, room, runtime, objects, position,
-                )
-                .await
-                .map_err(|_| MovementError::NotQualified)?
-                .qualified_tile()
-                .clone(),
-            ),
+            None
         };
         let solid = tile.as_ref().is_some_and(|t| t.flags().block_solid)
             || read.items().iter().any(|i| i.blocks_movement);
@@ -1179,7 +1192,7 @@ pub async fn collect_current_source_step<'room>(
                     &item.definition.revision_ref,
                 )
                 .ok_or(MovementError::NotQualified)?;
-            if policy.source_digest() != runtime.content_pin().server_artifact_digest() {
+            if policy.source_digest() != content_digest {
                 return Err(MovementError::NotQualified);
             }
             if policy

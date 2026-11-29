@@ -406,6 +406,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let target =
             SpellGroundTarget::from_native_owner(room, &runtime, position.position()).ok()?;
         let content_digest = runtime.content_pin().server_artifact_digest();
+        let player_field = state.owned_conditions().instances().iter().any(|instance| {
+            instance.provenance().lineage.is_some()
+                && (crate::gameplay_transport::pvp_live::is_poison_arrow(instance.provenance())
+                    || instance
+                        .provenance()
+                        .source
+                        .as_deref()
+                        .is_some_and(|source| source.starts_with("player:field:")))
+        });
+        let before = state.clone();
+        drop((states, runtime));
         let current = FreshAdmissionStore::from_root(self.root.clone())
             .current_session_at(session)
             .await
@@ -425,35 +436,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             runtime_scope: current.current_runtime_scope(),
             scope_ownership_generation: current.current_scope_generation(),
         };
-        if states
-            .get(&runtime, actor, session)?
-            .owned_conditions()
-            .instances()
-            .iter()
-            .any(|instance| {
-                instance.provenance().lineage.is_some()
-                    && (crate::gameplay_transport::pvp_live::is_poison_arrow(instance.provenance())
-                        || instance
-                            .provenance()
-                            .source
-                            .as_deref()
-                            .is_some_and(|source| source.starts_with("player:field:")))
-            })
-        {
+        if player_field {
             return self
                 .tick_player_fields(
                     &mut permit,
-                    &mut runtime,
-                    &mut states,
                     actor,
                     session,
                     now,
                     fence,
                     target,
+                    position,
+                    before,
                 )
                 .await;
         }
-        let read = match self
+        let read = self
             .root
             .read_standing_player_tile(
                 &permit,
@@ -463,8 +460,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 content_digest,
                 target,
             )
-            .await
+            .await;
+        let mut runtime = self.runtime.lock().await;
+        let mut states = self.states.spell_states.lock().await;
+        if runtime.borrow_movement_position().read(actor).ok()? != position
+            || runtime.binding().runtime_scope() != fence.runtime_scope
+            || runtime.binding().scope_generation() != fence.scope_ownership_generation
+            || runtime.content_pin().server_artifact_digest() != content_digest
+            || states.get(&runtime, actor, session) != Some(&before)
         {
+            return None;
+        }
+        let read = match read {
             Ok(read) => read,
             Err(_) => {
                 return states.tick_in_environment(
@@ -476,11 +483,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 );
             }
         };
-        // The live owner locks have stayed held; nevertheless compare the full
-        // position/context and every generation again before consuming ticks.
-        if runtime.borrow_movement_position().read(actor).ok()? != position {
-            return None;
-        }
         states.tick_with_standing_read(
             &mut runtime,
             self.movement_cells(),
@@ -497,29 +499,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     async fn tick_player_fields(
         &self,
         permit: &mut crate::durability::spell_owner_commit::SpellLanePermit,
-        runtime: &mut ChannelRuntimeV1,
-        states: &mut ChannelSpellStates,
         actor: ExactActorRef,
         session: GameSessionId,
         now: oteryn_simulation_determinism::SemanticTimeMicros,
         fence: CurrentCharacterItemFence,
         target: SpellGroundTarget,
+        expected: crate::foundation::MovementPositionSnapshot,
+        before: crate::spell::cast::PlayerSpellState,
     ) -> Option<(u64, ActorVitals)> {
         let source = self.active_generation?.native_gameplay()?;
         let pass = self.root.try_issue_semantic_pass().ok()?;
-        let mut context = (self, runtime, states, permit);
+        let mut context = (self, permit, before);
         pass.run_with_context(&mut context,|holder,deadline,context|Box::pin(async move {
-            let (owner,runtime,states,permit)=context;
+            let (owner,permit,before)=context;
             let mut tx=crate::durability::spell_item_transaction::begin_field_owner_transaction(holder,deadline).await?;
             let read=crate::durability::spell_item_transaction::read_standing_player_tile_in_transaction(&mut tx,permit,owner.root,owner.character,owner.holder,&fence,source.source_digest(),&target).await.map_err(|_|crate::durability::DurabilityError::Unavailable)?;
-            let position=runtime.read_actor_position(actor).map_err(|_|crate::durability::DurabilityError::Unavailable)?.position();
-            let pz=qualified_protection_zone(runtime,owner.movement_cells(),actor).ok_or(crate::durability::DurabilityError::Unavailable)?;
+            let position=expected.position();
+            let pz={
+                let mut runtime=owner.runtime.lock().await;
+                if runtime.read_actor_position(actor)!=Ok(expected) { return Ok(None); }
+                qualified_protection_zone(&mut runtime,owner.movement_cells(),actor).ok_or(crate::durability::DurabilityError::Unavailable)?
+            };
             let static_tile=owner.movement_cells().spell_tiles().lookup(owner.movement_cells().scope(),crate::content::LogicalCell{x:position.x,y:position.y,z:i32::from(position.floor)}).ok();
             let standing=if pz {None} else {combine_elements(standing_element(&read,source),static_tile.map_or(Some(None),|tile|static_element(&tile,source))).ok_or(crate::durability::DurabilityError::Unavailable)?};
-            let before=states.get(runtime,actor,session).ok_or(crate::durability::DurabilityError::Unavailable)?.clone();
-            let cycle=crate::spell::actor_conditions::stage_source_owner_cycle(&before,now,Some(TickFacts{in_protection_zone:pz,standing_on_field:standing}),None).map_err(|_|crate::durability::DurabilityError::Unavailable)?;
+            let cycle=crate::spell::actor_conditions::stage_source_owner_cycle(before,now,Some(TickFacts{in_protection_zone:pz,standing_on_field:standing}),None).map_err(|_|crate::durability::DurabilityError::Unavailable)?;
             let Some(cycle)=cycle else {return Ok(None)};
-            let pending=owner.stage_player_field_ticks(&mut tx,permit,runtime,states,&read,actor,session,position,now.get(),false,before,cycle.next,cycle.combat_ticks).await?;
+            let (pending,(mut runtime,mut states))=owner.stage_player_field_ticks(&mut tx,permit,&read,actor,session,expected,position,now.get(),false,before.clone(),cycle.next,cycle.combat_ticks).await?;
             let mut window=permit.open_commit_window(pending,super::player_field::park);
             #[cfg(test)]
             if super::super::field_removal::faults::take(super::super::field_removal::faults::PLAYER,false) {
@@ -528,9 +533,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             crate::durability::pvp_live::commit_live_pvp_transaction(tx.into_inner(),deadline,&mut window).await?;
             #[cfg(test)]
             if super::super::field_removal::faults::take(super::super::field_removal::faults::PLAYER,true) {return Err(crate::durability::DurabilityError::Unavailable);}
-            if !window.attempt().matches_current(runtime,states) {return Err(crate::durability::DurabilityError::Unavailable)}
-            window.install().install(runtime,states);
-            Ok(states.get(runtime,actor,session).map(|state|(state.revision(),state.vitals())))
+            if !window.attempt().matches_current(&runtime,&states) {return Err(crate::durability::DurabilityError::Unavailable)}
+            window.install().install(&mut runtime,&mut states);
+            Ok(states.get(&runtime,actor,session).map(|state|(state.revision(),state.vitals())))
         })).await.ok().flatten()
     }
 }
