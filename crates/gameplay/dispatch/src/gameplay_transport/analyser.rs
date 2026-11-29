@@ -155,17 +155,34 @@ impl AnalyserStreams {
         }
     }
 
+    #[cfg(test)]
     pub(super) fn accounting(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> Option<super::analyser_party::AccountingSnapshot> {
+        self.accounting_at(actor, session, std::time::Instant::now())
+            .map(|(snapshot, _)| snapshot)
+    }
+
+    pub(super) fn accounting_at(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        sampled: std::time::Instant,
+    ) -> Option<(
+        super::analyser_party::AccountingSnapshot,
+        std::time::Instant,
+    )> {
         let streams = self.0.lock().ok()?;
         let held = streams.get(&session).filter(|held| held.actor == actor)?;
         Some((
-            held.started.elapsed().as_secs(),
-            held.totals.clone(),
-            held.items.clone(),
+            (
+                sampled.checked_duration_since(held.started)?.as_secs(),
+                held.totals.clone(),
+                held.items.clone(),
+            ),
+            held.started,
         ))
     }
 

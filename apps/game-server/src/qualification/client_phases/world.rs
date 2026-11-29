@@ -337,6 +337,8 @@ include!("quest_journal.rs");
 mod spatial_basis;
 #[path = "starter_inventory.rs"]
 mod starter_inventory;
+#[path = "harness_support.rs"]
+mod harness_support;
 #[path = "verdict.rs"]
 pub(crate) mod verdict;
 

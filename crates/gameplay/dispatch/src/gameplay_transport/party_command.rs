@@ -467,6 +467,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 &projected,
                                 index,
                                 prices,
+                                (admitted.game_session_id, command_id),
                             ),
                             _ => None,
                         },

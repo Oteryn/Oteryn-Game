@@ -188,6 +188,7 @@ pub(super) fn project(
     projected: &oteryn_protocol_oteryn::party::PartyResult,
     requester: &ItemDefinitionIndex,
     prices: &[Price],
+    query: (crate::foundation::GameSessionId, u64),
 ) -> Option<Vec<u8>> {
     let census = runtime.positioned_actor_census().ok()?;
     if members.len() != projected.members.len() {
@@ -195,6 +196,7 @@ pub(super) fn project(
     }
     let prices = prices.iter().map(|p| (p.item, p.clone())).collect();
     let mut rows = Vec::new();
+    let sampled = std::time::Instant::now();
     for ((id, name), member) in members.iter().zip(&projected.members) {
         let snapshot = census.iter().find_map(|(actor, _, session)| {
             let session = (*session)?;
@@ -202,17 +204,33 @@ pub(super) fn project(
             if lease.character_id().as_bytes() != id {
                 return None;
             }
-            streams.accounting(*actor, session)
+            streams.accounting_at(*actor, session, sampled)
         });
         rows.push(match snapshot {
-            Some((seconds, totals, index)) => totals.member(
-                member.handle,
-                name.clone(),
-                seconds,
-                index.as_deref(),
-                requester,
-                &prices,
-            ),
+            Some(((seconds, totals, index), started)) => {
+                #[cfg(feature = "qualification-cast-evidence")]
+                {
+                    static CLOCK: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+                    let origin = CLOCK.get_or_init(|| sampled);
+                    let nanos = |instant: std::time::Instant| {
+                        if instant < *origin {
+                            -(origin.duration_since(instant).as_nanos() as i128)
+                        } else {
+                            instant.duration_since(*origin).as_nanos() as i128
+                        }
+                    };
+                    eprintln!(
+                        "QUALIFICATION_ANALYSER_CLOCK session={} command_id={} member_handle={} started_ns={} sampled_ns={}",
+                        super::format_connection_trace(*query.0.as_bytes()),
+                        query.1,
+                        member.handle,
+                        nanos(started),
+                        nanos(sampled),
+                    );
+                }
+                let _ = (query, started);
+                totals.member(member.handle, name.clone(), seconds, index.as_deref(), requester, &prices)
+            }
             None => Member {
                 handle: member.handle,
                 name: name.clone(),

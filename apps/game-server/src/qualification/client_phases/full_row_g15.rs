@@ -1,17 +1,16 @@
 //! G15 analyser item and party hunt queries (capability 10, commands 734 and 735).
-//! 1. Admit both provisioned characters; wait until they see each other, then form a party
-//!    (invite, accept) through the party command.
-//! 2. Query the item catalogue (734) for the gold coin items and carried items: names come from
-//!    the server catalogue and the coin worth must be exactly 1, 100 and 10000 for the three coins.
-//! 3. Query the party hunt analyser (735) from both members with a price list: both members'
-//!    names (read-only SQL) must appear in each reply.
-//! 4. Verify one consumed supply at two prices, then leave the party and relog both members.
+//! Form a party through live invitation and membership commands, then check the
+//! item catalogue against Tibia's currency denominations. Consume one supply and
+//! earn one guaranteed loot item before comparing both viewers' accounts with
+//! missing, explicit zero and distinct nonzero price overrides. Use both member
+//! handles, disband, then check the logout and durable inventory on fresh admission.
 
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::EntityRef;
 use oteryn_dev_client::client_runtime::party::party::{PartyDisposition, PartyIntent};
 use oteryn_protocol_oteryn::CommandStatus;
+use oteryn_protocol_oteryn::item_view::{CharacterInventory, ItemEntry};
 use oteryn_protocol_oteryn::{analyser_catalogue as items, analyser_party as hunt};
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
@@ -53,14 +52,13 @@ async fn send(
     capability: u32,
     command: u32,
     payload: &[u8],
-) -> TestResult<(CommandStatus, Vec<u8>)> {
+) -> TestResult<oteryn_dev_client::native_session::GatedCommandResult> {
     gate(client, capability)?;
     let reply = client
         .session_mut()
         .gated_command(capability, command, payload)
         .await?;
-    client.service_liveness(Duration::from_millis(50)).await?;
-    Ok((reply.status, reply.payload))
+    Ok(reply)
 }
 
 async fn accepted(
@@ -69,26 +67,61 @@ async fn accepted(
     command: u32,
     payload: &[u8],
 ) -> TestResult<Vec<u8>> {
-    let (status, payload) = send(client, capability, command, payload).await?;
-    if status != CommandStatus::Accepted {
+    let reply = send(client, capability, command, payload).await?;
+    if reply.status != CommandStatus::Accepted || reply.payload.is_empty() {
         return Err(format!(
-            "step=command-{command} observed=status:{status:?} needed=accepted-reply"
+            "step=command-{command} expected=populated-accepted-reply observed={reply:?}"
         )
         .into());
     }
-    Ok(payload)
+    Ok(reply.payload)
 }
 
-async fn finish(client: &mut DevClientSession) -> TestResult {
-    let result = client.session_mut().logout().await?.result;
-    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("step=logout observed={result:?}").into());
+fn check_quiet_events(client: &mut DevClientSession) -> TestResult {
+    use oteryn_dev_client::SessionEvent;
+    for event in client.take_events() {
+        if matches!(
+            event,
+            SessionEvent::AnalyserFacts(_)
+                | SessionEvent::AnalyserAttributedFacts(_)
+                | SessionEvent::Inventory(_)
+                | SessionEvent::ContainerViews(_)
+                | SessionEvent::OpenContainer(_)
+        ) {
+            return Err(format!("unexpected accounting or inventory frame: {event:?}").into());
+        }
     }
     Ok(())
 }
 
+async fn close(client: &mut DevClientSession, url: &str) -> TestResult {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(70);
+    loop {
+        check_quiet_events(client)?;
+        let state = client
+            .session_mut()
+            .combat_state()
+            .ok_or("logout requires an observed combat-state snapshot")?;
+        if state.target.is_none() && !state.in_fight {
+            break;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!("logout combat lock did not clear: {state:?}").into());
+        }
+        client.service_liveness(Duration::from_millis(100)).await?;
+    }
+    harness_support::asserted_logout(client, url).await?;
+    check_quiet_events(client)
+}
+
 const ANALYSER: u32 = 10;
-const COINS: [(u32, u64); 3] = [(3031, 1), (3035, 100), (3043, 10_000)];
+// TibiaWiki/Fandom: Gold Coin, Platinum Coin, Crystal Coin and Mana Potion.
+const CATALOGUE: [(u32, &str, u64); 4] = [
+    (3031, "gold coin", 1),
+    (3035, "platinum coin", 100),
+    (3043, "crystal coin", 10_000),
+    (268, "mana potion", 0),
+];
 
 fn own(client: &DevClientSession) -> TestResult<EntityRef> {
     let entities = client
@@ -110,8 +143,8 @@ fn seen(client: &DevClientSession, target: EntityRef) -> bool {
 async fn pump(a: &mut DevClientSession, b: &mut DevClientSession) -> TestResult {
     a.service_liveness(Duration::from_millis(25)).await?;
     b.service_liveness(Duration::from_millis(25)).await?;
-    a.take_events();
-    b.take_events();
+    check_quiet_events(a)?;
+    check_quiet_events(b)?;
     Ok(())
 }
 
@@ -139,19 +172,9 @@ async fn see_each_other(
             // Dropping the sender also signals completion on the first failed step.
             let _done = done;
             for direction in path {
-                let before = tile(a.world_spatial().actor_position)?;
-                let expected = destination(world, before, direction)
-                    .ok_or("step=peer-approach observed=no-planned-landing")?;
-                let outcome = a.step(direction).await?;
-                let actual = tile(a.world_spatial().actor_position)?;
-                if outcome.disposition != StepDisposition::Moved || actual != expected {
-                    return Err(format!(
-                        "step=peer-approach direction={direction:?} from={before:?} expected={expected:?} actual={actual:?} observed={outcome:?}"
-                    )
-                    .into());
-                }
+                harness_support::route_step(a, world, direction).await?;
                 verdict::Harness::global().progress("walk");
-                a.take_events();
+                check_quiet_events(a)?;
             }
             TestResult::Ok(())
         },
@@ -214,30 +237,27 @@ async fn party(
         )
         .await?;
     if reply.status != CommandStatus::Accepted {
-        return Err(format!(
-            "step=party command={} observed={:?} payload={:?}",
-            command.kind, reply.status, reply.payload
-        )
-        .into());
+        return Err(format!("step=party command={} observed={reply:?}", command.kind).into());
     }
     let result = runtime::party::decode_party_result(&reply.payload)
         .map_err(|e| format!("step=party command={} decode={e:?}", command.kind))?;
+    if result.disposition != PartyDisposition::Ok {
+        evidence(&format!(
+            "G15 refusal command={} command_id={} server_sequence={} disposition={:?}",
+            command.kind, reply.command_id, reply.server_sequence, result.disposition
+        ));
+    }
     Ok((result.disposition, result))
-}
-
-fn coin_worth(index: &[(u32, u32)], item: u32) -> Option<u64> {
-    index
-        .iter()
-        .find(|(reference, _)| *reference == item)
-        .map(|(_, worth)| u64::from(*worth))
 }
 
 fn accounting_matches(
     members: &[hunt::Member],
     roster: &[(&str, u64); 2],
-    elapsed: &std::ops::RangeInclusive<u64>,
+    elapsed: &BTreeMap<u64, u64>,
     supplier: &str,
-    price: u64,
+    price: Option<u64>,
+    potion: u32,
+    loot: Option<(u32, Option<u64>)>,
 ) -> bool {
     let [first, second] = members else {
         return false;
@@ -249,23 +269,45 @@ fn accounting_matches(
                 .any(|member| member.name == *name && member.handle == *handle)
         })
         && members.iter().all(|member| {
-            elapsed.contains(&member.elapsed_seconds)
+            let supplied = member.name == supplier;
+            let missing_price = supplied && price.is_none();
+            let loot = loot.filter(|_| supplied);
+            let mut needed = Vec::new();
+            if missing_price {
+                needed.push(hunt::NeededPrice {
+                    item: potion,
+                    loot: false,
+                    supply: true,
+                });
+            }
+            if let Some((item, None)) = loot {
+                needed.push(hunt::NeededPrice {
+                    item,
+                    loot: true,
+                    supply: false,
+                });
+            }
+            elapsed.get(&member.handle) == Some(&member.elapsed_seconds)
                 && member.available
                 && !member.incomplete
-                && member.needed_prices.is_empty()
-                && member.supplies == u64::from(member.name == supplier)
-                && member.supply_cost == if member.name == supplier { price } else { 0 }
-                && [
-                    member.kills,
-                    member.xp,
-                    member.raw_xp,
-                    member.loot_items,
-                    member.loot_value,
-                    member.unpriced_loot,
-                    member.unpriced_supplies,
-                    member.damage,
-                    member.healing,
-                ] == [0; 9]
+                && member.needed_prices.len() == needed.len()
+                && needed
+                    .iter()
+                    .all(|entry| member.needed_prices.contains(entry))
+                && member.supplies == u64::from(supplied)
+                && member.supply_cost
+                    == if supplied {
+                        price.unwrap_or_default()
+                    } else {
+                        0
+                    }
+                && member.unpriced_supplies == u64::from(missing_price)
+                && member.kills == u64::from(loot.is_some())
+                && member.loot_items == u64::from(loot.is_some())
+                && member.loot_value == loot.and_then(|(_, value)| value).unwrap_or_default()
+                && member.unpriced_loot == u64::from(matches!(loot, Some((_, None))))
+                && member.damage == u64::from(loot.is_some())
+                && [member.xp, member.raw_xp, member.healing] == [0; 3]
         })
 }
 
@@ -275,7 +317,7 @@ fn invitation_handle(
     inviter: &str,
     now: u64,
     expires: u64,
-    lifetime_window: &std::ops::RangeInclusive<u64>,
+    lifetime_micros: i64,
 ) -> Option<u64> {
     let [invite] = view.invitations.as_slice() else {
         return None;
@@ -286,8 +328,9 @@ fn invitation_handle(
         && invite.name == inviter
         && invite.expires_at > now
         && invite.expires_at == expires
-        && lifetime_window.contains(&expires))
-    .then_some(invite.handle)
+        && invite.handle != 0
+        && lifetime_micros == 300_000_000)
+        .then_some(invite.handle)
 }
 
 fn catalogue_matches(rows: &[items::ItemInfo], expected: &[items::ItemInfo]) -> bool {
@@ -297,34 +340,108 @@ fn catalogue_matches(rows: &[items::ItemInfo], expected: &[items::ItemInfo]) -> 
 async fn members(
     client: &mut DevClientSession,
     prices: &[hunt::Price],
-) -> TestResult<Vec<hunt::Member>> {
+) -> TestResult<(u64, Vec<hunt::Member>)> {
     let payload = hunt::encode_request(prices)?;
-    let reply = accepted(
+    let reply = send(
         client,
         ANALYSER,
         hunt::COMMAND_TYPE_ANALYSER_PARTY_QUERY,
         &payload,
     )
     .await?;
-    Ok(hunt::decode_reply(&reply)?)
+    if reply.status != CommandStatus::Accepted {
+        return Err(format!("step=party-hunt observed={reply:?}").into());
+    }
+    Ok((reply.command_id, hunt::decode_reply(&reply.payload)?))
 }
 
-fn supply_count(
-    inventory: &oteryn_protocol_oteryn::item_view::CharacterInventory,
-    potion: std::num::NonZeroU32,
-) -> u64 {
-    inventory
-        .entries
-        .iter()
-        .filter(|entry| entry.item_definition_ref == potion)
-        .map(|entry| u64::from(entry.count.get()))
-        .sum()
+fn elapsed_by_member(client: &DevClientSession, command: u64) -> TestResult<BTreeMap<u64, u64>> {
+    let path = required("NODE_BOOT_ASSERTED_LOGOUT_LOG")?;
+    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+    let prefix = format!("QUALIFICATION_ANALYSER_CLOCK session={session} command_id={command} ");
+    let mut elapsed = BTreeMap::new();
+    for line in std::fs::read_to_string(path)?.lines() {
+        let Some(fields) = line.strip_prefix(&prefix) else {
+            continue;
+        };
+        let collected: Vec<_> = fields.split_ascii_whitespace().collect();
+        let [handle, started, sampled] = collected.as_slice() else {
+            return Err(format!("malformed analyser clock: {line}").into());
+        };
+        let handle = handle
+            .strip_prefix("member_handle=")
+            .ok_or("missing member handle")?
+            .parse()?;
+        let started: i128 = started
+            .strip_prefix("started_ns=")
+            .ok_or("missing start timestamp")?
+            .parse()?;
+        let sampled: i128 = sampled
+            .strip_prefix("sampled_ns=")
+            .ok_or("missing sample timestamp")?
+            .parse()?;
+        if sampled < started
+            || elapsed
+                .insert(handle, u64::try_from((sampled - started) / 1_000_000_000)?)
+                .is_some()
+        {
+            return Err(format!("invalid or duplicate analyser clock: {line}").into());
+        }
+    }
+    if elapsed.len() != 2 {
+        return Err(
+            format!("expected two analyser clocks for command {command}: {elapsed:?}").into(),
+        );
+    }
+    Ok(elapsed)
+}
+
+fn compare_relog_inventory(
+    actual: &CharacterInventory,
+    expected: &CharacterInventory,
+) -> TestResult {
+    let projection = |entry: &ItemEntry| {
+        (
+            entry.item_definition_ref,
+            entry.count,
+            entry.sub_type,
+            entry.appearance_id,
+        )
+    };
+    let direct = actual.main_backpack.as_ref().map(projection)
+        == expected.main_backpack.as_ref().map(projection)
+        && actual
+            .entries
+            .iter()
+            .map(projection)
+            .eq(expected.entries.iter().map(projection));
+    let equipment = |entry: &oteryn_protocol_oteryn::item_view::EquippedItem| {
+        (entry.slot, projection(&entry.item))
+    };
+    if !direct
+        || !actual
+            .equipment
+            .iter()
+            .map(equipment)
+            .eq(expected.equipment.iter().map(equipment))
+    {
+        return Err(
+            format!("relog inventory mismatch expected={expected:?} observed={actual:?}").into(),
+        );
+    }
+    Ok(())
+}
+
+struct SupplyOutcome {
+    inventory: CharacterInventory,
+    command: u64,
 }
 
 async fn consume_supply(
     client: &mut DevClientSession,
     potion: std::num::NonZeroU32,
-) -> TestResult<u64> {
+    flask: std::num::NonZeroU32,
+) -> TestResult<SupplyOutcome> {
     use oteryn_dev_client::SessionEvent;
     use oteryn_protocol_oteryn::analyser::AnalyserFact;
     let inventory = client.inventory().ok_or("supply inventory absent")?;
@@ -334,8 +451,23 @@ async fn consume_supply(
         .find(|entry| entry.item_definition_ref == potion)
         .ok_or("carried mana potion absent")?;
     let handle = entry.handle;
-    let before = supply_count(inventory, potion);
-    client.take_events();
+    let mut expected_inventory = inventory.clone();
+    let position = expected_inventory
+        .entries
+        .iter()
+        .position(|entry| entry.handle == handle)
+        .ok_or("supply handle absent from inventory")?;
+    if let Some(remainder) = std::num::NonZeroU32::new(entry.count.get() - 1) {
+        expected_inventory.entries[position].count = remainder;
+    } else {
+        expected_inventory.entries.remove(position);
+    }
+    let prior_flask = inventory
+        .entries
+        .iter()
+        .find(|entry| entry.item_definition_ref == flask)
+        .cloned();
+    check_quiet_events(client)?;
     let reply = client.use_item(handle).await?;
     if reply.status != CommandStatus::Accepted
         || reply.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
@@ -343,57 +475,264 @@ async fn consume_supply(
         return Err(format!("step=supply observed={reply:?}").into());
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    let mut supplied = 0;
+    let mut supplied = false;
+    let mut committed_inventory = None;
     loop {
         for event in client.take_events() {
-            let facts = match event {
-                SessionEvent::AnalyserFacts(delta) => delta.value,
-                SessionEvent::AnalyserAttributedFacts(delta) => {
-                    delta.value.into_iter().map(|entry| entry.fact).collect()
+            let (server_sequence, facts) = match event {
+                SessionEvent::AnalyserFacts(delta) => (delta.server_sequence, delta.value),
+                SessionEvent::AnalyserAttributedFacts(delta) => (
+                    delta.server_sequence,
+                    delta.value.into_iter().map(|entry| entry.fact).collect(),
+                ),
+                SessionEvent::Inventory(delta) => {
+                    if committed_inventory.is_some()
+                        || delta.server_sequence <= reply.result_server_sequence
+                    {
+                        return Err(format!(
+                            "duplicate or early supply inventory frame: {delta:?}"
+                        )
+                        .into());
+                    }
+                    let mut observed = delta.value.clone();
+                    if let Some(prior) = &prior_flask {
+                        let actual = observed
+                            .entries
+                            .iter_mut()
+                            .find(|item| item.handle == prior.handle)
+                            .ok_or("existing flask stack disappeared")?;
+                        let expected_count = prior.count.get() + 1;
+                        if actual.item_definition_ref != flask
+                            || actual.count.get() != expected_count
+                        {
+                            return Err(format!(
+                                "expected one flask in existing stack: {actual:?}"
+                            )
+                            .into());
+                        }
+                        actual.count = prior.count;
+                    } else {
+                        let index = observed
+                            .entries
+                            .iter()
+                            .position(|item| item.item_definition_ref == flask)
+                            .ok_or("new flask stack missing")?;
+                        let actual = observed.entries.remove(index);
+                        if actual.count.get() != 1 || actual.sub_type != 0 {
+                            return Err(format!("expected one new empty flask: {actual:?}").into());
+                        }
+                    }
+                    if observed != expected_inventory {
+                        return Err(
+                            format!("collateral supply inventory change: {observed:?}").into()
+                        );
+                    }
+                    committed_inventory = Some(delta.value);
+                    continue;
+                }
+                SessionEvent::OpenContainer(_) | SessionEvent::ContainerViews(_) => {
+                    return Err(format!("unexpected supply container frame: {event:?}").into());
                 }
                 _ => continue,
             };
-            for fact in facts {
-                if let AnalyserFact::SupplyUsed(item) = fact
-                    && item.item_type == potion
-                {
-                    supplied += u64::from(item.count.get());
-                }
+            if supplied
+                || server_sequence <= reply.result_server_sequence
+                || !matches!(facts.as_slice(), [AnalyserFact::SupplyUsed(item)]
+                    if item.item_type == potion && item.count.get() == 1)
+            {
+                return Err(format!(
+                    "unexpected supply accounting frame at {server_sequence}: {facts:?}"
+                )
+                .into());
             }
+            supplied = true;
         }
-        let after = supply_count(
-            client
-                .inventory()
-                .ok_or("supply inventory absent after use")?,
-            potion,
-        );
-        if supplied == 1 && after == before - 1 {
-            return Ok(after);
+        if supplied && let Some(inventory) = committed_inventory.take() {
+            return Ok(SupplyOutcome {
+                inventory,
+                command: reply.command_id,
+            });
         }
-        if supplied > 1 || tokio::time::Instant::now() >= deadline {
-            return Err(
-                format!("step=supply before={before} after={after} notified={supplied}").into(),
-            );
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!(
+                "step=supply inventory_changed={} notified={supplied}",
+                committed_inventory.is_some()
+            )
+            .into());
         }
         client.service_liveness(Duration::from_millis(50)).await?;
     }
 }
 
-// Use the same database clock for the edges of the wire request.
-async fn database_seconds(db: &mut sqlx::PgConnection) -> TestResult<u64> {
-    let seconds: i64 =
-        sqlx::query_scalar("SELECT ceil(extract(epoch FROM clock_timestamp()))::bigint")
-            .fetch_one(db)
-            .await?;
-    Ok(seconds.try_into()?)
+// Tibia Fandom Cockroach: 1 HP, 0 XP, always one Cockroach Leg.
+async fn earn_loot(
+    a: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    leg: std::num::NonZeroU32,
+) -> TestResult {
+    use oteryn_dev_client::SessionEvent;
+    use oteryn_protocol_oteryn::analyser::{AnalyserFact, AnalyserImpact};
+    use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
+    const CREATURE: &str = "oteryn:creature.cockroach";
+    let session = uuid_text(a.join_snapshot().game_session_id.as_bytes());
+    let answer = request_spawn(session, CREATURE.to_owned()).await?;
+    let target = parse_spawned_entity(&answer)?;
+    evidence(&format!(
+        "FIXTURE_PLACEMENT row=G15 creature={CREATURE} entity={target:?}"
+    ));
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    while !seen(a, target) {
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!("exact cockroach did not enter view: {target:?}").into());
+        }
+        a.service_liveness(Duration::from_millis(50)).await?;
+        check_quiet_events(a)?;
+    }
+    let entities = a.world_entities().ok_or("cockroach visibility missing")?;
+    harness_support::exact_visible_actor(entities.iter(), target, "Cockroach")?;
+    let outcome = a.session_mut().attack_target(Some(&target)).await?;
+    if outcome.status != CommandStatus::Accepted
+        || outcome.disposition != AttackIntentDisposition::Ok
+    {
+        return Err(
+            format!("step=cockroach-attack expected=accepted-ok observed={outcome:?}").into(),
+        );
+    }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    let mut kills = 0;
+    let mut loot = 0;
+    let mut damage = 0;
+    while kills == 0 || loot == 0 || damage == 0 || seen(a, target) {
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!(
+                "step=cockroach target={target:?} kills={kills} loot={loot} damage={damage}"
+            )
+            .into());
+        }
+        for event in a.take_events() {
+            let (sequence, facts) = match event {
+                SessionEvent::AnalyserFacts(delta) => (delta.server_sequence, delta.value),
+                SessionEvent::AnalyserAttributedFacts(delta) => (
+                    delta.server_sequence,
+                    delta.value.into_iter().map(|item| item.fact).collect(),
+                ),
+                SessionEvent::Inventory(_)
+                | SessionEvent::OpenContainer(_)
+                | SessionEvent::ContainerViews(_) => {
+                    return Err(format!("unexpected inventory during hunt: {event:?}").into());
+                }
+                _ => continue,
+            };
+            if sequence <= outcome.result_server_sequence {
+                return Err(format!("pre-attack accounting publication: {sequence}").into());
+            }
+            for fact in facts {
+                match fact {
+                    AnalyserFact::Kill { .. } if kills == 0 => kills = 1,
+                    AnalyserFact::KillLoot {
+                        corpse_items,
+                        gold: 0,
+                        ..
+                    } if loot == 0
+                        && matches!(corpse_items.as_slice(), [item] if item.item_type == leg && item.count.get() == 1) =>
+                    {
+                        loot = 1;
+                    }
+                    AnalyserFact::Impact(AnalyserImpact::Damage { value, .. })
+                        if damage == 0 && value.get() == 1 =>
+                    {
+                        damage = 1;
+                    }
+                    other => {
+                        return Err(format!(
+                            "unexpected cockroach accounting fact at {sequence}: {other:?}"
+                        )
+                        .into());
+                    }
+                }
+            }
+        }
+        a.service_liveness(Duration::from_millis(50)).await?;
+    }
+    let death = committed_hunt_death(
+        a,
+        clients,
+        Some(clients.characters[0]),
+        CREATURE,
+        target,
+        deadline,
+    )
+    .await?;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let mint: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT i.definition_production_key, i.quantity
+           FROM game_item_mint_receipts r JOIN game_item_instances i USING (item_instance_id)
+          WHERE r.death_world_id=encode($1,'hex')::uuid AND r.death_channel_id=encode($2,'hex')::uuid
+            AND r.death_scope_ownership_generation=$3::text::numeric
+            AND r.death_actor_local_id=$4 AND r.death_actor_local_generation=$5::text::numeric
+          LIMIT 2"
+    )
+    .bind(clients.world.as_slice())
+    .bind(clients.channel.as_slice())
+    .bind(clients.scope_generation.to_string())
+    .bind(i64::from(death.actor.actor_local_id()))
+    .bind(target.generation.to_string())
+    .fetch_all(&mut db).await?;
+    if mint != [(String::from("oteryn:item.tibia.i7882"), 1)] {
+        return Err(format!("step=cockroach exact durable loot mismatch: {mint:?}").into());
+    }
+    check_quiet_events(a)
+}
+
+async fn transfer_leadership(
+    client: &mut DevClientSession,
+    current_leader: &str,
+    successor: &str,
+) -> TestResult {
+    let (disposition, view) = party(client, None).await?;
+    let [first, second] = view.members.as_slice() else {
+        return Err(format!("step=transfer-roster observed={view:?}").into());
+    };
+    if disposition != PartyDisposition::Ok
+        || !view.invitations.is_empty()
+        || first.handle == 0
+        || second.handle == 0
+        || first.handle == second.handle
+        || !view
+            .members
+            .iter()
+            .any(|entry| entry.name == current_leader && entry.leader)
+    {
+        return Err(format!("step=transfer-roster observed={view:?}").into());
+    }
+    let target = view
+        .members
+        .iter()
+        .find(|entry| entry.name == successor && !entry.leader)
+        .ok_or_else(|| format!("step=transfer-member expected={successor} observed={view:?}"))?;
+    let (disposition, after) =
+        party(client, Some(PartyIntent::PassLeadership(target.handle))).await?;
+    if disposition != PartyDisposition::Ok
+        || !after.invitations.is_empty()
+        || after.members.len() != 2
+        || !view.members.iter().all(|before| {
+            after.members.iter().any(|entry| {
+                entry.name == before.name
+                    && entry.handle == before.handle
+                    && entry.leader != before.leader
+            })
+        })
+    {
+        return Err(format!("step=transfer expected={successor} observed={after:?}").into());
+    }
+    Ok(())
 }
 
 async fn body(
     a: &mut DevClientSession,
     b: &mut DevClientSession,
     clients: &SeamClients<'_>,
-    admission: (u64, u64),
-) -> TestResult<(std::num::NonZeroU32, u64)> {
+) -> TestResult<SupplyOutcome> {
     let a_name = name_of(clients, 0).await?;
     let b_name = name_of(clients, 1).await?;
     for client in [&mut *a, &mut *b] {
@@ -401,17 +740,15 @@ async fn body(
     }
     let b_seen = see_each_other(a, b, clients).await?;
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
-    let invite_before = database_seconds(&mut db).await?;
     let (reply, _) = party(a, Some(PartyIntent::Invite(b_seen))).await?;
     if reply != PartyDisposition::Ok {
         return Err(format!("step=invite observed={reply:?}").into());
     }
-    let invite_after = database_seconds(&mut db).await?;
-    let lifetime_window = invite_before + 300..=invite_after + 300;
     let (reply, invitation) = party(b, None).await?;
-    let (now, expires): (i64, i64) = sqlx::query_as(
+    let (now, expires, lifetime_micros): (i64, i64, i64) = sqlx::query_as(
         "SELECT floor(extract(epoch FROM clock_timestamp()))::bigint,
-                ceil(extract(epoch FROM i.expires_at))::bigint
+                ceil(extract(epoch FROM i.expires_at))::bigint,
+                (extract(epoch FROM i.expires_at - i.created_at) * 1000000)::bigint
          FROM game_party_invitations i JOIN game_parties p USING (party_id)
          WHERE p.leader_character_id = encode($1,'hex')::uuid
            AND i.invitee = encode($2,'hex')::uuid
@@ -427,7 +764,7 @@ async fn body(
         &a_name,
         now.try_into()?,
         expires.try_into()?,
-        &lifetime_window,
+        lifetime_micros,
     )
     .ok_or_else(|| {
         format!("step=invite observed={reply:?}/{invitation:?} now={now} expected-expiry={expires}")
@@ -455,62 +792,17 @@ async fn body(
     }
 
     let index = provisioning::item_index()?;
-    let mut worth = Vec::new();
-    let mut ids = Vec::new();
-    for (tibia, value) in COINS {
-        let reference = provisioning::item_reference(&index, tibia)?.get();
-        worth.push((reference, u32::try_from(value)?));
-        ids.push(reference);
-    }
-    let inventory = a
-        .inventory()
-        .ok_or("step=items observed=no-inventory-view")?;
-    let carried: std::collections::BTreeSet<u32> = inventory
-        .entries
-        .iter()
-        .map(|entry| entry.item_definition_ref.get())
-        .filter(|reference| !ids.contains(reference))
-        .collect();
-    if carried.is_empty() {
-        return Err("step=items observed=no-carried-non-currency-items".into());
-    }
-    ids.extend(carried);
-    use crate::content::ReferenceItemField::Known;
-    use crate::content::native_gameplay::ItemProfilesDocument;
-    let profiles: ItemProfilesDocument = serde_json::from_slice(
-        &native_input()?
-            .item_profiles
-            .as_ref()
-            .ok_or("missing pinned item profiles")?
-            .bytes,
-    )?;
-    let expected = ids
-        .iter()
-        .map(|id| -> TestResult<items::ItemInfo> {
-            let (key, revision) = index
-                .definition_at(std::num::NonZeroU32::try_from(*id)?)
-                .ok_or("missing expected item identity")?;
-            let profile = profiles
-                .records
-                .iter()
-                .find(|profile| {
-                    let definition = &profile.production_definition;
-                    definition.production_key == key && definition.revision_ref == revision
-                })
-                .ok_or_else(|| format!("missing pinned profile {key}/{revision}"))?;
-            let Known(presentation) = &profile.semantics.presentation else {
-                return Err(format!("missing pinned presentation {key}").into());
-            };
-            let Known(name) = &presentation.name else {
-                return Err(format!("missing pinned name {key}").into());
-            };
+    let expected = CATALOGUE
+        .into_iter()
+        .map(|(tibia_id, name, coin_worth)| {
             Ok(items::ItemInfo {
-                item_type: *id,
-                name: name.clone(),
-                coin_worth: coin_worth(&worth, *id).unwrap_or(0),
+                item_type: provisioning::item_reference(&index, tibia_id)?.get(),
+                name: name.to_owned(),
+                coin_worth,
             })
         })
         .collect::<TestResult<Vec<_>>>()?;
+    let ids: Vec<_> = expected.iter().map(|item| item.item_type).collect();
     let payload = items::encode_request(&ids)?;
     let reply = accepted(
         a,
@@ -525,7 +817,10 @@ async fn body(
     }
 
     let potion = provisioning::item_reference(&index, 268)?;
-    let remaining = consume_supply(a, potion).await?;
+    let flask = provisioning::item_reference(&index, 285)?;
+    let remaining = consume_supply(a, potion, flask).await?;
+    let leg = provisioning::item_reference(&index, 7882)?;
+    earn_loot(a, clients, leg).await?;
     for (who, client) in [("leader", &mut *a), ("member", &mut *b)] {
         let (disposition, view) = party(client, None).await?;
         let [first, second] = view.members.as_slice() else {
@@ -548,24 +843,42 @@ async fn body(
             (first.name.as_str(), first.handle),
             (second.name.as_str(), second.handle),
         ];
-        for price in [7, 19] {
-            let prices = [hunt::Price {
-                item: potion.get(),
-                loot: None,
-                supply: Some(price),
-            }];
-            let earliest = database_seconds(&mut db).await?;
-            let rows = members(client, &prices).await?;
-            let latest = database_seconds(&mut db).await?;
-            // The ceil timestamps allow one second for quantization.
-            let elapsed = earliest.saturating_sub(admission.1).saturating_sub(1)
-                ..=latest.saturating_sub(admission.0) + 1;
-            if !accounting_matches(&rows, &roster, &elapsed, &a_name, price) {
-                return Err(format!("step=party-analyser viewer={who} price={price} elapsed={elapsed:?} observed={rows:?}").into());
+        for (price, loot_price) in [
+            (None, None),
+            (Some(7), Some(23)),
+            (Some(0), Some(0)),
+            (Some(19), Some(31)),
+        ] {
+            let prices = [
+                hunt::Price {
+                    item: potion.get(),
+                    loot: Some(101),
+                    supply: price,
+                },
+                hunt::Price {
+                    item: leg.get(),
+                    loot: loot_price,
+                    supply: Some(103),
+                },
+            ];
+            let (command_id, rows) = members(client, &prices).await?;
+            let elapsed = elapsed_by_member(client, command_id)?;
+            if !accounting_matches(
+                &rows,
+                &roster,
+                &elapsed,
+                &a_name,
+                price,
+                potion.get(),
+                Some((leg.get(), loot_price)),
+            ) {
+                return Err(format!("step=party-analyser viewer={who} price={price:?} elapsed={elapsed:?} observed={rows:?}").into());
             }
         }
     }
-    Ok((potion, remaining))
+    transfer_leadership(a, &a_name, &b_name).await?;
+    transfer_leadership(b, &b_name, &a_name).await?;
+    Ok(remaining)
 }
 
 async fn assert_solo(client: &mut DevClientSession) -> TestResult {
@@ -576,23 +889,86 @@ async fn assert_solo(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
+#[derive(Debug, PartialEq, Eq, sqlx::FromRow)]
+struct DurableItem {
+    id: String,
+    definition: String,
+    revision: String,
+    quantity: i64,
+    location: String,
+}
+
+async fn durable_inventory(
+    db: &mut sqlx::PgConnection,
+    character: &[u8; 16],
+) -> TestResult<Vec<DurableItem>> {
+    Ok(sqlx::query_as(
+        "WITH RECURSIVE custody(item_instance_id, location) AS (
+           SELECT item_instance_id, 'backpack'::text FROM game_item_container_slots
+            WHERE character_id=encode($1,'hex')::uuid
+           UNION ALL
+           SELECT item_instance_id, 'equipped:' || slot FROM game_character_equipment_slots
+            WHERE character_id=encode($1,'hex')::uuid
+           UNION ALL
+           SELECT e.item_instance_id,
+                  c.location || '/' || c.item_instance_id || ':' || e.placement_ordinal
+             FROM custody c JOIN (
+               SELECT item_instance_id,parent_item_instance_id,placement_ordinal FROM game_item_container_entries
+               UNION ALL
+               SELECT item_instance_id,parent_item_instance_id,placement_ordinal FROM game_item_nested_entries
+             ) e ON e.parent_item_instance_id=c.item_instance_id
+         )
+         SELECT i.item_instance_id::text AS id, i.definition_production_key AS definition,
+                i.definition_revision_ref AS revision, i.quantity, c.location
+           FROM custody c JOIN game_item_instances i USING (item_instance_id)
+          ORDER BY i.item_instance_id",
+    )
+    .bind(character.as_slice())
+    .fetch_all(db)
+    .await?)
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
-    let before_admission = database_seconds(&mut db).await?;
     let mut a = connect_character(clients, 0x78, 0).await?;
     let mut b = match connect_character(clients, 0x79, 1).await {
         Ok(b) => b,
         Err(error) => {
             verdict::record_error(error.as_ref());
-            finish(&mut a).await.ok();
+            close(&mut a, clients.url).await.ok();
             return Err(error);
         }
     };
-    let admission = (before_admission, database_seconds(&mut db).await?);
+    let mut expected_inventory = [
+        durable_inventory(&mut db, &clients.characters[0]).await?,
+        durable_inventory(&mut db, &clients.characters[1]).await?,
+    ];
+    let potion_positions: Vec<_> = expected_inventory[0]
+        .iter()
+        .enumerate()
+        .filter_map(|(position, item)| {
+            (item.definition == "oteryn:item.tibia.i268").then_some(position)
+        })
+        .collect();
+    let [potion_position] = potion_positions.as_slice() else {
+        return Err(format!(
+            "step=baseline expected one durable supply stack observed={potion_positions:?}"
+        )
+        .into());
+    };
+    expected_inventory[0][*potion_position].quantity -= 1;
+    if expected_inventory[0][*potion_position].quantity == 0 {
+        expected_inventory[0].remove(*potion_position);
+    }
     drop(db);
     let before = a.world_spatial().actor_position;
+    let supply_session = *a.join_snapshot().game_session_id.as_bytes();
+    let peer_inventory = b
+        .inventory()
+        .ok_or("peer admission inventory missing")?
+        .clone();
     let outcome = verdict::observe(async {
-        let supply = body(&mut a, &mut b, clients, admission).await?;
+        let supply = body(&mut a, &mut b, clients).await?;
         let (reply, _) = party(&mut b, Some(PartyIntent::Leave)).await?;
         if reply != PartyDisposition::Ok {
             return Err(format!("step=leave observed={reply:?}").into());
@@ -607,11 +983,49 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     })
     .await;
     let member_position = b.world_spatial().actor_position;
-    let closed_b = verdict::observe(finish(&mut b)).await;
-    let closed_a = verdict::observe(finish(&mut a)).await;
-    let (expected, (potion, remaining)) = outcome?;
+    let closed_b = verdict::observe(close(&mut b, clients.url)).await;
+    let closed_a = verdict::observe(close(&mut a, clients.url)).await;
+    let (expected, remaining) = outcome?;
     closed_b?;
     closed_a?;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let (flask_id, before_flasks, after_flasks): (String, Option<i64>, i64) = sqlx::query_as(
+        "SELECT flask_item_instance_id::text, flask_quantity_before, flask_quantity_after
+           FROM game_item_use_records WHERE game_session_id=encode($1,'hex')::uuid
+            AND command_id=$2::text::numeric AND flask_definition_production_key='oteryn:item.tibia.i285'",
+    )
+    .bind(supply_session.as_slice())
+    .bind(remaining.command.to_string())
+    .fetch_one(&mut db)
+    .await?;
+    if after_flasks != before_flasks.unwrap_or_default() + 1 {
+        return Err("supply receipt did not grant exactly one flask".into());
+    }
+    let leader_inventory = &mut expected_inventory[0];
+    if let Some(item) = leader_inventory.iter_mut().find(|item| item.id == flask_id) {
+        if item.definition != "oteryn:item.tibia.i285" || Some(item.quantity) != before_flasks {
+            return Err(format!("flask receipt mismatched existing custody: {item:?}").into());
+        }
+        item.quantity += 1;
+    } else {
+        if before_flasks.is_some() {
+            return Err("new flask receipt claims prior custody".into());
+        }
+        let actual = durable_inventory(&mut db, &clients.characters[0]).await?;
+        let item = actual
+            .into_iter()
+            .find(|item| item.id == flask_id)
+            .ok_or("receipt's new flask is missing from custody")?;
+        if item.definition != "oteryn:item.tibia.i285"
+            || item.quantity != 1
+            || !item.location.starts_with("backpack/")
+            || item.location.matches('/').count() != 1
+        {
+            return Err(format!("new flask durable custody is wrong: {item:?}").into());
+        }
+        leader_inventory.push(item);
+        leader_inventory.sort_by(|a, b| a.id.cmp(&b.id));
+    }
     for (index, tag, position) in [(0, 0x7a, expected), (1, 0x7b, member_position)] {
         let mut relogged = connect_character(clients, tag, index).await?;
         let restored = verdict::observe(async {
@@ -622,24 +1036,49 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
                 )
                 .into());
             }
-            assert_solo(&mut relogged).await?;
-            if index == 0 {
-                let inventory = relogged
-                    .inventory()
-                    .ok_or("relog supply inventory absent")?;
-                let actual = supply_count(inventory, potion);
-                if actual != remaining {
-                    return Err(format!("step=relog supply={actual} expected={remaining}").into());
-                }
+            let persisted: (i32, i32, i16) = sqlx::query_as(
+                "SELECT tile_x, tile_y, tile_floor FROM game_character_last_positions
+                  WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid",
+            )
+            .bind(clients.characters[index].as_slice())
+            .bind(clients.world.as_slice())
+            .fetch_one(&mut db)
+            .await?;
+            let expected_position = (i32::try_from(position.x)?, i32::try_from(position.y)?, i16::try_from(position.floor)?);
+            if persisted != expected_position {
+                return Err(format!("step=relog player={index} persisted position={persisted:?} expected={expected_position:?}").into());
             }
-            let rows = members(&mut relogged, &[]).await?;
+            assert_solo(&mut relogged).await?;
+            let settled: bool = sqlx::query_scalar(
+                "SELECT NOT EXISTS (SELECT 1 FROM game_party_members
+                   WHERE character_id=encode($1,'hex')::uuid)
+                 AND NOT EXISTS (SELECT 1 FROM game_party_invitations
+                   WHERE invitee=encode($1,'hex')::uuid)
+                 AND NOT EXISTS (SELECT 1 FROM game_parties
+                   WHERE leader_character_id=encode($1,'hex')::uuid)",
+            )
+            .bind(clients.characters[index].as_slice())
+            .fetch_one(&mut db)
+            .await?;
+            if !settled {
+                return Err(format!("step=relog player={index} persisted party residue").into());
+            }
+
+            let durable = durable_inventory(&mut db, &clients.characters[index]).await?;
+            if durable != expected_inventory[index] {
+                return Err(format!("step=relog player={index} durable inventory mismatch expected={:?} observed={durable:?}", expected_inventory[index]).into());
+            }
+            let inventory = relogged.inventory().ok_or("relog inventory absent")?;
+            let expected = if index == 0 { &remaining.inventory } else { &peer_inventory };
+            compare_relog_inventory(inventory, expected)?;
+            let (_, rows) = members(&mut relogged, &[]).await?;
             if !rows.is_empty() {
                 return Err(format!("step=relog player={index} stale-accounting={rows:?}").into());
             }
             TestResult::Ok(())
         })
         .await;
-        let closed = verdict::observe(finish(&mut relogged)).await;
+        let closed = verdict::observe(close(&mut relogged, clients.url)).await;
         restored?;
         closed?;
     }
@@ -683,27 +1122,55 @@ mod tests {
         };
         let rows = [member("Alpha"), member("beta")];
         let names = [("Alpha", 1), ("beta", 2)];
-        let elapsed = 0..=2;
-        assert!(accounting_matches(&rows, &names, &elapsed, "Alpha", 7));
-        assert!(!accounting_matches(&rows, &names, &elapsed, "Alpha", 19));
+        let elapsed = BTreeMap::from([(1, 0), (2, 0)]);
+        assert!(accounting_matches(
+            &rows,
+            &names,
+            &elapsed,
+            "Alpha",
+            Some(7),
+            268,
+            None
+        ));
+        assert!(!accounting_matches(
+            &rows,
+            &names,
+            &elapsed,
+            "Alpha",
+            Some(19),
+            268,
+            None
+        ));
         assert!(!accounting_matches(
             &[rows[0].clone(), rows[0].clone()],
             &names,
             &elapsed,
             "Alpha",
-            7
+            Some(7),
+            268,
+            None
         ));
         assert!(!accounting_matches(
             &[rows[0].clone(), rows[1].clone(), member("extra")],
             &names,
             &elapsed,
             "Alpha",
-            7
+            Some(7),
+            268,
+            None
         ));
         let mut swapped = rows.clone();
         swapped[0].handle = 2;
         swapped[1].handle = 1;
-        assert!(!accounting_matches(&swapped, &names, &elapsed, "Alpha", 7));
+        assert!(!accounting_matches(
+            &swapped,
+            &names,
+            &elapsed,
+            "Alpha",
+            Some(7),
+            268,
+            None
+        ));
         for corrupt in [
             |m: &mut hunt::Member| m.available = false,
             |m: &mut hunt::Member| m.incomplete = true,
@@ -717,7 +1184,15 @@ mod tests {
         ] {
             let mut bad = rows.clone();
             corrupt(&mut bad[0]);
-            assert!(!accounting_matches(&bad, &names, &elapsed, "Alpha", 7));
+            assert!(!accounting_matches(
+                &bad,
+                &names,
+                &elapsed,
+                "Alpha",
+                Some(7),
+                268,
+                None
+            ));
         }
     }
 
@@ -756,14 +1231,7 @@ mod tests {
             channel: None,
         });
         assert_eq!(
-            invitation_handle(
-                PartyDisposition::Ok,
-                &view,
-                "Leader",
-                100,
-                400,
-                &(400..=402)
-            ),
+            invitation_handle(PartyDisposition::Ok, &view, "Leader", 100, 400, 300_000_000),
             Some(1)
         );
         assert_eq!(
@@ -773,48 +1241,21 @@ mod tests {
                 "Leader",
                 100,
                 400,
-                &(400..=402)
+                300_000_000
             ),
             None
         );
         assert_eq!(
-            invitation_handle(
-                PartyDisposition::Ok,
-                &view,
-                "Leader",
-                400,
-                400,
-                &(400..=402)
-            ),
+            invitation_handle(PartyDisposition::Ok, &view, "Leader", 400, 400, 300_000_000),
             None
         );
         assert_eq!(
-            invitation_handle(
-                PartyDisposition::Ok,
-                &view,
-                "Leader",
-                100,
-                400,
-                &(700..=702)
-            ),
+            invitation_handle(PartyDisposition::Ok, &view, "Leader", 100, 400, 600_000_000),
             None
         );
         assert_eq!(
-            invitation_handle(
-                PartyDisposition::Ok,
-                &view,
-                "Leader",
-                100,
-                401,
-                &(400..=402)
-            ),
+            invitation_handle(PartyDisposition::Ok, &view, "Leader", 100, 401, 300_000_000),
             None
         );
-    }
-
-    #[test]
-    fn coin_worth_reads_the_index() {
-        assert_eq!(coin_worth(&[(7, 100)], 7), Some(100));
-        assert_eq!(coin_worth(&[(7, 100)], 8), None);
     }
 }

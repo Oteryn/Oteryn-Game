@@ -197,6 +197,41 @@ pub(super) fn route_occupant(
         .ok_or_else(|| "Blocked route tile has no visible occupant".into())
 }
 
+/// Send one planned step and verify its exact destination.
+pub(super) async fn route_step(
+    client: &mut DevClientSession,
+    world: &super::BundleWorld,
+    direction: super::StepDirection,
+) -> TestResult {
+    let before = super::tile(client.world_spatial().actor_position)?;
+    let expected =
+        super::destination(world, before, direction).ok_or("route step has no planned landing")?;
+    let reply = client.step(direction).await?;
+    let actual = super::tile(client.world_spatial().actor_position)?;
+    if reply.disposition == super::StepDisposition::Blocked {
+        let occupants = client
+            .world_entities()
+            .into_iter()
+            .flat_map(|entities| entities.iter())
+            .filter(|entry| super::tile(entry.position).is_ok_and(|at| at == expected))
+            .map(|entry| entry.entity);
+        let occupant = route_occupant(actual == before, occupants)
+            .map_err(|error| format!("route step observed={reply:?}: {error}"))?;
+        return Err(
+            format!("route step to {expected:?} blocked by {occupant:?}: {reply:?}").into(),
+        );
+    }
+    if reply.status != CommandStatus::Accepted
+        || reply.disposition != super::StepDisposition::Moved
+        || actual != expected
+    {
+        return Err(format!(
+            "route step direction={direction:?} from={before:?} expected={expected:?} actual={actual:?} reply={reply:?}"
+        ).into());
+    }
+    Ok(())
+}
+
 /// A publication the row explicitly permits once in the logout tail.
 // Row migrations are separate from the shared harness lane.
 #[allow(dead_code)]
@@ -489,6 +524,7 @@ pub(in crate::qualification) fn exact_visible_actor<'a>(
 }
 
 #[cfg(test)]
+#[path = "harness_support/tests.rs"]
 mod tests;
 
 /// Correlation for one asserted hit in a live capture. EntityRef includes the incarnation.

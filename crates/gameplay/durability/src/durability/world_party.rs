@@ -588,7 +588,7 @@ async fn apply_world_party_command_inner(
                         disposition = "NOT_VISIBLE"
                     } else {
                         let seq:String=sqlx::query_scalar("UPDATE game_parties SET next_seq=next_seq+1,revision=revision+1 WHERE party_id=encode($1,'hex')::uuid RETURNING (next_seq-1)::text").bind(id.as_slice()).fetch_one(&mut **tx).await?;
-                        sqlx::query("INSERT INTO game_party_invitations(party_id,invitee,seq,expires_at) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,clock_timestamp()+interval '300 seconds') ON CONFLICT(party_id,invitee) DO UPDATE SET expires_at=clock_timestamp()+interval '300 seconds'")
+                        sqlx::query("WITH invitation_clock AS MATERIALIZED (SELECT clock_timestamp() AS issued_at) INSERT INTO game_party_invitations(party_id,invitee,seq,created_at,expires_at) SELECT encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,issued_at,issued_at+interval '300 seconds' FROM invitation_clock ON CONFLICT(party_id,invitee) DO UPDATE SET created_at=excluded.created_at,expires_at=excluded.expires_at")
        .bind(id.as_slice()).bind(target.as_slice()).bind(seq).execute(&mut **tx).await?;
                     }
                 }
