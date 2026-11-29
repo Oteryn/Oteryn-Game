@@ -140,9 +140,29 @@ p08_replay() {
 # Use separate nodes so the full journey cannot supply the client's pre-state.
 # The paired invocation is the qualification entry point for P08.full.
 if [[ $# == 1 && "$1" == p08 ]]; then
-  P08_PAIRED_FULL=1 OTERYN_E2E_ROW_BATCH=56:1 bash "${BASH_SOURCE[0]}" rows > "$work_dir/p08-full.log" 2>&1 &
+  # Allocate both port sets together so the sibling stacks cannot request the same listeners.
+  paired_ports=$(python3 - <<'PY_PORTS'
+import socket
+
+names = (
+    "NODE_BOOT_PG_PORT", "NODE_BOOT_PLATFORM_PORT", "NODE_BOOT_GAME_PORT",
+    "GAME_PLATFORM_PLATFORM_PG_PORT", "GAME_PLATFORM_HTTP_PORT",
+    "GAME_PLATFORM_INTERNAL_PORT", "GAME_PLATFORM_ADMISSION_PORT",
+    "GAME_PLATFORM_GATEWAY_PORT",
+)
+sockets = [socket.socket() for _ in range(2 * len(names))]
+for listener in sockets:
+    listener.bind(("127.0.0.1", 0))
+for name, listener in zip(names * 2, sockets):
+    print(f"{name}={listener.getsockname()[1]}")
+PY_PORTS
+  ) || blocked p08_port_allocation_failed
+  mapfile -t paired_port_env <<< "$paired_ports"
+  env "${paired_port_env[@]:0:8}" P08_PAIRED_FULL=1 OTERYN_E2E_ROW_BATCH=56:1 \
+    bash "${BASH_SOURCE[0]}" rows > "$work_dir/p08-full.log" 2>&1 &
   full_pid=$!
-  OTERYN_E2E_ROW_BATCH=163:1 bash "${BASH_SOURCE[0]}" rows > "$work_dir/p08-client.log" 2>&1 &
+  env "${paired_port_env[@]:8:8}" OTERYN_E2E_ROW_BATCH=163:1 \
+    bash "${BASH_SOURCE[0]}" rows > "$work_dir/p08-client.log" 2>&1 &
   client_pid=$!
   trap 'kill -TERM "$full_pid" "$client_pid" 2>/dev/null; wait; exit 130' INT
   trap 'kill -TERM "$full_pid" "$client_pid" 2>/dev/null; wait; exit 143' TERM
